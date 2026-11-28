@@ -115,7 +115,13 @@ import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
 import { activeSuppressionWhere, handleExpiredDismissals } from "../triage/expiry-server";
-import { computeScanCacheHash, getCachedScan, scanCacheKey, setCachedScan } from "./scan-cache";
+import {
+  computeScanCacheHash,
+  getCachedScan,
+  scanCacheKey,
+  setCachedScan,
+  scanDetectionConfig,
+} from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
 import { isConfidenceAtLeast } from "@/lib/confidence";
@@ -345,6 +351,7 @@ export async function processScanJob(
     customIgnores,
     customPlaceholders,
     policyScopes: repositoryGateConfig.policyScopes,
+    detectionConfig: scanDetectionConfig(repositoryGateConfig),
   });
   const cacheKey = scanCacheKey(cacheHash);
 
