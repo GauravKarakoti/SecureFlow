@@ -1,5 +1,11 @@
 # @secureflow/api-client
 
+## 1.1.1
+
+### Patch Changes
+
+- 33003de: Document required secrets, environment variable placeholders, and offline local subset commands for `.github/workflows/ai-eval.yml`, `playwright.yml`, `webhook-load-test.yml`, and `codeql.yml` in `docs/setup.md` (#1953).
+
 ## 1.1.0
 
 ### Minor Changes
