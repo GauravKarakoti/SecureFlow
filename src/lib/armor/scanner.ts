@@ -94,34 +94,26 @@ const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY || "dummy-key-for-build",
 });
 
-export const DEFAULT_SCAN_MODEL = "openai/gpt-oss-20b";
-export const SCAN_FALLBACK_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.6-27b"] as const;
-
-export function resolveScanModel(configured: string | undefined = process.env.AI_MODEL): string {
-  return configured?.trim() || DEFAULT_SCAN_MODEL;
-}
-
-export function getScanModelChain(configured?: string): string[] {
-  const primary = resolveScanModel(configured);
-  const fallbacks = SCAN_FALLBACK_MODELS.filter((m) => m !== primary);
-  return [primary, ...fallbacks];
-}
-
-export const DEFAULT_DIFF_FILE_MAX_CHARS = 50_000;
-export const DEFAULT_DIFF_CHUNK_MAX_CHARS = 32_000;
-
-export function resolveDiffFileMaxChars(configured?: string): number {
-  const val = (configured ?? process.env.DIFF_FILE_MAX_CHARS)?.trim();
-  const n = val ? Number(val) : NaN;
-  return Number.isInteger(n) && n > 0 ? n : DEFAULT_DIFF_FILE_MAX_CHARS;
-}
-
-export function resolveDiffChunkMaxChars(configured?: string): number {
-  const val = (configured ?? process.env.DIFF_CHUNK_MAX_CHARS)?.trim();
-  const n = val ? Number(val) : NaN;
-  return Number.isInteger(n) && n > 0 ? n : DEFAULT_DIFF_CHUNK_MAX_CHARS;
-}
-
+import {
+  DEFAULT_SCAN_MODEL,
+  SCAN_FALLBACK_MODELS,
+  resolveScanModel,
+  getScanModelChain,
+  DEFAULT_DIFF_FILE_MAX_CHARS,
+  DEFAULT_DIFF_CHUNK_MAX_CHARS,
+  resolveDiffFileMaxChars,
+  resolveDiffChunkMaxChars,
+} from "@/lib/scanner/detection-limits";
+export {
+  DEFAULT_SCAN_MODEL,
+  SCAN_FALLBACK_MODELS,
+  resolveScanModel,
+  getScanModelChain,
+  DEFAULT_DIFF_FILE_MAX_CHARS,
+  DEFAULT_DIFF_CHUNK_MAX_CHARS,
+  resolveDiffFileMaxChars,
+  resolveDiffChunkMaxChars,
+};
 export interface SkippedFile {
   filename: string;
   reason: "oversized" | "deadline" | "binary";
