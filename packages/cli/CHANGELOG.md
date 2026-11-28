@@ -1,5 +1,42 @@
 # secureflow-cli
 
+## 3.20.0
+
+### Minor Changes
+
+- b7a81d1: feat(audit): SHA-256 binary Merkle tree checkpoints and O(log N) inclusion proofs integrated into compliance auditor exports (#2174)
+- 3025274: Add tamper-evident portable Merkle inclusion proof bundle generator and offline batch verifier (#2228).
+- 45e399b: feat(auth): hierarchical API token scope attenuation and resource-bound permission enforcement (#2175)
+- 2e39530: Add deterministic baseline diff and regression gate evaluator integrated with baseline-scanner (#2226).
+- 9b220b0: Add worker pool for concurrent file scanning with --concurrency option, deterministic output ordering, file size limits, and isolated error reporting.
+- 6c21f12: Add OpenVEX v0.2.0 exploitability document generator mapping finding triage and SBOM advisories (#2191).
+- 12b3675: feat(repositories): add step-by-step connect repository wizard with workflow generation, secrets guide, and scan confirmation
+- 2291eb5: feat(docs): publish docs folder as searchable VitePress static documentation site with Netlify deployment and CI link checks (#2107)
+- f6f9143: Add unified diff patch conflict detector and fuzzy offset auto-remediation applier (#2202).
+- 09a19a3: Add policy conflict detector and effective-rule precedence resolver across ORG, REPO, and BRANCH scopes (#2225).
+- d3062c2: Scans now check QNX 8.0 buildfiles, makefiles, scripts, CMake files and CI jobs for unpinned tool versions, missing target architectures and hardcoded credentials, with masked output. Adds a manual sample workflow and invalidates cached scan results through a new ruleset version (#2212).
+- 8813eec: Add QNX driver and real-time rules for C / C++ sources: devctl and message length validation, client supplied copy and allocation sizes, unchecked `MsgReceive` and device mappings, allocation or blocking calls on real-time paths, and `InterruptAttach` use. Cached scan results are invalidated by the new ruleset version (#2211).
+- 75c2a98: `secureflow doctor` now checks the QNX SDP 8.0 host toolchain (`QNX_HOST`, `QNX_TARGET`, `qcc`, `q++`, SDP version, QEMU or target connection) for QNX projects, with new `--qnx` and `--qnx-target` flags. Status labels are colored when the terminal supports it (#2210).
+- c95e11c: Add adaptive watermark backpressure controller and priority load-shedding for scan queues (#2190).
+- 1f6d3bd: Add adaptive sliding-window rate limiter with bounded eviction and quota headers (#2227).
+- f1e61ea: feat(rules): detect privilege escalation policies in IAM and Kubernetes RBAC IaC manifests (#2160)
+- 364bce1: Add deterministic prototype pollution and unsafe object merge detector (CWE-1321) wired into pattern security rules (#2208).
+- 9a67346: Add CycloneDX 1.5 and SPDX 2.3 SBOM exporter with PURL, license, and dependency graph serialization (#2189).
+- 38e86b1: feat(sbom): deterministic typosquatting, homoglyph, and dependency confusion detector integrated into SBOM supply-chain matching (#2176)
+- 2601404: Add deterministic SARIF 2.1.0 importer and rule-severity normalizer for third-party static analysis ingestion (#2204).
+- 6900cfe: feat(security): bounded TTL nonce and delivery-ID anti-replay store integrated into inbound webhook admission (#2188)
+- c7fa6f1: Add inline source-code pragma suppression parser with rule-ID scoping, expiry dates, and audit trail (#2203).
+- 7ebe16a: Add deterministic triage SLA aging and breach-escalation engine with severity budgets (#2209).
+
+### Patch Changes
+
+- 2f570f9: feat(landing): link the `@secureflow/api-client` npm package and the SecureFlow Security Scan GitHub Action (Marketplace) from the landing page navbar and the docs site version menu (#2170)
+- 354497e: Fix `scan --staged` saving the diff-filtered result into the scan cache, which made a later full scan
+  miss older violations in the same file. Entries already written this way can be removed with
+  `secureflow cache-clear` (#2194).
+- bd31652: Fix the Docker build failing in the `deps` stage, where the root `postinstall` needed files that
+  stage never copies. The hook is now skipped there and `prisma generate` runs in `builder` as before (#2195).
+
 ## 3.19.0
 
 ### Minor Changes
