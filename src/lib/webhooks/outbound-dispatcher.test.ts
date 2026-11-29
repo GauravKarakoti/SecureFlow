@@ -1,3 +1,4 @@
+import { getCircuitBreaker, clearCircuitBreakerRegistry } from "./circuit-breaker";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   buildFindingCreatedPayload,
@@ -36,6 +37,7 @@ describe("Outbound Webhook Dispatcher & Zero-Leakage Payloads (#1866)", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    clearCircuitBreakerRegistry();
   });
 
   describe("Zero-Leakage Payload Builders", () => {
@@ -390,3 +392,51 @@ describe("Outbound Webhook Dispatcher & Zero-Leakage Payloads (#1866)", () => {
     });
   });
 });
+
+it.each([true, false])(
+  "admits one half-open delivery and releases it after HTTP completion %s",
+  async (success) => {
+    clearCircuitBreakerRegistry();
+    const webhook = { id: "probe", url: "https://probe.example.com/hook", secret: "test-secret" };
+    let now = 0;
+    const options = { failureThreshold: 1, cooldownMs: 10, now: () => now };
+    const breaker = getCircuitBreaker(webhook.url, options);
+    breaker.recordFailure();
+    now = 11;
+    let settle!: (value: Response) => void;
+    let reject!: (reason: Error) => void;
+    const fetchFn = vi.fn(
+      () =>
+        new Promise<Response>((resolve, fail) => {
+          settle = resolve;
+          reject = fail;
+        }),
+    );
+    const envelope = buildScanCompletedPayload({
+      repository: "acme/repo",
+      prNumber: 1,
+      commitSha: "sha",
+      decision: "PASS",
+      findings: [],
+    });
+    const dispatchOptions = {
+      fetchFn,
+      dnsLookup: async () => ["93.184.216.34"],
+      circuitBreakerOptions: options,
+      maxAttempts: 2,
+      initialBackoffMs: 0,
+      skipDlq: true,
+      persist: false,
+    };
+    const first = deliverOutboundWebhook(webhook, envelope, dispatchOptions);
+    await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+    const second = await deliverOutboundWebhook(webhook, envelope, dispatchOptions);
+    expect(second.circuitBroken).toBe(true);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    if (success) settle({ ok: true, status: 200 } as Response);
+    else reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+    expect((await first).success).toBe(success);
+    expect(breaker.getState()).toBe(success ? "CLOSED" : "OPEN");
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  },
+);
