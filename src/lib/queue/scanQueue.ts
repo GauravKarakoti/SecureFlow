@@ -207,14 +207,14 @@ export async function updateScanJobProgress(
     scannedFiles?: number;
     vulnerabilitiesFound?: number;
     status?: ScanJobStatus;
-    error?: string;
+    error?: string | null;
     riskScore?: number;
     // The Prisma `PolicyDecision` members, not the scanner's phrasing. Typed as
     // `string` this accepted `'REVIEW REQUIRED'`, which Postgres then rejected
     // and the caller's `catch` turned into a FAILED job (#747).
     policyDecision?: "PASS" | "REVIEW" | "BLOCK";
     startedAt?: Date;
-    completedAt?: Date;
+    completedAt?: Date | null;
   },
 ): Promise<void> {
   await prisma.scanJob.update({
