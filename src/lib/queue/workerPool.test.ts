@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const mockReleaseSlot = vi.hoisted(() => vi.fn(async () => {}));
+const mockAcquireSlot = vi.hoisted(() => vi.fn<() => Promise<(() => Promise<void>) | null>>());
+const mockReleaseLock = vi.hoisted(() => vi.fn(async () => true));
+
 const bull = vi.hoisted(() => ({
   instances: [] as Array<{
     name: string;
@@ -35,10 +39,22 @@ vi.mock("bullmq", () => {
     };
     this.close = instance.close;
   });
-  return { Worker, UnrecoverableError };
+  class DelayedError extends Error {
+    name = "DelayedError";
+  }
+  return { Worker, UnrecoverableError, DelayedError };
 });
 
 vi.mock("./redis", () => ({ redis: {} }));
+vi.mock("./lock", () => ({
+  acquireLock: vi.fn(async () => "lease"),
+  releaseLock: mockReleaseLock,
+  startLockHeartbeat: () => ({ stop: vi.fn() }),
+}));
+vi.mock("./installation-scan-capacity", () => ({
+  acquireInstallationScanSlot: mockAcquireSlot,
+  INSTALLATION_SLOT_RETRY_MS: 5_000,
+}));
 
 const mockUpdateProgress = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("./scanQueue", () => ({
@@ -69,6 +85,9 @@ function job(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   bull.instances.length = 0;
   mockUpdateProgress.mockClear();
+  mockAcquireSlot.mockReset().mockResolvedValue(mockReleaseSlot);
+  mockReleaseSlot.mockClear();
+  mockReleaseLock.mockClear();
   mockProcessScanJob.mockReset();
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -125,6 +144,25 @@ describe("scan job processing", () => {
     scanWorkerPool.start();
     return bull.instances[0].processor;
   }
+
+  it("defers a saturated installation without starting the scan", async () => {
+    const processor = await startedProcessor();
+    mockAcquireSlot.mockResolvedValueOnce(null);
+    const moveToDelayed = vi.fn(async () => {});
+    await expect(processor(job({ moveToDelayed }))).rejects.toMatchObject({ name: "DelayedError" });
+    expect(moveToDelayed).toHaveBeenCalledOnce();
+    expect(mockProcessScanJob).not.toHaveBeenCalled();
+    expect(mockReleaseSlot).not.toHaveBeenCalled();
+    expect(mockReleaseLock).toHaveBeenCalledOnce();
+  });
+
+  it("releases both leases when scan processing fails", async () => {
+    const processor = await startedProcessor();
+    mockProcessScanJob.mockRejectedValueOnce(new Error("scan failure"));
+    await expect(processor(job())).rejects.toThrow("scan failure");
+    expect(mockReleaseSlot).toHaveBeenCalledOnce();
+    expect(mockReleaseLock).toHaveBeenCalledWith("pr-scan:org/api:7", "lease");
+  });
 
   it("marks the job processing, then completed with the mapped verdict", async () => {
     mockProcessScanJob.mockImplementation(async (_data, onProgress) => {

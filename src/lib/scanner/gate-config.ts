@@ -291,10 +291,18 @@ export interface GateConfig {
   unicodeRulesEnabled?: boolean;
   unicodeAllowPatterns?: string[];
   ssrfRulesEnabled?: boolean;
+  openRedirectRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
+  pullRequestReview?: {
+    enabled?: boolean;
+    blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
+    dismissOnPass?: boolean;
+    blockedMessage?: string;
+    passedMessage?: string;
+  };
 }
 
 export interface RulesConfig {
@@ -318,6 +326,13 @@ export interface RulesConfig {
         allowPatterns?: string[];
       };
   ssrf?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  openRedirect?:
     | boolean
     | {
         enabled?: boolean;
@@ -351,6 +366,13 @@ export interface SecureFlowConfig {
         allowPatterns?: string[];
       };
   ssrf?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  openRedirect?:
     | boolean
     | {
         enabled?: boolean;
@@ -510,6 +532,9 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   const sameUnicode = gate.unicodeRulesEnabled === undefined || gate.unicodeRulesEnabled === true;
   // #2162: SSRF rules checks
   const sameSsrf = gate.ssrfRulesEnabled === undefined || gate.ssrfRulesEnabled === true;
+  // #2161: open redirect rules checks
+  const sameOpenRedirect =
+    gate.openRedirectRulesEnabled === undefined || gate.openRedirectRulesEnabled === true;
   const noUnicodeAllowPatterns =
     !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
@@ -536,6 +561,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     samePatterns &&
     sameUnicode &&
     sameSsrf &&
+    sameOpenRedirect &&
     noUnicodeAllowPatterns &&
     noDisabledRules
   );
@@ -1044,6 +1070,26 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let openRedirectRulesEnabled: boolean | undefined = undefined;
+  const rawOpenRedirect =
+    root.openRedirect ??
+    (root as Record<string, unknown>).openRedirectRules ??
+    gateObj.openRedirect ??
+    (gateObj as Record<string, unknown>).openRedirectRules ??
+    rawRulesObj?.openRedirect ??
+    (rawRulesObj as Record<string, unknown>)?.openRedirectRules;
+  if (rawOpenRedirect === false || gateObj.openRedirectRulesEnabled === false) {
+    openRedirectRulesEnabled = false;
+  } else if (
+    typeof rawOpenRedirect === "object" &&
+    rawOpenRedirect !== null &&
+    !Array.isArray(rawOpenRedirect)
+  ) {
+    if ((rawOpenRedirect as Record<string, unknown>).enabled === false) {
+      openRedirectRulesEnabled = false;
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1099,6 +1145,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawSsrf as Record<string, unknown>).disabledRules);
   }
 
+  if (
+    typeof rawOpenRedirect === "object" &&
+    rawOpenRedirect !== null &&
+    !Array.isArray(rawOpenRedirect)
+  ) {
+    collectRules((rawOpenRedirect as Record<string, unknown>).disabled);
+    collectRules((rawOpenRedirect as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1107,7 +1162,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "patterns" &&
         key !== "patternRules" &&
         key !== "unicode" &&
-        key !== "unicodeRules"
+        key !== "unicodeRules" &&
+        key !== "ssrf" &&
+        key !== "ssrfRules" &&
+        key !== "openRedirect" &&
+        key !== "openRedirectRules"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1266,6 +1325,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(unicodeRulesEnabled !== undefined ? { unicodeRulesEnabled } : {}),
     ...(unicodeAllowPatterns && unicodeAllowPatterns.length > 0 ? { unicodeAllowPatterns } : {}),
     ...(ssrfRulesEnabled !== undefined ? { ssrfRulesEnabled } : {}),
+    ...(openRedirectRulesEnabled !== undefined ? { openRedirectRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -1370,6 +1430,28 @@ export function resolveSsrfRuleOptions(config?: GateConfig | null): {
     disabled.includes("SEC_SSRF") ||
     disabled.includes("ssrf") ||
     disabled.includes("ssrfRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic Open Redirect security rules from gate config (#2161).
+ */
+export function resolveOpenRedirectRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.openRedirectRulesEnabled === false ||
+    disabled.includes("SEC_OPEN_REDIRECT") ||
+    disabled.includes("open-redirect") ||
+    disabled.includes("openRedirect");
   return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
