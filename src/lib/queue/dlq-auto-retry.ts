@@ -143,54 +143,15 @@ export async function retryDlqJob(job: DlqJobLike): Promise<RetryOutcome> {
     };
   }
 
-  let removed = false;
-
   try {
-    // Remove from DLQ first — worst case is a lost retry the operator can
-    // observe, rather than a duplicate in both queues.
-    await job.remove();
-    removed = true;
-    // The count rides on the job so a re-failure lands back in the DLQ with it
-    // (see the worker's `failed` handler); otherwise it restarts at 0 and the
-    // limit below is never reached.
+    // Keep the recovery record until the main queue accepts the replay.
     await addWebhookJob(
       { ...payload, dlqAutoRetryCount: autoRetryCount + 1 },
       requeueOptionsFor(payload),
     );
-
+    await job.remove();
     return { jobId: descriptor.jobId, result: "requeued" };
   } catch (err) {
-    if (!removed) {
-      // The entry is still in the DLQ; re-inserting would duplicate it.
-      return {
-        jobId: descriptor.jobId,
-        result: "failed",
-        reason: err instanceof Error ? err.message : String(err),
-      };
-    }
-
-    // Re-insert with incremented counter and a deferred `nextRetryAt` so the
-    // job is not picked up again immediately.
-    const nextCount = autoRetryCount + 1;
-    const nextRetryAt = computeNextRetryAt(nextCount).toISOString();
-
-    try {
-      await webhookDLQ.add(
-        "process-webhook-dlq",
-        {
-          ...(data ?? {}),
-          autoRetryCount: nextCount,
-          nextRetryAt,
-        },
-        { attempts: 1 },
-      );
-    } catch (reinsertErr) {
-      log.error("[DLQ Worker] Failed to re-insert job after retry error", {
-        jobId: descriptor.jobId,
-        reason: reinsertErr instanceof Error ? reinsertErr.message : String(reinsertErr),
-      });
-    }
-
     return {
       jobId: descriptor.jobId,
       result: "failed",
@@ -198,7 +159,6 @@ export async function retryDlqJob(job: DlqJobLike): Promise<RetryOutcome> {
     };
   }
 }
-
 // ---------------------------------------------------------------------------
 // Polling loop
 // ---------------------------------------------------------------------------
