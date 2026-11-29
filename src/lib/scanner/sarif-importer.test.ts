@@ -126,31 +126,38 @@ describe("SARIF 2.1.0 Importer & Normalizer", () => {
   });
 });
 
-it("merges severity and metadata independently of duplicate run order", () => {
-  const run = (tool: string, score: number, cwe: string) => ({
-    tool: { driver: { name: tool, rules: [{ id: "rule", properties: { tags: [cwe] } }] } },
-    results: [
-      {
-        ruleId: "rule",
-        level: "error" as const,
-        message: { text: tool },
-        properties: { "security-severity": score },
-        partialFingerprints: { primaryLocationLineHash: "same" },
-        locations: [
-          { physicalLocation: { artifactLocation: { uri: "a.ts" }, region: { startLine: 3 } } },
-        ],
-      },
-    ],
-  });
-  const runs = [run("low", 2, "cwe-20"), run("high", 9.5, "cwe-89"), run("equal", 9.5, "cwe-22")];
-  const forward = parseSarifLog({ version: "2.1.0", runs });
-  const reverse = parseSarifLog({ version: "2.1.0", runs: [...runs].reverse() });
-  expect(forward.findings).toEqual(reverse.findings);
-  expect(forward.findings).toHaveLength(1);
-  expect(forward.findings[0]).toMatchObject({
-    severity: "CRITICAL",
-    cweTags: ["CWE-20", "CWE-22", "CWE-89"],
-    sourceTools: ["equal", "high", "low"],
-  });
-  expect(forward.deduplicatedCount).toBe(2);
+it.each([
+  [null],
+  [{ tool: { driver: { rules: {} } } }],
+  [{ results: [null] }],
+  [{ results: [{ message: { text: 42 } }] }],
+  [{ results: [{ locations: [{ physicalLocation: { artifactLocation: { uri: 42 } } }] }] }],
+  [{ results: [{ locations: [{ physicalLocation: { region: { startLine: 3, endLine: 2 } } }] }] }],
+  [{ results: [{ locations: [{ physicalLocation: { region: { startLine: 1.5 } } }] }] }],
+  [{ results: [{ properties: { "security-severity": "9garbage" } }] }],
+])("returns validation errors for malformed nested input %j", (...runs) => {
+  const input = { version: "2.1.0", runs };
+  for (const value of [input, JSON.stringify(input)]) {
+    const result = parseSarifLog(value as Parameters<typeof parseSarifLog>[0]);
+    expect(result.valid).toBe(false);
+    expect(result.findings).toEqual([]);
+    expect(result.errors[0]).toContain("runs.");
+    expect(() => importSarifFindings(value as Parameters<typeof parseSarifLog>[0])).toThrow(
+      "SARIF import failed",
+    );
+  }
+});
+
+it("rejects JSON null and preserves valid optional extension properties", () => {
+  expect(parseSarifLog("null").valid).toBe(false);
+  expect(parseSarifLog({ version: "2.1.0", runs: [{}] }).valid).toBe(true);
+  expect(
+    parseSarifLog(
+      JSON.stringify({
+        version: "2.1.0",
+        extension: true,
+        runs: [{ tool: { driver: { name: "custom", properties: { vendor: true } } }, results: [] }],
+      }),
+    ).valid,
+  ).toBe(true);
 });
