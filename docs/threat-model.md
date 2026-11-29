@@ -391,3 +391,7 @@ The process-local outbound webhook circuit breaker reserves one outstanding reco
 ### PR scan lease fencing
 
 Scan workers check lease ownership before publication and durable result writes. A definitive renewal failure or expiry of the last confirmed lease lifetime stops that execution. Transient renewal errors are tolerated within the confirmed lifetime. Clock pauses and slow renewals are treated conservatively. Token-checked release prevents a stale worker from deleting its successor's lock. This guard cannot undo an external request already in flight when a lease is lost.
+
+### Interrupted scan recovery
+
+Shutdown marks executions interrupted before releasing their PR lease or transferring queue ownership. Publication guards stop the original processor before new results are posted. The original active BullMQ job is moved to delayed with its lock token, preserving its ID and payload. A failed transition retains the in-flight recovery entry and original durable queue job for another attempt or stalled-job recovery after process exit. Concurrent shutdown handlers share one handoff operation.
