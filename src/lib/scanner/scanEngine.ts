@@ -27,6 +27,7 @@ import {
 import { App } from "octokit";
 import { logger } from "@/lib/logger";
 import { postScanCheckRun } from "./check-run";
+import { assertCurrentPullRequestHead } from "./pull-request-head";
 import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
 export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
 import {
@@ -230,6 +231,16 @@ export async function processScanJob(
     ...(customOctokit ? { Octokit: customOctokit } : {}),
   });
   const octokit = await appClient.getInstallationOctokit(parseInstallationId(installationId));
+
+  const assertCurrentHead = async () => {
+    const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+    await assertCurrentPullRequestHead(
+      (coordinates) => octokit.rest.pulls.get(coordinates),
+      { owner, repo, pull_number: prNumber },
+      headSha,
+    );
+  };
+  if (report || persist) await assertCurrentHead();
 
   let repositoryGateConfig: GateConfig = { ...DEFAULT_GATE_CONFIG };
   let repositoryIgnoreConfig: SecureFlowIgnoreConfig = {
@@ -891,6 +902,8 @@ export async function processScanJob(
       }
     }
   }
+
+  if (report || persist) await assertCurrentHead();
 
   let decision = iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
 
