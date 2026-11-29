@@ -238,6 +238,8 @@ class ScanWorkerPool {
     await updateScanJobProgress(scanJobId, {
       status: "PROCESSING",
       startedAt: new Date(),
+      completedAt: null,
+      error: null,
     });
 
     // Report initial progress
@@ -300,17 +302,26 @@ class ScanWorkerPool {
       // maps the scanner's verdict onto a `PolicyDecision` member — writing
       // `'REVIEW REQUIRED'` here is what made this update throw, and the catch
       // below then marked a perfectly good scan FAILED and re-ran it (#747).
-      await updateScanJobProgress(scanJobId, scanJobCompletion(result));
+      await updateScanJobProgress(scanJobId, { ...scanJobCompletion(result), error: null });
 
       return { scanJobId };
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : "Unknown error";
 
-      // Mark as failed
+      const failure =
+        err instanceof ScanPersistenceError || err instanceof InvalidInstallationIdError
+          ? new UnrecoverableError(errorMessage)
+          : err;
+      // BullMQ increments attemptsMade after the processor rejects. Use the
+      // impending count here and the recorded count in the failed event.
+      const terminal = isFinalFailure(
+        { attemptsMade: job.attemptsMade + 1, opts: job.opts },
+        failure instanceof Error ? failure : {},
+      );
       await updateScanJobProgress(scanJobId, {
-        status: "FAILED",
+        status: terminal ? "FAILED" : "PENDING",
         error: errorMessage,
-        completedAt: new Date(),
+        completedAt: terminal ? new Date() : null,
       }).catch(() => {});
 
       // Two failures are worth failing on the first pass rather than after the
@@ -320,11 +331,7 @@ class ScanWorkerPool {
       //  - a persistence failure happens *after* the check run and the PR
       //    comment have already been posted, so retrying duplicates both while
       //    repeating the LLM spend, and cannot fix a rejected write.
-      if (err instanceof ScanPersistenceError || err instanceof InvalidInstallationIdError) {
-        throw new UnrecoverableError(errorMessage);
-      }
-
-      throw err;
+      throw failure;
     } finally {
       unregisterInFlightScan(poolScanId);
     }
