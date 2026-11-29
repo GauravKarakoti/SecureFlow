@@ -45,11 +45,13 @@ import { runUnicodeSecurityRules } from "@/lib/rules/unicode-rules";
 import { runObfuscationSecurityRules } from "@/lib/rules/obfuscation-rules";
 import { runOutboundSecurityRules } from "@/lib/rules/outbound-rules";
 import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
+import { runSsrfSecurityRules } from "@/lib/rules/ssrf-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
   resolveUnicodeRuleOptions,
   resolveLicenseRuleOptions,
+  resolveSsrfRuleOptions,
 } from "./gate-config";
 // From the side-effect-free helper, not `@/lib/queue/worker`: that module
 // constructs the webhook BullMQ Worker when it is imported, so importing the
@@ -776,6 +778,31 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = sf;
     } else {
       allFindings.push(sf);
+    }
+  }
+
+  // Ensure deterministic SSRF detection rules are present (#2162)
+  const ssrfOptions = resolveSsrfRuleOptions(repositoryGateConfig);
+  const ssrfFindings = runSsrfSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: ssrfOptions.enabled,
+    disabledRules: ssrfOptions.disabledRules,
+  });
+  for (const ssrf of ssrfFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ssrf.fileLocation && f.lineStart === ssrf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ssrf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ssrf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ssrf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ssrf;
+    } else {
+      allFindings.push(ssrf);
     }
   }
 
