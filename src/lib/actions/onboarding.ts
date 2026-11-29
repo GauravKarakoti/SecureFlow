@@ -13,6 +13,9 @@ export interface OnboardingStatus {
   policyEnabled: boolean;
   firstScanCompleted: boolean;
   allComplete: boolean;
+  permissionsValid?: boolean;
+  missingPermissions?: string[];
+  extraPermissions?: string[];
 }
 
 export interface TestWebhookResult {
@@ -68,6 +71,30 @@ export async function getOnboardingStatus(
   const allComplete =
     appInstalled && repoConnected && webhookReceived && policyEnabled && firstScanCompleted;
 
+  let permissionsValid: boolean | undefined = undefined;
+  let missingPermissions: string[] | undefined = undefined;
+  let extraPermissions: string[] | undefined = undefined;
+
+  // Audit permissions if App credentials are present (#2101)
+  try {
+    const { getGitHubAppCredentials, createGitHubAppClient } = await import("@/lib/github/app-auth");
+    const { auditInstallationPermissions } = await import("@/lib/github/permissions-audit");
+    const creds = getGitHubAppCredentials();
+    if (creds.appId && creds.privateKey) {
+      const app = createGitHubAppClient();
+      const { data: appData } = await app.octokit.rest.apps.getAuthenticated();
+      const perms = (appData as any)?.permissions as Record<string, string>;
+      if (perms) {
+        const audit = auditInstallationPermissions(perms);
+        permissionsValid = audit.isValid;
+        missingPermissions = audit.missingPermissions.map((m) => `${m.permission}:${m.required}`);
+        extraPermissions = audit.extraPermissions.map((e) => `${e.permission}:${e.granted}`);
+      }
+    }
+  } catch {
+    // If GitHub App credentials aren't set or network unavailable, leave undefined
+  }
+
   return {
     appInstalled,
     repoConnected,
@@ -75,6 +102,7 @@ export async function getOnboardingStatus(
     policyEnabled,
     firstScanCompleted,
     allComplete,
+    ...(permissionsValid !== undefined ? { permissionsValid, missingPermissions, extraPermissions } : {}),
   };
 }
 
