@@ -89,6 +89,27 @@ function findingIdentityKey(finding: BaselineFindingLike): string {
   return `loc:${finding.type.trim().toUpperCase()}|${normalizedPath}|${finding.lineStart ?? 0}`;
 }
 
+/** One representative per logical identity, ordered independently of input order. */
+function canonicalFindings<T extends BaselineFindingLike>(findings: T[]): Map<string, T> {
+  const result = new Map<string, T>();
+  const metadataKey = (finding: T) =>
+    JSON.stringify(Object.entries(finding).sort(([a], [b]) => a.localeCompare(b)));
+  for (const finding of findings) {
+    const key = findingIdentityKey(finding);
+    const previous = result.get(key);
+    const rank = SEVERITY_RANK[normalizeSev(finding.severity)];
+    const previousRank = previous ? SEVERITY_RANK[normalizeSev(previous.severity)] : -1;
+    if (
+      !previous ||
+      rank > previousRank ||
+      (rank === previousRank && metadataKey(finding) < metadataKey(previous))
+    ) {
+      result.set(key, finding);
+    }
+  }
+  return new Map([...result.entries()].sort(([a], [b]) => a.localeCompare(b)));
+}
+
 /**
  * Diff current scan findings against baseline findings and evaluate regression gate policy.
  */
@@ -101,10 +122,8 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
   const failOnSeverityEscalation = policy.failOnSeverityEscalation ?? true;
   const maxNewHigh = policy.maxNewHigh ?? 0;
 
-  const baselineMap = new Map<string, T>();
-  for (const item of baselineFindings) {
-    baselineMap.set(findingIdentityKey(item), item);
-  }
+  const baselineMap = canonicalFindings(baselineFindings);
+  const currentMap = canonicalFindings(currentFindings);
 
   const matchedBaselineKeys = new Set<string>();
   const newFindings: T[] = [];
@@ -115,7 +134,7 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
     currentSeverity: BaselineSeverity;
   }> = [];
 
-  for (const current of currentFindings) {
+  for (const current of currentMap.values()) {
     const key = findingIdentityKey(current);
     const prev = baselineMap.get(key);
     if (!prev) {
@@ -149,7 +168,7 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
     (f) => normalizeSev(f.severity) === "CRITICAL",
   ).length;
   const newHighCount = newFindings.filter((f) => normalizeSev(f.severity) === "HIGH").length;
-  const netDelta = currentFindings.length - baselineFindings.length;
+  const netDelta = currentMap.size - baselineMap.size;
 
   const blockReasons: string[] = [];
   if (failOnNewCritical && newCriticalCount > 0) {
@@ -182,8 +201,9 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
     verdict: blockReasons.length > 0 ? "BLOCK" : "PASS",
     blockReasons,
     summary: {
-      baselineTotal: baselineFindings.length,
-      currentTotal: currentFindings.length,
+      // Totals describe logical findings after duplicate reconciliation.
+      baselineTotal: baselineMap.size,
+      currentTotal: currentMap.size,
       newCount: newFindings.length,
       persistentCount: persistentFindings.length,
       resolvedCount: resolvedFindings.length,
