@@ -60,6 +60,8 @@ export class CircuitBreaker {
   private totalFailures = 0;
   private totalSuccesses = 0;
   private totalTripped = 0;
+  private generation = 0;
+  private probeInFlight = false;
 
   readonly failureThreshold: number;
   readonly cooldownMs: number;
@@ -85,6 +87,8 @@ export class CircuitBreaker {
       const elapsed = this.now() - this.openedAt;
       if (elapsed >= this.cooldownMs) {
         this.state = "HALF_OPEN";
+        this.generation++;
+        this.probeInFlight = false;
         this.consecutiveSuccesses = 0;
       }
     }
@@ -98,7 +102,25 @@ export class CircuitBreaker {
    */
   isAllowed(): boolean {
     const currentState = this.getState();
-    return currentState !== "OPEN";
+    return currentState !== "OPEN" && !(currentState === "HALF_OPEN" && this.probeInFlight);
+  }
+
+  /** Reserve a request and settle it once. Responses from older states are ignored. */
+  tryAcquire(): { complete: (success: boolean) => void } | null {
+    if (!this.isAllowed()) return null;
+    const generation = this.generation;
+    if (this.state === "HALF_OPEN") this.probeInFlight = true;
+    let completed = false;
+    return {
+      complete: (success) => {
+        if (completed) return;
+        completed = true;
+        if (generation !== this.generation) return;
+        this.probeInFlight = false;
+        if (success) this.recordSuccess();
+        else this.recordFailure();
+      },
+    };
   }
 
   /**
@@ -123,6 +145,7 @@ export class CircuitBreaker {
       this.consecutiveSuccesses++;
       if (this.consecutiveSuccesses >= this.successThreshold) {
         this.state = "CLOSED";
+        this.generation++;
         this.consecutiveFailures = 0;
         this.consecutiveSuccesses = 0;
         this.openedAt = null;
@@ -143,6 +166,7 @@ export class CircuitBreaker {
     if (this.state === "HALF_OPEN") {
       // Canary/probe failed: trip immediately back to OPEN
       this.state = "OPEN";
+      this.generation++;
       this.openedAt = timestamp;
       this.consecutiveSuccesses = 0;
       this.totalTripped++;
@@ -150,6 +174,7 @@ export class CircuitBreaker {
       this.consecutiveFailures++;
       if (this.consecutiveFailures >= this.failureThreshold) {
         this.state = "OPEN";
+        this.generation++;
         this.openedAt = timestamp;
         this.totalTripped++;
       }
@@ -163,6 +188,8 @@ export class CircuitBreaker {
    * Manually reset the circuit breaker back to healthy CLOSED state.
    */
   reset(): void {
+    this.generation++;
+    this.probeInFlight = false;
     this.state = "CLOSED";
     this.consecutiveFailures = 0;
     this.consecutiveSuccesses = 0;
