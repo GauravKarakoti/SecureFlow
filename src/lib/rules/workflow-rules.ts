@@ -110,14 +110,16 @@ export interface WorkflowLine {
 }
 
 /**
- * Checks whether a given path is a GitHub Actions workflow file.
- * Only files under `.github/workflows/` with .yml or .yaml extension match.
+ * Checks whether a given path is a GitHub Actions or CI workflow file.
+ * Matches workflow files under `.github/workflows/`, `workflows/`, or `.workflows/` with .yml or .yaml extension.
  */
 export function isWorkflowFile(filename: string): boolean {
   if (!filename) return false;
   const normalized = filename.replace(/\\/g, "/").replace(/^\.?\//, "");
   return (
-    normalized.startsWith(".github/workflows/") &&
+    (normalized.startsWith(".github/workflows/") ||
+      normalized.startsWith("workflows/") ||
+      normalized.startsWith(".workflows/")) &&
     (normalized.toLowerCase().endsWith(".yml") || normalized.toLowerCase().endsWith(".yaml"))
   );
 }
