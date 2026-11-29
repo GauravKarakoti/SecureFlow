@@ -502,6 +502,90 @@ describe("FairQueueScheduler (#1980)", () => {
       expect(retried?.attemptsMade).toBe(1);
     });
 
+    it("cancels delayed retries on clear and permits a fresh job with the same ID", () => {
+      const scheduler = new FairQueueScheduler({ clock, retryDelayMs: 100 });
+      const job: FairJob = {
+        id: "retry-job",
+        installationId: "old",
+        repositoryFullName: "org/repo",
+        prNumber: 1,
+      };
+      scheduler.enqueue(job);
+      scheduler.failJob(job.id, new Error("temporary"));
+      expect(clock.hasPendingTimers()).toBe(true);
+      scheduler.clear();
+      expect(clock.hasPendingTimers()).toBe(false);
+      scheduler.enqueue({ ...job, installationId: "new", prNumber: 2 });
+      clock.advance(100);
+      expect(scheduler.getActiveJob(job.id)).toMatchObject({
+        installationId: "new",
+        prNumber: 2,
+      });
+      expect(scheduler.getTotalWaiting()).toBe(0);
+    });
+
+    it("ignores a stale retry callback even if the clock could not cancel it", () => {
+      const scheduler = new FairQueueScheduler({ clock, retryDelayMs: 100 });
+      const job: FairJob = {
+        id: "retry-job",
+        installationId: "old",
+        repositoryFullName: "org/repo",
+        prNumber: 1,
+      };
+      scheduler.enqueue(job);
+      scheduler.failJob(job.id, new Error("temporary"));
+      vi.spyOn(clock, "clearTimeout").mockImplementation(() => {});
+      scheduler.clear();
+      scheduler.clear();
+      scheduler.enqueue({ ...job, installationId: "new", prNumber: 2 });
+      clock.advance(100);
+      expect(scheduler.getActiveJob(job.id)?.installationId).toBe("new");
+      expect(scheduler.getTotalWaiting()).toBe(0);
+    });
+
+    it("cancels a pending retry when its ID is replaced", () => {
+      const scheduler = new FairQueueScheduler({ clock, retryDelayMs: 100 });
+      const job: FairJob = {
+        id: "retry-job",
+        installationId: "old",
+        repositoryFullName: "org/repo",
+        prNumber: 1,
+      };
+      scheduler.enqueue(job);
+      scheduler.failJob(job.id, new Error("temporary"));
+      expect(scheduler.enqueue({ ...job, installationId: "new" }, { replaceExisting: true })).toBe(
+        true,
+      );
+      expect(clock.hasPendingTimers()).toBe(false);
+      clock.advance(100);
+      expect(scheduler.getActivePerInstallation()).toEqual({ new: 1 });
+    });
+
+    it("ignores an old executor completion after clear and reuse of its ID", async () => {
+      let finishOld!: () => void;
+      const oldResult = new Promise<void>((resolve) => {
+        finishOld = resolve;
+      });
+      const scheduler = new FairQueueScheduler({
+        clock,
+        executor: (job) => (job.installationId === "old" ? oldResult : new Promise(() => {})),
+      });
+      const job: FairJob = {
+        id: "reused",
+        installationId: "old",
+        repositoryFullName: "org/repo",
+        prNumber: 1,
+      };
+      scheduler.enqueue(job);
+      await Promise.resolve();
+      scheduler.clear();
+      scheduler.enqueue({ ...job, installationId: "new", prNumber: 2 });
+      finishOld();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(scheduler.getActiveJob(job.id)?.installationId).toBe("new");
+      expect(scheduler.getCompletedJobs()).toEqual([]);
+    });
+
     it("routes exhausted jobs to DLQ and frees capacity for waiting jobs", () => {
       const deadLetterSink: FairJob[] = [];
       const scheduler = new FairQueueScheduler({
