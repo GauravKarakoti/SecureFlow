@@ -11,8 +11,13 @@
  *   scanWorkerPool.stop();    // Graceful shutdown
  */
 
-import { Worker, Job, UnrecoverableError } from "bullmq";
+import { Worker, Job, DelayedError, UnrecoverableError } from "bullmq";
 import { redis } from "./redis";
+import { acquireLock, releaseLock, startLockHeartbeat } from "./lock";
+import {
+  acquireInstallationScanSlot,
+  INSTALLATION_SLOT_RETRY_MS,
+} from "./installation-scan-capacity";
 import { scanDLQ, type ScanJobData, updateScanJobProgress } from "./scanQueue";
 import { processScanJob } from "@/lib/scanner/scanEngine";
 import { logger } from "@/lib/logger";
@@ -39,6 +44,7 @@ const SCAN_JOB_TIMEOUT_MS = 600_000; // 10 minutes
  * and the default 30 s applied, against a `lockDuration` of ten minutes.
  */
 const STALLED_CHECK_INTERVAL_MS = 60_000;
+const PR_LOCK_MS = 60_000;
 
 /**
  * Whether BullMQ is done with a failed job: its attempts are used up, or it
@@ -93,8 +99,29 @@ class ScanWorkerPool {
 
     this.worker = new Worker<ScanJobData>(
       "vulnerability-scans",
-      async (job: Job<ScanJobData>) => {
-        return await this.processJob(job);
+      async (job: Job<ScanJobData>, token?: string) => {
+        const lockKey = `pr-scan:${job.data.repositoryFullName}:${job.data.prNumber}`;
+        const lockToken = await acquireLock(lockKey, PR_LOCK_MS);
+        if (!lockToken) {
+          await job.moveToDelayed(Date.now() + INSTALLATION_SLOT_RETRY_MS, token);
+          throw new DelayedError();
+        }
+        const heartbeat = startLockHeartbeat(lockKey, lockToken, PR_LOCK_MS);
+        try {
+          const release = await acquireInstallationScanSlot(job.data.installationId);
+          if (!release) {
+            await job.moveToDelayed(Date.now() + INSTALLATION_SLOT_RETRY_MS, token);
+            throw new DelayedError();
+          }
+          try {
+            return await this.processJob(job);
+          } finally {
+            await release();
+          }
+        } finally {
+          heartbeat.stop();
+          await releaseLock(lockKey, lockToken);
+        }
       },
       {
         connection: redis as any,
