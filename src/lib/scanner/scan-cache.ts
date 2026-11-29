@@ -9,6 +9,9 @@
  */
 
 import { createHash } from "node:crypto";
+import { z } from "zod";
+import { SEVERITY_ORDER } from "@/lib/severity";
+import { CONFIDENCE_LEVELS } from "@/lib/confidence";
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/redis";
 import { parseUnifiedPatch, renderNumberedLines } from "@/lib/armor/diff";
@@ -155,6 +158,44 @@ export interface CachedScanData {
   cachedAt: string;
 }
 
+const cachedFindingSchema = z
+  .object({
+    type: z.string(),
+    severity: z.enum(SEVERITY_ORDER),
+    description: z.string(),
+    fileLocation: z.string(),
+    codeSnippet: z.string(),
+    lineStart: z.number().int().positive().optional(),
+    lineEnd: z.number().int().positive().optional(),
+    dynamicFingerprint: z.string().optional(),
+    signatureVersion: z.string().optional(),
+    matchedSignatures: z.array(z.string()).optional(),
+    isZeroDay: z.boolean().optional(),
+    language: z.string().optional(),
+    framework: z.string().optional(),
+    confidence: z.enum(CONFIDENCE_LEVELS).optional(),
+    confidenceReason: z.string().optional(),
+    remediation: z.string().optional(),
+    fingerprint: z.string().optional(),
+    cwe: z.string().optional(),
+    verificationStatus: z.enum(["CONFIRMED", "REJECTED", "UNVERIFIED"]).optional(),
+    verificationReason: z.string().optional(),
+    verificationRawResponse: z.string().optional(),
+    policyName: z.string().optional(),
+    helpUrl: z.string().optional(),
+    guidance: z.string().optional(),
+  })
+  .passthrough()
+  .refine(
+    (finding) => finding.lineEnd === undefined || finding.lineEnd >= (finding.lineStart ?? 1),
+  );
+const cachedFindingsSchema = z.array(cachedFindingSchema);
+
+function parseCachedFindings(value: unknown): ScanFinding[] | null {
+  const result = cachedFindingsSchema.safeParse(value);
+  return result.success ? result.data : null;
+}
+
 /**
  * Attempt to retrieve cached findings by cache key.
  * Checks Redis first if configured; falls back to Prisma `ScanCache`.
@@ -172,8 +213,8 @@ export async function getCachedScan(
       const cached = await redisClient.get(key);
       if (cached) {
         const parsed = JSON.parse(cached) as CachedScanData | ScanFinding[];
-        if (Array.isArray(parsed)) return parsed;
-        if (parsed && Array.isArray(parsed.findings)) return parsed.findings;
+        const findings = parseCachedFindings(Array.isArray(parsed) ? parsed : parsed?.findings);
+        if (findings) return findings;
       }
     } catch (err) {
       console.warn("[SCAN_CACHE] Redis read failed, checking database fallback:", err);
@@ -195,6 +236,9 @@ export async function getCachedScan(
           return null;
         }
 
+        const findings = parseCachedFindings(JSON.parse(record.findingsJson));
+        if (!findings) return null;
+
         db.scanCache
           .update({
             where: { cacheKey: key },
@@ -205,8 +249,7 @@ export async function getCachedScan(
           })
           .catch(() => {});
 
-        const parsed = JSON.parse(record.findingsJson) as ScanFinding[];
-        return Array.isArray(parsed) ? parsed : null;
+        return findings;
       }
     } catch (err) {
       console.warn("[SCAN_CACHE] Database read failed:", err);
