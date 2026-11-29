@@ -2903,6 +2903,108 @@ paths:
         "429":
           description: Rate limit exceeded
 
+  /api/integrations/teamwork-graph:
+    get:
+      summary: Query Atlassian Teamwork Graph and connected security context
+      description: |
+        Fetches organizational context (goals, related Jira issues, Confluence decision docs,
+        deployments, and contributors) from Atlassian Teamwork Graph alongside scoped SecureFlow
+        findings and evaluates context-aware gate recommendations.
+      operationId: getTeamworkGraphContext
+      tags:
+        - Integrations
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: issueKey
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Jira issue key (e.g. SEC-42)
+        - name: entityAri
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Atlassian Resource Identifier (ARI)
+        - name: repositoryId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional SecureFlow repository filter ID
+        - name: target
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Repository, issue, or service identifier
+      responses:
+        "200":
+          description: Connected Teamwork Graph context and risk recommendation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  target:
+                    type: string
+        "401":
+          description: Unauthorized
+    post:
+      summary: Push structured SecureFlow context nodes and relationships
+      description: |
+        Builds sanitized Teamwork Graph remote-link/finding objects and relationships
+        from scoped SecureFlow findings and pushes them to the configured Atlassian
+        Teamwork Graph ingestion endpoint.
+      operationId: pushTeamworkGraphContext
+      tags:
+        - Integrations
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                repositoryId:
+                  type: string
+                issueKey:
+                  type: string
+                entityAri:
+                  type: string
+                target:
+                  type: string
+                findingIds:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Context synchronization result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        "400":
+          description: Invalid JSON request body
+        "401":
+          description: Unauthorized
+        "403":
+          description: Permission denied
+        "429":
+          description: Rate limit exceeded
+
 tags:
   - name: SBOM
     description: Software Bill of Materials scanning
@@ -2930,3 +3032,5 @@ tags:
     description: Health and API metadata
   - name: Policies
     description: Security policy configuration and effectiveness analysis
+  - name: Integrations
+    description: Atlassian Teamwork Graph and ecosystem integrations
