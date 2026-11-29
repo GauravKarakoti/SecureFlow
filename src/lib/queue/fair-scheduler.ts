@@ -154,6 +154,11 @@ export class FairQueueScheduler {
       if (!options.replaceExisting) {
         return false;
       }
+      // A running executor still owns this ID and its completion callback.
+      // Replacing it would overwrite activeJobs while the old PR lock remains held.
+      if (this.activeJobs.has(job.id)) {
+        return false;
+      }
       this.removeJobFromWaiting(job.id);
     }
 

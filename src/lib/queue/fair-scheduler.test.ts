@@ -413,6 +413,59 @@ describe("FairQueueScheduler (#1980)", () => {
       expect(scheduler.enqueue(job)).toBe(false);
       expect(scheduler.getTotalActive()).toBe(1);
     });
+
+    it("rejects replacement of an active ID and keeps its PR lock until completion", () => {
+      const scheduler = new FairQueueScheduler({ concurrencyLimit: 2, clock });
+      const original: FairJob = {
+        id: "delivery-1",
+        installationId: "original",
+        repositoryFullName: "org/repo",
+        prNumber: 1,
+      };
+      scheduler.enqueue(original);
+      expect(
+        scheduler.enqueue(
+          { ...original, installationId: "replacement", prNumber: 2 },
+          { replaceExisting: true },
+        ),
+      ).toBe(false);
+      expect(scheduler.getActiveJob(original.id)).toMatchObject({
+        installationId: "original",
+        prNumber: 1,
+      });
+      expect(scheduler.getTotalWaiting()).toBe(0);
+      expect(scheduler.getActivePerInstallation()).toEqual({ original: 1 });
+
+      const follower = { ...original, id: "follower" };
+      scheduler.enqueue(follower);
+      expect(scheduler.getTotalWaiting()).toBe(1);
+      scheduler.completeJob(original.id);
+      expect(scheduler.getActiveJob(follower.id)?.status).toBe("active");
+      expect(scheduler.getTotalActive()).toBe(1);
+      scheduler.completeJob(follower.id);
+      expect(scheduler.enqueue({ ...original, prNumber: 2 }, { replaceExisting: true })).toBe(true);
+    });
+
+    it("still replaces waiting jobs with the same ID", () => {
+      const scheduler = new FairQueueScheduler({ concurrencyLimit: 1, clock });
+      scheduler.enqueue({
+        id: "blocker",
+        installationId: "one",
+        repositoryFullName: "org/repo",
+        prNumber: 1,
+      });
+      const waiting: FairJob = {
+        id: "delivery-2",
+        installationId: "one",
+        repositoryFullName: "org/repo",
+        prNumber: 2,
+      };
+      scheduler.enqueue(waiting);
+      expect(scheduler.enqueue({ ...waiting, prNumber: 3 }, { replaceExisting: true })).toBe(true);
+      expect(scheduler.getTotalWaiting()).toBe(1);
+      scheduler.completeJob("blocker");
+      expect(scheduler.getActiveJob(waiting.id)?.prNumber).toBe(3);
+    });
   });
 
   describe("Dead Letter Queue (DLQ) and Retries", () => {
