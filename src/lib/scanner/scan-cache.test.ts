@@ -234,6 +234,38 @@ describe("scan-cache", () => {
       expect(await getCachedScan("empty", { redisClient: mockRedis, db: mockDb })).toEqual([]);
       expect(mockDb.scanCache.findUnique).not.toHaveBeenCalled();
     });
+    it("preserves a refresh that wins the race with expired snapshot cleanup", async () => {
+      const key = "refresh-race";
+      const expiredAt = new Date(Date.now() - 1000);
+      dbStorage.set(key, { id: "old", findingsJson: "[]", expiresAt: expiredAt });
+      let cleanup!: () => void;
+      mockDb.scanCache.deleteMany.mockImplementation(
+        ({ where }: any) =>
+          new Promise((resolve) => {
+            cleanup = () => {
+              const current = dbStorage.get(where.cacheKey);
+              if (
+                current?.id === where.id &&
+                current?.expiresAt.getTime() === where.expiresAt.getTime()
+              )
+                dbStorage.delete(where.cacheKey);
+              resolve({ count: 0 });
+            };
+          }),
+      );
+      expect(await getCachedScan(key, { redisClient: null as any, db: mockDb })).toBeNull();
+      await setCachedScan(key, sampleFindings, 3600, { redisClient: null as any, db: mockDb });
+      cleanup();
+      expect(await getCachedScan(key, { redisClient: null as any, db: mockDb })).toEqual(
+        sampleFindings,
+      );
+    });
+
+    it("treats cleanup rejection as a nonfatal miss", async () => {
+      dbStorage.set("expired", { id: "old", findingsJson: "[]", expiresAt: new Date(0) });
+      mockDb.scanCache.deleteMany.mockRejectedValueOnce(new Error("database offline"));
+      expect(await getCachedScan("expired", { redisClient: null as any, db: mockDb })).toBeNull();
+    });
     it("returns null on cache miss", async () => {
       const key = scanCacheKey("non-existent-hash");
       const result = await getCachedScan(key, { redisClient: mockRedis, db: mockDb });
@@ -291,7 +323,9 @@ describe("scan-cache", () => {
 
       const result = await getCachedScan(key, { redisClient: null as any, db: mockDb });
       expect(result).toBeNull();
-      expect(mockDb.scanCache.delete).toHaveBeenCalledWith({ where: { cacheKey: key } });
+      expect(mockDb.scanCache.deleteMany).toHaveBeenCalledWith({
+        where: { id: "c-expired", cacheKey: key, expiresAt: expect.any(Date) },
+      });
     });
 
     it("invalidates cache entries on demand", async () => {
