@@ -226,4 +226,37 @@ describe("OnboardingChecklist component (#1787)", () => {
       });
     });
   });
+
+  describe("Permissions warnings (#2101)", () => {
+    it("renders permissions warning banner when permissions are invalid with missing items", () => {
+      const statusWithMissing: OnboardingStatus = {
+        ...emptyStatus,
+        permissionsValid: false,
+        missingPermissions: ["checks:write", "pull_requests:write"],
+      };
+
+      render(<OnboardingChecklist status={statusWithMissing} />);
+
+      expect(screen.getByTestId("checklist-permissions-warning")).toBeInTheDocument();
+      expect(screen.getByText("GitHub App Permissions Incomplete")).toBeInTheDocument();
+      expect(
+        screen.getByText("Missing: checks:write, pull_requests:write"),
+      ).toBeInTheDocument();
+    });
+
+    it("renders excess permissions notice when extra permissions exist", () => {
+      const statusWithExtra: OnboardingStatus = {
+        ...emptyStatus,
+        permissionsValid: false,
+        extraPermissions: ["administration:write", "secrets:read"],
+      };
+
+      render(<OnboardingChecklist status={statusWithExtra} />);
+
+      expect(screen.getByTestId("checklist-permissions-warning")).toBeInTheDocument();
+      expect(
+        screen.getByText("Excess granted: administration:write, secrets:read"),
+      ).toBeInTheDocument();
+    });
+  });
 });
