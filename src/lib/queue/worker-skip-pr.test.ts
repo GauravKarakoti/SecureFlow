@@ -1,3 +1,4 @@
+vi.mock("@/lib/github/throttling", () => ({ ThrottledOctokit: class {} }));
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Hoisted mock functions

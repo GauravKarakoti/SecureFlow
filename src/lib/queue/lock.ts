@@ -87,6 +87,13 @@ export interface LockHeartbeat {
   readonly lost: boolean;
 }
 
+export class ScanLeaseLostError extends Error {
+  constructor() {
+    super("Scan stopped because its distributed lease is no longer valid");
+    this.name = "ScanLeaseLostError";
+  }
+}
+
 /**
  * Keeps a lock's lease alive while the work it guards is still running.
  *
@@ -117,22 +124,36 @@ export function startLockHeartbeat(
   let stopped = false;
   let lost = false;
   let inFlight = false;
+  let expiresAt = Date.now() + ttlMs;
+  const markLost = () => {
+    if (lost || stopped) return;
+    lost = true;
+    stopped = true;
+    clearInterval(timer);
+    onLost?.();
+  };
 
   const timer = setInterval(async () => {
     // A slow Redis must not stack up overlapping renewals.
     if (stopped || inFlight) return;
+    if (Date.now() >= expiresAt) {
+      markLost();
+      return;
+    }
     inFlight = true;
+    const renewalStartedAt = Date.now();
 
     try {
       const extended = await extendLock(key, token, ttlMs);
       // `stopped` again: stop() may have been called while this was in flight, in
       // which case the lock was released on purpose and is not "lost".
       if (!extended && !stopped) {
-        lost = true;
-        stopped = true;
-        clearInterval(timer);
+        markLost();
         console.error(`[RedisLock] Lost the lock for key ${key} while still holding it.`);
-        onLost?.();
+      } else if (!stopped) {
+        // Network latency must not grant extra lifetime beyond Redis's lease.
+        if (Date.now() >= expiresAt) markLost();
+        else expiresAt = renewalStartedAt + ttlMs;
       }
     } catch (error) {
       console.warn(`[RedisLock] Could not renew the lock for key ${key}, will retry:`, error);
@@ -150,6 +171,7 @@ export function startLockHeartbeat(
       clearInterval(timer);
     },
     get lost() {
+      if (!stopped && Date.now() >= expiresAt) markLost();
       return lost;
     },
   };
