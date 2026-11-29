@@ -104,7 +104,7 @@ describe("SARIF 2.1.0 Importer & Normalizer", () => {
     expect(sqli.fileLocation).toBe("src/api/users.ts");
     expect(sqli.lineStart).toBe(42);
     expect(sqli.lineEnd).toBe(44);
-    expect(sqli.sourceTools).toEqual(["Semgrep", "CodeQL"]);
+    expect(sqli.sourceTools).toEqual(["CodeQL", "Semgrep"]);
 
     const xss = result.findings[1];
     expect(xss.severity).toBe("MEDIUM");
