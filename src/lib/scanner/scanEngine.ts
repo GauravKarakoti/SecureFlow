@@ -1249,9 +1249,9 @@ export async function processScanJob(
           }
         }
 
-        // Pull Request Review Mode (#2095): Request changes when blocked, dismiss when passing
         const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig);
-        if (prReviewConfig.enabled && octokit?.rest?.pulls?.createReview) {
+        const createReview = octokit?.rest?.pulls?.createReview;
+        if (prReviewConfig.enabled && typeof createReview === "function") {
           const isBlockedState =
             decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
           await syncPullRequestReview({
