@@ -12,6 +12,8 @@ import {
   unregisterInFlightScan,
   getInFlightScans,
   type ActiveScan,
+  recoverActiveScanJob,
+  ScanInterruptedError,
 } from "./in-flight-scans";
 import { resolveInstallationConcurrencyLimit } from "./fair-scheduler";
 import { acquireInstallationScanSlot } from "./installation-scan-capacity";
@@ -546,6 +548,7 @@ export async function runPullRequestScan({
   );
 
   const assertExecution = () => {
+    if (inFlightScan.interrupted) throw new ScanInterruptedError();
     if (lockHeartbeat.lost) throw new ScanLeaseLostError();
   };
   const scanTrackingId = `pr-scan:${repository.full_name}:${pullRequest.number}:${deliveryId || job.id || Date.now()}`;
@@ -586,14 +589,7 @@ export async function runPullRequestScan({
         });
       }
     },
-    requeueJob: async () => {
-      if (job && job.data) {
-        await webhookQueue.add("process-webhook", job.data, {
-          jobId: job.id,
-          priority: 1,
-        });
-      }
-    },
+    requeueJob: () => recoverActiveScanJob(job),
   };
   let releaseSlot: (() => Promise<void>) | null = null;
   try {

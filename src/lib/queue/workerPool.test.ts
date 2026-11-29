@@ -296,3 +296,28 @@ it("passes the lease guard into the engine and blocks successful completion afte
     expect.objectContaining({ status: "COMPLETED" }),
   );
 });
+
+it("fences a pool execution after shutdown transfers its active queue job", async () => {
+  const { scanWorkerPool } = await load();
+  const { handleInterruptedScans } = await import("./in-flight-scans");
+  scanWorkerPool.start();
+  const j = job({
+    token: "bull-token",
+    getState: vi.fn(async () => "active"),
+    moveToDelayed: vi.fn(async () => {}),
+  });
+  mockProcessScanJob.mockImplementation(async (_data, _progress, options) => {
+    await handleInterruptedScans("shutdown", { markCheckRun: false });
+    options.assertExecution();
+  });
+  await expect(bull.instances[0].processor(j)).rejects.toMatchObject({ name: "DelayedError" });
+  expect(j.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), "bull-token");
+  expect(mockUpdateProgress).not.toHaveBeenCalledWith(
+    "scan-1",
+    expect.objectContaining({ status: "FAILED" }),
+  );
+  expect(mockUpdateProgress).not.toHaveBeenCalledWith(
+    "scan-1",
+    expect.objectContaining({ status: "COMPLETED" }),
+  );
+});
