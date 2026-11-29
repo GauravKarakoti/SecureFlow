@@ -231,8 +231,12 @@ export async function getCachedScan(
 
       if (record) {
         if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) {
-          // Asynchronously clean up expired entry
-          db.scanCache.delete({ where: { cacheKey: key } }).catch(() => {});
+          // Match the observed snapshot so a concurrent upsert survives cleanup.
+          db.scanCache
+            .deleteMany({
+              where: { id: record.id, cacheKey: key, expiresAt: record.expiresAt },
+            })
+            .catch(() => {});
           return null;
         }
 
