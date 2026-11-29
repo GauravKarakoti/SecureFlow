@@ -10,6 +10,7 @@
  *   const status = await getScanJobStatus(job.id);
  */
 
+import { createHash } from "node:crypto";
 import { Queue, Job } from "bullmq";
 import { redis } from "./redis";
 import prisma from "@/lib/prisma";
@@ -84,69 +85,71 @@ export interface EnqueueScanOptions {
   jobId?: string;
 }
 /**
- * Enqueue a vulnerability scan job.
- *
- * Creates a ScanJob record in the database for progress tracking,
- * then adds the job to the Redis queue.
- *
- * If adding the job to the queue fails, the ScanJob is marked FAILED so it is
- * never left PENDING with no queue job to process it, and the original error
- * is rethrown so the caller knows the scan was not queued.
+ * Persist one scan row per logical request. BullMQ independently deduplicates
+ * the delivery by that row ID, so a retry can repair a DB-only enqueue.
  */
 export async function enqueueScan(
   data: ScanJobData,
   options: EnqueueScanOptions = {},
 ): Promise<{ jobId: string; scanJobId: string }> {
-  // Create the persistent scan job record
-  const scanJob = await prisma.scanJob.create({
+  const canonicalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonicalize);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, entry]) => [key, canonicalize(entry)]),
+    );
+  };
+  const identity = [
+    data.repositoryId,
+    String(data.installationId),
+    data.repositoryFullName.toLowerCase(),
+    data.prNumber,
+    data.headSha.toLowerCase(),
+    data.baseRef,
+    data.userId,
+    data.fileChanges,
+    data.activePolicies,
+    data.customIgnores,
+    data.customPlaceholders,
+    data.skippedFiles,
+    options.jobId,
+  ];
+  const digest = createHash("sha256")
+    .update(JSON.stringify(canonicalize(identity)))
+    .digest("hex");
+  const scanJobId = `scan-${digest}`;
+  const jobId = scanJobId;
+  await prisma.scanJob.createMany({
     data: {
+      id: scanJobId,
       repositoryId: data.repositoryId || null,
-      status: "PENDING",
       totalFiles: data.fileChanges.length,
-      scannedFiles: 0,
-      vulnerabilitiesFound: 0,
     },
+    skipDuplicates: true,
   });
+  const row = await prisma.scanJob.findUniqueOrThrow({
+    where: { id: scanJobId },
+    select: { status: true },
+  });
+  if (row.status === "COMPLETED" || row.status === "PROCESSING") return { jobId, scanJobId };
 
-  const jobId = options.jobId ?? `scan-${scanJob.id}`;
+  // A failed scan needs an explicit rescan identity. A failed *enqueue* keeps
+  // its pending row and can be repaired by submitting the same request again.
+  if (row.status === "FAILED") return { jobId, scanJobId };
 
-  // Assign the real database scanJob.id to the job data before adding to queue
-  data.scanJobId = scanJob.id;
-  data.correlationId = data.correlationId || crypto.randomUUID();
-
-  try {
-    await scanQueue.add("scan-repository", data, {
-      jobId,
-      priority: 1, // Normal priority
-      attempts: 2,
-      backoff: { type: "exponential", delay: 10_000 },
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`[ScanQueue] Failed to enqueue scan job ${jobId}: ${message}`);
-
-    // Do not leave an orphaned PENDING row with no queue job behind it.
-    try {
-      await prisma.scanJob.update({
-        where: { id: scanJob.id },
-        data: {
-          status: "FAILED",
-          error: `Failed to enqueue scan: ${message}`,
-          completedAt: new Date(),
-        },
-      });
-    } catch (updateErr) {
-      console.error(`[ScanQueue] Failed to mark ScanJob ${scanJob.id} as FAILED:`, updateErr);
-    }
-
-    throw err;
-  }
-
-  console.log(
-    `[ScanQueue] Enqueued scan job ${jobId} for ${data.repositoryFullName}#${data.prNumber}`,
+  await scanQueue.add(
+    "scan-repository",
+    {
+      ...data,
+      scanJobId,
+      correlationId: data.correlationId || crypto.randomUUID(),
+    },
+    { jobId, priority: 1 },
   );
 
-  return { jobId, scanJobId: scanJob.id };
+  return { jobId, scanJobId };
 }
 
 // --- Status tracking ---
