@@ -2724,7 +2724,10 @@ worker.on("failed", async (job: Job | undefined, err: Error) => {
     }
 
     // After DLQ routing, so a slow GitHub call can never delay the DLQ entry.
-    await postScanFailureCheck(job.data, correlationId);
+    // A stale execution must not overwrite its successor with an error check.
+    if (err.name !== "ScanLeaseLostError" && err.name !== "ScanInterruptedError") {
+      await postScanFailureCheck(job.data, correlationId);
+    }
   } else {
     log.warn(
       `[QUEUE] Job ${job.id} failed (attempt ${job.attemptsMade}/${maxAttempts}), retrying with exponential backoff: ${err.message}`,
