@@ -370,16 +370,7 @@ export function parseSarifLog(input: string | SarifLogDocument): SarifImportResu
       );
 
       const dedupeKey = `${fingerprint}|${fileLocation}|${lineStart}|${ruleId}`;
-      const existing = findingsByKey.get(dedupeKey);
-      if (existing) {
-        deduplicatedCount++;
-        if (!existing.sourceTools.includes(toolName)) {
-          existing.sourceTools.push(toolName);
-        }
-        continue;
-      }
-
-      findingsByKey.set(dedupeKey, {
+      const finding: NormalizedSarifFinding = {
         ruleId,
         type: cweTags[0] ?? ruleId,
         severity,
@@ -395,7 +386,39 @@ export function parseSarifLog(input: string | SarifLogDocument): SarifImportResu
         fingerprint,
         toolName,
         sourceTools: [toolName],
-      });
+      };
+      const existing = findingsByKey.get(dedupeKey);
+      if (existing) {
+        deduplicatedCount++;
+        const severityOrder: NormalizedSeverity[] = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"];
+        const rank =
+          severityOrder.indexOf(finding.severity) - severityOrder.indexOf(existing.severity);
+        // Highest severity owns the presentation fields. Equal severities use a
+        // stable lexical tie-break, so reversing runs cannot change the winner.
+        const presentationKey = (entry: NormalizedSarifFinding) =>
+          JSON.stringify([
+            entry.level,
+            entry.title,
+            entry.description,
+            entry.helpUri,
+            entry.toolName,
+          ]);
+        const winner =
+          rank > 0 || (rank === 0 && presentationKey(finding) < presentationKey(existing))
+            ? finding
+            : existing;
+        const cwes = [...new Set([...existing.cweTags, ...finding.cweTags])].sort();
+        findingsByKey.set(dedupeKey, {
+          ...winner,
+          cweTags: cwes,
+          cwe: cwes[0],
+          type: cwes[0] ?? ruleId,
+          lineEnd: Math.max(existing.lineEnd, finding.lineEnd),
+          sourceTools: [...new Set([...existing.sourceTools, toolName])].sort(),
+        });
+      } else {
+        findingsByKey.set(dedupeKey, finding);
+      }
     }
   }
 
