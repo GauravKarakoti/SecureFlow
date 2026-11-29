@@ -1,5 +1,12 @@
 # SecureFlow Threat Model & STRIDE Analysis
 
+Scan cache integrity: raw detection cache keys include a detector revision,
+model fallback chain, effective detection settings, policies and input content.
+Changes to built-in detector or prompt semantics must bump the detector revision
+as documented in `scan-cache-identity.md`. Old Redis and database entries then
+miss without requiring a destructive cache flush. Provider credentials must
+never be included in the signature.
+
 ## 1. Overview & System Mission
 
 SecureFlow is an automated security scanning, policy enforcement, and developer remediation platform for GitHub pull requests. In its operational lifecycle, SecureFlow:
