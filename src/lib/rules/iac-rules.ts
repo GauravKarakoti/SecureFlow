@@ -35,6 +35,9 @@ export const IAC_RULE_IDS = {
   IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS: "IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS",
   IAM_PASSROLE_WILDCARD: "IAC_IAM_PASSROLE_WILDCARD",
   K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC: "IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC",
+  DOCKERFILE_SECRET_ENV_ARG: "IAC_DOCKERFILE_SECRET_ENV_ARG",
+  DOCKERFILE_CURL_PIPE_SHELL: "IAC_DOCKERFILE_CURL_PIPE_SHELL",
+  COMPOSE_PRIVILEGED_CONTAINER: "IAC_COMPOSE_PRIVILEGED_CONTAINER",
 } as const;
 
 export type IacRuleId = (typeof IAC_RULE_IDS)[keyof typeof IAC_RULE_IDS];
@@ -137,6 +140,36 @@ export const IAC_RULES: Record<IacRuleId, IacRuleDefinition> = {
       "Sharing host network, PID, or IPC namespaces weakens container isolation and exposes host processes and loopback services.",
     oneLineFix:
       "Disable hostNetwork, hostPID, hostIPC, and host network_mode/pid settings unless strictly required.",
+  },
+  [IAC_RULE_IDS.DOCKERFILE_SECRET_ENV_ARG]: {
+    id: IAC_RULE_IDS.DOCKERFILE_SECRET_ENV_ARG,
+    name: "Dockerfile secret in ENV or ARG directive",
+    severity: "HIGH",
+    type: "Misconfig",
+    description:
+      "Storing hardcoded secrets or sensitive credentials in ENV or ARG directives bakes them into image layers and metadata, making them accessible via 'docker inspect'.",
+    oneLineFix:
+      "Remove hardcoded secrets from ENV and ARG directives; use Docker build secrets (RUN --mount=type=secret) or inject credentials at runtime.",
+  },
+  [IAC_RULE_IDS.DOCKERFILE_CURL_PIPE_SHELL]: {
+    id: IAC_RULE_IDS.DOCKERFILE_CURL_PIPE_SHELL,
+    name: "Dockerfile piping download into shell interpreter",
+    severity: "HIGH",
+    type: "Misconfig",
+    description:
+      "Piping remote downloads directly into a shell interpreter (e.g. curl ... | sh, wget ... | bash) executes untrusted remote code without integrity verification.",
+    oneLineFix:
+      "Download the script to a file, verify its cryptographic hash (checksum), and then execute it.",
+  },
+  [IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER]: {
+    id: IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER,
+    name: "Docker Compose privileged container enabled",
+    severity: "HIGH",
+    type: "Misconfig",
+    description:
+      "Container runs with privileged mode enabled ('privileged: true'), disabling container isolation and granting root privileges to all host devices.",
+    oneLineFix:
+      "Set 'privileged: false' (or remove the directive) and define only necessary capabilities under 'cap_add'.",
   },
   [IAC_RULE_IDS.K8S_PRIVILEGE_ESCALATION_OR_CAP]: {
     id: IAC_RULE_IDS.K8S_PRIVILEGE_ESCALATION_OR_CAP,
@@ -387,7 +420,7 @@ export function isDockerComposeFile(filename: string): boolean {
   if (!filename) return false;
   const normalized = filename.replace(/\\/g, "/").toLowerCase();
   const basename = normalized.split("/").pop() || "";
-  return /^(?:docker-)?compose(?:[.-][a-z0-9_-]+)?\.ya?ml$/.test(basename);
+  return /^(?:docker-)?compose(?:[.-][a-z0-9_-]+)*\.ya?ml$/.test(basename);
 }
 
 /**
@@ -459,11 +492,9 @@ export function checkDockerfileUserRoot(lines: IacLine[], filename: string): Iac
   const findings: IacRuleFinding[] = [];
   const def = IAC_RULES[IAC_RULE_IDS.DOCKERFILE_USER_ROOT];
   const userRootRegex = /^\s*USER\s+(?:root|0)(?::(?:root|0))?\s*$/i;
-
   for (const line of lines) {
     const trimmed = line.content.trim();
-    if (trimmed.startsWith("#")) continue;
-
+    if (trimmed.startsWith('#')) continue;
     if (userRootRegex.test(trimmed)) {
       findings.push({
         ruleId: def.id,
@@ -479,7 +510,97 @@ export function checkDockerfileUserRoot(lines: IacLine[], filename: string): Iac
       });
     }
   }
+  return findings;
+}
 
+/**
+ * Checks for secret usage in ENV or ARG directives in Dockerfiles.
+ */
+export function checkDockerfileSecretEnvArg(lines: IacLine[], filename: string): IacRuleFinding[] {
+  const findings: IacRuleFinding[] = [];
+  const def = IAC_RULES[IAC_RULE_IDS.DOCKERFILE_SECRET_ENV_ARG];
+  const secretKeywords = ['secret', 'password', 'passwd', 'pwd', 'token', 'key', 'apikey', 'auth', 'credential', 'cert', 'private'];
+  const envArgRegex = /^(ENV|ARG)\s+(.+)/i;
+  for (const line of lines) {
+    const trimmed = line.content.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const match = trimmed.match(envArgRegex);
+    if (!match) continue;
+    const instruction = match[1].toUpperCase();
+    const rest = match[2];
+    // Split variable assignments; take first variable name before whitespace or =
+    const varName = rest.split(/[\s=]/)[0].toLowerCase();
+    if (secretKeywords.some(k => varName.includes(k))) {
+      findings.push({
+        ruleId: def.id,
+        ruleName: def.name,
+        severity: def.severity,
+        type: def.type,
+        fileLocation: filename,
+        lineStart: line.number,
+        lineEnd: line.number,
+        codeSnippet: trimmed,
+        description: def.description,
+        oneLineFix: def.oneLineFix,
+      });
+    }
+  }
+  return findings;
+}
+
+/**
+ * Detects piping a downloaded script directly into a shell in Dockerfile RUN statements.
+ */
+export function checkDockerfileCurlPipeShell(lines: IacLine[], filename: string): IacRuleFinding[] {
+  const findings: IacRuleFinding[] = [];
+  const def = IAC_RULES[IAC_RULE_IDS.DOCKERFILE_CURL_PIPE_SHELL];
+  const pipeRegex = /RUN\s+.*(?:curl|wget)\s+[^|]+\|\s*(sh|bash)(\s|$)/i;
+  for (const line of lines) {
+    const trimmed = line.content.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (pipeRegex.test(trimmed)) {
+      findings.push({
+        ruleId: def.id,
+        ruleName: def.name,
+        severity: def.severity,
+        type: def.type,
+        fileLocation: filename,
+        lineStart: line.number,
+        lineEnd: line.number,
+        codeSnippet: trimmed,
+        description: def.description,
+        oneLineFix: def.oneLineFix,
+      });
+    }
+  }
+  return findings;
+}
+
+/**
+ * Checks Docker Compose files for privileged container flag.
+ */
+export function checkComposePrivilegedContainer(lines: IacLine[], filename: string): IacRuleFinding[] {
+  const findings: IacRuleFinding[] = [];
+  const def = IAC_RULES[IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER];
+  const privilegedRegex = /^\s*privileged\s*:\s*true\s*(?:#.*)?$/i;
+  for (const line of lines) {
+    const trimmed = line.content.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (privilegedRegex.test(trimmed)) {
+      findings.push({
+        ruleId: def.id,
+        ruleName: def.name,
+        severity: def.severity,
+        type: def.type,
+        fileLocation: filename,
+        lineStart: line.number,
+        lineEnd: line.number,
+        codeSnippet: trimmed,
+        description: def.description,
+        oneLineFix: def.oneLineFix,
+      });
+    }
+  }
   return findings;
 }
 
@@ -1657,10 +1778,18 @@ export function scanIacFile(
 
   if (isDocker) {
     rawFindings.push(...checkDockerfileUserRoot(lines, filename));
+    rawFindings.push(...checkDockerfileSecretEnvArg(lines, filename));
+    rawFindings.push(...checkDockerfileCurlPipeShell(lines, filename));
+    rawFindings.push(...checkLatestImageTag(lines, filename, "docker"));
+    rawFindings.push(...checkDockerfileUserRoot(lines, filename));
     rawFindings.push(...checkLatestImageTag(lines, filename, "docker"));
   }
 
   if (isCompose) {
+    rawFindings.push(...checkDockerSocketMount(lines, filename));
+    rawFindings.push(...checkContainerHostNamespace(lines, filename));
+    rawFindings.push(...checkComposePrivilegedContainer(lines, filename));
+    rawFindings.push(...checkLatestImageTag(lines, filename, "k8s"));
     rawFindings.push(...checkK8sPrivilegedContainer(lines, filename));
     rawFindings.push(...checkDockerSocketMount(lines, filename));
     rawFindings.push(...checkContainerHostNamespace(lines, filename));
