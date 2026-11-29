@@ -45,11 +45,13 @@ import { runUnicodeSecurityRules } from "@/lib/rules/unicode-rules";
 import { runObfuscationSecurityRules } from "@/lib/rules/obfuscation-rules";
 import { runOutboundSecurityRules } from "@/lib/rules/outbound-rules";
 import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
+import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
   resolveUnicodeRuleOptions,
   resolveLicenseRuleOptions,
+  resolveOpenRedirectRuleOptions,
 } from "./gate-config";
 // From the side-effect-free helper, not `@/lib/queue/worker`: that module
 // constructs the webhook BullMQ Worker when it is imported, so importing the
@@ -776,6 +778,31 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = sf;
     } else {
       allFindings.push(sf);
+    }
+  }
+
+  // Ensure deterministic Open Redirect detection rules are present (#2161)
+  const openRedirectOptions = resolveOpenRedirectRuleOptions(repositoryGateConfig);
+  const openRedirectFindings = runOpenRedirectRules(fileChanges, {
+    repositoryId,
+    enabled: openRedirectOptions.enabled,
+    disabledRules: openRedirectOptions.disabledRules,
+  });
+  for (const orf of openRedirectFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === orf.fileLocation && f.lineStart === orf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === orf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === orf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        orf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = orf;
+    } else {
+      allFindings.push(orf);
     }
   }
 
