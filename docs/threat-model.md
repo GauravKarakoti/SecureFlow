@@ -387,3 +387,7 @@ All pull requests touching security-sensitive components must confirm compliance
 ### Outbound webhook recovery admission
 
 The process-local outbound webhook circuit breaker reserves one outstanding recovery probe while half-open. Request permits are settled on success, HTTP failure, network failure and abort. Each permit is tied to its circuit generation, so a delayed response from an older state cannot close or reopen a newer recovery cycle. Retries acquire admission again before sending HTTP requests. Each worker replica maintains independent circuit state, so the bound applies within each process.
+
+### PR scan lease fencing
+
+Scan workers check lease ownership before publication and durable result writes. A definitive renewal failure or expiry of the last confirmed lease lifetime stops that execution. Transient renewal errors are tolerated within the confirmed lifetime. Clock pauses and slow renewals are treated conservatively. Token-checked release prevents a stale worker from deleting its successor's lock. This guard cannot undo an external request already in flight when a lease is lost.

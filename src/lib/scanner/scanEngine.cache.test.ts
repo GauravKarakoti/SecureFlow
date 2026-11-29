@@ -111,6 +111,22 @@ describe("processScanJob caching behavior", () => {
     mocks.auditLogCreate.mockResolvedValue({ id: "audit-1" });
   });
 
+  it("fences publication when execution ownership is lost during detection", async () => {
+    let lost = false;
+    mocks.scanPullRequest.mockImplementationOnce(async () => {
+      lost = true;
+      return [];
+    });
+    const assertExecution = () => {
+      if (lost) throw new Error("lease lost");
+    };
+    await expect(
+      processScanJob(jobData, undefined, { enrich: false, assertExecution }),
+    ).rejects.toThrow("lease lost");
+    expect(mocks.postScanCheckRun).not.toHaveBeenCalled();
+    expect(mocks.upsertSecureFlowComment).not.toHaveBeenCalled();
+    expect(mocks.scanResultCreate).not.toHaveBeenCalled();
+  });
   it("does not publish or persist a scan superseded during detection", async () => {
     mocks.pullsGet
       .mockResolvedValueOnce({ data: { state: "open", head: { sha: jobData.headSha } } })

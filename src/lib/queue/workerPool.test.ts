@@ -1,3 +1,4 @@
+const leaseState = vi.hoisted(() => ({ lost: false }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockReleaseSlot = vi.hoisted(() => vi.fn(async () => {}));
@@ -49,7 +50,17 @@ vi.mock("./redis", () => ({ redis: {} }));
 vi.mock("./lock", () => ({
   acquireLock: vi.fn(async () => "lease"),
   releaseLock: mockReleaseLock,
-  startLockHeartbeat: () => ({ stop: vi.fn() }),
+  startLockHeartbeat: () => ({
+    stop: vi.fn(),
+    get lost() {
+      return leaseState.lost;
+    },
+  }),
+  ScanLeaseLostError: class extends Error {
+    constructor() {
+      super("lease lost");
+    }
+  },
 }));
 vi.mock("./installation-scan-capacity", () => ({
   acquireInstallationScanSlot: mockAcquireSlot,
@@ -83,6 +94,7 @@ function job(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  leaseState.lost = false;
   bull.instances.length = 0;
   mockUpdateProgress.mockClear();
   mockAcquireSlot.mockReset().mockResolvedValue(mockReleaseSlot);
@@ -249,14 +261,12 @@ it("clears prior failure fields when a retry starts and succeeds", async () => {
   const { scanWorkerPool } = await load();
   scanWorkerPool.start();
   const process = bull.instances[0].processor;
-  mockProcessScanJob
-    .mockRejectedValueOnce(new Error("retry me"))
-    .mockResolvedValueOnce({
-      scannedFiles: 1,
-      vulnerabilitiesFound: 0,
-      riskScore: 0,
-      policyDecision: "PASS",
-    });
+  mockProcessScanJob.mockRejectedValueOnce(new Error("retry me")).mockResolvedValueOnce({
+    scannedFiles: 1,
+    vulnerabilitiesFound: 0,
+    riskScore: 0,
+    policyDecision: "PASS",
+  });
   const j = job();
   await expect(process(j)).rejects.toThrow("retry me");
   mockUpdateProgress.mockClear();
@@ -269,5 +279,20 @@ it("clears prior failure fields when a retry starts and succeeds", async () => {
   expect(mockUpdateProgress).toHaveBeenLastCalledWith(
     "scan-1",
     expect.objectContaining({ status: "COMPLETED", error: null }),
+  );
+});
+
+it("passes the lease guard into the engine and blocks successful completion after transfer", async () => {
+  const { scanWorkerPool } = await load();
+  scanWorkerPool.start();
+  mockProcessScanJob.mockImplementation(async (_data, _progress, options) => {
+    leaseState.lost = true;
+    expect(() => options.assertExecution()).toThrow("lease lost");
+    return { scannedFiles: 0, vulnerabilitiesFound: 0, riskScore: 0, policyDecision: "PASS" };
+  });
+  await expect(bull.instances[0].processor(job())).rejects.toThrow("lease lost");
+  expect(mockUpdateProgress).not.toHaveBeenCalledWith(
+    "scan-1",
+    expect.objectContaining({ status: "COMPLETED" }),
   );
 });
