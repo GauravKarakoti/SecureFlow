@@ -138,95 +138,273 @@ export async function queryTeamworkContext(request) {
   }
 }
 
-export async function handleMcpRequest(request) {
-  const method = request?.method ?? "tools/list";
-  const id = request?.id ?? null;
+// ---------------------------------------------------------------------------
+// MCP server (Model Context Protocol) over HTTP
+//
+// `rovo:mcp` in manifest.yml exposes the two action keys to Atlassian's managed
+// MCP runtime. The handler below is the self-hosted counterpart: it speaks the
+// MCP JSON-RPC protocol itself, so any standard MCP client (Claude Desktop,
+// Cursor, `@modelcontextprotocol/inspector`) can call the same capabilities
+// through the app's web trigger URL.
+//
+// Access control: a web trigger URL is unguessable and is the credential, which
+// is the model Atlassian documents for web triggers. There is deliberately no
+// bearer-token check here — @forge/api v8 no longer exposes the secrets/storage
+// API, so the app has nowhere to keep an expected token. To enforce signed
+// requests instead, add `request: { authentication: hmacSharedSecret }` to the
+// webtrigger module in manifest.yml and let the platform reject unsigned calls.
+//
+// Wire shape for a Forge web trigger with `urlFormat: v2`:
+//   request  -> { method, path, headers, queryParameters, body }  (body is a string)
+//   response -> { statusCode, headers, body }                      (header values are string[])
+// ---------------------------------------------------------------------------
 
-  if (method === "tools/list") {
-    return {
-      jsonrpc: "2.0",
-      id,
-      result: {
-        tools: [
-          {
-            name: "triage_security_context",
-            description:
-              "Retrieve security triage context and release gate recommendation for a target.",
-            inputSchema: {
-              type: "object",
-              properties: {
-                target: { type: "string", description: "Repo, PR, or Jira issue key" },
-                severityFilter: {
-                  type: "string",
-                  enum: ["CRITICAL", "HIGH", "MEDIUM", "LOW"],
-                },
-              },
-              required: ["target"],
-            },
-          },
-          {
-            name: "query_teamwork_context",
-            description:
-              "Fetch related work items, pages, and context from Atlassian Teamwork Graph.",
-            inputSchema: {
-              type: "object",
-              properties: {
-                entityRef: {
-                  type: "string",
-                  description: "Entity key, page ID, or service identifier",
-                },
-              },
-              required: ["entityRef"],
-            },
-          },
-        ],
-      },
-    };
-  }
+const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26"];
+const MCP_SERVER_INFO = { name: "secureflow-forge-mcp", version: "1.0.0" };
 
-  if (method === "tools/call") {
-    const params = request?.params ?? {};
-    const toolName = params.name;
-    const args = params.arguments ?? {};
+const JSON_RPC = {
+  parseError: -32700,
+  invalidRequest: -32600,
+  methodNotFound: -32601,
+  invalidParams: -32602,
+  internalError: -32603,
+};
 
-    if (toolName === "triage_security_context") {
-      const result = await triageSecurityContext({ payload: args });
-      return {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+// Single source of truth for the self-hosted surface. `name` must equal the
+// manifest `action` key, and `execute` adapts the existing action handler
+// instead of duplicating its logic, so the two surfaces cannot drift apart.
+const MCP_TOOLS = [
+  {
+    name: "triage-security-context",
+    description:
+      "Retrieves security findings, policy status, and contextual triage guidance for a given repository, pull request, or Jira issue.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: {
+          type: "string",
+          description: "Repository name, PR identifier, or Jira issue key to analyze",
         },
-      };
-    }
-
-    if (toolName === "query_teamwork_context") {
-      const result = await queryTeamworkContext({ payload: args });
-      return {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        severityFilter: {
+          type: "string",
+          enum: VALID_SEVERITIES,
+          description: "Optional minimum severity filter (CRITICAL, HIGH, MEDIUM, LOW)",
         },
-      };
-    }
-
-    return {
-      jsonrpc: "2.0",
-      id,
-      error: {
-        code: -32601,
-        message: `Unknown MCP tool: ${String(toolName)}`,
       },
-    };
-  }
-
-  return {
-    jsonrpc: "2.0",
-    id,
-    error: {
-      code: -32601,
-      message: `Unsupported MCP method: ${method}`,
+      required: ["target"],
     },
+    execute: (args) => triageSecurityContext({ payload: args }),
+  },
+  {
+    name: "query-teamwork-context",
+    description:
+      "Fetches related work items, goals, contributors, and decision context from Atlassian Teamwork Graph for a target entity.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityRef: {
+          type: "string",
+          description: "Jira key, Confluence page/space reference, or service/repo identifier",
+        },
+      },
+      required: ["entityRef"],
+    },
+    execute: (args) => queryTeamworkContext({ payload: args }),
+  },
+];
+
+function jsonRpcError(id, code, message) {
+  return { jsonrpc: "2.0", id: id ?? null, error: { code, message } };
+}
+
+function jsonRpcResult(id, result) {
+  return { jsonrpc: "2.0", id: id ?? null, result };
+}
+
+function jsonResponse(statusCode, payload, extraHeaders) {
+  return {
+    statusCode,
+    headers: {
+      "content-type": ["application/json"],
+      "cache-control": ["no-store"],
+      ...extraHeaders,
+    },
+    body: payload === undefined ? "" : JSON.stringify(payload),
   };
+}
+
+// Mirrors the manifest `inputs` declarations and what the action handlers
+// accept: required non-empty strings, no unknown keys, severity from the enum.
+function validateArguments(tool, args) {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) {
+    return ["arguments must be an object"];
+  }
+
+  const problems = [];
+  const schema = tool.inputSchema;
+
+  for (const key of Object.keys(args)) {
+    if (!schema.properties[key]) {
+      problems.push(`unknown argument "${key}"`);
+    }
+  }
+  for (const name of schema.required) {
+    if (typeof args[name] !== "string" || args[name].trim() === "") {
+      problems.push(`"${name}" is required and must be a non-empty string`);
+    }
+  }
+  for (const [name, value] of Object.entries(args)) {
+    const property = schema.properties[name];
+    if (!property) {
+      continue;
+    }
+    if (typeof value !== "string") {
+      problems.push(`"${name}" must be a string`);
+      continue;
+    }
+    // The handlers upper-case the severity themselves, so accept any case here.
+    if (property.enum && !property.enum.includes(value.trim().toUpperCase())) {
+      problems.push(`"${name}" must be one of ${property.enum.join(", ")}`);
+    }
+  }
+  return problems;
+}
+
+function initializeResult(params) {
+  const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
+  return {
+    // Echo the client's version when we support it, otherwise offer the newest.
+    protocolVersion: MCP_PROTOCOL_VERSIONS.includes(requested)
+      ? requested
+      : MCP_PROTOCOL_VERSIONS[0],
+    capabilities: { tools: { listChanged: false } },
+    serverInfo: MCP_SERVER_INFO,
+    instructions:
+      "SecureFlow exposes Jira and Teamwork Graph security context as MCP tools. Tool names match the app's manifest action keys.",
+  };
+}
+
+async function handleToolsCall(message) {
+  const params = message.params ?? {};
+  const tool = MCP_TOOLS.find((candidate) => candidate.name === params.name);
+
+  if (!tool) {
+    return jsonRpcError(message.id, JSON_RPC.invalidParams, `Unknown tool: ${String(params.name)}`);
+  }
+
+  const problems = validateArguments(tool, params.arguments ?? {});
+  if (problems.length > 0) {
+    return jsonRpcError(
+      message.id,
+      JSON_RPC.invalidParams,
+      `Invalid arguments for "${tool.name}": ${problems.join("; ")}`,
+    );
+  }
+
+  let output;
+  try {
+    output = await tool.execute(params.arguments ?? {});
+  } catch (err) {
+    // A thrown upstream failure is a tool-level error, not a protocol error.
+    return jsonRpcResult(message.id, {
+      content: [
+        {
+          type: "text",
+          text: err instanceof Error ? err.message : "Tool execution failed.",
+        },
+      ],
+      isError: true,
+    });
+  }
+
+  // The action handlers report failure as { ok: false, error }; surface that as
+  // isError so clients can branch without parsing the text payload.
+  return jsonRpcResult(message.id, {
+    content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
+    isError: output?.ok === false,
+  });
+}
+
+async function handleJsonRpcRequest(message) {
+  switch (message.method) {
+    case "initialize":
+      return jsonRpcResult(message.id, initializeResult(message.params));
+    case "ping":
+      return jsonRpcResult(message.id, {});
+    case "tools/list":
+      return jsonRpcResult(message.id, {
+        tools: MCP_TOOLS.map(({ name, description, inputSchema }) => ({
+          name,
+          description,
+          inputSchema,
+        })),
+      });
+    case "tools/call":
+      return handleToolsCall(message);
+    default:
+      return jsonRpcError(
+        message.id,
+        JSON_RPC.methodNotFound,
+        `Method not found: ${message.method}`,
+      );
+  }
+}
+
+export async function handleMcpRequest(request) {
+  if (request?.method !== "POST") {
+    return jsonResponse(
+      405,
+      jsonRpcError(
+        null,
+        JSON_RPC.invalidRequest,
+        "The SecureFlow MCP endpoint accepts JSON-RPC requests by POST only.",
+      ),
+      { allow: ["POST"] },
+    );
+  }
+
+  let message;
+  try {
+    message = JSON.parse(String(request.body ?? ""));
+  } catch {
+    return jsonResponse(
+      400,
+      jsonRpcError(null, JSON_RPC.parseError, "Request body is not valid JSON."),
+    );
+  }
+
+  if (Array.isArray(message)) {
+    return jsonResponse(
+      400,
+      jsonRpcError(null, JSON_RPC.invalidRequest, "Batched requests are not supported."),
+    );
+  }
+  if (!message || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
+    return jsonResponse(
+      400,
+      jsonRpcError(
+        message?.id ?? null,
+        JSON_RPC.invalidRequest,
+        "Expected a JSON-RPC 2.0 request with a string method.",
+      ),
+    );
+  }
+
+  // Notifications carry no id and expect no response body.
+  if (message.method.startsWith("notifications/")) {
+    return { statusCode: 202, headers: { "content-type": ["application/json"] }, body: "" };
+  }
+
+  try {
+    return jsonResponse(200, await handleJsonRpcRequest(message));
+  } catch (err) {
+    return jsonResponse(
+      200,
+      jsonRpcError(
+        message.id ?? null,
+        JSON_RPC.internalError,
+        err instanceof Error ? err.message : "Internal error.",
+      ),
+    );
+  }
 }
