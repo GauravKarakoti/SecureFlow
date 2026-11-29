@@ -14,6 +14,7 @@ import {
   type ActiveScan,
 } from "./in-flight-scans";
 import { resolveInstallationConcurrencyLimit } from "./fair-scheduler";
+import { acquireInstallationScanSlot } from "./installation-scan-capacity";
 import { z } from "zod";
 import { redis } from "./redis";
 import { webhookQueue, webhookDLQ, WebhookJobData } from "./webhookQueue";
@@ -591,9 +592,16 @@ export async function runPullRequestScan({
       }
     },
   };
-  registerInFlightScan(inFlightScan);
-
+  let releaseSlot: (() => Promise<void>) | null = null;
   try {
+    if (installationId) {
+      releaseSlot = await acquireInstallationScanSlot(installationId);
+      if (!releaseSlot) {
+        await job.moveToDelayed(Date.now() + INSTALLATION_CONCURRENCY_RETRY_DELAY_MS, job.token);
+        throw new DelayedError();
+      }
+    }
+    registerInFlightScan(inFlightScan);
     if (shouldScanPullRequestManifests(event, action)) {
       // Never throws (it logs and returns), so a manifest problem cannot
       // fail the code scan below. SBOM jobs are keyed by head SHA and file,
@@ -1686,6 +1694,7 @@ export async function runPullRequestScan({
       });
     }
   } catch (err: any) {
+    if (err instanceof DelayedError) throw err;
     if (deliveryId) {
       await recordWebhookDelivery({
         deliveryId,
@@ -1704,6 +1713,7 @@ export async function runPullRequestScan({
     // the lock has been handed on.
     lockHeartbeat.stop();
     await releaseLock(lockKey, lockToken);
+    await releaseSlot?.();
   }
 
   return { dbRepoId, dbPrId };
