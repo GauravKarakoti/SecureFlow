@@ -192,7 +192,7 @@ describe("scan job processing", () => {
     expect(j.updateProgress).toHaveBeenCalledWith({ phase: "scanning", scannedFiles: 1 });
   });
 
-  it("marks the job failed and rethrows an ordinary error for a retry", async () => {
+  it("keeps a recoverable failure pending until the next attempt", async () => {
     mockProcessScanJob.mockRejectedValue(new Error("Groq timed out"));
     const process = await startedProcessor();
 
@@ -200,7 +200,7 @@ describe("scan job processing", () => {
 
     expect(mockUpdateProgress).toHaveBeenLastCalledWith(
       "scan-1",
-      expect.objectContaining({ status: "FAILED", error: "Groq timed out" }),
+      expect.objectContaining({ status: "PENDING", error: "Groq timed out", completedAt: null }),
     );
   });
 
@@ -226,4 +226,48 @@ describe("scan job processing", () => {
       expect.objectContaining({ error: "Unknown error" }),
     );
   });
+});
+
+it("records exhaustion consistently with DLQ routing", async () => {
+  const { scanWorkerPool } = await load();
+  const { scanDLQ } = await import("./scanQueue");
+  scanWorkerPool.start();
+  const instance = bull.instances[0];
+  const error = new Error("transient");
+  mockProcessScanJob.mockRejectedValue(error);
+  const j = job({ attemptsMade: 1 });
+  await expect(instance.processor(j)).rejects.toThrow("transient");
+  expect(mockUpdateProgress).toHaveBeenLastCalledWith(
+    "scan-1",
+    expect.objectContaining({ status: "FAILED", completedAt: expect.any(Date) }),
+  );
+  await instance.handlers.failed({ ...j, attemptsMade: 2 }, error);
+  expect(scanDLQ.add).toHaveBeenCalled();
+});
+
+it("clears prior failure fields when a retry starts and succeeds", async () => {
+  const { scanWorkerPool } = await load();
+  scanWorkerPool.start();
+  const process = bull.instances[0].processor;
+  mockProcessScanJob
+    .mockRejectedValueOnce(new Error("retry me"))
+    .mockResolvedValueOnce({
+      scannedFiles: 1,
+      vulnerabilitiesFound: 0,
+      riskScore: 0,
+      policyDecision: "PASS",
+    });
+  const j = job();
+  await expect(process(j)).rejects.toThrow("retry me");
+  mockUpdateProgress.mockClear();
+  await process({ ...j, attemptsMade: 1 });
+  expect(mockUpdateProgress).toHaveBeenNthCalledWith(
+    1,
+    "scan-1",
+    expect.objectContaining({ status: "PROCESSING", error: null, completedAt: null }),
+  );
+  expect(mockUpdateProgress).toHaveBeenLastCalledWith(
+    "scan-1",
+    expect.objectContaining({ status: "COMPLETED", error: null }),
+  );
 });
