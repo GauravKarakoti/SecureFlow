@@ -1,5 +1,26 @@
 # secureflow-cli
 
+## 3.21.0
+
+### Minor Changes
+
+- 608fdf4: feat(rules): scan CI workflows by default and add security rules for actions, triggers, and permissions (#2002)
+
+  - Enable default scanning for workflow files located under `.github/workflows/`, `workflows/`, and `.workflows/`.
+  - Add security rule for actions not pinned to an immutable full 40-character commit SHA (mutable tags/branches).
+  - Add security rule for `pull_request_target` combined with checking out the untrusted PR head.
+  - Add security rule for missing or overly broad (`write-all`) permissions.
+  - Add security rule for script injection via untrusted `${{ github.event.* }}` context expressions inside `run:` steps.
+  - Provide deterministic line numbers, severity levels, explanations, and actionable example fixes for every rule.
+  - Include comprehensive vulnerable and safe test fixtures for each rule.
+
+- 29a5f76: feat(forge): serve the Model Context Protocol over HTTP from the Forge app handler (#2237)
+
+### Patch Changes
+
+- b596d20: Invalidate cached detection results when the detector revision, model fallback chain,
+  effective scan settings, policy fields, or file content changes.
+
 ## 3.20.0
 
 ### Minor Changes
