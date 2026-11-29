@@ -190,6 +190,8 @@ export class ScanIncompleteError extends Error {
 }
 
 export interface ProcessScanJobOptions {
+  /** Called before publication/persistence to fence a cancelled or expired execution. */
+  assertExecution?: () => void;
   report?: boolean;
   persist?: boolean;
   enrich?: boolean;
@@ -246,6 +248,7 @@ export async function processScanJob(
       headSha,
     );
   };
+  options.assertExecution?.();
   if (report || persist) await assertCurrentHead();
 
   let repositoryGateConfig: GateConfig = { ...DEFAULT_GATE_CONFIG };
@@ -514,6 +517,7 @@ export async function processScanJob(
             allAnalyzedFiles.push(...scannableChunkFiles);
           }
         } catch (err) {
+          options.assertExecution?.();
           const isTimeout =
             err instanceof ScannerTimeoutError ||
             (err instanceof Error &&
@@ -952,6 +956,7 @@ export async function processScanJob(
             promptInjectionSuspected: aiResponse.promptInjectionSuspected,
           };
         } catch (err) {
+          options.assertExecution?.();
           log.error(`[ScanEngine] Failed to enrich finding:`, {
             error: err instanceof Error ? err.message : String(err),
           });
@@ -984,6 +989,7 @@ export async function processScanJob(
     }
   }
 
+  options.assertExecution?.();
   if (report || persist) await assertCurrentHead();
 
   let decision = iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
@@ -1085,6 +1091,7 @@ export async function processScanJob(
 
       const isPartialScan = budgetExceeded || allSkippedFiles.length > 0;
 
+      options.assertExecution?.();
       await postScanCheckRun(octokit as any, {
         owner,
         repo,
@@ -1208,6 +1215,7 @@ export async function processScanJob(
           body += `---\n\n`;
         });
 
+        options.assertExecution?.();
         await upsertSecureFlowComment(octokit, {
           owner,
           repo,
@@ -1239,6 +1247,7 @@ export async function processScanJob(
           );
 
           if (inlineComments.length > 0) {
+            options.assertExecution?.();
             await postSuggestedChangesReview(octokit, {
               owner,
               repo,
@@ -1254,6 +1263,7 @@ export async function processScanJob(
         if (prReviewConfig.enabled && typeof createReview === "function") {
           const isBlockedState =
             decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
+          options.assertExecution?.();
           await syncPullRequestReview({
             client: octokit as any,
             owner,
@@ -1267,6 +1277,7 @@ export async function processScanJob(
         }
       }
     } catch (err) {
+      options.assertExecution?.();
       log.error(`[ScanEngine] Failed to post to GitHub:`, {
         error: err instanceof Error ? err.message : String(err),
       });
@@ -1280,6 +1291,7 @@ export async function processScanJob(
 
   if (persist && repositoryId) {
     try {
+      options.assertExecution?.();
       const dbPr = await resolvePullRequestRecord({
         store: prisma.pullRequest as never,
         fetchPullRequest: (params) => octokit.rest.pulls.get(params) as never,
@@ -1308,6 +1320,7 @@ export async function processScanJob(
           }
         : repositoryGateConfig;
 
+      options.assertExecution?.();
       createdScanResult = await prisma.scanResult.create({
         data: scanResultCreateData({
           pullRequestId: dbPr.id,
@@ -1367,6 +1380,7 @@ export async function processScanJob(
       });
 
       if (userId) {
+        options.assertExecution?.();
         await prisma.auditLog.create({
           data: sanitizeAuditLogInput({
             userId,
@@ -1390,6 +1404,7 @@ export async function processScanJob(
         });
       }
     } catch (err) {
+      options.assertExecution?.();
       persistenceError = err instanceof Error ? err.message : String(err);
       log.error(`[ScanEngine] Failed to persist results:`, { error: persistenceError });
       console.error(`[ScanEngine] Failed to persist results:`, err);
@@ -1420,6 +1435,7 @@ export async function processScanJob(
         currentScanResultId: createdScanResult?.id,
       });
     } catch (err) {
+      options.assertExecution?.();
       log.error(`[ScanEngine] Slack notification step failed:`, {
         error: err instanceof Error ? err.message : String(err),
       });
@@ -1441,6 +1457,7 @@ export async function processScanJob(
           decision,
         });
       } catch (err) {
+        options.assertExecution?.();
         log.error(`[ScanEngine] Blocked scan notification failed:`, {
           error: err instanceof Error ? err.message : String(err),
         });

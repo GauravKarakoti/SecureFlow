@@ -13,7 +13,7 @@
 
 import { Worker, Job, DelayedError, UnrecoverableError } from "bullmq";
 import { redis } from "./redis";
-import { acquireLock, releaseLock, startLockHeartbeat } from "./lock";
+import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import {
   acquireInstallationScanSlot,
   INSTALLATION_SLOT_RETRY_MS,
@@ -114,7 +114,9 @@ class ScanWorkerPool {
             throw new DelayedError();
           }
           try {
-            return await this.processJob(job);
+            return await this.processJob(job, () => {
+              if (heartbeat.lost) throw new ScanLeaseLostError();
+            });
           } finally {
             await release();
           }
@@ -222,7 +224,10 @@ class ScanWorkerPool {
   /**
    * Process a single scan job.
    */
-  private async processJob(job: Job<ScanJobData>): Promise<{ scanJobId: string }> {
+  private async processJob(
+    job: Job<ScanJobData>,
+    assertExecution: () => void,
+  ): Promise<{ scanJobId: string }> {
     const { scanJobId } = job.data;
     const correlationId = job.data.correlationId || scanJobId;
     const log = logger.child({ correlationId, scanJobId, jobId: job.id });
@@ -293,15 +298,20 @@ class ScanWorkerPool {
     registerInFlightScan(inFlightScan);
 
     try {
-      const result = await processScanJob(job.data, (progress) => {
-        // Update job progress for BullMQ monitoring
-        job.updateProgress(progress).catch(() => {});
-      });
+      const result = await processScanJob(
+        job.data,
+        (progress) => {
+          // Update job progress for BullMQ monitoring
+          job.updateProgress(progress).catch(() => {});
+        },
+        { assertExecution },
+      );
 
       // Mark as completed. The decision goes through `scanJobCompletion`, which
       // maps the scanner's verdict onto a `PolicyDecision` member — writing
       // `'REVIEW REQUIRED'` here is what made this update throw, and the catch
       // below then marked a perfectly good scan FAILED and re-ran it (#747).
+      assertExecution();
       await updateScanJobProgress(scanJobId, { ...scanJobCompletion(result), error: null });
 
       return { scanJobId };
