@@ -25,9 +25,16 @@ describe("GitHub Actions Workflow Security Rules (#2002)", () => {
       expect(isWorkflowFile(".github\\workflows\\ci.yml")).toBe(true);
     });
 
-    it("rejects files outside .github/workflows", () => {
+    it("scans workflows folder by default (.github/workflows, workflows, .workflows)", () => {
+      expect(isWorkflowFile("workflows/ci.yml")).toBe(true);
+      expect(isWorkflowFile("workflows/deploy.yaml")).toBe(true);
+      expect(isWorkflowFile("./workflows/test.yml")).toBe(true);
+      expect(isWorkflowFile(".workflows/pipeline.yaml")).toBe(true);
+    });
+
+    it("rejects files outside workflow folders", () => {
       expect(isWorkflowFile("src/app.ts")).toBe(false);
-      expect(isWorkflowFile("workflows/ci.yml")).toBe(false);
+      expect(isWorkflowFile("scripts/ci.yml")).toBe(false);
       expect(isWorkflowFile(".github/actions/setup/action.yml")).toBe(false);
       expect(isWorkflowFile(".github/workflows/notes.txt")).toBe(false);
       expect(isWorkflowFile("")).toBe(false);
@@ -210,20 +217,43 @@ jobs:
   });
 
   describe("runWorkflowSecurityRules across file changes", () => {
-    it("ignores files outside .github/workflows/", () => {
+    it("ignores files outside workflow folders", () => {
       const files = [
         {
           filename: "src/lib/armor/scanner.ts",
           patch: "+ permissions: write-all\n+ uses: actions/checkout@v4",
         },
         {
-          filename: "workflows/ci.yml",
+          filename: "scripts/ci.yml",
           patch: "+ permissions: write-all",
         },
       ];
 
       const findings = runWorkflowSecurityRules(files);
       expect(findings.length).toBe(0);
+    });
+
+    it("scans changed files under workflows/ folder by default", () => {
+      const diffPatch = `--- a/workflows/ci.yml
++++ b/workflows/ci.yml
+@@ -10,3 +10,4 @@
+ permissions:
+   contents: read
++      - uses: actions/checkout@v4
+`;
+      const files = [
+        {
+          filename: "workflows/ci.yml",
+          patch: diffPatch,
+        },
+      ];
+
+      const findings = runWorkflowSecurityRules(files);
+      const unpinned = findings.filter((f) =>
+        f.matchedSignatures?.includes(RULE_IDS.UNPINNED_ACTION),
+      );
+      expect(unpinned.length).toBe(1);
+      expect(unpinned[0].lineStart).toBe(12);
     });
 
     it("scans changed files under .github/workflows/ and parses diff hunks", () => {

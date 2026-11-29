@@ -48,6 +48,13 @@ import {
 import { shouldRunAstAnalysis, scanFileWithAst } from "./ast-analyzer.js";
 import { scanQnxBuildFile } from "./qnx-build-rules.js";
 import {
+  isWorkflowFile,
+  scanWorkflowFile,
+  WORKFLOW_RULE_IDS,
+  WORKFLOW_RULES,
+  type WorkflowRuleDefinition,
+} from "./workflow-rules.js";
+import {
   DEFAULT_BASELINE_FILENAME,
   computeBaselineFingerprint,
   computeSnippetHash,
@@ -106,6 +113,11 @@ export {
   type BaselineViolation,
   type FilterBaselineResult,
   type UpdateBaselineResult,
+  isWorkflowFile,
+  scanWorkflowFile,
+  WORKFLOW_RULE_IDS,
+  WORKFLOW_RULES,
+  type WorkflowRuleDefinition,
 };
 
 export {
@@ -441,6 +453,10 @@ export function scanFile(
   const rawViolations = findSecretLogging(content);
   // QNX buildfiles, toolchain scripts and CI jobs (#2212)
   rawViolations.push(...scanQnxBuildFile(path, content));
+  // CI workflow security rules (#2002)
+  if (isWorkflowFile(path)) {
+    rawViolations.push(...scanWorkflowFile(path, content));
+  }
   if (options.customRules && options.customRules.length > 0) {
     const { violations: customViolations } = scanFileWithCustomRules(
       path,
