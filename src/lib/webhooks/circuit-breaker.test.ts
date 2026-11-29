@@ -178,3 +178,47 @@ describe("Outbound Webhook Circuit Breaker (#2061)", () => {
     expect(cb.isAllowed()).toBe(true);
   });
 });
+
+it("reserves sequential half-open probes and ignores old responses", () => {
+  let now = 0;
+  const cb = new CircuitBreaker("example.com", {
+    failureThreshold: 1,
+    cooldownMs: 10,
+    successThreshold: 2,
+    now: () => now,
+  });
+  const old = cb.tryAcquire()!;
+  cb.tryAcquire()!.complete(false);
+  now = 11;
+  const probe = cb.tryAcquire()!;
+  expect(probe).not.toBeNull();
+  expect(cb.tryAcquire()).toBeNull();
+  old.complete(true);
+  expect(cb.getState()).toBe("HALF_OPEN");
+  expect(cb.tryAcquire()).toBeNull();
+  probe.complete(true);
+  expect(cb.getState()).toBe("HALF_OPEN");
+  probe.complete(true);
+  expect(cb.getState()).toBe("HALF_OPEN");
+  cb.tryAcquire()!.complete(true);
+  expect(cb.getState()).toBe("CLOSED");
+});
+
+it("reopens after a failed probe and resets admission for the next cooldown", () => {
+  let now = 0;
+  const cb = new CircuitBreaker("example.com", {
+    failureThreshold: 1,
+    cooldownMs: 10,
+    now: () => now,
+  });
+  cb.tryAcquire()!.complete(false);
+  now = 11;
+  cb.tryAcquire()!.complete(false);
+  expect(cb.getState()).toBe("OPEN");
+  expect(cb.tryAcquire()).toBeNull();
+  now = 22;
+  const probe = cb.tryAcquire()!;
+  cb.reset();
+  probe.complete(false);
+  expect(cb.getState()).toBe("CLOSED");
+});
