@@ -59,11 +59,23 @@ modules:
       tools:
         - triage-security-context
         - query-teamwork-context
+  # Self-hosted MCP endpoint: the web trigger URL is what standard MCP clients
+  # POST their JSON-RPC to. Responses are dynamic because the protocol returns
+  # tool output, which makes this app an egress-capable major version. Add
+  # `request: { authentication: hmacSharedSecret }` to require signed calls.
+  webtrigger:
+    - key: secureflow-mcp-endpoint
+      function: mcpServer
+      urlFormat: v2
+      response:
+        type: dynamic
   function:
     - key: triageSecurityContext
       handler: index.triageSecurityContext
     - key: queryTeamworkContext
       handler: index.queryTeamworkContext
+    - key: mcpServer
+      handler: index.handleMcpRequest
 permissions:
   scopes:
     - read:jira-work
