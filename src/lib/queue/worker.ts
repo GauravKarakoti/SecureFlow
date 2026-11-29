@@ -20,7 +20,7 @@ import { redis } from "./redis";
 import { webhookQueue, webhookDLQ, WebhookJobData } from "./webhookQueue";
 import { dlqRetryStateFor } from "./dlq-auto-retry";
 import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/github/throttling";
-import { acquireLock, releaseLock, startLockHeartbeat } from "./lock";
+import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
 import { processScanJob } from "@/lib/scanner/scanEngine";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
@@ -545,6 +545,9 @@ export async function runPullRequestScan({
     PR_SCAN_LOCK_RENEW_MS,
   );
 
+  const assertExecution = () => {
+    if (lockHeartbeat.lost) throw new ScanLeaseLostError();
+  };
   const scanTrackingId = `pr-scan:${repository.full_name}:${pullRequest.number}:${deliveryId || job.id || Date.now()}`;
   const inFlightScan: ActiveScan = {
     id: scanTrackingId,
@@ -741,6 +744,7 @@ export async function runPullRequestScan({
       );
 
       try {
+        assertExecution();
         await postScanSkippedCheckRun(octokit as any, {
           owner: repository.owner.login,
           repo: repository.name,
@@ -751,6 +755,7 @@ export async function runPullRequestScan({
       } catch (checkErr) {
         log.warn(`[Worker] Failed to post skipped check run:`, checkErr);
         try {
+          assertExecution();
           await upsertSecureFlowComment(octokit, {
             owner: repository.owner.login,
             repo: repository.name,
@@ -804,6 +809,7 @@ export async function runPullRequestScan({
     }
 
     if (userId) {
+      assertExecution();
       await prisma.auditLog.create({
         data: sanitizeAuditLogInput({
           userId: userId,
@@ -878,6 +884,7 @@ export async function runPullRequestScan({
           span.setAttribute("secureflow.findings_count", 0);
           span.setAttribute("secureflow.files_scanned", 0);
 
+          assertExecution();
           const checkRunResult = await postScanCheckRun(octokit as any, {
             owner: repository.owner.login,
             repo: repository.name,
@@ -904,6 +911,8 @@ export async function runPullRequestScan({
         coverageNotice: coverageNotice || undefined,
       });
 
+      assertExecution();
+
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
         repo: repository.name,
@@ -912,6 +921,7 @@ export async function runPullRequestScan({
       });
 
       if (userId) {
+        assertExecution();
         await prisma.auditLog.create({
           data: sanitizeAuditLogInput({
             userId: userId,
@@ -969,6 +979,8 @@ export async function runPullRequestScan({
       `Evaluating **${fileChanges.length}** changed files. Please wait while the AI analyzes the code for potential vulnerabilities...` +
       (coverageNotice ? `\n\n${coverageNotice}` : "");
 
+    assertExecution();
+
     const pendingComment = await upsertSecureFlowComment(octokit, {
       owner: repository.owner.login,
       repo: repository.name,
@@ -1012,6 +1024,7 @@ export async function runPullRequestScan({
         span.setAttribute("secureflow.files_scanned", fileChanges.length);
 
         const res = await processScanJob(scanJobData, undefined, {
+          assertExecution,
           report: false,
           persist: false,
           enrich: false,
@@ -1088,6 +1101,7 @@ export async function runPullRequestScan({
         }
       }
     } catch (err: any) {
+      assertExecution();
       log.error("[Worker] Failed evaluating suppression rules:", {
         error: err?.message,
       });
@@ -1151,6 +1165,7 @@ export async function runPullRequestScan({
     const decision = iq.evaluateFindings(activeFindings, gateConfig);
 
     if (userId) {
+      assertExecution();
       await prisma.auditLog.create({
         data: sanitizeAuditLogInput({
           userId: userId,
@@ -1215,6 +1230,8 @@ export async function runPullRequestScan({
         span.setAttribute("secureflow.decision", String(decision));
         span.setAttribute("secureflow.findings_count", activeFindings.length);
 
+        assertExecution();
+
         const checkRunResult = await postScanCheckRun(octokit as any, {
           owner: repository.owner.login,
           repo: repository.name,
@@ -1269,6 +1286,7 @@ export async function runPullRequestScan({
           : `[Worker] Skipped SARIF upload for ${target}: ${sanitize(sarifOutcome.reason)}`,
       );
     } catch (err) {
+      assertExecution();
       log.info(
         `[Worker] SARIF upload errored for ${sanitize(repository.full_name)}: ${sanitize(
           err instanceof Error ? err.message : String(err),
@@ -1314,6 +1332,7 @@ export async function runPullRequestScan({
       let inlinePosted = false;
       if (inlineComments.length > 0) {
         try {
+          assertExecution();
           const reviewResult = await postSuggestedChangesReview(octokit, {
             owner: repository.owner.login,
             repo: repository.name,
@@ -1324,12 +1343,15 @@ export async function runPullRequestScan({
           });
           inlinePosted = reviewResult.success;
         } catch (err: any) {
+          assertExecution();
           log.error(
             `[REVIEW] Failed to post inline review comments, falling back to summary comment: ${sanitize(err.message)}`,
             { error: err?.message },
           );
         }
       }
+
+      assertExecution();
 
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
@@ -1349,6 +1371,7 @@ export async function runPullRequestScan({
       });
 
       if (userId) {
+        assertExecution();
         await prisma.auditLog.create({
           data: sanitizeAuditLogInput({
             userId: userId,
@@ -1405,6 +1428,8 @@ export async function runPullRequestScan({
         coverageNotice: coverageNotice || undefined,
       });
 
+      assertExecution();
+
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
         repo: repository.name,
@@ -1452,6 +1477,8 @@ export async function runPullRequestScan({
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
         (coverageNotice ? `\n\n${coverageNotice}` : "");
+
+      assertExecution();
 
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
@@ -1521,6 +1548,8 @@ export async function runPullRequestScan({
                 ),
               }
             : gateConfig;
+
+          assertExecution();
 
           return await prisma.scanResult.create({
             data: {
@@ -1616,6 +1645,7 @@ export async function runPullRequestScan({
             });
           }
         } catch (err) {
+          assertExecution();
           log.error(`[Worker] Slack notification step failed:`, {
             error: err instanceof Error ? err.message : String(err),
           });
@@ -1694,7 +1724,8 @@ export async function runPullRequestScan({
       });
     }
   } catch (err: any) {
-    if (err instanceof DelayedError) throw err;
+    assertExecution();
+    if (err instanceof DelayedError || err?.name === "ScanLeaseLostError") throw err;
     if (deliveryId) {
       await recordWebhookDelivery({
         deliveryId,
