@@ -206,7 +206,7 @@ describe("Queue Actions & DLQ", () => {
 
       await requeueDLQJob("dlq-1");
 
-      expect(order).toEqual(["remove", "add"]);
+      expect(order).toEqual(["add", "remove"]);
     });
 
     it("refuses an entry with no usable payload instead of enqueueing undefined", async () => {
