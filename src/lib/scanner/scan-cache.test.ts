@@ -8,6 +8,7 @@ import {
   setCachedScan,
   invalidateScanCache,
   DEFAULT_SCAN_CACHE_TTL_SECONDS,
+  scanDetectionConfig,
 } from "./scan-cache";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 
@@ -41,6 +42,37 @@ describe("scan-cache", () => {
   ];
 
   describe("normalizeDiff & computeScanCacheHash", () => {
+    it("invalidates findings when detection configuration or revision changes", () => {
+      const base = { files: sampleFiles, activePolicies: samplePolicies };
+      const hash = computeScanCacheHash({ ...base, detectionConfig: { model: "a" } });
+      expect(computeScanCacheHash({ ...base, detectionConfig: { model: "b" } })).not.toBe(hash);
+      expect(
+        computeScanCacheHash({
+          ...base,
+          detectionConfig: { model: "a" },
+          detectorRevision: "next",
+        }),
+      ).not.toBe(hash);
+    });
+
+    it("canonicalizes nested configuration keys without changing rule precedence", () => {
+      const base = { files: sampleFiles, activePolicies: samplePolicies };
+      expect(computeScanCacheHash({ ...base, detectionConfig: { a: 1, b: { x: 2, y: 3 } } })).toBe(
+        computeScanCacheHash({ ...base, detectionConfig: { b: { y: 3, x: 2 }, a: 1 } }),
+      );
+      expect(computeScanCacheHash({ ...base, detectionConfig: { rules: [1, 2] } })).not.toBe(
+        computeScanCacheHash({ ...base, detectionConfig: { rules: [2, 1] } }),
+      );
+    });
+
+    it("includes model and environment-resolved limits but excludes publication settings", () => {
+      const before = scanDetectionConfig();
+      vi.stubEnv("AI_MODEL", "changed-model");
+      expect(scanDetectionConfig()).not.toEqual(before);
+      vi.unstubAllEnvs();
+      expect(scanDetectionConfig({ minCommentConfidence: "HIGH" })).toEqual(scanDetectionConfig());
+      expect(scanDetectionConfig({ contextLines: 0 })).not.toEqual(scanDetectionConfig());
+    });
     it("produces identical hashes for identical diffs regardless of file order", () => {
       const filesA: FileChange[] = [
         { filename: "a.ts", patch: "@@ -1,1 +1,2 @@\n+const a = 1;" },
