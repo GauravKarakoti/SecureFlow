@@ -1234,3 +1234,231 @@ export async function processScanJob(
             prNumber,
             isBlocked: isBlockedState && !overrideResult.isOverridden,
             findingsCount: enrichedFindings.length,
+            config: prReviewConfig,
+            headSha,
+          });
+        }
+      }
+    } catch (err) {
+      log.error(`[ScanEngine] Failed to post to GitHub:`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      console.error(`[ScanEngine] Failed to post to GitHub:`, err);
+    }
+  }
+
+  let persistenceError: string | null = null;
+  let dbPrRecord: any = null;
+  let createdScanResult: any = null;
+
+  if (persist && repositoryId) {
+    try {
+      const dbPr = await resolvePullRequestRecord({
+        store: prisma.pullRequest as never,
+        fetchPullRequest: (params) => octokit.rest.pulls.get(params) as never,
+        repositoryId,
+        repositoryFullName,
+        prNumber,
+      });
+      dbPrRecord = dbPr;
+
+      const suppressedFindings = allFindings.filter(
+        (f) => f.fingerprint && suppressedFingerprints.has(f.fingerprint),
+      );
+      const findingsToPersist = [
+        ...enrichedFindings,
+        ...suppressedFindings,
+        ...ruleSuppressedFindings,
+      ];
+
+      const isPartialScan = budgetExceeded || allSkippedFiles.length > 0;
+      const scanGateConfig = isPartialScan
+        ? {
+            ...repositoryGateConfig,
+            isPartialScan: true,
+            isPartial: true,
+            skippedFiles: allSkippedFiles.map((f) => f.filename),
+          }
+        : repositoryGateConfig;
+
+      createdScanResult = await prisma.scanResult.create({
+        data: scanResultCreateData({
+          pullRequestId: dbPr.id,
+          headSha,
+          gateConfig: scanGateConfig,
+          decision,
+          scoredFindings: activeFindings,
+          findingsToPersist,
+        }),
+      });
+
+      if (
+        (prisma as any).storedScanInput &&
+        typeof (prisma as any).storedScanInput.create === "function" &&
+        fileChanges.length > 0
+      ) {
+        const effectiveContext = resolveContextLines(repositoryGateConfig.contextLines);
+        const tokenEstimate = fileChanges.reduce(
+          (sum, f) =>
+            sum +
+            estimateDiffTokens(f.patch, {
+              contextLines: effectiveContext,
+              fullContent: (f as any).content,
+            }),
+          0,
+        );
+        await (prisma as any).storedScanInput
+          .create({
+            data: {
+              repositoryId,
+              pullRequestId: dbPr.id,
+              headSha,
+              filesJson: JSON.stringify(fileChanges),
+              tokenEstimate,
+            },
+          })
+          .catch((err: any) => {
+            log.warn(`[ScanEngine] Failed to persist stored scan input:`, {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          });
+      }
+
+      await autoResolveFixedFindings({
+        repositoryId,
+        pullRequestId: dbPr.id,
+        headSha,
+        currentFindings: allFindings,
+        fileChanges,
+        isPartialScan,
+        userId,
+        repoFullName: repositoryFullName,
+      }).catch((err) => {
+        log.warn(`[ScanEngine] Failed to auto-resolve fixed findings:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+
+      if (userId) {
+        await prisma.auditLog.create({
+          data: sanitizeAuditLogInput({
+            userId,
+            action: reusedFromCache
+              ? "Background Scan Completed (reused from cache)"
+              : "Background Scan Completed",
+            resource: `${repositoryFullName}#${prNumber}`,
+            decision,
+            metadata: {
+              correlationId,
+              scanJobId,
+              deliveryId: data.deliveryId,
+              findingsCount: enrichedFindings.length,
+              totalFiles,
+              riskScore: storedRiskScore(activeFindings),
+              reusedFromCache,
+              cacheHit: reusedFromCache,
+              cacheStatus: reusedFromCache ? "reused from cache" : "fresh scan",
+            },
+          }),
+        });
+      }
+    } catch (err) {
+      persistenceError = err instanceof Error ? err.message : String(err);
+      log.error(`[ScanEngine] Failed to persist results:`, { error: persistenceError });
+      console.error(`[ScanEngine] Failed to persist results:`, err);
+    }
+  }
+
+  if (userId && enrichedFindings.length > 0) {
+    try {
+      const owner = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { slackWebhookUrl: true },
+      });
+
+      await notifyHighSeverityFindings(owner?.slackWebhookUrl, {
+        repositoryFullName,
+        prNumber,
+        findings: enrichedFindings,
+      });
+
+      // Dispatch Slack or Discord webhook alert for newly introduced critical findings
+      await dispatchCriticalChatAlert({
+        userId,
+        repositoryId,
+        repositoryFullName,
+        pullRequestId: dbPrRecord?.id,
+        prNumber,
+        findings: enrichedFindings,
+        currentScanResultId: createdScanResult?.id,
+      });
+    } catch (err) {
+      log.error(`[ScanEngine] Slack notification step failed:`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      console.error(`[ScanEngine] Slack notification step failed:`, err);
+    }
+
+    const isBlockedDecision = decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
+
+    if (isBlockedDecision) {
+      try {
+        await notifyBlockedScan({
+          scanJobId,
+          deliveryId: data.deliveryId,
+          correlationId,
+          userId,
+          repositoryFullName,
+          prNumber,
+          findings: enrichedFindings,
+          decision,
+        });
+      } catch (err) {
+        log.error(`[ScanEngine] Blocked scan notification failed:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        console.error(`[ScanEngine] Blocked scan notification failed:`, err);
+      }
+    }
+  }
+
+  onProgress({
+    phase: "completed",
+    scannedFiles: totalFiles,
+    totalFiles,
+    vulnerabilitiesFound: enrichedFindings.length,
+    progress: 100,
+  });
+
+  const riskScore = storedRiskScore(activeFindings);
+
+  log.info(
+    `[ScanEngine] Scan complete: ${enrichedFindings.length} findings, risk=${riskScore}, decision=${decision}`,
+  );
+  console.log(
+    `[ScanEngine] Scan complete: ${enrichedFindings.length} findings, risk=${riskScore}, decision=${decision}`,
+  );
+
+  if (persistenceError) {
+    throw new ScanPersistenceError(persistenceError);
+  }
+
+  return {
+    scanJobId,
+    scannedFiles: analyzedFilesCount,
+    analyzedFiles: allAnalyzedFiles,
+    vulnerabilitiesFound: enrichedFindings.length,
+    riskScore,
+    policyDecision: storedPolicyDecision(decision),
+    verdict: decision,
+    findings: enrichedFindings,
+    skippedFiles: allSkippedFiles,
+    isPartial: budgetExceeded || allSkippedFiles.length > 0,
+    timedOut: budgetExceeded,
+    reusedFromCache,
+    expiredIgnoreRules: repositoryIgnoreConfig.expiredRules ?? [],
+    appliedPolicyScopes,
+    zeroScanReason,
+    defaultSkippedCount,
+  };
+}
