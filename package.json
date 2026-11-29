@@ -76,7 +76,8 @@
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
-    "docs:check-links": "vitepress build docs"
+    "docs:check-links": "vitepress build docs",
+    "forge:deploy": "npm run --workspace=forge/SecureFlow deploy"
   },
   "dependencies": {
     "@armoriq/sdk": "^0.8.24",
@@ -142,7 +143,7 @@
     "react-hook-form": "^7.92.0",
     "react-is": "^19.3.1",
     "recharts": "^3.11.1",
-    "secureflow-cli": "^3.20.0",
+    "secureflow-cli": "^3.21.0",
     "sonner": "^2.0.8",
     "swagger-ui-react": "^5.36.0",
     "tailwind-merge": "^3.7.1",
