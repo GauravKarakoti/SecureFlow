@@ -27,7 +27,13 @@ import {
   scanJobCompletion,
 } from "@/lib/scanner/scan-persistence";
 import { DEFAULT_SCAN_WORKER_CONCURRENCY } from "./scan-worker-bootstrap";
-import { registerInFlightScan, unregisterInFlightScan, type ActiveScan } from "./in-flight-scans";
+import {
+  registerInFlightScan,
+  unregisterInFlightScan,
+  type ActiveScan,
+  recoverActiveScanJob,
+  ScanInterruptedError,
+} from "./in-flight-scans";
 import { postScanCancelledCheckRun } from "../scanner/check-run";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { App } from "octokit";
@@ -287,13 +293,11 @@ class ScanWorkerPool {
           });
         }
       },
-      requeueJob: async () => {
-        const { scanQueue } = await import("./scanQueue");
-        await scanQueue.add("scan-repository", job.data, {
-          jobId: job.id,
-          priority: 1,
-        });
-      },
+      requeueJob: () => recoverActiveScanJob(job),
+    };
+    const assertRunning = () => {
+      if (inFlightScan.interrupted) throw new ScanInterruptedError();
+      assertExecution();
     };
     registerInFlightScan(inFlightScan);
 
@@ -304,18 +308,19 @@ class ScanWorkerPool {
           // Update job progress for BullMQ monitoring
           job.updateProgress(progress).catch(() => {});
         },
-        { assertExecution },
+        { assertExecution: assertRunning },
       );
 
       // Mark as completed. The decision goes through `scanJobCompletion`, which
       // maps the scanner's verdict onto a `PolicyDecision` member — writing
       // `'REVIEW REQUIRED'` here is what made this update throw, and the catch
       // below then marked a perfectly good scan FAILED and re-ran it (#747).
-      assertExecution();
+      assertRunning();
       await updateScanJobProgress(scanJobId, { ...scanJobCompletion(result), error: null });
 
       return { scanJobId };
     } catch (err) {
+      if (inFlightScan.interrupted) throw new DelayedError();
       const errorMessage = err instanceof Error ? err.message : "Unknown error";
 
       const failure =
