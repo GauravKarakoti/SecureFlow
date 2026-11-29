@@ -91,3 +91,41 @@ describe("Baseline Diff & Regression Gate Evaluator (#2226)", () => {
     expect(diff.newFindings).toHaveLength(0);
   });
 });
+
+it("reconciles duplicate identities and thresholds independently of input order", () => {
+  const finding = { fingerprint: "same", type: "XSS", severity: "LOW", fileLocation: "a.ts" };
+  const baseline = [finding, { ...finding, severity: "HIGH" }];
+  const current = [
+    { ...finding, severity: "MEDIUM" },
+    { ...finding, severity: "CRITICAL" },
+  ];
+  const forward = evaluateBaselineDiff(baseline, current);
+  expect(forward).toEqual(evaluateBaselineDiff([...baseline].reverse(), [...current].reverse()));
+  expect(forward.summary).toMatchObject({ baselineTotal: 1, currentTotal: 1, escalatedCount: 1 });
+  expect(forward.escalatedFindings[0]).toMatchObject({
+    previousSeverity: "HIGH",
+    currentSeverity: "CRITICAL",
+  });
+  expect(forward.netDelta).toBe(0);
+  const high = { ...finding, severity: "HIGH" };
+  const result = evaluateBaselineDiff([], [high, high], { maxNewHigh: 1, maxNetRegression: 1 });
+  expect(result.verdict).toBe("PASS");
+  expect(result.summary.newHighCount).toBe(1);
+  expect(result.netDelta).toBe(1);
+});
+
+it("uses stable equal-severity metadata and preserves distinct fallback identities", () => {
+  const first = {
+    type: "XSS",
+    severity: "LOW",
+    fileLocation: "./src/a.ts",
+    lineStart: 2,
+    description: "a",
+  };
+  const second = { ...first, fileLocation: "src/a.ts", description: "z" };
+  const distinct = { ...first, lineStart: 3 };
+  expect(evaluateBaselineDiff([], [first, second, distinct])).toEqual(
+    evaluateBaselineDiff([], [distinct, second, first]),
+  );
+  expect(evaluateBaselineDiff([], [first, second, distinct]).summary.currentTotal).toBe(2);
+});
