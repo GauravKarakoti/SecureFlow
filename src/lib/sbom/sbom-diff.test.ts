@@ -112,6 +112,64 @@ describe("Deterministic SBOM Snapshot Diffing & Supply-Chain Drift (#2110)", () 
     });
   });
 
+  it("matches retained versions before reporting additions or removals", () => {
+    const dep = (version: string): Dependency => ({
+      name: "shared",
+      version,
+      manifestFile: "bom.json",
+      ecosystem: "npm",
+    });
+    const removed = diffSbomSnapshots([dep("2.0.0"), dep("1.0.0")], [dep("2.0.0")]);
+    expect(removed.unchanged.map((item) => item.version)).toEqual(["2.0.0"]);
+    expect(removed.removed.map((item) => item.version)).toEqual(["1.0.0"]);
+    expect(removed.upgraded).toEqual([]);
+
+    const added = diffSbomSnapshots([dep("2.0.0")], [dep("2.0.0"), dep("1.0.0")]);
+    expect(added.unchanged.map((item) => item.version)).toEqual(["2.0.0"]);
+    expect(added.added.map((item) => item.version)).toEqual(["1.0.0"]);
+    expect(added.downgraded).toEqual([]);
+  });
+
+  it("matches repeated versions and license metadata regardless of input order", () => {
+    const dep = (version: string, license: string): Dependency => ({
+      name: "shared",
+      version,
+      license,
+      manifestFile: "bom.json",
+      ecosystem: "npm",
+    });
+    const base = [dep("1.0.0", "MIT"), dep("2.0.0", "GPL-3.0-only"), dep("2.0.0", "MIT")];
+    const head = [dep("2.0.0", "MIT"), dep("2.0.0", "GPL-3.0-only")];
+    const diff = diffSbomSnapshots(base, head, PERMISSIVE_ONLY_POLICY);
+    expect(diff.summary).toMatchObject({
+      unchangedCount: 2,
+      removedCount: 1,
+      upgradedCount: 0,
+      licenseRegressionCount: 0,
+    });
+    expect(
+      diffSbomSnapshots([...base].reverse(), [...head].reverse(), PERMISSIVE_ONLY_POLICY),
+    ).toEqual(diff);
+  });
+
+  it("evaluates license regressions against the retained version", () => {
+    const dep = (version: string, license: string): Dependency => ({
+      name: "shared",
+      version,
+      license,
+      manifestFile: "bom.json",
+      ecosystem: "npm",
+    });
+    const diff = diffSbomSnapshots(
+      [dep("1.0.0", "GPL-3.0-only"), dep("2.0.0", "MIT")],
+      [dep("2.0.0", "GPL-3.0-only")],
+      PERMISSIVE_ONLY_POLICY,
+    );
+    expect(diff.licenseRegressions).toMatchObject([
+      { version: "2.0.0", previousLicense: "MIT", newLicense: "GPL-3.0-only" },
+    ]);
+  });
+
   it("integrates with compareScans in src/lib/scans/comparison.ts", () => {
     const res = compareScans(
       {
