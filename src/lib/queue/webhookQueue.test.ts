@@ -1,3 +1,7 @@
+vi.mock("./lock", () => ({
+  acquireLock: vi.fn(async () => "recovery-token"),
+  releaseLock: vi.fn(async () => true),
+}));
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Mock redis before importing the module under test
@@ -103,30 +107,38 @@ describe("webhookQueue", () => {
       return {
         getState: vi.fn().mockResolvedValue(state),
         remove: vi.fn().mockResolvedValue(undefined),
+        updateData: vi.fn().mockResolvedValue(undefined),
+        retry: vi.fn().mockResolvedValue(undefined),
+        data: payload,
       };
     }
 
-    it("removes the failed original holding the jobId before adding, so the requeue is not deduped away", async () => {
-      const order: string[] = [];
+    it("atomically retries the retained failed job with fresh retry metadata", async () => {
       const failed = existingJob("failed");
-      failed.remove.mockImplementation(async () => void order.push("remove"));
       mockGetJob.mockResolvedValue(failed);
-      mockAdd.mockImplementation(async () => {
-        order.push("add");
-        return { id: "delivery-del-1" };
-      });
-
-      await addWebhookJob(payload, { jobId: "delivery-del-1", replaceFailed: true });
-
-      expect(mockGetJob).toHaveBeenCalledWith("delivery-del-1");
-      expect(order).toEqual(["remove", "add"]);
-      expect(mockAdd).toHaveBeenCalledWith(
-        "process-webhook",
-        payload,
-        expect.objectContaining({ jobId: "delivery-del-1" }),
+      const result = await addWebhookJob(
+        { ...payload, dlqAutoRetryCount: 2 },
+        { jobId: "delivery-del-1", replaceFailed: true },
       );
+      expect(result).toBe(failed);
+      expect(failed.remove).not.toHaveBeenCalled();
+      expect(failed.updateData).toHaveBeenCalledWith({ ...payload, dlqAutoRetryCount: 2 });
+      expect(failed.retry).toHaveBeenCalledWith("failed", {
+        resetAttemptsMade: true,
+        resetAttemptsStarted: true,
+      });
+      expect(mockAdd).not.toHaveBeenCalled();
     });
 
+    it("keeps the retained job recoverable if retry fails", async () => {
+      const failed = existingJob("failed");
+      failed.retry.mockRejectedValueOnce(new Error("Redis offline"));
+      mockGetJob.mockResolvedValue(failed);
+      await expect(
+        addWebhookJob(payload, { jobId: "delivery-del-1", replaceFailed: true }),
+      ).rejects.toThrow("Redis offline");
+      expect(failed.remove).not.toHaveBeenCalled();
+    });
     it.each(["waiting", "active", "delayed", "completed"])(
       "keeps deduping against a %s job with the same id",
       async (state) => {
@@ -148,4 +160,17 @@ describe("webhookQueue", () => {
       expect(mockGetJob).not.toHaveBeenCalled();
     });
   });
+});
+
+it("rejects a competing replay without modifying the retained job", async () => {
+  const { acquireLock } = await import("./lock");
+  vi.mocked(acquireLock).mockResolvedValueOnce(null);
+  await expect(
+    addWebhookJob(
+      { deliveryId: "competing" },
+      { jobId: "delivery-competing", replaceFailed: true },
+    ),
+  ).rejects.toThrow("already in progress");
+  expect(mockGetJob).not.toHaveBeenCalled();
+  expect(mockAdd).not.toHaveBeenCalled();
 });

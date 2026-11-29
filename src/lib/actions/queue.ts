@@ -138,23 +138,7 @@ async function readDlqJobs(): Promise<{ jobs: DlqJobLike[]; truncated: boolean }
   return { jobs: truncated ? fetched.slice(0, DLQ_READ_LIMIT) : fetched, truncated };
 }
 
-/**
- * Requeue one DLQ entry.
- *
- * Two things changed from the original `addWebhookJob(job.data.data)`:
- *
- * 1. The payload is validated first, so a malformed entry is skipped rather
- *    than enqueued as `undefined` — which the worker cannot process, so it
- *    failed three more times and was routed straight back to the DLQ.
- * 2. The entry is removed from the DLQ *before* it is added to the main queue,
- *    and the add carries the delivery-derived `jobId`. The old order was
- *    add-then-remove with no id: a failure between the two left the job in both
- *    queues, and nothing downstream deduped it because the dedupe key was
- *    missing.
- *
- * Removing first means the worst case is a lost requeue the operator can
- * observe and retry, instead of a silent duplicate scan.
- */
+/** Keep recovery data until the delivery-keyed main queue accepts the replay. */
 async function requeueOne(job: DlqJobLike): Promise<DlqJobResult> {
   const descriptor = describeDlqJob(job);
   const payload = extractWebhookPayload(job.data);
@@ -168,8 +152,8 @@ async function requeueOne(job: DlqJobLike): Promise<DlqJobResult> {
   }
 
   try {
-    await job.remove();
     await addWebhookJob(payload, requeueOptionsFor(payload));
+    await job.remove();
     return { descriptor, outcome: "processed" };
   } catch (err) {
     return {
