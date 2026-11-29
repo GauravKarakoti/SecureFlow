@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "lint": "forge lint",
-    "deploy": "forge deploy -e production",
+    "deploy": "forge deploy -e production --approve MAJOR_VERSION_RULE",
     "install:demo": "forge install --demo-site"
   },
   "dependencies": {
