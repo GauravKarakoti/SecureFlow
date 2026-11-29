@@ -199,6 +199,41 @@ describe("scan-cache", () => {
       };
     });
 
+    it.each([
+      [null],
+      [42],
+      [{ ...sampleFindings[0], severity: "UNKNOWN" }],
+      [{ ...sampleFindings[0], lineStart: -1 }],
+      [{ ...sampleFindings[0], codeSnippet: null }],
+      [{ ...sampleFindings[0], confidence: "certain" }],
+    ])("rejects malformed cache entries and falls back consistently %j", async (...entries) => {
+      const key = "malformed";
+      redisStorage.set(key, JSON.stringify({ findings: entries }));
+      dbStorage.set(key, {
+        findingsJson: JSON.stringify(sampleFindings),
+        expiresAt: new Date(Date.now() + 60000),
+      });
+      expect(await getCachedScan(key, { redisClient: mockRedis, db: mockDb })).toEqual(
+        sampleFindings,
+      );
+      mockDb.scanCache.update.mockClear();
+      dbStorage.set(key, {
+        findingsJson: JSON.stringify(entries),
+        expiresAt: new Date(Date.now() + 60000),
+      });
+      expect(await getCachedScan(key, { redisClient: mockRedis, db: mockDb })).toBeNull();
+      expect(mockDb.scanCache.update).not.toHaveBeenCalled();
+    });
+
+    it("preserves legacy Redis arrays and valid empty cache hits", async () => {
+      redisStorage.set("legacy", JSON.stringify(sampleFindings));
+      expect(await getCachedScan("legacy", { redisClient: mockRedis, db: mockDb })).toEqual(
+        sampleFindings,
+      );
+      redisStorage.set("empty", "[]");
+      expect(await getCachedScan("empty", { redisClient: mockRedis, db: mockDb })).toEqual([]);
+      expect(mockDb.scanCache.findUnique).not.toHaveBeenCalled();
+    });
     it("returns null on cache miss", async () => {
       const key = scanCacheKey("non-existent-hash");
       const result = await getCachedScan(key, { redisClient: mockRedis, db: mockDb });
