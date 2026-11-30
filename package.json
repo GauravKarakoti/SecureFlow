@@ -77,7 +77,8 @@
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "docs:check-links": "vitepress build docs",
-    "forge:deploy": "npm run --workspace=forge/SecureFlow deploy"
+    "forge:deploy": "npm run --workspace=forge/SecureFlow deploy",
+    "forge:install": "npm run --workspace=forge/SecureFlow install:upgrade"
   },
   "dependencies": {
     "@armoriq/sdk": "^0.8.24",

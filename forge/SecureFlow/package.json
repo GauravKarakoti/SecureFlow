@@ -8,7 +8,8 @@
   "scripts": {
     "lint": "forge lint",
     "deploy": "forge deploy -e production --approve MAJOR_VERSION_RULE",
-    "install:demo": "forge install --demo-site"
+    "install:demo": "forge install --demo-site",
+    "install:upgrade": "forge install --upgrade -e production"
   },
   "dependencies": {
     "@forge/api": "^8.5.1",
