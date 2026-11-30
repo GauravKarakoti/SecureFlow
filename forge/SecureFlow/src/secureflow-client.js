@@ -12,6 +12,18 @@ import { kvs } from "@forge/kvs";
 const KVS_CONFIG_KEY = "secureflow:integration-config";
 const KVS_SECRET_TOKEN_KEY = "secureflow:api-token";
 
+/**
+ * Trim whitespace and trailing forward slashes in O(n) time (avoids CodeQL polynomial regexes).
+ */
+export function trimTrailingSlashes(value) {
+  const str = String(value || "").trim();
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === str.length ? str : str.slice(0, end);
+}
+
 export function parseRetryAfterSeconds(headerValue) {
   if (!headerValue || typeof headerValue !== "string") return null;
   const trimmed = headerValue.trim();
@@ -45,9 +57,7 @@ export async function getSecureFlowConfig({
     // KVS is unavailable in local unit runs without an injected mock; fall back to env.
   }
 
-  const baseUrl = String(stored?.baseUrl || env.SECUREFLOW_API_URL || "")
-    .trim()
-    .replace(/\/+$/, "");
+  const baseUrl = trimTrailingSlashes(stored?.baseUrl || env.SECUREFLOW_API_URL || "");
   const queryKey = String(stored?.queryKey || env.TEAMWORK_GRAPH_QUERY_KEY || "").trim();
   const connectionId = String(
     stored?.connectionId || env.TEAMWORK_GRAPH_CONNECTION_ID || "",
@@ -82,9 +92,7 @@ export async function saveSecureFlowConfig(
   { baseUrl, apiToken, queryKey, connectionId, repositoryId } = {},
   { kvsClient = kvs } = {},
 ) {
-  const cleanUrl = String(baseUrl || "")
-    .trim()
-    .replace(/\/+$/, "");
+  const cleanUrl = trimTrailingSlashes(baseUrl || "");
 
   if (cleanUrl && !/^https:\/\//i.test(cleanUrl)) {
     return {
