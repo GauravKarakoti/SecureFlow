@@ -735,13 +735,19 @@ For more in-depth details about the architecture, developer API, and security pr
 
 ## 🏷️ Status Badge
 
-Add a live security-status badge to your repository README:
+Add a security-status badge to your repository README:
 
 ```markdown
-![SecureFlow](https://secure-flow-six.vercel.app/api/badge/OWNER/REPO)
+<!-- From GitHub Actions workflow -->
+
+[![SecureFlow Status](https://raw.githubusercontent.com/OWNER/REPO/main/.github/badges/secureflow.svg)](https://github.com/OWNER/REPO/actions)
+
+<!-- Or from hosted SecureFlow instance -->
+
+[![SecureFlow Status](https://secure-flow-six.vercel.app/api/badge/OWNER/REPO)](https://secure-flow-six.vercel.app)
 ```
 
-The badge reflects the latest scan: **passing** (green), **review required** (yellow), **blocked** (red), or **unknown** (grey). Enable it in your repository settings — see the [Status Badge docs](./docs/status-badge.md) for details.
+The badge reflects the latest scan: **passing** (green), **review required** (yellow), **blocked** (red), or **error** / **unknown** (grey). It can be generated automatically in GitHub Actions workflows (`action.yml`) with configurable styles (`status`, `findings`, or `severity`) or served dynamically via the live API. See the [Status Badge docs](./docs/status-badge.md) for full instructions and examples.
 
 ---
 
