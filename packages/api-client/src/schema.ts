@@ -1151,6 +1151,44 @@ export interface paths {
       };
     };
   };
+  "/api/emergency-intake/voice": {
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": unknown;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              success: boolean;
+              action: {
+                action: "LOCKDOWN" | "EVACUATE" | "ISOLATE" | "CREDENTIAL_REVOCATION" | "NETWORK_ISOLATION" | "POLICY_ENFORCEMENT" | "MONITOR" | "ALERT";
+                target: string;
+                confidence: number;
+                rationale?: string;
+                sourceInputs?: Array<"text" | "audio" | "image">;
+                metadata?: Record<string, unknown>;
+              };
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "413": {
+        };
+        "415": {
+        };
+        "429": {
+        };
+        "502": {
+        };
+      };
+    };
+  };
   "/api/heist-transmission": {
     "get": {
       parameters: {
@@ -1597,6 +1635,7 @@ export interface operations {
   "getOpenApiSpec": paths["/api/openapi"]["get"];
   "getLandingMetrics": paths["/api/metrics/landing"]["get"];
   "postEmergencyIntake": paths["/api/emergency-intake"]["post"];
+  "describeLifeSavingAction": paths["/api/emergency-intake/voice"]["post"];
   "streamHeistTransmission": paths["/api/heist-transmission"]["get"];
   "getHeistOgImage": paths["/api/og/heist"]["get"];
   "getVoiceAlertAudio": paths["/api/voice-alerts/audio"]["get"];

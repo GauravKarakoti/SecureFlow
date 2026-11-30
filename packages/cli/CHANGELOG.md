@@ -1,5 +1,34 @@
 # secureflow-cli
 
+## 3.22.0
+
+### Minor Changes
+
+- 34b5e12: feat(github): audit GitHub App granted permissions and warn about missing or excessive permissions (#2101)
+- 5c29b28: Make PR scan enqueue idempotent across concurrent webhook and API deliveries (#2233).
+- 6fc8669: feat(rules): deterministic checks for CORS and cookie misconfiguration (#2163)
+- 9874607: feat(rules): detect open redirect patterns where a user-controlled URL is used without an allowlist (#2161)
+- d30f1ae: feat(rules): detect SSRF-prone code that requests user-supplied URLs without validation (#2162)
+- f224801: Fence stale PR scans against superseded head SHAs before publishing verdicts (#2234).
+
+### Patch Changes
+
+- f33e059: Reject active scheduler job ID replacement while preserving waiting job replacement.
+- 576147f: Evaluate baseline gates against canonical finding identities and highest duplicate severities.
+- 3fee1aa: Validate cached finding payloads before reuse and count only valid database hits.
+- bf107d2: Reserve half-open webhook recovery probes and ignore stale responses across circuit transitions.
+- 30ff564: Keep concurrently refreshed scan cache rows when cleaning expired snapshots.
+- 79f691d: Treat malformed explanation cache entries as misses so scans can regenerate valid responses.
+- 3c095ec: Preserve highest SARIF severity and deterministically merge duplicate finding metadata.
+- 7edeb07: Validate nested SARIF inputs and report field paths before finding normalization.
+- 78defbc: Match unchanged SBOM dependency versions before pairing remaining upgrades and removals.
+- a67373d: Fence scan publication when PR lease ownership is lost or its confirmed lifetime expires.
+- 83f0e7f: Keep transient scan failures pending through retry backoff and clear obsolete terminal fields on retry.
+- 35b4ea4: Cancel delayed scheduler retries on clear or replacement and ignore stale executor completion.
+- 6c55103: Transfer interrupted active jobs to delayed recovery and fence their original processors during shutdown.
+- 906672c: Recover failed webhook jobs with atomic BullMQ retry and serialize replay requests.
+- 5d9c788: Share PR scan capacity across worker replicas and enforce the installation limit for queued scans.
+
 ## 3.21.0
 
 ### Minor Changes
