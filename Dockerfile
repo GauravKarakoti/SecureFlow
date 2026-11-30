@@ -66,6 +66,8 @@ ENV DOCKER_BUILD=true
 # With DOCKER_BUILD=true set above, `next build` produces `.next/standalone`.
 RUN --mount=type=cache,target=/root/.npm npx prisma generate && npx next build
 
+RUN node scripts/bundle-runtime-scripts.mjs
+
 
 # ----------------------------------------------------------------------------
 # 3. prisma-cli — isolated, independently-cacheable Prisma CLI layer
@@ -129,6 +131,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 # --- Generated Prisma client runtime artifacts -----------------------------
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@prisma/client ./node_modules/@prisma/client
+
+COPY --from=builder --chown=nextjs:nodejs /app/build/scripts ./scripts
 
 # --- Startup script (runs migrations then starts the server) ---------------
 COPY --chown=nextjs:nodejs entrypoint.sh ./entrypoint.sh
