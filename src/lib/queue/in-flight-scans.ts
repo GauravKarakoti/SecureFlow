@@ -4,6 +4,8 @@ import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { App } from "octokit";
 
 export interface ActiveScan {
+  /** Set before transferring the job so the old processor cannot publish. */
+  interrupted?: boolean;
   id: string;
   job?: any;
   repositoryFullName: string;
@@ -21,6 +23,27 @@ export interface ActiveScan {
 }
 
 const activeScans = new Map<string, ActiveScan>();
+let interruptionInProgress: Promise<void> | null = null;
+
+export class ScanInterruptedError extends Error {
+  constructor() {
+    super("Scan interrupted for worker shutdown recovery");
+    this.name = "ScanInterruptedError";
+  }
+}
+
+/** Transfer the actual active job instead of adding a duplicate of its ID. */
+export async function recoverActiveScanJob(job: {
+  token?: string;
+  getState: () => Promise<string>;
+  moveToDelayed: (timestamp: number, token?: string) => Promise<void>;
+}): Promise<void> {
+  const state = await job.getState();
+  if (["waiting", "delayed", "completed"].includes(state)) return;
+  if (state !== "active" || !job.token)
+    throw new Error(`Cannot recover scan job in state ${state}`);
+  await job.moveToDelayed(Date.now(), job.token);
+}
 
 /**
  * Register an in-flight scan for graceful shutdown tracking.
@@ -73,6 +96,19 @@ export interface HandleInterruptedScansOptions {
  * 3. Re-queues the job with queue-level deduplication so another worker can complete the scan.
  */
 export async function handleInterruptedScans(
+  reason?: string,
+  options: HandleInterruptedScansOptions = {},
+): Promise<void> {
+  if (interruptionInProgress) return interruptionInProgress;
+  interruptionInProgress = recoverInterruptedScans(reason, options);
+  try {
+    await interruptionInProgress;
+  } finally {
+    interruptionInProgress = null;
+  }
+}
+
+async function recoverInterruptedScans(
   reason: string = "Worker container was stopped or rescheduled before the scan could complete. The scan has been re-queued.",
   options: HandleInterruptedScansOptions = {},
 ): Promise<void> {
@@ -82,6 +118,8 @@ export async function handleInterruptedScans(
   console.log(`[Shutdown] Handling ${scans.length} interrupted in-flight scan(s)...`);
 
   for (const scan of scans) {
+    scan.interrupted = true;
+    let recovered = options.requeue === false;
     try {
       // 1. Stop heartbeat so lock renewal ceases immediately
       if (scan.lockHeartbeat && typeof scan.lockHeartbeat.stop === "function") {
@@ -136,12 +174,9 @@ export async function handleInterruptedScans(
         try {
           if (scan.requeueJob) {
             await scan.requeueJob();
-          } else if (scan.job?.queue && typeof scan.job.queue.add === "function") {
-            await scan.job.queue.add(scan.job.name, scan.job.data, {
-              jobId: scan.job.id,
-              priority: 1,
-            });
-          }
+          } else if (scan.job) await recoverActiveScanJob(scan.job);
+          else throw new Error("Interrupted scan has no recoverable queue job");
+          recovered = true;
           console.log(
             `[Shutdown] Re-queued scan job for ${scan.repositoryFullName}#${scan.prNumber}`,
           );
@@ -153,7 +188,7 @@ export async function handleInterruptedScans(
         }
       }
     } finally {
-      activeScans.delete(scan.id);
+      if (recovered) activeScans.delete(scan.id);
     }
   }
 }

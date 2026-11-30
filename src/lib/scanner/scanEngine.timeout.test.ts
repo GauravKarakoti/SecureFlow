@@ -120,6 +120,7 @@ describe("processScanJob timeout budget and partial results (#1981)", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.pullsGet.mockResolvedValue({ data: { state: "open", head: { sha: "abc123" } } });
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});

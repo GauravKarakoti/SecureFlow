@@ -27,6 +27,7 @@ import {
 import { App } from "octokit";
 import { logger } from "@/lib/logger";
 import { postScanCheckRun } from "./check-run";
+import { assertCurrentPullRequestHead } from "./pull-request-head";
 import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
 export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
 import {
@@ -44,11 +45,17 @@ import { runUnicodeSecurityRules } from "@/lib/rules/unicode-rules";
 import { runObfuscationSecurityRules } from "@/lib/rules/obfuscation-rules";
 import { runOutboundSecurityRules } from "@/lib/rules/outbound-rules";
 import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
+import { runSsrfSecurityRules } from "@/lib/rules/ssrf-rules";
+import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
+import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
   resolveUnicodeRuleOptions,
   resolveLicenseRuleOptions,
+  resolveSsrfRuleOptions,
+  resolveOpenRedirectRuleOptions,
+  resolveCorsCookieRuleOptions,
 } from "./gate-config";
 // From the side-effect-free helper, not `@/lib/queue/worker`: that module
 // constructs the webhook BullMQ Worker when it is imported, so importing the
@@ -183,6 +190,8 @@ export class ScanIncompleteError extends Error {
 }
 
 export interface ProcessScanJobOptions {
+  /** Called before publication/persistence to fence a cancelled or expired execution. */
+  assertExecution?: () => void;
   report?: boolean;
   persist?: boolean;
   enrich?: boolean;
@@ -230,6 +239,17 @@ export async function processScanJob(
     ...(customOctokit ? { Octokit: customOctokit } : {}),
   });
   const octokit = await appClient.getInstallationOctokit(parseInstallationId(installationId));
+
+  const assertCurrentHead = async () => {
+    const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+    await assertCurrentPullRequestHead(
+      (coordinates) => octokit.rest.pulls.get(coordinates),
+      { owner, repo, pull_number: prNumber },
+      headSha,
+    );
+  };
+  options.assertExecution?.();
+  if (report || persist) await assertCurrentHead();
 
   let repositoryGateConfig: GateConfig = { ...DEFAULT_GATE_CONFIG };
   let repositoryIgnoreConfig: SecureFlowIgnoreConfig = {
@@ -497,6 +517,7 @@ export async function processScanJob(
             allAnalyzedFiles.push(...scannableChunkFiles);
           }
         } catch (err) {
+          options.assertExecution?.();
           const isTimeout =
             err instanceof ScannerTimeoutError ||
             (err instanceof Error &&
@@ -768,6 +789,81 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic SSRF detection rules are present (#2162)
+  const ssrfOptions = resolveSsrfRuleOptions(repositoryGateConfig);
+  const ssrfFindings = runSsrfSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: ssrfOptions.enabled,
+    disabledRules: ssrfOptions.disabledRules,
+  });
+  for (const ssrf of ssrfFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ssrf.fileLocation && f.lineStart === ssrf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ssrf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ssrf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ssrf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ssrf;
+    } else {
+      allFindings.push(ssrf);
+    }
+  }
+
+  // Ensure deterministic Open Redirect detection rules are present (#2161)
+  const openRedirectOptions = resolveOpenRedirectRuleOptions(repositoryGateConfig);
+  const openRedirectFindings = runOpenRedirectRules(fileChanges, {
+    repositoryId,
+    enabled: openRedirectOptions.enabled,
+    disabledRules: openRedirectOptions.disabledRules,
+  });
+  for (const orf of openRedirectFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === orf.fileLocation && f.lineStart === orf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === orf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === orf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        orf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = orf;
+    } else {
+      allFindings.push(orf);
+    }
+  }
+
+  // Ensure deterministic CORS and cookie security rules are present (#2163)
+  const corsCookieOptions = resolveCorsCookieRuleOptions(repositoryGateConfig);
+  const corsCookieFindings = runCorsCookieSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: corsCookieOptions.enabled,
+    disabledRules: corsCookieOptions.disabledRules,
+  });
+  for (const ccf of corsCookieFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ccf.fileLocation && f.lineStart === ccf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ccf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ccf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ccf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ccf;
+    } else {
+      allFindings.push(ccf);
+    }
+  }
+
   onProgress({
     phase: "enriching",
     scannedFiles: totalFiles,
@@ -860,6 +956,7 @@ export async function processScanJob(
             promptInjectionSuspected: aiResponse.promptInjectionSuspected,
           };
         } catch (err) {
+          options.assertExecution?.();
           log.error(`[ScanEngine] Failed to enrich finding:`, {
             error: err instanceof Error ? err.message : String(err),
           });
@@ -891,6 +988,9 @@ export async function processScanJob(
       }
     }
   }
+
+  options.assertExecution?.();
+  if (report || persist) await assertCurrentHead();
 
   let decision = iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
 
@@ -991,6 +1091,7 @@ export async function processScanJob(
 
       const isPartialScan = budgetExceeded || allSkippedFiles.length > 0;
 
+      options.assertExecution?.();
       await postScanCheckRun(octokit as any, {
         owner,
         repo,
@@ -1114,6 +1215,7 @@ export async function processScanJob(
           body += `---\n\n`;
         });
 
+        options.assertExecution?.();
         await upsertSecureFlowComment(octokit, {
           owner,
           repo,
@@ -1145,6 +1247,7 @@ export async function processScanJob(
           );
 
           if (inlineComments.length > 0) {
+            options.assertExecution?.();
             await postSuggestedChangesReview(octokit, {
               owner,
               repo,
@@ -1155,11 +1258,12 @@ export async function processScanJob(
           }
         }
 
-        // Pull Request Review Mode (#2095): Request changes when blocked, dismiss when passing
         const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig);
-        if (prReviewConfig.enabled && octokit?.rest?.pulls?.createReview) {
+        const createReview = octokit?.rest?.pulls?.createReview;
+        if (prReviewConfig.enabled && typeof createReview === "function") {
           const isBlockedState =
             decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
+          options.assertExecution?.();
           await syncPullRequestReview({
             client: octokit as any,
             owner,
@@ -1173,6 +1277,7 @@ export async function processScanJob(
         }
       }
     } catch (err) {
+      options.assertExecution?.();
       log.error(`[ScanEngine] Failed to post to GitHub:`, {
         error: err instanceof Error ? err.message : String(err),
       });
@@ -1186,6 +1291,7 @@ export async function processScanJob(
 
   if (persist && repositoryId) {
     try {
+      options.assertExecution?.();
       const dbPr = await resolvePullRequestRecord({
         store: prisma.pullRequest as never,
         fetchPullRequest: (params) => octokit.rest.pulls.get(params) as never,
@@ -1214,6 +1320,7 @@ export async function processScanJob(
           }
         : repositoryGateConfig;
 
+      options.assertExecution?.();
       createdScanResult = await prisma.scanResult.create({
         data: scanResultCreateData({
           pullRequestId: dbPr.id,
@@ -1273,6 +1380,7 @@ export async function processScanJob(
       });
 
       if (userId) {
+        options.assertExecution?.();
         await prisma.auditLog.create({
           data: sanitizeAuditLogInput({
             userId,
@@ -1296,6 +1404,7 @@ export async function processScanJob(
         });
       }
     } catch (err) {
+      options.assertExecution?.();
       persistenceError = err instanceof Error ? err.message : String(err);
       log.error(`[ScanEngine] Failed to persist results:`, { error: persistenceError });
       console.error(`[ScanEngine] Failed to persist results:`, err);
@@ -1326,6 +1435,7 @@ export async function processScanJob(
         currentScanResultId: createdScanResult?.id,
       });
     } catch (err) {
+      options.assertExecution?.();
       log.error(`[ScanEngine] Slack notification step failed:`, {
         error: err instanceof Error ? err.message : String(err),
       });
@@ -1347,6 +1457,7 @@ export async function processScanJob(
           decision,
         });
       } catch (err) {
+        options.assertExecution?.();
         log.error(`[ScanEngine] Blocked scan notification failed:`, {
           error: err instanceof Error ? err.message : String(err),
         });

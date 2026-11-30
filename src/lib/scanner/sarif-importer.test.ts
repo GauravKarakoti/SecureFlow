@@ -104,7 +104,7 @@ describe("SARIF 2.1.0 Importer & Normalizer", () => {
     expect(sqli.fileLocation).toBe("src/api/users.ts");
     expect(sqli.lineStart).toBe(42);
     expect(sqli.lineEnd).toBe(44);
-    expect(sqli.sourceTools).toEqual(["Semgrep", "CodeQL"]);
+    expect(sqli.sourceTools).toEqual(["CodeQL", "Semgrep"]);
 
     const xss = result.findings[1];
     expect(xss.severity).toBe("MEDIUM");
@@ -124,4 +124,40 @@ describe("SARIF 2.1.0 Importer & Normalizer", () => {
       /SARIF import failed/,
     );
   });
+});
+
+it.each([
+  [null],
+  [{ tool: { driver: { rules: {} } } }],
+  [{ results: [null] }],
+  [{ results: [{ message: { text: 42 } }] }],
+  [{ results: [{ locations: [{ physicalLocation: { artifactLocation: { uri: 42 } } }] }] }],
+  [{ results: [{ locations: [{ physicalLocation: { region: { startLine: 3, endLine: 2 } } }] }] }],
+  [{ results: [{ locations: [{ physicalLocation: { region: { startLine: 1.5 } } }] }] }],
+  [{ results: [{ properties: { "security-severity": "9garbage" } }] }],
+])("returns validation errors for malformed nested input %j", (...runs) => {
+  const input = { version: "2.1.0", runs };
+  for (const value of [input, JSON.stringify(input)]) {
+    const result = parseSarifLog(value as Parameters<typeof parseSarifLog>[0]);
+    expect(result.valid).toBe(false);
+    expect(result.findings).toEqual([]);
+    expect(result.errors[0]).toContain("runs.");
+    expect(() => importSarifFindings(value as Parameters<typeof parseSarifLog>[0])).toThrow(
+      "SARIF import failed",
+    );
+  }
+});
+
+it("rejects JSON null and preserves valid optional extension properties", () => {
+  expect(parseSarifLog("null").valid).toBe(false);
+  expect(parseSarifLog({ version: "2.1.0", runs: [{}] }).valid).toBe(true);
+  expect(
+    parseSarifLog(
+      JSON.stringify({
+        version: "2.1.0",
+        extension: true,
+        runs: [{ tool: { driver: { name: "custom", properties: { vendor: true } } }, results: [] }],
+      }),
+    ).valid,
+  ).toBe(true);
 });

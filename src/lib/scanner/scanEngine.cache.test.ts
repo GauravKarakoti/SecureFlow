@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   scanPullRequest: vi.fn(),
+  pullsGet: vi.fn(),
   postScanCheckRun: vi.fn(),
   upsertSecureFlowComment: vi.fn(),
   auditLogCreate: vi.fn(),
@@ -41,7 +42,7 @@ vi.mock("octokit", () => ({
       return Promise.resolve({
         rest: {
           repos: { getContent: vi.fn().mockRejectedValue(new Error("no ignore file")) },
-          pulls: { get: vi.fn().mockResolvedValue({ data: { title: "PR" } }) },
+          pulls: { get: mocks.pullsGet },
         },
       });
     }
@@ -99,12 +100,43 @@ describe("processScanJob caching behavior", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.pullsGet.mockResolvedValue({
+      data: { title: "PR", state: "open", head: { sha: jobData.headSha } },
+    });
     mocks.getPolicyVersion.mockResolvedValue("1");
     mocks.getCachedScan.mockResolvedValue(null);
     mocks.setCachedScan.mockResolvedValue(undefined);
     mocks.scanPullRequest.mockResolvedValue([]);
     mocks.scanResultCreate.mockResolvedValue({ id: "res-1" });
     mocks.auditLogCreate.mockResolvedValue({ id: "audit-1" });
+  });
+
+  it("fences publication when execution ownership is lost during detection", async () => {
+    let lost = false;
+    mocks.scanPullRequest.mockImplementationOnce(async () => {
+      lost = true;
+      return [];
+    });
+    const assertExecution = () => {
+      if (lost) throw new Error("lease lost");
+    };
+    await expect(
+      processScanJob(jobData, undefined, { enrich: false, assertExecution }),
+    ).rejects.toThrow("lease lost");
+    expect(mocks.postScanCheckRun).not.toHaveBeenCalled();
+    expect(mocks.upsertSecureFlowComment).not.toHaveBeenCalled();
+    expect(mocks.scanResultCreate).not.toHaveBeenCalled();
+  });
+  it("does not publish or persist a scan superseded during detection", async () => {
+    mocks.pullsGet
+      .mockResolvedValueOnce({ data: { state: "open", head: { sha: jobData.headSha } } })
+      .mockResolvedValueOnce({ data: { state: "open", head: { sha: "new-head" } } });
+    await expect(processScanJob(jobData, undefined, { enrich: false })).rejects.toMatchObject({
+      name: "SupersededScanError",
+    });
+    expect(mocks.postScanCheckRun).not.toHaveBeenCalled();
+    expect(mocks.upsertSecureFlowComment).not.toHaveBeenCalled();
+    expect(mocks.scanResultCreate).not.toHaveBeenCalled();
   });
 
   it("calls scanner on cache miss and writes findings to scan cache", async () => {

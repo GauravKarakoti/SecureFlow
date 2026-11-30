@@ -6,6 +6,7 @@ import type { EmergencyIntakeInput, LifeSavingAction } from "./schemas";
 import { EmergencyIntakeInputSchema } from "./schemas";
 import { LifeSavingActionSchema, LifeSavingActionValidationError } from "./schemas";
 import { buildEmergencyIntakeSystemPrompt, buildEmergencyIntakeUserPrompt } from "./prompts";
+import { applyConfidenceThreshold } from "./confidence";
 
 type GroqMessageContentPart =
   | { type: "text"; text: string }
@@ -106,10 +107,11 @@ export function validateLifeSavingAction(rawOutput: unknown): LifeSavingAction {
  *   3. Verify context against Threat Intelligence MCP Server
  *   4. Prompt Groq to emit a strict LifeSavingAction JSON
  *   5. Validate the structured output
+ *   6. Hold low-confidence actions as MONITOR
  *
  * @param input - validated emergency intake input
  * @param mediaBuffers - optional buffers keyed by media kind ("audio" | "image")
- * @returns the validated LifeSavingAction
+ * @returns the validated LifeSavingAction, after the confidence threshold
  */
 export async function runEmergencyIntakePipeline(
   input: EmergencyIntakeInput,
@@ -178,6 +180,6 @@ export async function runEmergencyIntakePipeline(
 
   const rawOutput = response.choices[0]?.message?.content ?? "";
 
-  // 5. Validate the structured output
-  return validateLifeSavingAction(rawOutput);
+  // 5. Validate the structured output, then apply the confidence threshold
+  return applyConfidenceThreshold(validateLifeSavingAction(rawOutput));
 }

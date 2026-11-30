@@ -110,9 +110,7 @@ export function extractWorkflowLines(content: string): WorkflowLine[] {
 /**
  * Rule: Flags pull_request_target combined with checkout of the PR head.
  */
-export function checkPullRequestTargetCheckout(
-  lines: WorkflowLine[],
-): Violation[] {
+export function checkPullRequestTargetCheckout(lines: WorkflowLine[]): Violation[] {
   // 1. Verify if pull_request_target trigger is configured
   let hasPrTargetTrigger = false;
   let inOnSection = false;
@@ -178,9 +176,7 @@ export function checkPullRequestTargetCheckout(
 /**
  * Rule: Flags ${{ github.event.* }} directly used inside run: steps (script injection).
  */
-export function checkScriptInjection(
-  lines: WorkflowLine[],
-): Violation[] {
+export function checkScriptInjection(lines: WorkflowLine[]): Violation[] {
   const violations: Violation[] = [];
   const def = RULE_SCRIPT_INJECTION;
   let inRunBlock = false;
@@ -241,9 +237,7 @@ export function checkScriptInjection(
 /**
  * Rule: Flags actions not pinned to a full 40-character commit SHA.
  */
-export function checkUnpinnedActions(
-  lines: WorkflowLine[],
-): Violation[] {
+export function checkUnpinnedActions(lines: WorkflowLine[]): Violation[] {
   const violations: Violation[] = [];
   const def = RULE_UNPINNED_ACTION;
 
@@ -294,9 +288,7 @@ export function checkUnpinnedActions(
 /**
  * Rule: Flags permissions: write-all or missing top-level permissions block.
  */
-export function checkWorkflowPermissions(
-  lines: WorkflowLine[],
-): Violation[] {
+export function checkWorkflowPermissions(lines: WorkflowLine[]): Violation[] {
   const violations: Violation[] = [];
   const def = RULE_PERMISSIONS_BROAD_OR_MISSING;
 
@@ -348,10 +340,7 @@ export function checkWorkflowPermissions(
 /**
  * Scans a workflow file's content and returns all security rule violations.
  */
-export function scanWorkflowFile(
-  filePath: string,
-  content: string,
-): Violation[] {
+export function scanWorkflowFile(filePath: string, content: string): Violation[] {
   if (!isWorkflowFile(filePath)) {
     return [];
   }

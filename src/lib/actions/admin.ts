@@ -555,3 +555,100 @@ export async function getAuditLogFilters(): Promise<{ actions: string[] }> {
 
   return { actions };
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  GITHUB APP PERMISSIONS AUDITING (#2101)  —  powers /admin and /admin/settings
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export interface GitHubAppAuditStatus {
+  configured: boolean;
+  error?: string | null;
+  audit?: import("@/lib/github/permissions-audit").PermissionAuditResult | null;
+  appName?: string;
+}
+
+/**
+ * Live audits the GitHub App's granted permissions against minimal required permissions (#2101).
+ * Can be fetched by admin pages to show missing and extra permissions.
+ */
+export async function getGitHubAppPermissionAudit(options?: {
+  installationId?: number;
+  enabledFeatures?: Record<string, boolean>;
+  fetchFn?: typeof fetch;
+}): Promise<GitHubAppAuditStatus> {
+  await requireAdmin();
+
+  const appId = process.env.GITHUB_APP_ID?.trim();
+  const rawPrivateKey = process.env.GITHUB_PRIVATE_KEY;
+
+  if (!appId || !rawPrivateKey || rawPrivateKey.trim() === "") {
+    return {
+      configured: false,
+      error: "GitHub App credentials (GITHUB_APP_ID / GITHUB_PRIVATE_KEY) not configured.",
+      audit: null,
+    };
+  }
+
+  const { auditInstallationPermissions } = await import("@/lib/github/permissions-audit");
+  const { createGitHubAppClient } = await import("@/lib/github/app-auth");
+
+  try {
+    const app = createGitHubAppClient();
+    let grantedPermissions: Record<string, string> | undefined;
+    let appName: string | undefined;
+
+    // 1. If an installationId is provided, get its specific permissions
+    if (options?.installationId) {
+      try {
+        const { data: installation } = await app.octokit.rest.apps.getInstallation({
+          installation_id: options.installationId,
+        });
+        grantedPermissions = installation.permissions as Record<string, string>;
+      } catch (err: any) {
+        console.warn(
+          `[PermissionAudit] Failed to fetch installation ${options.installationId}:`,
+          err?.message,
+        );
+      }
+    }
+
+    // 2. Otherwise get the App's declared permissions
+    if (!grantedPermissions) {
+      try {
+        const { data: appData } = await app.octokit.rest.apps.getAuthenticated();
+        appName = appData?.name;
+        grantedPermissions = (appData as any)?.permissions as Record<string, string>;
+      } catch (err: any) {
+        console.warn(
+          "[PermissionAudit] Failed to fetch authenticated app permissions:",
+          err?.message,
+        );
+      }
+    }
+
+    if (!grantedPermissions) {
+      return {
+        configured: true,
+        error: "Unable to retrieve permissions from GitHub API.",
+        audit: null,
+      };
+    }
+
+    const audit = auditInstallationPermissions(grantedPermissions, {
+      enabledFeatures: options?.enabledFeatures,
+    });
+
+    return {
+      configured: true,
+      appName,
+      error: null,
+      audit,
+    };
+  } catch (err: any) {
+    return {
+      configured: false,
+      error: err?.message || "Failed to audit GitHub App permissions.",
+      audit: null,
+    };
+  }
+}

@@ -1,4 +1,115 @@
 import { createHash } from "crypto";
+import { z } from "zod";
+
+const levelSchema = z.enum(["error", "warning", "note", "none"]);
+const textSchema = z
+  .object({ text: z.string().optional(), markdown: z.string().optional() })
+  .passthrough();
+const propertiesSchema = z
+  .object({
+    tags: z.array(z.string()).optional(),
+    "security-severity": z
+      .union([z.number(), z.string()])
+      .refine(
+        (value) =>
+          String(value).trim() !== "" &&
+          Number.isFinite(Number(value)) &&
+          Number(value) >= 0 &&
+          Number(value) <= 10,
+      )
+      .optional(),
+  })
+  .passthrough();
+const regionSchema = z
+  .object({
+    startLine: z.number().int().positive().optional(),
+    endLine: z.number().int().positive().optional(),
+    startColumn: z.number().int().positive().optional(),
+    endColumn: z.number().int().positive().optional(),
+  })
+  .passthrough()
+  .refine((region) => region.endLine === undefined || region.endLine >= (region.startLine ?? 1), {
+    message: "endLine must not precede startLine",
+    path: ["endLine"],
+  });
+const sarifSchema = z
+  .object({
+    version: z.literal("2.1.0"),
+    runs: z.array(
+      z
+        .object({
+          tool: z
+            .object({
+              driver: z
+                .object({
+                  name: z.string().optional(),
+                  version: z.string().optional(),
+                  informationUri: z.string().optional(),
+                  rules: z
+                    .array(
+                      z
+                        .object({
+                          id: z.string(),
+                          name: z.string().optional(),
+                          shortDescription: textSchema.optional(),
+                          fullDescription: textSchema.optional(),
+                          helpUri: z.string().optional(),
+                          defaultConfiguration: z
+                            .object({ level: levelSchema.optional() })
+                            .passthrough()
+                            .optional(),
+                          properties: propertiesSchema.optional(),
+                        })
+                        .passthrough(),
+                    )
+                    .optional(),
+                })
+                .passthrough()
+                .optional(),
+            })
+            .passthrough()
+            .optional(),
+          results: z
+            .array(
+              z
+                .object({
+                  ruleId: z.string().optional(),
+                  ruleIndex: z.number().int().nonnegative().optional(),
+                  level: levelSchema.optional(),
+                  message: textSchema.optional(),
+                  properties: propertiesSchema.optional(),
+                  fingerprints: z.record(z.string(), z.string()).optional(),
+                  partialFingerprints: z.record(z.string(), z.string()).optional(),
+                  locations: z
+                    .array(
+                      z
+                        .object({
+                          physicalLocation: z
+                            .object({
+                              artifactLocation: z
+                                .object({
+                                  uri: z.string().optional(),
+                                  uriBaseId: z.string().optional(),
+                                })
+                                .passthrough()
+                                .optional(),
+                              region: regionSchema.optional(),
+                            })
+                            .passthrough()
+                            .optional(),
+                        })
+                        .passthrough(),
+                    )
+                    .optional(),
+                })
+                .passthrough(),
+            )
+            .optional(),
+        })
+        .passthrough(),
+    ),
+  })
+  .passthrough();
 
 /**
  * Deterministic SARIF 2.1.0 Importer & Rule-Severity Normalizer (#2204).
@@ -191,18 +302,13 @@ export function parseSarifLog(input: string | SarifLogDocument): SarifImportResu
     };
   }
 
-  const errors: string[] = [];
-  if (doc.version !== "2.1.0") {
-    errors.push(`Unsupported or missing SARIF version "${String(doc.version)}"; expected "2.1.0"`);
-  }
-  if (!Array.isArray(doc.runs)) {
-    errors.push("Missing required 'runs' array in SARIF document");
-  }
-
-  if (errors.length > 0) {
+  const validation = sarifSchema.safeParse(doc);
+  if (!validation.success) {
     return {
       valid: false,
-      errors,
+      errors: validation.error.issues.map(
+        (issue) => `${issue.path.join(".") || "document"}: ${issue.message}`,
+      ),
       findings: [],
       toolDrivers: [],
       deduplicatedCount: 0,
@@ -264,16 +370,7 @@ export function parseSarifLog(input: string | SarifLogDocument): SarifImportResu
       );
 
       const dedupeKey = `${fingerprint}|${fileLocation}|${lineStart}|${ruleId}`;
-      const existing = findingsByKey.get(dedupeKey);
-      if (existing) {
-        deduplicatedCount++;
-        if (!existing.sourceTools.includes(toolName)) {
-          existing.sourceTools.push(toolName);
-        }
-        continue;
-      }
-
-      findingsByKey.set(dedupeKey, {
+      const finding: NormalizedSarifFinding = {
         ruleId,
         type: cweTags[0] ?? ruleId,
         severity,
@@ -289,7 +386,39 @@ export function parseSarifLog(input: string | SarifLogDocument): SarifImportResu
         fingerprint,
         toolName,
         sourceTools: [toolName],
-      });
+      };
+      const existing = findingsByKey.get(dedupeKey);
+      if (existing) {
+        deduplicatedCount++;
+        const severityOrder: NormalizedSeverity[] = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"];
+        const rank =
+          severityOrder.indexOf(finding.severity) - severityOrder.indexOf(existing.severity);
+        // Highest severity owns the presentation fields. Equal severities use a
+        // stable lexical tie-break, so reversing runs cannot change the winner.
+        const presentationKey = (entry: NormalizedSarifFinding) =>
+          JSON.stringify([
+            entry.level,
+            entry.title,
+            entry.description,
+            entry.helpUri,
+            entry.toolName,
+          ]);
+        const winner =
+          rank > 0 || (rank === 0 && presentationKey(finding) < presentationKey(existing))
+            ? finding
+            : existing;
+        const cwes = [...new Set([...existing.cweTags, ...finding.cweTags])].sort();
+        findingsByKey.set(dedupeKey, {
+          ...winner,
+          cweTags: cwes,
+          cwe: cwes[0],
+          type: cwes[0] ?? ruleId,
+          lineEnd: Math.max(existing.lineEnd, finding.lineEnd),
+          sourceTools: [...new Set([...existing.sourceTools, toolName])].sort(),
+        });
+      } else {
+        findingsByKey.set(dedupeKey, finding);
+      }
     }
   }
 

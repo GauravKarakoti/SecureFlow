@@ -1,0 +1,13 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2213,
+  "method": "tools/call",
+  "params": {
+    "name": "scan_content",
+    "arguments": {
+      "path": "src/resmgr_server.c",
+      "content": "#include <sys/neutrino.h>\n#include <sys/iofunc.h>\nint bad_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb_t *ocb) {\n  size_t len = msg->i.nbytes;\n  char tmp[32];\n  memcpy(tmp, _IO_INPUT_PAYLOAD(msg), len);\n  return (int)ctp->info.msglen;\n}\n",
+      "format": "json"
+    }
+  }
+}

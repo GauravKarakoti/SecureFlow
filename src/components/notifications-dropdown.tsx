@@ -75,7 +75,7 @@ export function NotificationsDropdown() {
   };
 
   useEffect(() => {
-    loadNotifications();
+    queueMicrotask(loadNotifications);
     // Poll every 30 seconds for background refresh
     const interval = setInterval(loadNotifications, 30_000);
     return () => clearInterval(interval);

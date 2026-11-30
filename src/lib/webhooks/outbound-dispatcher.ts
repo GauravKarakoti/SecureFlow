@@ -231,9 +231,23 @@ export async function deliverOutboundWebhook(
     };
   }
 
+  // 2. Prepare payload & cryptographic signature
+  const body = JSON.stringify(envelope);
+  const signature = computeOutboundWebhookSignature(body, webhook.secret);
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    [OUTBOUND_SIGNATURE_HEADER]: signature,
+    [OUTBOUND_EVENT_HEADER]: envelope.event,
+    [OUTBOUND_EVENT_ID_HEADER]: envelope.id,
+    [OUTBOUND_TIMESTAMP_HEADER]: envelope.timestamp,
+    "User-Agent": "SecureFlow-Webhook/1.0",
+  };
+
   // 1b. Circuit Breaker pre-flight health check (#2061)
   const breaker = getCircuitBreaker(webhook.url, options.circuitBreakerOptions);
-  if (!breaker.isAllowed()) {
+  let permit = breaker.tryAcquire();
+  if (!permit) {
     const errorMsg = `Delivery quenched: Circuit breaker is OPEN for ${breaker.host}`;
     if (shouldPersist && prisma?.outboundWebhookDelivery?.create) {
       try {
@@ -279,30 +293,20 @@ export async function deliverOutboundWebhook(
     };
   }
 
-  // 2. Prepare payload & cryptographic signature
-  const body = JSON.stringify(envelope);
-  const signature = computeOutboundWebhookSignature(body, webhook.secret);
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    [OUTBOUND_SIGNATURE_HEADER]: signature,
-    [OUTBOUND_EVENT_HEADER]: envelope.event,
-    [OUTBOUND_EVENT_ID_HEADER]: envelope.id,
-    [OUTBOUND_TIMESTAMP_HEADER]: envelope.timestamp,
-    "User-Agent": "SecureFlow-Webhook/1.0",
-  };
-
   let attempts = 0;
   let lastStatusCode: number | null = null;
   let lastError: string | null = null;
   let delivered = false;
 
   while (attempts < maxAttempts) {
+    if (attempts > 0) {
+      permit = breaker.tryAcquire();
+      if (!permit) break;
+    }
     attempts++;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
       const response = await fetchFn(webhook.url, {
         method: "POST",
         headers,
@@ -316,18 +320,20 @@ export async function deliverOutboundWebhook(
       if (response.ok) {
         delivered = true;
         lastError = null;
-        breaker.recordSuccess();
+        permit.complete(true);
         break;
       }
 
-      breaker.recordFailure();
+      permit.complete(false);
       lastError = `Endpoint answered HTTP ${response.status} ${response.statusText || ""}`.trim();
     } catch (err: any) {
-      breaker.recordFailure();
+      permit.complete(false);
       lastError =
         err?.name === "AbortError"
           ? `Request timed out after ${timeoutMs}ms`
           : err?.message || "Network error";
+    } finally {
+      clearTimeout(timer);
     }
 
     // Wait with exponential backoff with jitter before retrying (#2061)

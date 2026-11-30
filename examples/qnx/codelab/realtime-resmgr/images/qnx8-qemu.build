@@ -1,0 +1,28 @@
+# Minimal QNX 8.0 x86_64 QEMU bootable IFS buildfile for the realtime sensor resource manager demo.
+[virtual=x86_64,bios] .bootstrap = {
+    startup-x86
+    PATH=/proc/boot:/bin:/usr/bin LD_LIBRARY_PATH=/proc/boot:/lib:/usr/lib:/lib/dll procnto-smp-instr -v
+}
+
+[+script] .script = {
+    display_msg "Booting QNX 8.0 Real-Time Sensor Codelab Image"
+    slogger2
+    devc-con-hid -n4
+    reopen /dev/con1
+    qnx8_rt_resmgr &
+    waitfor /dev/realtime/sensor 5
+    qnx8_telemetry_client 3250
+    [+session] ksh &
+}
+
+libc.so.6
+libm.so.3
+libc++.so.1
+libsocket.so.4
+slogger2
+devc-con-hid
+ksh
+waitfor
+
+/usr/bin/qnx8_rt_resmgr=build/gcc_ntox86_64/qnx8_rt_resmgr
+/usr/bin/qnx8_telemetry_client=build/gcc_ntox86_64/qnx8_telemetry_client

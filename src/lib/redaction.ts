@@ -25,6 +25,8 @@
  * a Postgres/Redis URL with an inline password, any other `scheme://user:pass@`
  * authority, and a `SOMETHING_SECRET=value` pair from an environment dump.
  */
+import { DEFAULT_SECRET_VARS } from "./secret-config";
+
 /**
  * Credential shapes that identify themselves by their issuer prefix.
  *
@@ -33,11 +35,35 @@
  * and log lines rather than over a diff.
  */
 const TOKEN_PREFIXES =
-  /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9\-_]{16,}|sk-(?:proj-)?[A-Za-z0-9\-_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/g;
+  /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9\-_]{16,}|glcbt-[A-Za-z0-9\-_]{16,}|gldt-[A-Za-z0-9\-_]{16,}|sk-(?:proj-|ant-api\d*-)?[A-Za-z0-9\-_]{16,}|xox[baprse]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}|npm_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|(?:hvs\.[A-Za-z0-9_-]{20,}|s\.[A-Za-z0-9_-]{20,}))\b/g;
 
-export function scrubCredentials(text: string): string {
+/**
+ * Matches PEM private key blocks (complete or leading header).
+ */
+const PRIVATE_KEY_BLOCK_REGEX =
+  /-----BEGIN (?:[A-Z0-9_-]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9_-]+ )?PRIVATE KEY(?: BLOCK)?-----|$)/g;
+
+/**
+ * Returns any configured secret values currently active in the process environment
+ * or options, filtering out blank or trivially short values (e.g. < 4 chars) to prevent false positives.
+ */
+export function getConfiguredSecretValues(env: NodeJS.ProcessEnv = process.env): string[] {
+  const values: string[] = [];
+  for (const key of DEFAULT_SECRET_VARS) {
+    const val = env[key];
+    if (typeof val === "string" && val.trim().length >= 4) {
+      values.push(val.trim());
+    }
+  }
+  return values;
+}
+
+export function scrubCredentials(text: string, options?: { configuredSecrets?: string[] }): string {
   if (!text) return text;
   let sanitized = text;
+
+  // PEM private key blocks: complete block or trailing unterminated block
+  sanitized = sanitized.replace(PRIVATE_KEY_BLOCK_REGEX, "[REDACTED_PRIVATE_KEY]");
 
   // postgresql://user:password@host/db — the shape a Prisma connection error
   // puts straight into its message.
@@ -48,6 +74,20 @@ export function scrubCredentials(text: string): string {
 
   // Any remaining userinfo in a URL authority.
   sanitized = sanitized.replace(/:\/\/[^@\s]+@/g, "://[REDACTED_CREDENTIALS]@");
+
+  // `Authorization: Bearer <token>` or `Bearer <token>` as it appears in an HTTP client's error.
+  sanitized = sanitized.replace(
+    /\b(Bearer|Basic|Token)\s+[A-Za-z0-9\-._~+/]{8,}=*/gi,
+    "$1 [REDACTED_TOKEN]",
+  );
+
+  // Configured secrets from process.env or options
+  const secrets = options?.configuredSecrets ?? getConfiguredSecretValues();
+  for (const secret of secrets) {
+    if (secret && secret.length >= 4 && sanitized.includes(secret)) {
+      sanitized = sanitized.split(secret).join("[REDACTED_SECRET]");
+    }
+  }
 
   // GITHUB_CLIENT_SECRET=..., authToken = ..., etc.
   sanitized = sanitized.replace(
@@ -65,12 +105,6 @@ export function scrubCredentials(text: string): string {
   // digests and base64 blobs are deliberately left alone, since a fingerprint
   // in a log line is evidence rather than a leak.
   sanitized = sanitized.replace(TOKEN_PREFIXES, "[REDACTED_TOKEN]");
-
-  // `Authorization: Bearer <token>` as it appears in an HTTP client's error.
-  sanitized = sanitized.replace(
-    /\b(Bearer|Basic|Token)\s+[A-Za-z0-9\-._~+/]{8,}=*/gi,
-    "$1 [REDACTED_TOKEN]",
-  );
 
   return sanitized;
 }

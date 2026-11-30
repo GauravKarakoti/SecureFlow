@@ -332,6 +332,60 @@ export default function OnboardingChecklist({
       </CardHeader>
 
       <CardContent className="space-y-4 pt-1">
+        {/* Permissions warning banner (#2101) */}
+        {(status.permissionsValid === false ||
+          (status.extraPermissions && status.extraPermissions.length > 0)) && (
+          <div
+            className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 transition-all ${
+              status.permissionsValid === false
+                ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+            }`}
+            data-testid="checklist-permissions-warning"
+          >
+            <AlertCircle
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                status.permissionsValid === false ? "text-rose-400" : "text-amber-400"
+              }`}
+            />
+            <div className="space-y-1 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <p
+                  className={`font-semibold ${
+                    status.permissionsValid === false ? "text-rose-200" : "text-amber-200"
+                  }`}
+                >
+                  {status.permissionsValid === false
+                    ? "GitHub App Permissions Incomplete"
+                    : "GitHub App Excess Permissions Detected"}
+                </p>
+                <Link
+                  href="/admin"
+                  className="text-[11px] underline text-primary hover:text-primary/80 font-medium"
+                >
+                  Admin Settings
+                </Link>
+              </div>
+              {status.missingPermissions && status.missingPermissions.length > 0 && (
+                <p
+                  className="text-[11px] leading-relaxed text-rose-300/90"
+                  data-testid="missing-permissions-text"
+                >
+                  Missing: {status.missingPermissions.join(", ")}
+                </p>
+              )}
+              {status.extraPermissions && status.extraPermissions.length > 0 && (
+                <p
+                  className="text-[11px] leading-relaxed text-amber-300/90"
+                  data-testid="extra-permissions-text"
+                >
+                  Excess granted: {status.extraPermissions.join(", ")}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Test event result banner */}
         {testResult && (
           <div

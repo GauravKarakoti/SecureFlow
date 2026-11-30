@@ -22,6 +22,7 @@ import {
   FolderGit2,
   Users,
   Bell,
+  Siren,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CyberTextReveal } from "@/components/cyber-text-reveal";
@@ -34,6 +35,7 @@ const NAV_ITEMS = [
   { name: "Mission Control", href: "/dashboard", icon: LayoutDashboard },
   { name: "Breach Attempts", href: "/dashboard/findings", icon: ShieldAlert },
   { name: "Notifications", href: "/dashboard/notifications", icon: Bell },
+  { name: "Incident Intake", href: "/dashboard/incident", icon: Siren },
   { name: "Repositories", href: "/dashboard/repositories", icon: FolderGit2 },
   { name: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
   { name: "Defense Strategy", href: "/dashboard/policies", icon: Lock },
