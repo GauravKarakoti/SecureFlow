@@ -41,9 +41,7 @@ export function generateWorkflowYaml(options: WorkflowOptions = {}): string {
     uploadSarif = true,
   } = options;
 
-  const headerComment = repository
-    ? `# SecureFlow Security Scan Workflow for ${repository}\n`
-    : "";
+  const headerComment = repository ? `# SecureFlow Security Scan Workflow for ${repository}\n` : "";
 
   const prCommentVal = prComments ? "true" : "false";
 
@@ -60,8 +58,7 @@ export function generateWorkflowYaml(options: WorkflowOptions = {}): string {
     envLines.push("          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}");
   }
 
-  const envSection =
-    envLines.length > 0 ? `\n        env:\n${envLines.join("\n")}` : "";
+  const envSection = envLines.length > 0 ? `\n        env:\n${envLines.join("\n")}` : "";
 
   const aiInput = aiRemediation ? `\n          ai-remediation: "true"` : "";
 
@@ -73,7 +70,8 @@ export function generateWorkflowYaml(options: WorkflowOptions = {}): string {
           sarif_file: \${{ steps.secureflow.outputs.sarif-file }}`
     : "";
 
-  return `${headerComment}name: SecureFlow Security Scan
+  return (
+    `${headerComment}name: SecureFlow Security Scan
 
 on:
   push:
@@ -104,6 +102,6 @@ ${permissions}
           output: "results.sarif"
           github-token: \${{ secrets.GITHUB_TOKEN }}${aiInput}${envSection}
 ${sarifStep}
-`.trim() + "\n";
+`.trim() + "\n"
+  );
 }
-
