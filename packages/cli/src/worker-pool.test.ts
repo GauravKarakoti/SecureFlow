@@ -59,7 +59,10 @@ describe("scanFilesInPool", () => {
 
     fs.writeFileSync(fileA, 'console.log("secret token:", secretToken);');
     fs.writeFileSync(fileB, "const safe = 42;\nfunction run() { return safe; }");
-    fs.writeFileSync(fileC, 'console.error("private key:", privateKey);\nconsole.log("db:", dbPassword);');
+    fs.writeFileSync(
+      fileC,
+      'console.error("private key:", privateKey);\nconsole.log("db:", dbPassword);',
+    );
 
     const files = [fileA, fileB, fileC];
 

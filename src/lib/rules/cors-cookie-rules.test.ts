@@ -50,15 +50,15 @@ describe("CORS and Cookie Misconfiguration Security Rules (#2163)", () => {
       expect(reflectionFindings[0].cwe).toBe("CWE-942");
 
       // Verify Missing cookie flags
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY),
-      ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE),
-      ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE),
-      ).toBe(true);
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE)).toBe(
+        true,
+      );
     });
 
     it("passes safe Express configuration with zero findings", () => {
@@ -78,18 +78,18 @@ describe("CORS and Cookie Misconfiguration Security Rules (#2163)", () => {
       expect(
         findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.CORS_WILDCARD_CREDENTIALS),
       ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.CORS_ORIGIN_REFLECTION),
-      ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY),
-      ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE),
-      ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE),
-      ).toBe(true);
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.CORS_ORIGIN_REFLECTION)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE)).toBe(
+        true,
+      );
     });
 
     it("passes safe Flask configuration with zero findings", () => {
@@ -109,15 +109,15 @@ describe("CORS and Cookie Misconfiguration Security Rules (#2163)", () => {
       expect(
         findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.CORS_WILDCARD_CREDENTIALS),
       ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY),
-      ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE),
-      ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE),
-      ).toBe(true);
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE)).toBe(
+        true,
+      );
     });
 
     it("passes safe Django configuration with zero findings", () => {
@@ -137,12 +137,12 @@ describe("CORS and Cookie Misconfiguration Security Rules (#2163)", () => {
       expect(
         findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.CORS_WILDCARD_CREDENTIALS),
       ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY),
-      ).toBe(true);
-      expect(
-        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE),
-      ).toBe(true);
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE)).toBe(
+        true,
+      );
     });
 
     it("passes safe FastAPI configuration with zero findings", () => {

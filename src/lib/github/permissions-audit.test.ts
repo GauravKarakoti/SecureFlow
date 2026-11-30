@@ -164,7 +164,10 @@ describe("GitHub App Permission Audit & Least-Privilege Verification (#2101)", (
      * Map of GitHub API methods used in SecureFlow codebase to required permissions.
      * Acceptance criterion: A test fails when a new API call lacks a documented permission.
      */
-    const CODEBASE_OCTOKIT_API_MAP: Record<string, { permission: string; level: "read" | "write" }> = {
+    const CODEBASE_OCTOKIT_API_MAP: Record<
+      string,
+      { permission: string; level: "read" | "write" }
+    > = {
       "octokit.rest.pulls.get": { permission: "pull_requests", level: "read" },
       "octokit.rest.pulls.listFiles": { permission: "pull_requests", level: "read" },
       "octokit.rest.pulls.list": { permission: "pull_requests", level: "read" },

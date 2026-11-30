@@ -1,4 +1,8 @@
-import { getAdminMetrics, getRecentAuditLogs, getGitHubAppPermissionAudit } from "@/lib/actions/admin";
+import {
+  getAdminMetrics,
+  getRecentAuditLogs,
+  getGitHubAppPermissionAudit,
+} from "@/lib/actions/admin";
 import MetricsCard from "@/components/admin/MetricsCard";
 import AuditLogTable from "@/components/admin/AuditLogTable";
 import PermissionAuditBanner from "@/components/admin/PermissionAuditBanner";

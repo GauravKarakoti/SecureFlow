@@ -127,14 +127,10 @@ export function ConnectRepositoryWizard({
   }, [state]);
 
   // Set default repo if none selected and repos arrive
-  useEffect(() => {
-    if (!state.repository && initialRepositories.length > 0) {
-      setState((prev) => ({
-        ...prev,
-        repository: initialRepositories[0].fullName,
-      }));
-    }
-  }, [initialRepositories, state.repository]);
+  const fallbackRepository = initialRepositories[0]?.fullName;
+  if (!state.repository && fallbackRepository) {
+    setState((prev) => ({ ...prev, repository: fallbackRepository }));
+  }
 
   const updateField = useCallback(
     <K extends keyof WizardFormState>(key: K, value: WizardFormState[K]) => {
@@ -270,8 +266,12 @@ export function ConnectRepositoryWizard({
               Reset
             </Button>
           </div>
-          <DialogDescription id="connect-wizard-desc" className="text-xs font-mono text-muted-foreground">
-            Configure automated security analysis, generate workflow YAML, and verify scan arrival in 5 steps.
+          <DialogDescription
+            id="connect-wizard-desc"
+            className="text-xs font-mono text-muted-foreground"
+          >
+            Configure automated security analysis, generate workflow YAML, and verify scan arrival
+            in 5 steps.
           </DialogDescription>
         </DialogHeader>
 
@@ -325,7 +325,10 @@ export function ConnectRepositoryWizard({
 
               {initialRepositories.length > 0 && (
                 <div className="space-y-2">
-                  <label htmlFor={repoSelectId} className="text-xs font-mono font-medium text-zinc-300 block">
+                  <label
+                    htmlFor={repoSelectId}
+                    className="text-xs font-mono font-medium text-zinc-300 block"
+                  >
                     Synced Repositories
                   </label>
                   <select
@@ -348,8 +351,12 @@ export function ConnectRepositoryWizard({
               )}
 
               <div className="space-y-2">
-                <label htmlFor={repoInputId} className="text-xs font-mono font-medium text-zinc-300 block">
-                  Or enter repository name (e.g. <code className="text-primary font-mono">owner/repo</code>)
+                <label
+                  htmlFor={repoInputId}
+                  className="text-xs font-mono font-medium text-zinc-300 block"
+                >
+                  Or enter repository name (e.g.{" "}
+                  <code className="text-primary font-mono">owner/repo</code>)
                 </label>
                 <Input
                   id={repoInputId}
@@ -378,20 +385,26 @@ export function ConnectRepositoryWizard({
                   Step 2: Scan & Policy Options
                 </h3>
                 <p className="text-xs text-muted-foreground font-mono">
-                  Fine-tune finding reporting, CI build gate thresholds, and automated review capabilities.
+                  Fine-tune finding reporting, CI build gate thresholds, and automated review
+                  capabilities.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Reporting Severity */}
                 <div className="space-y-1.5">
-                  <label htmlFor={severitySelectId} className="text-xs font-mono font-medium text-zinc-300 block">
+                  <label
+                    htmlFor={severitySelectId}
+                    className="text-xs font-mono font-medium text-zinc-300 block"
+                  >
                     Minimum Reporting Severity
                   </label>
                   <select
                     id={severitySelectId}
                     value={state.severity}
-                    onChange={(e) => updateField("severity", e.target.value as WizardFormState["severity"])}
+                    onChange={(e) =>
+                      updateField("severity", e.target.value as WizardFormState["severity"])
+                    }
                     className="w-full bg-zinc-900 border border-zinc-800 text-foreground rounded-md px-3 py-2 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     data-testid="severity-select"
                   >
@@ -404,13 +417,21 @@ export function ConnectRepositoryWizard({
 
                 {/* Fail Threshold */}
                 <div className="space-y-1.5">
-                  <label htmlFor={failSelectId} className="text-xs font-mono font-medium text-zinc-300 block">
+                  <label
+                    htmlFor={failSelectId}
+                    className="text-xs font-mono font-medium text-zinc-300 block"
+                  >
                     Fail CI Build Threshold
                   </label>
                   <select
                     id={failSelectId}
                     value={state.failThreshold}
-                    onChange={(e) => updateField("failThreshold", e.target.value as WizardFormState["failThreshold"])}
+                    onChange={(e) =>
+                      updateField(
+                        "failThreshold",
+                        e.target.value as WizardFormState["failThreshold"],
+                      )
+                    }
                     className="w-full bg-zinc-900 border border-zinc-800 text-foreground rounded-md px-3 py-2 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     data-testid="fail-threshold-select"
                   >
@@ -457,7 +478,8 @@ export function ConnectRepositoryWizard({
                       AI Remediation & Patch Suggestions
                     </label>
                     <p className="text-[11px] font-mono text-zinc-400">
-                      Generate intelligent vulnerability explanations and copy-paste code patches using AI.
+                      Generate intelligent vulnerability explanations and copy-paste code patches
+                      using AI.
                     </p>
                   </div>
                   <Switch
@@ -472,7 +494,10 @@ export function ConnectRepositoryWizard({
               {/* Advanced Scan Path & Branch */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <div className="space-y-1">
-                  <label htmlFor={pathsInputId} className="text-[11px] font-mono text-zinc-400 block">
+                  <label
+                    htmlFor={pathsInputId}
+                    className="text-[11px] font-mono text-zinc-400 block"
+                  >
                     Scan Path (default: <code className="text-zinc-300">.</code>)
                   </label>
                   <Input
@@ -485,7 +510,10 @@ export function ConnectRepositoryWizard({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor={branchInputId} className="text-[11px] font-mono text-zinc-400 block">
+                  <label
+                    htmlFor={branchInputId}
+                    className="text-[11px] font-mono text-zinc-400 block"
+                  >
                     Trigger Branch (default: <code className="text-zinc-300">main</code>)
                   </label>
                   <Input
@@ -509,7 +537,8 @@ export function ConnectRepositoryWizard({
                   Step 3: Workflow File Generation
                 </h3>
                 <p className="text-xs text-muted-foreground font-mono">
-                  Create this workflow file in your repository to run SecureFlow automatically on push and PR.
+                  Create this workflow file in your repository to run SecureFlow automatically on
+                  push and PR.
                 </p>
               </div>
 
@@ -518,7 +547,10 @@ export function ConnectRepositoryWizard({
                 <div className="flex items-center gap-2 overflow-hidden">
                   <FileCode className="w-4 h-4 text-primary shrink-0" />
                   <span className="text-zinc-400 shrink-0">Target File Path:</span>
-                  <code className="text-primary font-bold truncate" data-testid="workflow-file-path">
+                  <code
+                    className="text-primary font-bold truncate"
+                    data-testid="workflow-file-path"
+                  >
                     {WORKFLOW_FILE_PATH}
                   </code>
                 </div>
@@ -529,7 +561,11 @@ export function ConnectRepositoryWizard({
                   className="h-7 px-2 text-xs font-mono shrink-0 gap-1 border-primary/30 text-primary hover:bg-primary/20"
                   data-testid="copy-path-btn"
                 >
-                  {copiedPath ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  {copiedPath ? (
+                    <Check className="w-3 h-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
                   {copiedPath ? "Copied" : "Copy Path"}
                 </Button>
               </div>
@@ -545,7 +581,11 @@ export function ConnectRepositoryWizard({
                     className="h-7 px-2.5 text-xs font-mono gap-1.5"
                     data-testid="copy-yaml-btn"
                   >
-                    {copiedYaml ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedYaml ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
                     {copiedYaml ? "Copied to Clipboard!" : "Copy Workflow YAML"}
                   </Button>
                 </div>
@@ -575,7 +615,9 @@ export function ConnectRepositoryWizard({
               <div className="p-3 rounded-md bg-blue-500/10 border border-blue-500/20 text-xs font-mono text-blue-300 flex items-start gap-2.5">
                 <Info className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-bold">Zero Secret Exposure:</span> SecureFlow explains the exact secret names and where to configure them in GitHub. Raw secret values are never displayed or stored in plain text.
+                  <span className="font-bold">Zero Secret Exposure:</span> SecureFlow explains the
+                  exact secret names and where to configure them in GitHub. Raw secret values are
+                  never displayed or stored in plain text.
                 </div>
               </div>
 
@@ -588,12 +630,16 @@ export function ConnectRepositoryWizard({
                       <Key className="w-3.5 h-3.5 text-zinc-400" />
                       GITHUB_TOKEN
                     </span>
-                    <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-400 border-emerald-500/30">
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                    >
                       Automatic / Built-in
                     </Badge>
                   </div>
                   <p className="text-[11px] text-zinc-400">
-                    Provided automatically by GitHub Actions on each run. Used to post pull request review comments and upload SARIF security events.
+                    Provided automatically by GitHub Actions on each run. Used to post pull request
+                    review comments and upload SARIF security events.
                   </p>
                 </div>
 
@@ -611,14 +657,19 @@ export function ConnectRepositoryWizard({
                       className="h-6 px-2 text-[10px] text-zinc-400 hover:text-foreground gap-1"
                       data-testid="copy-secret-secureflow"
                     >
-                      {copiedSecret === "SECUREFLOW_TOKEN" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      {copiedSecret === "SECUREFLOW_TOKEN" ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
                       Copy Name
                     </Button>
                   </div>
                   <p className="text-[11px] text-zinc-400">
                     Connects CLI scans to your SecureFlow dashboard. Add in GitHub under:
                     <span className="text-zinc-300 block mt-0.5">
-                      <strong>Settings</strong> &rarr; <strong>Secrets and variables</strong> &rarr; <strong>Actions</strong> &rarr; <strong>New repository secret</strong>
+                      <strong>Settings</strong> &rarr; <strong>Secrets and variables</strong> &rarr;{" "}
+                      <strong>Actions</strong> &rarr; <strong>New repository secret</strong>
                     </span>
                   </p>
                 </div>
@@ -638,12 +689,18 @@ export function ConnectRepositoryWizard({
                         className="h-6 px-2 text-[10px] text-cyan-400 hover:text-cyan-300 gap-1"
                         data-testid="copy-secret-openai"
                       >
-                        {copiedSecret === "OPENAI_API_KEY" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        {copiedSecret === "OPENAI_API_KEY" ? (
+                          <Check className="w-3 h-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
                         Copy Name
                       </Button>
                     </div>
                     <p className="text-[11px] text-zinc-400">
-                      Required for AI remediation, vulnerability explanations, and suggested patch diffs. Add under GitHub Actions secrets. The key is securely passed to the runner via environment secrets.
+                      Required for AI remediation, vulnerability explanations, and suggested patch
+                      diffs. Add under GitHub Actions secrets. The key is securely passed to the
+                      runner via environment secrets.
                     </p>
                   </div>
                 )}
@@ -659,7 +716,8 @@ export function ConnectRepositoryWizard({
                   Step 5: Confirm First Scan Arrival
                 </h3>
                 <p className="text-xs text-muted-foreground font-mono">
-                  Once your GitHub Actions workflow runs, SecureFlow will detect the incoming scan results here.
+                  Once your GitHub Actions workflow runs, SecureFlow will detect the incoming scan
+                  results here.
                 </p>
               </div>
 
@@ -728,7 +786,8 @@ export function ConnectRepositoryWizard({
                     <h4 className="text-sm font-bold text-zinc-200">Waiting for First Scan</h4>
                     <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
                       Push <code className="text-primary">{WORKFLOW_FILE_PATH}</code> to{" "}
-                      <strong>{state.repository || "your repository"}</strong> to trigger your first scan.
+                      <strong>{state.repository || "your repository"}</strong> to trigger your first
+                      scan.
                     </p>
                   </div>
 
@@ -741,7 +800,9 @@ export function ConnectRepositoryWizard({
                       className="text-xs font-mono gap-1.5 h-8"
                       data-testid="check-scan-btn"
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isCheckingScan ? "animate-spin" : ""}`} />
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isCheckingScan ? "animate-spin" : ""}`}
+                      />
                       {isCheckingScan ? "Checking..." : "Check Scan Status"}
                     </Button>
                     <Button
@@ -813,4 +874,3 @@ export function ConnectRepositoryWizard({
   );
 }
 export default ConnectRepositoryWizard;
-

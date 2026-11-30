@@ -52,7 +52,8 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("connect") === "true" || params.get("connect") === "1") {
-        setConnectWizardOpen(true);
+        // Read after mount (the server cannot see it), deferred out of the effect body.
+        queueMicrotask(() => setConnectWizardOpen(true));
       }
     }
   }, []);

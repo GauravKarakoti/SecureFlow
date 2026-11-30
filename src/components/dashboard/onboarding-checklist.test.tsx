@@ -239,9 +239,7 @@ describe("OnboardingChecklist component (#1787)", () => {
 
       expect(screen.getByTestId("checklist-permissions-warning")).toBeInTheDocument();
       expect(screen.getByText("GitHub App Permissions Incomplete")).toBeInTheDocument();
-      expect(
-        screen.getByText("Missing: checks:write, pull_requests:write"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Missing: checks:write, pull_requests:write")).toBeInTheDocument();
     });
 
     it("renders excess permissions notice when extra permissions exist", () => {
