@@ -48,6 +48,7 @@ import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
 import { runSsrfSecurityRules } from "@/lib/rules/ssrf-rules";
 import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
+import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -56,6 +57,7 @@ import {
   resolveSsrfRuleOptions,
   resolveOpenRedirectRuleOptions,
   resolveCorsCookieRuleOptions,
+  resolveErrorStackDebugRuleOptions,
 } from "./gate-config";
 // From the side-effect-free helper, not `@/lib/queue/worker`: that module
 // constructs the webhook BullMQ Worker when it is imported, so importing the
@@ -861,6 +863,31 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = ccf;
     } else {
       allFindings.push(ccf);
+    }
+  }
+
+  // Ensure deterministic Error Stack Trace and Debug Mode rules are present (#2164)
+  const errorStackDebugOptions = resolveErrorStackDebugRuleOptions(repositoryGateConfig);
+  const errorStackDebugFindings = runErrorStackDebugRules(fileChanges, {
+    repositoryId,
+    enabled: errorStackDebugOptions.enabled,
+    disabledRules: errorStackDebugOptions.disabledRules,
+  });
+  for (const esdf of errorStackDebugFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === esdf.fileLocation && f.lineStart === esdf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === esdf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === esdf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        esdf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = esdf;
+    } else {
+      allFindings.push(esdf);
     }
   }
 
