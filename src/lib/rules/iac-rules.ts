@@ -494,7 +494,7 @@ export function checkDockerfileUserRoot(lines: IacLine[], filename: string): Iac
   const userRootRegex = /^\s*USER\s+(?:root|0)(?::(?:root|0))?\s*$/i;
   for (const line of lines) {
     const trimmed = line.content.trim();
-    if (trimmed.startsWith('#')) continue;
+    if (trimmed.startsWith("#")) continue;
     if (userRootRegex.test(trimmed)) {
       findings.push({
         ruleId: def.id,
@@ -519,18 +519,30 @@ export function checkDockerfileUserRoot(lines: IacLine[], filename: string): Iac
 export function checkDockerfileSecretEnvArg(lines: IacLine[], filename: string): IacRuleFinding[] {
   const findings: IacRuleFinding[] = [];
   const def = IAC_RULES[IAC_RULE_IDS.DOCKERFILE_SECRET_ENV_ARG];
-  const secretKeywords = ['secret', 'password', 'passwd', 'pwd', 'token', 'key', 'apikey', 'auth', 'credential', 'cert', 'private'];
+  const secretKeywords = [
+    "secret",
+    "password",
+    "passwd",
+    "pwd",
+    "token",
+    "key",
+    "apikey",
+    "auth",
+    "credential",
+    "cert",
+    "private",
+  ];
   const envArgRegex = /^(ENV|ARG)\s+(.+)/i;
   for (const line of lines) {
     const trimmed = line.content.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (!trimmed || trimmed.startsWith("#")) continue;
     const match = trimmed.match(envArgRegex);
     if (!match) continue;
     const instruction = match[1].toUpperCase();
     const rest = match[2];
     // Split variable assignments; take first variable name before whitespace or =
     const varName = rest.split(/[\s=]/)[0].toLowerCase();
-    if (secretKeywords.some(k => varName.includes(k))) {
+    if (secretKeywords.some((k) => varName.includes(k))) {
       findings.push({
         ruleId: def.id,
         ruleName: def.name,
@@ -557,7 +569,7 @@ export function checkDockerfileCurlPipeShell(lines: IacLine[], filename: string)
   const pipeRegex = /RUN\s+.*(?:curl|wget)\s+[^|]+\|\s*(sh|bash)(\s|$)/i;
   for (const line of lines) {
     const trimmed = line.content.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (!trimmed || trimmed.startsWith("#")) continue;
     if (pipeRegex.test(trimmed)) {
       findings.push({
         ruleId: def.id,
@@ -579,13 +591,16 @@ export function checkDockerfileCurlPipeShell(lines: IacLine[], filename: string)
 /**
  * Checks Docker Compose files for privileged container flag.
  */
-export function checkComposePrivilegedContainer(lines: IacLine[], filename: string): IacRuleFinding[] {
+export function checkComposePrivilegedContainer(
+  lines: IacLine[],
+  filename: string,
+): IacRuleFinding[] {
   const findings: IacRuleFinding[] = [];
   const def = IAC_RULES[IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER];
   const privilegedRegex = /^\s*privileged\s*:\s*true\s*(?:#.*)?$/i;
   for (const line of lines) {
     const trimmed = line.content.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (!trimmed || trimmed.startsWith("#")) continue;
     if (privilegedRegex.test(trimmed)) {
       findings.push({
         ruleId: def.id,

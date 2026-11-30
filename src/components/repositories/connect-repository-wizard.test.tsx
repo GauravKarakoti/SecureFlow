@@ -92,13 +92,7 @@ describe("ConnectRepositoryWizard Component (#2230)", () => {
   });
 
   it("disables Next button on Step 1 if repository is empty", () => {
-    render(
-      <ConnectRepositoryWizard
-        open={true}
-        onOpenChange={vi.fn()}
-        initialRepositories={[]}
-      />,
-    );
+    render(<ConnectRepositoryWizard open={true} onOpenChange={vi.fn()} initialRepositories={[]} />);
 
     const nextBtn = screen.getByTestId("wizard-next-btn");
     expect(nextBtn).toBeDisabled();
@@ -143,7 +137,9 @@ describe("ConnectRepositoryWizard Component (#2230)", () => {
 
     // Step 3: Workflow File
     expect(screen.getByText("Step 3: Workflow File Generation")).toBeInTheDocument();
-    expect(screen.getByTestId("workflow-file-path")).toHaveTextContent(".github/workflows/secureflow.yml");
+    expect(screen.getByTestId("workflow-file-path")).toHaveTextContent(
+      ".github/workflows/secureflow.yml",
+    );
     const preview = screen.getByTestId("workflow-yaml-preview");
     expect(preview).toHaveTextContent("acme/frontend-app");
     expect(preview).toHaveTextContent('severity: "medium"');

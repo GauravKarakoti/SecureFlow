@@ -81,7 +81,8 @@ export const FEATURE_PERMISSION_REQUIREMENTS: readonly FeaturePermissionRequirem
     name: "Sticky PR Comments & Discussions",
     featureKey: "stickyComments",
     category: "review",
-    description: "Post, collapse, and update single summary findings table and sticky triage comments.",
+    description:
+      "Post, collapse, and update single summary findings table and sticky triage comments.",
     requiredPermissions: {
       issues: "write",
     },
@@ -97,7 +98,8 @@ export const FEATURE_PERMISSION_REQUIREMENTS: readonly FeaturePermissionRequirem
     name: "Suggested Code Fixes & Reviews",
     featureKey: "suggestedChanges",
     category: "review",
-    description: "Submit inline code comments and automated remediation diffs into GitHub PR Reviews.",
+    description:
+      "Submit inline code comments and automated remediation diffs into GitHub PR Reviews.",
     requiredPermissions: {
       pull_requests: "write",
     },
@@ -152,10 +154,7 @@ export const FEATURE_PERMISSION_REQUIREMENTS: readonly FeaturePermissionRequirem
       metadata: "read",
     },
     requiredEvents: ["installation", "installation_repositories"],
-    apiEndpoints: [
-      "GET /user/installations",
-      "GET /installation/repositories",
-    ],
+    apiEndpoints: ["GET /user/installations", "GET /installation/repositories"],
   },
 ] as const;
 
@@ -187,7 +186,12 @@ export interface PermissionAuditResult {
   hasMissing: boolean;
   hasExtra: boolean;
   isValid: boolean;
-  missingPermissions: Array<{ permission: string; required: PermissionLevel; granted?: string; features: string[] }>;
+  missingPermissions: Array<{
+    permission: string;
+    required: PermissionLevel;
+    granted?: string;
+    features: string[];
+  }>;
   extraPermissions: Array<{ permission: string; granted: string; isHighRisk: boolean }>;
   grantedPermissions: Record<string, string>;
   effectiveRequiredPermissions: Record<string, PermissionLevel>;
@@ -222,9 +226,7 @@ export function permissionSatisfies(
 /**
  * Resolves the aggregated minimal required permissions based on enabled features.
  */
-export function resolveRequiredPermissions(
-  options: PermissionAuditOptions = {},
-): {
+export function resolveRequiredPermissions(options: PermissionAuditOptions = {}): {
   required: Record<string, PermissionLevel>;
   featureMap: Record<string, string[]>;
   enabledFeatures: string[];

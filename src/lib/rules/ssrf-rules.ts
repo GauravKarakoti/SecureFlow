@@ -172,7 +172,11 @@ function isConstantOrSafeOrigin(arg: string, isPython: boolean): boolean {
 
   // Safe JS template string starting with fixed scheme and hostname: `https://api.github.com/${path}`
   if (!isPython && trimmed.startsWith("`") && trimmed.endsWith("`")) {
-    if (/^`https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*`$/.test(trimmed)) {
+    if (
+      /^`https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*`$/.test(
+        trimmed,
+      )
+    ) {
       return true;
     }
     // Also relative constant path: `/api/v1/${endpoint}`
@@ -183,7 +187,11 @@ function isConstantOrSafeOrigin(arg: string, isPython: boolean): boolean {
 
   // Safe Python f-string starting with fixed scheme and hostname: f"https://api.github.com/{path}"
   if (isPython && (trimmed.startsWith('f"') || trimmed.startsWith("f'"))) {
-    if (/^f["']https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*(?:\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*["']$/.test(trimmed)) {
+    if (
+      /^f["']https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*(?:\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*["']$/.test(
+        trimmed,
+      )
+    ) {
       return true;
     }
     if (/^f["']\/[a-zA-Z0-9_\-\/\.]*(?:\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*["']$/.test(trimmed)) {
@@ -365,9 +373,7 @@ function isUserControlledVariable(
           }
           requestDerivedVars.add(lhs);
         } else if (
-          Array.from(requestDerivedVars).some((v) =>
-            new RegExp(`\\b${v}\\s*(?:\\.|\\[)`).test(rhs),
-          )
+          Array.from(requestDerivedVars).some((v) => new RegExp(`\\b${v}\\s*(?:\\.|\\[)`).test(rhs))
         ) {
           if (lhs === cleanVar) {
             return { isUserControlled: true, likelySource: cleanVar };
@@ -419,10 +425,7 @@ function isUserControlledVariable(
 /**
  * Scans analyzed lines for Server-Side Request Forgery (SSRF) vulnerabilities (CWE-918).
  */
-export function scanLinesForSsrf(
-  lines: AnalyzedLine[],
-  filename: string,
-): SsrfRuleFinding[] {
+export function scanLinesForSsrf(lines: AnalyzedLine[], filename: string): SsrfRuleFinding[] {
   const ext = filename.toLowerCase();
   const isPython = ext.endsWith(".py");
   const isJsOrTs =
@@ -535,10 +538,7 @@ export function scanLinesForSsrf(
 /**
  * Scan source text or unified diff patch of a file for SSRF vulnerabilities.
  */
-export function scanSourceForSsrf(
-  sourceOrPatch: string,
-  filename: string,
-): SsrfRuleFinding[] {
+export function scanSourceForSsrf(sourceOrPatch: string, filename: string): SsrfRuleFinding[] {
   if (!sourceOrPatch) return [];
 
   let lines: AnalyzedLine[];

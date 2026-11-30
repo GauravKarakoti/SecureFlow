@@ -1,6 +1,13 @@
 import React from "react";
 import Link from "next/link";
-import { AlertTriangle, ShieldAlert, CheckCircle2, ShieldCheck, ArrowRight, Info } from "lucide-react";
+import {
+  AlertTriangle,
+  ShieldAlert,
+  CheckCircle2,
+  ShieldCheck,
+  ArrowRight,
+  Info,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { PermissionAuditResult } from "@/lib/github/permissions-audit";
 
@@ -50,7 +57,10 @@ export default function PermissionAuditBanner({
           <div>
             <div className="text-sm font-semibold text-emerald-100 flex items-center gap-2">
               GitHub App Permissions Verified
-              <Badge variant="outline" className="border-emerald-500/40 text-emerald-300 text-[10px] uppercase">
+              <Badge
+                variant="outline"
+                className="border-emerald-500/40 text-emerald-300 text-[10px] uppercase"
+              >
                 Least Privilege
               </Badge>
             </div>

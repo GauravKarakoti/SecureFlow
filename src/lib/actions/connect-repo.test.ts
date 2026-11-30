@@ -66,9 +66,7 @@ describe("Connect Repository Server Actions (#2230)", () => {
           owner: "acme",
           pullRequests: [
             {
-              scans: [
-                { createdAt: new Date("2026-11-28T10:00:00Z") },
-              ],
+              scans: [{ createdAt: new Date("2026-11-28T10:00:00Z") }],
             },
           ],
         },

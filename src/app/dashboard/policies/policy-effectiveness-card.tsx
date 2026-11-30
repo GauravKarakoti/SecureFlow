@@ -58,7 +58,8 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
   useEffect(() => {
     // Only fetch if initialData is not provided or period has changed
     if (!initialData || period !== initialData.periodDays) {
-      loadData(period);
+      // Deferred so the effect itself does not set state synchronously.
+      queueMicrotask(() => loadData(period));
     }
   }, [period, initialData, loadData]);
 
