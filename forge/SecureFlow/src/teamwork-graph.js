@@ -9,7 +9,7 @@
 
 import forgeApi, { route } from "@forge/api";
 import { kvs } from "@forge/kvs";
-import { teamworkgraph as defaultGraphClient } from "@forge/teamwork-graph";
+import { graph as defaultGraphClient } from "@forge/teamwork-graph";
 import {
   getSecureFlowConfig,
   parseRetryAfterSeconds,
@@ -60,6 +60,7 @@ export function inferMissingScopes(errors = [], sourceHint = "") {
   }
   if (combined.includes("confluence") || combined.includes("page")) {
     missing.add("read:graph:page:confluence");
+    missing.add("read:page:confluence");
   }
   if (combined.includes("team")) missing.add("read:graph:team:atlassian");
   if (combined.includes("jira") || combined.includes("workitem") || combined.includes("issue")) {
