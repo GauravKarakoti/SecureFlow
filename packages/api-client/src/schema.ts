@@ -1481,60 +1481,6 @@ export interface paths {
       };
     };
   };
-  "/api/integrations/teamwork-graph": {
-    "get": {
-      parameters: {
-        query?: {
-          "issueKey"?: string;
-          "entityAri"?: string;
-          "repositoryId"?: string;
-          "target"?: string;
-        };
-      };
-      responses: {
-        "200": {
-          content: {
-            "application/json": {
-              ok?: boolean;
-              target?: string;
-            };
-          };
-        };
-        "401": {
-        };
-      };
-    };
-    "post": {
-      requestBody?: {
-        content: {
-          "application/json": {
-            repositoryId?: string;
-            issueKey?: string;
-            entityAri?: string;
-            target?: string;
-            findingIds?: Array<string>;
-          };
-        };
-      };
-      responses: {
-        "200": {
-          content: {
-            "application/json": {
-              ok?: boolean;
-            };
-          };
-        };
-        "400": {
-        };
-        "401": {
-        };
-        "403": {
-        };
-        "429": {
-        };
-      };
-    };
-  };
 }
 
 export interface components {
@@ -1669,6 +1615,4 @@ export interface operations {
   "getPolicyEffectiveness": paths["/api/policies/effectiveness"]["get"];
   "exportPolicyEffectivenessCSV": paths["/api/policies/effectiveness/export"]["get"];
   "getStatusBadge": paths["/api/badge/{owner}/{repo}"]["get"];
-  "getTeamworkGraphContext": paths["/api/integrations/teamwork-graph"]["get"];
-  "pushTeamworkGraphContext": paths["/api/integrations/teamwork-graph"]["post"];
 }

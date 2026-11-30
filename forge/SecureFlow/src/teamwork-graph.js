@@ -10,7 +10,11 @@
 import forgeApi, { route } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { teamworkgraph as defaultGraphClient } from "@forge/teamwork-graph";
-import { getSecureFlowConfig, parseRetryAfterSeconds } from "./secureflow-client.js";
+import {
+  getSecureFlowConfig,
+  parseRetryAfterSeconds,
+  trimTrailingSlashes,
+} from "./secureflow-client.js";
 
 const DEFAULT_MAX_RATE_LIMIT_RETRIES = 2;
 const DEFAULT_BASE_BACKOFF_MS = 250;
@@ -1055,7 +1059,7 @@ export function buildTeamworkGraphFindingObjects({
       : `[SecureFlow ${analysis?.recommendedGate || "REVIEW"}] Risk Assessment for ${entityRef}`,
     description:
       finding?.explanation || analysis?.reasons?.join(" ") || "SecureFlow security context",
-    url: `${secureFlowUrl.replace(/\/+$/, "")}/dashboard/findings`,
+    url: `${trimTrailingSlashes(secureFlowUrl)}/dashboard/findings`,
     createdAt: finding?.createdAt ? new Date(finding.createdAt).toISOString() : now,
     lastUpdatedAt: now,
     permissions: {
