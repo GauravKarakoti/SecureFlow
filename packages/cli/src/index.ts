@@ -96,6 +96,7 @@ import {
   formatInitGreeting,
 } from "./lib/tui.js";
 import { runWatchMode } from "./watch.js";
+import { handleExplainCommand } from "./explain.js";
 
 let VERBOSE = process.argv.includes("--verbose");
 let QUIET = process.argv.includes("--quiet") || process.argv.includes("-q");
@@ -181,6 +182,8 @@ Usage:
   secureflow doctor [options]
   secureflow mcp [options]
   secureflow sbom <file> [options]
+  secureflow explain <rule-id> [options]
+  secureflow explain --list
   secureflow explain --web3 [options]
 
 Commands:
@@ -192,6 +195,8 @@ Commands:
   doctor                 Diagnose environment variables, DB/Redis connectivity, migrations, LLM keys, and GitHub App setup
   mcp                    Start the SecureFlow Threat Intelligence Model Context Protocol (MCP) server over stdio
   sbom <file>            Scan software bill of materials (manifests: package.json, requirements.txt, etc.)
+  explain <rule-id>      Show description, severity, fix examples, and docs for a rule (#2142)
+  explain --list         List all available built-in rule IDs and severities (#2142)
   explain --web3         Generate AI security analysis and remediation for Web3 / Smart Contract findings
   cache-clear            Clear the local scan cache directory (.secureflow/cache)
   cache-prune            Prune expired (TTL) and excess (max size) entries from cache
@@ -655,49 +660,62 @@ async function main(): Promise<number> {
     process.argv[2] === "explain" ||
     (process.argv.includes("explain") && process.argv.includes("--web3"))
   ) {
-    const fileArgIdx = process.argv.indexOf("--file");
-    const targetFile =
-      fileArgIdx !== -1 && process.argv[fileArgIdx + 1] ? process.argv[fileArgIdx + 1] : undefined;
-    const findingTypeIdx = process.argv.indexOf("--finding-type");
-    const findingType =
-      findingTypeIdx !== -1 && process.argv[findingTypeIdx + 1]
-        ? process.argv[findingTypeIdx + 1]!
-        : "Reentrancy Vulnerability";
-    const severityIdx = process.argv.indexOf("--severity");
-    const severityVal =
-      severityIdx !== -1 && process.argv[severityIdx + 1]
-        ? (process.argv[severityIdx + 1]!.toUpperCase() as any)
-        : "HIGH";
+    if (process.argv.includes("--web3")) {
+      const fileArgIdx = process.argv.indexOf("--file");
+      const targetFile =
+        fileArgIdx !== -1 && process.argv[fileArgIdx + 1]
+          ? process.argv[fileArgIdx + 1]
+          : undefined;
+      const findingTypeIdx = process.argv.indexOf("--finding-type");
+      const findingType =
+        findingTypeIdx !== -1 && process.argv[findingTypeIdx + 1]
+          ? process.argv[findingTypeIdx + 1]!
+          : "Reentrancy Vulnerability";
+      const severityIdx = process.argv.indexOf("--severity");
+      const severityVal =
+        severityIdx !== -1 && process.argv[severityIdx + 1]
+          ? (process.argv[severityIdx + 1]!.toUpperCase() as any)
+          : "HIGH";
 
-    let codeSnippet = "";
-    if (targetFile && fs.existsSync(targetFile)) {
-      codeSnippet = fs.readFileSync(targetFile, "utf-8");
+      let codeSnippet = "";
+      if (targetFile && fs.existsSync(targetFile)) {
+        codeSnippet = fs.readFileSync(targetFile, "utf-8");
+      } else {
+        codeSnippet =
+          '// Example contract snippet\nfunction withdraw() external {\n  (bool s, ) = msg.sender.call{value: bal}("");\n  bal = 0;\n}';
+      }
+
+      console.log(`🧠 [SecureFlow Web3] Generating smart contract security explanation...`);
+      try {
+        const explanation = await requestWeb3Explanation({
+          findingType,
+          severity: severityVal || "HIGH",
+          description: `Potential Web3 flaw identified in ${targetFile || "contract"}.`,
+          fileLocation: targetFile || "Contract.sol",
+          codeSnippet,
+        });
+
+        console.log(`\n🛡️ [Ecosystem: ${explanation.ecosystem || "solidity"}]`);
+        console.log(`📝 Explanation:\n   ${explanation.explanation}\n`);
+        console.log(`🔧 Remediation Recommendations:`);
+        explanation.remediationSuggestions.forEach((sug, i) => {
+          console.log(`   ${i + 1}. ${sug}`);
+        });
+        return 0;
+      } catch (err) {
+        console.error(`❌ [SecureFlow Web3] ${err instanceof Error ? err.message : String(err)}`);
+        return 1;
+      }
+    }
+
+    // Offline built-in rule explanation engine (#2142)
+    const { exitCode, output } = handleExplainCommand(process.argv.slice(2));
+    if (exitCode === 0) {
+      console.log(output);
     } else {
-      codeSnippet =
-        '// Example contract snippet\nfunction withdraw() external {\n  (bool s, ) = msg.sender.call{value: bal}("");\n  bal = 0;\n}';
+      console.error(output);
     }
-
-    console.log(`🧠 [SecureFlow Web3] Generating smart contract security explanation...`);
-    try {
-      const explanation = await requestWeb3Explanation({
-        findingType,
-        severity: severityVal || "HIGH",
-        description: `Potential Web3 flaw identified in ${targetFile || "contract"}.`,
-        fileLocation: targetFile || "Contract.sol",
-        codeSnippet,
-      });
-
-      console.log(`\n🛡️ [Ecosystem: ${explanation.ecosystem || "solidity"}]`);
-      console.log(`📝 Explanation:\n   ${explanation.explanation}\n`);
-      console.log(`🔧 Remediation Recommendations:`);
-      explanation.remediationSuggestions.forEach((sug, i) => {
-        console.log(`   ${i + 1}. ${sug}`);
-      });
-      return 0;
-    } catch (err) {
-      console.error(`❌ [SecureFlow Web3] ${err instanceof Error ? err.message : String(err)}`);
-      return 1;
-    }
+    return exitCode;
   }
 
   if (process.argv[2] === "baseline") {
