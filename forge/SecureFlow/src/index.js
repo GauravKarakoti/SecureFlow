@@ -1,4 +1,24 @@
-import api, { route } from "@forge/api";
+/**
+ * Entry point for the SecureFlow Atlassian Forge application.
+ *
+ * Exports:
+ * - Rovo Agent & MCP Action handlers (`triageSecurityContext`, `queryTeamworkContext`, `pushTeamworkContext`)
+ * - UI Kit Resolver (`panelResolver`) powering Jira Issue Panel & Confluence Byline views
+ * - Teamwork Graph Connector lifecycle handler (`connectorLifecycle`)
+ * - Self-hosted HTTP JSON-RPC 2.0 MCP server (`handleMcpRequest`)
+ */
+
+import api from "@forge/api";
+import { kvs } from "@forge/kvs";
+import Resolver from "@forge/resolver";
+import { teamworkgraph } from "@forge/teamwork-graph";
+import { analyzeWorkContext } from "./context-analyzer.js";
+import {
+  fetchSecureFlowFindings,
+  getSecureFlowConfig,
+  saveSecureFlowConfig,
+} from "./secureflow-client.js";
+import { fetchUnifiedTeamworkContext, pushContextToTeamworkGraph } from "./teamwork-graph.js";
 
 const VALID_SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 
@@ -8,63 +28,74 @@ function normalizeSeverity(raw) {
   return VALID_SEVERITIES.includes(upper) ? upper : undefined;
 }
 
-async function fetchJiraIssueContext(issueKey) {
-  const res = await api
-    .asApp()
-    .requestJira(
-      route`/rest/api/3/issue/${issueKey}?fields=summary,status,priority,issuetype,labels,updated`,
-    );
-  if (!res.ok) {
-    return null;
-  }
-  const data = await res.json();
+function extractContextIds(request) {
+  const ctx = request?.context ?? {};
+  const ext = ctx.extension ?? {};
+  const issueKey = ext.issue?.key || ctx.jira?.issue?.key || "";
+  const issueId = ext.issue?.id || ctx.jira?.issue?.id || "";
+  const pageId = ext.content?.id || ctx.confluence?.content?.id || "";
+  const spaceId = ext.space?.id || ctx.confluence?.space?.id || "";
+  const cloudId = ctx.cloudId || "";
+
+  return { cloudId, issueKey, issueId, pageId, spaceId };
+}
+
+/**
+ * Resolve full security + Teamwork Graph context and compute context-aware
+ * readiness recommendations for either Jira, Confluence, or Rovo callers.
+ */
+async function buildCombinedContext(
+  {
+    target = "",
+    entityRef = "",
+    issueKey = "",
+    issueId = "",
+    pageId = "",
+    spaceId = "",
+    cloudId = "",
+    severityFilter,
+  },
+  deps = {},
+) {
+  const effectiveTarget = target || entityRef || issueKey || (pageId ? `confluence:${pageId}` : "");
+
+  const [graphContext, findingsResult] = await Promise.all([
+    fetchUnifiedTeamworkContext(
+      {
+        entityRef: effectiveTarget,
+        cloudId,
+        issueKey,
+        issueId,
+        pageId,
+        spaceId,
+      },
+      deps,
+    ),
+    fetchSecureFlowFindings({ target: effectiveTarget }, deps),
+  ]);
+
+  const analysis = analyzeWorkContext({
+    target: effectiveTarget,
+    severityFilter,
+    jiraIssue: graphContext.jiraIssue,
+    graphContext,
+    findingsResult,
+  });
+
   return {
-    key: data.key,
-    summary: data.fields?.summary ?? "",
-    status: data.fields?.status?.name ?? "Unknown",
-    priority: data.fields?.priority?.name ?? "Unspecified",
-    issueType: data.fields?.issuetype?.name ?? "Issue",
-    labels: Array.isArray(data.fields?.labels) ? data.fields.labels : [],
-    updated: data.fields?.updated ?? null,
+    target: effectiveTarget,
+    teamworkGraph: graphContext,
+    securityFindings: findingsResult,
+    analysis,
   };
 }
 
-async function queryTeamworkGraph(entityRef) {
-  const query = `
-    query SecureFlowTeamworkContext($query: String!) {
-      teamworkGraph {
-        search(query: $query, first: 5) {
-          nodes {
-            id
-            ... on JiraIssue {
-              key
-              summary
-            }
-            ... on ConfluencePage {
-              title
-              url
-            }
-          }
-        }
-      }
-    }
-  `;
-
-  const res = await api.asApp().requestGraph(query, { query: entityRef });
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(`Teamwork Graph query failed (${res.status}): ${errorText}`);
-  }
-  return res.json();
-}
-
-export async function triageSecurityContext(request) {
+export async function triageSecurityContext(request, deps = {}) {
   const input = request?.payload ?? {};
+  const ctxIds = extractContextIds(request);
+  const rawTarget = typeof input.target === "string" ? input.target.trim() : "";
   const target =
-    (typeof input.target === "string" ? input.target.trim() : "") ||
-    request?.context?.jira?.issue?.key ||
-    request?.context?.jira?.project?.key ||
-    "";
+    rawTarget || ctxIds.issueKey || ctxIds.pageId || request?.context?.jira?.project?.key || "";
 
   if (!target) {
     return {
@@ -74,45 +105,63 @@ export async function triageSecurityContext(request) {
   }
 
   const severityFilter = normalizeSeverity(input.severityFilter);
-  const jiraKeyMatch = target.match(/^[A-Z][A-Z0-9_]+-\d+$/i);
+  const issueKeyMatch = target.match(/^[A-Z][A-Z0-9_]+-\d+$/i);
+  const resolvedIssueKey = issueKeyMatch ? issueKeyMatch[0].toUpperCase() : ctxIds.issueKey;
 
-  let jiraIssue = null;
-  let jiraLookupNote;
-
-  if (jiraKeyMatch) {
-    try {
-      jiraIssue = await fetchJiraIssueContext(jiraKeyMatch[0].toUpperCase());
-    } catch (err) {
-      jiraLookupNote = err instanceof Error ? err.message : "Unable to fetch Jira issue details.";
-    }
-  }
+  const combined = await buildCombinedContext(
+    {
+      target,
+      issueKey: resolvedIssueKey,
+      issueId: ctxIds.issueId,
+      pageId: !resolvedIssueKey ? ctxIds.pageId : "",
+      spaceId: ctxIds.spaceId,
+      cloudId: ctxIds.cloudId,
+      severityFilter,
+    },
+    deps,
+  );
 
   return {
     ok: true,
     target,
     severityFilter: severityFilter ?? "ALL",
-    jiraIssue,
-    jiraLookupNote,
+    jiraIssue: combined.teamworkGraph.jiraIssue,
+    confluencePage: combined.teamworkGraph.confluencePage,
+    teamworkGraph: {
+      status: combined.teamworkGraph.status,
+      entityAri: combined.teamworkGraph.entityAri,
+      goals: combined.teamworkGraph.goals,
+      relatedIssues: combined.teamworkGraph.relatedIssues,
+      decisionDocs: combined.teamworkGraph.decisionDocs,
+      deployments: combined.teamworkGraph.deployments,
+      contributors: combined.teamworkGraph.contributors,
+      storedContextNodes: combined.teamworkGraph.storedContextNodes,
+      diagnostics: combined.teamworkGraph.diagnostics,
+    },
+    securityFindings: {
+      status: combined.securityFindings.status,
+      total: combined.securityFindings.total,
+      findings: combined.securityFindings.findings,
+      message: combined.securityFindings.message,
+    },
     triageGuidance: {
-      recommendedGate:
-        jiraIssue?.priority === "Highest" || severityFilter === "CRITICAL"
-          ? "BLOCK_AND_REMEDIATE"
-          : "REQUIRE_REVIEW",
-      nextSteps: [
-        `Correlate findings and recent changes for "${target}" with linked Jira issues and architecture docs.`,
-        "Verify policy compliance, dependency/SBOM risk, and approval sign-off before promoting release.",
-      ],
+      recommendedGate: combined.analysis.recommendedGate,
+      riskLevel: combined.analysis.riskLevel,
+      riskScore: combined.analysis.riskScore,
+      reasons: combined.analysis.reasons,
+      nextSteps: combined.analysis.nextSteps,
+      metrics: combined.analysis.metrics,
     },
   };
 }
 
-export async function queryTeamworkContext(request) {
+export async function queryTeamworkContext(request, deps = {}) {
   const input = request?.payload ?? {};
+  const ctxIds = extractContextIds(request);
   const entityRef =
     (typeof input.entityRef === "string" ? input.entityRef.trim() : "") ||
-    request?.context?.jira?.issue?.key ||
-    request?.context?.confluence?.content?.id ||
-    "";
+    ctxIds.issueKey ||
+    (ctxIds.pageId ? String(ctxIds.pageId) : "");
 
   if (!entityRef) {
     return {
@@ -122,45 +171,224 @@ export async function queryTeamworkContext(request) {
     };
   }
 
-  try {
-    const graphData = await queryTeamworkGraph(entityRef);
-    return {
-      ok: true,
+  const issueKeyMatch = entityRef.match(/^[A-Z][A-Z0-9_]+-\d+$/i);
+  const graphContext = await fetchUnifiedTeamworkContext(
+    {
       entityRef,
-      teamworkGraph: graphData,
-    };
-  } catch (err) {
+      cloudId: ctxIds.cloudId,
+      issueKey: issueKeyMatch ? issueKeyMatch[0].toUpperCase() : ctxIds.issueKey,
+      issueId: ctxIds.issueId,
+      pageId: !issueKeyMatch ? ctxIds.pageId : "",
+      spaceId: ctxIds.spaceId,
+    },
+    deps,
+  );
+
+  if (graphContext.status === "rate_limited") {
     return {
       ok: false,
+      status: "rate_limited",
+      retryable: true,
+      retryAfterSeconds: graphContext.diagnostics.retryAfterSeconds ?? 5,
       entityRef,
-      error: err instanceof Error ? err.message : "Failed to query Teamwork Graph.",
+      error: graphContext.diagnostics.partialFailures[0] || "Teamwork Graph rate limit exceeded.",
+      teamworkGraph: graphContext,
     };
   }
+
+  if (graphContext.status === "permission_denied") {
+    return {
+      ok: false,
+      status: "permission_denied",
+      missingScopes: graphContext.diagnostics.missingScopes,
+      entityRef,
+      error:
+        graphContext.diagnostics.partialFailures[0] ||
+        "Missing Teamwork Graph permissions for the current user.",
+      teamworkGraph: graphContext,
+    };
+  }
+
+  return {
+    ok: true,
+    status: graphContext.status,
+    entityRef,
+    teamworkGraph: graphContext,
+  };
+}
+
+export async function pushTeamworkContext(request, deps = {}) {
+  const input = request?.payload ?? {};
+  const ctxIds = extractContextIds(request);
+  const entityRef =
+    (typeof input.entityRef === "string" ? input.entityRef.trim() : "") ||
+    ctxIds.issueKey ||
+    (ctxIds.pageId ? `confluence:${ctxIds.pageId}` : "");
+
+  if (!entityRef) {
+    return {
+      ok: false,
+      error:
+        "Missing required parameter: entityRef (Jira issue key, Confluence page ID, or repository target).",
+    };
+  }
+
+  const issueKeyMatch = entityRef.match(/^[A-Z][A-Z0-9_]+-\d+$/i);
+  const resolvedIssueKey = issueKeyMatch ? issueKeyMatch[0].toUpperCase() : ctxIds.issueKey;
+
+  const combined = await buildCombinedContext(
+    {
+      target: entityRef,
+      issueKey: resolvedIssueKey,
+      issueId: ctxIds.issueId,
+      pageId: !resolvedIssueKey ? ctxIds.pageId : "",
+      spaceId: ctxIds.spaceId,
+      cloudId: ctxIds.cloudId,
+    },
+    deps,
+  );
+
+  const pushResult = await pushContextToTeamworkGraph(
+    {
+      entityRef,
+      issueKey: resolvedIssueKey,
+      issueId: combined.teamworkGraph.jiraIssue?.id || ctxIds.issueId,
+      pageId: !resolvedIssueKey ? ctxIds.pageId : "",
+      findings: combined.securityFindings.findings,
+      analysis: combined.analysis,
+      summary: typeof input.summary === "string" ? input.summary.trim() : "",
+    },
+    deps,
+  );
+
+  return {
+    ok: pushResult.ok,
+    entityRef,
+    pushedTargets: pushResult.pushedTargets,
+    rejectedObjects: pushResult.rejectedObjects,
+    missingScopes: pushResult.missingScopes,
+    rateLimited: pushResult.rateLimited,
+    retryAfterSeconds: pushResult.retryAfterSeconds,
+    errors: pushResult.errors,
+    recommendation: combined.analysis,
+  };
+}
+
+/**
+ * UI Kit Resolver definitions powering both Jira Issue Panel and Confluence Byline views.
+ */
+export function createPanelResolver(deps = {}) {
+  const resolver = new Resolver();
+  const effectiveDeps = {
+    api,
+    kvsClient: kvs,
+    graphClient: teamworkgraph,
+    ...deps,
+  };
+
+  resolver.define("getIssueContext", async (req) => {
+    const { cloudId, issueKey, issueId } = extractContextIds(req);
+    const combined = await buildCombinedContext(
+      {
+        target: issueKey || issueId,
+        issueKey,
+        issueId,
+        cloudId,
+      },
+      effectiveDeps,
+    );
+    const config = await getSecureFlowConfig(effectiveDeps);
+    return {
+      ...combined,
+      config: {
+        baseUrl: config.baseUrl,
+        configured: config.configured,
+        hasToken: config.hasToken,
+        queryKey: config.queryKey,
+        connectionId: config.connectionId,
+        repositoryId: config.repositoryId,
+      },
+    };
+  });
+
+  resolver.define("getConfluenceContext", async (req) => {
+    const { cloudId, pageId, spaceId } = extractContextIds(req);
+    const combined = await buildCombinedContext(
+      {
+        target: pageId ? `page:${pageId}` : "",
+        pageId,
+        spaceId,
+        cloudId,
+      },
+      effectiveDeps,
+    );
+    const config = await getSecureFlowConfig(effectiveDeps);
+    return {
+      ...combined,
+      config: {
+        baseUrl: config.baseUrl,
+        configured: config.configured,
+        hasToken: config.hasToken,
+        queryKey: config.queryKey,
+        connectionId: config.connectionId,
+        repositoryId: config.repositoryId,
+      },
+    };
+  });
+
+  resolver.define("pushContextNode", async (req) => {
+    const ctxIds = extractContextIds(req);
+    return pushTeamworkContext(
+      {
+        payload: req?.payload ?? {},
+        context: req?.context ?? {},
+      },
+      effectiveDeps,
+    ).then((res) => ({ ...res, contextIds: ctxIds }));
+  });
+
+  resolver.define("getConfig", async () => {
+    return getSecureFlowConfig(effectiveDeps);
+  });
+
+  resolver.define("saveConfig", async (req) => {
+    const payload = req?.payload ?? {};
+    return saveSecureFlowConfig(payload, effectiveDeps);
+  });
+
+  return resolver.getDefinitions();
+}
+
+export const panelResolver = createPanelResolver();
+
+/**
+ * Teamwork Graph `graph:connector` datasource lifecycle handler.
+ * Stores active `connectionId` when an admin connects the SecureFlow datasource
+ * and clears it when removed.
+ */
+export async function connectorLifecycle(event, { kvsClient = kvs } = {}) {
+  const connectionId = event?.connectionId || event?.payload?.connectionId || "";
+  const status = String(event?.eventType || event?.status || "").toUpperCase();
+
+  if (status.includes("DELETE") || status.includes("DISCONNECT")) {
+    await saveSecureFlowConfig({ connectionId: "" }, { kvsClient });
+    return { ok: true, connected: false };
+  }
+
+  if (connectionId) {
+    await saveSecureFlowConfig({ connectionId }, { kvsClient });
+    return { ok: true, connected: true, connectionId };
+  }
+
+  return { ok: true, connected: false };
 }
 
 // ---------------------------------------------------------------------------
 // MCP server (Model Context Protocol) over HTTP
-//
-// `rovo:mcp` in manifest.yml exposes the two action keys to Atlassian's managed
-// MCP runtime. The handler below is the self-hosted counterpart: it speaks the
-// MCP JSON-RPC protocol itself, so any standard MCP client (Claude Desktop,
-// Cursor, `@modelcontextprotocol/inspector`) can call the same capabilities
-// through the app's web trigger URL.
-//
-// Access control: a web trigger URL is unguessable and is the credential, which
-// is the model Atlassian documents for web triggers. There is deliberately no
-// bearer-token check here — @forge/api v8 no longer exposes the secrets/storage
-// API, so the app has nowhere to keep an expected token. To enforce signed
-// requests instead, add `request: { authentication: hmacSharedSecret }` to the
-// webtrigger module in manifest.yml and let the platform reject unsigned calls.
-//
-// Wire shape for a Forge web trigger with `urlFormat: v2`:
-//   request  -> { method, path, headers, queryParameters, body }  (body is a string)
-//   response -> { statusCode, headers, body }                      (header values are string[])
 // ---------------------------------------------------------------------------
 
 const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26"];
-const MCP_SERVER_INFO = { name: "secureflow-forge-mcp", version: "1.0.0" };
+const MCP_SERVER_INFO = { name: "secureflow-forge-mcp", version: "1.1.0" };
 
 const JSON_RPC = {
   parseError: -32700,
@@ -170,14 +398,11 @@ const JSON_RPC = {
   internalError: -32603,
 };
 
-// Single source of truth for the self-hosted surface. `name` must equal the
-// manifest `action` key, and `execute` adapts the existing action handler
-// instead of duplicating its logic, so the two surfaces cannot drift apart.
 const MCP_TOOLS = [
   {
     name: "triage-security-context",
     description:
-      "Retrieves security findings, policy status, and contextual triage guidance for a given repository, pull request, or Jira issue.",
+      "Retrieves security findings, connected Teamwork Graph context (goals, related issues, decision docs, deployments), and dynamic triage recommendations.",
     inputSchema: {
       type: "object",
       properties: {
@@ -198,7 +423,7 @@ const MCP_TOOLS = [
   {
     name: "query-teamwork-context",
     description:
-      "Fetches related work items, goals, contributors, and decision context from Atlassian Teamwork Graph for a target entity.",
+      "Fetches related work items, goals, deployments, Confluence decision docs, and contributors from Atlassian Teamwork Graph for a target entity.",
     inputSchema: {
       type: "object",
       properties: {
@@ -210,6 +435,26 @@ const MCP_TOOLS = [
       required: ["entityRef"],
     },
     execute: (args) => queryTeamworkContext({ payload: args }),
+  },
+  {
+    name: "push-teamwork-context",
+    description:
+      "Pushes structured SecureFlow security findings and risk verdict nodes/relationships to Jira, Confluence, or a connected Teamwork Graph datasource.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityRef: {
+          type: "string",
+          description: "Jira issue key, Confluence page ID, or repository target to enrich",
+        },
+        summary: {
+          type: "string",
+          description: "Optional custom risk summary annotation",
+        },
+      },
+      required: ["entityRef"],
+    },
+    execute: (args) => pushTeamworkContext({ payload: args }),
   },
 ];
 
@@ -233,8 +478,6 @@ function jsonResponse(statusCode, payload, extraHeaders) {
   };
 }
 
-// Mirrors the manifest `inputs` declarations and what the action handlers
-// accept: required non-empty strings, no unknown keys, severity from the enum.
 function validateArguments(tool, args) {
   if (typeof args !== "object" || args === null || Array.isArray(args)) {
     return ["arguments must be an object"];
@@ -262,7 +505,6 @@ function validateArguments(tool, args) {
       problems.push(`"${name}" must be a string`);
       continue;
     }
-    // The handlers upper-case the severity themselves, so accept any case here.
     if (property.enum && !property.enum.includes(value.trim().toUpperCase())) {
       problems.push(`"${name}" must be one of ${property.enum.join(", ")}`);
     }
@@ -273,14 +515,13 @@ function validateArguments(tool, args) {
 function initializeResult(params) {
   const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
   return {
-    // Echo the client's version when we support it, otherwise offer the newest.
     protocolVersion: MCP_PROTOCOL_VERSIONS.includes(requested)
       ? requested
       : MCP_PROTOCOL_VERSIONS[0],
     capabilities: { tools: { listChanged: false } },
     serverInfo: MCP_SERVER_INFO,
     instructions:
-      "SecureFlow exposes Jira and Teamwork Graph security context as MCP tools. Tool names match the app's manifest action keys.",
+      "SecureFlow exposes Jira, Confluence, and Teamwork Graph security context as MCP tools. Tool names match the app's manifest action keys.",
   };
 }
 
@@ -305,7 +546,6 @@ async function handleToolsCall(message) {
   try {
     output = await tool.execute(params.arguments ?? {});
   } catch (err) {
-    // A thrown upstream failure is a tool-level error, not a protocol error.
     return jsonRpcResult(message.id, {
       content: [
         {
@@ -317,8 +557,6 @@ async function handleToolsCall(message) {
     });
   }
 
-  // The action handlers report failure as { ok: false, error }; surface that as
-  // isError so clients can branch without parsing the text payload.
   return jsonRpcResult(message.id, {
     content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
     isError: output?.ok === false,
@@ -390,7 +628,6 @@ export async function handleMcpRequest(request) {
     );
   }
 
-  // Notifications carry no id and expect no response body.
   if (message.method.startsWith("notifications/")) {
     return { statusCode: 202, headers: { "content-type": ["application/json"] }, body: "" };
   }
