@@ -68,6 +68,7 @@ export default defineConfig({
           { text: "Safe Upgrade Guide", link: "/upgrade" },
           { text: "Database Backup & Restore", link: "/database-backup-restore" },
           { text: "QNX SDP 8.0 Toolchain", link: "/qnx-toolchain" },
+          { text: "QNX 8.0 End-to-End Codelab", link: "/qnx8-codelab" },
         ],
       },
       {

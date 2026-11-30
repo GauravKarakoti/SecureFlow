@@ -1,0 +1,42 @@
+{
+  "$schema": "https://secure-flow-six.vercel.app/schema.json",
+  "$comment": "QNX 8.0 real-time resource manager codelab gate and custom policy rules (#2213).",
+  "gate": {
+    "blockOn": "HIGH",
+    "reviewOn": "MEDIUM",
+    "paths": [
+      { "glob": "**/src/**", "blockOn": "MEDIUM", "reviewOn": "LOW" },
+      { "glob": "**/images/**", "blockOn": "HIGH", "reviewOn": "LOW" }
+    ]
+  },
+  "policyScopes": [
+    {
+      "paths": ["**/*.c", "**/*.cpp", "**/*.h"],
+      "enable": [
+        "No Hardcoded Secrets",
+        "Bound QNX Real-Time Paths",
+        "Validate QNX Resource Manager Inputs"
+      ]
+    }
+  ],
+  "customRules": [
+    {
+      "id": "QNX8-NO-LEGACY-ISR",
+      "pattern": "\\bInterruptAttach(?:Array)?\\s*\\(",
+      "globs": ["**/*.c", "**/*.cpp", "**/*.h"],
+      "severity": "HIGH",
+      "message": "InterruptAttach()/InterruptAttachArray() were removed in QNX 8.0; migrate to InterruptAttachEvent() or InterruptAttachThread().",
+      "helpUrl": "https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/policies/bound-qnx-real-time-paths.md",
+      "guidance": "Use InterruptAttachEvent() or InterruptAttachThread() instead of InterruptAttach()."
+    },
+    {
+      "id": "QNX8-REQUIRE-PINNED-TOOLCHAIN",
+      "pattern": "(?:q(?:cc|\\+\\+)|\\$\\((?:CC|CXX)\\))\\s+-V(?:gcc_ntox86_64|gcc_ntoaarch64le)\\b",
+      "globs": ["Makefile", "*.build"],
+      "severity": "MEDIUM",
+      "message": "Pin an explicit compiler version alongside the QNX target (e.g. -V12.2.0,gcc_ntox86_64).",
+      "helpUrl": "https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/qnx-build-provenance.md",
+      "guidance": "Specify -V<version>,<target> rather than a bare architecture target."
+    }
+  ]
+}
