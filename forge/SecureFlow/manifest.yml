@@ -98,24 +98,6 @@ modules:
       resource: confluence-byline
       resolver:
         function: panelResolver
-  graph:connector:
-    - key: secureflow-teamwork-connector
-      name: SecureFlow Security & Deployment Context
-      documentationLink: https://github.com/GauravKarakoti/SecureFlow
-      icons:
-        light: https://secure-flow-six.vercel.app/icon.svg
-        dark: https://secure-flow-six.vercel.app/icon.svg
-      objectTypes:
-        - atlassian:remote-link
-        - atlassian:deployment
-        - atlassian:work-item
-        - atlassian:document
-      capabilities:
-        syncFidelity: upsert
-        supportsIncrementalSync: true
-      datasource:
-        onConnectionChange:
-          function: connectorLifecycle
   webtrigger:
     - key: secureflow-mcp-endpoint
       function: mcpServer
@@ -165,6 +147,8 @@ permissions:
     - read:object:jira
     - delete:object:jira
     - storage:app
+    - read:page:confluence
+    - write:page:confluence
   external:
     fetch:
       backend:

@@ -11,7 +11,7 @@
 import api from "@forge/api";
 import { kvs } from "@forge/kvs";
 import Resolver from "@forge/resolver";
-import { teamworkgraph } from "@forge/teamwork-graph";
+import teamworkgraph from "@forge/teamwork-graph";
 import { analyzeWorkContext } from "./context-analyzer.js";
 import {
   fetchSecureFlowFindings,
