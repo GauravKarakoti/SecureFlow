@@ -1,5 +1,11 @@
 # @secureflow/api-client
 
+## 1.2.0
+
+### Minor Changes
+
+- d40808e: feat(logging): central log redaction for tokens and secrets with tests that fail on leaks (#2102)
+
 ## 1.1.1
 
 ### Patch Changes

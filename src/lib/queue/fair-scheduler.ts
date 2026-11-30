@@ -107,6 +107,12 @@ export class FairQueueScheduler {
   /** Deduplication index: tracks known job IDs that are waiting or active. */
   private knownJobIds = new Set<string>();
 
+  /** Retry callbacks pending after a failed attempt. */
+  private pendingRetries = new Map<string, { timer: ReturnType<Clock["setTimeout"]> }>();
+
+  /** Invalidates callbacks that were already queued when clear() ran. */
+  private generation = 0;
+
   /** Round-robin rotation list of installation IDs. */
   private installationOrder: string[] = [];
 
@@ -154,7 +160,17 @@ export class FairQueueScheduler {
       if (!options.replaceExisting) {
         return false;
       }
+      // A running executor still owns this ID and its completion callback.
+      // Replacing it would overwrite activeJobs while the old PR lock remains held.
+      if (this.activeJobs.has(job.id)) {
+        return false;
+      }
       this.removeJobFromWaiting(job.id);
+      const pending = this.pendingRetries.get(job.id);
+      if (pending) {
+        this.clock.clearTimeout(pending.timer);
+        this.pendingRetries.delete(job.id);
+      }
     }
 
     this.knownJobIds.add(job.id);
@@ -288,8 +304,14 @@ export class FairQueueScheduler {
     Promise.resolve()
       .then(() => this.executor!(job))
       .then(
-        () => this.completeJob(job.id),
-        (err) => this.failJob(job.id, err instanceof Error ? err : new Error(String(err))),
+        () => {
+          if (this.activeJobs.get(job.id) === job) this.completeJob(job.id);
+        },
+        (err) => {
+          if (this.activeJobs.get(job.id) === job) {
+            this.failJob(job.id, err instanceof Error ? err : new Error(String(err)));
+          }
+        },
       );
   }
 
@@ -368,7 +390,14 @@ export class FairQueueScheduler {
       };
 
       if (this.retryDelayMs > 0) {
-        this.clock.setTimeout(() => reinsert(), this.retryDelayMs);
+        const generation = this.generation;
+        const pending = { timer: undefined as ReturnType<Clock["setTimeout"]> };
+        pending.timer = this.clock.setTimeout(() => {
+          if (this.pendingRetries.get(job.id) !== pending || this.generation !== generation) return;
+          this.pendingRetries.delete(job.id);
+          reinsert();
+        }, this.retryDelayMs);
+        this.pendingRetries.set(job.id, pending);
       } else {
         reinsert();
       }
@@ -518,6 +547,11 @@ export class FairQueueScheduler {
   }
 
   public clear(): void {
+    this.generation++;
+    for (const { timer } of this.pendingRetries.values()) {
+      this.clock.clearTimeout(timer);
+    }
+    this.pendingRetries.clear();
     this.waitingByInstallation.clear();
     this.activeByInstallation.clear();
     this.activePrs.clear();

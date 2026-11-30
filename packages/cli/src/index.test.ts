@@ -59,6 +59,7 @@ const m = vi.hoisted(() => ({
   parseVerbosityArg: vi.fn(),
   parseQuietArg: vi.fn(),
   parseVerboseArg: vi.fn(),
+  parseConcurrencyArg: vi.fn(() => 4),
   discoverWorkspaceFiles: vi.fn(),
   isGitRepository: vi.fn(() => true),
   getCacheEntry: vi.fn(),
@@ -114,6 +115,7 @@ vi.mock("./scanner.js", () => ({
   },
   formatSeverityCounts: (c: any) =>
     `Findings by severity: critical: ${c.critical}, high: ${c.high}, medium: ${c.medium}, low: ${c.low}`,
+  MAX_SCANNED_BYTES: 512 * 1024,
   DEFAULT_IGNORE_PATTERNS: [],
   compileIgnorePatterns: vi.fn(() => []),
 }));
@@ -150,6 +152,7 @@ vi.mock("./lib/output-args.js", () => ({
   parseVerbosityArg: m.parseVerbosityArg,
   parseQuietArg: m.parseQuietArg,
   parseVerboseArg: m.parseVerboseArg,
+  parseConcurrencyArg: m.parseConcurrencyArg,
 }));
 vi.mock("./workspace.js", () => ({
   discoverWorkspaceFiles: m.discoverWorkspaceFiles,
@@ -230,6 +233,7 @@ beforeEach(() => {
   m.parseNoCacheArg.mockReturnValue(false);
   m.parseCacheClearArg.mockReturnValue(false);
   m.parseCacheDirArg.mockReturnValue(undefined);
+  m.parseConcurrencyArg.mockReturnValue(4);
   m.parseVerbosityArg.mockImplementation((argv: readonly string[] = process.argv) => {
     let q = false;
     let v = false;
@@ -1181,6 +1185,37 @@ describe("--fail-on thresholds, exit codes, and severity counts", () => {
       const code = await runCli("--watch");
       expect(code).toBe(0);
       expect(m.runWatchMode).toHaveBeenCalled();
+    });
+
+    describe("explain command (#2142)", () => {
+      it("prints explanation, severity, examples and links for a valid rule ID", async () => {
+        const code = await runCli("explain", "WORKFLOW-UNPINNED-ACTION");
+        expect(code).toBe(0);
+        const out = output(logSpy);
+        expect(out).toContain("WORKFLOW-UNPINNED-ACTION");
+        expect(out).toContain("Severity: MEDIUM");
+        expect(out).toContain("Vulnerable Example:");
+        expect(out).toContain("Fixed Example:");
+        expect(out).toContain("Further Reading:");
+      });
+
+      it("lists all available rule IDs with --list flag", async () => {
+        const code = await runCli("explain", "--list");
+        expect(code).toBe(0);
+        const out = output(logSpy);
+        expect(out).toContain("SecureFlow Built-in Rules");
+        expect(out).toContain("WORKFLOW-UNPINNED-ACTION");
+        expect(out).toContain("SECUREFLOW-001");
+      });
+
+      it("suggests close matches and exits with code 1 for unknown rule ID", async () => {
+        const code = await runCli("explain", "WORKFLOW-UNPINNED");
+        expect(code).toBe(1);
+        const err = output(errorSpy);
+        expect(err).toContain('Unknown rule ID: "WORKFLOW-UNPINNED"');
+        expect(err).toContain("Did you mean:");
+        expect(err).toContain("WORKFLOW-UNPINNED-ACTION");
+      });
     });
   });
 });

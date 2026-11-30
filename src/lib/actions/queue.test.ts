@@ -57,6 +57,9 @@ vi.mock("@/lib/queue/webhookQueue", () => ({
   addWebhookJob: mockAddWebhookJob,
 }));
 
+const mockGetScanJobs = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/queue/scanQueue", () => ({ scanQueue: { getJobs: mockGetScanJobs } }));
+
 const ADMIN_SESSION = { user: { id: "admin-1", roles: ["ADMIN"] } };
 
 /** A DLQ job in the shape the worker's `failed` handler writes. */
@@ -92,9 +95,25 @@ describe("Queue Actions & DLQ", () => {
     (auth as any).mockResolvedValue(ADMIN_SESSION);
     (prisma.auditLog.create as any).mockResolvedValue({});
     mockAddWebhookJob.mockResolvedValue({ id: "queued" });
+    mockGetScanJobs.mockReset().mockResolvedValue([]);
   });
 
   describe("getQueueMetrics", () => {
+    it("combines installation metrics across both shared worker queues", async () => {
+      mockGetJobCounts.mockResolvedValue({});
+      mockGetJobCountsDLQ.mockResolvedValue({});
+      mockGetJobs
+        .mockResolvedValueOnce([{ data: { payload: { installation: { id: 42 } } } }])
+        .mockResolvedValueOnce([{ data: { payload: { installation: { id: 99 } } } }]);
+      mockGetScanJobs
+        .mockResolvedValueOnce([{ data: { installationId: "42" } }])
+        .mockResolvedValueOnce([{ data: { installationId: 99 } }]);
+      await expect(getQueueMetrics()).resolves.toMatchObject({
+        queueDepthPerInstallation: { "42": 2 },
+        activePerInstallation: { "99": 2 },
+      });
+    });
+
     it("returns combined job counts (failed count overridden by DLQ waiting) for an ADMIN user", async () => {
       mockGetJobCounts.mockResolvedValue({
         waiting: 5,
@@ -187,7 +206,7 @@ describe("Queue Actions & DLQ", () => {
 
       await requeueDLQJob("dlq-1");
 
-      expect(order).toEqual(["remove", "add"]);
+      expect(order).toEqual(["add", "remove"]);
     });
 
     it("refuses an entry with no usable payload instead of enqueueing undefined", async () => {

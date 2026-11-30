@@ -60,12 +60,14 @@ export async function getConnectableRepositories(): Promise<{
     orderBy: { fullName: "asc" },
   });
 
-  const formatted: ConnectableRepository[] = (repos as Array<{
-    id: string;
-    fullName: string;
-    owner: string;
-    pullRequests: Array<{ scans: Array<{ createdAt: Date }> }>;
-  }>).map((r) => {
+  const formatted: ConnectableRepository[] = (
+    repos as Array<{
+      id: string;
+      fullName: string;
+      owner: string;
+      pullRequests: Array<{ scans: Array<{ createdAt: Date }> }>;
+    }>
+  ).map((r) => {
     const scans = r.pullRequests.flatMap((pr) => pr.scans);
     scans.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     const latestScan = scans[0];
@@ -102,10 +104,7 @@ export async function checkRepositoryScanStatus(
   const repo = await prisma.repository.findFirst({
     where: {
       userId,
-      OR: [
-        { id: trimmed },
-        { fullName: { equals: trimmed, mode: "insensitive" } },
-      ],
+      OR: [{ id: trimmed }, { fullName: { equals: trimmed, mode: "insensitive" } }],
     },
     include: {
       pullRequests: {
@@ -128,19 +127,19 @@ export async function checkRepositoryScanStatus(
     return { hasScan: false };
   }
 
-  const allScans = (repo.pullRequests as Array<{
-    prNumber: number;
-    scans: Array<{
-      id: string;
-      createdAt: Date;
-      riskScore: number;
-      policyDecision: string;
-      headSha: string | null;
-      findings: Array<{ id: string; severity: string }>;
-    }>;
-  }>).flatMap((pr) =>
-    pr.scans.map((s) => ({ ...s, prNumber: pr.prNumber })),
-  );
+  const allScans = (
+    repo.pullRequests as Array<{
+      prNumber: number;
+      scans: Array<{
+        id: string;
+        createdAt: Date;
+        riskScore: number;
+        policyDecision: string;
+        headSha: string | null;
+        findings: Array<{ id: string; severity: string }>;
+      }>;
+    }>
+  ).flatMap((pr) => pr.scans.map((s) => ({ ...s, prNumber: pr.prNumber })));
   allScans.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
   const latest = allScans[0];
@@ -182,16 +181,13 @@ export async function recordSimulatedScan(
   let repo = await prisma.repository.findFirst({
     where: {
       userId,
-      OR: [
-        { id: trimmed },
-        { fullName: { equals: trimmed, mode: "insensitive" } },
-      ],
+      OR: [{ id: trimmed }, { fullName: { equals: trimmed, mode: "insensitive" } }],
     },
   });
 
   if (!repo) {
     const parts = trimmed.split("/");
-    const owner = parts.length > 1 ? parts[0] : (session.user?.name || "developer");
+    const owner = parts.length > 1 ? parts[0] : session.user?.name || "developer";
     repo = await prisma.repository.create({
       data: {
         userId,
@@ -216,7 +212,10 @@ export async function recordSimulatedScan(
         title: "Initial SecureFlow Integration",
         state: "OPEN",
         status: "APPROVED",
-        authorLogin: (session.user as { githubLogin?: string })?.githubLogin || session.user?.name || "developer",
+        authorLogin:
+          (session.user as { githubLogin?: string })?.githubLogin ||
+          session.user?.name ||
+          "developer",
       },
     });
   }
@@ -236,4 +235,3 @@ export async function recordSimulatedScan(
     message: `Simulated scan ${scan.id} created successfully for ${repo.fullName}`,
   };
 }
-

@@ -199,6 +199,73 @@ describe("scan-cache", () => {
       };
     });
 
+    it.each([
+      [null],
+      [42],
+      [{ ...sampleFindings[0], severity: "UNKNOWN" }],
+      [{ ...sampleFindings[0], lineStart: -1 }],
+      [{ ...sampleFindings[0], codeSnippet: null }],
+      [{ ...sampleFindings[0], confidence: "certain" }],
+    ])("rejects malformed cache entries and falls back consistently %j", async (...entries) => {
+      const key = "malformed";
+      redisStorage.set(key, JSON.stringify({ findings: entries }));
+      dbStorage.set(key, {
+        findingsJson: JSON.stringify(sampleFindings),
+        expiresAt: new Date(Date.now() + 60000),
+      });
+      expect(await getCachedScan(key, { redisClient: mockRedis, db: mockDb })).toEqual(
+        sampleFindings,
+      );
+      mockDb.scanCache.update.mockClear();
+      dbStorage.set(key, {
+        findingsJson: JSON.stringify(entries),
+        expiresAt: new Date(Date.now() + 60000),
+      });
+      expect(await getCachedScan(key, { redisClient: mockRedis, db: mockDb })).toBeNull();
+      expect(mockDb.scanCache.update).not.toHaveBeenCalled();
+    });
+
+    it("preserves legacy Redis arrays and valid empty cache hits", async () => {
+      redisStorage.set("legacy", JSON.stringify(sampleFindings));
+      expect(await getCachedScan("legacy", { redisClient: mockRedis, db: mockDb })).toEqual(
+        sampleFindings,
+      );
+      redisStorage.set("empty", "[]");
+      expect(await getCachedScan("empty", { redisClient: mockRedis, db: mockDb })).toEqual([]);
+      expect(mockDb.scanCache.findUnique).not.toHaveBeenCalled();
+    });
+    it("preserves a refresh that wins the race with expired snapshot cleanup", async () => {
+      const key = "refresh-race";
+      const expiredAt = new Date(Date.now() - 1000);
+      dbStorage.set(key, { id: "old", findingsJson: "[]", expiresAt: expiredAt });
+      let cleanup!: () => void;
+      mockDb.scanCache.deleteMany.mockImplementation(
+        ({ where }: any) =>
+          new Promise((resolve) => {
+            cleanup = () => {
+              const current = dbStorage.get(where.cacheKey);
+              if (
+                current?.id === where.id &&
+                current?.expiresAt.getTime() === where.expiresAt.getTime()
+              )
+                dbStorage.delete(where.cacheKey);
+              resolve({ count: 0 });
+            };
+          }),
+      );
+      expect(await getCachedScan(key, { redisClient: null as any, db: mockDb })).toBeNull();
+      await setCachedScan(key, sampleFindings, 3600, { redisClient: null as any, db: mockDb });
+      cleanup();
+      expect(await getCachedScan(key, { redisClient: null as any, db: mockDb })).toEqual(
+        sampleFindings,
+      );
+    });
+
+    it("treats cleanup rejection as a nonfatal miss", async () => {
+      dbStorage.set("expired", { id: "old", findingsJson: "[]", expiresAt: new Date(0) });
+      mockDb.scanCache.deleteMany.mockRejectedValueOnce(new Error("database offline"));
+      expect(await getCachedScan("expired", { redisClient: null as any, db: mockDb })).toBeNull();
+    });
     it("returns null on cache miss", async () => {
       const key = scanCacheKey("non-existent-hash");
       const result = await getCachedScan(key, { redisClient: mockRedis, db: mockDb });
@@ -256,7 +323,9 @@ describe("scan-cache", () => {
 
       const result = await getCachedScan(key, { redisClient: null as any, db: mockDb });
       expect(result).toBeNull();
-      expect(mockDb.scanCache.delete).toHaveBeenCalledWith({ where: { cacheKey: key } });
+      expect(mockDb.scanCache.deleteMany).toHaveBeenCalledWith({
+        where: { id: "c-expired", cacheKey: key, expiresAt: expect.any(Date) },
+      });
     });
 
     it("invalidates cache entries on demand", async () => {

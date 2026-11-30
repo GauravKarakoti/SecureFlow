@@ -3,8 +3,9 @@
  * SecureFlow GitHub Action Runner
  *
  * Orchestrates the SecureFlow scanner inside GitHub Actions workflows,
- * exports step outputs (total-findings, highest-severity, sarif-file),
- * maintains sticky PR summary comments, and enforces fail thresholds.
+ * exports step outputs (total-findings, highest-severity, sarif-file, badge-file),
+ * generates SVG status badges for repository READMEs, maintains sticky PR
+ * summary comments, and enforces fail thresholds.
  */
 
 import fs from "node:fs";
@@ -18,6 +19,20 @@ export const SEVERITY_LEVELS = {
   MEDIUM: 3,
   HIGH: 4,
   CRITICAL: 5,
+};
+
+export const BADGE_COLORS = {
+  passing: "#4c1",
+  review_required: "#dfb317",
+  blocked: "#e05d44",
+  unknown: "#9f9f9f",
+  error: "#e05d44",
+  CRITICAL: "#cb2431",
+  HIGH: "#e05d44",
+  MEDIUM: "#dfb317",
+  LOW: "#3b82f6",
+  INFO: "#58a6ff",
+  NONE: "#4c1",
 };
 
 export const SECUREFLOW_ACTION_MARKER = "<!-- secureflow-report -->";
@@ -100,13 +115,120 @@ export function parseSarifSummary(sarifContent) {
       highestSeverity,
       severities,
     };
-  } catch (err) {
+  } catch {
     return {
       totalFindings: 0,
       highestSeverity: "NONE",
       severities: [],
     };
   }
+}
+
+/**
+ * Approximates rendered text width in Verdana 11px font.
+ */
+export function textWidth(text) {
+  return Math.max(Math.round(String(text).length * 6.8 + 10), 20);
+}
+
+/**
+ * Generates an SVG status badge for the scan results.
+ * Displays readable text as well as color to ensure full accessibility without color perception.
+ */
+export function generateActionBadgeSvg({
+  totalFindings = 0,
+  highestSeverity = "NONE",
+  failed = false,
+  isError = false,
+  style = "status",
+  label = "SecureFlow",
+} = {}) {
+  let message = "unknown";
+  let colour = BADGE_COLORS.unknown;
+
+  if (isError) {
+    message = "error";
+    colour = BADGE_COLORS.error;
+  } else if (totalFindings === 0) {
+    if (style === "findings") {
+      message = "0 findings";
+    } else if (style === "severity") {
+      message = "passing";
+    } else {
+      message = "passing";
+    }
+    colour = BADGE_COLORS.passing;
+  } else {
+    const normSev = normalizeSeverity(highestSeverity);
+    if (style === "findings") {
+      message = `${totalFindings} ${totalFindings === 1 ? "finding" : "findings"}`;
+    } else if (style === "severity") {
+      message = normSev === "NONE" ? "passing" : normSev.toLowerCase();
+    } else {
+      message = failed ? "failed" : "passing";
+    }
+    colour = BADGE_COLORS[normSev] || BADGE_COLORS.blocked;
+  }
+
+  const labelWidth = textWidth(label);
+  const messageWidth = textWidth(message);
+  const totalWidth = labelWidth + messageWidth;
+
+  const labelCenter = Math.round((labelWidth / 2) * 10);
+  const messageCenter = Math.round((labelWidth + messageWidth / 2) * 10);
+  const labelTextLength = Math.max(0, (labelWidth - 10) * 10);
+  const messageTextLength = Math.max(0, (messageWidth - 10) * 10);
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="20" role="img" aria-label="${label}: ${message}">`,
+    `  <title>${label}: ${message}</title>`,
+    `  <linearGradient id="s" x2="0" y2="100%">`,
+    `    <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>`,
+    `    <stop offset="1" stop-opacity=".1"/>`,
+    `  </linearGradient>`,
+    `  <clipPath id="r"><rect width="${totalWidth}" height="20" rx="3" fill="#fff"/></clipPath>`,
+    `  <g clip-path="url(#r)">`,
+    `    <rect width="${labelWidth}" height="20" fill="#555"/>`,
+    `    <rect x="${labelWidth}" width="${messageWidth}" height="20" fill="${colour}"/>`,
+    `    <rect width="${totalWidth}" height="20" fill="url(#s)"/>`,
+    `  </g>`,
+    `  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">`,
+    `    <text aria-hidden="true" x="${labelCenter}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)" textLength="${labelTextLength}">${label}</text>`,
+    `    <text x="${labelCenter}" y="140" transform="scale(.1)" fill="#fff" textLength="${labelTextLength}">${label}</text>`,
+    `    <text aria-hidden="true" x="${messageCenter}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)" textLength="${messageTextLength}">${message}</text>`,
+    `    <text x="${messageCenter}" y="140" transform="scale(.1)" fill="#fff" textLength="${messageTextLength}">${message}</text>`,
+    `  </g>`,
+    `</svg>`,
+  ].join("\n");
+}
+
+/**
+ * Writes an SVG status badge to a file.
+ */
+export function writeBadgeFile({
+  badgeFile,
+  totalFindings = 0,
+  highestSeverity = "NONE",
+  failed = false,
+  isError = false,
+  style = "status",
+  label = "SecureFlow",
+}) {
+  const badgeSvg = generateActionBadgeSvg({
+    totalFindings,
+    highestSeverity,
+    failed,
+    isError,
+    style,
+    label,
+  });
+
+  const badgeDir = path.dirname(path.resolve(badgeFile));
+  if (!fs.existsSync(badgeDir)) {
+    fs.mkdirSync(badgeDir, { recursive: true });
+  }
+  fs.writeFileSync(badgeFile, badgeSvg, "utf-8");
+  return badgeSvg;
 }
 
 /**
@@ -119,7 +241,7 @@ export function formatActionCommentBody({
   highestSeverity,
   failThreshold,
   failed,
-  reportPath,
+  reportPath = "",
 }) {
   const statusEmoji = failed ? "❌" : "✅";
   const statusText = failed
@@ -235,7 +357,7 @@ export async function postOrUpdatePRComment({ token, repository, prNumber, body 
 /**
  * Main execution routine.
  */
-export async function run() {
+export async function run({ executeCommand = execSync } = {}) {
   const paths = process.env.INPUT_PATHS || ".";
   const severity = process.env.INPUT_SEVERITY || "low";
   const commentOnPr = process.env.INPUT_COMMENT_ON_PR !== "false";
@@ -244,11 +366,22 @@ export async function run() {
   const format = process.env.INPUT_FORMAT || "sarif";
   const output = process.env.INPUT_OUTPUT || "secureflow-results.sarif";
 
+  const generateBadge = process.env.INPUT_GENERATE_BADGE === "true";
+  const badgeFile =
+    process.env.INPUT_BADGE_FILE ||
+    process.env.INPUT_BADGE_PATH ||
+    process.env.INPUT_BADGE_OUTPUT ||
+    (generateBadge ? "secureflow-badge.svg" : "");
+  const badgeStyle = process.env.INPUT_BADGE_STYLE || "status";
+
   console.log("🛡️ Starting SecureFlow Security Scan...");
   console.log(`   Target Paths: ${paths}`);
   console.log(`   Minimum Severity: ${severity}`);
   console.log(`   Fail Threshold: ${failThreshold}`);
   console.log(`   Report Format: ${format} -> ${output}`);
+  if (badgeFile) {
+    console.log(`   Badge Output: ${badgeFile} (style: ${badgeStyle})`);
+  }
 
   // Resolve CLI execution path
   const actionRoot = path.resolve(import.meta.dirname, "..");
@@ -276,12 +409,14 @@ export async function run() {
     scanArgs.push("--severity", severity);
   }
 
+  let scannerExecutionFailed = false;
   try {
-    execSync(`${cliCmd} ${scanArgs.join(" ")}`, {
+    executeCommand(`${cliCmd} ${scanArgs.join(" ")}`, {
       stdio: "inherit",
       cwd: process.cwd(),
     });
   } catch (err) {
+    scannerExecutionFailed = true;
     console.warn(`[SecureFlow Action] Scanner execution returned warning: ${err.message}`);
   }
 
@@ -317,12 +452,32 @@ export async function run() {
   console.log(`   Has Findings: ${hasFindings}`);
   console.log(`   Quality Gate: ${failed ? "FAILED" : "PASSED"}`);
 
+  // Generate SVG status badge if requested
+  let generatedBadgePath = "";
+  if (badgeFile) {
+    try {
+      writeBadgeFile({
+        badgeFile,
+        totalFindings,
+        highestSeverity,
+        failed,
+        isError: scannerExecutionFailed && !fs.existsSync(output),
+        style: badgeStyle,
+      });
+      generatedBadgePath = badgeFile;
+      console.log(`🏷️  Generated SVG status badge at: ${badgeFile}`);
+    } catch (badgeErr) {
+      console.warn(`[SecureFlow Action] Failed to write badge: ${badgeErr.message}`);
+    }
+  }
+
   // Export GitHub step outputs
   writeGithubOutputs({
     "total-findings": totalFindings,
     "highest-severity": highestSeverity,
     "has-findings": hasFindings,
     "sarif-file": output,
+    ...(generatedBadgePath ? { "badge-file": generatedBadgePath } : {}),
   });
 
   // Pull request comment handling

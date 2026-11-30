@@ -290,10 +290,20 @@ export interface GateConfig {
   patternRulesEnabled?: boolean;
   unicodeRulesEnabled?: boolean;
   unicodeAllowPatterns?: string[];
+  ssrfRulesEnabled?: boolean;
+  openRedirectRulesEnabled?: boolean;
+  corsCookieRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
+  pullRequestReview?: {
+    enabled?: boolean;
+    blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
+    dismissOnPass?: boolean;
+    blockedMessage?: string;
+    passedMessage?: string;
+  };
 }
 
 export interface RulesConfig {
@@ -315,6 +325,27 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
         allowPatterns?: string[];
+      };
+  ssrf?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  openRedirect?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  corsCookie?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   [ruleName: string]: unknown;
 }
@@ -341,6 +372,27 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
         allowPatterns?: string[];
+      };
+  ssrf?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  openRedirect?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  corsCookie?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
@@ -493,6 +545,14 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   const samePatterns = gate.patternRulesEnabled === undefined || gate.patternRulesEnabled === true;
   // #2089: unicode rules checks
   const sameUnicode = gate.unicodeRulesEnabled === undefined || gate.unicodeRulesEnabled === true;
+  // #2162: SSRF rules checks
+  const sameSsrf = gate.ssrfRulesEnabled === undefined || gate.ssrfRulesEnabled === true;
+  // #2161: open redirect rules checks
+  const sameOpenRedirect =
+    gate.openRedirectRulesEnabled === undefined || gate.openRedirectRulesEnabled === true;
+  // #2163: CORS and cookie rules checks
+  const sameCorsCookie =
+    gate.corsCookieRulesEnabled === undefined || gate.corsCookieRulesEnabled === true;
   const noUnicodeAllowPatterns =
     !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
@@ -518,6 +578,9 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameIac &&
     samePatterns &&
     sameUnicode &&
+    sameSsrf &&
+    sameOpenRedirect &&
+    sameCorsCookie &&
     noUnicodeAllowPatterns &&
     noDisabledRules
   );
@@ -1010,6 +1073,65 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let ssrfRulesEnabled: boolean | undefined = undefined;
+  const rawSsrf =
+    root.ssrf ??
+    (root as Record<string, unknown>).ssrfRules ??
+    gateObj.ssrf ??
+    (gateObj as Record<string, unknown>).ssrfRules ??
+    rawRulesObj?.ssrf ??
+    (rawRulesObj as Record<string, unknown>)?.ssrfRules;
+  if (rawSsrf === false || gateObj.ssrfRulesEnabled === false) {
+    ssrfRulesEnabled = false;
+  } else if (typeof rawSsrf === "object" && rawSsrf !== null && !Array.isArray(rawSsrf)) {
+    if ((rawSsrf as Record<string, unknown>).enabled === false) {
+      ssrfRulesEnabled = false;
+    }
+  }
+
+  let openRedirectRulesEnabled: boolean | undefined = undefined;
+  const rawOpenRedirect =
+    root.openRedirect ??
+    (root as Record<string, unknown>).openRedirectRules ??
+    gateObj.openRedirect ??
+    (gateObj as Record<string, unknown>).openRedirectRules ??
+    rawRulesObj?.openRedirect ??
+    (rawRulesObj as Record<string, unknown>)?.openRedirectRules;
+  if (rawOpenRedirect === false || gateObj.openRedirectRulesEnabled === false) {
+    openRedirectRulesEnabled = false;
+  } else if (
+    typeof rawOpenRedirect === "object" &&
+    rawOpenRedirect !== null &&
+    !Array.isArray(rawOpenRedirect)
+  ) {
+    if ((rawOpenRedirect as Record<string, unknown>).enabled === false) {
+      openRedirectRulesEnabled = false;
+    }
+  }
+
+  let corsCookieRulesEnabled: boolean | undefined = undefined;
+  const rawCorsCookie =
+    root.corsCookie ??
+    (root as Record<string, unknown>).corsCookieRules ??
+    (root as Record<string, unknown>).cors ??
+    gateObj.corsCookie ??
+    (gateObj as Record<string, unknown>).corsCookieRules ??
+    (gateObj as Record<string, unknown>).cors ??
+    rawRulesObj?.corsCookie ??
+    (rawRulesObj as Record<string, unknown>)?.corsCookieRules ??
+    (rawRulesObj as Record<string, unknown>)?.cors;
+  if (rawCorsCookie === false || gateObj.corsCookieRulesEnabled === false) {
+    corsCookieRulesEnabled = false;
+  } else if (
+    typeof rawCorsCookie === "object" &&
+    rawCorsCookie !== null &&
+    !Array.isArray(rawCorsCookie)
+  ) {
+    if ((rawCorsCookie as Record<string, unknown>).enabled === false) {
+      corsCookieRulesEnabled = false;
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1060,6 +1182,29 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawUnicode as Record<string, unknown>).disabledRules);
   }
 
+  if (typeof rawSsrf === "object" && rawSsrf !== null && !Array.isArray(rawSsrf)) {
+    collectRules((rawSsrf as Record<string, unknown>).disabled);
+    collectRules((rawSsrf as Record<string, unknown>).disabledRules);
+  }
+
+  if (
+    typeof rawOpenRedirect === "object" &&
+    rawOpenRedirect !== null &&
+    !Array.isArray(rawOpenRedirect)
+  ) {
+    collectRules((rawOpenRedirect as Record<string, unknown>).disabled);
+    collectRules((rawOpenRedirect as Record<string, unknown>).disabledRules);
+  }
+
+  if (
+    typeof rawCorsCookie === "object" &&
+    rawCorsCookie !== null &&
+    !Array.isArray(rawCorsCookie)
+  ) {
+    collectRules((rawCorsCookie as Record<string, unknown>).disabled);
+    collectRules((rawCorsCookie as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1068,7 +1213,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "patterns" &&
         key !== "patternRules" &&
         key !== "unicode" &&
-        key !== "unicodeRules"
+        key !== "unicodeRules" &&
+        key !== "ssrf" &&
+        key !== "ssrfRules" &&
+        key !== "openRedirect" &&
+        key !== "openRedirectRules"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1226,6 +1375,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(patternRulesEnabled !== undefined ? { patternRulesEnabled } : {}),
     ...(unicodeRulesEnabled !== undefined ? { unicodeRulesEnabled } : {}),
     ...(unicodeAllowPatterns && unicodeAllowPatterns.length > 0 ? { unicodeAllowPatterns } : {}),
+    ...(ssrfRulesEnabled !== undefined ? { ssrfRulesEnabled } : {}),
+    ...(openRedirectRulesEnabled !== undefined ? { openRedirectRulesEnabled } : {}),
+    ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -1311,6 +1463,73 @@ export function resolveUnicodeRuleOptions(config?: GateConfig | null): {
     enabled: config.unicodeRulesEnabled !== false,
     disabledRules: config.disabledRules ?? [],
     allowPatterns: config.unicodeAllowPatterns ?? [],
+  };
+}
+
+/**
+ * Resolves options for deterministic SSRF security rules from gate config (#2162).
+ */
+export function resolveSsrfRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.ssrfRulesEnabled === false ||
+    disabled.includes("SEC_SSRF") ||
+    disabled.includes("ssrf") ||
+    disabled.includes("ssrfRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic Open Redirect security rules from gate config (#2161).
+ */
+export function resolveOpenRedirectRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.openRedirectRulesEnabled === false ||
+    disabled.includes("SEC_OPEN_REDIRECT") ||
+    disabled.includes("open-redirect") ||
+    disabled.includes("openRedirect");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic CORS and cookie security rules from gate config (#2163).
+ */
+export function resolveCorsCookieRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.corsCookieRulesEnabled === false ||
+    disabled.includes("cors") ||
+    disabled.includes("cors-cookie") ||
+    disabled.includes("corsCookie") ||
+    disabled.includes("corsCookieRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
   };
 }
 

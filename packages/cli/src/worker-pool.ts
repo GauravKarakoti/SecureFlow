@@ -209,12 +209,7 @@ export class WorkerPool {
       cleanup();
       idle.busy = false;
       try {
-        const res = scanFile(
-          task.path,
-          task.content,
-          task.customIgnores,
-          task.options,
-        );
+        const res = scanFile(task.path, task.content, task.customIgnores, task.options);
         resolve(res);
       } catch {
         reject(err);
@@ -258,7 +253,8 @@ export interface ScanFilesInPoolOptions {
   customCacheDir?: string | undefined;
   loadedBaseline?: BaselineFile | null | undefined;
   readStagedContent?: ((filePath: string) => string | null) | undefined;
-  getStagedDiffLineNumbers?: ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined;
+  getStagedDiffLineNumbers?:
+    ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined;
   onProgress?: ((current: number, total: number, filePath: string) => void) | undefined;
   onNotice?: ((message: string) => void) | undefined;
   onError?: ((filePath: string, error: Error) => void) | undefined;
@@ -412,9 +408,7 @@ export async function scanFilesInPool(
     }
 
     // 2. Cache lookup
-    const cached = !noCache
-      ? getCacheEntry({ filePath, content, cacheDir: customCacheDir })
-      : null;
+    const cached = !noCache ? getCacheEntry({ filePath, content, cacheDir: customCacheDir }) : null;
 
     if (cached) {
       const elapsedMs = performance.now() - startFileTime;

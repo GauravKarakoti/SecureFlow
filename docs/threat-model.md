@@ -363,6 +363,14 @@ The following table documents known residual risks in the current SecureFlow imp
 
 ---
 
+### Scan retry status lifecycle
+
+Recoverable scan errors remain pending while BullMQ schedules another attempt. Terminal failure and dead-letter routing use the same exhaustion classifier, with the processor accounting for the attempt currently running. Unrecoverable persistence and installation errors terminate immediately. Retrying an older failed row clears obsolete completion and error fields before processing. A successful retry clears the previous error. These statuses describe execution progress and do not change policy verdicts or per-PR lease ownership.
+
+### Failed webhook replay
+
+Delivery-keyed recovery serializes replay admission and uses BullMQ's atomic failed-job retry transition, retaining the original job instead of deleting it. Contending callers receive a retryable failure. Manual and automatic DLQ recovery remove the source entry only after the main queue accepts the replay, preserving recovery data during queue outages. Legacy entries without a delivery ID retain their existing weaker deduplication guarantee.
+
 ## 7. Document Maintenance & Review Cadence
 
 Contributors and reviewers must treat this threat model as a living engineering specification. Update this document whenever a proposed change satisfies any of the following criteria:
@@ -375,3 +383,15 @@ Contributors and reviewers must treat this threat model as a living engineering 
 - [ ] **Audit Trail & Cryptography**: Adjusting cryptographic hashing, signature algorithms, secret rotation mechanisms, or audit log schemas.
 
 All pull requests touching security-sensitive components must confirm compliance with the [Pull Request Security Checklist](../.github/PULL_REQUEST_TEMPLATE.md).
+
+### Outbound webhook recovery admission
+
+The process-local outbound webhook circuit breaker reserves one outstanding recovery probe while half-open. Request permits are settled on success, HTTP failure, network failure and abort. Each permit is tied to its circuit generation, so a delayed response from an older state cannot close or reopen a newer recovery cycle. Retries acquire admission again before sending HTTP requests. Each worker replica maintains independent circuit state, so the bound applies within each process.
+
+### PR scan lease fencing
+
+Scan workers check lease ownership before publication and durable result writes. A definitive renewal failure or expiry of the last confirmed lease lifetime stops that execution. Transient renewal errors are tolerated within the confirmed lifetime. Clock pauses and slow renewals are treated conservatively. Token-checked release prevents a stale worker from deleting its successor's lock. This guard cannot undo an external request already in flight when a lease is lost.
+
+### Interrupted scan recovery
+
+Shutdown marks executions interrupted before releasing their PR lease or transferring queue ownership. Publication guards stop the original processor before new results are posted. The original active BullMQ job is moved to delayed with its lock token, preserving its ID and payload. A failed transition retains the in-flight recovery entry and original durable queue job for another attempt or stalled-job recovery after process exit. Concurrent shutdown handlers share one handoff operation.

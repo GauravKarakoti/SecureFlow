@@ -59,6 +59,16 @@ function depKey(dep: Dependency): string {
   return `${dep.ecosystem}:${dep.name}`;
 }
 
+function compareDependencies(a: Dependency, b: Dependency): number {
+  return (
+    compareVersions(a.version, b.version) ||
+    a.version.localeCompare(b.version) ||
+    (a.license ?? "").localeCompare(b.license ?? "") ||
+    a.manifestFile.localeCompare(b.manifestFile) ||
+    JSON.stringify(a).localeCompare(JSON.stringify(b))
+  );
+}
+
 function indexDependencies(deps: readonly Dependency[]): Map<string, Dependency[]> {
   const map = new Map<string, Dependency[]>();
   for (const dep of deps) {
@@ -71,7 +81,7 @@ function indexDependencies(deps: readonly Dependency[]): Map<string, Dependency[
     }
   }
   for (const list of map.values()) {
-    list.sort((a, b) => compareVersions(a.version, b.version));
+    list.sort(compareDependencies);
   }
   return map;
 }
@@ -101,11 +111,45 @@ export function diffSbomSnapshots(
     const baseList = baseMap.get(key) ?? [];
     const headList = headMap.get(key) ?? [];
 
-    const pairCount = Math.min(baseList.length, headList.length);
+    // Preserve retained versions first. Positional pairing misclassifies a removed
+    // lower version as an upgrade and the retained higher version as removed.
+    const unmatchedBase = [...baseList];
+    const unmatchedHead: Dependency[] = [];
+    for (const head of headList) {
+      const exactIndex = unmatchedBase.findIndex(
+        (base) => base.version === head.version && base.license === head.license,
+      );
+      const versionIndex =
+        exactIndex >= 0
+          ? exactIndex
+          : unmatchedBase.findIndex((base) => base.version === head.version);
+      if (versionIndex < 0) {
+        unmatchedHead.push(head);
+        continue;
+      }
+      const [base] = unmatchedBase.splice(versionIndex, 1);
+      unchanged.push(head);
+      if (head.license) {
+        const headEval = evaluateLicensePolicy(head.license, licensePolicy);
+        const baseEval = base?.license ? evaluateLicensePolicy(base.license, licensePolicy) : null;
+        if (!headEval.compliant && (baseEval === null || baseEval.compliant)) {
+          licenseRegressions.push({
+            ecosystem: head.ecosystem,
+            name: head.name,
+            version: head.version,
+            ...(base?.license ? { previousLicense: base.license } : {}),
+            newLicense: head.license,
+            evaluation: headEval,
+          });
+        }
+      }
+    }
+
+    const pairCount = Math.min(unmatchedBase.length, unmatchedHead.length);
 
     for (let i = 0; i < pairCount; i++) {
-      const b = baseList[i]!;
-      const h = headList[i]!;
+      const b = unmatchedBase[i]!;
+      const h = unmatchedHead[i]!;
 
       if (b.version === h.version) {
         unchanged.push(h);
@@ -146,8 +190,8 @@ export function diffSbomSnapshots(
     }
 
     // Remaining unmatched head entries are newly added
-    for (let i = pairCount; i < headList.length; i++) {
-      const h = headList[i]!;
+    for (let i = pairCount; i < unmatchedHead.length; i++) {
+      const h = unmatchedHead[i]!;
       added.push(h);
       if (h.license) {
         const headEval = evaluateLicensePolicy(h.license, licensePolicy);
@@ -164,8 +208,8 @@ export function diffSbomSnapshots(
     }
 
     // Remaining unmatched base entries were removed
-    for (let i = pairCount; i < baseList.length; i++) {
-      removed.push(baseList[i]!);
+    for (let i = pairCount; i < unmatchedBase.length; i++) {
+      removed.push(unmatchedBase[i]!);
     }
   }
 

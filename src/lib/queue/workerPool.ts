@@ -11,8 +11,13 @@
  *   scanWorkerPool.stop();    // Graceful shutdown
  */
 
-import { Worker, Job, UnrecoverableError } from "bullmq";
+import { Worker, Job, DelayedError, UnrecoverableError } from "bullmq";
 import { redis } from "./redis";
+import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
+import {
+  acquireInstallationScanSlot,
+  INSTALLATION_SLOT_RETRY_MS,
+} from "./installation-scan-capacity";
 import { scanDLQ, type ScanJobData, updateScanJobProgress } from "./scanQueue";
 import { processScanJob } from "@/lib/scanner/scanEngine";
 import { logger } from "@/lib/logger";
@@ -22,7 +27,13 @@ import {
   scanJobCompletion,
 } from "@/lib/scanner/scan-persistence";
 import { DEFAULT_SCAN_WORKER_CONCURRENCY } from "./scan-worker-bootstrap";
-import { registerInFlightScan, unregisterInFlightScan, type ActiveScan } from "./in-flight-scans";
+import {
+  registerInFlightScan,
+  unregisterInFlightScan,
+  type ActiveScan,
+  recoverActiveScanJob,
+  ScanInterruptedError,
+} from "./in-flight-scans";
 import { postScanCancelledCheckRun } from "../scanner/check-run";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { App } from "octokit";
@@ -39,6 +50,7 @@ const SCAN_JOB_TIMEOUT_MS = 600_000; // 10 minutes
  * and the default 30 s applied, against a `lockDuration` of ten minutes.
  */
 const STALLED_CHECK_INTERVAL_MS = 60_000;
+const PR_LOCK_MS = 60_000;
 
 /**
  * Whether BullMQ is done with a failed job: its attempts are used up, or it
@@ -93,8 +105,31 @@ class ScanWorkerPool {
 
     this.worker = new Worker<ScanJobData>(
       "vulnerability-scans",
-      async (job: Job<ScanJobData>) => {
-        return await this.processJob(job);
+      async (job: Job<ScanJobData>, token?: string) => {
+        const lockKey = `pr-scan:${job.data.repositoryFullName}:${job.data.prNumber}`;
+        const lockToken = await acquireLock(lockKey, PR_LOCK_MS);
+        if (!lockToken) {
+          await job.moveToDelayed(Date.now() + INSTALLATION_SLOT_RETRY_MS, token);
+          throw new DelayedError();
+        }
+        const heartbeat = startLockHeartbeat(lockKey, lockToken, PR_LOCK_MS);
+        try {
+          const release = await acquireInstallationScanSlot(job.data.installationId);
+          if (!release) {
+            await job.moveToDelayed(Date.now() + INSTALLATION_SLOT_RETRY_MS, token);
+            throw new DelayedError();
+          }
+          try {
+            return await this.processJob(job, () => {
+              if (heartbeat.lost) throw new ScanLeaseLostError();
+            });
+          } finally {
+            await release();
+          }
+        } finally {
+          heartbeat.stop();
+          await releaseLock(lockKey, lockToken);
+        }
       },
       {
         connection: redis as any,
@@ -195,7 +230,10 @@ class ScanWorkerPool {
   /**
    * Process a single scan job.
    */
-  private async processJob(job: Job<ScanJobData>): Promise<{ scanJobId: string }> {
+  private async processJob(
+    job: Job<ScanJobData>,
+    assertExecution: () => void,
+  ): Promise<{ scanJobId: string }> {
     const { scanJobId } = job.data;
     const correlationId = job.data.correlationId || scanJobId;
     const log = logger.child({ correlationId, scanJobId, jobId: job.id });
@@ -211,6 +249,8 @@ class ScanWorkerPool {
     await updateScanJobProgress(scanJobId, {
       status: "PROCESSING",
       startedAt: new Date(),
+      completedAt: null,
+      error: null,
     });
 
     // Report initial progress
@@ -253,37 +293,50 @@ class ScanWorkerPool {
           });
         }
       },
-      requeueJob: async () => {
-        const { scanQueue } = await import("./scanQueue");
-        await scanQueue.add("scan-repository", job.data, {
-          jobId: job.id,
-          priority: 1,
-        });
-      },
+      requeueJob: () => recoverActiveScanJob(job),
+    };
+    const assertRunning = () => {
+      if (inFlightScan.interrupted) throw new ScanInterruptedError();
+      assertExecution();
     };
     registerInFlightScan(inFlightScan);
 
     try {
-      const result = await processScanJob(job.data, (progress) => {
-        // Update job progress for BullMQ monitoring
-        job.updateProgress(progress).catch(() => {});
-      });
+      const result = await processScanJob(
+        job.data,
+        (progress) => {
+          // Update job progress for BullMQ monitoring
+          job.updateProgress(progress).catch(() => {});
+        },
+        { assertExecution: assertRunning },
+      );
 
       // Mark as completed. The decision goes through `scanJobCompletion`, which
       // maps the scanner's verdict onto a `PolicyDecision` member — writing
       // `'REVIEW REQUIRED'` here is what made this update throw, and the catch
       // below then marked a perfectly good scan FAILED and re-ran it (#747).
-      await updateScanJobProgress(scanJobId, scanJobCompletion(result));
+      assertRunning();
+      await updateScanJobProgress(scanJobId, { ...scanJobCompletion(result), error: null });
 
       return { scanJobId };
     } catch (err) {
+      if (inFlightScan.interrupted) throw new DelayedError();
       const errorMessage = err instanceof Error ? err.message : "Unknown error";
 
-      // Mark as failed
+      const failure =
+        err instanceof ScanPersistenceError || err instanceof InvalidInstallationIdError
+          ? new UnrecoverableError(errorMessage)
+          : err;
+      // BullMQ increments attemptsMade after the processor rejects. Use the
+      // impending count here and the recorded count in the failed event.
+      const terminal = isFinalFailure(
+        { attemptsMade: job.attemptsMade + 1, opts: job.opts },
+        failure instanceof Error ? failure : {},
+      );
       await updateScanJobProgress(scanJobId, {
-        status: "FAILED",
+        status: terminal ? "FAILED" : "PENDING",
         error: errorMessage,
-        completedAt: new Date(),
+        completedAt: terminal ? new Date() : null,
       }).catch(() => {});
 
       // Two failures are worth failing on the first pass rather than after the
@@ -293,11 +346,7 @@ class ScanWorkerPool {
       //  - a persistence failure happens *after* the check run and the PR
       //    comment have already been posted, so retrying duplicates both while
       //    repeating the LLM spend, and cannot fix a rejected write.
-      if (err instanceof ScanPersistenceError || err instanceof InvalidInstallationIdError) {
-        throw new UnrecoverableError(errorMessage);
-      }
-
-      throw err;
+      throw failure;
     } finally {
       unregisterInFlightScan(poolScanId);
     }

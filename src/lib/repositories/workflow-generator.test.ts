@@ -98,9 +98,7 @@ describe("Workflow Generator (#2230)", () => {
     const parsed = parseYaml(yamlStr);
 
     expect(parsed.jobs.scan.permissions["security-events"]).toBeUndefined();
-    const sarifStep = parsed.jobs.scan.steps.find((s: any) =>
-      s.uses?.includes("upload-sarif"),
-    );
+    const sarifStep = parsed.jobs.scan.steps.find((s: any) => s.uses?.includes("upload-sarif"));
     expect(sarifStep).toBeUndefined();
   });
 
@@ -112,4 +110,3 @@ describe("Workflow Generator (#2230)", () => {
     expect(yamlStr).toContain("${{ secrets.OPENAI_API_KEY }}");
   });
 });
-
