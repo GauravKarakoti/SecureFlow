@@ -605,7 +605,10 @@ export async function getGitHubAppPermissionAudit(options?: {
         });
         grantedPermissions = installation.permissions as Record<string, string>;
       } catch (err: any) {
-        console.warn(`[PermissionAudit] Failed to fetch installation ${options.installationId}:`, err?.message);
+        console.warn(
+          `[PermissionAudit] Failed to fetch installation ${options.installationId}:`,
+          err?.message,
+        );
       }
     }
 
@@ -616,7 +619,10 @@ export async function getGitHubAppPermissionAudit(options?: {
         appName = appData?.name;
         grantedPermissions = (appData as any)?.permissions as Record<string, string>;
       } catch (err: any) {
-        console.warn("[PermissionAudit] Failed to fetch authenticated app permissions:", err?.message);
+        console.warn(
+          "[PermissionAudit] Failed to fetch authenticated app permissions:",
+          err?.message,
+        );
       }
     }
 
@@ -646,4 +652,3 @@ export async function getGitHubAppPermissionAudit(options?: {
     };
   }
 }
-

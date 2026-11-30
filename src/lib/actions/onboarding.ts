@@ -77,7 +77,8 @@ export async function getOnboardingStatus(
 
   // Audit permissions if App credentials are present (#2101)
   try {
-    const { getGitHubAppCredentials, createGitHubAppClient } = await import("@/lib/github/app-auth");
+    const { getGitHubAppCredentials, createGitHubAppClient } =
+      await import("@/lib/github/app-auth");
     const { auditInstallationPermissions } = await import("@/lib/github/permissions-audit");
     const creds = getGitHubAppCredentials();
     if (creds.appId && creds.privateKey) {
@@ -102,7 +103,9 @@ export async function getOnboardingStatus(
     policyEnabled,
     firstScanCompleted,
     allComplete,
-    ...(permissionsValid !== undefined ? { permissionsValid, missingPermissions, extraPermissions } : {}),
+    ...(permissionsValid !== undefined
+      ? { permissionsValid, missingPermissions, extraPermissions }
+      : {}),
   };
 }
 

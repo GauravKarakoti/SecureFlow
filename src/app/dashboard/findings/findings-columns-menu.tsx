@@ -174,12 +174,15 @@ export function FindingsTablePreferencesProvider({
     return loadStoredPreferences(userId);
   });
 
-  // Re-read when userId changes
-  useEffect(() => {
+  // Re-read when userId changes (adjusted during render, so no extra effect pass)
+  const source = initialPreferences ? "provided" : `stored:${userId ?? ""}`;
+  const [loadedSource, setLoadedSource] = useState(source);
+  if (source !== loadedSource) {
+    setLoadedSource(source);
     if (!initialPreferences) {
       setPreferences(loadStoredPreferences(userId));
     }
-  }, [userId, initialPreferences]);
+  }
 
   const toggleColumn = (key: ColumnKey) => {
     if (key === "severity" || key === "status") {

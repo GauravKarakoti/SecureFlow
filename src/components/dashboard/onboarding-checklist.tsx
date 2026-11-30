@@ -333,7 +333,8 @@ export default function OnboardingChecklist({
 
       <CardContent className="space-y-4 pt-1">
         {/* Permissions warning banner (#2101) */}
-        {(status.permissionsValid === false || (status.extraPermissions && status.extraPermissions.length > 0)) && (
+        {(status.permissionsValid === false ||
+          (status.extraPermissions && status.extraPermissions.length > 0)) && (
           <div
             className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 transition-all ${
               status.permissionsValid === false
@@ -366,12 +367,18 @@ export default function OnboardingChecklist({
                 </Link>
               </div>
               {status.missingPermissions && status.missingPermissions.length > 0 && (
-                <p className="text-[11px] leading-relaxed text-rose-300/90" data-testid="missing-permissions-text">
+                <p
+                  className="text-[11px] leading-relaxed text-rose-300/90"
+                  data-testid="missing-permissions-text"
+                >
                   Missing: {status.missingPermissions.join(", ")}
                 </p>
               )}
               {status.extraPermissions && status.extraPermissions.length > 0 && (
-                <p className="text-[11px] leading-relaxed text-amber-300/90" data-testid="extra-permissions-text">
+                <p
+                  className="text-[11px] leading-relaxed text-amber-300/90"
+                  data-testid="extra-permissions-text"
+                >
                   Excess granted: {status.extraPermissions.join(", ")}
                 </p>
               )}
