@@ -86,6 +86,8 @@ qcc -Vgcc_ntox86_64 main.c -o app
 
 It does not boot QEMU or touch hardware.
 
+For a full step-by-step walkthrough combining QNX Everywhere setup, a real-time `/dev/realtime/sensor` C/C++ resource manager sample, and SecureFlow CLI/MCP/policy checks, see the [QNX 8.0 End-to-End Codelab](/qnx8-codelab).
+
 [relnotes]: https://www.qnx.com/developers/docs/relnotes8.0/com.qnx.doc.release_notes/topic/8.0.5_prod_release_notes/8.0.5_rn.html
 [qcc]: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/q/qcc.html
 [qsc]: https://www.qnx.com/developers/docs/qsc/com.qnx.doc.qsc.user_guide/topic/commandline_qsc.html
