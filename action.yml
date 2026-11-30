@@ -34,6 +34,18 @@ inputs:
     description: "Output file path (e.g. results.sarif)"
     required: false
     default: "secureflow-results.sarif"
+  generate-badge:
+    description: "Whether to generate an SVG status badge file (true/false)"
+    required: false
+    default: "false"
+  badge-file:
+    description: "Path where the SVG status badge file will be written (e.g. badge.svg or .github/badges/secureflow.svg)"
+    required: false
+    default: ""
+  badge-style:
+    description: "Badge display style: 'status' (passing/failed), 'findings' (e.g. 0 findings / 3 findings), or 'severity' (e.g. passing / CRITICAL)"
+    required: false
+    default: "status"
 
 outputs:
   total-findings:
@@ -48,6 +60,9 @@ outputs:
   sarif-file:
     description: "Path to the generated SARIF report file (if format is sarif)"
     value: ${{ steps.scan.outputs.sarif-file }}
+  badge-file:
+    description: "Path to the generated SVG status badge file (if generated)"
+    value: ${{ steps.scan.outputs.badge-file }}
 
 runs:
   using: "composite"
@@ -65,4 +80,7 @@ runs:
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_FORMAT: ${{ inputs.format }}
         INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_GENERATE_BADGE: ${{ inputs.generate-badge }}
+        INPUT_BADGE_FILE: ${{ inputs.badge-file }}
+        INPUT_BADGE_STYLE: ${{ inputs.badge-style }}
         GITHUB_TOKEN: ${{ inputs.github-token }}

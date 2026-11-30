@@ -10,7 +10,11 @@ import {
   formatActionCommentBody,
   writeGithubOutputs,
   postOrUpdatePRComment,
+  generateActionBadgeSvg,
+  writeBadgeFile,
+  run,
   SECUREFLOW_ACTION_MARKER,
+  BADGE_COLORS,
 } from "./action-runner.js";
 
 describe("SecureFlow GitHub Action Runner (action.yml)", () => {
@@ -78,6 +82,120 @@ describe("SecureFlow GitHub Action Runner (action.yml)", () => {
     });
   });
 
+  describe("SVG Badge Generation (generateActionBadgeSvg)", () => {
+    it("generates a valid SVG badge in passing state", () => {
+      const svg = generateActionBadgeSvg({
+        totalFindings: 0,
+        highestSeverity: "NONE",
+        style: "status",
+      });
+
+      expect(svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+      expect(svg).toContain("</svg>");
+      expect(svg).toContain("SecureFlow");
+      expect(svg).toContain("passing");
+      expect(svg).toContain(BADGE_COLORS.passing);
+      expect(svg).toContain('role="img"');
+      expect(svg).toContain('aria-label="SecureFlow: passing"');
+      expect(svg).toContain("<title>SecureFlow: passing</title>");
+    });
+
+    it("generates findings count badge in findings style", () => {
+      const svg = generateActionBadgeSvg({
+        totalFindings: 4,
+        highestSeverity: "HIGH",
+        style: "findings",
+      });
+
+      expect(svg).toContain("4 findings");
+      expect(svg).toContain(BADGE_COLORS.HIGH);
+      expect(svg).toContain('aria-label="SecureFlow: 4 findings"');
+    });
+
+    it("handles singular 1 finding in findings style", () => {
+      const svg = generateActionBadgeSvg({
+        totalFindings: 1,
+        highestSeverity: "MEDIUM",
+        style: "findings",
+      });
+
+      expect(svg).toContain("1 finding");
+      expect(svg).toContain(BADGE_COLORS.MEDIUM);
+    });
+
+    it("generates severity badge in severity style", () => {
+      const svgCritical = generateActionBadgeSvg({
+        totalFindings: 2,
+        highestSeverity: "CRITICAL",
+        style: "severity",
+      });
+      expect(svgCritical).toContain("critical");
+      expect(svgCritical).toContain(BADGE_COLORS.CRITICAL);
+
+      const svgLow = generateActionBadgeSvg({
+        totalFindings: 1,
+        highestSeverity: "LOW",
+        style: "severity",
+      });
+      expect(svgLow).toContain("low");
+      expect(svgLow).toContain(BADGE_COLORS.LOW);
+    });
+
+    it("generates error badge in error state", () => {
+      const svg = generateActionBadgeSvg({
+        isError: true,
+      });
+
+      expect(svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+      expect(svg).toContain("error");
+      expect(svg).toContain(BADGE_COLORS.error);
+      expect(svg).toContain('aria-label="SecureFlow: error"');
+      expect(svg).toContain("<title>SecureFlow: error</title>");
+    });
+
+    it("is readable without color (contains explicit readable text and ARIA label)", () => {
+      const svg = generateActionBadgeSvg({
+        totalFindings: 3,
+        highestSeverity: "HIGH",
+        failed: true,
+        style: "status",
+      });
+
+      expect(svg).toContain("failed");
+      expect(svg).toContain('aria-label="SecureFlow: failed"');
+      expect(svg).toContain("<title>SecureFlow: failed</title>");
+    });
+  });
+
+  describe("writeBadgeFile helper", () => {
+    let tempDir: string;
+
+    beforeEach(() => {
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "secureflow-badge-test-"));
+    });
+
+    afterEach(() => {
+      if (fs.existsSync(tempDir)) {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it("writes badge SVG file and creates directories automatically", () => {
+      const targetPath = path.join(tempDir, "deep", "nested", "badge.svg");
+      const svg = writeBadgeFile({
+        badgeFile: targetPath,
+        totalFindings: 2,
+        highestSeverity: "HIGH",
+        style: "findings",
+      });
+
+      expect(fs.existsSync(targetPath)).toBe(true);
+      const fileContent = fs.readFileSync(targetPath, "utf-8");
+      expect(fileContent).toBe(svg);
+      expect(fileContent).toContain("2 findings");
+    });
+  });
+
   describe("Comment body formatting", () => {
     it("formats sticky PR comment with hidden marker, commit SHA, and metric table", () => {
       const body = formatActionCommentBody({
@@ -109,6 +227,7 @@ describe("SecureFlow GitHub Action Runner (action.yml)", () => {
         highestSeverity: "NONE",
         failThreshold: "high",
         failed: false,
+        reportPath: "",
       });
 
       expect(body).toContain("✅ Passed");
@@ -116,34 +235,81 @@ describe("SecureFlow GitHub Action Runner (action.yml)", () => {
     });
   });
 
-  describe("GitHub step outputs", () => {
-    let tempFile: string;
+  describe("GitHub step outputs & Badge creation in run()", () => {
+    let tempDir: string;
+    let tempOutput: string;
 
     beforeEach(() => {
-      tempFile = path.join(os.tmpdir(), `github-output-${Date.now()}.txt`);
-      process.env.GITHUB_OUTPUT = tempFile;
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "secureflow-action-test-"));
+      tempOutput = path.join(tempDir, "github-output.txt");
+      process.env.GITHUB_OUTPUT = tempOutput;
     });
 
     afterEach(() => {
       delete process.env.GITHUB_OUTPUT;
-      if (fs.existsSync(tempFile)) {
-        fs.unlinkSync(tempFile);
+      delete process.env.INPUT_BADGE_FILE;
+      delete process.env.INPUT_GENERATE_BADGE;
+      delete process.env.INPUT_BADGE_STYLE;
+      delete process.env.INPUT_OUTPUT;
+      delete process.env.INPUT_FORMAT;
+      delete process.env.INPUT_FAIL_THRESHOLD;
+      if (fs.existsSync(tempDir)) {
+        fs.rmSync(tempDir, { recursive: true, force: true });
       }
     });
 
-    it("writes key-value step outputs to $GITHUB_OUTPUT file", () => {
+    it("writes key-value step outputs including badge-file to $GITHUB_OUTPUT", () => {
       writeGithubOutputs({
         "total-findings": 3,
         "highest-severity": "HIGH",
         "has-findings": "true",
         "sarif-file": "secureflow-results.sarif",
+        "badge-file": "secureflow-badge.svg",
       });
 
-      const content = fs.readFileSync(tempFile, "utf-8");
+      const content = fs.readFileSync(tempOutput, "utf-8");
       expect(content).toContain("total-findings=3\n");
       expect(content).toContain("highest-severity=HIGH\n");
       expect(content).toContain("has-findings=true\n");
       expect(content).toContain("sarif-file=secureflow-results.sarif\n");
+      expect(content).toContain("badge-file=secureflow-badge.svg\n");
+    });
+
+    it("writes badge SVG file to disk when badge-file input is set in run()", async () => {
+      const badgeFilePath = path.join(tempDir, "subfolder", "badge.svg");
+      const sarifFilePath = path.join(tempDir, "test.sarif");
+
+      fs.writeFileSync(
+        sarifFilePath,
+        JSON.stringify({
+          version: "2.1.0",
+          runs: [
+            {
+              results: [{ ruleId: "r1", level: "error", message: { text: "err" } }],
+            },
+          ],
+        }),
+      );
+
+      process.env.INPUT_OUTPUT = sarifFilePath;
+      process.env.INPUT_FORMAT = "sarif";
+      process.env.INPUT_BADGE_FILE = badgeFilePath;
+      process.env.INPUT_BADGE_STYLE = "findings";
+      process.env.INPUT_FAIL_THRESHOLD = "none";
+
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {}) as any);
+
+      await run({ executeCommand: (() => Buffer.from("")) as any });
+
+      expect(fs.existsSync(badgeFilePath)).toBe(true);
+      const svg = fs.readFileSync(badgeFilePath, "utf-8");
+      expect(svg).toContain("1 finding");
+      expect(svg).toContain("</svg>");
+
+      const githubOutput = fs.readFileSync(tempOutput, "utf-8");
+      expect(githubOutput).toContain(`badge-file=${badgeFilePath}`);
+
+      exitSpy.mockRestore();
     });
   });
 
