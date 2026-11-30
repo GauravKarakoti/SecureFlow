@@ -113,6 +113,7 @@ The generated image uses [deliberately simple passwords][mkqnximage] (each passw
 
 ## References
 
+- [QNX 8.0 (QNX Everywhere) End-to-End Codelab](/qnx8-codelab)
 - [Commonly used environment variables][envars]
 - [Choosing the OS version for building programs][osversion]
 - [Compiling for another platform][cross]
