@@ -6,9 +6,11 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   ShieldAlert,
+  ShieldCheck,
   Info,
   CheckCircle2,
   AlertOctagon,
+  AlertTriangle,
   Terminal,
   Download,
   ExternalLink,
@@ -19,6 +21,7 @@ import {
   MessageSquare,
   UserCheck,
   GitPullRequest,
+  MinusCircle,
 } from "lucide-react";
 import CreateIssueDialog from "@/components/findings/create-issue-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -336,8 +339,20 @@ function FindingsClientInner({
               <span className="text-xs font-mono text-muted-foreground">/ 100 Index</span>
             </div>
           </div>
-          <Badge className="bg-[#5A29E4]/25 text-violet-300 border-[#5A29E4]/40 font-mono text-xs">
-            {heistRisk.level}
+          <Badge
+            role="status"
+            className="bg-[#5A29E4]/25 text-violet-300 border-[#5A29E4]/40 font-mono text-xs gap-1.5"
+          >
+            {heistRisk.score >= 80 ? (
+              <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : heistRisk.score >= 50 ? (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : heistRisk.score >= 25 ? (
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{heistRisk.level}</span>
           </Badge>
         </div>
 
@@ -353,8 +368,18 @@ function FindingsClientInner({
               <span className="text-xs font-mono text-muted-foreground">Defense Posture</span>
             </div>
           </div>
-          <Badge className="bg-[#0A5C3E] text-emerald-100 border-emerald-500/40 font-mono text-xs">
-            {vaultIntegrity.status}
+          <Badge
+            role="status"
+            className="bg-[#0A5C3E] text-emerald-100 border-emerald-500/40 font-mono text-xs gap-1.5"
+          >
+            {vaultIntegrity.percentage >= 75 ? (
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : vaultIntegrity.percentage >= 50 ? (
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{vaultIntegrity.status}</span>
           </Badge>
         </div>
       </div>
@@ -370,10 +395,18 @@ function FindingsClientInner({
       )}
 
       {/* Findings Source Tabs (#2011) */}
-      <div className="flex items-center gap-2 border-b border-border/40 pb-2">
+      <div
+        className="flex items-center gap-2 border-b border-border/40 pb-2"
+        role="tablist"
+        aria-label="Findings source"
+      >
         <button
+          type="button"
+          role="tab"
+          aria-selected={currentTab === "all"}
+          data-state={currentTab === "all" ? "active" : "inactive"}
           onClick={() => handleTabChange("all")}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "all"
               ? "bg-primary text-primary-foreground font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -383,8 +416,12 @@ function FindingsClientInner({
           All Findings
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={currentTab === "prs"}
+          data-state={currentTab === "prs" ? "active" : "inactive"}
           onClick={() => handleTabChange("prs")}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "prs"
               ? "bg-primary text-primary-foreground font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -394,8 +431,12 @@ function FindingsClientInner({
           PR Scans
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={currentTab === "baseline"}
+          data-state={currentTab === "baseline" ? "active" : "inactive"}
           onClick={() => handleTabChange("baseline")}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1.5 ${
+          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "baseline"
               ? "bg-purple-600 text-white font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -699,10 +740,11 @@ function FindingsClientInner({
                                 finding.triageStatus !== "OPEN" && (
                                   <Badge
                                     variant="outline"
+                                    role="status"
                                     className={
                                       finding.triageStatus === "RESOLVED"
-                                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] shrink-0"
-                                        : "border-white/15 bg-white/5 text-muted-foreground font-mono text-[10px] shrink-0"
+                                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] shrink-0 gap-1"
+                                        : "border-white/15 bg-white/5 text-muted-foreground font-mono text-[10px] shrink-0 gap-1"
                                     }
                                     title={
                                       finding.triageStatus === "RESOLVED" &&
@@ -711,11 +753,24 @@ function FindingsClientInner({
                                         : "Triage status"
                                     }
                                   >
-                                    {finding.triageStatus === "RESOLVED" &&
-                                    finding.resolvedCommitSha
-                                      ? `resolved by commit ${finding.resolvedCommitSha.slice(0, 7)}`
-                                      : (TRIAGE_LABELS[finding.triageStatus] ??
-                                        finding.triageStatus)}
+                                    {finding.triageStatus === "RESOLVED" ? (
+                                      <CheckCircle2
+                                        className="w-3 h-3 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <MinusCircle
+                                        className="w-3 h-3 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span>
+                                      {finding.triageStatus === "RESOLVED" &&
+                                      finding.resolvedCommitSha
+                                        ? `resolved by commit ${finding.resolvedCommitSha.slice(0, 7)}`
+                                        : (TRIAGE_LABELS[finding.triageStatus] ??
+                                          finding.triageStatus)}
+                                    </span>
                                   </Badge>
                                 )}
                               {expiryDate && (

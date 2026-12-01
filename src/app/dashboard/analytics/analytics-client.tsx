@@ -23,6 +23,8 @@ import {
   Minus,
   Download,
   Shield,
+  ShieldCheck,
+  ShieldAlert,
   Target,
   Activity,
   CheckCircle,
@@ -455,14 +457,28 @@ export default function AnalyticsClient({
                   <span className="text-xs font-mono text-muted-foreground">/ 100 Index</span>
                 </div>
               </div>
-              <Badge className="bg-[#5A29E4]/25 text-violet-300 border-[#5A29E4]/40 font-mono text-xs">
-                {summary.avgRiskScore < 25
-                  ? "MINIMAL"
-                  : summary.avgRiskScore < 50
-                    ? "GUARDED"
-                    : summary.avgRiskScore < 80
-                      ? "ELEVATED"
-                      : "CRITICAL"}
+              <Badge
+                role="status"
+                className="bg-[#5A29E4]/25 text-violet-300 border-[#5A29E4]/40 font-mono text-xs gap-1.5"
+              >
+                {summary.avgRiskScore >= 80 ? (
+                  <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : summary.avgRiskScore >= 50 ? (
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : summary.avgRiskScore >= 25 ? (
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {summary.avgRiskScore < 25
+                    ? "MINIMAL"
+                    : summary.avgRiskScore < 50
+                      ? "GUARDED"
+                      : summary.avgRiskScore < 80
+                        ? "ELEVATED"
+                        : "CRITICAL"}
+                </span>
               </Badge>
             </div>
 
@@ -480,14 +496,26 @@ export default function AnalyticsClient({
                   </span>
                 </div>
               </div>
-              <Badge className="bg-[#0A5C3E] text-emerald-100 border-emerald-500/40 font-mono text-xs">
-                {summary.overallPassRate >= 90
-                  ? "FORTIFIED"
-                  : summary.overallPassRate >= 75
-                    ? "SECURED"
-                    : summary.overallPassRate >= 50
-                      ? "GUARDED"
-                      : "COMPROMISED"}
+              <Badge
+                role="status"
+                className="bg-[#0A5C3E] text-emerald-100 border-emerald-500/40 font-mono text-xs gap-1.5"
+              >
+                {summary.overallPassRate >= 75 ? (
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : summary.overallPassRate >= 50 ? (
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {summary.overallPassRate >= 90
+                    ? "FORTIFIED"
+                    : summary.overallPassRate >= 75
+                      ? "SECURED"
+                      : summary.overallPassRate >= 50
+                        ? "GUARDED"
+                        : "COMPROMISED"}
+                </span>
               </Badge>
             </div>
           </div>
@@ -630,7 +658,7 @@ export default function AnalyticsClient({
                       {topFindingTypes.slice(0, 5).map((ft, i) => (
                         <div key={ft.type} className="flex items-center gap-2 text-xs">
                           <div
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            className="chart-legend-swatch w-2.5 h-2.5 rounded-full shrink-0 border border-foreground/20"
                             style={{
                               backgroundColor: FINDING_TYPE_COLORS[i % FINDING_TYPE_COLORS.length],
                             }}
@@ -1015,6 +1043,8 @@ export default function AnalyticsClient({
                       type="button"
                       variant="ghost"
                       size="sm"
+                      aria-pressed={selectedDepth === depth}
+                      data-active={selectedDepth === depth}
                       onClick={() => setSelectedDepth(depth)}
                       data-testid={`depth-btn-${depth}`}
                       className={`h-7 px-2.5 text-xs font-mono ${
@@ -1279,7 +1309,7 @@ function RiskScoreBadge({ score }: { score: number }) {
     <span
       role="status"
       aria-label={`Risk score: ${score}`}
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold font-mono ${className}`}
+      className={`inline-flex items-center gap-1 rounded-full border border-current/20 forced-colors:border-[CanvasText] px-2 py-0.5 text-[10px] font-bold font-mono ${className}`}
     >
       <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
       <span>{score}</span>
@@ -1302,7 +1332,7 @@ function PassRateBadge({ rate }: { rate: number }) {
     <span
       role="status"
       aria-label={`Pass rate: ${rate}%`}
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold font-mono ${className}`}
+      className={`inline-flex items-center gap-1 rounded-full border border-current/20 forced-colors:border-[CanvasText] px-2 py-0.5 text-[10px] font-bold font-mono ${className}`}
     >
       <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
       <span>{rate}%</span>
