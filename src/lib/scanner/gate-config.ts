@@ -294,6 +294,7 @@ export interface GateConfig {
   ssrfRulesEnabled?: boolean;
   openRedirectRulesEnabled?: boolean;
   corsCookieRulesEnabled?: boolean;
+  defaultCredentialRulesEnabled?: boolean;
   errorStackDebugRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
@@ -352,6 +353,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  defaultCredentials?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   errorStackDebug?:
     | boolean
     | {
@@ -400,6 +408,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   corsCookie?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  defaultCredentials?:
     | boolean
     | {
         enabled?: boolean;
@@ -572,6 +587,9 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   // #2163: CORS and cookie rules checks
   const sameCorsCookie =
     gate.corsCookieRulesEnabled === undefined || gate.corsCookieRulesEnabled === true;
+  // #2165: default credential rules checks
+  const sameDefaultCredentials =
+    gate.defaultCredentialRulesEnabled === undefined || gate.defaultCredentialRulesEnabled === true;
   // #2164: error stack and debug rules checks
   const sameErrorStackDebug =
     gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
@@ -603,6 +621,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameSsrf &&
     sameOpenRedirect &&
     sameCorsCookie &&
+    sameDefaultCredentials &&
     sameErrorStackDebug &&
     noUnicodeAllowPatterns &&
     noDisabledRules
@@ -1155,6 +1174,26 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let defaultCredentialRulesEnabled: boolean | undefined = undefined;
+  const rawDefaultCreds =
+    (root as Record<string, unknown>).defaultCredentials ??
+    (root as Record<string, unknown>).defaultCredentialRules ??
+    (gateObj as Record<string, unknown>).defaultCredentials ??
+    (gateObj as Record<string, unknown>).defaultCredentialRules ??
+    (rawRulesObj as Record<string, unknown>)?.defaultCredentials ??
+    (rawRulesObj as Record<string, unknown>)?.defaultCredentialRules;
+  if (rawDefaultCreds === false || gateObj.defaultCredentialRulesEnabled === false) {
+    defaultCredentialRulesEnabled = false;
+  } else if (
+    typeof rawDefaultCreds === "object" &&
+    rawDefaultCreds !== null &&
+    !Array.isArray(rawDefaultCreds)
+  ) {
+    if ((rawDefaultCreds as Record<string, unknown>).enabled === false) {
+      defaultCredentialRulesEnabled = false;
+    }
+  }
+
   let errorStackDebugRulesEnabled: boolean | undefined = undefined;
   const rawErrorStackDebug =
     root.errorStackDebug ??
@@ -1254,6 +1293,24 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawCorsCookie as Record<string, unknown>).disabledRules);
   }
 
+  if (
+    typeof rawDefaultCreds === "object" &&
+    rawDefaultCreds !== null &&
+    !Array.isArray(rawDefaultCreds)
+  ) {
+    collectRules((rawDefaultCreds as Record<string, unknown>).disabled);
+    collectRules((rawDefaultCreds as Record<string, unknown>).disabledRules);
+  }
+
+  if (
+    typeof rawErrorStackDebug === "object" &&
+    rawErrorStackDebug !== null &&
+    !Array.isArray(rawErrorStackDebug)
+  ) {
+    collectRules((rawErrorStackDebug as Record<string, unknown>).disabled);
+    collectRules((rawErrorStackDebug as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1266,7 +1323,16 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "ssrf" &&
         key !== "ssrfRules" &&
         key !== "openRedirect" &&
-        key !== "openRedirectRules"
+        key !== "openRedirectRules" &&
+        key !== "corsCookie" &&
+        key !== "corsCookieRules" &&
+        key !== "cors" &&
+        key !== "defaultCredentials" &&
+        key !== "defaultCredentialRules" &&
+        key !== "errorStackDebug" &&
+        key !== "errorStackDebugRules" &&
+        key !== "errorStack" &&
+        key !== "errorExposure"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1415,7 +1481,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       presets = map;
     }
   }
-  
+
   // #2167: parse opt-in post-merge default-branch push scan settings
   const rawPostMergeScan =
     root.postMergeScan ??
@@ -1467,6 +1533,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(ssrfRulesEnabled !== undefined ? { ssrfRulesEnabled } : {}),
     ...(openRedirectRulesEnabled !== undefined ? { openRedirectRulesEnabled } : {}),
     ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
+    ...(defaultCredentialRulesEnabled !== undefined ? { defaultCredentialRulesEnabled } : {}),
     ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
@@ -1515,7 +1582,6 @@ export function resolveActivePresetIds(
   }
   return normalizePresetIds(Array.from(active));
 }
-
 
 /**
  * Resolves whether post-merge default-branch push scanning is enabled (#2167).
@@ -1704,6 +1770,28 @@ export function resolveCorsCookieRuleOptions(config?: GateConfig | null): {
     disabled.includes("cors-cookie") ||
     disabled.includes("corsCookie") ||
     disabled.includes("corsCookieRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic default/weak credential rules from gate config (#2165).
+ */
+export function resolveDefaultCredentialRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.defaultCredentialRulesEnabled === false ||
+    disabled.includes("default-credentials") ||
+    disabled.includes("defaultCredentials") ||
+    disabled.includes("defaultCredentialRules");
   return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
