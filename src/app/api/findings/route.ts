@@ -39,6 +39,7 @@ import {
   MAX_PAGE_LIMIT,
 } from "@/lib/pagination/cursor";
 import { decryptFindings } from "@/lib/security/finding-encryption";
+import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 
 /** Never cached: a POST result, and a per-user job handle. */
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -164,23 +165,29 @@ const getHandler = withErrorHandler(
     const items = hasMore ? rawItems.slice(0, limit) : rawItems;
     const nextCursor = hasMore && items.length > 0 ? encodeCursor(items[items.length - 1]) : null;
 
-    const findings = decryptFindings(items).map((f: any) => ({
-      id: f.id,
-      type: f.type,
-      severity: f.severity,
-      fileLocation: f.fileLocation,
-      lineStart: f.lineStart ?? null,
-      lineEnd: f.lineEnd ?? null,
-      codeSnippet: f.codeSnippet ?? null,
-      explanation: f.explanation ?? null,
-      remediation: f.remediation ?? null,
-      promptInjectionSuspected: Boolean(f.promptInjectionSuspected),
-      fingerprint: f.fingerprint,
-      createdAt: f.createdAt,
-      repositoryId: f.scanResult?.pullRequest?.repositoryId,
-      repositoryFullName: f.scanResult?.pullRequest?.repository?.fullName ?? "",
-      pullRequestNumber: f.scanResult?.pullRequest?.prNumber,
-    }));
+    const findings = decryptFindings(items).map((f: any) => {
+      const preset = extractPresetFromComplianceTags(f.complianceTags);
+      return {
+        id: f.id,
+        type: f.type,
+        severity: f.severity,
+        fileLocation: f.fileLocation,
+        lineStart: f.lineStart ?? null,
+        lineEnd: f.lineEnd ?? null,
+        codeSnippet: f.codeSnippet ?? null,
+        explanation: f.explanation ?? null,
+        remediation: f.remediation ?? null,
+        promptInjectionSuspected: Boolean(f.promptInjectionSuspected),
+        fingerprint: f.fingerprint,
+        complianceTags: Array.isArray(f.complianceTags) ? f.complianceTags : [],
+        presetId: preset?.presetId ?? null,
+        presetName: preset?.presetName ?? null,
+        createdAt: f.createdAt,
+        repositoryId: f.scanResult?.pullRequest?.repositoryId,
+        repositoryFullName: f.scanResult?.pullRequest?.repository?.fullName ?? "",
+        pullRequestNumber: f.scanResult?.pullRequest?.prNumber,
+      };
+    });
 
     return NextResponse.json({
       findings,

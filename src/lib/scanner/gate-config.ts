@@ -18,6 +18,7 @@ import {
   DEFAULT_MIN_COMMENT_CONFIDENCE,
 } from "@/lib/confidence";
 import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
+import { normalizePresetIds } from "@/lib/policies/presets";
 
 export { type PolicyScopeRule, type IacExceptionConfig };
 
@@ -304,6 +305,7 @@ export interface GateConfig {
     blockedMessage?: string;
     passedMessage?: string;
   };
+  presets?: string[] | Record<string, boolean>;
 }
 
 export interface RulesConfig {
@@ -1348,6 +1350,25 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     };
   }
 
+  // #2166: parse framework policy presets (array of IDs or { [presetId]: boolean })
+  const rawPresets = root.presets ?? gateObj.presets ?? rawRulesObj?.presets;
+  let presets: GateConfig["presets"] = undefined;
+  if (Array.isArray(rawPresets)) {
+    presets = normalizePresetIds(
+      rawPresets.filter((item): item is string => typeof item === "string"),
+    );
+  } else if (rawPresets && typeof rawPresets === "object") {
+    const map: Record<string, boolean> = {};
+    for (const [key, val] of Object.entries(rawPresets as Record<string, unknown>)) {
+      if (typeof val === "boolean") {
+        map[key.trim().toLowerCase()] = val;
+      }
+    }
+    if (Object.keys(map).length > 0) {
+      presets = map;
+    }
+  }
+
   return {
     blockOn,
     reviewOn,
@@ -1384,7 +1405,44 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(breakglass !== undefined ? { breakglass } : {}),
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
     ...(override !== undefined ? { override } : {}),
+    ...(presets !== undefined ? { presets } : {}),
   };
+}
+
+/**
+ * Resolves the active framework preset IDs from `.secureflow.json` and
+ * persisted repository settings (#2166).
+ *
+ * - When `.secureflow.json` sets `presets: ["nextjs", ...]`, that list is authoritative.
+ * - When `.secureflow.json` sets `presets: { nextjs: true, django: false }`, each key
+ *   independently enables or disables that preset on top of `repoPersistedPresets`.
+ * - Otherwise `repoPersistedPresets` applies unchanged.
+ */
+export function resolveActivePresetIds(
+  config?: GateConfig | null,
+  repoPersistedPresets?: readonly string[] | null,
+): string[] {
+  const base = normalizePresetIds(repoPersistedPresets);
+  const configured = config?.presets;
+  if (!configured) {
+    return base;
+  }
+
+  if (Array.isArray(configured)) {
+    return normalizePresetIds(configured);
+  }
+
+  const active = new Set<string>(base);
+  for (const [rawId, enabled] of Object.entries(configured)) {
+    const normalized = normalizePresetIds([rawId]);
+    if (normalized.length === 0) continue;
+    if (enabled) {
+      active.add(normalized[0]);
+    } else {
+      active.delete(normalized[0]);
+    }
+  }
+  return normalizePresetIds(Array.from(active));
 }
 
 /**
