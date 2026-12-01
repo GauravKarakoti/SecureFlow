@@ -20,6 +20,7 @@ import { parseStoredSeverity, type StoredSeverity } from "@/lib/severity";
 import { decodeCursor, encodeCursor, buildCursorWhere } from "@/lib/pagination/cursor";
 import { findingAgeDays, isFindingOverdue, AGE_TARGETS } from "@/lib/findings/age";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
+import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { decryptFinding } from "@/lib/security/finding-encryption";
 
 /**
@@ -84,12 +85,20 @@ export interface FindingRow {
   noteCount: number;
   /** Linked GitHub issue URL created from this finding (#1987). */
   issueUrl?: string | null;
-  /** Finding tag, e.g. BASELINE (#2011). */
+  /** Finding tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
   tag?: string | null;
   /** True when finding belongs to a default branch baseline scan (#2011). */
   isBaseline?: boolean;
+  /** True when finding belongs to a post-merge default branch push scan (#2167). */
+  isPostMerge?: boolean;
   /** Common Weakness Enumeration ID (e.g. CWE-798, CWE-89) (#2008). */
   cwe?: string | null;
+  /** Framework policy preset ID if attributed to a framework preset (#2166). */
+  presetId?: string | null;
+  /** Framework policy preset name if attributed to a framework preset (#2166). */
+  presetName?: string | null;
+  /** Compliance and preset tags stored on the finding. */
+  complianceTags?: string[];
 }
 
 export interface FindingsStats {
@@ -321,7 +330,16 @@ export async function getUserFindings(
       issueUrl: finding.issueUrl ?? null,
       tag: finding.tag ?? (finding.isBaseline ? "BASELINE" : null),
       isBaseline: Boolean(finding.isBaseline || finding.tag === "BASELINE"),
+      isPostMerge: finding.tag === "POST_MERGE",
       cwe: finding.cwe ?? null,
+      complianceTags: Array.isArray(finding.complianceTags) ? finding.complianceTags : [],
+      ...(() => {
+        const preset = extractPresetFromComplianceTags(finding.complianceTags);
+        return {
+          presetId: preset?.presetId ?? null,
+          presetName: preset?.presetName ?? null,
+        };
+      })(),
     };
   });
 
