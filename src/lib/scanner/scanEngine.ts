@@ -48,6 +48,7 @@ import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
 import { runSsrfSecurityRules } from "@/lib/rules/ssrf-rules";
 import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
+import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -56,6 +57,7 @@ import {
   resolveSsrfRuleOptions,
   resolveOpenRedirectRuleOptions,
   resolveCorsCookieRuleOptions,
+  resolveDefaultCredentialRuleOptions,
 } from "./gate-config";
 // From the side-effect-free helper, not `@/lib/queue/worker`: that module
 // constructs the webhook BullMQ Worker when it is imported, so importing the
@@ -861,6 +863,34 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = ccf;
     } else {
       allFindings.push(ccf);
+    }
+  }
+
+  // Ensure deterministic default/weak credential rules run and never duplicate precheck (#2165)
+  const defaultCredOptions = resolveDefaultCredentialRuleOptions(repositoryGateConfig);
+  const defaultCredentialFindings = runDefaultCredentialRules(fileChanges, {
+    repositoryId,
+    enabled: defaultCredOptions.enabled,
+    disabledRules: defaultCredOptions.disabledRules,
+    customPlaceholders,
+    customIgnores,
+    precheckFindings,
+  });
+  for (const dcf of defaultCredentialFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === dcf.fileLocation && f.lineStart === dcf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === dcf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === dcf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic =
+        existing.matchedSignatures?.includes("precheck-deterministic") ||
+        existing.matchedSignatures?.some((s) => dcf.matchedSignatures?.includes(s));
+      if (!isDeterministic) allFindings[existingIndex] = dcf;
+    } else {
+      allFindings.push(dcf);
     }
   }
 
