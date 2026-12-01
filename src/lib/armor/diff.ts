@@ -176,8 +176,9 @@ export function parseUnifiedPatch(patch: string): ParsedPatch {
   /** New-side lines still expected in the current hunk. */
   let newLinesRemaining = 0;
 
-  // A trailing newline would otherwise yield a spurious empty final entry.
-  const body = patch.endsWith("\n") ? patch.slice(0, -1) : patch;
+  // Normalize CRLF line endings and drop trailing newline so empty context lines are preserved.
+  const normalized = patch.replace(/\r\n/g, "\n");
+  const body = normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized;
 
   const pushLine = (content: string, kind: DiffLineKind) => {
     lines.push({ number: newLine, content, kind });
