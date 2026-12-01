@@ -400,10 +400,13 @@ export function parseCargoLock(content: string, filePath: string): Dependency[] 
   let inPackage = false;
   let name: string | null = null;
   let version: string | null = null;
-  let hasRegistrySource = false;
+  let packageSource: string | null = null;
+
+  const isRegistrySource = (source: string | null): boolean =>
+    typeof source === "string" && source.trim().startsWith("registry+");
 
   const flushPackage = () => {
-    if (inPackage && name && version) {
+    if (inPackage && name && version && isRegistrySource(packageSource)) {
       const key = `${name}@${version}`;
       if (!depsMap.has(key)) {
         depsMap.set(key, {
@@ -411,13 +414,13 @@ export function parseCargoLock(content: string, filePath: string): Dependency[] 
           version,
           manifestFile: filePath,
           ecosystem: "cargo",
-          isTransitive: hasRegistrySource,
+          isTransitive: true,
         });
       }
     }
     name = null;
     version = null;
-    hasRegistrySource = false;
+    packageSource = null;
   };
 
   for (const rawLine of lines) {
@@ -450,8 +453,9 @@ export function parseCargoLock(content: string, filePath: string): Dependency[] 
       continue;
     }
 
-    if (/^source\s*=\s*["']/.test(line)) {
-      hasRegistrySource = true;
+    const sourceMatch = line.match(/^source\s*=\s*["']([^"']+)["']/);
+    if (sourceMatch?.[1]) {
+      packageSource = sourceMatch[1].trim();
     }
   }
 
