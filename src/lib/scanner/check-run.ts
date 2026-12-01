@@ -8,6 +8,12 @@ export const SCAN_CHECK_NAME = "SecureFlow Scan";
 /** GitHub Checks API limits output.annotations to 50 items per API call. */
 export const ANNOTATION_BATCH_SIZE = 50;
 
+/** GitHub Checks API limits output.summary / text to 65,535 characters. */
+export const MAX_CHECK_RUN_SUMMARY_CHARS = 65_535;
+
+/** GitHub Checks API limit for output.title. */
+export const MAX_CHECK_RUN_TITLE_CHARS = 255;
+
 export type AnnotationLevel = "notice" | "warning" | "failure";
 
 export interface CheckAnnotation {
@@ -179,32 +185,66 @@ export function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
   return chunks;
 }
 
-export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams) {
+function truncateCheckText(
+  text: string,
+  maxChars: number,
+  suffix = "\n\n*(truncated to GitHub Checks API limit)*",
+): string {
+  if (text.length <= maxChars) return text;
+  const keep = Math.max(0, maxChars - suffix.length);
+  return text.slice(0, keep) + suffix;
+}
+
+export interface BuiltCheckRunPayload {
+  conclusion: "success" | "action_required" | "failure" | "neutral" | "skipped";
+  title: string;
+  summary: string;
+  annotationBatches: CheckAnnotation[][];
+}
+
+/**
+ * Pure builder for the main scan check-run payload (#2140).
+ * Ensures secrets in notices/reasons/snippets are masked and output lengths
+ * respect GitHub Checks API limits.
+ */
+export function buildScanCheckRunOutput(
+  p: Omit<ScanCheckParams, "owner" | "repo" | "headSha" | "checkRunId">,
+): BuiltCheckRunPayload {
   const isZeroScan = p.fileCount === 0 || !!p.emptyReason;
   const isPartial = p.isPartial === true;
-  const emptyReason = p.emptyReason || "no changed files";
+  const emptyReason = maskFindingText(p.emptyReason || "no changed files");
+  const safeNotice = p.notice ? maskFindingText(p.notice) : undefined;
+  const safeOverrideReason = p.overrideReason ? maskFindingText(p.overrideReason) : undefined;
 
   const annotations = buildCheckAnnotations(p.findings);
-  const batches = chunkArray(annotations, ANNOTATION_BATCH_SIZE);
-  const firstBatch = batches[0];
+  const annotationBatches = chunkArray(annotations, ANNOTATION_BATCH_SIZE);
 
   let summary = isZeroScan
-    ? `Nothing to scan: ${emptyReason}.` + (p.notice ? `\n\n${p.notice}` : "")
+    ? `Nothing to scan: ${emptyReason}.` + (safeNotice ? `\n\n${safeNotice}` : "")
     : `SecureFlow detected ${p.findingsCount} potential security issues across ${p.fileCount} analyzed file(s).` +
-      (p.notice ? `\n\n${p.notice}` : "");
+      (safeNotice ? `\n\n${safeNotice}` : "");
 
   if (isPartial && p.unscannedFiles && p.unscannedFiles.length > 0) {
     summary += `\n\n### ⚠️ Partial Scan — Unscanned Files (${p.unscannedFiles.length})\n`;
     summary += `The scan time budget was reached or files were skipped. The following file(s) were not scanned:\n`;
-    for (const f of p.unscannedFiles) {
+    const reserveForOverflow = 128;
+    for (let i = 0; i < p.unscannedFiles.length; i++) {
+      const f = p.unscannedFiles[i];
       const name = typeof f === "string" ? f : f.filename;
-      const reason = typeof f === "string" ? "scan timeout budget exceeded" : f.reason;
-      summary += `- \`${name}\`: ${reason}\n`;
+      const reason =
+        typeof f === "string" ? "scan timeout budget exceeded" : maskFindingText(f.reason);
+      const line = `- \`${name}\`: ${reason}\n`;
+      if (summary.length + line.length + reserveForOverflow > MAX_CHECK_RUN_SUMMARY_CHARS) {
+        const remaining = p.unscannedFiles.length - i;
+        summary += `- *...and ${remaining} more unscanned file(s)*\n`;
+        break;
+      }
+      summary += line;
     }
   }
 
-  const outputTitle = p.isOverridden
-    ? `Policy Decision: OVERRIDDEN (Passed with override: ${p.overrideReason || "Approved"})`
+  const rawTitle = p.isOverridden
+    ? `Policy Decision: OVERRIDDEN (Passed with override: ${safeOverrideReason || "Approved"})`
     : isPartial
       ? `Policy Decision: PARTIAL (${p.findingsCount} issues in ${p.fileCount} analyzed files)`
       : isZeroScan
@@ -212,25 +252,88 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
         : `Policy Decision: ${String(p.decision)}`;
 
   if (p.isOverridden) {
-    const overrideBanner = `> ⚠️ **OVERRIDDEN**: This check passed via emergency break-glass override.\n> **Authorized by:** @${p.overrideActor || "authorized-user"}\n> **Reason:** ${p.overrideReason || "Emergency release override"}\n\n`;
+    const overrideBanner = `> ⚠️ **OVERRIDDEN**: This check passed via emergency break-glass override.\n> **Authorized by:** @${p.overrideActor || "authorized-user"}\n> **Reason:** ${safeOverrideReason || "Emergency release override"}\n\n`;
     summary = overrideBanner + summary;
   }
+
+  const conclusion =
+    p.conclusion ?? (isZeroScan || isPartial ? "neutral" : checkRunConclusion(p.decision));
+
+  return {
+    conclusion,
+    title: truncateCheckText(rawTitle, MAX_CHECK_RUN_TITLE_CHARS, "…"),
+    summary: truncateCheckText(summary, MAX_CHECK_RUN_SUMMARY_CHARS),
+    annotationBatches,
+  };
+}
+
+export function buildErrorCheckRunOutput(reason: string): {
+  conclusion: "failure";
+  title: string;
+  summary: string;
+} {
+  const safeReason = maskFindingText(reason);
+  return {
+    conclusion: "failure",
+    title: "Scan could not complete",
+    summary: truncateCheckText(
+      `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${safeReason}`,
+      MAX_CHECK_RUN_SUMMARY_CHARS,
+    ),
+  };
+}
+
+export function buildCancelledCheckRunOutput(options?: {
+  reason?: string;
+  conclusion?: "neutral" | "cancelled";
+}): {
+  conclusion: "neutral" | "cancelled";
+  title: string;
+  summary: string;
+} {
+  const conclusion = options?.conclusion ?? "neutral";
+  const reason = maskFindingText(
+    options?.reason ??
+      "The scan worker was terminated (e.g. during deployment, autoscaling, or node drain) before the scan could complete. The scan has been re-queued.",
+  );
+  return {
+    conclusion,
+    title: "Scan Interrupted",
+    summary: truncateCheckText(
+      `SecureFlow could not complete the scan because the worker container was stopped.\n\n${reason}`,
+      MAX_CHECK_RUN_SUMMARY_CHARS,
+    ),
+  };
+}
+
+export function buildSkippedCheckRunOutput(reason: string): {
+  conclusion: "neutral";
+  title: string;
+  summary: string;
+} {
+  return {
+    conclusion: "neutral",
+    title: "SecureFlow — Scan Skipped",
+    summary: truncateCheckText(maskFindingText(reason), MAX_CHECK_RUN_SUMMARY_CHARS),
+  };
+}
+
+export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams) {
+  const built = buildScanCheckRunOutput(p);
+  const firstBatch = built.annotationBatches[0];
 
   const output: {
     title: string;
     summary: string;
     annotations?: CheckAnnotation[];
   } = {
-    title: outputTitle,
-    summary,
+    title: built.title,
+    summary: built.summary,
   };
 
   if (firstBatch && firstBatch.length > 0) {
     output.annotations = firstBatch;
   }
-
-  const conclusion =
-    p.conclusion ?? (isZeroScan || isPartial ? "neutral" : checkRunConclusion(p.decision));
 
   let result: unknown;
   let checkRunId = p.checkRunId;
@@ -243,7 +346,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion,
+      conclusion: built.conclusion,
       output,
     });
   } else {
@@ -253,7 +356,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion,
+      conclusion: built.conclusion,
       output,
     });
 
@@ -263,15 +366,16 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
   }
 
   if (checkRunId && typeof octokit.rest.checks.update === "function") {
-    for (let i = 1; i < batches.length; i++) {
+    const isZeroScan = p.fileCount === 0 || !!p.emptyReason;
+    for (let i = 1; i < built.annotationBatches.length; i++) {
       await octokit.rest.checks.update({
         owner: p.owner,
         repo: p.repo,
         check_run_id: checkRunId,
         output: {
           title: isZeroScan ? "Nothing to scan" : `Policy Decision: ${String(p.decision)}`,
-          summary,
-          annotations: batches[i],
+          summary: built.summary,
+          annotations: built.annotationBatches[i],
         },
       });
     }
@@ -285,6 +389,9 @@ export async function postScanErrorCheckRun(
   octokit: ChecksClient,
   p: { owner: string; repo: string; headSha: string; reason: string; checkRunId?: number },
 ) {
+  const built = buildErrorCheckRunOutput(p.reason);
+  const output = { title: built.title, summary: built.summary };
+
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
     return octokit.rest.checks.update({
       owner: p.owner,
@@ -293,11 +400,8 @@ export async function postScanErrorCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion: "failure",
-      output: {
-        title: "Scan could not complete",
-        summary: `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${p.reason}`,
-      },
+      conclusion: built.conclusion,
+      output,
     });
   }
 
@@ -307,11 +411,8 @@ export async function postScanErrorCheckRun(
     name: SCAN_CHECK_NAME,
     head_sha: p.headSha,
     status: "completed",
-    conclusion: "failure",
-    output: {
-      title: "Scan could not complete",
-      summary: `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${p.reason}`,
-    },
+    conclusion: built.conclusion,
+    output,
   });
 }
 
@@ -331,15 +432,8 @@ export async function postScanCancelledCheckRun(
     conclusion?: "neutral" | "cancelled";
   },
 ) {
-  const conclusion = p.conclusion ?? "neutral";
-  const reason =
-    p.reason ??
-    "The scan worker was terminated (e.g. during deployment, autoscaling, or node drain) before the scan could complete. The scan has been re-queued.";
-
-  const output = {
-    title: "Scan Interrupted",
-    summary: `SecureFlow could not complete the scan because the worker container was stopped.\n\n${reason}`,
-  };
+  const built = buildCancelledCheckRunOutput({ reason: p.reason, conclusion: p.conclusion });
+  const output = { title: built.title, summary: built.summary };
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
     return octokit.rest.checks.update({
@@ -349,7 +443,7 @@ export async function postScanCancelledCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion,
+      conclusion: built.conclusion,
       output,
     });
   }
@@ -360,7 +454,7 @@ export async function postScanCancelledCheckRun(
     name: SCAN_CHECK_NAME,
     head_sha: p.headSha,
     status: "completed",
-    conclusion,
+    conclusion: built.conclusion,
     output,
   });
 }
@@ -379,10 +473,8 @@ export async function postScanSkippedCheckRun(
     checkRunId?: number;
   },
 ) {
-  const output = {
-    title: "SecureFlow — Scan Skipped",
-    summary: p.reason,
-  };
+  const built = buildSkippedCheckRunOutput(p.reason);
+  const output = { title: built.title, summary: built.summary };
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
     return octokit.rest.checks.update({
@@ -392,7 +484,7 @@ export async function postScanSkippedCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion: "neutral",
+      conclusion: built.conclusion,
       output,
     });
   }
@@ -403,7 +495,7 @@ export async function postScanSkippedCheckRun(
     name: SCAN_CHECK_NAME,
     head_sha: p.headSha,
     status: "completed",
-    conclusion: "neutral",
+    conclusion: built.conclusion,
     output,
   });
 }

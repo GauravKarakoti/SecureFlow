@@ -76,6 +76,10 @@ jobs:
       - name: Verify OpenAPI spec covers every API route
         run: npm run verify:openapi
 
+      # Validates framework policy preset JSON data files against Zod schemas (#2166).
+      - name: Verify Policy Preset Data Files
+        run: npm run verify:presets
+
       # Fails when openapi.yaml has changed without regenerating packages/api-client.
       - name: Verify API client is in sync with OpenAPI spec
         run: npm run client:check-drift

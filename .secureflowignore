@@ -1,5 +1,5 @@
 # SecureFlow Scanner Ignore Rules (.secureflowignore)
-# Documentation: https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/gate-configuration.md
+# Documentation: https://secureflow-docs.netlify.app/gate-configuration
 
 [paths]
 node_modules/**: vendored third-party dependencies
