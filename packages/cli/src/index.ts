@@ -67,6 +67,8 @@ import {
   parseBaselineArg,
   parseWatchArg,
   parseConcurrencyArg,
+  parseHistoryArg,
+  parseMaxCommitsArg,
 } from "./lib/output-args.js";
 import { scanFilesInPool } from "./worker-pool.js";
 import {
@@ -97,6 +99,7 @@ import {
 } from "./lib/tui.js";
 import { runWatchMode } from "./watch.js";
 import { handleExplainCommand } from "./explain.js";
+import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
 
 let VERBOSE = process.argv.includes("--verbose");
 let QUIET = process.argv.includes("--quiet") || process.argv.includes("-q");
@@ -218,6 +221,8 @@ Options:
   --husky                Initialize using Husky pre-commit hook (.husky/pre-commit)
   --blank                Initialize using Blank mode (package.json prepare script)
   --since <ref>          Scan only files changed versus specified git ref (e.g. --since origin/main)
+  --history              Opt-in scan of git commit history for committed and later-removed secrets (#2145)
+  --max-commits <num>    Maximum number of commits to inspect with --history (default: ${DEFAULT_MAX_COMMITS})
   --dir <path>           Recursively scan workspace directory
   --no-cache             Disable scan caching and force fresh analysis on all files
   --cache-dir <path>     Specify custom local cache directory
@@ -802,6 +807,8 @@ Description:
   let customCacheDir: string | undefined;
   let failOnThreshold: FailOnSeverity | null = null;
   let concurrency = 1;
+  let historyMode = false;
+  let maxCommits: number | undefined;
   const ignoreSuppressions = parseIgnoreSuppressionsArg(process.argv);
 
   try {
@@ -817,6 +824,11 @@ Description:
     customCacheDir = parseCacheDirArg(process.argv);
     failOnThreshold = parseFailOnArg(process.argv);
     concurrency = parseConcurrencyArg(process.argv);
+    historyMode = parseHistoryArg(process.argv);
+    maxCommits = parseMaxCommitsArg(process.argv);
+    if (maxCommits !== undefined && !historyMode) {
+      throw new CliUsageError("--max-commits requires --history");
+    }
   } catch (error) {
     if (!(error instanceof CliUsageError)) throw error;
     console.error(`❌ [SecureFlow] ${error.message}`);
@@ -891,6 +903,48 @@ Description:
       failOnThreshold,
       ignoreSuppressions,
     });
+  }
+
+  if (historyMode) {
+    const historyCwd = targetDir ?? repoRoot;
+    try {
+      const historyResult = scanGitHistory({
+        cwd: historyCwd,
+        maxCommits,
+        customIgnores,
+        customRules,
+      });
+
+      const rendered =
+        format === "json"
+          ? JSON.stringify(historyResult, null, 2)
+          : formatHistoryReport(historyResult, { quiet: QUIET });
+
+      if (outputPath) {
+        if (DRY_RUN) {
+          console.log(`[DRY RUN] Would write to ${outputPath}:\n${rendered}`);
+        } else {
+          fs.writeFileSync(outputPath, rendered, "utf-8");
+        }
+        console.log(`📄 [SecureFlow] History scan report written to ${outputPath}`);
+      } else {
+        console.log(rendered);
+      }
+
+      if (historyResult.findings.length === 0) {
+        return 0;
+      }
+      const activeThreshold = failOnThreshold ?? parseFailOnArg();
+      const shouldFail = shouldFailScan(
+        historyResult.findings.map((f) => ({ severity: f.severity })),
+        [],
+        activeThreshold,
+      );
+      return shouldFail ? 1 : 0;
+    } catch (error) {
+      console.error(`❌ [SecureFlow] ${error instanceof GitError ? error.message : String(error)}`);
+      return hasFailOnFlag ? 2 : 1;
+    }
   }
 
   let filesToScan: string[] = [];
