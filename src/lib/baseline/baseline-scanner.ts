@@ -62,11 +62,17 @@ export function isBaselineScanDue(
     baselineScanEnabled: boolean;
     baselineFrequency?: string | null;
     lastBaselineScanAt?: Date | string | null;
+    lastBaselineScanStatus?: string | null;
   },
   now: Date = new Date(),
 ): boolean {
   if (!repo.baselineScanEnabled) {
     return false;
+  }
+
+  // An incomplete run must be retried even if an earlier successful scan is recent.
+  if (repo.lastBaselineScanStatus === "PARTIAL") {
+    return true;
   }
 
   if (!repo.lastBaselineScanAt) {
@@ -96,6 +102,7 @@ export function canRunBaselineScan(
     baselineScanEnabled: boolean;
     baselineFrequency?: string | null;
     lastBaselineScanAt?: Date | string | null;
+    lastBaselineScanStatus?: string | null;
   },
   options: { force?: boolean; now?: Date } = {},
 ): { allowed: boolean; reason?: string } {
@@ -143,6 +150,7 @@ export interface BaselineScanExecutionOptions {
 
 export interface BaselineScanResult {
   scanResultId: string;
+  status: "COMPLETED" | "PARTIAL";
   scannedFiles: number;
   findingsFound: number;
   policyDecision: string;
@@ -273,6 +281,7 @@ export async function executeBaselineScan(
 
   // 3. Scan files using deterministic rules and LLM/signature scanner
   const allFindings: EnrichedScanFinding[] = [];
+  let scannerFailed = false;
 
   // Deterministic checks (secrets, workflow rules, dependency rules)
   const precheckFindings = runDeterministicPrecheck(fileChanges, {
@@ -301,6 +310,7 @@ export async function executeBaselineScan(
       );
       allFindings.push(...(scannerFindings as EnrichedScanFinding[]));
     } catch (scanErr) {
+      scannerFailed = true;
       console.warn("[BaselineScanner] Partial scanner timeout/error:", scanErr);
     }
   }
@@ -348,7 +358,7 @@ export async function executeBaselineScan(
   const scanResultData = scanResultCreateData({
     pullRequestId: baselinePr.id,
     headSha: defaultBranch,
-    decision: taggedFindings.length > 0 ? "REVIEW" : "PASS",
+    decision: scannerFailed || taggedFindings.length > 0 ? "REVIEW" : "PASS",
     scoredFindings: taggedFindings,
     findingsToPersist: taggedFindings,
     scanType: BASELINE_TAG,
@@ -361,17 +371,17 @@ export async function executeBaselineScan(
     },
   });
 
-  // 7. Update repository baseline scan timestamp and status
+  // 7. Only a complete scan advances the frequency clock. Partial runs stay due.
   await db.repository.update({
     where: { id: repositoryId },
-    data: {
-      lastBaselineScanAt: new Date(),
-      lastBaselineScanStatus: "COMPLETED",
-    },
+    data: scannerFailed
+      ? { lastBaselineScanStatus: "PARTIAL" }
+      : { lastBaselineScanAt: new Date(), lastBaselineScanStatus: "COMPLETED" },
   });
 
   return {
     scanResultId: scanResult.id,
+    status: scannerFailed ? "PARTIAL" : "COMPLETED",
     scannedFiles: fileChanges.length,
     findingsFound: taggedFindings.length,
     policyDecision: scanResult.policyDecision,
