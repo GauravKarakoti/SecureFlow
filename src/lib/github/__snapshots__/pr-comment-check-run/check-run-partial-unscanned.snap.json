@@ -1,0 +1,17 @@
+{
+  "conclusion": "neutral",
+  "title": "Policy Decision: PARTIAL (1 issues in 12 analyzed files)",
+  "summary": "SecureFlow detected 1 potential security issues across 12 analyzed file(s).\n\n⚠️ **Partial Scan Coverage**: Only 12 of 14 files were scanned before hitting limits.\n\n### ⚠️ Partial Scan — Unscanned Files (2)\nThe scan time budget was reached or files were skipped. The following file(s) were not scanned:\n- `assets/bundle.min.js`: File size exceeds 500 KB limit\n- `src/generated/schema.ts`: Scan time budget exceeded\n",
+  "annotationBatches": [
+    [
+      {
+        "path": "src/routes/callback.ts",
+        "start_line": 19,
+        "end_line": 19,
+        "annotation_level": "warning",
+        "message": "Unvalidated redirect target.",
+        "title": "Open Redirect"
+      }
+    ]
+  ]
+}
