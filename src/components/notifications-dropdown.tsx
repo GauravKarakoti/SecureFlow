@@ -38,6 +38,10 @@ function getNotificationIcon(type: NotificationType) {
       return <AtSign className="w-4 h-4 text-purple-400 shrink-0" />;
     case "DISMISSAL_EXPIRING":
       return <Clock className="w-4 h-4 text-amber-400 shrink-0" />;
+    case "TOKEN_BUDGET_WARNING":
+      return <Clock className="w-4 h-4 text-amber-400 shrink-0" />;
+    case "TOKEN_BUDGET_EXHAUSTED":
+      return <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />;
     default:
       return <ShieldAlert className="w-4 h-4 text-primary shrink-0" />;
   }
