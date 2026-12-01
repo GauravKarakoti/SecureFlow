@@ -5,7 +5,7 @@ info:
     SecureFlow is a GitHub App that provides automated security scanning for pull requests.
     This API enables programmatic access to findings, repositories, SBOM scanning, and more.
 
-    For versioning and breaking change lifecycle rules, consult our [API Versioning and Deprecation Policy](https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/api-versioning.md).
+    For versioning and breaking change lifecycle rules, consult our [API Versioning and Deprecation Policy](https://secureflow-docs.netlify.app/api-versioning).
     Deprecated routes emit RFC 8594 `Deprecation` and `Sunset` headers alongside `Link: <...>; rel="successor-version"`.
   version: 1.0.0
   contact:

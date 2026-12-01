@@ -1,0 +1,17 @@
+{
+  "conclusion": "success",
+  "title": "Policy Decision: OVERRIDDEN (Passed with override: Approved emergency hotfix for P0 incident #991)",
+  "summary": "> ⚠️ **OVERRIDDEN**: This check passed via emergency break-glass override.\n> **Authorized by:** @security-lead\n> **Reason:** Approved emergency hotfix for P0 incident #991\n\nSecureFlow detected 1 potential security issues across 2 analyzed file(s).",
+  "annotationBatches": [
+    [
+      {
+        "path": "src/legacy/seed.ts",
+        "start_line": 9,
+        "end_line": 9,
+        "annotation_level": "failure",
+        "message": "Static fallback secret detected.",
+        "title": "Secret"
+      }
+    ]
+  ]
+}

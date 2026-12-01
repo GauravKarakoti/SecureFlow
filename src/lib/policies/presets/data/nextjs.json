@@ -1,0 +1,54 @@
+{
+  "id": "nextjs",
+  "framework": "Next.js",
+  "name": "Next.js Security Preset",
+  "description": "Detects unsafe getServerSideProps data serialization, leaked NEXT_PUBLIC_ secrets, and unauthenticated Next.js API or Server Action handlers.",
+  "version": "1.0.0",
+  "manifests": ["package.json", "next.config.js", "next.config.mjs", "next.config.ts"],
+  "packages": ["next"],
+  "policies": [
+    {
+      "id": "nextjs-unsafe-getserversideprops",
+      "name": "Next.js Unsafe getServerSideProps Data Exposure",
+      "description": "Flags getServerSideProps functions that forward full database records, password hashes, or server environment secrets into serialized page props.",
+      "severity": "HIGH",
+      "action": "REVIEW REQUIRED",
+      "guidance": "Return an explicit allowlisted DTO from getServerSideProps instead of spreading ORM models, user records, or process.env secrets into props.",
+      "rules": {
+        "conditions": ["framework/nextjs/getserversideprops_data_exposure", "nextjs/props_leak"],
+        "fileGlobs": ["pages/**", "src/pages/**", "**/*.tsx", "**/*.ts", "**/*.jsx", "**/*.js"],
+        "regexPatterns": [
+          "export\\s+(?:async\\s+)?function\\s+getServerSideProps[\\s\\S]{0,400}(?:process\\.env\\.[A-Z0-9_]+|passwordHash|secret|token)"
+        ]
+      }
+    },
+    {
+      "id": "nextjs-public-env-secret",
+      "name": "Next.js Public Environment Secret Exposure",
+      "description": "Prevents bundling server-only API keys, private keys, or credentials under NEXT_PUBLIC_ environment variable prefixes.",
+      "severity": "CRITICAL",
+      "action": "BLOCK",
+      "guidance": "Rename secret environment variables without the NEXT_PUBLIC_ prefix and access them exclusively in Server Components, Route Handlers, or API routes.",
+      "rules": {
+        "conditions": ["framework/nextjs/next_public_secret", "nextjs/client_env_leak"],
+        "fileGlobs": ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", ".env*"],
+        "regexPatterns": ["NEXT_PUBLIC_[A-Z0-9_]*(?:SECRET|TOKEN|PRIVATE_KEY|PASSWORD|API_KEY)\\b"]
+      }
+    },
+    {
+      "id": "nextjs-unauthenticated-server-action",
+      "name": "Next.js Missing Auth Guard in Route Handler or Server Action",
+      "description": "Flags state-changing Next.js App Router POST/PUT/DELETE handlers or 'use server' actions that perform database writes without visible session/auth checks.",
+      "severity": "HIGH",
+      "action": "REVIEW REQUIRED",
+      "guidance": "Enforce server-side authentication and authorization (auth(), getServerSession(), or requireUser()) at the entry of every Server Action and Route Handler.",
+      "rules": {
+        "conditions": [
+          "framework/nextjs/unauthenticated_server_action",
+          "nextjs/route_handler_missing_auth"
+        ],
+        "fileGlobs": ["app/api/**", "src/app/api/**", "src/lib/actions/**", "**/*.ts", "**/*.tsx"]
+      }
+    }
+  ]
+}

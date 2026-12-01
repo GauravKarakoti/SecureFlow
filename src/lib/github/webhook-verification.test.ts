@@ -204,7 +204,7 @@ describe("isTrackedEvent", () => {
     expect(isTrackedEvent(event)).toBe(true);
   });
 
-  it.each(["push", "ping", "issues", "", null, undefined])("rejects %j", (event) => {
+  it.each(["star", "ping", "issues", "", null, undefined])("rejects %j", (event) => {
     expect(isTrackedEvent(event as string | null)).toBe(false);
   });
 });
