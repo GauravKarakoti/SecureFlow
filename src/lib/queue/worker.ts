@@ -36,6 +36,7 @@ import {
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { formatAppliedScopesSection } from "@/lib/scanner/policy-scopes";
 import type { IgnoreConfigClient } from "@/lib/scanner/ignore-config";
 import { computeFingerprint } from "@/lib/armor/fingerprint";
@@ -1599,6 +1600,10 @@ export async function runPullRequestScan({
           `[WORKER] Failed to auto-resolve fixed findings: ${sanitize(err?.message || String(err))}`,
         );
       });
+
+      if (dbRepo?.id) {
+        await recalculateRepositoryGradeAfterScan(dbRepo.id);
+      }
 
       // Real-time Slack alert for CRITICAL/HIGH findings (#936). Best-effort
       // and non-throwing, so a Slack outage cannot fail the webhook job or

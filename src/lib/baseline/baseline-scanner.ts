@@ -20,6 +20,7 @@ import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
 import { fairQueueScheduler, type FairJob } from "@/lib/queue/fair-scheduler";
 import { scanResultCreateData, type EnrichedScanFinding } from "@/lib/scanner/scan-persistence";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import {
   evaluateBaselineDiff,
   type BaselineDiffResult,
@@ -368,6 +369,8 @@ export async function executeBaselineScan(
       lastBaselineScanStatus: "COMPLETED",
     },
   });
+
+  await recalculateRepositoryGradeAfterScan(repositoryId);
 
   return {
     scanResultId: scanResult.id,

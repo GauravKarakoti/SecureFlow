@@ -1,4 +1,5 @@
 import type { HealthScoreTier } from "./health-score";
+import type { SecurityGrade, SecurityGradeBreakdown } from "./security-grade";
 
 export interface WeeklyTrendPoint {
   week: number; // 1 to 8 (1 = 7 weeks ago, 8 = current week)
@@ -25,6 +26,8 @@ export interface RepositoryHealthItem {
   medianResolveTimeFormatted: string;
   healthScore: number | null;
   healthTier: HealthScoreTier;
+  securityGrade: SecurityGrade;
+  gradeBreakdown: SecurityGradeBreakdown;
   trend: WeeklyTrendPoint[];
 }
 
