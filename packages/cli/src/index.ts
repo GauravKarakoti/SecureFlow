@@ -179,6 +179,8 @@ Usage:
   secureflow scan [path] [options]
   secureflow scan --staged [options]
   secureflow watch [path] [options]
+  secureflow install-hook [options]
+  secureflow uninstall-hook [options]
   secureflow hook install [options]
   secureflow hook uninstall [options]
   secureflow validate [file] [options]
@@ -192,8 +194,10 @@ Usage:
 Commands:
   scan                   Scan workspace or staged files for security violations
   watch [path]           Watch workspace for file changes and rescan continuously
-  hook install           Install Git pre-commit hook to block commits with staged secrets (#2020)
-  hook uninstall         Uninstall Git pre-commit hook and restore previous hook backup (#2020)
+  install-hook           Install Git pre-commit hook to scan staged files (preserves existing hooks) (#2143)
+  uninstall-hook         Uninstall Git pre-commit hook (preserves existing hooks) (#2143)
+  hook install           Alias for 'secureflow install-hook' (#2020)
+  hook uninstall         Alias for 'secureflow uninstall-hook' (#2020)
   validate [file]        Validate .secureflow.json and .secureflowignore against schema with line-numbered error reports
   doctor                 Diagnose environment variables, DB/Redis connectivity, migrations, LLM keys, and GitHub App setup
   mcp                    Start the SecureFlow Threat Intelligence Model Context Protocol (MCP) server over stdio
@@ -453,8 +457,27 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  if (process.argv[2] === "hook") {
-    const action = process.argv[3];
+  if (
+    process.argv[2] === "install-hook" ||
+    process.argv[2] === "uninstall-hook" ||
+    process.argv[2] === "hook"
+  ) {
+    const isTopLevelInstall = process.argv[2] === "install-hook";
+    const isTopLevelUninstall = process.argv[2] === "uninstall-hook";
+    const action = isTopLevelInstall
+      ? "install"
+      : isTopLevelUninstall
+        ? "uninstall"
+        : process.argv[3];
+
+    if (
+      (isTopLevelInstall || isTopLevelUninstall) &&
+      (process.argv.includes("--help") || process.argv.includes("-h"))
+    ) {
+      printHookHelp();
+      return 0;
+    }
+
     if (action === "install") {
       const force =
         process.argv.includes("--force") ||
@@ -462,7 +485,27 @@ async function main(): Promise<number> {
         process.argv.includes("-y") ||
         process.argv.includes("--yes");
       const dryRun = process.argv.includes("--dry-run");
-      const result = await installHook({ force, dryRun });
+      let severity: string | undefined;
+      for (let i = 2; i < process.argv.length; i++) {
+        const arg = process.argv[i]!;
+        if (arg === "--severity" || arg === "--fail-on") {
+          severity = process.argv[i + 1];
+          break;
+        }
+        if (arg.startsWith("--severity=")) {
+          severity = arg.slice("--severity=".length);
+          break;
+        }
+        if (arg.startsWith("--fail-on=")) {
+          severity = arg.slice("--fail-on=".length);
+          break;
+        }
+      }
+      const result = await installHook({
+        force,
+        dryRun,
+        ...(severity !== undefined ? { severity } : {}),
+      });
       if (result.success) {
         console.log(result.message);
         return 0;
@@ -1232,6 +1275,7 @@ ${textOutput}`);
           activeThreshold,
         )}. Remove the exposed secrets/env variables, then re-stage.`,
       );
+      console.error("   To bypass this check, run: git commit --no-verify");
     }
     return 1;
   }

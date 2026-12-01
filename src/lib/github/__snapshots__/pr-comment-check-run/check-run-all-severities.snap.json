@@ -1,0 +1,49 @@
+{
+  "conclusion": "failure",
+  "title": "Policy Decision: BLOCKED",
+  "summary": "SecureFlow detected 5 potential security issues across 5 analyzed file(s).",
+  "annotationBatches": [
+    [
+      {
+        "path": "src/config/stripe.ts",
+        "start_line": 4,
+        "end_line": 4,
+        "annotation_level": "failure",
+        "message": "Live Stripe secret key committed.",
+        "title": "Secret"
+      },
+      {
+        "path": "src/db/users.ts",
+        "start_line": 12,
+        "end_line": 12,
+        "annotation_level": "failure",
+        "message": "Unsanitized SQL query interpolation.",
+        "title": "SQL Injection"
+      },
+      {
+        "path": "src/server.ts",
+        "start_line": 22,
+        "end_line": 22,
+        "annotation_level": "warning",
+        "message": "Permissive CORS origin.",
+        "title": "CORS Misconfiguration"
+      },
+      {
+        "path": "src/auth/cookies.ts",
+        "start_line": 8,
+        "end_line": 8,
+        "annotation_level": "notice",
+        "message": "Missing SameSite attribute.",
+        "title": "Cookie Flag"
+      },
+      {
+        "path": "src/utils/logger.ts",
+        "start_line": 3,
+        "end_line": 3,
+        "annotation_level": "notice",
+        "message": "Debug timing log.",
+        "title": "Informational Notice"
+      }
+    ]
+  ]
+}

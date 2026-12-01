@@ -322,6 +322,65 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       );
     }
 
+    if (event === "push") {
+      const pushPayload = parsed.payload as Record<string, unknown>;
+      const pushRepo = pushPayload.repository as
+        { full_name?: string; default_branch?: string } | undefined;
+      const isDeleted =
+        pushPayload.deleted === true ||
+        pushPayload.after === "0000000000000000000000000000000000000000";
+      if (isDeleted) {
+        log.info("Push branch deletion event ignored");
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "push",
+          repository: pushRepo?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.BRANCH_DELETED,
+        });
+        return NextResponse.json(
+          { message: "Branch deletion push ignored", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
+
+      const pushRef = typeof pushPayload.ref === "string" ? pushPayload.ref : null;
+      const defaultBranch =
+        typeof pushRepo?.default_branch === "string" && pushRepo.default_branch.trim()
+          ? pushRepo.default_branch.trim()
+          : null;
+
+      if (pushRef && !pushRef.startsWith("refs/heads/")) {
+        log.info(`Non-branch push ref ignored: ${pushRef}`);
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "push",
+          repository: pushRepo?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.NON_DEFAULT_BRANCH,
+        });
+        return NextResponse.json(
+          { message: "Non-branch push ignored", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
+
+      if (pushRef && defaultBranch && pushRef !== `refs/heads/${defaultBranch}`) {
+        log.info(`Push to non-default branch ignored: ${pushRef} (default: ${defaultBranch})`);
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "push",
+          repository: pushRepo?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.NON_DEFAULT_BRANCH,
+        });
+        return NextResponse.json(
+          { message: "Push to non-default branch ignored", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
+    }
+
     if (event === "merge_group" && parsed.payload.action !== "checks_requested") {
       log.info(`Action not tracked for merge_group: ${parsed.payload.action}`);
       await recordWebhookDelivery({
