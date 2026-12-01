@@ -1,13 +1,34 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import CountUp from "react-countup";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ShieldAlert, Info, CheckCircle2, AlertOctagon, Terminal, Download, ExternalLink } from "lucide-react";
+import {
+  ShieldAlert,
+  ShieldCheck,
+  Info,
+  CheckCircle2,
+  AlertOctagon,
+  AlertTriangle,
+  Terminal,
+  Download,
+  ExternalLink,
+  FileText,
+  Clock,
+  AlertCircle,
+  X,
+  MessageSquare,
+  UserCheck,
+  GitPullRequest,
+  MinusCircle,
+} from "lucide-react";
+import CreateIssueDialog from "@/components/findings/create-issue-dialog";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { calculateHeistRiskScore, calculateVaultIntegrity } from "@/lib/reports/shareable-report";
 import {
   Accordion,
   AccordionContent,
@@ -15,17 +36,33 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getSeverityTheme } from "@/lib/severity-theme";
+import { SeverityBadge } from "@/components/ui/severity-badge";
+import { CweBadge } from "@/components/ui/cwe-badge";
 import StreamingExplanation from "@/components/streaming-explanation";
 import FindingTriageControls, { BulkTriageBar } from "./finding-triage-controls";
+import FindingAssigneeSelect from "./finding-assignee-select";
 import BulkRemediationBar from "./bulk-remediation-bar";
 import FindingsPagination from "./findings-pagination";
 import FindingsToolbar from "./findings-toolbar";
 import FindingAudioPlayer from "@/components/findings/finding-audio-player";
 import { SbomReportCard } from "@/components/findings/sbom-report-card"; // [NEW] Import SBOM Card
-import { TriageStatus } from "@/lib/actions/triage";
-import type { FindingFilterOptions, FindingRow, FindingsStats } from "@/lib/actions/findings";
+import type { TriageStatus, DismissalReason } from "@/lib/actions/triage";
+import {
+  getUserFindings,
+  type FindingFilterOptions,
+  type FindingRow,
+  type FindingsStats,
+} from "@/lib/actions/findings";
 import type { SbomScanResult } from "@/types/sbom"; // [NEW] Import SBOM Type
+import { TimeAgo } from "@/components/time-ago";
+import { formatAgeDays } from "@/lib/findings/age";
+import type { SavedViewDto } from "@/lib/actions/saved-views";
+import { detectFileLanguage } from "@/lib/scanner/language-detector";
+import {
+  FindingsColumnsMenu,
+  FindingsTablePreferencesProvider,
+  useFindingsTablePreferences,
+} from "./findings-columns-menu";
 
 const TRIAGE_LABELS: Record<string, string> = {
   OPEN: "Open",
@@ -48,10 +85,21 @@ interface FindingsClientProps {
   pageSize: number;
   total: number;
   totalPages: number;
+  nextCursor?: string | null;
   sbomReport?: SbomScanResult | null; // [NEW] Optional SBOM Report prop
+  savedViews?: SavedViewDto[];
+  userId?: string | null;
 }
 
-export default function FindingsClient({
+export default function FindingsClient(props: FindingsClientProps) {
+  return (
+    <FindingsTablePreferencesProvider userId={props.userId}>
+      <FindingsClientInner {...props} />
+    </FindingsTablePreferencesProvider>
+  );
+}
+
+function FindingsClientInner({
   findings,
   stats,
   filterOptions,
@@ -59,17 +107,78 @@ export default function FindingsClient({
   pageSize,
   total,
   totalPages,
+  nextCursor,
   sbomReport, // [NEW] Destructure SBOM report
+  savedViews = [],
 }: FindingsClientProps) {
+  const [prevFindings, setPrevFindings] = useState(findings);
+  const [displayedFindings, setDisplayedFindings] = useState<FindingRow[]>(findings);
+  const [cursor, setCursor] = useState<string | null | undefined>(nextCursor);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isPageLoading, setIsPageLoading] = useState(false);
+  const [nowMs] = useState(() => Date.now());
+
+  if (findings !== prevFindings) {
+    setPrevFindings(findings);
+    setDisplayedFindings(findings);
+    setCursor(nextCursor);
+    if (isPageLoading) {
+      setIsPageLoading(false);
+    }
+  }
+
   // Bulk triage (#732). Selection is keyed by finding id, but each selected
   // finding resolves to a (repositoryId, fingerprint) target for the action.
   const [bulkMode, setBulkMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { preferences } = useFindingsTablePreferences();
 
   // Export every finding matching the current filters, not just this page:
   // `/api/findings/export` reads the same query string as this page and streams
   // the full result. Paging parameters are dropped because the export has none.
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
+  const hasFilters = Boolean(
+    searchParams?.get("q") ||
+    searchParams?.get("severity") ||
+    searchParams?.get("type") ||
+    searchParams?.get("status") ||
+    searchParams?.get("repo") ||
+    searchParams?.get("from") ||
+    searchParams?.get("to") ||
+    searchParams?.get("tab") ||
+    searchParams?.get("tag") ||
+    searchParams?.get("path") ||
+    searchParams?.get("pathPrefix"),
+  );
+
+  const rawTab = searchParams?.get("tab")?.toLowerCase().replace(/-/g, "_");
+  const rawTag = searchParams?.get("tag")?.toUpperCase();
+  const currentTab =
+    rawTab || (rawTag === "BASELINE" ? "baseline" : rawTag === "POST_MERGE" ? "post_merge" : "all");
+
+  const handleTabChange = (newTab: string) => {
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    if (newTab === "all") {
+      params.delete("tab");
+      params.delete("tag");
+      params.delete("source");
+    } else if (newTab === "baseline") {
+      params.set("tab", "baseline");
+      params.set("tag", "BASELINE");
+    } else if (newTab === "post_merge") {
+      params.set("tab", "post_merge");
+      params.set("tag", "POST_MERGE");
+    } else if (newTab === "prs") {
+      params.set("tab", "prs");
+      params.delete("tag");
+    }
+    params.delete("page");
+    params.delete("cursor");
+    const query = params.toString();
+    router.push(`${pathname}${query ? `?${query}` : ""}`);
+  };
   const exportHref = useMemo(() => {
     const params = new URLSearchParams(searchParams?.toString() ?? "");
     params.delete("page");
@@ -78,11 +187,70 @@ export default function FindingsClient({
     return `/api/findings/export${query ? `?${query}` : ""}`;
   }, [searchParams]);
 
+  const jsonExportHref = useMemo(() => {
+    const separator = exportHref.includes("?") ? "&" : "?";
+    return `${exportHref}${separator}format=json`;
+  }, [exportHref]);
+
+  const currentQuery = searchParams?.toString();
+  const findingDetailHref = useCallback(
+    (findingId: string) =>
+      `/dashboard/findings/${findingId}${
+        currentQuery ? `?returnTo=${encodeURIComponent(`${pathname}?${currentQuery}`)}` : ""
+      }`,
+    [pathname, currentQuery],
+  );
+
+  const heistRisk = useMemo(
+    () =>
+      calculateHeistRiskScore({
+        critical: stats.criticalSecrets,
+        high: stats.vulnerabilities,
+        medium: stats.misconfigs,
+        low: stats.other,
+      }),
+    [stats],
+  );
+
+  const vaultIntegrity = useMemo(
+    () =>
+      calculateVaultIntegrity({
+        critical: stats.criticalSecrets,
+        high: stats.vulnerabilities,
+        medium: stats.misconfigs,
+        low: stats.other,
+      }),
+    [stats],
+  );
+
+  const handleLoadMore = async () => {
+    if (!cursor || isLoadingMore) return;
+    setIsLoadingMore(true);
+    try {
+      const res = await getUserFindings({
+        cursor,
+        pageSize,
+        repositoryId: searchParams?.get("repo") ?? undefined,
+        search: searchParams?.get("q") ?? undefined,
+        severity: searchParams?.getAll("severity"),
+        type: searchParams?.getAll("type"),
+        status: searchParams?.getAll("status"),
+        sort: searchParams?.get("sort") ?? undefined,
+      });
+      setDisplayedFindings((prev) => [...prev, ...res.findings]);
+      setCursor(res.nextCursor);
+    } catch (err) {
+      console.error("Failed to load more findings:", err);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
   // Only findings that carry both a repositoryId and a fingerprint can be
   // triaged, so those are the only ones selectable.
   const selectableIds = useMemo(
-    () => findings.filter((f) => f.repositoryId && f.fingerprint).map((f) => f.id),
-    [findings],
+    () => displayedFindings.filter((f) => f.repositoryId && f.fingerprint).map((f) => f.id),
+    [displayedFindings],
   );
 
   const toggleOne = (id: string) => {
@@ -110,15 +278,15 @@ export default function FindingsClient({
 
   const bulkTargets = useMemo(
     () =>
-      findings
+      displayedFindings
         .filter((f) => selected.has(f.id) && f.repositoryId && f.fingerprint)
         .map((f) => ({ repositoryId: f.repositoryId!, fingerprint: f.fingerprint! })),
-    [findings, selected],
+    [displayedFindings, selected],
   );
 
   const selectedFindings = useMemo(
-    () => findings.filter((f) => selected.has(f.id)),
-    [findings, selected],
+    () => displayedFindings.filter((f) => selected.has(f.id)),
+    [displayedFindings, selected],
   );
 
   return (
@@ -162,6 +330,65 @@ export default function FindingsClient({
         <StatBox icon={<Terminal />} value={stats.other} label="Other" color="slate" />
       </div>
 
+      {/* Themed Heist Risk & Vault Integrity Status (#1711) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="p-4 rounded-xl bg-gradient-to-r from-[#5A29E4]/15 via-[#5A29E4]/5 to-transparent border border-[#5A29E4]/30 glass-card flex items-center justify-between">
+          <div>
+            <span className="text-xs font-mono font-bold uppercase tracking-wider text-violet-400">
+              Heist Risk Score
+            </span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-2xl font-headline font-bold text-foreground">
+                {heistRisk.score}
+              </span>
+              <span className="text-xs font-mono text-muted-foreground">/ 100 Index</span>
+            </div>
+          </div>
+          <Badge
+            role="status"
+            className="bg-[#5A29E4]/25 text-violet-300 border-[#5A29E4]/40 font-mono text-xs gap-1.5"
+          >
+            {heistRisk.score >= 80 ? (
+              <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : heistRisk.score >= 50 ? (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : heistRisk.score >= 25 ? (
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{heistRisk.level}</span>
+          </Badge>
+        </div>
+
+        <div className="p-4 rounded-xl bg-gradient-to-r from-[#0A5C3E]/20 via-[#0A5C3E]/5 to-transparent border border-[#0A5C3E]/40 glass-card flex items-center justify-between">
+          <div>
+            <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">
+              Vault Integrity Status
+            </span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-2xl font-headline font-bold text-foreground">
+                {vaultIntegrity.percentage}%
+              </span>
+              <span className="text-xs font-mono text-muted-foreground">Defense Posture</span>
+            </div>
+          </div>
+          <Badge
+            role="status"
+            className="bg-[#0A5C3E] text-emerald-100 border-emerald-500/40 font-mono text-xs gap-1.5"
+          >
+            {vaultIntegrity.percentage >= 75 ? (
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : vaultIntegrity.percentage >= 50 ? (
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{vaultIntegrity.status}</span>
+          </Badge>
+        </div>
+      </div>
+
       {sbomReport && (
         <div className="space-y-4">
           <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
@@ -172,33 +399,148 @@ export default function FindingsClient({
         </div>
       )}
 
+      {/* Findings Source Tabs (#2011) */}
+      <div
+        className="flex items-center gap-2 border-b border-border/40 pb-2"
+        role="tablist"
+        aria-label="Findings source"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={currentTab === "all"}
+          data-state={currentTab === "all" ? "active" : "inactive"}
+          onClick={() => handleTabChange("all")}
+          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            currentTab === "all"
+              ? "bg-primary text-primary-foreground font-semibold"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+          }`}
+          data-testid="tab-all-findings"
+        >
+          All Findings
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={currentTab === "prs"}
+          data-state={currentTab === "prs" ? "active" : "inactive"}
+          onClick={() => handleTabChange("prs")}
+          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            currentTab === "prs"
+              ? "bg-primary text-primary-foreground font-semibold"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+          }`}
+          data-testid="tab-pr-findings"
+        >
+          PR Scans
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={currentTab === "baseline"}
+          data-state={currentTab === "baseline" ? "active" : "inactive"}
+          onClick={() => handleTabChange("baseline")}
+          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            currentTab === "baseline"
+              ? "bg-purple-600 text-white font-semibold"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+          }`}
+          data-testid="tab-baseline-findings"
+        >
+          <span>Baseline Findings (Default Branch)</span>
+          <Badge
+            variant="outline"
+            className="text-[10px] bg-purple-500/20 text-purple-200 border-purple-500/40 py-0 px-1"
+          >
+            BASELINE
+          </Badge>
+        </button>
+        <button
+          onClick={() => handleTabChange("post_merge")}
+          role="tab"
+          aria-selected={currentTab === "post_merge"}
+          data-state={currentTab === "post_merge" ? "active" : "inactive"}
+          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1.5 ${
+            currentTab === "post_merge"
+              ? "bg-amber-600 text-white font-semibold"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+          }`}
+          data-testid="tab-post-merge-findings"
+        >
+          <span>Post-Merge (Default Branch)</span>
+          <Badge
+            variant="outline"
+            className="text-[10px] bg-amber-500/20 text-amber-200 border-amber-500/40 py-0 px-1"
+          >
+            POST_MERGE
+          </Badge>
+        </button>
+      </div>
+
       <FindingsToolbar
         options={filterOptions}
         total={total}
         bulkMode={bulkMode}
         onToggleBulkMode={bulkMode ? exitBulkMode : enterBulkMode}
         canBulkSelect={selectableIds.length > 0}
+        savedViews={savedViews}
+        onLoadingChange={setIsPageLoading}
       />
 
       <Card className="glass-card">
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <CardTitle className="text-lg">Recent Findings</CardTitle>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <FindingsColumnsMenu />
             {total === 0 ? (
-              <Button variant="outline" size="sm" disabled className="gap-2">
-                <Download className="h-4 w-4" />
-                Export CSV
-              </Button>
-            ) : (
-              <Button asChild variant="outline" size="sm" className="gap-2">
-                {/* A link, not an onClick over `findings`: that is only the loaded
-                    page, while the export should cover the `total` beside it. */}
-                <a href={exportHref} download>
+              <>
+                <Button variant="outline" size="sm" disabled className="gap-2 min-h-[44px]">
                   <Download className="h-4 w-4" />
                   Export CSV
-                </a>
-              </Button>
+                </Button>
+                <Button variant="outline" size="sm" disabled className="gap-2 min-h-[44px]">
+                  <Download className="h-4 w-4" />
+                  Export JSON
+                </Button>
+                <Button variant="outline" size="sm" disabled className="gap-2 min-h-[44px]">
+                  <FileText className="h-4 w-4" />
+                  Shareable Report
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button asChild variant="outline" size="sm" className="gap-2 min-h-[44px]">
+                  {/* A link, not an onClick over `findings`: that is only the loaded
+                      page, while the export should cover the `total` beside it. */}
+                  <a href={exportHref} download>
+                    <Download className="h-4 w-4" />
+                    Export CSV
+                  </a>
+                </Button>
+                <Button asChild variant="outline" size="sm" className="gap-2 min-h-[44px]">
+                  <a href={jsonExportHref} download>
+                    <Download className="h-4 w-4" />
+                    Export JSON
+                  </a>
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="gap-2 min-h-[44px] border-[#5A29E4]/40 hover:border-[#5A29E4] bg-[#5A29E4]/10 text-violet-300"
+                >
+                  <a
+                    href={`${exportHref}${exportHref.includes("?") ? "&" : "?"}format=html`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <FileText className="h-4 w-4" />
+                    Shareable Report
+                  </a>
+                </Button>
+              </>
             )}
 
             <Badge variant="outline" className="border-primary/20 bg-primary/5 text-primary">
@@ -210,25 +552,81 @@ export default function FindingsClient({
         </CardHeader>
 
         <CardContent className="min-h-[520px]">
-          {findings.length === 0 ? (
+          {isPageLoading ? (
+            <div
+              className="space-y-4 py-2"
+              data-testid="findings-skeleton-loading"
+              aria-busy="true"
+              aria-label="Loading security findings"
+            >
+              {Array.from({ length: Math.min(pageSize || 20, 8) }).map((_, index) => (
+                <div
+                  key={index}
+                  data-testid="finding-skeleton-row"
+                  className="border border-white/10 rounded-xl p-4 space-y-3 animate-pulse bg-white/[0.02]"
+                >
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="space-y-2 flex-1">
+                      <div className="h-4 w-36 bg-white/10 rounded" />
+                      <div className="h-3 w-72 bg-white/5 rounded" />
+                    </div>
+                    <div className="h-6 w-20 bg-white/10 rounded-full" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : displayedFindings.length === 0 ? (
             <div className="flex min-h-[520px] flex-col items-center justify-center text-center">
               <ShieldAlert className="mb-5 h-16 w-16 text-red-500 opacity-70" />
 
               <h3 className="text-2xl font-bold">
-                {total === 0 ? "No Security Findings" : "No findings match these filters"}
+                {hasFilters ? "No findings match these filters" : "No Security Findings"}
               </h3>
 
               <p className="mt-3 max-w-md text-sm text-muted-foreground">
-                {total === 0
-                  ? "Great news! Your repositories are currently secure."
-                  : "Every finding is filtered out by the current selection."}
+                {hasFilters
+                  ? "Every finding is filtered out by the current selection."
+                  : "Great news! Your repositories are currently secure."}
               </p>
 
               <p className="mt-2 text-xs text-muted-foreground">
-                {total === 0
-                  ? "Continue scanning your repositories to detect future vulnerabilities."
-                  : "Clear the filters above to see the full list again."}
+                {hasFilters
+                  ? "Clear the filters above to see the full list again."
+                  : "Continue scanning your repositories to detect future vulnerabilities."}
               </p>
+
+              {hasFilters && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-4 gap-2"
+                  onClick={() => {
+                    const params = new URLSearchParams(searchParams?.toString() ?? "");
+                    for (const key of [
+                      "severity",
+                      "type",
+                      "status",
+                      "repo",
+                      "q",
+                      "from",
+                      "to",
+                      "page",
+                      "path",
+                      "pathPrefix",
+                    ]) {
+                      params.delete(key);
+                    }
+                    const query = params.toString();
+                    const navigate = router.push ?? router.replace;
+                    navigate.call(router, query ? `${pathname}?${query}` : pathname, {
+                      scroll: false,
+                    });
+                  }}
+                >
+                  <X className="h-4 w-4" />
+                  Clear filters
+                </Button>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
@@ -253,15 +651,24 @@ export default function FindingsClient({
                   )}
                 </div>
               )}
-              <Accordion type="single" collapsible className="space-y-4">
-                {findings.map((finding) => {
-                  const theme = getSeverityTheme(finding.severity);
+              <Accordion
+                type="single"
+                collapsible
+                className="space-y-4"
+                data-testid="findings-table"
+              >
+                {displayedFindings.map((finding) => {
                   const selectable = Boolean(finding.repositoryId && finding.fingerprint);
+                  const expiryDate = finding.triageExpiresAt
+                    ? new Date(finding.triageExpiresAt)
+                    : null;
+                  const isExpired = expiryDate ? expiryDate.getTime() <= nowMs : false;
 
                   return (
                     <AccordionItem
                       key={finding.id}
                       value={finding.id}
+                      data-testid="finding-row"
                       className="border border-white/10 rounded-xl overflow-hidden px-4 transition-all duration-300 hover:border-primary/40 hover:shadow-lg"
                     >
                       <div className="flex items-center gap-3">
@@ -270,54 +677,291 @@ export default function FindingsClient({
                             checked={selected.has(finding.id)}
                             onCheckedChange={() => toggleOne(finding.id)}
                             aria-label={`Select finding in ${finding.fileLocation}`}
-                            className="shrink-0"
+                            className="shrink-0 min-h-[20px] min-w-[20px]"
                           />
                         )}
-                        <AccordionTrigger className="flex-1 hover:no-underline py-4">
-                          <div className="flex items-center gap-4 w-full text-left">
-                            <div className="flex-1">
-                              <div className="font-bold text-sm mb-0.5">
-                                {finding.type} Detected
-                              </div>
-                              <div className="text-[10px] font-mono text-muted-foreground">
-                                {finding.fileLocation}
+                        <AccordionTrigger
+                          className={`flex-1 hover:no-underline ${
+                            preferences.density === "compact" ? "py-2" : "py-4"
+                          }`}
+                        >
+                          <div
+                            className={`flex flex-col md:flex-row md:items-center ${
+                              preferences.density === "compact"
+                                ? "gap-1.5 md:gap-2.5"
+                                : "gap-2.5 md:gap-4"
+                            } w-full text-left pr-2 md:pr-0`}
+                          >
+                            {/* On mobile: flex header row. On desktop: contents unwraps children into the row */}
+                            <div className="flex items-start justify-between md:contents gap-2">
+                              {(preferences.visibleColumns.type ||
+                                preferences.visibleColumns.file) && (
+                                <div className="flex-1 min-w-0" data-testid="finding-file">
+                                  {preferences.visibleColumns.type && (
+                                    <div className="font-bold text-sm mb-0.5 truncate">
+                                      {finding.type} Detected
+                                    </div>
+                                  )}
+                                  <div className="text-[10px] font-mono text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 break-all">
+                                    {preferences.visibleColumns.file && (
+                                      <span>{finding.fileLocation}</span>
+                                    )}
+                                    {finding.isBaseline && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-purple-500/30 bg-purple-500/10 text-purple-400 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
+                                        data-testid="finding-baseline-badge"
+                                      >
+                                        BASELINE
+                                      </Badge>
+                                    )}
+                                    {finding.presetName && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-cyan-500/30 bg-cyan-500/10 text-cyan-300 font-mono text-[10px] shrink-0 py-0 px-1.5 h-4"
+                                        data-testid="finding-preset-badge"
+                                      >
+                                        {finding.presetName}
+                                      </Badge>
+                                    )}
+                                    {(finding.isPostMerge || finding.tag === "POST_MERGE") && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
+                                        data-testid="finding-post-merge-badge"
+                                      >
+                                        POST_MERGE
+                                      </Badge>
+                                    )}
+                                    {preferences.visibleColumns.language && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-white/15 bg-white/5 text-muted-foreground font-mono text-[10px] shrink-0 capitalize py-0 px-1.5 h-4"
+                                        data-testid="finding-language"
+                                      >
+                                        {finding.language ||
+                                          detectFileLanguage(finding.fileLocation).language}
+                                      </Badge>
+                                    )}
+                                    {preferences.visibleColumns.age && finding.createdAt && (
+                                      <>
+                                        <span>•</span>
+                                        <TimeAgo date={finding.createdAt} />
+                                      </>
+                                    )}
+                                    {preferences.visibleColumns.age && (
+                                      <span className="inline-flex md:hidden items-center gap-1">
+                                        <span>•</span>
+                                        <Clock className="w-3 h-3" />
+                                        {formatAgeDays(finding.createdAt)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                              <div data-testid="finding-severity" className="shrink-0 md:order-5">
+                                <SeverityBadge
+                                  severity={finding.severity}
+                                  title={`Raw severity: ${finding.severity}`}
+                                />
                               </div>
                             </div>
-                            {finding.promptInjectionSuspected && (
-                              <Badge
-                                className="bg-yellow-500 text-black"
-                                title="The scanned code may contain content crafted to influence the AI explanation. Trust the severity badge over the narrative below."
+
+                            {/* Badges: wrapped row on mobile, inline on desktop */}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 md:pt-0 md:contents">
+                              {preferences.visibleColumns.cwe && <CweBadge cwe={finding.cwe} />}
+                              {finding.promptInjectionSuspected && (
+                                <Badge
+                                  className="bg-yellow-500 text-black shrink-0 text-[10px]"
+                                  title="The scanned code may contain content crafted to influence the AI explanation. Trust the severity badge over the narrative below."
+                                >
+                                  ⚠️ Verify manually
+                                </Badge>
+                              )}
+                              {preferences.visibleColumns.status &&
+                                finding.triageStatus &&
+                                finding.triageStatus !== "OPEN" && (
+                                  <Badge
+                                    variant="outline"
+                                    role="status"
+                                    className={
+                                      finding.triageStatus === "RESOLVED"
+                                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] shrink-0 gap-1"
+                                        : "border-white/15 bg-white/5 text-muted-foreground font-mono text-[10px] shrink-0 gap-1"
+                                    }
+                                    title={
+                                      finding.triageStatus === "RESOLVED" &&
+                                      finding.resolvedCommitSha
+                                        ? `Resolved by commit ${finding.resolvedCommitSha}`
+                                        : "Triage status"
+                                    }
+                                  >
+                                    {finding.triageStatus === "RESOLVED" ? (
+                                      <CheckCircle2
+                                        className="w-3 h-3 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <MinusCircle
+                                        className="w-3 h-3 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span>
+                                      {finding.triageStatus === "RESOLVED" &&
+                                      finding.resolvedCommitSha
+                                        ? `resolved by commit ${finding.resolvedCommitSha.slice(0, 7)}`
+                                        : (TRIAGE_LABELS[finding.triageStatus] ??
+                                          finding.triageStatus)}
+                                    </span>
+                                  </Badge>
+                                )}
+                              {expiryDate && (
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    isExpired
+                                      ? "border-red-500/20 bg-red-500/10 text-red-400 font-mono text-[10px] shrink-0"
+                                      : "border-amber-500/20 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0"
+                                  }
+                                  title={`Dismissal expiry: ${expiryDate.toLocaleDateString()}`}
+                                >
+                                  <Clock className="w-3 h-3 mr-1 inline" />
+                                  {isExpired
+                                    ? "expired"
+                                    : `expires on ${expiryDate.toLocaleDateString()}`}
+                                </Badge>
+                              )}
+                              {finding.triageNote?.includes("previous dismissal expired on") && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0"
+                                >
+                                  ⚠️ {finding.triageNote}
+                                </Badge>
+                              )}
+                              {/* Overdue badge */}
+                              {finding.isOverdue && (
+                                <Badge
+                                  className="bg-red-600/80 text-white border-red-500/60 font-mono text-[10px] animate-pulse shrink-0"
+                                  title="This finding has exceeded its target resolution age"
+                                >
+                                  <AlertCircle className="w-3 h-3 mr-1" />
+                                  Overdue
+                                </Badge>
+                              )}
+                              {/* Reviewer discussion note count badge (#1920) */}
+                              {preferences.visibleColumns.notes &&
+                                Boolean(finding.noteCount && finding.noteCount > 0) && (
+                                  <Badge
+                                    variant="outline"
+                                    className="border-blue-500/30 bg-blue-500/10 text-blue-400 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
+                                    title={`${finding.noteCount} ${finding.noteCount === 1 ? "reviewer note" : "reviewer notes"}`}
+                                    data-testid="finding-note-count"
+                                  >
+                                    <MessageSquare className="w-3 h-3" />
+                                    <span>{finding.noteCount}</span>
+                                  </Badge>
+                                )}
+                              {preferences.visibleColumns.issue && finding.issueUrl && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-purple-500/30 bg-purple-500/10 text-purple-300 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
+                                  title={`GitHub Issue: ${finding.issueUrl}`}
+                                  data-testid="finding-table-issue-badge"
+                                >
+                                  <GitPullRequest className="w-3 h-3 text-purple-400" />
+                                  <span>Issue #{finding.issueUrl.split("/").pop()}</span>
+                                </Badge>
+                              )}
+                            </div>
+
+                            {/* Age column on desktop */}
+                            {preferences.visibleColumns.age && (
+                              <span
+                                className="hidden md:inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground shrink-0 md:order-4"
+                                title="Finding age"
                               >
-                                ⚠️ Verify manually
-                              </Badge>
+                                <Clock className="w-3 h-3" />
+                                {formatAgeDays(finding.createdAt)}
+                              </span>
                             )}
-                            {finding.triageStatus && finding.triageStatus !== "OPEN" && (
-                              <Badge
-                                variant="outline"
-                                className="border-white/15 bg-white/5 text-muted-foreground"
-                                title="Triage status"
+
+                            {/* Assignee display in header */}
+                            {preferences.visibleColumns.assignee && (
+                              <div
+                                className="shrink-0 md:order-5 flex items-center gap-1.5"
+                                data-testid="finding-assignee-display"
                               >
-                                {TRIAGE_LABELS[finding.triageStatus] ?? finding.triageStatus}
-                              </Badge>
+                                {finding.assignee ? (
+                                  <span
+                                    className="inline-flex items-center gap-1.5 text-xs text-muted-foreground font-mono bg-white/5 border border-white/10 px-2 py-0.5 rounded-full"
+                                    title={`Assigned to ${finding.assignee.name || finding.assignee.email}`}
+                                  >
+                                    <Avatar className="h-3.5 w-3.5">
+                                      <AvatarImage
+                                        src={finding.assignee.image ?? undefined}
+                                        alt={finding.assignee.name ?? "Assignee"}
+                                      />
+                                      <AvatarFallback className="text-[8px]">
+                                        {(finding.assignee.name ?? finding.assignee.email ?? "U")
+                                          .slice(0, 2)
+                                          .toUpperCase()}
+                                      </AvatarFallback>
+                                    </Avatar>
+                                    <span className="max-w-[80px] truncate">
+                                      {finding.assignee.name || finding.assignee.email}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-muted-foreground/60 font-mono">
+                                    Unassigned
+                                  </span>
+                                )}
+                              </div>
                             )}
-                            <Badge
-                              className={theme.badgeClass}
-                              title={`Raw severity: ${finding.severity}`}
-                            >
-                              {theme.label}
-                            </Badge>
-                            <Link
-                              href={`/dashboard/findings/${finding.id}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground font-mono transition-colors px-2 py-1 rounded-md hover:bg-white/5 border border-transparent hover:border-white/10"
-                              title="View finding permalink"
-                              aria-label={`View finding ${finding.id} details`}
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Details</span>
-                            </Link>
+
+                            {/* Action row on mobile / button on desktop */}
+                            <div className="flex items-center justify-between md:justify-end w-full md:w-auto pt-1 md:pt-0 md:order-6">
+                              <span className="text-[11px] text-muted-foreground font-mono md:hidden">
+                                Tap to view triage &amp; AI patch
+                              </span>
+                              <Link
+                                href={findingDetailHref(finding.id)}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground font-mono transition-colors px-2 py-1 rounded-md hover:bg-white/5 border border-transparent hover:border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px] shrink-0"
+                                title="View finding permalink"
+                                aria-label={`View finding ${finding.id} details`}
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span className="hidden sm:inline">Details</span>
+                              </Link>
+                            </div>
                           </div>
                         </AccordionTrigger>
+                        <div className="hidden sm:flex items-center gap-1.5 shrink-0 pr-2">
+                          <CreateIssueDialog
+                            findingId={finding.id}
+                            existingIssueUrl={finding.issueUrl}
+                            onIssueCreated={(url) => {
+                              setDisplayedFindings((prev) =>
+                                prev.map((f) =>
+                                  f.id === finding.id ? { ...f, issueUrl: url } : f,
+                                ),
+                              );
+                            }}
+                          />
+                        </div>
+                        {finding.repositoryId && finding.fingerprint && (
+                          <div className="hidden lg:block shrink-0 pr-2">
+                            <FindingAssigneeSelect
+                              repositoryId={finding.repositoryId}
+                              fingerprint={finding.fingerprint}
+                              currentAssignee={finding.assignee}
+                              variant="table"
+                            />
+                          </div>
+                        )}
                       </div>
                       <AccordionContent className="pb-6 pt-2">
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 px-4">
@@ -356,19 +1000,62 @@ export default function FindingsClient({
                             </div>
 
                             {finding.repositoryId && finding.fingerprint && (
-                              <FindingTriageControls
-                                repositoryId={finding.repositoryId}
-                                fingerprint={finding.fingerprint}
-                                currentStatus={(finding.triageStatus ?? "OPEN") as TriageStatus}
-                                currentNote={finding.triageNote ?? null}
-                              />
+                              <div className="space-y-4">
+                                <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-2">
+                                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                                    <UserCheck className="w-3.5 h-3.5" /> Assigned Reviewer
+                                  </h4>
+                                  <FindingAssigneeSelect
+                                    repositoryId={finding.repositoryId}
+                                    fingerprint={finding.fingerprint}
+                                    currentAssignee={finding.assignee}
+                                    variant="detail"
+                                  />
+                                </div>
+                                <FindingTriageControls
+                                  repositoryId={finding.repositoryId}
+                                  fingerprint={finding.fingerprint}
+                                  currentStatus={(finding.triageStatus ?? "OPEN") as TriageStatus}
+                                  currentNote={finding.triageNote ?? null}
+                                  currentReason={finding.triageReason as DismissalReason | null}
+                                  currentExpiresAt={finding.triageExpiresAt}
+                                />
+                                <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-2">
+                                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                                    <GitPullRequest className="w-3.5 h-3.5 text-purple-400" />{" "}
+                                    GitHub Issue Tracking
+                                  </h4>
+                                  <div className="pt-1">
+                                    <CreateIssueDialog
+                                      findingId={finding.id}
+                                      existingIssueUrl={finding.issueUrl}
+                                      onIssueCreated={(url) => {
+                                        setDisplayedFindings((prev) =>
+                                          prev.map((f) =>
+                                            f.id === finding.id ? { ...f, issueUrl: url } : f,
+                                          ),
+                                        );
+                                      }}
+                                      variant="detail"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
                             )}
                           </div>
 
                           <div className="space-y-4">
-                            <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1 flex items-center gap-2">
-                              <Terminal className="w-3 h-3" /> Source Context
-                            </h4>
+                            <div className="flex items-center justify-between mb-1">
+                              <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                                <Terminal className="w-3 h-3" /> Source Context
+                              </h4>
+                              <Link
+                                href={findingDetailHref(finding.id)}
+                                className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-mono"
+                              >
+                                Side-by-side review & fix &rarr;
+                              </Link>
+                            </div>
                             <div className="rounded-xl border border-primary/20 bg-black/60 p-6 font-mono text-[11px] text-primary overflow-x-auto whitespace-pre shadow-inner">
                               {finding.codeSnippet || "Code snippet unavailable."}
                             </div>
@@ -383,7 +1070,27 @@ export default function FindingsClient({
           )}
         </CardContent>
 
-        <FindingsPagination page={page} pageSize={pageSize} total={total} totalPages={totalPages} />
+        {cursor && (
+          <div className="flex justify-center p-4 border-t border-foreground/10">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleLoadMore}
+              disabled={isLoadingMore}
+              aria-label="Load more findings"
+            >
+              {isLoadingMore ? "Loading..." : "Load more findings"}
+            </Button>
+          </div>
+        )}
+
+        <FindingsPagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          totalPages={totalPages}
+          onLoadingChange={setIsPageLoading}
+        />
       </Card>
     </div>
   );

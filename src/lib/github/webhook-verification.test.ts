@@ -6,12 +6,15 @@ import {
   admitWebhook,
   isPayloadTooLarge,
   isTrackedEvent,
+  isSecureFlowCheckRun,
+  isSecureFlowCheckSuite,
   normalizeDeliveryId,
   parseGithubSignature,
   parseMaxWebhookBytes,
   parseWebhookPayload,
   payloadByteLength,
   verifySignature,
+  verifyWebhookSignatureWithRotation,
   webhookJobId,
 } from "./webhook-verification";
 
@@ -84,6 +87,36 @@ describe("verifySignature", () => {
     // timingSafeEqual throws when the buffers differ in length.
     expect(() => verifySignature(BODY, SECRET, "abcd")).not.toThrow();
     expect(verifySignature(BODY, SECRET, "abcd")).toBe(false);
+  });
+});
+
+describe("verifyWebhookSignatureWithRotation", () => {
+  const PREVIOUS_SECRET = "test-webhook-secret-previous";
+
+  it("returns 'current' when signed with the active secret", () => {
+    const hex = parseGithubSignature(sign(BODY, SECRET))!;
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, hex)).toBe("current");
+  });
+
+  it("returns 'previous' when current secret does not match but previous secret does", () => {
+    const hex = parseGithubSignature(sign(BODY, PREVIOUS_SECRET))!;
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, hex)).toBe("previous");
+  });
+
+  it("returns null when neither secret matches", () => {
+    const hex = parseGithubSignature(sign(BODY, "third-party-unknown-secret"))!;
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, hex)).toBeNull();
+  });
+
+  it("returns null when previousSecret is omitted or whitespace and current fails", () => {
+    const hex = parseGithubSignature(sign(BODY, PREVIOUS_SECRET))!;
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, undefined, hex)).toBeNull();
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, null, hex)).toBeNull();
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, "   ", hex)).toBeNull();
+  });
+
+  it("returns null for malformed or mismatched-length signatures", () => {
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, "1234")).toBeNull();
   });
 });
 
@@ -171,7 +204,7 @@ describe("isTrackedEvent", () => {
     expect(isTrackedEvent(event)).toBe(true);
   });
 
-  it.each(["push", "ping", "issues", "", null, undefined])("rejects %j", (event) => {
+  it.each(["star", "ping", "issues", "", null, undefined])("rejects %j", (event) => {
     expect(isTrackedEvent(event as string | null)).toBe(false);
   });
 });
@@ -295,5 +328,80 @@ describe("admitWebhook", () => {
       ok: false,
       status: 413,
     });
+  });
+
+  it("admits a delivery signed with the previous secret when configured", () => {
+    const previousSecret = "old-secret-rotated";
+    const result = admitWebhook({
+      ...base,
+      signatureHeader: sign(BODY, previousSecret),
+      previousSecret,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.matchedSecret).toBe("previous");
+    }
+  });
+
+  it("marks matchedSecret as 'current' when signed with the active secret", () => {
+    const previousSecret = "old-secret-rotated";
+    const result = admitWebhook({
+      ...base,
+      signatureHeader: sign(BODY, SECRET),
+      previousSecret,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.matchedSecret).toBe("current");
+    }
+  });
+});
+
+describe("isSecureFlowCheckRun (#1863)", () => {
+  it("identifies a SecureFlow check run by name", () => {
+    expect(isSecureFlowCheckRun({ name: "SecureFlow Scan" })).toBe(true);
+  });
+
+  it("rejects check runs from other tools (e.g. Codecov, Travis, Actions)", () => {
+    expect(isSecureFlowCheckRun({ name: "codecov/patch" })).toBe(false);
+    expect(isSecureFlowCheckRun({ name: "build (ubuntu-latest)" })).toBe(false);
+    expect(isSecureFlowCheckRun({ name: "continuous-integration/travis-ci" })).toBe(false);
+    expect(isSecureFlowCheckRun(null)).toBe(false);
+    expect(isSecureFlowCheckRun(undefined)).toBe(false);
+    expect(isSecureFlowCheckRun("not an object")).toBe(false);
+  });
+
+  it("validates app ID when configured and check run carries app object", () => {
+    const configuredAppId = "12345";
+    expect(
+      isSecureFlowCheckRun({ name: "SecureFlow Scan", app: { id: 12345 } }, configuredAppId),
+    ).toBe(true);
+
+    expect(
+      isSecureFlowCheckRun({ name: "SecureFlow Scan", app: { id: 99999 } }, configuredAppId),
+    ).toBe(false);
+
+    expect(
+      isSecureFlowCheckRun(
+        { name: "SecureFlow Scan", check_suite: { app: { id: 12345 } } },
+        configuredAppId,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("isSecureFlowCheckSuite (#1863)", () => {
+  it("identifies a SecureFlow check suite by matching configured app ID", () => {
+    expect(isSecureFlowCheckSuite({ app: { id: 12345 } }, "12345")).toBe(true);
+    expect(isSecureFlowCheckSuite({ app: { id: 99999 } }, "12345")).toBe(false);
+  });
+
+  it("identifies a SecureFlow check suite by app name or slug when app ID is not configured", () => {
+    expect(isSecureFlowCheckSuite({ app: { name: "SecureFlow App" } })).toBe(true);
+    expect(isSecureFlowCheckSuite({ app: { slug: "secureflow" } })).toBe(true);
+    expect(isSecureFlowCheckSuite({ app: { name: "Codecov" } })).toBe(false);
+    expect(isSecureFlowCheckSuite({ app: { slug: "github-actions" } })).toBe(false);
+    expect(isSecureFlowCheckSuite(null)).toBe(false);
+    expect(isSecureFlowCheckSuite({})).toBe(false);
   });
 });

@@ -17,6 +17,12 @@ import {
 } from "@/lib/findings/query";
 import { parseStoredSeverity, type StoredSeverity } from "@/lib/severity";
 
+import { decodeCursor, encodeCursor, buildCursorWhere } from "@/lib/pagination/cursor";
+import { findingAgeDays, isFindingOverdue, AGE_TARGETS } from "@/lib/findings/age";
+import { detectFileLanguage } from "@/lib/scanner/language-detector";
+import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
+import { decryptFinding } from "@/lib/security/finding-encryption";
+
 /**
  * Server actions for the Security Findings dashboard (#561).
  *
@@ -57,6 +63,42 @@ export interface FindingRow {
   pullRequestNumber: number;
   triageStatus: FindingStatus;
   triageNote: string | null;
+  triageReason: string | null;
+  triageExpiresAt?: Date | null;
+  resolvedAt?: Date | null;
+  resolvedCommitSha?: string | null;
+  assigneeId?: string | null;
+  assignee?: {
+    id: string;
+    name: string | null;
+    email: string | null;
+    codename: string | null;
+    image: string | null;
+  } | null;
+  /** Detected programming language / file format for the finding location. */
+  language?: string;
+  /** Age of the finding in whole days (from createdAt). */
+  ageDays: number | null;
+  /** True when the finding has exceeded the configurable target age for its severity. */
+  isOverdue: boolean;
+  /** Number of reviewer discussion notes on this finding (#1920). */
+  noteCount: number;
+  /** Linked GitHub issue URL created from this finding (#1987). */
+  issueUrl?: string | null;
+  /** Finding tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
+  tag?: string | null;
+  /** True when finding belongs to a default branch baseline scan (#2011). */
+  isBaseline?: boolean;
+  /** True when finding belongs to a post-merge default branch push scan (#2167). */
+  isPostMerge?: boolean;
+  /** Common Weakness Enumeration ID (e.g. CWE-798, CWE-89) (#2008). */
+  cwe?: string | null;
+  /** Framework policy preset ID if attributed to a framework preset (#2166). */
+  presetId?: string | null;
+  /** Framework policy preset name if attributed to a framework preset (#2166). */
+  presetName?: string | null;
+  /** Compliance and preset tags stored on the finding. */
+  complianceTags?: string[];
 }
 
 export interface FindingsStats {
@@ -73,6 +115,7 @@ export interface UserFindingsResult {
   page: number;
   pageSize: number;
   totalPages: number;
+  nextCursor?: string | null;
 }
 
 export interface FindingFilterOptions {
@@ -115,10 +158,34 @@ export async function getUserFindings(
   const normalized = normalizeFindingsQuery(query);
 
   const { suppressedFingerprints, byKey } = await getUserTriage(userId);
+  const now = new Date();
+  const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+  const expiringFingerprints: string[] = [];
+  const assignedToMeFingerprints: string[] = [];
+  const assignedFingerprints: string[] = [];
+  for (const [key, entry] of byKey) {
+    const fingerprint = key.slice(key.indexOf(":") + 1);
+    if (entry.expiresAt) {
+      const expTime = new Date(entry.expiresAt).getTime();
+      if (expTime > now.getTime() && expTime <= now.getTime() + fourteenDaysMs) {
+        expiringFingerprints.push(fingerprint);
+      }
+    }
+    if (entry.assigneeId) {
+      assignedFingerprints.push(fingerprint);
+      if (entry.assigneeId === userId) {
+        assignedToMeFingerprints.push(fingerprint);
+      }
+    }
+  }
+
   const context = {
     userId,
     dismissedFingerprints: suppressedFingerprints,
     fingerprintsByStatus: groupFingerprintsByStatus(byKey),
+    expiringFingerprints,
+    assignedToMeFingerprints,
+    assignedFingerprints,
   };
 
   const listWhere = buildFindingsWhere(context, normalized);
@@ -144,11 +211,34 @@ export async function getUserFindings(
         },
       },
     },
+    _count: {
+      select: { notes: true },
+    },
   } as const;
 
   let rows: any[];
+  let nextCursor: string | null = null;
 
-  if (requiresSeverityPlan(normalized.sort)) {
+  if (normalized.cursor) {
+    const decodedCursor = decodeCursor(normalized.cursor);
+    const cursorWhere = buildCursorWhere(decodedCursor, "createdAt");
+    const effectiveWhere = { ...listWhere, ...cursorWhere };
+
+    const rawRows = await prisma.finding.findMany({
+      where: effectiveWhere,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: normalized.pageSize + 1,
+      include,
+    });
+
+    if (rawRows.length > normalized.pageSize) {
+      rows = rawRows.slice(0, normalized.pageSize);
+      nextCursor = encodeCursor(rows[rows.length - 1]);
+    } else {
+      rows = rawRows;
+      nextCursor = null;
+    }
+  } else if (requiresSeverityPlan(normalized.sort)) {
     // `orderBy: { severity: 'asc' }` sorts by the enum's declaration order,
     // which is not the severity order the UI means, and reversing it does not
     // help either. The column has five values, so the page is planned as a
@@ -177,7 +267,7 @@ export async function getUserFindings(
       slices.map((slice) =>
         prisma.finding.findMany({
           where: { ...listWhere, severity: slice.severity },
-          orderBy: [{ createdAt: "desc" }],
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           skip: slice.skip,
           take: slice.take,
           include,
@@ -186,6 +276,9 @@ export async function getUserFindings(
     );
 
     rows = buckets.flat();
+    if (rows.length > 0 && (page - 1) * normalized.pageSize + rows.length < total) {
+      nextCursor = encodeCursor(rows[rows.length - 1]);
+    }
   } else {
     rows = await prisma.finding.findMany({
       where: listWhere,
@@ -194,18 +287,24 @@ export async function getUserFindings(
       take: normalized.pageSize,
       include,
     });
+    if (rows.length > 0 && (page - 1) * normalized.pageSize + rows.length < total) {
+      nextCursor = encodeCursor(rows[rows.length - 1]);
+    }
   }
 
-  const findings: FindingRow[] = rows.map((finding: any) => {
+  const findings: FindingRow[] = rows.map((rawFinding: any) => {
+    const finding = decryptFinding(rawFinding);
     const pullRequest = finding.scanResult.pullRequest;
     const repositoryId = pullRequest.repositoryId;
     const triage = byKey.get(triageKey(repositoryId, finding.fingerprint));
 
+    const triageStatus = (triage?.status as FindingStatus) ?? "OPEN";
     return {
       id: finding.id,
       type: finding.type,
       severity: finding.severity,
       fileLocation: finding.fileLocation,
+      language: detectFileLanguage(finding.fileLocation).language,
       lineStart: finding.lineStart ?? null,
       lineEnd: finding.lineEnd ?? null,
       codeSnippet: finding.codeSnippet ?? null,
@@ -217,8 +316,30 @@ export async function getUserFindings(
       repositoryId,
       repositoryFullName: pullRequest.repository?.fullName ?? "",
       pullRequestNumber: pullRequest.prNumber,
-      triageStatus: (triage?.status as FindingStatus) ?? "OPEN",
+      triageStatus,
       triageNote: triage?.note ?? null,
+      triageReason: triage?.dismissalReason ?? null,
+      triageExpiresAt: triage?.expiresAt ?? null,
+      resolvedAt: triage?.resolvedAt ?? null,
+      resolvedCommitSha: triage?.resolvedCommitSha ?? null,
+      assigneeId: triage?.assigneeId ?? null,
+      assignee: triage?.assignee ?? null,
+      ageDays: findingAgeDays(finding.createdAt),
+      isOverdue: isFindingOverdue(finding.severity, finding.createdAt, triageStatus, AGE_TARGETS),
+      noteCount: finding._count?.notes ?? 0,
+      issueUrl: finding.issueUrl ?? null,
+      tag: finding.tag ?? (finding.isBaseline ? "BASELINE" : null),
+      isBaseline: Boolean(finding.isBaseline || finding.tag === "BASELINE"),
+      isPostMerge: finding.tag === "POST_MERGE",
+      cwe: finding.cwe ?? null,
+      complianceTags: Array.isArray(finding.complianceTags) ? finding.complianceTags : [],
+      ...(() => {
+        const preset = extractPresetFromComplianceTags(finding.complianceTags);
+        return {
+          presetId: preset?.presetId ?? null,
+          presetName: preset?.presetName ?? null,
+        };
+      })(),
     };
   });
 
@@ -228,6 +349,7 @@ export async function getUserFindings(
     page,
     pageSize: normalized.pageSize,
     totalPages: totalPagesFor(total, normalized.pageSize),
+    nextCursor,
     stats: { criticalSecrets, vulnerabilities, misconfigs, other },
   };
 }

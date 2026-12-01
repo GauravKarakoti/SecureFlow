@@ -152,6 +152,10 @@ vi.mock("@/lib/middleware/rateLimit", () => ({
 import * as webhookRoute from "@/app/api/webhooks/github/route";
 const { POST, handlePullRequestSynchronize, validateWebhookSignature } = webhookRoute;
 import { addWebhookJob } from "@/lib/queue/webhookQueue";
+import {
+  recordWebhookSecretRotation,
+  resetInMemoryWebhookSecretStore,
+} from "@/lib/github/webhook-secret-store";
 
 // ---- Helpers ----
 
@@ -224,6 +228,7 @@ const minimalPRPayload = JSON.stringify({
 describe("GitHub webhook route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetInMemoryWebhookSecretStore();
     process.env.GITHUB_WEBHOOK_SECRET = SECRET;
     delete process.env.GITHUB_WEBHOOK_MAX_BYTES;
     mockRedisSet.mockResolvedValue("OK");
@@ -351,6 +356,61 @@ describe("GitHub webhook route", () => {
       expect(res.status).toBe(401);
       expect(await res.json()).toEqual({ error: "Invalid GitHub webhook signature" });
       expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("accepts delivery signed with previous secret when rotation occurred and within grace period", async () => {
+      const oldSecret = "old-secret-before-rotation";
+      const newSecret = "new-secret-after-rotation";
+      process.env.GITHUB_WEBHOOK_SECRET = newSecret;
+      await recordWebhookSecretRotation(newSecret, oldSecret);
+
+      const oldSignature =
+        "sha256=" + createHmac("sha256", oldSecret).update(minimalPRPayload).digest("hex");
+      const req = makeRequest(minimalPRPayload, { "x-hub-signature-256": oldSignature });
+      const res = await POST(req);
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toMatchObject({ status: "queued" });
+      expect(addWebhookJob).toHaveBeenCalledOnce();
+    });
+
+    it("accepts delivery signed with previous secret when comma-separated in GITHUB_WEBHOOK_SECRET", async () => {
+      const oldSecret = "old-pinned-secret";
+      const newSecret = "new-pinned-secret";
+      process.env.GITHUB_WEBHOOK_SECRET = `${newSecret},${oldSecret}`;
+
+      const oldSignature =
+        "sha256=" + createHmac("sha256", oldSecret).update(minimalPRPayload).digest("hex");
+      const req = makeRequest(minimalPRPayload, { "x-hub-signature-256": oldSignature });
+      const res = await POST(req);
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toMatchObject({ status: "queued" });
+      expect(addWebhookJob).toHaveBeenCalledOnce();
+    });
+
+    it("rejects delivery with 401 when previous secret has expired", async () => {
+      vi.useFakeTimers();
+      try {
+        const oldSecret = "expired-old-secret";
+        const newSecret = "current-active-secret";
+        process.env.GITHUB_WEBHOOK_SECRET = newSecret;
+        await recordWebhookSecretRotation(newSecret, oldSecret, null, 10); // 10s grace period
+
+        // Advance 15 seconds past grace period
+        vi.advanceTimersByTime(15 * 1000);
+
+        const oldSignature =
+          "sha256=" + createHmac("sha256", oldSecret).update(minimalPRPayload).digest("hex");
+        const req = makeRequest(minimalPRPayload, { "x-hub-signature-256": oldSignature });
+        const res = await POST(req);
+
+        expect(res.status).toBe(401);
+        expect(await res.json()).toEqual({ error: "Invalid GitHub webhook signature" });
+        expect(addWebhookJob).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("logs a security warning when signature is missing or mismatched (#1231)", async () => {
@@ -651,9 +711,57 @@ describe("GitHub webhook route", () => {
     });
 
     it("returns 200 but does NOT queue for an untracked event type", async () => {
-      const req = makeRequest(minimalPRPayload, {}, "push");
+      const req = makeRequest(minimalPRPayload, {}, "issues");
       const res = await POST(req);
       expect(res.status).toBe(200);
+      expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("returns 202 and queues a push event targeting the default branch (#2167)", async () => {
+      const pushPayload = JSON.stringify({
+        ref: "refs/heads/main",
+        before: "1111111111111111111111111111111111111111",
+        after: "2222222222222222222222222222222222222222",
+        deleted: false,
+        repository: {
+          id: 42,
+          name: "repo",
+          full_name: "acme/repo",
+          default_branch: "main",
+        },
+        installation: { id: 99 },
+      });
+      const req = makeRequest(pushPayload, {}, "push");
+      const res = await POST(req);
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledOnce();
+    });
+
+    it("returns 200 and ignores push events on non-default branches or branch deletions (#2167)", async () => {
+      const featurePush = JSON.stringify({
+        ref: "refs/heads/feature/x",
+        before: "1111111111111111111111111111111111111111",
+        after: "2222222222222222222222222222222222222222",
+        repository: {
+          id: 42,
+          name: "repo",
+          full_name: "acme/repo",
+          default_branch: "main",
+        },
+      });
+      const resFeature = await POST(makeRequest(featurePush, {}, "push"));
+      expect(resFeature.status).toBe(200);
+
+      const deletedPush = JSON.stringify({
+        ref: "refs/heads/main",
+        before: "1111111111111111111111111111111111111111",
+        after: "0000000000000000000000000000000000000000",
+        deleted: true,
+        repository: { id: 42, name: "repo", full_name: "acme/repo", default_branch: "main" },
+      });
+      const resDeleted = await POST(makeRequest(deletedPush, {}, "push"));
+      expect(resDeleted.status).toBe(200);
+
       expect(addWebhookJob).not.toHaveBeenCalled();
     });
 
@@ -1115,6 +1223,170 @@ describe("GitHub webhook route", () => {
       await handlePullRequestSynchronize(syncPayload, "delivery-uuid-99");
 
       expect(mockEnqueueSbomScan.mock.calls[0][1].jobId).not.toContain(":");
+    });
+  });
+
+  describe("merge_group event (#1864)", () => {
+    const mergeGroupPayload = JSON.stringify({
+      action: "checks_requested",
+      merge_group: {
+        head_sha: "head-sha-merge-123",
+        head_ref: "refs/heads/gh-readonly-queue/main/pr-42-base-sha-123",
+        base_sha: "base-sha-123",
+        base_ref: "refs/heads/main",
+      },
+      repository: {
+        id: 12345,
+        name: "test-repo",
+        full_name: "acme/test-repo",
+        owner: { login: "acme" },
+      },
+      installation: { id: 9876 },
+    });
+
+    it("enqueues a webhook job when action is checks_requested", async () => {
+      const req = makeRequest(mergeGroupPayload, {}, "merge_group");
+      const res = await POST(req);
+
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "merge_group",
+          payload: expect.objectContaining({
+            action: "checks_requested",
+            merge_group: expect.objectContaining({ head_sha: "head-sha-merge-123" }),
+          }),
+        }),
+        expect.any(Object),
+      );
+    });
+  });
+
+  describe("check_run and check_suite event routing (#1863)", () => {
+    beforeEach(() => {
+      process.env.GITHUB_APP_ID = "12345";
+    });
+
+    it("enqueues a job for check_run rerequested when created by SecureFlow", async () => {
+      const payload = JSON.stringify({
+        action: "rerequested",
+        check_run: {
+          id: 1001,
+          name: "SecureFlow Scan",
+          head_sha: "abc123",
+          app: { id: 12345, name: "SecureFlow" },
+          pull_requests: [{ number: 42, id: 99, head: { sha: "abc123" } }],
+        },
+        repository: { id: 1, full_name: "acme/repo", owner: { login: "acme" } },
+        installation: { id: 111 },
+      });
+
+      const req = makeRequest(payload, {}, "check_run");
+      const res = await POST(req);
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toMatchObject({ status: "queued" });
+      expect(addWebhookJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "check_run",
+          payload: expect.objectContaining({ action: "rerequested" }),
+        }),
+        expect.any(Object),
+      );
+    });
+
+    it("acknowledges with 200 without enqueuing when action is not checks_requested", async () => {
+      const untrackedPayload = JSON.stringify({
+        action: "destroyed",
+        merge_group: { head_sha: "head-123" },
+      });
+      const req = makeRequest(untrackedPayload, {}, "merge_group");
+      const res = await POST(req);
+
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.message).toBe("Action not tracked");
+      expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("ignores check_run actions other than rerequested", async () => {
+      const payload = JSON.stringify({
+        action: "completed",
+        check_run: { id: 1001, name: "SecureFlow Scan" },
+      });
+
+      const req = makeRequest(payload, {}, "check_run");
+      const res = await POST(req);
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ message: "Action not tracked" });
+      expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("ignores check_run not created by SecureFlow (foreign app or different check name)", async () => {
+      const foreignCheckPayload = JSON.stringify({
+        action: "rerequested",
+        check_run: {
+          id: 2002,
+          name: "codecov/patch",
+          app: { id: 9999, name: "Codecov" },
+        },
+      });
+
+      const req = makeRequest(foreignCheckPayload, {}, "check_run");
+      const res = await POST(req);
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        message: "Check run not created by SecureFlow ignored",
+      });
+      expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("enqueues a job for check_suite rerequested when app matches SecureFlow", async () => {
+      const payload = JSON.stringify({
+        action: "rerequested",
+        check_suite: {
+          id: 3003,
+          head_sha: "def456",
+          app: { id: 12345, name: "SecureFlow", slug: "secureflow" },
+          pull_requests: [{ number: 42, id: 99 }],
+        },
+        repository: { id: 1, full_name: "acme/repo" },
+        installation: { id: 111 },
+      });
+
+      const req = makeRequest(payload, {}, "check_suite");
+      const res = await POST(req);
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toMatchObject({ status: "queued" });
+      expect(addWebhookJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "check_suite",
+          payload: expect.objectContaining({ action: "rerequested" }),
+        }),
+        expect.any(Object),
+      );
+    });
+
+    it("ignores check_suite from foreign apps", async () => {
+      const foreignSuitePayload = JSON.stringify({
+        action: "rerequested",
+        check_suite: {
+          id: 4004,
+          app: { id: 8888, name: "Dependabot", slug: "dependabot" },
+        },
+      });
+
+      const req = makeRequest(foreignSuitePayload, {}, "check_suite");
+      const res = await POST(req);
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        message: "Check suite not created by SecureFlow ignored",
+      });
+      expect(addWebhookJob).not.toHaveBeenCalled();
     });
   });
 });

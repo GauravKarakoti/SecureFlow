@@ -159,6 +159,27 @@ serviceMonitor:
   bearerTokenSecret: {}
 
 # ----------------------------------------------------------------------------
+# Grafana Dashboard ConfigMap (#1784)
+# ----------------------------------------------------------------------------
+# Deploys a ConfigMap containing the exportable SecureFlow Grafana dashboard.
+# When kube-prometheus-stack (or any Grafana sidecar) is configured with
+# dashboard discovery enabled (label `grafana_dashboard: "1"`), it automatically
+# discovers and imports this dashboard into Grafana.
+grafanaDashboard:
+  # Set to true to deploy the Grafana dashboard ConfigMap. Disabled by default.
+  enabled: false
+
+  # Namespace to deploy the ConfigMap into.
+  # Defaults to the release namespace when empty.
+  namespace: ""
+
+  # Additional labels added to the ConfigMap (e.g. for folder or sidecar targeting).
+  # Example:
+  #   additionalLabels:
+  #     grafana_dashboard_folder: "Security"
+  additionalLabels: {}
+
+# ----------------------------------------------------------------------------
 # Background Worker (BullMQ Queues)
 # ----------------------------------------------------------------------------
 worker:
@@ -198,12 +219,46 @@ worker:
     maxReplicas: 10
     targetCPUUtilizationPercentage: 80
     targetMemoryUtilizationPercentage: 80
+    # Custom queue-depth based autoscaling trigger (#1797)
+    # Scales workers based on BullMQ scan queue depth from Prometheus / KEDA external metrics adapter.
+    queueTrigger:
+      enabled: false
+      metricName: secureflow_bullmq_scan_queue_waiting
+      targetAverageValue: 10
+      metricType: Value # Value or AverageValue
+
+  # Local AI Inference & VRAM Resource Limits (#1797)
+  # Enables dedicated local inference capabilities (e.g., Ollama or vLLM sidecar/cluster service)
+  # with VRAM concurrency thresholds and GPU resource reservations.
+  localInference:
+    enabled: false
+    url: "http://ollama.ai.svc.cluster.local:11434/v1"
+    model: "llama3"
+    fallbackModels: "llama3.2:3b,llama3.2:1b"
+    vramConcurrencyThreshold: 1
+    maxQueueWaitMs: 30000
+    resources:
+      limits:
+        nvidia.com/gpu: 1
+      requests:
+        nvidia.com/gpu: 1
 
   # Pod Disruption Budget for zero-downtime cluster maintenance & worker availability
   podDisruptionBudget:
     enabled: true
     minAvailable: 1
     # maxUnavailable: 1
+
+  # Graceful shutdown & lifecycle settings (#1894)
+  # terminationGracePeriodSeconds gives in-flight scans time to complete before Kubernetes sends SIGKILL.
+  # The worker defaults to a 25s internal grace period (WORKER_SHUTDOWN_TIMEOUT_MS), so 35s provides a safe buffer.
+  terminationGracePeriodSeconds: 35
+
+  # Container lifecycle hooks: preStop sleep allows endpoints to drain from kube-proxy before SIGTERM
+  lifecycle:
+    preStop:
+      exec:
+        command: ["/bin/sh", "-c", "sleep 2"]
 
   livenessProbe:
     httpGet:
@@ -309,7 +364,7 @@ retention:
     repository: secureflow/app
     pullPolicy: IfNotPresent
     tag: ""
-  command: ["node", "/app/scripts/retention.js"]
+  command: ["node", "/app/scripts/retention.js", "--apply"]
   resources:
     limits:
       cpu: 500m
@@ -570,5 +625,36 @@ limitRange:
 # ----------------------------------------------------------------------------
 networkPolicy:
   # Enable NetworkPolicy to restrict ingress to postgresql and redis pods
-  # strictly to app, worker, migration-job, and retention-cronjob pods.
+  # strictly to app, worker, migration-job, and retention-cronjob pods,
+  # and restrict worker egress to DNS, same-release DB/Redis, and explicitly
+  # whitelisted external API endpoints.
   enabled: false
+  # When enabled, workers allow only DNS, same-release in-cluster DB/Redis,
+  # and these explicit public IPv4 destinations. Empty = no external egress.
+  workerEgress:
+    # Explicitly whitelisted external API endpoints (e.g., LLM providers, container registries).
+    # Each entry defines a logical API service with its destination IPv4 CIDRs and ports.
+    whitelistedEndpoints: []
+    # Example production configuration:
+    #   - name: llm-providers
+    #     description: Groq / OpenAI API endpoints for AI security analysis
+    #     cidrs:
+    #       - "104.18.0.0/20"
+    #     ports: [443]
+    #   - name: container-registries
+    #     description: Container image registries for SBOM and vulnerability inspection (e.g., GHCR, Docker Hub)
+    #     cidrs:
+    #       - "140.82.112.0/20"
+    #     ports: [443]
+
+    # Additional custom Kubernetes NetworkPolicy egress rule objects (e.g. for external DBs or proxies).
+    extraEgressRules: []
+
+    # Flat list of public IPv4 CIDRs (retained for backward compatibility).
+    externalCIDRs: []
+    externalPorts: [443]
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+      ports: [53]

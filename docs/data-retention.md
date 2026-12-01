@@ -113,6 +113,7 @@ Total affected: 628
 
 Re-run with --apply to perform the purge.
 ```
+
 **Overriding the window.** `--days=<n>` applies one retention period to every
 target for that run, taking precedence over the per-target environment variables
 and `DATA_RETENTION_DAYS`. It must be a whole number between 1 and 3650. Combine
@@ -183,8 +184,8 @@ DATA_RETENTION_DAYS=90
 ```
 
 - When unset: retention deletion is disabled.
-- When set: older findings and audit logs can be cleaned up in batches via CLI (`npm run cleanup -- --apply`).
-- **Dry-run mode**: `npm run cleanup` reports counts of affected records and deletes nothing.
+- When set: older findings and audit logs can be cleaned up in batches via CLI (`npm run retention -- --apply`).
+- **Dry-run mode**: `npm run retention` reports counts of affected records and deletes nothing.
 - **Safety guarantee**: The cleanup never touches users, repositories, or policies.
 
 ---

@@ -1,11 +1,17 @@
-import { getAdminMetrics, getRecentAuditLogs } from "@/lib/actions/admin";
+import {
+  getAdminMetrics,
+  getRecentAuditLogs,
+  getGitHubAppPermissionAudit,
+} from "@/lib/actions/admin";
 import MetricsCard from "@/components/admin/MetricsCard";
 import AuditLogTable from "@/components/admin/AuditLogTable";
+import PermissionAuditBanner from "@/components/admin/PermissionAuditBanner";
 import { Users, GitPullRequest, History } from "lucide-react";
 
 export default async function AdminDashboard() {
   const metrics = await getAdminMetrics();
   const logs = await getRecentAuditLogs();
+  const permissionAudit = await getGitHubAppPermissionAudit();
 
   return (
     <div className="space-y-10 animate-in fade-in slide-in-from-bottom-2 duration-500">
@@ -20,6 +26,8 @@ export default async function AdminDashboard() {
           System-wide metrics and administrative analytics.
         </p>
       </div>
+
+      <PermissionAuditBanner auditResult={permissionAudit} />
 
       <div className="grid gap-6 md:grid-cols-3">
         <MetricsCard

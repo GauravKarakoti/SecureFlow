@@ -1,7 +1,17 @@
 import SettingsClient from "./settings-client";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { getSlackWebhook, getTeamsWebhook, getVoiceAlerts } from "@/lib/actions/settings";
+import {
+  getChatWebhookStatus,
+  getSlackWebhook,
+  getTeamsWebhook,
+  getVoiceAlerts,
+  getUserRepositoriesWithBadgeStatus,
+  getApiTokens,
+  getOutboundWebhooks,
+  getWeeklyDigestPreference,
+  getNotificationPreferences,
+} from "@/lib/actions/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -12,17 +22,39 @@ export default async function SettingsPage() {
     redirect("/api/auth/signin");
   }
 
-  const [initialWebhookUrl, initialTeamsWebhookUrl, initialVoiceAlertsEnabled] = await Promise.all([
+  const [
+    chatWebhookStatus,
+    initialWebhookUrl,
+    initialTeamsWebhookUrl,
+    initialVoiceAlertsEnabled,
+    initialRepositories,
+    initialApiTokens,
+    initialOutboundWebhooks,
+    initialWeeklyDigestEnabled,
+    initialNotificationPreferences,
+  ] = await Promise.all([
+    getChatWebhookStatus(),
     getSlackWebhook(),
     getTeamsWebhook(),
     getVoiceAlerts(),
+    getUserRepositoriesWithBadgeStatus(),
+    getApiTokens(),
+    getOutboundWebhooks(),
+    getWeeklyDigestPreference(),
+    getNotificationPreferences(),
   ]);
 
   return (
     <SettingsClient
+      initialChatWebhookStatus={chatWebhookStatus}
       initialWebhookUrl={initialWebhookUrl}
       initialTeamsWebhookUrl={initialTeamsWebhookUrl}
       initialVoiceAlertsEnabled={initialVoiceAlertsEnabled}
+      initialRepositories={initialRepositories}
+      initialApiTokens={initialApiTokens}
+      initialOutboundWebhooks={initialOutboundWebhooks}
+      initialWeeklyDigestEnabled={initialWeeklyDigestEnabled}
+      initialNotificationPreferences={initialNotificationPreferences}
     />
   );
 }

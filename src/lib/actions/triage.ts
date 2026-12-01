@@ -13,6 +13,12 @@ import {
   type DismissalReason,
 } from "@/lib/triage/statuses";
 import { validateExpiryDate } from "@/lib/triage/expiry";
+import { reconcileTriageVerdicts } from "@/lib/triage/reconcile";
+import {
+  dispatchOutboundWebhooksForUser,
+  buildFindingDismissedPayload,
+} from "@/lib/webhooks/outbound-dispatcher";
+import { can } from "@/lib/auth/permissions";
 
 export type TriageStatus = SharedTriageStatus;
 export type { DismissalReason };
@@ -34,6 +40,9 @@ export interface SetFindingStatusInput {
 export interface SetFindingStatusResult {
   ok: boolean;
   error?: string;
+  warning?: string;
+  updatedCount?: number;
+  skippedCount?: number;
 }
 
 export interface FindingTriageTarget {
@@ -72,20 +81,27 @@ export async function setFindingStatus(
     return { ok: false, error: "Invalid status" };
   }
 
-  // Dismissal validation: dismissing requires a non-empty note/reason
+  const isDismissing =
+    status === "DISMISSED" || status === "FALSE_POSITIVE" || status === "IGNORED";
+  const requiredAction = isDismissing ? "findings:dismiss" : "findings:restore";
+  if (!can(session.user, repositoryId, requiredAction)) {
+    return { ok: false, error: "Permission denied: your role does not allow triaging findings" };
+  }
+
+  // A category is required; the explanatory note is optional.
   let dismissalReason: DismissalReason | null = null;
   let dismissedAt: Date | null = null;
   let dismissedById: string | null = null;
 
   if (status === "DISMISSED" || status === "FALSE_POSITIVE" || status === "IGNORED") {
     if (status === "DISMISSED") {
-      if (!note) {
-        return { ok: false, error: "A note or explanation is required when dismissing a finding" };
+      if (typeof input.reason === "string" && input.reason.trim().length < 5) {
+        return { ok: false, error: "Reason must be at least 5 characters" };
       }
-      if (input.reason && !isDismissalReason(input.reason)) {
+      if (!input.reason || !isDismissalReason(input.reason)) {
         return { ok: false, error: "Invalid dismissal reason category" };
       }
-      dismissalReason = (input.reason as DismissalReason) ?? "FALSE_POSITIVE";
+      dismissalReason = input.reason;
       dismissedAt = new Date();
       dismissedById = userId;
     }
@@ -154,11 +170,35 @@ export async function setFindingStatus(
   });
 
   invalidateCachedUserFilters(userId);
-
   revalidatePath("/dashboard/findings");
   revalidatePath("/dashboard");
 
-  return { ok: true };
+  if (status === "DISMISSED") {
+    try {
+      await dispatchOutboundWebhooksForUser(userId, "finding.dismissed", () =>
+        buildFindingDismissedPayload({
+          repository: repo.fullName,
+          fingerprint,
+          status,
+          reason: dismissalReason,
+          dismissedAt: dismissedAt?.toISOString() ?? new Date().toISOString(),
+        }),
+      );
+    } catch (whErr) {
+      console.error("[Triage] Failed to dispatch outbound webhook for finding.dismissed:", whErr);
+    }
+  }
+
+  let warning: string | undefined;
+  try {
+    const result = await reconcileTriageVerdicts(repositoryId, [fingerprint]);
+    if (result.pending > 0)
+      warning = "Saved. The affected PR needs a new scan before its verdict updates.";
+  } catch {
+    warning = "Saved. The affected PR verdict will update after the next scan.";
+  }
+
+  return { ok: true, ...(warning ? { warning } : {}) };
 }
 
 function normalizeTriageTargets(items: FindingTriageTarget[] | undefined): FindingTriageTarget[] {
@@ -192,6 +232,16 @@ export async function setFindingStatuses(
     return { ok: false, error: "Invalid status" };
   }
 
+  const isDismissing =
+    input.status === "DISMISSED" || input.status === "FALSE_POSITIVE" || input.status === "IGNORED";
+  const requiredAction = isDismissing ? "findings:dismiss" : "findings:restore";
+  if (!can(session.user, null, requiredAction)) {
+    return {
+      ok: false,
+      error: "Permission denied: your role does not allow triaging findings",
+    };
+  }
+
   const items = normalizeTriageTargets(input.items);
   if (items.length === 0) {
     return { ok: false, error: "No findings selected" };
@@ -207,13 +257,13 @@ export async function setFindingStatuses(
   let dismissedById: string | null = null;
 
   if (input.status === "DISMISSED") {
-    if (!note) {
-      return { ok: false, error: "A note or explanation is required when dismissing a finding" };
+    if (!input.reason || (typeof input.reason === "string" && input.reason.trim().length < 5)) {
+      return { ok: false, error: "Reason must be at least 5 characters" };
     }
-    if (input.reason && !isDismissalReason(input.reason)) {
+    if (!isDismissalReason(input.reason)) {
       return { ok: false, error: "Invalid dismissal reason category" };
     }
-    dismissalReason = (input.reason as DismissalReason) ?? "FALSE_POSITIVE";
+    dismissalReason = input.reason;
     dismissedAt = new Date();
     dismissedById = userId;
   }
@@ -239,8 +289,19 @@ export async function setFindingStatuses(
     select: { id: true, fullName: true },
   });
 
-  if (repos.length !== repoIds.length) {
-    return { ok: false, error: "Repository not found" };
+  const accessibleRepoIds = new Set<string>(
+    repos.map((repo: { id: string; fullName: string }) => repo.id),
+  );
+  const accessibleItems = items.filter((item) => accessibleRepoIds.has(item.repositoryId));
+  const skippedCount = items.length - accessibleItems.length;
+
+  if (accessibleItems.length === 0) {
+    return {
+      ok: false,
+      error: "Repository not found",
+      skippedCount: items.length,
+      updatedCount: 0,
+    };
   }
 
   const repoName = new Map<string, string>(
@@ -248,7 +309,7 @@ export async function setFindingStatuses(
   );
 
   await prisma.$transaction(async (tx: TriageTransactionClient) => {
-    for (const item of items) {
+    for (const item of accessibleItems) {
       await tx.findingTriage.upsert({
         where: {
           repositoryId_fingerprint: {
@@ -304,5 +365,55 @@ export async function setFindingStatuses(
   revalidatePath("/dashboard/findings");
   revalidatePath("/dashboard");
 
-  return { ok: true };
+  if (status === "DISMISSED") {
+    const repoMap = new Map<string, string>(
+      (repos as any[]).map((r: any) => [String(r.id), String(r.fullName)]),
+    );
+    for (const item of accessibleItems) {
+      const repoFullName = repoMap.get(item.repositoryId) || "unknown";
+      try {
+        await dispatchOutboundWebhooksForUser(userId, "finding.dismissed", () =>
+          buildFindingDismissedPayload({
+            repository: repoFullName,
+            fingerprint: String(item.fingerprint),
+            status: String(status),
+            reason: dismissalReason,
+            dismissedAt: dismissedAt?.toISOString() ?? new Date().toISOString(),
+          }),
+        );
+      } catch (whErr) {
+        console.error("[Triage] Failed to dispatch outbound webhook for finding.dismissed:", whErr);
+      }
+    }
+  }
+
+  let warning: string | undefined;
+  if (skippedCount > 0) {
+    warning = `Updated ${accessibleItems.length} finding(s). Skipped ${skippedCount} finding(s) in repositories you cannot access.`;
+  }
+
+  const accessibleRepoIdsList = [...accessibleRepoIds];
+  for (const repositoryId of accessibleRepoIdsList) {
+    try {
+      const changed = accessibleItems.filter((item) => item.repositoryId === repositoryId);
+      const result = await reconcileTriageVerdicts(
+        repositoryId,
+        changed.map((item) => item.fingerprint),
+      );
+      if (result.pending > 0 && !warning) {
+        warning = "Saved. Some PRs need a new scan before their verdict updates.";
+      }
+    } catch {
+      if (!warning) {
+        warning = "Saved. Some PR verdicts will update after the next scan.";
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    updatedCount: accessibleItems.length,
+    skippedCount,
+    ...(warning ? { warning } : {}),
+  };
 }

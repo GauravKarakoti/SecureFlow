@@ -103,6 +103,7 @@ describe("getUserFindings", () => {
       type: "SECRET",
       severity: "HIGH",
       fileLocation: "src/app.ts",
+      language: "typescript",
       lineStart: 3,
       lineEnd: null,
       codeSnippet: "const key = ...",
@@ -116,8 +117,34 @@ describe("getUserFindings", () => {
       pullRequestNumber: 12,
       triageStatus: "IN_PROGRESS",
       triageNote: "on it",
+      triageReason: null,
+      triageExpiresAt: null,
+      assigneeId: null,
+      assignee: null,
+      resolvedAt: null,
+      resolvedCommitSha: null,
+      ageDays: expect.any(Number),
+      isOverdue: true,
+      noteCount: 0,
+      issueUrl: null,
+      tag: null,
+      isBaseline: false,
+      cwe: null,
     });
-    expect(result.findings[1]).toMatchObject({ triageStatus: "OPEN", triageNote: null });
+    expect(result.findings[1]).toMatchObject({
+      triageStatus: "OPEN",
+      triageNote: null,
+      noteCount: 0,
+    });
+  });
+
+  it("counts notes per finding and exposes noteCount (#1920)", async () => {
+    mockGetUserTriage.mockResolvedValue(triage());
+    stubCounts(1);
+    prismaMock.finding.findMany.mockResolvedValue([row("with-notes", { _count: { notes: 4 } })]);
+
+    const result = await getUserFindings();
+    expect(result.findings[0].noteCount).toBe(4);
   });
 
   it("returns the tiles, the page and the page count", async () => {
@@ -208,6 +235,41 @@ describe("getUserFindings", () => {
     const result = await getUserFindings();
 
     expect(result.findings[0].repositoryFullName).toBe("");
+  });
+
+  it("supports cursor-based pagination and returns nextCursor when items remain", async () => {
+    stubCounts(5);
+    prismaMock.finding.findMany.mockResolvedValueOnce([
+      row("f-1", { createdAt: new Date("2026-09-02T00:00:00Z") }),
+      row("f-2", { createdAt: new Date("2026-09-01T12:00:00Z") }),
+      row("f-3", { createdAt: new Date("2026-09-01T00:00:00Z") }),
+    ]);
+
+    const result = await getUserFindings({
+      cursor: "eyJjcmVhdGVkQXQiOiIyMDI2LTA5LTAyVDAwOjAwOjAwLjAwMFoiLCJpZCI6ImYtMCJ9",
+      pageSize: 2,
+    });
+
+    expect(result.findings).toHaveLength(2);
+    expect(result.nextCursor).toBeDefined();
+    expect(prismaMock.finding.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 3,
+      }),
+    );
+  });
+
+  it("handles cursor on last page returning null nextCursor", async () => {
+    stubCounts(1);
+    prismaMock.finding.findMany.mockResolvedValueOnce([row("f-1")]);
+
+    const result = await getUserFindings({
+      cursor: "eyJjcmVhdGVkQXQiOiIyMDI2LTA5LTAxVDAwOjAwOjAwLjAwMFoiLCJpZCI6ImYtMSJ9",
+      pageSize: 5,
+    });
+
+    expect(result.findings).toHaveLength(1);
+    expect(result.nextCursor).toBeNull();
   });
 });
 

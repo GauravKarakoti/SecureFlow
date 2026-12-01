@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import withBundleAnalyzer from "@next/bundle-analyzer";
 import {
   buildNextSecurityHeaderRules,
   securityHeaderOptionsFromEnv,
@@ -8,6 +9,13 @@ const isDockerBuild = process.env.DOCKER_BUILD === "true";
 
 const nextConfig: NextConfig = {
   ...(isDockerBuild ? { output: "standalone" as const } : {}),
+
+  turbopack: {
+    resolveAlias: {
+      "./threat-intel-feed.js": "./packages/cli/src/threat-intel-feed.ts",
+      "./threat-intel-cache.js": "./packages/cli/src/threat-intel-cache.ts",
+    },
+  },
 
   // Trace Prisma client artifacts into the standalone output
   outputFileTracingIncludes: {
@@ -63,4 +71,9 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+const withAnalyzer = withBundleAnalyzer({
+  enabled: process.env.ANALYZE === "true",
+  openAnalyzer: false,
+});
+
+export default withAnalyzer(nextConfig);

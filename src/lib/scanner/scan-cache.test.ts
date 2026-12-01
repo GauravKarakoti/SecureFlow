@@ -8,6 +8,7 @@ import {
   setCachedScan,
   invalidateScanCache,
   DEFAULT_SCAN_CACHE_TTL_SECONDS,
+  scanDetectionConfig,
 } from "./scan-cache";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 
@@ -41,6 +42,37 @@ describe("scan-cache", () => {
   ];
 
   describe("normalizeDiff & computeScanCacheHash", () => {
+    it("invalidates findings when detection configuration or revision changes", () => {
+      const base = { files: sampleFiles, activePolicies: samplePolicies };
+      const hash = computeScanCacheHash({ ...base, detectionConfig: { model: "a" } });
+      expect(computeScanCacheHash({ ...base, detectionConfig: { model: "b" } })).not.toBe(hash);
+      expect(
+        computeScanCacheHash({
+          ...base,
+          detectionConfig: { model: "a" },
+          detectorRevision: "next",
+        }),
+      ).not.toBe(hash);
+    });
+
+    it("canonicalizes nested configuration keys without changing rule precedence", () => {
+      const base = { files: sampleFiles, activePolicies: samplePolicies };
+      expect(computeScanCacheHash({ ...base, detectionConfig: { a: 1, b: { x: 2, y: 3 } } })).toBe(
+        computeScanCacheHash({ ...base, detectionConfig: { b: { y: 3, x: 2 }, a: 1 } }),
+      );
+      expect(computeScanCacheHash({ ...base, detectionConfig: { rules: [1, 2] } })).not.toBe(
+        computeScanCacheHash({ ...base, detectionConfig: { rules: [2, 1] } }),
+      );
+    });
+
+    it("includes model and environment-resolved limits but excludes publication settings", () => {
+      const before = scanDetectionConfig();
+      vi.stubEnv("AI_MODEL", "changed-model");
+      expect(scanDetectionConfig()).not.toEqual(before);
+      vi.unstubAllEnvs();
+      expect(scanDetectionConfig({ minCommentConfidence: "HIGH" })).toEqual(scanDetectionConfig());
+      expect(scanDetectionConfig({ contextLines: 0 })).not.toEqual(scanDetectionConfig());
+    });
     it("produces identical hashes for identical diffs regardless of file order", () => {
       const filesA: FileChange[] = [
         { filename: "a.ts", patch: "@@ -1,1 +1,2 @@\n+const a = 1;" },
@@ -167,6 +199,73 @@ describe("scan-cache", () => {
       };
     });
 
+    it.each([
+      [null],
+      [42],
+      [{ ...sampleFindings[0], severity: "UNKNOWN" }],
+      [{ ...sampleFindings[0], lineStart: -1 }],
+      [{ ...sampleFindings[0], codeSnippet: null }],
+      [{ ...sampleFindings[0], confidence: "certain" }],
+    ])("rejects malformed cache entries and falls back consistently %j", async (...entries) => {
+      const key = "malformed";
+      redisStorage.set(key, JSON.stringify({ findings: entries }));
+      dbStorage.set(key, {
+        findingsJson: JSON.stringify(sampleFindings),
+        expiresAt: new Date(Date.now() + 60000),
+      });
+      expect(await getCachedScan(key, { redisClient: mockRedis, db: mockDb })).toEqual(
+        sampleFindings,
+      );
+      mockDb.scanCache.update.mockClear();
+      dbStorage.set(key, {
+        findingsJson: JSON.stringify(entries),
+        expiresAt: new Date(Date.now() + 60000),
+      });
+      expect(await getCachedScan(key, { redisClient: mockRedis, db: mockDb })).toBeNull();
+      expect(mockDb.scanCache.update).not.toHaveBeenCalled();
+    });
+
+    it("preserves legacy Redis arrays and valid empty cache hits", async () => {
+      redisStorage.set("legacy", JSON.stringify(sampleFindings));
+      expect(await getCachedScan("legacy", { redisClient: mockRedis, db: mockDb })).toEqual(
+        sampleFindings,
+      );
+      redisStorage.set("empty", "[]");
+      expect(await getCachedScan("empty", { redisClient: mockRedis, db: mockDb })).toEqual([]);
+      expect(mockDb.scanCache.findUnique).not.toHaveBeenCalled();
+    });
+    it("preserves a refresh that wins the race with expired snapshot cleanup", async () => {
+      const key = "refresh-race";
+      const expiredAt = new Date(Date.now() - 1000);
+      dbStorage.set(key, { id: "old", findingsJson: "[]", expiresAt: expiredAt });
+      let cleanup!: () => void;
+      mockDb.scanCache.deleteMany.mockImplementation(
+        ({ where }: any) =>
+          new Promise((resolve) => {
+            cleanup = () => {
+              const current = dbStorage.get(where.cacheKey);
+              if (
+                current?.id === where.id &&
+                current?.expiresAt.getTime() === where.expiresAt.getTime()
+              )
+                dbStorage.delete(where.cacheKey);
+              resolve({ count: 0 });
+            };
+          }),
+      );
+      expect(await getCachedScan(key, { redisClient: null as any, db: mockDb })).toBeNull();
+      await setCachedScan(key, sampleFindings, 3600, { redisClient: null as any, db: mockDb });
+      cleanup();
+      expect(await getCachedScan(key, { redisClient: null as any, db: mockDb })).toEqual(
+        sampleFindings,
+      );
+    });
+
+    it("treats cleanup rejection as a nonfatal miss", async () => {
+      dbStorage.set("expired", { id: "old", findingsJson: "[]", expiresAt: new Date(0) });
+      mockDb.scanCache.deleteMany.mockRejectedValueOnce(new Error("database offline"));
+      expect(await getCachedScan("expired", { redisClient: null as any, db: mockDb })).toBeNull();
+    });
     it("returns null on cache miss", async () => {
       const key = scanCacheKey("non-existent-hash");
       const result = await getCachedScan(key, { redisClient: mockRedis, db: mockDb });
@@ -224,7 +323,9 @@ describe("scan-cache", () => {
 
       const result = await getCachedScan(key, { redisClient: null as any, db: mockDb });
       expect(result).toBeNull();
-      expect(mockDb.scanCache.delete).toHaveBeenCalledWith({ where: { cacheKey: key } });
+      expect(mockDb.scanCache.deleteMany).toHaveBeenCalledWith({
+        where: { id: "c-expired", cacheKey: key, expiresAt: expect.any(Date) },
+      });
     });
 
     it("invalidates cache entries on demand", async () => {

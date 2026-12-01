@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { SUPPRESSED_STATUSES } from "@/lib/triage/queries";
-import { SEVERITY_ORDER, STORED_SEVERITIES } from "@/lib/severity";
+import { STORED_SEVERITIES } from "@/lib/severity";
 import {
   typesMatchingSearch,
   DEFAULT_PAGE_SIZE,
@@ -17,6 +17,7 @@ import {
   hasActiveFilters,
   normalizeFindingsQuery,
   normalizeSearch,
+  parseDateParam,
   parseListParam,
   parseSeverityFilter,
   parseSort,
@@ -27,7 +28,6 @@ import {
   resolvePage,
   toSearchParams,
   totalPagesFor,
-  VALID_FINDING_TYPES,
 } from "./query";
 
 const CONTEXT = {
@@ -170,6 +170,44 @@ describe("parseSort", () => {
   });
 });
 
+describe("parseDateParam", () => {
+  it("parses valid ISO date YYYY-MM-DD", () => {
+    expect(parseDateParam("2026-11-15")).toBe("2026-11-15");
+    expect(parseDateParam("2026-01-01")).toBe("2026-01-01");
+  });
+
+  it("trims whitespace", () => {
+    expect(parseDateParam("  2026-11-15  ")).toBe("2026-11-15");
+  });
+
+  it("returns null for non-string or empty input", () => {
+    expect(parseDateParam(null)).toBeNull();
+    expect(parseDateParam(undefined)).toBeNull();
+    expect(parseDateParam("")).toBeNull();
+    expect(parseDateParam("   ")).toBeNull();
+    expect(parseDateParam(12345)).toBeNull();
+  });
+
+  it("returns null for malformed date formats", () => {
+    expect(parseDateParam("15-11-2026")).toBeNull();
+    expect(parseDateParam("2026/11/15")).toBeNull();
+    expect(parseDateParam("2026-11")).toBeNull();
+    expect(parseDateParam("not-a-date")).toBeNull();
+  });
+
+  it("returns null for invalid day or month without throwing", () => {
+    expect(parseDateParam("2026-13-01")).toBeNull();
+    expect(parseDateParam("2026-02-31")).toBeNull(); // February 31st does not exist
+    expect(parseDateParam("2026-00-10")).toBeNull();
+    expect(parseDateParam("2026-04-31")).toBeNull(); // April has 30 days
+  });
+
+  it("returns null for out-of-range years", () => {
+    expect(parseDateParam("1800-01-01")).toBeNull();
+    expect(parseDateParam("3000-01-01")).toBeNull();
+  });
+});
+
 describe("normalizeSearch", () => {
   it("returns null for anything empty", () => {
     // An empty-string search would build three `contains: ''` clauses that
@@ -196,6 +234,14 @@ describe("normalizeFindingsQuery", () => {
       repositoryId: null,
       search: null,
       sort: DEFAULT_SORT,
+      from: null,
+      to: null,
+      expiring: null,
+      assignee: null,
+      tab: null,
+      tag: null,
+      source: null,
+      pathPrefix: null,
     });
   });
 
@@ -221,6 +267,16 @@ describe("normalizeFindingsQuery", () => {
 
   it("treats a blank repository id as no filter", () => {
     expect(normalizeFindingsQuery({ repositoryId: "   " }).repositoryId).toBeNull();
+  });
+
+  it("normalizes cursor and limit options", () => {
+    const q1 = normalizeFindingsQuery({ cursor: "  abc  ", limit: 25 });
+    expect(q1.cursor).toBe("abc");
+    expect(q1.limit).toBe(25);
+
+    const q2 = normalizeFindingsQuery({ cursor: "   ", limit: null });
+    expect(q2.cursor).toBeNull();
+    expect(q2.limit).toBeNull();
   });
 
   it("is idempotent, so a normalized query can be fed straight back in", () => {
@@ -566,6 +622,10 @@ describe("searchParams round-trip", () => {
       severity: "DROP TABLE",
       sort: ["../../etc/passwd"],
       q: " ".repeat(50),
+      from: "invalid-date",
+      to: "2026-02-31",
+      token: "secret-bearer-token",
+      snippet: "API_KEY=xyz",
     });
 
     expect(parsed.page).toBe(1);
@@ -573,5 +633,206 @@ describe("searchParams round-trip", () => {
     expect(parsed.severity).toEqual([]);
     expect(parsed.sort).toBe(DEFAULT_SORT);
     expect(parsed.search).toBeNull();
+    expect(parsed.from).toBeNull();
+    expect(parsed.to).toBeNull();
+    // Sensitive keys in URL are completely ignored
+    expect((parsed as any).token).toBeUndefined();
+    expect((parsed as any).snippet).toBeUndefined();
+  });
+
+  it("handles valid date ranges and swaps when from > to", () => {
+    const parsed = fromSearchParams({
+      from: "2026-11-20",
+      to: "2026-11-10",
+    });
+
+    expect(parsed.from).toBe("2026-11-10");
+    expect(parsed.to).toBe("2026-11-20");
+  });
+
+  it("serialises date range filters into query params", () => {
+    const query = normalizeFindingsQuery({
+      from: "2026-11-01",
+      to: "2026-11-15",
+    });
+
+    const params = toSearchParams(query);
+    expect(params).toContain("from=2026-11-01");
+    expect(params).toContain("to=2026-11-15");
+  });
+
+  it("applies date range filter to where clause", () => {
+    const query = normalizeFindingsQuery({
+      from: "2026-11-01",
+      to: "2026-11-15",
+    });
+
+    const where = buildFindingsWhere(CONTEXT, query) as any;
+    expect(where.createdAt).toBeDefined();
+    expect(where.createdAt.gte).toEqual(new Date("2026-11-01T00:00:00.000Z"));
+    expect(where.createdAt.lte).toEqual(new Date("2026-11-15T23:59:59.999Z"));
+  });
+
+  it("marks hasActiveFilters true when date range is set", () => {
+    const q1 = normalizeFindingsQuery({ from: "2026-11-01" });
+    expect(hasActiveFilters(q1)).toBe(true);
+
+    const q2 = normalizeFindingsQuery({ to: "2026-11-15" });
+    expect(hasActiveFilters(q2)).toBe(true);
+  });
+});
+
+describe("Assignee filtering (#1921)", () => {
+  const ASSIGNEE_CONTEXT = {
+    userId: "user-1",
+    dismissedFingerprints: [],
+    assignedToMeFingerprints: ["fp-mine-1", "fp-mine-2"],
+    assignedFingerprints: ["fp-mine-1", "fp-mine-2", "fp-other-1"],
+  };
+
+  it("filters to findings assigned to session user when assignee is 'me'", () => {
+    const query = normalizeFindingsQuery({ assignee: "me" });
+    expect(query.assignee).toBe("me");
+
+    const where = buildFindingsWhere(ASSIGNEE_CONTEXT, query) as any;
+    expect(where.AND).toContainEqual({
+      fingerprint: { in: ["fp-mine-1", "fp-mine-2"] },
+    });
+  });
+
+  it("filters to unassigned findings when assignee is 'unassigned'", () => {
+    const query = normalizeFindingsQuery({ assignee: "unassigned" });
+    expect(query.assignee).toBe("unassigned");
+
+    const where = buildFindingsWhere(ASSIGNEE_CONTEXT, query) as any;
+    expect(where.AND).toContainEqual({
+      fingerprint: { notIn: ["fp-mine-1", "fp-mine-2", "fp-other-1"] },
+    });
+  });
+
+  it("parses assignee from searchParams", () => {
+    const q1 = fromSearchParams({ assignee: "me" });
+    expect(q1.assignee).toBe("me");
+
+    const q2 = fromSearchParams({ assignee: "assigned_to_me" });
+    expect(q2.assignee).toBe("me");
+
+    const q3 = fromSearchParams({ assignee: "unassigned" });
+    expect(q3.assignee).toBe("unassigned");
+
+    const q4 = fromSearchParams({ assignee: "unknown_value" });
+    expect(q4.assignee).toBeNull();
+  });
+
+  it("combines assignee filter with severity, type, and search filters", () => {
+    const query = normalizeFindingsQuery({
+      assignee: "me",
+      severity: ["CRITICAL"],
+      type: ["SECRET"],
+      search: "apiKey",
+    });
+
+    const where = buildFindingsWhere(ASSIGNEE_CONTEXT, query) as any;
+    expect(where.severity).toEqual({ in: ["CRITICAL"] });
+    expect(where.type).toEqual({ in: ["SECRET"] });
+    expect(where.AND).toContainEqual({
+      fingerprint: { in: ["fp-mine-1", "fp-mine-2"] },
+    });
+    expect(where.AND.some((clause: any) => clause.OR !== undefined)).toBe(true);
+  });
+
+  describe("Baseline scan filtering (#2011)", () => {
+    it("filters to BASELINE tag when tab is baseline", () => {
+      const query = normalizeFindingsQuery({ tab: "baseline" });
+      const where = buildFindingsWhere(CONTEXT, query) as any;
+      expect(where.tag).toBe("BASELINE");
+    });
+
+    it("filters to BASELINE tag when tag is explicitly BASELINE", () => {
+      const query = normalizeFindingsQuery({ tag: "BASELINE" });
+      const where = buildFindingsWhere(CONTEXT, query) as any;
+      expect(where.tag).toBe("BASELINE");
+    });
+
+    it("filters out BASELINE and POST_MERGE findings when tab is prs", () => {
+      const query = normalizeFindingsQuery({ tab: "prs" });
+      const where = buildFindingsWhere(CONTEXT, query) as any;
+      expect(where.OR).toEqual([{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }]);
+    });
+
+    it("round-trips tab and tag in searchParams", () => {
+      const q1 = fromSearchParams({ tab: "baseline", tag: "BASELINE" });
+      expect(q1.tab).toBe("baseline");
+      expect(q1.tag).toBe("BASELINE");
+
+      const params = toSearchParams(q1);
+      expect(params).toContain("tab=baseline");
+      expect(params).toContain("tag=BASELINE");
+    });
+
+    it("marks hasActiveFilters true when tab or tag is set", () => {
+      expect(hasActiveFilters(normalizeFindingsQuery({ tab: "baseline" }))).toBe(true);
+      expect(hasActiveFilters(normalizeFindingsQuery({ tag: "BASELINE" }))).toBe(true);
+    });
+  });
+
+  describe("Post-Merge scan filtering (#2167)", () => {
+    it("filters to POST_MERGE tag when tab is post_merge or post-merge", () => {
+      const q1 = normalizeFindingsQuery({ tab: "post_merge" });
+      expect((buildFindingsWhere(CONTEXT, q1) as any).tag).toBe("POST_MERGE");
+
+      const q2 = normalizeFindingsQuery({ tab: "post-merge" });
+      expect(q2.tab).toBe("post_merge");
+      expect((buildFindingsWhere(CONTEXT, q2) as any).tag).toBe("POST_MERGE");
+    });
+
+    it("filters to POST_MERGE tag when tag or source is explicitly POST_MERGE", () => {
+      const byTag = normalizeFindingsQuery({ tag: "post_merge" });
+      expect(byTag.tag).toBe("POST_MERGE");
+      expect((buildFindingsWhere(CONTEXT, byTag) as any).tag).toBe("POST_MERGE");
+
+      const bySource = normalizeFindingsQuery({ source: "post-merge" });
+      expect((buildFindingsWhere(CONTEXT, bySource) as any).tag).toBe("POST_MERGE");
+    });
+  });
+
+  describe("Path prefix filtering (#2018)", () => {
+    it("filters to root files when pathPrefix is (root)", () => {
+      const query = normalizeFindingsQuery({ pathPrefix: "(root)" });
+      const where = buildFindingsWhere(CONTEXT, query) as any;
+      expect(where.fileLocation).toEqual({
+        not: {
+          contains: "/",
+        },
+      });
+    });
+
+    it("filters with startsWith and equals when pathPrefix is a directory", () => {
+      const query = normalizeFindingsQuery({ pathPrefix: "src/lib" });
+      const where = buildFindingsWhere(CONTEXT, query) as any;
+      expect(where.fileLocation).toEqual({
+        OR: [{ startsWith: "src/lib/" }, { equals: "src/lib" }],
+      });
+    });
+
+    it("normalizes path with trailing slash", () => {
+      const query = normalizeFindingsQuery({ pathPrefix: "src/components/" });
+      const where = buildFindingsWhere(CONTEXT, query) as any;
+      expect(where.fileLocation).toEqual({
+        OR: [{ startsWith: "src/components/" }, { equals: "src/components" }],
+      });
+    });
+
+    it("round-trips path in searchParams", () => {
+      const q = fromSearchParams({ path: "src/lib/" });
+      expect(q.pathPrefix).toBe("src/lib/");
+      const params = toSearchParams(q);
+      expect(params).toContain("path=src%2Flib%2F");
+    });
+
+    it("marks hasActiveFilters true when pathPrefix is set", () => {
+      expect(hasActiveFilters(normalizeFindingsQuery({ pathPrefix: "src/" }))).toBe(true);
+      expect(hasActiveFilters(normalizeFindingsQuery({ pathPrefix: "(root)" }))).toBe(true);
+    });
   });
 });

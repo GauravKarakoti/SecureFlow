@@ -3,8 +3,17 @@
 import React from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { SeverityBadge } from "@/components/ui/severity-badge";
 import { SbomScanResult, VulnerabilityMatch } from "@/types/sbom";
-import { AlertCircle, CheckCircle, Package, ShieldAlert } from "lucide-react";
+import {
+  AlertCircle,
+  AlertOctagon,
+  AlertTriangle,
+  CheckCircle,
+  Package,
+  ShieldAlert,
+  XCircle,
+} from "lucide-react";
 
 interface SbomReportCardProps {
   result: SbomScanResult;
@@ -43,8 +52,17 @@ export function SbomReportCard({ result }: SbomReportCardProps) {
             <Package className="w-5 h-5 text-purple-500" />
             SBOM Dependency Scan
           </CardTitle>
-          <Badge variant="outline" className={badgeClass}>
-            {result.status}
+          <Badge variant="outline" role="status" className={`gap-1.5 ${badgeClass}`}>
+            {result.status === "CLEAN" ? (
+              <CheckCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : result.status === "WARNING" ? (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : result.status === "VULNERABLE" ? (
+              <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{result.status}</span>
           </Badge>
         </div>
       </CardHeader>
@@ -68,7 +86,9 @@ export function SbomReportCard({ result }: SbomReportCardProps) {
                   <span className="font-mono text-sm font-bold text-gray-900 dark:text-gray-100">
                     {vuln.dependency.name}@{vuln.dependency.version}
                   </span>
-                  <Badge className={severityColors[vuln.severity]}>{vuln.severity}</Badge>
+                  <SeverityBadge severity={vuln.severity} showCanonical>
+                    {vuln.severity}
+                  </SeverityBadge>
                 </div>
                 <p className="text-sm text-gray-700 dark:text-gray-300 mb-2">{vuln.description}</p>
                 <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">

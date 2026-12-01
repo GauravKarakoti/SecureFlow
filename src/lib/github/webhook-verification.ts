@@ -12,13 +12,18 @@
  */
 
 import { createHmac, timingSafeEqual } from "crypto";
+import { SCAN_CHECK_NAME } from "@/lib/scanner/check-run";
 
 /** Events the worker knows how to process. Anything else is acknowledged and dropped. */
 export const TRACKED_EVENTS = [
   "pull_request",
+  "push",
+  "merge_group",
   "installation",
   "installation_repositories",
   "branch_protection_rule",
+  "check_run",
+  "check_suite",
 ] as const;
 
 export type TrackedEvent = (typeof TRACKED_EVENTS)[number];
@@ -92,18 +97,52 @@ export function verifySignature(
   return timingSafeEqual(provided, expected);
 }
 
+export type WebhookSecretMatch = "current" | "previous" | null;
+
+/**
+ * Constant-time verification against current and optional previous secrets.
+ *
+ * Checks `currentSecret` first. If it matches, returns `"current"`.
+ * If it does not match and `previousSecret` is provided and non-empty,
+ * checks `previousSecret` using timingSafeEqual and returns `"previous"` on match.
+ * Otherwise returns `null`.
+ *
+ * Never reveals or logs secret values.
+ */
+export function verifyWebhookSignatureWithRotation(
+  payload: string | Buffer | Uint8Array,
+  currentSecret: string,
+  previousSecret: string | null | undefined,
+  signatureHex: string,
+): WebhookSecretMatch {
+  if (verifySignature(payload, currentSecret, signatureHex)) {
+    return "current";
+  }
+
+  const trimmedPrevious = previousSecret?.trim();
+  if (trimmedPrevious && verifySignature(payload, trimmedPrevious, signatureHex)) {
+    return "previous";
+  }
+
+  return null;
+}
+
 /**
  * Validates the GitHub webhook HMAC signature strictly using Node's crypto module
- * and timingSafeEqual.
+ * and timingSafeEqual. Supports optional previous secret for zero-downtime rotation.
  */
 export function validateWebhookSignature(
   payload: string | Buffer | Uint8Array,
   secret: string,
   signatureHeader: string | null | undefined,
+  previousSecret?: string | null,
 ): boolean {
   const signatureHex = parseGithubSignature(signatureHeader);
   if (!signatureHex) return false;
-  return verifySignature(payload, secret, signatureHex);
+  if (!previousSecret) {
+    return verifySignature(payload, secret, signatureHex);
+  }
+  return verifyWebhookSignatureWithRotation(payload, secret, previousSecret, signatureHex) !== null;
 }
 
 /** Read `GITHUB_WEBHOOK_MAX_BYTES`, falling back to the default for junk values. */
@@ -191,6 +230,76 @@ export function isTrackedEvent(event: string | null | undefined): event is Track
 }
 
 /**
+ * Determine whether a check run was created by SecureFlow (#1863).
+ *
+ * Matches on SCAN_CHECK_NAME ("SecureFlow Scan"). When configuredAppId is provided
+ * and the check run carries an app ID, it verifies the app ID matches.
+ */
+export function isSecureFlowCheckRun(
+  checkRun: unknown,
+  configuredAppId?: string | number | null,
+): boolean {
+  if (!checkRun || typeof checkRun !== "object") return false;
+  const cr = checkRun as Record<string, unknown>;
+
+  if (cr.name !== SCAN_CHECK_NAME) {
+    return false;
+  }
+
+  const rawAppId =
+    (cr.app as { id?: unknown } | undefined)?.id ??
+    ((cr.check_suite as Record<string, unknown> | undefined)?.app as { id?: unknown } | undefined)
+      ?.id;
+
+  if (configuredAppId !== undefined && configuredAppId !== null && configuredAppId !== "") {
+    const expectedId = Number(configuredAppId);
+    if (Number.isFinite(expectedId) && rawAppId !== undefined && rawAppId !== null) {
+      const actualId = Number(rawAppId);
+      if (Number.isFinite(actualId)) {
+        return actualId === expectedId;
+      }
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Determine whether a check suite belongs to SecureFlow (#1863).
+ *
+ * Matches on configuredAppId when provided, falling back to name/slug match.
+ */
+export function isSecureFlowCheckSuite(
+  checkSuite: unknown,
+  configuredAppId?: string | number | null,
+): boolean {
+  if (!checkSuite || typeof checkSuite !== "object") return false;
+  const cs = checkSuite as Record<string, unknown>;
+
+  const app = cs.app as { id?: unknown; name?: unknown; slug?: unknown } | undefined;
+  if (!app) return false;
+
+  if (configuredAppId !== undefined && configuredAppId !== null && configuredAppId !== "") {
+    const expectedId = Number(configuredAppId);
+    if (Number.isFinite(expectedId) && app.id !== undefined && app.id !== null) {
+      const actualId = Number(app.id);
+      if (Number.isFinite(actualId)) {
+        return actualId === expectedId;
+      }
+    }
+  }
+
+  if (typeof app.name === "string" && app.name.toLowerCase().includes("secureflow")) {
+    return true;
+  }
+  if (typeof app.slug === "string" && app.slug.toLowerCase().includes("secureflow")) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Validate a delivery ID.
  *
  * The route used to forward `req.headers.get('x-github-delivery')` verbatim,
@@ -256,12 +365,18 @@ export interface WebhookAdmission {
 export function admitWebhook(options: {
   payloadText: string;
   secret: string | undefined;
+  previousSecret?: string | null;
   signatureHeader: string | null | undefined;
   deliveryHeader: string | null | undefined;
   contentLength?: string | number | null;
   maxBytes?: number;
 }):
-  | { ok: true; deliveryId: string; payload: Record<string, unknown> }
+  | {
+      ok: true;
+      deliveryId: string;
+      payload: Record<string, unknown>;
+      matchedSecret: "current" | "previous";
+    }
   | ({ ok: false } & WebhookAdmission) {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_WEBHOOK_BYTES;
 
@@ -288,7 +403,14 @@ export function admitWebhook(options: {
     return { ok: false, status: 401, message: "Missing or invalid x-hub-signature-256 header" };
   }
 
-  if (!verifySignature(options.payloadText, options.secret, signatureHex)) {
+  const matchedSecret = verifyWebhookSignatureWithRotation(
+    options.payloadText,
+    options.secret,
+    options.previousSecret,
+    signatureHex,
+  );
+
+  if (!matchedSecret) {
     return { ok: false, status: 401, message: "Invalid GitHub webhook signature" };
   }
 
@@ -297,8 +419,14 @@ export function admitWebhook(options: {
     return { ok: false, status: 400, message: parsed.reason };
   }
 
-  return { ok: true, deliveryId, payload: parsed.payload };
+  return { ok: true, deliveryId, payload: parsed.payload, matchedSecret };
 }
+
+export {
+  resolveWebhookSecrets,
+  recordWebhookSecretRotation,
+  DEFAULT_WEBHOOK_SECRET_GRACE_PERIOD_SECONDS,
+} from "./webhook-secret-store";
 
 export {
   recordWebhookDelivery,

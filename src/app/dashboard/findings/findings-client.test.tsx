@@ -3,7 +3,7 @@
  */
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import React from "react";
 import FindingsClient from "./findings-client";
 
@@ -156,5 +156,161 @@ describe("FindingsClient Component (#633)", () => {
     render(<FindingsClient {...defaultProps} findings={[]} total={0} />);
     expect(screen.getByRole("button", { name: /Export CSV/ })).toBeDisabled();
     expect(screen.queryByRole("link", { name: /Export CSV/ })).toBeNull();
+  });
+
+  it("links Export JSON to the server export with format=json and current filters and sorting, minus paging", () => {
+    currentParams = new URLSearchParams("severity=CRITICAL&sort=oldest&page=3&pageSize=100");
+    try {
+      render(<FindingsClient {...defaultProps} total={340} />);
+      const link = screen.getByRole("link", { name: /Export JSON/ });
+      expect(link).toHaveAttribute(
+        "href",
+        "/api/findings/export?severity=CRITICAL&sort=oldest&format=json",
+      );
+      expect(link).toHaveAttribute("download");
+    } finally {
+      currentParams = new URLSearchParams();
+    }
+  });
+
+  it("disables Export JSON when nothing matches", () => {
+    render(<FindingsClient {...defaultProps} findings={[]} total={0} />);
+    expect(screen.getByRole("button", { name: /Export JSON/ })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: /Export JSON/ })).toBeNull();
+  });
+
+  it("renders themed Heist Risk Score and Vault Integrity Status metrics (#1711)", () => {
+    render(<FindingsClient {...defaultProps} />);
+    expect(screen.getByText("Heist Risk Score")).toBeInTheDocument();
+    expect(screen.getByText("Vault Integrity Status")).toBeInTheDocument();
+  });
+
+  it("links Shareable Report to the HTML report export with active query filters", () => {
+    currentParams = new URLSearchParams("severity=CRITICAL&q=token");
+    try {
+      render(<FindingsClient {...defaultProps} total={12} />);
+      const link = screen.getByRole("link", { name: /Shareable Report/ });
+      expect(link).toHaveAttribute(
+        "href",
+        "/api/findings/export?severity=CRITICAL&q=token&format=html",
+      );
+      expect(link).toHaveAttribute("target", "_blank");
+    } finally {
+      currentParams = new URLSearchParams();
+    }
+  });
+
+  it("renders 'resolved by commit abc1234' badge when finding is resolved (#1869)", () => {
+    const resolvedFinding: any = {
+      id: "f-resolved",
+      type: "SECRET",
+      severity: "HIGH",
+      fileLocation: "src/auth/token.ts",
+      codeSnippet: "API_KEY = 'secret'",
+      explanation: "Hardcoded secret.",
+      remediation: "Move to env.",
+      promptInjectionSuspected: false,
+      fingerprint: "fp-res-1",
+      createdAt: new Date("2026-11-18T10:00:00Z"),
+      repositoryId: "repo-1",
+      repositoryFullName: "acme/api",
+      pullRequestNumber: 42,
+      triageStatus: "RESOLVED",
+      resolvedCommitSha: "abc1234567890",
+    };
+
+    render(<FindingsClient {...defaultProps} findings={[resolvedFinding]} total={1} />);
+    expect(screen.getByText("resolved by commit abc1234")).toBeInTheDocument();
+  });
+
+  it("renders expiry date badge on finding with triageExpiresAt (#1890)", () => {
+    const futureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expiringFinding: any = {
+      id: "f-expiring",
+      type: "SECRET",
+      severity: "MEDIUM",
+      fileLocation: "src/auth/key.ts",
+      codeSnippet: "KEY = 'test'",
+      explanation: "Test secret.",
+      remediation: "Remove.",
+      promptInjectionSuspected: false,
+      fingerprint: "fp-exp-1",
+      createdAt: new Date(),
+      repositoryId: "repo-1",
+      repositoryFullName: "acme/api",
+      pullRequestNumber: 1,
+      triageStatus: "DISMISSED",
+      triageExpiresAt: futureDate,
+    };
+
+    render(<FindingsClient {...defaultProps} findings={[expiringFinding]} total={1} />);
+    expect(
+      screen.getByText(new RegExp(`expires on ${futureDate.toLocaleDateString()}`)),
+    ).toBeInTheDocument();
+  });
+
+  it("renders note badge when finding was auto-reopened from expired dismissal (#1890)", () => {
+    const reopenedFinding: any = {
+      id: "f-reopened",
+      type: "VULNERABILITY",
+      severity: "HIGH",
+      fileLocation: "src/api/handler.ts",
+      codeSnippet: "vuln()",
+      explanation: "SQL injection.",
+      remediation: "Use params.",
+      promptInjectionSuspected: false,
+      fingerprint: "fp-reopened-1",
+      createdAt: new Date(),
+      repositoryId: "repo-1",
+      repositoryFullName: "acme/api",
+      pullRequestNumber: 1,
+      triageStatus: "OPEN",
+      triageNote: "previous dismissal expired on 2026-11-20",
+    };
+
+    render(<FindingsClient {...defaultProps} findings={[reopenedFinding]} total={1} />);
+    expect(screen.getByText(/previous dismissal expired on 2026-11-20/)).toBeInTheDocument();
+  });
+
+  it("renders note count badge when finding has notes (#1920)", () => {
+    const findingWithNotes: any = {
+      ...mockFindings[0],
+      noteCount: 3,
+    };
+
+    render(<FindingsClient {...defaultProps} findings={[findingWithNotes]} total={1} />);
+
+    const badge = screen.getByTestId("finding-note-count");
+    expect(badge).toBeInTheDocument();
+    expect(badge).toHaveTextContent("3");
+    expect(badge).toHaveAttribute("title", "3 reviewer notes");
+  });
+
+  it("preserves active page and query filters in finding detail links via returnTo", () => {
+    currentParams = new URLSearchParams("page=3&pageSize=50&severity=HIGH");
+    render(<FindingsClient {...defaultProps} />);
+
+    const detailLinks = screen.getAllByRole("link", { name: /details/i });
+    expect(detailLinks[0]).toHaveAttribute(
+      "href",
+      "/dashboard/findings/f-1?returnTo=%2Fdashboard%2Ffindings%3Fpage%3D3%26pageSize%3D50%26severity%3DHIGH",
+    );
+    currentParams = new URLSearchParams();
+  });
+
+  it("renders skeleton rows when changing page size or loading a new page", () => {
+    render(<FindingsClient {...defaultProps} total={100} pageSize={20} />);
+
+    // Change page size via the pagination selector
+    const pageSizeSelect = screen.getByRole("combobox", { name: /rows per page/i });
+    fireEvent.change(pageSizeSelect, { target: { value: "50" } });
+
+    // Verify skeleton loading container and rows are displayed
+    const skeletonContainer = screen.getByTestId("findings-skeleton-loading");
+    expect(skeletonContainer).toBeInTheDocument();
+    expect(skeletonContainer).toHaveAttribute("aria-busy", "true");
+
+    const skeletonRows = screen.getAllByTestId("finding-skeleton-row");
+    expect(skeletonRows.length).toBeGreaterThan(0);
   });
 });

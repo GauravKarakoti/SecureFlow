@@ -1,12 +1,31 @@
+import fs from "node:fs";
 import { z } from "genkit";
 import { getAiInstance, getDefaultModelRef } from "@/ai/genkit";
-import { isRateLimitError, isTimeoutError } from "@/ai/resilience";
-import { queryLiveThreatIntelligence } from "../../../cli/src/threat-intel";
+import {
+  isRateLimitError,
+  isTimeoutError,
+  isVramConcurrencyError,
+  getModelCircuitBreaker,
+  CircuitBreakerError,
+  CircuitState,
+} from "@/ai/resilience";
+import {
+  InsufficientVRAMError,
+  insufficientVramMessage,
+  isInsufficientMemoryError,
+  resolveLocalFallbackModels,
+  resolveLocalModelConfig,
+} from "@/ai/local-model";
+import { queryLiveThreatIntelligence } from "../../../packages/cli/src/threat-intel";
+import { detectPromptInjection } from "./security-helpers";
+import { verifyPatchInTempCopy, type PatchVerificationResult } from "@/lib/patch/patch-verifier";
 
 const PatchInputSchema = z.object({
   vulnerableCode: z.string(),
   findingDescription: z.string(),
   filePath: z.string(),
+  originalContent: z.string().optional(),
+  verifyPatch: z.boolean().optional(),
 });
 
 export const PatchOutputSchema = z.object({
@@ -25,7 +44,12 @@ export type RemediationFailureReason = "rate_limit" | "timeout" | "unavailable";
  * callers (and the UI) can tell a rate limit from any other failure. It is not part
  * of `PatchOutputSchema`, so it is never sent to the model as part of the schema.
  */
-export type PatchResult = PatchOutput & { failureReason?: RemediationFailureReason };
+export type PatchResult = PatchOutput & {
+  failureReason?: RemediationFailureReason;
+  verified?: boolean;
+  readyFix?: boolean;
+  note?: string;
+};
 
 const FALLBACK_BASE = "The AI remediation service is temporarily unavailable";
 const FALLBACK_TAIL =
@@ -107,24 +131,224 @@ Provide ONLY the unified diff patch that fixes this issue securely. Do not inclu
 
   let failureReason: RemediationFailureReason = "unavailable";
 
+  // Wrap AI inference call with circuit breaker to prevent blocking during provider outages (#1768)
+  const modelKey =
+    typeof activeModel === "string" ? activeModel : (activeModel as any)?.name || "default";
+  const localConfig = resolveLocalModelConfig();
+  const localFallbackRefs = localConfig
+    ? resolveLocalFallbackModels().map((model) => `openai/${model}`)
+    : [];
+  const modelsToTry: unknown[] = [
+    activeModel,
+    ...localFallbackRefs.filter((ref) => ref !== activeModel && ref !== modelKey),
+  ];
+  let selectedModel: unknown = activeModel;
+  let selectedBreaker = getModelCircuitBreaker(modelKey);
+  const modelsAttempted: string[] = [];
+
   try {
-    const { output } = await retryWithBackoff(() =>
-      activeAi.generate({
-        model: activeModel as Awaited<Parameters<typeof activeAi.generate>[0]>["model"],
-        prompt,
-        output: { schema: PatchOutputSchema, format: "json" },
-      }),
-    );
+    let output: PatchOutput | null = null;
+    for (let i = 0; i < modelsToTry.length; i++) {
+      const candidate = modelsToTry[i];
+      const candidateKey =
+        typeof candidate === "string" ? candidate : (candidate as any)?.name || "default";
+      const candidateBreaker = getModelCircuitBreaker(candidateKey);
+      modelsAttempted.push(candidateKey);
+
+      try {
+        output = await candidateBreaker.execute(async () => {
+          const res = await retryWithBackoff(() =>
+            activeAi.generate({
+              model: candidate as Awaited<Parameters<typeof activeAi.generate>[0]>["model"],
+              prompt,
+              output: { schema: PatchOutputSchema, format: "json" },
+            }),
+          );
+          return res.output;
+        });
+        selectedModel = candidate;
+        selectedBreaker = candidateBreaker;
+        break;
+      } catch (candidateErr) {
+        const hasNext = i < modelsToTry.length - 1;
+        if (
+          hasNext &&
+          (isInsufficientMemoryError(candidateErr) ||
+            isVramConcurrencyError(candidateErr) ||
+            candidateErr instanceof CircuitBreakerError)
+        ) {
+          console.warn(
+            `[LOCAL_AI] Remediation model ${candidateKey} unavailable under memory/circuit pressure. Switching to ${String(modelsToTry[i + 1])}`,
+          );
+          continue;
+        }
+        throw candidateErr;
+      }
+    }
 
     if (output) {
-      return output;
+      if (
+        detectPromptInjection(output.explanation || "") ||
+        detectPromptInjection(output.patchDiff || "")
+      ) {
+        console.warn("[REMEDIATION] Prompt injection detected in AI patch output");
+        return {
+          patchDiff: "",
+          explanation:
+            "Generated patch was discarded due to detected prompt injection or security boundary violation.",
+          failureReason: "unavailable",
+          verified: false,
+          readyFix: false,
+          note: "Prompt injection detected in generated patch.",
+        };
+      }
+
+      // If verification is disabled or no patch diff was generated, return as-is
+      if (validatedInput.verifyPatch === false || !output.patchDiff || !output.patchDiff.trim()) {
+        return {
+          ...output,
+          verified: false,
+          readyFix: false,
+        };
+      }
+
+      // Determine original file content for temporary copy verification
+      let originalContent = validatedInput.originalContent;
+      let realWorkspacePath: string | undefined;
+      if (!originalContent) {
+        if (fs.existsSync(validatedInput.filePath)) {
+          try {
+            originalContent = fs.readFileSync(validatedInput.filePath, "utf8");
+            realWorkspacePath = validatedInput.filePath;
+          } catch {
+            // Fallback to vulnerable code if unreadable
+          }
+        }
+      }
+      if (!originalContent) {
+        originalContent = validatedInput.vulnerableCode;
+      }
+
+      // Verify patch against isolated temporary copy
+      const verification = await verifyPatchInTempCopy({
+        filePath: validatedInput.filePath,
+        originalContent,
+        patchDiff: output.patchDiff,
+        realWorkspacePath,
+      });
+
+      if (verification.verified) {
+        return {
+          patchDiff: output.patchDiff,
+          explanation: output.explanation,
+          verified: true,
+          readyFix: true,
+        };
+      }
+
+      // Verification failed: Retry once with the error as feedback
+      console.warn(
+        `[REMEDIATION] Patch verification failed (${verification.error}). Retrying once with error feedback...`,
+      );
+
+      const retryPrompt = `${prompt}
+
+IMPORTANT: The previous patch failed automated verification:
+${verification.error}
+
+Please provide a corrected unified diff patch that:
+1. Applies cleanly to the original file without any context or line mismatches.
+2. Produces valid, error-free syntax for ${verification.language || "the language"}.
+Provide ONLY the corrected raw unified diff patch and a brief 1-sentence explanation.`;
+
+      let retryOutput: PatchOutput | null = null;
+      try {
+        retryOutput = await selectedBreaker.execute(async () => {
+          const res = await retryWithBackoff(() =>
+            activeAi.generate({
+              model: selectedModel as Awaited<Parameters<typeof activeAi.generate>[0]>["model"],
+              prompt: retryPrompt,
+              output: { schema: PatchOutputSchema, format: "json" },
+            }),
+          );
+          return res.output;
+        });
+      } catch (retryErr) {
+        console.warn("[REMEDIATION] Retry patch generation failed:", retryErr);
+      }
+
+      if (retryOutput && retryOutput.patchDiff && retryOutput.patchDiff.trim()) {
+        if (
+          detectPromptInjection(retryOutput.explanation || "") ||
+          detectPromptInjection(retryOutput.patchDiff || "")
+        ) {
+          console.warn("[REMEDIATION] Prompt injection detected in retry AI patch output");
+          return {
+            patchDiff: "",
+            explanation:
+              "Generated patch was discarded due to detected prompt injection or security boundary violation.",
+            failureReason: "unavailable",
+            verified: false,
+            readyFix: false,
+            note: "Prompt injection detected in generated patch.",
+          };
+        }
+
+        const retryVerification = await verifyPatchInTempCopy({
+          filePath: validatedInput.filePath,
+          originalContent,
+          patchDiff: retryOutput.patchDiff,
+          realWorkspacePath,
+        });
+
+        if (retryVerification.verified) {
+          return {
+            patchDiff: retryOutput.patchDiff,
+            explanation: retryOutput.explanation,
+            verified: true,
+            readyFix: true,
+          };
+        }
+      }
+
+      // If retry still fails, show the finding without a patch and a short note
+      const shortNote = `Patch verification failed (${verification.error || "unable to apply cleanly or parse syntax"}). No ready fix available.`;
+      return {
+        patchDiff: "",
+        explanation: output.explanation,
+        verified: false,
+        readyFix: false,
+        note: shortNote,
+      };
     }
   } catch (error) {
-    failureReason = classifyFailure(error);
-    console.warn(
-      `[REMEDIATION] AI provider unavailable (${failureReason}), using static fallback:`,
-      error,
-    );
+    if (isInsufficientMemoryError(error)) {
+      const vramMsg =
+        error instanceof InsufficientVRAMError
+          ? error.message
+          : insufficientVramMessage(modelsAttempted.length > 0 ? modelsAttempted : [modelKey]);
+      console.warn(`[LOCAL_AI] ${vramMsg}`);
+      return {
+        patchDiff: "",
+        explanation: `The AI remediation service is temporarily unavailable: ${vramMsg}`,
+        failureReason: "unavailable",
+        note: vramMsg,
+      };
+    }
+
+    if (error instanceof CircuitBreakerError) {
+      failureReason = "unavailable";
+      console.warn(
+        `[REMEDIATION] Circuit breaker open for model ${modelKey}; failing fast with static template:`,
+        error.message,
+      );
+    } else {
+      failureReason = classifyFailure(error);
+      console.warn(
+        `[REMEDIATION] AI provider unavailable (${failureReason}), using static fallback:`,
+        error,
+      );
+    }
   }
 
   return {

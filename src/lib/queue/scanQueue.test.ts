@@ -20,7 +20,8 @@ const { mockQueueInstance, MockQueue, mockPrisma } = vi.hoisted(() => {
 
   const mockPrisma = {
     scanJob: {
-      create: vi.fn(),
+      createMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
     },
@@ -55,83 +56,61 @@ describe("scanQueue", () => {
   });
 
   describe("enqueueScan", () => {
-    it("creates a ScanJob record and enqueues the job", async () => {
-      const mockScanJob = { id: "scan-123", status: "PENDING", totalFiles: 5 };
-      mockPrisma.scanJob.create.mockResolvedValue(mockScanJob);
+    const data = {
+      scanJobId: "",
+      repositoryId: "repo-1",
+      installationId: 12345,
+      repositoryFullName: "owner/repo",
+      prNumber: 42,
+      headSha: "abc123",
+      fileChanges: [],
+      activePolicies: [],
+      customIgnores: [],
+      customPlaceholders: [],
+    };
 
-      const result = await enqueueScan({
-        scanJobId: "",
-        repositoryId: "repo-1",
-        installationId: 12345,
-        repositoryFullName: "owner/repo",
-        prNumber: 42,
-        headSha: "abc123",
-        fileChanges: [{ filename: "test.ts", patch: "+code" }],
-        activePolicies: [],
-        customIgnores: [],
-        customPlaceholders: [],
-      });
-
-      expect(result.scanJobId).toBe("scan-123");
-      expect(result.jobId).toContain("scan-");
-      expect(mockPrisma.scanJob.create).toHaveBeenCalledWith({
-        data: {
-          repositoryId: "repo-1",
-          status: "PENDING",
-          totalFiles: 1,
-          scannedFiles: 0,
-          vulnerabilitiesFound: 0,
-        },
-      });
+    beforeEach(() => {
+      mockPrisma.scanJob.createMany.mockResolvedValue({ count: 1 });
+      mockPrisma.scanJob.findUniqueOrThrow.mockResolvedValue({ status: "PENDING" });
     });
 
-    it("marks the ScanJob FAILED and rethrows when queue add fails", async () => {
-      mockPrisma.scanJob.create.mockResolvedValue({ id: "scan-456" });
-      mockPrisma.scanJob.update.mockResolvedValue({});
-      mockQueueInstance.add.mockRejectedValueOnce(new Error("Redis down"));
-
-      await expect(
-        enqueueScan({
-          scanJobId: "",
-          repositoryId: "repo-1",
-          installationId: 12345,
-          repositoryFullName: "owner/repo",
-          prNumber: 42,
-          headSha: "abc123",
-          fileChanges: [{ filename: "test.ts", patch: "+code" }],
-          activePolicies: [],
-          customIgnores: [],
-          customPlaceholders: [],
-        }),
-      ).rejects.toThrow("Redis down");
-
-      expect(mockPrisma.scanJob.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "scan-456" },
-          data: expect.objectContaining({ status: "FAILED" }),
-        }),
-      );
+    it("uses the same database and BullMQ identity for concurrent equivalent requests", async () => {
+      const results = await Promise.all([
+        enqueueScan({ ...data, deliveryId: "first" }),
+        enqueueScan({ ...data, deliveryId: "second" }),
+      ]);
+      expect(results[0]).toEqual(results[1]);
+      for (const [claim] of mockPrisma.scanJob.createMany.mock.calls) {
+        expect(claim).toMatchObject({ data: { id: results[0]!.scanJobId }, skipDuplicates: true });
+      }
+      for (const [, payload, options] of mockQueueInstance.add.mock.calls) {
+        expect(payload.scanJobId).toBe(results[0]!.scanJobId);
+        expect(options.jobId).toBe(results[0]!.jobId);
+      }
     });
 
-    it("still rethrows the original error if marking FAILED also fails", async () => {
-      mockPrisma.scanJob.create.mockResolvedValue({ id: "scan-789" });
-      mockPrisma.scanJob.update.mockRejectedValueOnce(new Error("DB down"));
-      mockQueueInstance.add.mockRejectedValueOnce(new Error("Redis down"));
+    it("keeps different revisions, policy inputs, and rescan requests separate", async () => {
+      const jobs = await Promise.all([
+        enqueueScan(data),
+        enqueueScan({ ...data, headSha: "another-head" }),
+        enqueueScan({ ...data, activePolicies: [{ description: "different policy" }] }),
+        enqueueScan(data, { jobId: "explicit-rescan" }),
+      ]);
+      expect(new Set(jobs.map(({ scanJobId }) => scanJobId)).size).toBe(4);
+    });
 
-      await expect(
-        enqueueScan({
-          scanJobId: "",
-          repositoryId: "repo-1",
-          installationId: 12345,
-          repositoryFullName: "owner/repo",
-          prNumber: 42,
-          headSha: "abc123",
-          fileChanges: [],
-          activePolicies: [],
-          customIgnores: [],
-          customPlaceholders: [],
-        }),
-      ).rejects.toThrow("Redis down");
+    it("repairs a pending row by submitting the same queue identity after Redis returns", async () => {
+      mockQueueInstance.add.mockRejectedValueOnce(new Error("Redis unavailable"));
+      await expect(enqueueScan(data)).rejects.toThrow("Redis unavailable");
+      const result = await enqueueScan(data);
+      expect(mockQueueInstance.add.mock.calls[0]?.[2]).toMatchObject({ jobId: result.jobId });
+      expect(mockQueueInstance.add.mock.calls[1]?.[2]).toMatchObject({ jobId: result.jobId });
+    });
+
+    it("does not enqueue a completed scan again after BullMQ removes its job", async () => {
+      mockPrisma.scanJob.findUniqueOrThrow.mockResolvedValue({ status: "COMPLETED" });
+      await enqueueScan(data);
+      expect(mockQueueInstance.add).not.toHaveBeenCalled();
     });
   });
 

@@ -2,6 +2,8 @@
 
 import prisma from "@/lib/prisma";
 import { webhookQueue, webhookDLQ, addWebhookJob } from "@/lib/queue/webhookQueue";
+import { resolveInstallationConcurrencyLimit } from "@/lib/queue/fair-scheduler";
+import { scanQueue } from "@/lib/queue/scanQueue";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
@@ -136,23 +138,7 @@ async function readDlqJobs(): Promise<{ jobs: DlqJobLike[]; truncated: boolean }
   return { jobs: truncated ? fetched.slice(0, DLQ_READ_LIMIT) : fetched, truncated };
 }
 
-/**
- * Requeue one DLQ entry.
- *
- * Two things changed from the original `addWebhookJob(job.data.data)`:
- *
- * 1. The payload is validated first, so a malformed entry is skipped rather
- *    than enqueued as `undefined` — which the worker cannot process, so it
- *    failed three more times and was routed straight back to the DLQ.
- * 2. The entry is removed from the DLQ *before* it is added to the main queue,
- *    and the add carries the delivery-derived `jobId`. The old order was
- *    add-then-remove with no id: a failure between the two left the job in both
- *    queues, and nothing downstream deduped it because the dedupe key was
- *    missing.
- *
- * Removing first means the worst case is a lost requeue the operator can
- * observe and retry, instead of a silent duplicate scan.
- */
+/** Keep recovery data until the delivery-keyed main queue accepts the replay. */
 async function requeueOne(job: DlqJobLike): Promise<DlqJobResult> {
   const descriptor = describeDlqJob(job);
   const payload = extractWebhookPayload(job.data);
@@ -166,8 +152,8 @@ async function requeueOne(job: DlqJobLike): Promise<DlqJobResult> {
   }
 
   try {
-    await job.remove();
     await addWebhookJob(payload, requeueOptionsFor(payload));
+    await job.remove();
     return { descriptor, outcome: "processed" };
   } catch (err) {
     return {
@@ -194,13 +180,18 @@ async function deleteOne(job: DlqJobLike): Promise<DlqJobResult> {
   }
 }
 
-export async function getQueueMetrics(): Promise<{
+export interface QueueMetrics {
   waiting: number;
   active: number;
   completed: number;
   failed: number;
   delayed: number;
-}> {
+  queueDepthPerInstallation?: Record<string, number>;
+  activePerInstallation?: Record<string, number>;
+  installationConcurrencyLimit?: number;
+}
+
+export async function getQueueMetrics(): Promise<QueueMetrics> {
   await requireAdmin();
 
   if (isMockMode()) {
@@ -210,6 +201,15 @@ export async function getQueueMetrics(): Promise<{
       completed: 15,
       failed: 0,
       delayed: 0,
+      queueDepthPerInstallation: {
+        "12345678": 2,
+        "87654321": 0,
+      },
+      activePerInstallation: {
+        "12345678": 1,
+        "87654321": 0,
+      },
+      installationConcurrencyLimit: resolveInstallationConcurrencyLimit(),
     };
   }
 
@@ -222,12 +222,55 @@ export async function getQueueMetrics(): Promise<{
   );
   const dlqCounts = await webhookDLQ.getJobCounts("waiting");
 
+  // Both queues are shared across worker replicas. Limit payload reads on this
+  // dashboard request and include delayed and prioritized jobs in the backlog.
+  const backlog = ["waiting", "prioritized", "delayed"] as const;
+  const samples = await Promise.allSettled([
+    webhookQueue.getJobs([...backlog], 0, DLQ_READ_LIMIT - 1),
+    scanQueue.getJobs([...backlog], 0, DLQ_READ_LIMIT - 1),
+    webhookQueue.getJobs(["active"], 0, DLQ_READ_LIMIT - 1),
+    scanQueue.getJobs(["active"], 0, DLQ_READ_LIMIT - 1),
+  ] as const);
+
+  function add(counts: Record<string, number>, id: unknown) {
+    if ((typeof id === "string" && /^\d+$/.test(id)) || Number.isSafeInteger(id)) {
+      const key = String(id);
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+  }
+  function readWebhookInstallation(payload?: Record<string, unknown>) {
+    const installation = payload?.installation;
+    return installation && typeof installation === "object" && "id" in installation
+      ? installation.id
+      : undefined;
+  }
+  const queueDepthPerInstallation: Record<string, number> = {};
+  const activePerInstallation: Record<string, number> = {};
+  for (const [counts, webhook, scan] of [
+    [queueDepthPerInstallation, samples[0], samples[1]],
+    [activePerInstallation, samples[2], samples[3]],
+  ] as const) {
+    if (webhook.status === "fulfilled") {
+      for (const job of webhook.value ?? []) add(counts, readWebhookInstallation(job.data.payload));
+    }
+    if (scan.status === "fulfilled") {
+      for (const job of scan.value ?? []) add(counts, job.data.installationId);
+    }
+  }
+  for (const sample of samples) {
+    if (sample.status === "rejected")
+      console.warn("[Queue] Could not sample scan jobs", sample.reason);
+  }
+
   return {
     waiting: counts.waiting || 0,
     active: counts.active || 0,
     completed: counts.completed || 0,
     failed: dlqCounts.waiting || 0,
     delayed: counts.delayed || 0,
+    queueDepthPerInstallation,
+    activePerInstallation,
+    installationConcurrencyLimit: resolveInstallationConcurrencyLimit(),
   };
 }
 
@@ -240,7 +283,31 @@ export async function getQueueJobs(state: QueueJobState, limit = 200) {
   // not, so with NEXT_PUBLIC_MOCK_DB set the page rendered its metrics and then
   // threw the moment the jobs table opened, reaching for a Redis connection
   // that was never configured.
-  if (isMockMode()) return [];
+  if (isMockMode()) {
+    if (process.env.E2E_MOCK_QUEUE_JOB === "true" && state === "waiting") {
+      return [
+        {
+          id: "mock-queue-job-1",
+          name: "process-webhook",
+          data: {
+            event: "pull_request",
+            deliveryId: "e2e-queue-delivery-001",
+            payload: {
+              action: "opened",
+              repository: { full_name: "mock-owner/queue-test-repo" },
+            },
+          },
+          timestamp: Date.now(),
+          processedOn: null,
+          finishedOn: null,
+          progress: null,
+          attemptsMade: 0,
+          failedReason: null,
+        },
+      ].slice(0, limit);
+    }
+    return [];
+  }
 
   const bounded = Math.min(Math.max(limit, 1), DLQ_READ_LIMIT);
   const jobs = await webhookQueue.getJobs([state], 0, bounded - 1);

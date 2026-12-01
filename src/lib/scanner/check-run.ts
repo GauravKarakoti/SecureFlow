@@ -40,6 +40,14 @@ export interface ScanCheckParams {
   fileCount: number;
   notice?: string;
   findings?: readonly unknown[] | null;
+  checkRunId?: number;
+  emptyReason?: string;
+  isPartial?: boolean;
+  unscannedFiles?: Array<{ filename: string; reason: string }> | string[];
+  conclusion?: "success" | "action_required" | "failure" | "neutral" | "skipped";
+  isOverridden?: boolean;
+  overrideReason?: string;
+  overrideActor?: string;
 }
 
 /**
@@ -172,20 +180,48 @@ export function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
 }
 
 export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams) {
+  const isZeroScan = p.fileCount === 0 || !!p.emptyReason;
+  const isPartial = p.isPartial === true;
+  const emptyReason = p.emptyReason || "no changed files";
+
   const annotations = buildCheckAnnotations(p.findings);
   const batches = chunkArray(annotations, ANNOTATION_BATCH_SIZE);
   const firstBatch = batches[0];
 
-  const summary =
-    `SecureFlow detected ${p.findingsCount} potential security issues across ${p.fileCount} analyzed file(s).` +
-    (p.notice ? `\n\n${p.notice}` : "");
+  let summary = isZeroScan
+    ? `Nothing to scan: ${emptyReason}.` + (p.notice ? `\n\n${p.notice}` : "")
+    : `SecureFlow detected ${p.findingsCount} potential security issues across ${p.fileCount} analyzed file(s).` +
+      (p.notice ? `\n\n${p.notice}` : "");
+
+  if (isPartial && p.unscannedFiles && p.unscannedFiles.length > 0) {
+    summary += `\n\n### ⚠️ Partial Scan — Unscanned Files (${p.unscannedFiles.length})\n`;
+    summary += `The scan time budget was reached or files were skipped. The following file(s) were not scanned:\n`;
+    for (const f of p.unscannedFiles) {
+      const name = typeof f === "string" ? f : f.filename;
+      const reason = typeof f === "string" ? "scan timeout budget exceeded" : f.reason;
+      summary += `- \`${name}\`: ${reason}\n`;
+    }
+  }
+
+  const outputTitle = p.isOverridden
+    ? `Policy Decision: OVERRIDDEN (Passed with override: ${p.overrideReason || "Approved"})`
+    : isPartial
+      ? `Policy Decision: PARTIAL (${p.findingsCount} issues in ${p.fileCount} analyzed files)`
+      : isZeroScan
+        ? "Nothing to scan"
+        : `Policy Decision: ${String(p.decision)}`;
+
+  if (p.isOverridden) {
+    const overrideBanner = `> ⚠️ **OVERRIDDEN**: This check passed via emergency break-glass override.\n> **Authorized by:** @${p.overrideActor || "authorized-user"}\n> **Reason:** ${p.overrideReason || "Emergency release override"}\n\n`;
+    summary = overrideBanner + summary;
+  }
 
   const output: {
     title: string;
     summary: string;
     annotations?: CheckAnnotation[];
   } = {
-    title: `Policy Decision: ${String(p.decision)}`,
+    title: outputTitle,
     summary,
   };
 
@@ -193,19 +229,38 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
     output.annotations = firstBatch;
   }
 
-  const result = await octokit.rest.checks.create({
-    owner: p.owner,
-    repo: p.repo,
-    name: SCAN_CHECK_NAME,
-    head_sha: p.headSha,
-    status: "completed",
-    conclusion: checkRunConclusion(p.decision),
-    output,
-  });
+  const conclusion =
+    p.conclusion ?? (isZeroScan || isPartial ? "neutral" : checkRunConclusion(p.decision));
 
-  const checkRunId =
-    (result as { data?: { id?: number }; id?: number } | undefined)?.data?.id ??
-    (result as { id?: number } | undefined)?.id;
+  let result: unknown;
+  let checkRunId = p.checkRunId;
+
+  if (checkRunId && typeof octokit.rest.checks.update === "function") {
+    result = await octokit.rest.checks.update({
+      owner: p.owner,
+      repo: p.repo,
+      check_run_id: checkRunId,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "completed",
+      conclusion,
+      output,
+    });
+  } else {
+    result = await octokit.rest.checks.create({
+      owner: p.owner,
+      repo: p.repo,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "completed",
+      conclusion,
+      output,
+    });
+
+    checkRunId =
+      (result as { data?: { id?: number }; id?: number } | undefined)?.data?.id ??
+      (result as { id?: number } | undefined)?.id;
+  }
 
   if (checkRunId && typeof octokit.rest.checks.update === "function") {
     for (let i = 1; i < batches.length; i++) {
@@ -214,7 +269,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
         repo: p.repo,
         check_run_id: checkRunId,
         output: {
-          title: `Policy Decision: ${String(p.decision)}`,
+          title: isZeroScan ? "Nothing to scan" : `Policy Decision: ${String(p.decision)}`,
           summary,
           annotations: batches[i],
         },
@@ -228,8 +283,24 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
 /** Fail-closed: a scan that crashed must not look like a pass. */
 export async function postScanErrorCheckRun(
   octokit: ChecksClient,
-  p: { owner: string; repo: string; headSha: string; reason: string },
+  p: { owner: string; repo: string; headSha: string; reason: string; checkRunId?: number },
 ) {
+  if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
+    return octokit.rest.checks.update({
+      owner: p.owner,
+      repo: p.repo,
+      check_run_id: p.checkRunId,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "completed",
+      conclusion: "failure",
+      output: {
+        title: "Scan could not complete",
+        summary: `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${p.reason}`,
+      },
+    });
+  }
+
   return octokit.rest.checks.create({
     owner: p.owner,
     repo: p.repo,
@@ -241,5 +312,98 @@ export async function postScanErrorCheckRun(
       title: "Scan could not complete",
       summary: `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${p.reason}`,
     },
+  });
+}
+
+/**
+ * Marks a check run as neutral or cancelled when an in-flight scan is interrupted
+ * by worker shutdown, reschedule, or termination (#1894).
+ * Ensures pull requests are never left with a check run stuck in "in progress".
+ */
+export async function postScanCancelledCheckRun(
+  octokit: ChecksClient,
+  p: {
+    owner: string;
+    repo: string;
+    headSha: string;
+    reason?: string;
+    checkRunId?: number;
+    conclusion?: "neutral" | "cancelled";
+  },
+) {
+  const conclusion = p.conclusion ?? "neutral";
+  const reason =
+    p.reason ??
+    "The scan worker was terminated (e.g. during deployment, autoscaling, or node drain) before the scan could complete. The scan has been re-queued.";
+
+  const output = {
+    title: "Scan Interrupted",
+    summary: `SecureFlow could not complete the scan because the worker container was stopped.\n\n${reason}`,
+  };
+
+  if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
+    return octokit.rest.checks.update({
+      owner: p.owner,
+      repo: p.repo,
+      check_run_id: p.checkRunId,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "completed",
+      conclusion,
+      output,
+    });
+  }
+
+  return octokit.rest.checks.create({
+    owner: p.owner,
+    repo: p.repo,
+    name: SCAN_CHECK_NAME,
+    head_sha: p.headSha,
+    status: "completed",
+    conclusion,
+    output,
+  });
+}
+
+/**
+ * Posts or updates a neutral check run when a PR scan is skipped early (#1982).
+ * e.g. for draft PRs or excluded bot authors configured in .secureflow.json.
+ */
+export async function postScanSkippedCheckRun(
+  octokit: ChecksClient,
+  p: {
+    owner: string;
+    repo: string;
+    headSha: string;
+    reason: string;
+    checkRunId?: number;
+  },
+) {
+  const output = {
+    title: "SecureFlow — Scan Skipped",
+    summary: p.reason,
+  };
+
+  if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
+    return octokit.rest.checks.update({
+      owner: p.owner,
+      repo: p.repo,
+      check_run_id: p.checkRunId,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "completed",
+      conclusion: "neutral",
+      output,
+    });
+  }
+
+  return octokit.rest.checks.create({
+    owner: p.owner,
+    repo: p.repo,
+    name: SCAN_CHECK_NAME,
+    head_sha: p.headSha,
+    status: "completed",
+    conclusion: "neutral",
+    output,
   });
 }

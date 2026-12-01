@@ -165,6 +165,73 @@ describe("findingCreateInput", () => {
   it("turns an empty snippet into null", () => {
     expect(findingCreateInput(finding({ codeSnippet: "" })).codeSnippet).toBeNull();
   });
+
+  it("defaults suppressionStatus and suppressionRuleId to null when omitted", () => {
+    const input = findingCreateInput(finding());
+    expect(input.suppressionStatus).toBeNull();
+    expect(input.suppressionRuleId).toBeNull();
+  });
+
+  it("resolves and populates cwe on finding create input (#2008)", () => {
+    const inputWithCwe = findingCreateInput(finding({ type: "Secret" }));
+    expect(inputWithCwe.cwe).toBe("CWE-798");
+
+    const inputExplicit = findingCreateInput(finding({ cwe: "CWE-89" }));
+    expect(inputExplicit.cwe).toBe("CWE-89");
+
+    const inputUnknown = findingCreateInput(finding({ type: "UnknownWhateverType" }));
+    expect(inputUnknown.cwe).toBeNull();
+  });
+
+  it("persists suppressionStatus and suppressionRuleId when set", () => {
+    const input = findingCreateInput(
+      finding({
+        suppressionStatus: "SUPPRESSED_BY_RULE",
+        suppressionRuleId: "rule-123",
+      }),
+    );
+    expect(input.suppressionStatus).toBe("SUPPRESSED_BY_RULE");
+    expect(input.suppressionRuleId).toBe("rule-123");
+  });
+
+  it("encrypts codeSnippet and explanation when encryption is enabled (#2016)", () => {
+    process.env.ENCRYPTION_ENABLED = "true";
+    process.env.ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    process.env.ENCRYPTION_KEY_ID = "v1";
+
+    const input = findingCreateInput(
+      finding({
+        codeSnippet: "const secretKey = 'sk-12345';",
+        explanation: "Exposed API key.",
+      }),
+    );
+
+    expect(input.encryptionKeyId).toBe("v1");
+    expect(input.codeSnippet).not.toContain("sk-12345");
+    expect(input.codeSnippet?.startsWith("enc:v1:aes-256-gcm:")).toBe(true);
+    expect(input.explanation).not.toContain("Exposed API key");
+    expect(input.explanation?.startsWith("enc:v1:aes-256-gcm:")).toBe(true);
+
+    delete process.env.ENCRYPTION_ENABLED;
+    delete process.env.ENCRYPTION_KEY;
+    delete process.env.ENCRYPTION_KEY_ID;
+  });
+
+  it("leaves codeSnippet and explanation plaintext when encryption is disabled (#2016)", () => {
+    delete process.env.ENCRYPTION_ENABLED;
+    delete process.env.ENCRYPTION_KEY;
+
+    const input = findingCreateInput(
+      finding({
+        codeSnippet: "const val = 123;",
+        explanation: "Normal explanation.",
+      }),
+    );
+
+    expect(input.encryptionKeyId).toBeNull();
+    expect(input.codeSnippet).toBe("const val = 123;");
+    expect(input.explanation).toBe("Normal explanation.");
+  });
 });
 
 describe("storedRiskScore", () => {
@@ -221,6 +288,21 @@ describe("scanResultCreateData", () => {
     expect(data.findings.create).toHaveLength(2);
     expect(data.riskScore).toBe(storedRiskScore(active));
     expect(data.riskScore).toBeLessThan(storedRiskScore([...active, ...suppressed]));
+  });
+
+  it("stores the scanned head and trusted gate for later triage reconciliation", () => {
+    const gateConfig = { blockOn: "HIGH", reviewOn: "MEDIUM" };
+    const data = scanResultCreateData({
+      pullRequestId: "pr-1",
+      headSha: "abc123",
+      gateConfig,
+      decision: "BLOCKED",
+      scoredFindings: active,
+      findingsToPersist: active,
+    });
+
+    expect(data.headSha).toBe("abc123");
+    expect(data.gateConfig).toEqual(gateConfig);
   });
 
   it("carries the pull request id through unchanged", () => {

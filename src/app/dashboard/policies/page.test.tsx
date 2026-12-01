@@ -20,6 +20,9 @@ vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT:${url}`);
   }),
+  useRouter: () => ({
+    refresh: vi.fn(),
+  }),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -39,6 +42,10 @@ vi.mock("@/lib/armor/iq", () => ({
     isConfigured: vi.fn(),
     compileToArmorIQPolicy: vi.fn(),
   },
+}));
+
+vi.mock("./policy-effectiveness-card", () => ({
+  PolicyEffectivenessCard: () => <div data-testid="policy-effectiveness-card" />,
 }));
 
 vi.mock("./policy-card", () => ({

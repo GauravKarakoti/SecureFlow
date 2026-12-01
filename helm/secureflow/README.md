@@ -22,6 +22,83 @@ This chart provisions and orchestrates the complete SecureFlow topology:
 
 ## Quickstart
 
+### Worker egress isolation & hardening (#1755, #1767)
+
+When `networkPolicy.enabled: true` is set, the chart enforces a **default-deny** egress policy for backend worker pods (`*-worker-egress`), blocking all outbound external connections unless explicitly whitelisted.
+
+By default, worker pods retain outbound access only to:
+1. **Cluster DNS**: UDP/TCP port `53` to the configured DNS namespace and pod selector (`kube-system` / `k8s-app: kube-dns`).
+2. **In-Cluster PostgreSQL**: TCP port `5432` (automatically permitted when `postgresql.enabled: true`).
+3. **In-Cluster Redis**: TCP port `6379` (automatically permitted when `redis.enabled: true`).
+
+All other outbound traffic — including arbitrary internet destinations, cloud instance metadata services (`169.254.169.254/32`, `168.63.129.16/32`), and internal private subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) — is strictly dropped by the CNI.
+
+To allow workers to perform vulnerability scans, query LLMs, inspect container images, and communicate with external services, operators must configure explicitly whitelisted endpoints via `networkPolicy.workerEgress.whitelistedEndpoints`:
+
+```yaml
+networkPolicy:
+  enabled: true
+  workerEgress:
+    # Explicitly whitelisted external API endpoints
+    whitelistedEndpoints:
+      - name: llm-providers
+        description: "Inference endpoints for AI vulnerability explanations (Groq, OpenAI)"
+        cidrs:
+          - "104.18.0.0/20" # Example: Cloudflare CDN CIDR for api.groq.com
+        ports: [443]
+
+      - name: container-registries
+        description: "Registries for image layer extraction and SBOM generation (GHCR, Docker Hub)"
+        cidrs:
+          - "140.82.112.0/20" # Example: GitHub CIDR for ghcr.io
+        ports: [443]
+
+      - name: github-api
+        description: "GitHub REST API and raw file diff downloads"
+        cidrs:
+          - "140.82.112.0/20"
+        ports: [443]
+
+    # Additional custom Kubernetes egress rules (e.g. for external VPC databases or proxies)
+    extraEgressRules:
+      - to:
+          - ipBlock:
+              cidr: "10.0.10.0/24" # Private VPC database subnet
+        ports:
+          - protocol: TCP
+            port: 5432
+
+    # Cluster DNS service configuration
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+      ports: [53]
+```
+
+### Required Egress Traffic Rules Reference
+
+The following table summarizes the egress traffic destinations required by SecureFlow worker pods for standard and enterprise operations:
+
+| Destination / Service | Purpose | Protocol / Port | Configuration Parameter | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Cluster DNS** (`CoreDNS` / `kube-dns`) | Hostname resolution for external and internal services | UDP/TCP `53` | `networkPolicy.workerEgress.dns` | Must match your Kubernetes distribution's DNS namespace and pod labels (e.g., `coredns` in EKS/k3s). |
+| **In-Cluster PostgreSQL** | Audit logs, policies, findings | TCP `5432` | `postgresql.enabled: true` | Automatically permitted to same-release PostgreSQL StatefulSet. |
+| **In-Cluster Redis** | Asynchronous scan queues & state | TCP `6379` | `redis.enabled: true` | Automatically permitted to same-release Redis StatefulSet. |
+| **External Managed PostgreSQL** | AWS RDS, Neon, Google Cloud SQL | TCP `5432` | `networkPolicy.workerEgress.extraEgressRules` | Required when `postgresql.enabled: false`. Scope CIDR to your private database subnet. |
+| **External Managed Redis** | AWS ElastiCache, Upstash, Redis Cloud | TCP `6379` / `6380` (TLS) | `networkPolicy.workerEgress.extraEgressRules` | Required when `redis.enabled: false`. Scope CIDR to your private cache subnet. |
+| **LLM Inference Providers** | The Professor AI security engine (Groq, OpenAI, Anthropic) | TCP `443` | `workerEgress.whitelistedEndpoints` | Whitelist provider IP ranges (e.g. Cloudflare IP blocks for Groq `api.groq.com`). |
+| **Container Image Registries** | Container image layer scanning and SBOM generation (GHCR, Docker Hub, ECR) | TCP `443` | `workerEgress.whitelistedEndpoints` | Whitelist registry IP ranges (e.g. GitHub IP meta for `ghcr.io`, Docker Hub IPs). |
+| **GitHub API & Git Content** | Webhook verification, PR diffs, commit checks, security alerts | TCP `443` | `workerEgress.whitelistedEndpoints` | Whitelist ranges from [GitHub Meta API](https://api.github.com/meta) (`api`, `git`, `web`). |
+| **Outbound Webhooks** | High-severity finding notifications (Slack, Discord, custom SIEM) | TCP `443` | `workerEgress.whitelistedEndpoints` | Whitelist notification gateway IPs when webhook alerts are enabled. |
+
+> **Security Note:** Kubernetes `NetworkPolicy` operates on Layer 3 / Layer 4 (IP addresses and CIDR blocks), not DNS domain names (FQDNs). 
+> - Always specify the narrowest stable public IPv4 CIDRs available. 
+> - The chart's template compiler automatically validates CIDR formats and **strictly rejects** attempts to whitelist private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) or cloud metadata (`169.254.169.254/32`, `168.63.129.16/32`) addresses in `whitelistedEndpoints`.
+> - If your organization utilizes dynamic IP endpoints or requires domain-level (FQDN) filtering, deploy an egress proxy (e.g., Envoy, Squid) or a CNI with L7 egress policy support (e.g., Cilium `CiliumNetworkPolicy`, Calico GlobalNetworkPolicy).
+
+Enforcement requires a NetworkPolicy-capable CNI (e.g., Calico, Cilium, AWS VPC CNI with network policies enabled, Azure NPM). Kubernetes policies are additive: audit any cluster-wide default policies to ensure worker isolation is not unintentionally weakened. Rendered-chart tests verify configuration syntax, schema conformance, and selector contracts. See upstream [Kubernetes NetworkPolicy documentation](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
+
 ### 1. Add and inspect the chart
 
 ```bash
@@ -128,6 +205,37 @@ redis:
   enabled: false
   external:
     url: "rediss://:your-redis-password@redis.internal.yourdomain.com:6379/0"
+
+# Enforce least-privilege network policies & worker egress hardening (#1767)
+networkPolicy:
+  enabled: true
+  workerEgress:
+    whitelistedEndpoints:
+      - name: llm-providers
+        description: "Groq / OpenAI inference API endpoints for AI scanning"
+        cidrs:
+          - "104.18.0.0/20"
+        ports: [443]
+      - name: container-registries
+        description: "Container registries for vulnerability and SBOM analysis (GHCR, Docker Hub)"
+        cidrs:
+          - "140.82.112.0/20"
+        ports: [443]
+      - name: github-api
+        description: "GitHub API and raw blob fetching for PR analysis"
+        cidrs:
+          - "140.82.112.0/20"
+        ports: [443]
+    # Allow worker egress to private VPC managed database and Redis subnets
+    extraEgressRules:
+      - to:
+          - ipBlock:
+              cidr: "10.0.10.0/24" # Private VPC subnet for external PostgreSQL and Redis
+        ports:
+          - protocol: TCP
+            port: 5432
+          - protocol: TCP
+            port: 6379
 ```
 
 Apply the deployment:
@@ -152,44 +260,70 @@ carries the `secureflow-metrics: "true"` label and the named port
 `service.portName`, which the optional ServiceMonitor selects, so each app pod
 is scraped once. The Service type and port come from `app.service.*`.
 
-| Parameter                    | Description                                     | Default          |
-| ---------------------------- | ----------------------------------------------- | ---------------- |
-| `app.replicaCount`           | Number of Next.js app replicas                  | `2`              |
-| `app.image.repository`       | Next.js container image repository              | `secureflow/app` |
-| `app.service.port`           | Application service port                        | `9002`           |
-| `service.portName`           | Port name of the application Service, selected by ServiceMonitor | `http`           |
-| `app.autoscaling.enabled`    | Enable HorizontalPodAutoscaler for app          | `false`          |
-| `app.podDisruptionBudget.enabled`    | Enable PodDisruptionBudget for app              | `true`           |
-| `app.podDisruptionBudget.minAvailable` | Minimum available app replicas during voluntary disruptions | `1` |
-| `app.resources.requests`     | Enforced CPU and memory requests for app container | `cpu: 250m, memory: 512Mi, ephemeral-storage: 512Mi` |
-| `app.resources.limits`       | Enforced CPU and memory limits for app container   | `cpu: 1000m, memory: 1024Mi, ephemeral-storage: 2Gi` |
-| `worker.enabled`             | Enable background queue workers                 | `true`           |
-| `worker.replicaCount`        | Number of worker replicas                       | `2`              |
-| `worker.concurrency`         | Scan concurrency per worker                     | `5`              |
-| `worker.resources.requests`  | Enforced CPU and memory requests for worker container (OOM protection during heavy AST/SBOM scans) | `cpu: 500m, memory: 1Gi, ephemeral-storage: 2Gi` |
-| `worker.resources.limits`    | Enforced CPU and memory limits for worker container | `cpu: 2000m, memory: 2Gi, ephemeral-storage: 10Gi` |
-| `worker.autoscaling.enabled` | Enable HorizontalPodAutoscaler for workers      | `false`          |
-| `worker.podDisruptionBudget.enabled` | Enable PodDisruptionBudget for workers          | `true`           |
-| `worker.podDisruptionBudget.minAvailable` | Minimum available worker replicas during voluntary disruptions | `1` |
-| `worker.affinity`            | Node affinity and pod anti-affinity rules for workers | *(preconfigured for worker/compute nodes)* |
-| `resourceQuota.enabled`      | Enable Kubernetes namespace ResourceQuota budget | `true`           |
-| `resourceQuota.hard`         | Hard compute and object limits for the namespace | *(4 CPU / 8Gi req, 8 CPU / 16Gi limit)* |
-| `limitRange.enabled`         | Enable Kubernetes LimitRange for default container bounds | `true`           |
-| `limitRange.limits`          | Default requests, default limits, min and max bounds for containers | *(preconfigured defaults)* |
-| `migration.enabled`          | Enable automated database schema migration hook | `true`           |
-| `retention.enabled`          | Enable scheduled data retention cleanup CronJob | `true`           |
-| `retention.schedule`         | Cron schedule for data retention                | `0 2 * * *`      |
-| `ingress.enabled`            | Enable Ingress resource                         | `false`          |
-| `ingress.className`          | Ingress controller class name                   | `nginx`          |
-| `secrets.existingSecret`     | Name of pre-created secret for credentials      | `""`             |
-| `secrets.authSecret`         | Authentication secret for NextAuth session JWTs (required if `existingSecret` is empty) | `""`             |
-| `networkPolicy.enabled`      | Enable Kubernetes NetworkPolicies to enforce least-privilege ingress to postgresql and redis | `false`          |
-| `postgresql.enabled`         | Deploy in-cluster PostgreSQL StatefulSet        | `true`           |
-| `postgresql.podDisruptionBudget.enabled` | Enable PodDisruptionBudget for PostgreSQL   | `false`          |
-| `postgresql.external.host`   | Hostname of external PostgreSQL instance        | `""`             |
-| `redis.enabled`              | Deploy in-cluster Redis StatefulSet             | `true`           |
-| `redis.podDisruptionBudget.enabled` | Enable PodDisruptionBudget for Redis            | `false`          |
-| `redis.external.url`         | Connection URI for external Redis instance      | `""`             |
+| Parameter                    | Type    | Description                                     | Default          |
+| ---------------------------- | ------- | ----------------------------------------------- | ---------------- |
+| `app.replicaCount`           | `integer` | Number of Next.js app replicas                  | `2`              |
+| `app.image.repository`       | `string`  | Next.js container image repository              | `secureflow/app` |
+| `app.image.tag`              | `string`  | Next.js container image tag override            | `""`             |
+| `app.image.pullPolicy`       | `string`  | Next.js container image pull policy             | `IfNotPresent`   |
+| `app.service.type`           | `string`  | Kubernetes Service type for the app             | `ClusterIP`      |
+| `app.service.port`           | `integer` | Application service port                        | `9002`           |
+| `service.portName`           | `string`  | Port name of the application Service, selected by ServiceMonitor | `http`           |
+| `app.autoscaling.enabled`    | `boolean` | Enable HorizontalPodAutoscaler for app          | `false`          |
+| `app.podDisruptionBudget.enabled`    | `boolean` | Enable PodDisruptionBudget for app              | `true`           |
+| `app.podDisruptionBudget.minAvailable` | `integer/string` | Minimum available app replicas during voluntary disruptions | `1` |
+| `app.resources.requests`     | `object`  | Enforced CPU and memory requests for app container | `cpu: 250m, memory: 512Mi, ephemeral-storage: 512Mi` |
+| `app.resources.limits`       | `object`  | Enforced CPU and memory limits for app container   | `cpu: 1000m, memory: 1024Mi, ephemeral-storage: 2Gi` |
+| `worker.enabled`             | `boolean` | Enable background queue workers                 | `true`           |
+| `worker.replicaCount`        | `integer` | Number of worker replicas                       | `2`              |
+| `worker.image.repository`    | `string`  | Worker container image repository               | `secureflow/worker` |
+| `worker.image.tag`           | `string`  | Worker container image tag override             | `""`             |
+| `worker.concurrency`         | `integer` | Scan concurrency per worker                     | `5`              |
+| `worker.resources.requests`  | `object`  | Enforced CPU and memory requests for worker container (OOM protection during heavy AST/SBOM scans) | `cpu: 500m, memory: 1Gi, ephemeral-storage: 2Gi` |
+| `worker.resources.limits`    | `object`  | Enforced CPU and memory limits for worker container | `cpu: 2000m, memory: 2Gi, ephemeral-storage: 10Gi` |
+| `worker.autoscaling.enabled` | `boolean` | Enable HorizontalPodAutoscaler for workers      | `false`          |
+| `worker.autoscaling.queueTrigger.enabled` | `boolean` | Enable queue-depth external metric HPA trigger for BullMQ queues (#1797) | `false` |
+| `worker.autoscaling.queueTrigger.metricName` | `string`  | Metric name for BullMQ queue length external metric | `secureflow_bullmq_scan_queue_waiting` |
+| `worker.autoscaling.queueTrigger.targetAverageValue` | `integer/string` | Target queue waiting jobs threshold for triggering scale out | `10` |
+| `worker.autoscaling.queueTrigger.metricType` | `string`  | Target metric type (`Value` or `AverageValue`) | `Value` |
+| `worker.localInference.enabled` | `boolean` | Enable local AI inference with VRAM limits and concurrency controls (#1797) | `false` |
+| `worker.localInference.url`  | `string`  | Endpoint URL of local LLM inference server (Ollama / vLLM) | `http://ollama.ai.svc.cluster.local:11434/v1` |
+| `worker.localInference.model` | `string`  | Default local inference model ID | `llama3` |
+| `worker.localInference.fallbackModels` | `string` | Comma-separated list of fallback local models during VRAM pressure | `llama3.2:3b,llama3.2:1b` |
+| `worker.localInference.vramConcurrencyThreshold` | `integer` | Maximum concurrent local inference generations before queueing/failover | `1` |
+| `worker.localInference.maxQueueWaitMs` | `integer` | Maximum milliseconds to wait in local inference semaphore queue | `30000` |
+| `worker.localInference.resources.limits` | `object` | Hardware accelerator / GPU resource limits for worker inference pods | `nvidia.com/gpu: 1` |
+| `worker.localInference.resources.requests` | `object` | Hardware accelerator / GPU resource requests for worker inference pods | `nvidia.com/gpu: 1` |
+| `worker.podDisruptionBudget.enabled` | `boolean` | Enable PodDisruptionBudget for workers          | `true`           |
+| `worker.podDisruptionBudget.minAvailable` | `integer/string` | Minimum available worker replicas during voluntary disruptions | `1` |
+| `worker.terminationGracePeriodSeconds` | `integer` | Pod termination grace period in seconds (default 35s, worker shutdown 25s) | `35` |
+| `worker.lifecycle`           | `object`  | Container lifecycle hooks (e.g. preStop sleep to allow endpoint draining) | `preStop: exec: command: ["/bin/sh", "-c", "sleep 2"]` |
+| `worker.affinity`            | `object`  | Node affinity and pod anti-affinity rules for workers | *(preconfigured for worker/compute nodes)* |
+| `resourceQuota.enabled`      | `boolean` | Enable Kubernetes namespace ResourceQuota budget | `true`           |
+| `resourceQuota.hard`         | `object`  | Hard compute and object limits for the namespace | *(4 CPU / 8Gi req, 8 CPU / 16Gi limit)* |
+| `limitRange.enabled`         | `boolean` | Enable Kubernetes LimitRange for default container bounds | `true`           |
+| `limitRange.limits`          | `array`   | Default requests, default limits, min and max bounds for containers | *(preconfigured defaults)* |
+| `migration.enabled`          | `boolean` | Enable automated database schema migration hook | `true`           |
+| `retention.enabled`          | `boolean` | Enable scheduled data retention cleanup CronJob | `true`           |
+| `retention.schedule`         | `string`  | Cron schedule for data retention                | `0 2 * * *`      |
+| `ingress.enabled`            | `boolean` | Enable Ingress resource                         | `false`          |
+| `ingress.className`          | `string`  | Ingress controller class name                   | `nginx`          |
+| `secrets.existingSecret`     | `string`  | Name of pre-created secret for credentials      | `""`             |
+| `secrets.authSecret`         | `string`  | Authentication secret for NextAuth session JWTs (required if `existingSecret` is empty) | `""`             |
+| `networkPolicy.enabled`      | `boolean` | Enable Kubernetes NetworkPolicies to enforce least-privilege ingress to postgresql/redis and default-deny worker egress | `false`          |
+| `networkPolicy.workerEgress.whitelistedEndpoints` | `array` | Explicitly whitelisted external API endpoints with `name`, `cidrs`, `ports`, and optional `description` | `[]` |
+| `networkPolicy.workerEgress.extraEgressRules` | `array` | Additional custom Kubernetes NetworkPolicy egress rule definitions | `[]` |
+| `networkPolicy.workerEgress.externalCIDRs` | `array` | Public IPv4 CIDRs allowed for external worker egress (legacy flat format) | `[]` |
+| `networkPolicy.workerEgress.externalPorts` | `array` | TCP destination ports permitted for `externalCIDRs` | `[443]` |
+| `networkPolicy.workerEgress.dns.namespace` | `string` | Namespace of the cluster DNS service | `kube-system` |
+| `networkPolicy.workerEgress.dns.podLabels` | `object` | Pod selector labels for the cluster DNS service | `k8s-app: kube-dns` |
+| `networkPolicy.workerEgress.dns.ports` | `array` | Ports permitted for DNS resolution queries (UDP and TCP) | `[53]` |
+| `postgresql.enabled`         | `boolean` | Deploy in-cluster PostgreSQL StatefulSet        | `true`           |
+| `postgresql.podDisruptionBudget.enabled` | `boolean` | Enable PodDisruptionBudget for PostgreSQL   | `false`          |
+| `postgresql.external.host`   | `string`  | Hostname of external PostgreSQL instance        | `""`             |
+| `redis.enabled`              | `boolean` | Deploy in-cluster Redis StatefulSet             | `true`           |
+| `redis.podDisruptionBudget.enabled` | `boolean` | Enable PodDisruptionBudget for Redis            | `false`          |
+| `redis.external.url`         | `string`  | Connection URI for external Redis instance      | `""`             |
 
 ---
 

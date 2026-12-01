@@ -9,14 +9,67 @@
  */
 
 import { createHash } from "node:crypto";
+import { z } from "zod";
+import { SEVERITY_ORDER } from "@/lib/severity";
+import { CONFIDENCE_LEVELS } from "@/lib/confidence";
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/redis";
 import { parseUnifiedPatch, renderNumberedLines } from "@/lib/armor/diff";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
+import {
+  resolveContextLines,
+  resolveScanTimeoutBudgetMs,
+  resolveScanRequestTimeoutMs,
+  type GateConfig,
+} from "./gate-config";
+import {
+  getScanModelChain,
+  resolveDiffFileMaxChars,
+  resolveDiffChunkMaxChars,
+} from "./detection-limits";
 
 export const DEFAULT_SCAN_CACHE_TTL_SECONDS = 86400; // 24 hours
 export const SCAN_CACHE_PREFIX = "scan-cache:";
+// Bump when built-in detection or prompt semantics change.
+export const SCAN_DETECTOR_REVISION = "2";
+
+export function scanDetectionConfig(config: Partial<GateConfig> = {}): unknown {
+  // These options affect publication only, never raw detection results.
+  const publicationKeys = new Set([
+    "minCommentConfidence",
+    "suggestions",
+    "suggestedChanges",
+    "inlineComments",
+    "maxInlineComments",
+    "breakglass",
+    "override",
+  ]);
+  const detection = Object.fromEntries(
+    Object.entries(config).filter(([key]) => !publicationKeys.has(key)),
+  );
+  return {
+    gate: detection,
+    models: getScanModelChain(),
+    fileMaxChars: resolveDiffFileMaxChars(),
+    chunkMaxChars: resolveDiffChunkMaxChars(),
+    contextLines: resolveContextLines(config),
+    timeoutBudgetMs: resolveScanTimeoutBudgetMs(config),
+    requestTimeoutMs: resolveScanRequestTimeoutMs(config),
+  };
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, entry]) => [key, canonical(entry)]),
+    );
+  }
+  return value;
+}
 
 /**
  * Reads the scan cache TTL from SCAN_CACHE_TTL_SECONDS or LLM_CACHE_TTL_SECONDS.
@@ -44,7 +97,11 @@ export function normalizeDiff(files: FileChange[]): string {
     .map((file) => {
       const parsed = parseUnifiedPatch(file.patch || "");
       const rendered = renderNumberedLines(parsed);
-      return `<file name="${file.filename}">\n${rendered}\n</file>`;
+      return JSON.stringify({
+        filename: file.filename,
+        diff: rendered,
+        content: file.content ?? null,
+      });
     })
     .join("\n");
 }
@@ -61,6 +118,9 @@ export interface ComputeScanCacheHashInput {
   policyVersion?: string;
   customIgnores?: string[];
   customPlaceholders?: string[];
+  policyScopes?: unknown[];
+  detectionConfig?: unknown;
+  detectorRevision?: string;
 }
 
 /**
@@ -72,20 +132,18 @@ export function computeScanCacheHash(input: ComputeScanCacheHashInput): string {
 
   // Normalize active policies deterministically
   const normalizedPolicies = (input.activePolicies || [])
-    .map((p) => ({
-      id: p.id ?? "",
-      name: p.name ?? "",
-      description: p.description ?? "",
-      severity: p.severity ?? "",
-    }))
-    .sort((a, b) => (a.id || a.description).localeCompare(b.id || b.description));
+    .map((policy) => JSON.stringify(canonical(policy)))
+    .sort();
 
   const payload = JSON.stringify({
+    detectorRevision: input.detectorRevision ?? SCAN_DETECTOR_REVISION,
+    detectionConfig: canonical(input.detectionConfig ?? scanDetectionConfig()),
     diff: normalizedDiff,
     policies: normalizedPolicies,
     policyVersion: input.policyVersion ?? "1.0.0",
     customIgnores: (input.customIgnores || []).slice().sort(),
     customPlaceholders: (input.customPlaceholders || []).slice().sort(),
+    policyScopes: canonical(input.policyScopes ?? null),
   });
 
   return createHash("sha256").update(payload).digest("hex");
@@ -98,6 +156,44 @@ export function scanCacheKey(hash: string): string {
 export interface CachedScanData {
   findings: ScanFinding[];
   cachedAt: string;
+}
+
+const cachedFindingSchema = z
+  .object({
+    type: z.string(),
+    severity: z.enum(SEVERITY_ORDER),
+    description: z.string(),
+    fileLocation: z.string(),
+    codeSnippet: z.string(),
+    lineStart: z.number().int().positive().optional(),
+    lineEnd: z.number().int().positive().optional(),
+    dynamicFingerprint: z.string().optional(),
+    signatureVersion: z.string().optional(),
+    matchedSignatures: z.array(z.string()).optional(),
+    isZeroDay: z.boolean().optional(),
+    language: z.string().optional(),
+    framework: z.string().optional(),
+    confidence: z.enum(CONFIDENCE_LEVELS).optional(),
+    confidenceReason: z.string().optional(),
+    remediation: z.string().optional(),
+    fingerprint: z.string().optional(),
+    cwe: z.string().optional(),
+    verificationStatus: z.enum(["CONFIRMED", "REJECTED", "UNVERIFIED"]).optional(),
+    verificationReason: z.string().optional(),
+    verificationRawResponse: z.string().optional(),
+    policyName: z.string().optional(),
+    helpUrl: z.string().optional(),
+    guidance: z.string().optional(),
+  })
+  .passthrough()
+  .refine(
+    (finding) => finding.lineEnd === undefined || finding.lineEnd >= (finding.lineStart ?? 1),
+  );
+const cachedFindingsSchema = z.array(cachedFindingSchema);
+
+function parseCachedFindings(value: unknown): ScanFinding[] | null {
+  const result = cachedFindingsSchema.safeParse(value);
+  return result.success ? result.data : null;
 }
 
 /**
@@ -117,8 +213,8 @@ export async function getCachedScan(
       const cached = await redisClient.get(key);
       if (cached) {
         const parsed = JSON.parse(cached) as CachedScanData | ScanFinding[];
-        if (Array.isArray(parsed)) return parsed;
-        if (parsed && Array.isArray(parsed.findings)) return parsed.findings;
+        const findings = parseCachedFindings(Array.isArray(parsed) ? parsed : parsed?.findings);
+        if (findings) return findings;
       }
     } catch (err) {
       console.warn("[SCAN_CACHE] Redis read failed, checking database fallback:", err);
@@ -135,10 +231,17 @@ export async function getCachedScan(
 
       if (record) {
         if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) {
-          // Asynchronously clean up expired entry
-          db.scanCache.delete({ where: { cacheKey: key } }).catch(() => {});
+          // Match the observed snapshot so a concurrent upsert survives cleanup.
+          db.scanCache
+            .deleteMany({
+              where: { id: record.id, cacheKey: key, expiresAt: record.expiresAt },
+            })
+            .catch(() => {});
           return null;
         }
+
+        const findings = parseCachedFindings(JSON.parse(record.findingsJson));
+        if (!findings) return null;
 
         db.scanCache
           .update({
@@ -150,8 +253,7 @@ export async function getCachedScan(
           })
           .catch(() => {});
 
-        const parsed = JSON.parse(record.findingsJson) as ScanFinding[];
-        return Array.isArray(parsed) ? parsed : null;
+        return findings;
       }
     } catch (err) {
       console.warn("[SCAN_CACHE] Database read failed:", err);

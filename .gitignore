@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/node_modules
+node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -19,6 +19,7 @@
 
 # production
 /build
+dist/
 
 # misc
 .DS_Store
@@ -61,3 +62,11 @@ Thumbs.db
 
 # Local scratch notes
 NOTES.md
+
+# SecureFlow local cache and metadata
+.secureflow/
+
+# VitePress static output & cache
+docs/.vitepress/dist
+docs/.vitepress/cache
+

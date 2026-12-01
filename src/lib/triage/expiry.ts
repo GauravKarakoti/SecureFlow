@@ -1,4 +1,4 @@
-import { SUPPRESSED_STATUSES, isSuppressedStatus } from "./statuses";
+import { isSuppressedStatus } from "./statuses";
 
 export interface TriageSuppressionCandidate {
   status: string;
@@ -9,7 +9,7 @@ export interface TriageSuppressionCandidate {
  * Pure predicate determining whether a triage suppression is currently active.
  *
  * A finding is actively suppressed if:
- * 1. Its status is a dismissal status (FALSE_POSITIVE or IGNORED), and
+ * 1. Its status is a dismissal status (FALSE_POSITIVE, IGNORED, or DISMISSED), and
  * 2. It has no expiry (expiresAt is null/undefined) OR its expiresAt date is strictly after `now`.
  *
  * Boundary condition: expiresAt <= now counts as EXPIRED (not active).
@@ -41,23 +41,85 @@ export function isSuppressionActive(
 }
 
 /**
- * Returns a Prisma `where` fragment representing finding triage records
- * that are currently suppressed and have not lapsed past `now`.
- *
- * Equivalent to:
- * status IN ('FALSE_POSITIVE', 'IGNORED') AND (expiresAt IS NULL OR expiresAt > now)
- */
-export function activeSuppressionWhere(now: Date) {
-  return {
-    status: { in: [...SUPPRESSED_STATUSES] },
-    OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-  };
-}
-
-/**
  * Maximum allowed expiry window: 365 days from now.
  */
 export const MAX_EXPIRY_DAYS = 365;
+
+/**
+ * Calculates the end of the current quarter (or next quarter if current has passed).
+ * End dates: Q1: Mar 31, Q2: Jun 30, Q3: Sep 30, Q4: Dec 31.
+ */
+export function getEndOfQuarter(from: Date = new Date()): Date {
+  const year = from.getFullYear();
+  const currentQuarter = Math.floor(from.getMonth() / 3); // 0, 1, 2, 3
+  const endMonth = (currentQuarter + 1) * 3; // 3, 6, 9, 12
+  // Day 0 of next month in local time gives the last day of the target month
+  const endOfQuarter = new Date(year, endMonth, 0, 23, 59, 59, 999);
+  if (endOfQuarter.getTime() <= from.getTime()) {
+    return new Date(year, endMonth + 3, 0, 23, 59, 59, 999);
+  }
+  return endOfQuarter;
+}
+
+/**
+ * Computes an expiry Date object from a selection identifier.
+ * Supported selections:
+ *  - "none" / "" / null -> null (permanent)
+ *  - "30" -> 30 days from now
+ *  - "90" -> 90 days from now
+ *  - "end_of_quarter" / "quarter" -> end of current quarter
+ *  - "custom" -> parses customDateInput
+ *  - numeric string (e.g. "7") -> N days from now
+ */
+export function computeExpiryDate(
+  selection: string | null | undefined,
+  customDateInput?: string | Date | null,
+  now: Date = new Date(),
+): Date | null {
+  if (!selection || selection === "none") return null;
+
+  if (selection === "30") {
+    return new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  }
+  if (selection === "90") {
+    return new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
+  }
+  if (selection === "end_of_quarter" || selection === "quarter") {
+    return getEndOfQuarter(now);
+  }
+  if (selection === "custom") {
+    if (!customDateInput) return null;
+    const date = customDateInput instanceof Date ? customDateInput : new Date(customDateInput);
+    if (Number.isNaN(date.getTime())) return null;
+    return date;
+  }
+
+  const numDays = parseInt(selection, 10);
+  if (!Number.isNaN(numDays) && numDays > 0) {
+    return new Date(now.getTime() + numDays * 24 * 60 * 60 * 1000);
+  }
+
+  return null;
+}
+
+/**
+ * Checks whether an expiry date falls within `windowDays` from `now` (default 14 days).
+ * Boundary: must be strictly in the future relative to `now`, and <= now + windowDays.
+ */
+export function isExpiringSoon(
+  expiresAt: Date | string | null | undefined,
+  windowDays: number = 14,
+  now: Date = new Date(),
+): boolean {
+  if (!expiresAt) return false;
+  const expiryTime =
+    expiresAt instanceof Date ? expiresAt.getTime() : new Date(expiresAt).getTime();
+  if (Number.isNaN(expiryTime)) return false;
+
+  const nowTime = now.getTime();
+  const cutoffTime = nowTime + windowDays * 24 * 60 * 60 * 1000;
+  return expiryTime > nowTime && expiryTime <= cutoffTime;
+}
 
 /**
  * Validates an optional expiresAt input against current clock `now`.

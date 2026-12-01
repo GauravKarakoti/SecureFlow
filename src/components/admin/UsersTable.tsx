@@ -4,6 +4,7 @@ import React, { useMemo, useState, useTransition, useOptimistic } from "react";
 import { useRouter } from "next/navigation";
 import { updateUserRole, deleteUser, type AdminUserRow, type RoleName } from "@/lib/actions/admin";
 import { useToast } from "@/hooks/use-toast";
+import { TimeAgo } from "@/components/time-ago";
 import {
   Search,
   ChevronLeft,
@@ -14,17 +15,23 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-const ROLES: RoleName[] = ["USER", "ADMIN"];
+const ROLES: RoleName[] = ["ADMIN", "TRIAGER", "VIEWER", "USER"];
 const ITEMS_PER_PAGE = 10;
 
 function roleBadgeClass(roles: string[]): string {
   if (roles.includes("ADMIN"))
     return "bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30";
+  if (roles.includes("TRIAGER"))
+    return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30";
+  if (roles.includes("VIEWER"))
+    return "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30";
   return "bg-muted text-muted-foreground border border-border";
 }
 
-function primaryRole(roles: string[]): string {
+function primaryRole(roles: string[]): RoleName {
   if (roles.includes("ADMIN")) return "ADMIN";
+  if (roles.includes("TRIAGER")) return "TRIAGER";
+  if (roles.includes("VIEWER")) return "VIEWER";
   return "USER";
 }
 
@@ -256,11 +263,8 @@ export default function UsersTable({
                       </span>
                     </td>
                     <td className="px-6 py-4 font-mono text-foreground/80">{u.repoCount}</td>
-                    <td
-                      className="px-6 py-4 text-muted-foreground font-mono text-xs"
-                      suppressHydrationWarning
-                    >
-                      {new Date(u.createdAt).toLocaleDateString()}
+                    <td className="px-6 py-4 text-muted-foreground font-mono text-xs">
+                      <TimeAgo date={u.createdAt} />
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-2">
@@ -292,7 +296,8 @@ export default function UsersTable({
                                   ? "Cannot delete the last admin"
                                   : "Delete user"
                             }
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+                            aria-label={`Delete user ${u.name || u.email || u.codename || u.id}`}
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

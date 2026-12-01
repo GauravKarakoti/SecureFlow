@@ -11,7 +11,8 @@
 #   1. deps       — install npm dependencies with build caching
 #   2. builder    — prisma generate & next build with DOCKER_BUILD=true
 #   3. prisma-cli — isolated Prisma CLI installation for startup migrations
-#   4. runner     — minimal non-root execution container
+#   4. migrator   — one-shot job that applies DB migrations
+#   5. runner     — minimal non-root execution container
 # ============================================================================
 
 
@@ -25,10 +26,11 @@ WORKDIR /app
 # Copy lockfile + package.json first for maximum layer caching.
 COPY package.json package-lock.json* ./
 
-# Copy the prisma schema so the `postinstall: prisma generate` hook can run.
-# Without the schema, `prisma generate` is a no-op and the build stage would
-# have to regenerate the client, slowing iteration.
-COPY prisma ./prisma
+# The root `postinstall` generates the Prisma client and the API client, and this stage
+# does not copy the files it needs. Remove only that hook from this stage's package.json
+# (not `--ignore-scripts`), so dependencies still run their own install scripts.
+# The builder stage runs `prisma generate` after `COPY . .`.
+RUN npm pkg delete scripts.postinstall
 
 # `npm ci` respects the lockfile exactly. Mount build cache to speed up dependency installs.
 RUN --mount=type=cache,target=/root/.npm npm ci --legacy-peer-deps
@@ -56,6 +58,17 @@ COPY .env.example .env
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# Build-time version metadata injection (#1896)
+ARG GIT_COMMIT_SHA=""
+ARG BUILD_DATE=""
+ARG APP_VERSION=""
+ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
+ENV BUILD_DATE=${BUILD_DATE}
+ENV APP_VERSION=${APP_VERSION}
+ENV NEXT_PUBLIC_GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
+ENV NEXT_PUBLIC_BUILD_DATE=${BUILD_DATE}
+ENV NEXT_PUBLIC_APP_VERSION=${APP_VERSION}
+
 # Tell next.config.ts to enable `output: 'standalone'` for this Docker build.
 # Without this flag, `output` is omitted and no `.next/standalone` bundle is
 # produced — which is the desired behavior for local dev/build/start, but
@@ -82,7 +95,7 @@ RUN apk update && apk upgrade --no-cache
 WORKDIR /opt/prisma-cli
 RUN --mount=type=cache,target=/root/.npm npm init -y \
  && npm install --omit=dev --ignore-scripts --no-audit --no-fund \
-      dotenv@16.6.1 prisma@7.10.0
+      dotenv@16.6.1 prisma@7.10.1
 
 # 4. migrator: one-shot job that applies DB migrations (not shipped in runner)
 FROM prisma-cli AS migrator
@@ -90,13 +103,16 @@ WORKDIR /app
 ENV NODE_PATH=/opt/prisma-cli/node_modules
 COPY prisma ./prisma
 COPY prisma.config.ts ./prisma.config.ts
+COPY --chown=node:node entrypoint.sh ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh
 RUN chown -R node:node /opt/prisma-cli /app
 USER node
+ENTRYPOINT ["./entrypoint.sh"]
 CMD ["node", "/opt/prisma-cli/node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 
 # ----------------------------------------------------------------------------
-# 4. runner — minimal runtime image
+# 5. runner — minimal runtime image
 # ----------------------------------------------------------------------------
 FROM node:22-alpine@sha256:d2166de198f26e17e5a442f537754dd616ab069c47cc57b889310a717e0abbf9 AS runner
 RUN apk update && apk upgrade --no-cache
@@ -106,6 +122,13 @@ ENV NODE_ENV=production
 ENV PORT=9002
 ENV HOSTNAME=0.0.0.0
 ENV NEXT_TELEMETRY_DISABLED=1
+
+ARG GIT_COMMIT_SHA=""
+ARG BUILD_DATE=""
+ARG APP_VERSION=""
+ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
+ENV BUILD_DATE=${BUILD_DATE}
+ENV APP_VERSION=${APP_VERSION}
 
 # Dedicated non-root user. A compromised Next.js process should not have
 # root inside the container.
@@ -146,5 +169,5 @@ EXPOSE 9002
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD wget -q --spider http://127.0.0.1:9002/api/health || exit 1
 
-# entrypoint.sh runs `prisma migrate deploy` then `exec node server.js`.
+# entrypoint.sh resolves secrets and executes node server.js.
 ENTRYPOINT ["./entrypoint.sh"]
