@@ -1,0 +1,23 @@
+{
+  "name": "secureflow-forge-app",
+  "version": "1.0.0",
+  "description": "SecureFlow Atlassian Forge app with Rovo triage agent, Teamwork Graph context, and MCP tools",
+  "main": "index.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "lint": "forge lint",
+    "deploy": "forge deploy -e production --approve MAJOR_VERSION_RULE",
+    "install:demo": "forge install --demo-site",
+    "install:upgrade": "forge install --upgrade -e production"
+  },
+  "dependencies": {
+    "@forge/api": "^8.5.1",
+    "@forge/bridge": "^7.4.0",
+    "@forge/kvs": "^2.1.3",
+    "@forge/react": "^12.6.0",
+    "@forge/resolver": "^2.0.2",
+    "@forge/teamwork-graph": "^5.4.1",
+    "react": "^18.2.0"
+  }
+}

@@ -11,6 +11,7 @@ import * as adminActions from "@/lib/actions/admin";
 vi.mock("@/lib/actions/admin", () => ({
   getAdminMetrics: vi.fn(),
   getRecentAuditLogs: vi.fn(),
+  getGitHubAppPermissionAudit: vi.fn(),
 }));
 
 vi.mock("@/components/admin/AuditLogTable", () => ({
@@ -124,5 +125,79 @@ describe("AdminDashboard Page (#1351)", () => {
     const grid = container.querySelector(".grid");
     expect(grid).toBeInTheDocument();
     expect(grid).toHaveClass("gap-6", "md:grid-cols-3");
+  });
+
+  describe("Permission Audit Banner Integration (#2101)", () => {
+    it("renders missing and extra permission warnings when audit detects discrepancies", async () => {
+      vi.mocked(adminActions.getAdminMetrics).mockResolvedValue({
+        totalUsers: 10,
+        totalPrs: 5,
+        totalAudits: 20,
+      } as any);
+      vi.mocked(adminActions.getRecentAuditLogs).mockResolvedValue([]);
+      vi.mocked(adminActions.getGitHubAppPermissionAudit).mockResolvedValue({
+        configured: true,
+        audit: {
+          hasMissing: true,
+          hasExtra: true,
+          isValid: false,
+          missingPermissions: [
+            {
+              permission: "checks",
+              required: "write",
+              granted: "read",
+              features: ["Check Runs & Status Reporting"],
+            },
+          ],
+          extraPermissions: [
+            {
+              permission: "administration",
+              granted: "write",
+              isHighRisk: true,
+            },
+          ],
+          grantedPermissions: { checks: "read", administration: "write" },
+          effectiveRequiredPermissions: { checks: "write" } as any,
+          enabledFeatures: ["checks-reporting"],
+        },
+      } as any);
+
+      const pageElement = await AdminDashboard();
+      render(pageElement);
+
+      expect(screen.getByTestId("permission-audit-banner")).toBeInTheDocument();
+      expect(screen.getByText("GitHub App Missing Required Permissions")).toBeInTheDocument();
+      expect(screen.getByTestId("missing-permission-checks")).toBeInTheDocument();
+      expect(screen.getByTestId("extra-permission-administration")).toBeInTheDocument();
+      expect(screen.getByText(/High Risk:/i)).toBeInTheDocument();
+    });
+
+    it("renders verified banner when permissions are fully compliant", async () => {
+      vi.mocked(adminActions.getAdminMetrics).mockResolvedValue({
+        totalUsers: 10,
+        totalPrs: 5,
+        totalAudits: 20,
+      } as any);
+      vi.mocked(adminActions.getRecentAuditLogs).mockResolvedValue([]);
+      vi.mocked(adminActions.getGitHubAppPermissionAudit).mockResolvedValue({
+        configured: true,
+        audit: {
+          hasMissing: false,
+          hasExtra: false,
+          isValid: true,
+          missingPermissions: [],
+          extraPermissions: [],
+          grantedPermissions: { checks: "write", contents: "read" },
+          effectiveRequiredPermissions: { checks: "write", contents: "read" } as any,
+          enabledFeatures: ["checks-reporting"],
+        },
+      } as any);
+
+      const pageElement = await AdminDashboard();
+      render(pageElement);
+
+      expect(screen.getByTestId("permission-audit-banner")).toBeInTheDocument();
+      expect(screen.getByText("GitHub App Permissions Verified")).toBeInTheDocument();
+    });
   });
 });

@@ -6,19 +6,23 @@ This runbook provides operators with actionable troubleshooting steps for diagno
 
 ## 📋 Triage Matrix
 
-| Issue Category          | Primary Symptoms                                                                   | Key Environment Variables                                                                        | Section                                                                                  |
-| :---------------------- | :--------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
-| **Webhook Deliveries**  | PRs opened without scans triggering; 401/413/500 errors in GitHub App delivery log | `GITHUB_WEBHOOK_SECRET`<br>`GITHUB_WEBHOOK_MAX_BYTES`<br>`GITHUB_APP_ID`<br>`GITHUB_PRIVATE_KEY` | [1. Webhook Deliveries Failing](#1-webhook-deliveries-failing)                           |
-| **Queues & Redis**      | PR checks stuck in pending; jobs pile up in `waiting`; `RedisConfigurationError`   | `REDIS_URL`<br>`UPSTASH_REDIS_REST_URL`<br>`UPSTASH_REDIS_REST_TOKEN`                            | [2. Queue Stuck or Redis Unavailable](#2-queue-stuck-or-redis-unavailable)               |
-| **Groq / AI Scanner**   | Scans fail with 429 or timeout; model not found errors; PR check run failure       | `GROQ_API_KEY`<br>`GROQ_MODEL`<br>`LLM_CACHE_TTL_SECONDS`<br>`LOCAL_AI_URL`                      | [3. Groq Errors and Rate Limits](#3-groq-errors-and-rate-limits)                         |
-| **Database Pooling**    | `too many clients already`; `ETIMEDOUT`; `role "nextjs" does not exist`            | `DATABASE_POOL_URL`<br>`DATABASE_URL`<br>`DB_POOL_MAX`                                           | [4. Database Pooling Errors](#4-database-pooling-errors)                                 |
-| **Proxy Rate Limiting** | Legitimate users hit 429 ("Rate limit exceeded"); all users share one bucket       | `TRUSTED_PROXY_HOP_COUNT`<br>`TRUSTED_PROXY_IPS`                                                 | [5. Rate-Limit Buckets Wrong Behind a Proxy](#5-rate-limit-buckets-wrong-behind-a-proxy) |
+| Issue Category            | Primary Symptoms                                                                   | Key Environment Variables                                                                        | Section                                                                                  |
+| :------------------------ | :--------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
+| **Webhook Deliveries**    | PRs opened without scans triggering; 401/413/500 errors in GitHub App delivery log | `GITHUB_WEBHOOK_SECRET`<br>`GITHUB_WEBHOOK_MAX_BYTES`<br>`GITHUB_APP_ID`<br>`GITHUB_PRIVATE_KEY` | [1. Webhook Deliveries Failing](#1-webhook-deliveries-failing)                           |
+| **Queues & Redis**        | PR checks stuck in pending; jobs pile up in `waiting`; `RedisConfigurationError`   | `REDIS_URL`<br>`UPSTASH_REDIS_REST_URL`<br>`UPSTASH_REDIS_REST_TOKEN`                            | [2. Queue Stuck or Redis Unavailable](#2-queue-stuck-or-redis-unavailable)               |
+| **Groq / AI Scanner**     | Scans fail with 429 or timeout; model not found errors; PR check run failure       | `GROQ_API_KEY`<br>`AI_MODEL`<br>`LLM_CACHE_TTL_SECONDS`<br>`LOCAL_AI_URL`                        | [3. Groq Errors and Rate Limits](#3-groq-errors-and-rate-limits)                         |
+| **Database Pooling**      | `too many clients already`; `ETIMEDOUT`; `role "nextjs" does not exist`            | `DATABASE_POOL_URL`<br>`DATABASE_URL`<br>`DB_POOL_MAX`                                           | [4. Database Pooling Errors](#4-database-pooling-errors)                                 |
+| **Proxy Rate Limiting**   | Legitimate users hit 429 ("Rate limit exceeded"); all users share one bucket       | `TRUSTED_PROXY_HOP_COUNT`<br>`TRUSTED_PROXY_IPS`                                                 | [5. Rate-Limit Buckets Wrong Behind a Proxy](#5-rate-limit-buckets-wrong-behind-a-proxy) |
+| **Weekly Digest & Brevo** | Digest emails not arriving; Brevo API errors; digests not generating               | `BREVO_API_KEY`<br>`BREVO_SENDER_EMAIL`<br>`BREVO_SENDER_NAME`                                   | [6. Weekly Security Digest & Email Delivery](#6-weekly-security-digest--email-delivery)  |
+| **Dependency Audits**     | Weekly audit workflow fails on High/Critical CVEs; Dependabot PR updates           | `N/A` (CI/CD Pipeline)                                                                           | [Security Docs: Dependency Triage](security/dependency-triage.md)                        |
 
 ---
 
 ## 1. Webhook Deliveries Failing
 
 Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are validated in a strict sequence: payload size &rarr; delivery ID presence &rarr; HMAC-SHA256 signature verification &rarr; payload JSON parsing &rarr; BullMQ queue delegation.
+
+> 💡 **Performance & Load Testing**: To measure webhook throughput and latency under burst loads or verify SLA thresholds, see the **[Webhook Load Testing Guide](./load-testing.md)**.
 
 ### Relevant Environment Variables
 
@@ -34,6 +38,7 @@ Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are valid
 ### Symptom
 
 - Pull requests are opened or synchronized, but no automated security scan runs, no check runs appear on GitHub commits, and no PR comments are generated.
+- Clicking the "Re-run" button on a check run does not trigger a scan or update the check.
 - The GitHub App settings page displays red failure badges on recent webhook deliveries.
 - Typical HTTP status codes in the GitHub delivery log:
   - `401 Unauthorized`: Body returns `{"statusCode": 401, "message": "Invalid GitHub webhook signature"}` or `Missing or invalid x-hub-signature-256 header`.
@@ -50,32 +55,36 @@ Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are valid
 2. **Missing Secret in Server Environment**: `GITHUB_WEBHOOK_SECRET` was omitted from deployment environment variables.
 3. **Unreachable Webhook URL**: In local development, the local tunnel (e.g. ngrok) expired or restarted with a new subdomain. In production, DNS records or ingress reverse proxies are misrouted or blocking POST requests to `/api/webhooks/github`.
 4. **Oversized Pull Request Payload**: The PR metadata, large diffs, or commit arrays exceed `GITHUB_WEBHOOK_MAX_BYTES` (5 MB default).
-5. **Missing Event Subscriptions**: The GitHub App is not subscribed to `Pull request`, `Installation`, or `Installation repositories` events.
+5. **Missing Event Subscriptions**: The GitHub App is not subscribed to `Pull request`, `Installation`, `Installation repositories`, `Check run`, or `Check suite` events (required for PR check re-runs).
 
 ---
 
 ### Check
 
-1. **Inspect GitHub Delivery Log**:
+1. **Inspect Webhook Deliveries Diagnostics in Admin Panel**:
+   - Navigate to **Admin Panel &rarr; Webhook Deliveries** (`/admin/webhooks`).
+   - View recent deliveries over the last 7 days with live filtering by repository and outcome (`queued`, `scanned`, `ignored`, `rejected`).
+   - Each delivery records a stable reason code (e.g. `BAD_SIGNATURE`, `UNTRACKED_EVENT`, `REPO_DISABLED`, `DRAFT_PR`, `DUPLICATE`, `PAYLOAD_TOO_LARGE`) explaining why an event was accepted, filtered, or rejected without logging payload bodies or secrets.
+2. **Inspect GitHub Delivery Log**:
    - Go to **GitHub &rarr; Settings &rarr; Developer Settings &rarr; GitHub Apps &rarr; [Your App]**.
    - In the left sidebar, click **Advanced** &rarr; **Recent Deliveries**.
    - Click the failed delivery (identified by its GUID delivery ID) to view:
      - **Headers**: Verify `X-GitHub-Delivery`, `X-GitHub-Event`, and `X-Hub-Signature-256` are present.
      - **Payload**: Inspect the event JSON.
      - **Response**: Check the exact status code and JSON error message returned by SecureFlow.
-2. **Inspect Server Logs**:
+3. **Inspect Server Logs**:
    - Search application logs for `[SECURITY_WARNING]` tags:
      ```text
      [SECURITY_WARNING] GitHub webhook rejected: Invalid signature for delivery <deliveryId>
      [SECURITY_WARNING] GitHub webhook rejected: Missing or invalid x-hub-signature-256 header
      ```
-3. **Verify Environment Variable in Running Process**:
+4. **Verify Environment Variable in Running Process**:
    - Verify `GITHUB_WEBHOOK_SECRET` is populated and contains no stray quotes or whitespace:
      ```bash
      # Inspect variable length (avoid printing raw secret to console)
      echo -n "$GITHUB_WEBHOOK_SECRET" | wc -c
      ```
-4. **Verify HMAC Verification Locally**:
+5. **Verify HMAC Verification Locally**:
    - Test signature generation with `openssl`:
      ```bash
      echo -n '{"zen":"test"}' | openssl dgst -sha256 -hmac "$GITHUB_WEBHOOK_SECRET"
@@ -85,23 +94,39 @@ Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are valid
 
 ### Fix
 
-1. **Synchronize Webhook Secret**:
+1. **Rotate Webhook Secret (Zero-Downtime Rotation with Grace Period)**:
+   - When rotating the webhook secret in GitHub App settings, SecureFlow automatically maintains a 24-hour grace period for the previous secret, ensuring queued deliveries and retries during propagation do not fail with HTTP 401:
+     1. Generate a new secret:
+        ```bash
+        openssl rand -hex 20
+        ```
+     2. Update `GITHUB_WEBHOOK_SECRET="<new_secret>"` in your `.env` or deployment configuration, then redeploy or restart SecureFlow.
+     3. SecureFlow automatically detects the secret update and preserves the previous secret in Redis with a 24-hour grace period.
+        - _Alternative (multi-secret pinning)_: You can also specify comma-separated secrets in `GITHUB_WEBHOOK_SECRET="<new_secret>,<old_secret>"` without configuring any extra environment variables.
+     4. Update **Webhook Secret** in GitHub App Settings (**General &rarr; Webhook secret**) to the `<new_secret>`.
+     5. Monitor server logs to verify incoming deliveries:
+        - Deliveries signed with the active secret log:
+          `GitHub webhook signature verified using current secret`.
+        - Deliveries signed with the previous secret log:
+          `GitHub webhook signature verified using previous secret`.
+     6. Once GitHub finishes delivering queued events or when the 24-hour grace period expires, only `<new_secret>` is accepted. No second deployment or environment cleanup is required.
+2. **Synchronize Webhook Secret (Initial Setup / Manual Sync)**:
    - Generate a strong, clean secret if needed:
      ```bash
      openssl rand -hex 20
      ```
    - Update **Webhook Secret** in GitHub App Settings (**General &rarr; Webhook secret**).
    - Update `GITHUB_WEBHOOK_SECRET="<secret>"` in your `.env` or cloud secret manager, then redeploy/restart the service.
-2. **Redeliver Failed Events via GitHub UI**:
+3. **Redeliver Failed Events via GitHub UI**:
    - Open **GitHub App &rarr; Advanced &rarr; Recent Deliveries**.
    - Select the failed delivery and click the **Redeliver** button.
    - _Why this works safely_: SecureFlow assigns BullMQ jobs a deterministic ID based on the delivery GUID (`jobId: webhookJobId(deliveryId)`) and specifies `replaceFailed: true`. Redelivering a previously failed webhook replaces the dead job and processes the scan cleanly without creating duplicates.
-3. **Adjust Payload Size Cap (if HTTP 413)**:
+4. **Adjust Payload Size Cap (if HTTP 413)**:
    - If large PR diffs legitimately trigger HTTP 413, increase `GITHUB_WEBHOOK_MAX_BYTES` in `.env`:
      ```env
      GITHUB_WEBHOOK_MAX_BYTES=10485760   # 10 MB
      ```
-4. **Update Expired Tunnel / Ingress URL**:
+5. **Update Expired Tunnel / Ingress URL**:
    - For local development with ngrok:
      ```bash
      ngrok http 9002
@@ -225,7 +250,7 @@ SecureFlow uses Groq's high-speed inference engine (default model: `openai/gpt-o
 ### Relevant Environment Variables
 
 - `GROQ_API_KEY` _(Required)_: Authentication API key obtained from [console.groq.com](https://console.groq.com).
-- `GROQ_MODEL` _(Optional, default: `openai/gpt-oss-20b`)_: Primary Groq model ID.
+- `AI_MODEL` _(Optional, default: `openai/gpt-oss-20b`)_: Primary Groq model ID.
 - `LLM_CACHE_TTL_SECONDS` _(Optional, default: `86400` / 24 hours)_: Time-to-live for caching LLM diff analysis in Redis.
 - `LOCAL_AI_URL`, `LOCAL_AI_MODEL`, `LOCAL_AI_FALLBACK_MODELS` _(Optional)_: Configuration for local, air-gapped inference (e.g. Ollama or vLLM), bypassing Groq entirely.
 
@@ -291,9 +316,9 @@ SecureFlow uses Groq's high-speed inference engine (default model: `openai/gpt-o
 ### Fix
 
 1. **Set Active, Supported Model**:
-   - Ensure `GROQ_MODEL` points to an active model (or unset it to default to `openai/gpt-oss-20b`):
+   - Ensure `AI_MODEL` points to an active model (or unset it to default to `openai/gpt-oss-20b`):
      ```env
-     GROQ_MODEL="openai/gpt-oss-20b"
+     AI_MODEL="openai/gpt-oss-20b"
      ```
    - _Avoid deprecated models_: Do not use decommissioned models such as `llama-3.1-8b-instant`.
 2. **Exclude Non-Code / Generated Files**:
@@ -509,6 +534,47 @@ SecureFlow uses an edge proxy and route-level rate limiting (`src/lib/client-ip.
 
 ---
 
+## 6. Weekly Security Digest & Email Delivery
+
+SecureFlow builds a weekly roll-up per user or organization covering new findings, resolved findings, top 5 repositories by open findings, top 5 recurring finding types, and blocked PRs (#1788).
+
+### Relevant Environment Variables
+
+- `BREVO_API_KEY` _(Recommended in production, Secret)_: API key for Brevo transactional email delivery via REST API v3 (`https://api.brevo.com/v3/smtp/email`). Redacted from logs and error messages.
+- `BREVO_SENDER_EMAIL` _(Optional, default: `security@secureflow.dev`)_: Verified sender email address configured in Brevo.
+- `BREVO_SENDER_NAME` _(Optional, default: `SecureFlow Security`)_: Display name for outbound digest emails.
+- `SMTP_HOST` _(Optional fallback)_: SMTP hostname (e.g. `smtp-relay.brevo.com`). When both Brevo and SMTP are omitted, emails are skipped and digests are stored for dashboard display only.
+- `SMTP_PORT` _(Optional, default: `587`)_: SMTP port (`465` for TLS, `587` for STARTTLS).
+- `SMTP_USER` _(Optional)_: SMTP username / API key.
+- `SMTP_PASS` _(Optional, Secret)_: SMTP password or API token. Redacted from logs and error messages.
+- `SMTP_FROM` _(Optional, default: `SecureFlow Security <security@secureflow.dev>`)_: Sender email address.
+- `SMTP_SECURE` _(Optional, default: `false`)_: Set `true` to mandate direct TLS connection (typically port 465).
+
+### Operational Commands
+
+- Run standalone batch generator:
+  ```bash
+  npm run digest
+  ```
+- Dry-run preview in console without database writes or sending emails:
+  ```bash
+  npm run digest:render
+  ```
+- Generate for a specific user ID:
+  ```bash
+  npx tsx scripts/generate-weekly-digest.ts --user=<userId> --force
+  ```
+
+### Privacy & Redaction Guarantees
+
+Digest calculations strictly enforce zero leakage:
+
+- Raw code snippets, file contents, stack traces, and tokens are **never** queried or embedded in digest records or outbound emails.
+- Repositories and finding types are aggregated purely as high-level metadata (counts, rule names, severity categories).
+- Users who opt out (`weeklyDigestEnabled: false` in Settings) are automatically excluded from automated runs.
+
+---
+
 ## 🛠️ Quick Environment Variables Verification Checklist
 
 Use this checklist to verify your deployment configuration when diagnosing system issues:
@@ -517,8 +583,39 @@ Use this checklist to verify your deployment configuration when diagnosing syste
 [ ] GITHUB_WEBHOOK_SECRET is identical in GitHub App settings and SecureFlow .env
 [ ] GITHUB_WEBHOOK_MAX_BYTES is sized for your repository diff volumes (default 5MB)
 [ ] REDIS_URL is configured (using rediss:// for cloud/TLS Redis) and worker process is active
-[ ] GROQ_API_KEY is valid and GROQ_MODEL points to an active model (e.g. openai/gpt-oss-20b)
+[ ] GROQ_API_KEY is valid and AI_MODEL points to an active model (e.g. openai/gpt-oss-20b)
 [ ] DATABASE_POOL_URL is configured for serverless production queries (PgBouncer/Neon Pooler)
 [ ] DB_POOL_MAX is tuned to stay within PostgreSQL max_connections (default 10)
 [ ] TRUSTED_PROXY_HOP_COUNT is set to 1 (single proxy) or 2 (Cloudflare + proxy) in production
+[ ] BREVO_API_KEY is configured for delivering weekly security digests via Brevo
+[ ] SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM configured if fallback SMTP delivery is desired
 ```
+
+---
+
+## 7. Version Verification & Upgrades
+
+To check which version and build commit SHA are currently running, query `GET /api/version` or inspect the dashboard footer:
+
+```bash
+curl -s http://localhost:9002/api/version
+```
+
+When upgrading SecureFlow or executing an emergency rollback, follow the step-by-step checklist in the **[Safe Upgrade Guide](./upgrade.md)**.
+
+## 8. Database Backups, Restoration & Verification
+
+To create or restore PostgreSQL backups or verify backup integrity in an ephemeral database:
+
+```bash
+# Create compressed backup
+npm run db:backup
+
+# Restore backup (refuses to overwrite non-empty databases without --force)
+npm run db:restore -- --file=backups/latest.dump [--force]
+
+# Verify backup integrity in an ephemeral temporary database
+npm run db:verify-backup
+```
+
+For scheduled Linux `cron` entries, Kubernetes `CronJob` manifests, and retention pruning strategies, see the **[Database Backup, Restore & Verification Guide](./database-backup-restore.md)**.

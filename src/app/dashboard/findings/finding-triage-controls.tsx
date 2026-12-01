@@ -2,7 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
+import { can } from "@/lib/auth/permissions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -30,6 +33,10 @@ import {
   type TriageStatus,
   type DismissalReason,
 } from "@/lib/actions/triage";
+import { CheckCircle2, CircleDot, MinusCircle } from "lucide-react";
+import { computeExpiryDate } from "@/lib/triage/expiry";
+
+const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 const STATUS_OPTIONS: { value: TriageStatus; label: string }[] = [
   { value: "OPEN", label: "Open" },
@@ -54,10 +61,11 @@ const STATUS_BADGE: Record<TriageStatus, string> = {
 };
 
 const EXPIRY_OPTIONS = [
-  { value: "none", label: "No expiry" },
-  { value: "7", label: "7 days" },
+  { value: "none", label: "No expiry (permanent)" },
   { value: "30", label: "30 days" },
   { value: "90", label: "90 days" },
+  { value: "end_of_quarter", label: "End of quarter" },
+  { value: "custom", label: "Custom date" },
 ] as const;
 
 type SingleFindingTriageControlsProps = {
@@ -65,6 +73,7 @@ type SingleFindingTriageControlsProps = {
   fingerprint: string;
   currentStatus: TriageStatus;
   currentNote: string | null;
+  currentReason?: DismissalReason | null;
   currentExpiresAt?: Date | string | null;
 };
 
@@ -83,16 +92,9 @@ function statusLabel(status: TriageStatus): string {
   return STATUS_OPTIONS.find((option) => option.value === status)?.label ?? status;
 }
 
-function computeExpiryDate(days: string): Date | null {
-  if (days === "none" || !days) return null;
-  const numDays = parseInt(days, 10);
-  if (Number.isNaN(numDays) || numDays <= 0) return null;
-  return new Date(Date.now() + numDays * 24 * 60 * 60 * 1000);
-}
-
-function isExpiryLapsed(expiryDate: Date | null): boolean {
+function isExpiryLapsed(expiryDate: Date | null, nowMs: number): boolean {
   if (!expiryDate) return false;
-  return expiryDate.getTime() <= Date.now();
+  return expiryDate.getTime() <= nowMs;
 }
 
 export default function FindingTriageControls(props: FindingTriageControlsProps) {
@@ -108,38 +110,37 @@ function SingleTriageControls({
   fingerprint,
   currentStatus,
   currentNote,
+  currentReason,
   currentExpiresAt,
 }: SingleFindingTriageControlsProps) {
   const { toast } = useToast();
   const router = useRouter();
+  const { data: session } = useSession();
+  const canTriage = session?.user ? can(session.user, repositoryId, "findings:dismiss") : true;
   const [isPending, startTransition] = useTransition();
+  const [nowMs] = useState(() => Date.now());
   const [status, setStatus] = useState<TriageStatus>(currentStatus);
-  const [reason, setReason] = useState<DismissalReason>("FALSE_POSITIVE");
+  const [reason, setReason] = useState<DismissalReason>(currentReason ?? "FALSE_POSITIVE");
   const [note, setNote] = useState(currentNote ?? "");
   const [expirySelection, setExpirySelection] = useState<string>("none");
+  const [customDate, setCustomDate] = useState<string>("");
 
   const isDismissal = status === "DISMISSED" || status === "FALSE_POSITIVE" || status === "IGNORED";
   const dirty =
     status !== currentStatus ||
     note !== (currentNote ?? "") ||
-    (isDismissal && expirySelection !== "none");
+    (status === "DISMISSED" && reason !== (currentReason ?? "FALSE_POSITIVE")) ||
+    (isDismissal && expirySelection !== "none") ||
+    (isDismissal && expirySelection === "custom" && customDate !== "");
 
   // Determine current expiry status for UI badge/text
   const currentExpiryDate = currentExpiresAt ? new Date(currentExpiresAt) : null;
-  const isLapsed = isExpiryLapsed(currentExpiryDate);
+  const isLapsed = isExpiryLapsed(currentExpiryDate, nowMs);
 
   const save = () => {
-    if (status === "DISMISSED" && !note.trim()) {
-      toast({
-        variant: "destructive",
-        title: "Reason required",
-        description: "Please provide a reason note when dismissing a finding.",
-      });
-      return;
-    }
     startTransition(async () => {
       try {
-        const computedExpiry = isDismissal ? computeExpiryDate(expirySelection) : null;
+        const computedExpiry = isDismissal ? computeExpiryDate(expirySelection, customDate) : null;
         const result = await setFindingStatus({
           repositoryId,
           fingerprint,
@@ -152,7 +153,9 @@ function SingleTriageControls({
           toast({
             variant: "success",
             title: "PLAN EXECUTED: TRIAGE RECORDED 🛡️",
-            description: `Finding status updated to ${statusLabel(status)}. Vault security updated.`,
+            description:
+              result.warning ??
+              `Finding status updated to ${statusLabel(status)}. Vault security updated.`,
           });
           router.refresh();
         } else {
@@ -191,23 +194,37 @@ function SingleTriageControls({
               {isLapsed ? "expired" : `expires on ${currentExpiryDate.toLocaleDateString()}`}
             </Badge>
           )}
-          <Badge variant="outline" className={STATUS_BADGE[currentStatus]}>
-            {statusLabel(currentStatus)}
+          <Badge variant="outline" role="status" className={`gap-1 ${STATUS_BADGE[currentStatus]}`}>
+            {currentStatus === "RESOLVED" ? (
+              <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : currentStatus === "OPEN" ? (
+              <CircleDot className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <MinusCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>{statusLabel(currentStatus)}</span>
           </Badge>
         </div>
       </div>
+
+      {!canTriage && (
+        <div className="rounded border border-amber-500/20 bg-amber-500/10 p-2 text-xs text-amber-300">
+          Read-only view: You need Triager or Admin permissions to triage findings.
+        </div>
+      )}
 
       <Select
         value={status}
         onValueChange={(v) => {
           setStatus(v as TriageStatus);
-          if (v !== "FALSE_POSITIVE" && v !== "IGNORED") {
+          if (v !== "FALSE_POSITIVE" && v !== "IGNORED" && v !== "DISMISSED") {
             setExpirySelection("none");
+            setCustomDate("");
           }
         }}
-        disabled={isPending}
+        disabled={!canTriage || isPending}
       >
-        <SelectTrigger className="h-9 text-sm">
+        <SelectTrigger className="min-h-[44px] text-sm" data-testid="triage-status-select">
           <SelectValue placeholder="Set status" />
         </SelectTrigger>
         <SelectContent>
@@ -225,9 +242,9 @@ function SingleTriageControls({
           <Select
             value={reason}
             onValueChange={(v) => setReason(v as DismissalReason)}
-            disabled={isPending}
+            disabled={!canTriage || isPending}
           >
-            <SelectTrigger className="h-9 text-sm">
+            <SelectTrigger className="min-h-[44px] text-sm" data-testid="triage-reason-select">
               <SelectValue placeholder="Select reason" />
             </SelectTrigger>
             <SelectContent>
@@ -244,8 +261,12 @@ function SingleTriageControls({
       {isDismissal && (
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-muted-foreground">Dismissal Expiry</label>
-          <Select value={expirySelection} onValueChange={setExpirySelection} disabled={isPending}>
-            <SelectTrigger className="h-9 text-sm" data-testid="triage-expiry-select">
+          <Select
+            value={expirySelection}
+            onValueChange={setExpirySelection}
+            disabled={!canTriage || isPending}
+          >
+            <SelectTrigger className="min-h-[44px] text-sm" data-testid="triage-expiry-select">
               <SelectValue placeholder="Select expiry period" />
             </SelectTrigger>
             <SelectContent>
@@ -259,20 +280,44 @@ function SingleTriageControls({
         </div>
       )}
 
+      {isDismissal && expirySelection === "custom" && (
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground">
+            Custom Expiry Date (max 1 year)
+          </label>
+          <Input
+            type="date"
+            min={new Date(nowMs).toISOString().slice(0, 10)}
+            max={new Date(nowMs + ONE_YEAR_MS).toISOString().slice(0, 10)}
+            value={customDate}
+            onChange={(e) => setCustomDate(e.target.value)}
+            disabled={!canTriage || isPending}
+            data-testid="triage-custom-expiry-input"
+            className="min-h-[44px] text-sm"
+          />
+        </div>
+      )}
+
       <Textarea
         value={note}
         onChange={(e) => setNote(e.target.value)}
         placeholder={
           status === "DISMISSED"
-            ? "Required note (why is this being dismissed?)"
+            ? "Optional note (why is this being dismissed?)"
             : "Optional note (why is this being resolved?)"
         }
         rows={2}
-        disabled={isPending}
-        className="text-sm"
+        disabled={!canTriage || isPending}
+        className="text-sm min-h-[44px]"
       />
 
-      <Button size="sm" onClick={save} disabled={!dirty || isPending} className="w-full">
+      <Button
+        size="default"
+        onClick={save}
+        disabled={!canTriage || !dirty || isPending}
+        className="w-full min-h-[44px]"
+        data-testid="save-triage-button"
+      >
         {isPending ? "Saving…" : "Save triage"}
       </Button>
     </div>
@@ -292,10 +337,17 @@ export interface BulkTriageBarProps {
 export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
   const { toast } = useToast();
   const router = useRouter();
+  const { data: session } = useSession();
+  const canTriage = session?.user
+    ? can(session.user, targets[0]?.repositoryId || null, "findings:dismiss")
+    : true;
   const [isPending, startTransition] = useTransition();
+  const [nowMs] = useState(() => Date.now());
   const [note, setNote] = useState("");
+  const [reason, setReason] = useState<DismissalReason>("FALSE_POSITIVE");
   const [pendingStatus, setPendingStatus] = useState<TriageStatus | null>(null);
   const [expiryDays, setExpiryDays] = useState<string>("none");
+  const [customExpiryDate, setCustomExpiryDate] = useState<string>("");
 
   const count = targets.length;
 
@@ -306,35 +358,33 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
   const apply = (applyStatus: TriageStatus) => {
     startTransition(async () => {
       try {
-        if (applyStatus === "DISMISSED" && !note.trim()) {
-          toast({
-            variant: "destructive",
-            title: "Reason note required",
-            description: "Please provide a reason note when dismissing findings.",
-          });
-          return;
-        }
         const isDismissal =
           applyStatus === "DISMISSED" ||
           applyStatus === "FALSE_POSITIVE" ||
           applyStatus === "IGNORED";
-        const computedExpiry = isDismissal ? computeExpiryDate(expiryDays) : null;
+        const computedExpiry = isDismissal ? computeExpiryDate(expiryDays, customExpiryDate) : null;
 
         const result = await setFindingStatuses({
           items: targets,
           status: applyStatus,
-          reason: applyStatus === "DISMISSED" ? "FALSE_POSITIVE" : undefined,
+          reason: applyStatus === "DISMISSED" ? reason : undefined,
           note,
           expiresAt: computedExpiry,
         });
         if (result.ok) {
           toast({
-            variant: "success",
-            title: "PLAN EXECUTED: BULK TRIAGE RECORDED 🛡️",
-            description: `${count} findings updated to ${statusLabel(applyStatus)}. Vault security updated.`,
+            variant: result.skippedCount && result.skippedCount > 0 ? "default" : "success",
+            title:
+              result.skippedCount && result.skippedCount > 0
+                ? "Bulk triage completed with warnings"
+                : "PLAN EXECUTED: BULK TRIAGE RECORDED 🛡️",
+            description:
+              result.warning ??
+              `${count} findings updated to ${statusLabel(applyStatus)}. Vault security updated.`,
           });
           setNote("");
           setExpiryDays("none");
+          setCustomExpiryDate("");
           onDone?.();
           router.refresh();
         } else {
@@ -372,11 +422,15 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
         </Badge>
       </div>
 
+      {!canTriage && (
+        <div className="rounded border border-amber-500/20 bg-amber-500/10 p-2 text-xs text-amber-300">
+          Read-only view: You need Triager or Admin permissions to perform bulk triage.
+        </div>
+      )}
+
       <div className="space-y-1.5">
-        <label className="text-xs font-medium text-muted-foreground">
-          Dismissal Expiry (for False Positive / Ignored)
-        </label>
-        <Select value={expiryDays} onValueChange={setExpiryDays} disabled={isPending}>
+        <label className="text-xs font-medium text-muted-foreground">Dismissal Expiry</label>
+        <Select value={expiryDays} onValueChange={setExpiryDays} disabled={!canTriage || isPending}>
           <SelectTrigger className="h-9 text-sm" data-testid="bulk-triage-expiry-select">
             <SelectValue placeholder="Select expiry period" />
           </SelectTrigger>
@@ -390,58 +444,78 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
         </Select>
       </div>
 
+      {expiryDays === "custom" && (
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground">
+            Custom Expiry Date (max 1 year)
+          </label>
+          <Input
+            type="date"
+            min={new Date(nowMs).toISOString().slice(0, 10)}
+            max={new Date(nowMs + ONE_YEAR_MS).toISOString().slice(0, 10)}
+            value={customExpiryDate}
+            onChange={(e) => setCustomExpiryDate(e.target.value)}
+            disabled={!canTriage || isPending}
+            data-testid="bulk-triage-custom-expiry-input"
+            className="h-9 text-sm"
+          />
+        </div>
+      )}
+
       <Textarea
         value={note}
         onChange={(e) => setNote(e.target.value)}
         placeholder="Optional note for this bulk action"
         rows={2}
-        disabled={isPending}
+        disabled={!canTriage || isPending}
         className="text-sm"
       />
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Button
-          size="sm"
+          size="default"
           variant="outline"
           onClick={() => setPendingStatus("DISMISSED")}
-          disabled={isPending}
-          className="border-amber-500/20 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-amber-200"
+          disabled={!canTriage || isPending}
+          className="min-h-[44px] border-amber-500/20 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-amber-200"
+          aria-label="Dismiss selected"
+          data-testid="dismiss-selected-button"
         >
-          Dismiss
+          Dismiss selected
         </Button>
         <Button
-          size="sm"
+          size="default"
           variant="outline"
           onClick={() => setPendingStatus("RESOLVED")}
-          disabled={isPending}
-          className="border-green-500/20 bg-green-500/10 text-green-300 hover:bg-green-500/20 hover:text-green-200"
+          disabled={!canTriage || isPending}
+          className="min-h-[44px] border-green-500/20 bg-green-500/10 text-green-300 hover:bg-green-500/20 hover:text-green-200"
         >
           Mark Resolved
         </Button>
         <Button
-          size="sm"
+          size="default"
           variant="outline"
           onClick={() => setPendingStatus("FALSE_POSITIVE")}
-          disabled={isPending}
-          className="border-zinc-500/20 bg-zinc-500/10 text-zinc-300 hover:bg-zinc-500/20 hover:text-white"
+          disabled={!canTriage || isPending}
+          className="min-h-[44px] border-zinc-500/20 bg-zinc-500/10 text-zinc-300 hover:bg-zinc-500/20 hover:text-white"
         >
           Mark False positive
         </Button>
         <Button
-          size="sm"
+          size="default"
           variant="outline"
           onClick={() => setPendingStatus("IGNORED")}
-          disabled={isPending}
-          className="border-zinc-500/20 bg-zinc-500/10 text-zinc-300 hover:bg-zinc-500/20 hover:text-white"
+          disabled={!canTriage || isPending}
+          className="min-h-[44px] border-zinc-500/20 bg-zinc-500/10 text-zinc-300 hover:bg-zinc-500/20 hover:text-white"
         >
           Mark Ignored
         </Button>
         <Button
-          size="sm"
+          size="default"
           variant="outline"
           onClick={() => setPendingStatus("OPEN")}
-          disabled={isPending}
-          className="border-primary/20 bg-primary/10 text-primary hover:bg-primary/20"
+          disabled={!canTriage || isPending}
+          className="min-h-[44px] border-primary/20 bg-primary/10 text-primary hover:bg-primary/20"
         >
           Reopen
         </Button>
@@ -459,12 +533,42 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
             <AlertDialogDescription>
               Every finding selected on this page will be marked as <strong>{pendingLabel}</strong>
               {pendingStatus &&
-                (pendingStatus === "FALSE_POSITIVE" || pendingStatus === "IGNORED") && (
-                  <> with {expiryDays === "none" ? "no expiry" : `${expiryDays} days expiry`}</>
+                (pendingStatus === "FALSE_POSITIVE" ||
+                  pendingStatus === "IGNORED" ||
+                  pendingStatus === "DISMISSED") && (
+                  <>
+                    {" "}
+                    with{" "}
+                    {expiryDays === "none"
+                      ? "no expiry"
+                      : expiryDays === "custom"
+                        ? `expiry on ${customExpiryDate}`
+                        : expiryDays === "end_of_quarter"
+                          ? "expiry at end of quarter"
+                          : `${expiryDays} days expiry`}
+                  </>
                 )}
               . This updates the database and creates an audit entry for each finding.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {pendingStatus === "DISMISSED" && (
+            <Select
+              value={reason}
+              onValueChange={(value) => setReason(value as DismissalReason)}
+              disabled={isPending}
+            >
+              <SelectTrigger aria-label="Dismissal reason">
+                <SelectValue placeholder="Choose reason" />
+              </SelectTrigger>
+              <SelectContent>
+                {DISMISSAL_REASON_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
             <AlertDialogAction

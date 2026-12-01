@@ -1,0 +1,296 @@
+import fs from "fs";
+import path from "path";
+import { isGitRepository, getGitHooksDir } from "./git.js";
+import { isValidFailOnSeverity } from "./scanner.js";
+
+export const HOOK_MARKER = "secureflow-pre-commit-hook-v1";
+export const HOOK_BLOCK_START = `# >>> SecureFlow pre-commit hook (${HOOK_MARKER})`;
+export const HOOK_BLOCK_END = "# <<< SecureFlow pre-commit hook";
+export const BACKUP_SUFFIX = ".secureflow.bak";
+
+export function buildHookBlock(severity?: string): string {
+  const normalizedSeverity = severity ? severity.trim().toUpperCase() : undefined;
+  const failOnFlag = normalizedSeverity ? ` --fail-on ${normalizedSeverity}` : "";
+
+  return [
+    HOOK_BLOCK_START,
+    "# Automatically scans staged changes to block secrets before commit (#2143).",
+    "# Bypass in an emergency with: git commit --no-verify",
+    "if command -v secureflow-cli >/dev/null 2>&1; then",
+    `  secureflow-cli scan --staged${failOnFlag} "$@" || exit $?`,
+    "elif command -v secureflow >/dev/null 2>&1; then",
+    `  secureflow scan --staged${failOnFlag} "$@" || exit $?`,
+    'elif [ -f "./node_modules/.bin/secureflow" ]; then',
+    `  ./node_modules/.bin/secureflow scan --staged${failOnFlag} "$@" || exit $?`,
+    "else",
+    `  npx --no-install secureflow scan --staged${failOnFlag} "$@" || exit $?`,
+    "fi",
+    HOOK_BLOCK_END,
+  ].join("\n");
+}
+
+export const DEFAULT_PRE_COMMIT_SCRIPT = `#!/bin/sh\n${buildHookBlock()}\n`;
+
+export interface HookInstallOptions {
+  cwd?: string;
+  force?: boolean;
+  dryRun?: boolean;
+  severity?: string | undefined;
+}
+
+export interface HookUninstallOptions {
+  cwd?: string;
+  dryRun?: boolean;
+}
+
+export interface HookResult {
+  success: boolean;
+  message: string;
+  hookPath?: string | undefined;
+  backupPath?: string | undefined;
+}
+
+const FENCED_BLOCK_REGEX = new RegExp(
+  `\\n?${escapeRegex(HOOK_BLOCK_START)}[\\s\\S]*?${escapeRegex(HOOK_BLOCK_END)}\\n?`,
+  "g",
+);
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasSecureFlowHook(content: string): boolean {
+  return (
+    content.includes(HOOK_BLOCK_START) ||
+    content.includes(HOOK_MARKER) ||
+    (content.includes("secureflow") && content.includes("--staged"))
+  );
+}
+
+function stripSecureFlowBlock(content: string): { remaining: string; hadFencedBlock: boolean } {
+  if (!content.includes(HOOK_BLOCK_START)) {
+    return { remaining: content, hadFencedBlock: false };
+  }
+  const stripped = content
+    .replace(FENCED_BLOCK_REGEX, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trimEnd();
+  return {
+    remaining: stripped.length > 0 ? `${stripped}\n` : "",
+    hadFencedBlock: true,
+  };
+}
+
+function hasNonShebangContent(content: string): boolean {
+  return content
+    .split(/\r?\n/)
+    .some((line) => line.trim().length > 0 && !line.trim().startsWith("#!"));
+}
+
+/**
+ * Installs the SecureFlow pre-commit hook into the active Git repository.
+ * Never overwrites an existing hook; safely appends a fenced SecureFlow block
+ * so existing hook logic is preserved (#2143).
+ */
+export async function installHook(options: HookInstallOptions = {}): Promise<HookResult> {
+  const cwd = options.cwd ?? process.cwd();
+
+  if (!isGitRepository(cwd)) {
+    return {
+      success: false,
+      message: "❌ [SecureFlow] Not a git repository (or git is not on PATH). Cannot install hook.",
+    };
+  }
+
+  if (options.severity !== undefined && !isValidFailOnSeverity(options.severity)) {
+    return {
+      success: false,
+      message: `❌ [SecureFlow] Invalid --severity "${options.severity}". Expected one of: CRITICAL, HIGH, MEDIUM, LOW, NONE.`,
+    };
+  }
+
+  const hooksDir = getGitHooksDir(cwd);
+  const hookPath = path.join(hooksDir, "pre-commit");
+  const hookBlock = buildHookBlock(options.severity);
+
+  if (fs.existsSync(hookPath)) {
+    const existingContent = fs.readFileSync(hookPath, "utf-8");
+
+    if (hasSecureFlowHook(existingContent)) {
+      if (!options.force && !options.severity) {
+        return {
+          success: true,
+          message: `ℹ️  [SecureFlow] Pre-commit hook is already configured at ${hookPath}. Bypass with: git commit --no-verify`,
+          hookPath,
+        };
+      }
+
+      if (existingContent.includes(HOOK_BLOCK_START)) {
+        const { remaining } = stripSecureFlowBlock(existingContent);
+        const separator = remaining.length === 0 || remaining.endsWith("\n") ? "" : "\n";
+        const updated = `${remaining}${separator}${hookBlock}\n`;
+        if (!options.dryRun) {
+          fs.writeFileSync(hookPath, updated, { mode: 0o755 });
+        }
+        return {
+          success: true,
+          message: `✅ [SecureFlow] Updated pre-commit hook at ${hookPath} (existing hook content preserved). Bypass with: git commit --no-verify`,
+          hookPath,
+        };
+      }
+    }
+
+    // Safely append to existing foreign/custom hook without overwriting it
+    const separator = existingContent.endsWith("\n") ? "\n" : "\n\n";
+    const updatedContent = `${existingContent}${separator}${hookBlock}\n`;
+
+    if (!options.dryRun) {
+      fs.writeFileSync(hookPath, updatedContent, { mode: 0o755 });
+      try {
+        fs.chmodSync(hookPath, 0o755);
+      } catch {
+        // Ignore chmod failures on non-POSIX platforms
+      }
+    }
+
+    return {
+      success: true,
+      message: `✅ [SecureFlow] Safely added pre-commit hook to existing ${hookPath} (existing hook content preserved). Bypass with: git commit --no-verify`,
+      hookPath,
+    };
+  }
+
+  if (!options.dryRun) {
+    fs.mkdirSync(hooksDir, { recursive: true });
+    fs.writeFileSync(hookPath, `#!/bin/sh\n\n${hookBlock}\n`, { mode: 0o755 });
+    try {
+      fs.chmodSync(hookPath, 0o755);
+    } catch {
+      // Ignore chmod failures on non-POSIX platforms
+    }
+  }
+
+  return {
+    success: true,
+    message: `✅ [SecureFlow] Successfully installed pre-commit hook at ${hookPath}. Bypass with: git commit --no-verify`,
+    hookPath,
+  };
+}
+
+/**
+ * Uninstalls the SecureFlow pre-commit hook while preserving any existing
+ * non-SecureFlow hook content (#2143).
+ */
+export async function uninstallHook(options: HookUninstallOptions = {}): Promise<HookResult> {
+  const cwd = options.cwd ?? process.cwd();
+
+  if (!isGitRepository(cwd)) {
+    return {
+      success: false,
+      message: "❌ [SecureFlow] Not a git repository (or git is not on PATH).",
+    };
+  }
+
+  const hooksDir = getGitHooksDir(cwd);
+  const hookPath = path.join(hooksDir, "pre-commit");
+  const backupPath = `${hookPath}${BACKUP_SUFFIX}`;
+
+  const hasHook = fs.existsSync(hookPath);
+  const hasBackup = fs.existsSync(backupPath);
+
+  if (!hasHook && !hasBackup) {
+    return {
+      success: true,
+      message: `ℹ️  [SecureFlow] No pre-commit hook found at ${hookPath}`,
+      hookPath,
+    };
+  }
+
+  if (hasBackup) {
+    if (!options.dryRun) {
+      fs.copyFileSync(backupPath, hookPath);
+      fs.unlinkSync(backupPath);
+      try {
+        fs.chmodSync(hookPath, 0o755);
+      } catch {
+        // Ignore chmod failures
+      }
+    }
+    return {
+      success: true,
+      message: `✅ [SecureFlow] Restored previous pre-commit hook from backup at ${backupPath}`,
+      hookPath,
+      backupPath,
+    };
+  }
+
+  if (hasHook) {
+    const content = fs.readFileSync(hookPath, "utf-8");
+
+    if (content.includes(HOOK_BLOCK_START)) {
+      const { remaining } = stripSecureFlowBlock(content);
+      if (hasNonShebangContent(remaining)) {
+        if (!options.dryRun) {
+          fs.writeFileSync(hookPath, remaining, { mode: 0o755 });
+        }
+        return {
+          success: true,
+          message: `✅ [SecureFlow] Removed SecureFlow hook from ${hookPath} (existing hook content preserved)`,
+          hookPath,
+        };
+      }
+
+      if (!options.dryRun) {
+        fs.unlinkSync(hookPath);
+      }
+      return {
+        success: true,
+        message: `✅ [SecureFlow] Successfully uninstalled pre-commit hook at ${hookPath}`,
+        hookPath,
+      };
+    }
+
+    if (!hasSecureFlowHook(content)) {
+      return {
+        success: true,
+        message: `⚠️  [SecureFlow] Existing pre-commit hook at ${hookPath} was not created by SecureFlow. Left unchanged.`,
+        hookPath,
+      };
+    }
+
+    if (!options.dryRun) {
+      fs.unlinkSync(hookPath);
+    }
+    return {
+      success: true,
+      message: `✅ [SecureFlow] Successfully uninstalled pre-commit hook at ${hookPath}`,
+      hookPath,
+    };
+  }
+
+  return {
+    success: true,
+    message: `ℹ️  [SecureFlow] Nothing to uninstall.`,
+  };
+}
+
+export function printHookHelp(): void {
+  console.log(`
+SecureFlow CLI - Git Hook Manager
+
+Usage:
+  secureflow install-hook [options]
+  secureflow uninstall-hook [options]
+  secureflow hook <install|uninstall> [options]
+
+Commands:
+  install-hook    Install a Git pre-commit hook that scans staged files (preserves existing hooks)
+  uninstall-hook  Uninstall the SecureFlow pre-commit hook (preserves existing hooks)
+
+Options:
+  --severity <level>  Minimum blocking severity (CRITICAL, HIGH, MEDIUM, LOW, NONE)
+  --force, -f         Update an existing SecureFlow hook block
+  --dry-run           Simulate hook installation or uninstallation without writing files
+  -h, --help          Show this help message
+`);
+}

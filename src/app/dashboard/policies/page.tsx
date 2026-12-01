@@ -7,6 +7,8 @@ import { revalidatePath } from "next/cache";
 import { ArmorIQService } from "@/lib/armor/iq";
 import { PolicyCard } from "./policy-card"; // <-- Import the new Client Component
 import { TestPolicyPanel } from "./test-policy-panel";
+import { PolicyExportImport } from "./policy-export-import";
+import { PolicyEffectivenessCard } from "./policy-effectiveness-card";
 import { togglePolicy } from "./actions";
 
 // --- Page Component ---
@@ -47,13 +49,14 @@ export default async function PoliciesPage() {
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2">
-      <div className="flex justify-between items-end">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
           <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">The Rules</h1>
           <p className="text-muted-foreground">
             Toggle automated guardrails used to protect your main branch.
           </p>
         </div>
+        <PolicyExportImport />
       </div>
 
       <Card className="glass-card bg-primary/5 border-primary/20">
@@ -97,6 +100,9 @@ export default async function PoliciesPage() {
         }))}
       />
 
+      {/* Policy Effectiveness & Dismissal Analytics Report (#2019) */}
+      <PolicyEffectivenessCard />
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {policiesToRender.length === 0 && (
           <div className="col-span-full text-center text-muted-foreground p-8 border border-dashed border-white/10 rounded-xl">
@@ -118,6 +124,8 @@ export default async function PoliciesPage() {
               severity={policy.severity}
               action={policy.action}
               rules={conditions}
+              helpUrl={policy.helpUrl}
+              guidance={policy.guidance}
               toggleAction={togglePolicy} // <-- Pass the Server Action here
             />
           );

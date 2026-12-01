@@ -99,6 +99,29 @@ describe("explanation cache", () => {
       expect(await getCachedExplanation("ai-explanation:missing")).toBeNull();
     });
 
+    it.each([
+      "{",
+      "{}",
+      "[]",
+      '{"explanation":42,"remediationSuggestions":"fix"}',
+      '{"explanation":"risk","remediationSuggestions":42}',
+      '{"explanation":"risk","remediationSuggestions":"fix","promptInjectionSuspected":"false"}',
+    ])("treats malformed cache payload %s as a miss", async (payload) => {
+      mockRedis.get.mockResolvedValue(payload);
+      expect(await getCachedExplanation("ai-explanation:bad")).toBeNull();
+    });
+
+    it("accepts a legacy entry without the optional injection flag", async () => {
+      mockRedis.get.mockResolvedValue(
+        JSON.stringify({ explanation: "Risk", remediationSuggestions: "Fix" }),
+      );
+      expect(await getCachedExplanation("ai-explanation:legacy")).toEqual({
+        explanation: "Risk",
+        remediationSuggestions: "Fix",
+        promptInjectionSuspected: false,
+      });
+    });
+
     it("returns null once the entry has expired in Redis", async () => {
       mockRedis.get.mockResolvedValueOnce(JSON.stringify(sampleResult));
       mockRedis.get.mockResolvedValueOnce(null); // Redis dropped the key after its TTL

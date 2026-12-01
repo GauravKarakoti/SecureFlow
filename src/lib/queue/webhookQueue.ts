@@ -1,5 +1,6 @@
 import { Queue } from "bullmq";
 import { redis } from "./redis";
+import { acquireLock, releaseLock } from "./lock";
 
 export interface WebhookJobData {
   payload?: Record<string, unknown>;
@@ -10,6 +11,8 @@ export interface WebhookJobData {
    * Defaults to deliveryId or a generated UUID if omitted.
    */
   correlationId?: string;
+  /** OpenTelemetry W3C trace context carrier for distributed trace propagation (#1897). */
+  traceContext?: Record<string, string>;
   /**
    * How many times the DLQ auto-retry worker has requeued this delivery.
    *
@@ -96,9 +99,23 @@ export async function addWebhookJob(payload: WebhookJobData, options: AddWebhook
     };
   }
   if (options.jobId && options.replaceFailed) {
-    const existing = await webhookQueue.getJob(options.jobId);
-    if (existing && (await existing.getState()) === "failed") {
-      await existing.remove();
+    const key = `webhook-recovery:${options.jobId}`;
+    const token = await acquireLock(key, 30_000);
+    if (!token) throw new Error("Webhook recovery already in progress; retry this request");
+    try {
+      const existing = await webhookQueue.getJob(options.jobId);
+      if (existing) {
+        if ((await existing.getState()) === "failed") {
+          // Retry atomically moves the retained job from failed to waiting.
+          // Keeping the job avoids a remove/add gap and protects live copies.
+          await existing.updateData({ ...existing.data, ...payload });
+          await existing.retry("failed", { resetAttemptsMade: true, resetAttemptsStarted: true });
+        }
+        return existing;
+      }
+      return await webhookQueue.add("process-webhook", payload, { jobId: options.jobId });
+    } finally {
+      await releaseLock(key, token);
     }
   }
   return await webhookQueue.add("process-webhook", payload, {

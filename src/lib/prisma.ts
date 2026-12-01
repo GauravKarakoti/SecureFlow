@@ -10,6 +10,8 @@ import {
   resolvePoolMax,
   type PgPoolConfig,
 } from "@/lib/db/pool-config";
+import { decryptFinding, decryptFindings, encryptFinding } from "@/lib/security/finding-encryption";
+import { env } from "./env";
 
 const log = createLogger({ context: { component: "prisma" } });
 
@@ -28,6 +30,7 @@ BigInt.prototype.toJSON = function (this: bigint): string {
 
 const mockTriageStore = new Map<string, any>();
 const mockFindingStore = new Map<string, any>();
+const mockNotificationStore = new Map<string, any>();
 
 function createMockPrismaClient() {
   const mockFn = async (model: string, method: string, args: any[]) => {
@@ -71,6 +74,69 @@ function createMockPrismaClient() {
         }));
       }
     }
+    if (model === "notification") {
+      if (method === "create") {
+        const data = args[0]?.data || {};
+        const id = data.id || `notif-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        const record = { id, createdAt: new Date(), updatedAt: new Date(), readAt: null, ...data };
+        mockNotificationStore.set(id, record);
+        return record;
+      }
+      if (method === "findUnique" || method === "findFirst") {
+        const id = args[0]?.where?.id;
+        if (id && mockNotificationStore.has(id)) {
+          return mockNotificationStore.get(id);
+        }
+        return null;
+      }
+      if (method === "findMany") {
+        const userId = args[0]?.where?.userId;
+        const unreadOnly = args[0]?.where?.readAt === null;
+        let list = Array.from(mockNotificationStore.values());
+        if (userId) list = list.filter((n) => n.userId === userId);
+        if (unreadOnly) list = list.filter((n) => n.readAt === null);
+        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        const skip = args[0]?.skip || 0;
+        const take = args[0]?.take || list.length;
+        return list.slice(skip, skip + take);
+      }
+      if (method === "count") {
+        const userId = args[0]?.where?.userId;
+        const unreadOnly = args[0]?.where?.readAt === null;
+        let list = Array.from(mockNotificationStore.values());
+        if (userId) list = list.filter((n) => n.userId === userId);
+        if (unreadOnly) list = list.filter((n) => n.readAt === null);
+        return list.length;
+      }
+      if (method === "update") {
+        const id = args[0]?.where?.id;
+        const data = args[0]?.data || {};
+        if (id && mockNotificationStore.has(id)) {
+          const current = mockNotificationStore.get(id);
+          const updated = { ...current, ...data, updatedAt: new Date() };
+          mockNotificationStore.set(id, updated);
+          return updated;
+        }
+        return null;
+      }
+      if (method === "updateMany") {
+        const userId = args[0]?.where?.userId;
+        const data = args[0]?.data || {};
+        let count = 0;
+        for (const [id, notif] of mockNotificationStore.entries()) {
+          if (!userId || notif.userId === userId) {
+            mockNotificationStore.set(id, { ...notif, ...data, updatedAt: new Date() });
+            count++;
+          }
+        }
+        return { count };
+      }
+      if (method === "delete") {
+        const id = args[0]?.where?.id;
+        if (id) mockNotificationStore.delete(id);
+        return { id };
+      }
+    }
     if (model === "user") {
       if (method === "count") {
         const rolesFilter = args[0]?.where?.roles;
@@ -106,12 +172,14 @@ function createMockPrismaClient() {
         ];
       }
       if (method === "findUnique") {
+        const id = args[0]?.where?.id || "mock-admin-id";
+        const isAdmin = id === "mock-admin-id";
         return {
-          id: args[0]?.where?.id || "mock-admin-id",
-          name: "Mock Admin",
-          email: "admin@secureflow.test",
-          codename: "Professor",
-          roles: [{ role: { name: "ADMIN" } }],
+          id,
+          name: isAdmin ? "Mock Admin" : "Rio Developer",
+          email: isAdmin ? "admin@secureflow.test" : "rio@secureflow.test",
+          codename: isAdmin ? "Professor" : "Rio",
+          roles: [{ role: { name: isAdmin ? "ADMIN" : "USER" } }],
         };
       }
       if (method === "delete") {
@@ -160,31 +228,46 @@ function createMockPrismaClient() {
     }
 
     if (model === "auditLog") {
-      if (method === "count") return 8;
+      const mockLogs = [
+        {
+          id: "log-1",
+          userId: "mock-admin-id",
+          action: "UPDATE_ROLE",
+          resource: "user:user-2",
+          decision: "ALLOW",
+          metadata: { role: "ADMIN" },
+          timestamp: new Date(),
+        },
+        {
+          id: "log-2",
+          userId: "mock-admin-id",
+          action: "DELETE_USER",
+          resource: "user:user-3",
+          decision: "ALLOW",
+          metadata: {},
+          timestamp: new Date(Date.now() - 1000 * 60 * 5),
+        },
+      ];
+      const where = args[0]?.where || {};
+      const filteredLogs = mockLogs.filter((log) => {
+        if (where.action && log.action !== where.action) return false;
+        if (where.userId && log.userId !== where.userId) return false;
+        if (Array.isArray(where.OR)) {
+          const matches = where.OR.some((condition: any) => {
+            const [field, filter] = Object.entries(condition)[0] || [];
+            const value = field ? String((log as any)[field] ?? "").toLowerCase() : "";
+            return value.includes(String((filter as any)?.contains ?? "").toLowerCase());
+          });
+          if (!matches) return false;
+        }
+        return true;
+      });
+      if (method === "count") return filteredLogs.length;
       if (method === "findMany") {
         if (args[0]?.select?.action && Object.keys(args[0]?.select || {}).length === 1) {
           return [{ action: "UPDATE_ROLE" }, { action: "DELETE_USER" }, { action: "ADD_REPO" }];
         }
-        return [
-          {
-            id: "log-1",
-            userId: "mock-admin-id",
-            action: "UPDATE_ROLE",
-            resource: "user:user-2",
-            decision: "ALLOW",
-            metadata: { role: "ADMIN" },
-            timestamp: new Date(),
-          },
-          {
-            id: "log-2",
-            userId: "mock-admin-id",
-            action: "DELETE_USER",
-            resource: "user:user-3",
-            decision: "ALLOW",
-            metadata: {},
-            timestamp: new Date(Date.now() - 1000 * 60 * 5),
-          },
-        ];
+        return filteredLogs;
       }
       if (method === "groupBy") {
         return [
@@ -200,7 +283,20 @@ function createMockPrismaClient() {
     if (model === "scanResult") {
       if (method === "count") return 25;
       if (method === "findMany") {
-        return [{ createdAt: new Date() }, { createdAt: new Date(Date.now() - 1000 * 3600 * 24) }];
+        return [
+          {
+            createdAt: new Date(),
+            findings: [],
+            riskScore: 10,
+            policyDecision: "PASS",
+          },
+          {
+            createdAt: new Date(Date.now() - 1000 * 3600 * 24),
+            findings: [],
+            riskScore: 15,
+            policyDecision: "PASS",
+          },
+        ];
       }
     }
 
@@ -345,6 +441,23 @@ function createMockPrismaClient() {
       }
     }
     if (model === "repository") {
+      if (method === "count") return 2;
+      if (method === "findMany") {
+        return [
+          {
+            id: "repo-1",
+            fullName: "mock-owner/mock-repo",
+            owner: "mock-owner",
+            userId: "mock-admin-id",
+            isActive: true,
+            publicBadgeEnabled: true,
+            codeScanningEnabled: false,
+            codeScanningWarning: null,
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            pullRequests: [{ status: "OPEN" }],
+          },
+        ];
+      }
       if (method === "upsert") {
         return {
           id: "repo-1",
@@ -353,6 +466,79 @@ function createMockPrismaClient() {
           owner: args[0]?.create?.owner || "mock-owner",
           userId: args[0]?.create?.userId || "mock-admin-id",
         };
+      }
+    }
+
+    if (model === "policyTemplate") {
+      if (method === "findMany") {
+        return [
+          {
+            id: "policy-1",
+            name: "Strict Secret Detection",
+            description: "Blocks pull requests containing unmasked API keys or secrets.",
+            severity: "CRITICAL",
+            action: "BLOCK",
+            rules: [],
+            isDefault: true,
+            complianceTags: ["SOC2", "PCI-DSS"],
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          },
+          {
+            id: "policy-2",
+            name: "Vulnerability Scanning",
+            description: "Requires review for high and critical CVEs in dependencies.",
+            severity: "HIGH",
+            action: "REVIEW REQUIRED",
+            rules: [],
+            isDefault: false,
+            complianceTags: ["OWASP"],
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          },
+        ];
+      }
+    }
+
+    if (model === "userPolicyToggle") {
+      if (method === "findMany") {
+        return [
+          {
+            id: "toggle-1",
+            userId: "mock-admin-id",
+            policyTemplateId: "policy-1",
+            isActive: true,
+          },
+        ];
+      }
+    }
+
+    if (model === "apiToken") {
+      if (method === "findMany") {
+        return [
+          {
+            id: "token-1",
+            name: "CI Automation Token",
+            tokenPrefix: "sf_live_abc1",
+            scopes: ["scans:read", "findings:read"],
+            expiresAt: new Date("2026-12-31T00:00:00.000Z"),
+            lastUsedAt: new Date("2026-01-15T00:00:00.000Z"),
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          },
+        ];
+      }
+    }
+
+    if (model === "outboundWebhook") {
+      if (method === "findMany") {
+        return [
+          {
+            id: "wh-1",
+            url: "https://api.secureflow.test/events",
+            events: ["scan.completed", "scan.blocked"],
+            isActive: true,
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            _count: { deliveries: 3 },
+          },
+        ];
       }
     }
 
@@ -377,7 +563,10 @@ function createMockPrismaClient() {
   const handler = {
     get(target: any, prop: string): any {
       if (prop === "$transaction") {
-        return async (promises: any[]) => Promise.all(promises);
+        return async (operation: any) =>
+          typeof operation === "function"
+            ? operation(new Proxy({}, handler))
+            : Promise.all(operation);
       }
       if (prop === "then") return undefined;
 
@@ -413,16 +602,11 @@ export function getDatabaseConnectionString(): string | undefined {
   return resolveConnectionString() ?? undefined;
 }
 
-/**
- * PostgreSQL pool options for a serverless deployment.
- *
- * `DB_POOL_MAX` used to be read with a bare `parseInt`, so `DB_POOL_MAX=abc`
- * reached `new Pool({ max: NaN })` and `DB_POOL_MAX=0` disabled the pool
- * outright. It is clamped now, and an unusable value is reported rather than
- * propagated (#688).
- */
 export function getPgPoolConfig(overrideConnectionString?: string): PgPoolConfig {
-  const { config } = resolvePoolConfig();
+  const { config } = resolvePoolConfig({
+    ...env,
+    NODE_ENV: env.NODE_ENV as "development" | "production" | "test",
+  });
   const { warning } = resolvePoolMax();
 
   if (warning) log.warn(warning);
@@ -637,6 +821,82 @@ export function handlePrismaQueryEvent(
   }
 }
 
+/**
+ * Extends the Prisma Client to transparently encrypt sensitive finding fields
+ * on write and decrypt on read (#2016).
+ */
+export function withFindingEncryption(client: any): any {
+  if (!client || typeof client.$extends !== "function") {
+    return withFindingEncryption(client);
+  }
+
+  return client.$extends({
+    query: {
+      finding: {
+        async findUnique({ args, query }: any) {
+          const res = await query(args);
+          return res ? decryptFinding(res) : res;
+        },
+        async findFirst({ args, query }: any) {
+          const res = await query(args);
+          return res ? decryptFinding(res) : res;
+        },
+        async findMany({ args, query }: any) {
+          const res = await query(args);
+          return Array.isArray(res) ? decryptFindings(res) : res;
+        },
+        async create({ args, query }: any) {
+          if (args?.data) {
+            args.data = encryptFinding(args.data);
+          }
+          const res = await query(args);
+          return res ? decryptFinding(res) : res;
+        },
+        async createMany({ args, query }: any) {
+          if (Array.isArray(args?.data)) {
+            args.data = args.data.map((d: any) => encryptFinding(d));
+          }
+          return query(args);
+        },
+        async update({ args, query }: any) {
+          if (args?.data) {
+            args.data = encryptFinding(args.data);
+          }
+          const res = await query(args);
+          return res ? decryptFinding(res) : res;
+        },
+      },
+      scanResult: {
+        async findUnique({ args, query }: any) {
+          const res = await query(args);
+          if (res && Array.isArray(res.findings)) {
+            res.findings = decryptFindings(res.findings);
+          }
+          return res;
+        },
+        async findFirst({ args, query }: any) {
+          const res = await query(args);
+          if (res && Array.isArray(res.findings)) {
+            res.findings = decryptFindings(res.findings);
+          }
+          return res;
+        },
+        async findMany({ args, query }: any) {
+          const res = await query(args);
+          if (Array.isArray(res)) {
+            for (const item of res) {
+              if (item && Array.isArray(item.findings)) {
+                item.findings = decryptFindings(item.findings);
+              }
+            }
+          }
+          return res;
+        },
+      },
+    },
+  });
+}
+
 const prismaClientSingleton = () => {
   const mockDb = resolveMockDb();
 
@@ -650,7 +910,7 @@ const prismaClientSingleton = () => {
 
   if (mockDb.allowed) {
     log.warn("Using the in-memory mock database. Every response below is fabricated.");
-    return createMockPrismaClient() as any;
+    return withFindingEncryption(createMockPrismaClient()) as any;
   }
 
   // 1. Initialize a connection pool using the standard pg driver, with the
@@ -703,7 +963,7 @@ const prismaClientSingleton = () => {
     });
   }
 
-  return client;
+  return withFindingEncryption(client);
 };
 
 declare const globalThis: {

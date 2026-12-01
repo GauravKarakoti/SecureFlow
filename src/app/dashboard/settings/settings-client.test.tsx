@@ -3,7 +3,6 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import React from "react";
 import SettingsClient from "./settings-client";
 
 const {
@@ -13,6 +12,8 @@ const {
   updateTeamsWebhookMock,
   testSlackWebhookMock,
   testTeamsWebhookMock,
+  updateRepositoryPublicBadgeMock,
+  updateWeeklyDigestPreferenceMock,
 } = vi.hoisted(() => ({
   toastSuccessMock: vi.fn(),
   toastErrorMock: vi.fn(),
@@ -20,6 +21,8 @@ const {
   updateTeamsWebhookMock: vi.fn(),
   testSlackWebhookMock: vi.fn(),
   testTeamsWebhookMock: vi.fn(),
+  updateRepositoryPublicBadgeMock: vi.fn(),
+  updateWeeklyDigestPreferenceMock: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -35,11 +38,22 @@ vi.mock("@/lib/actions/settings", () => ({
   testSlackWebhook: testSlackWebhookMock,
   testTeamsWebhook: testTeamsWebhookMock,
   updateVoiceAlerts: vi.fn(),
+  updateRepositoryPublicBadge: updateRepositoryPublicBadgeMock,
+  updateWeeklyDigestPreference: updateWeeklyDigestPreferenceMock,
+}));
+
+vi.mock("@/lib/actions/baseline", () => ({
+  updateRepositoryBaselineConfig: vi.fn().mockResolvedValue({ ok: true }),
+  triggerRepositoryBaselineScan: vi.fn().mockResolvedValue({ ok: true, scanResultId: "scan-1" }),
 }));
 
 describe("SettingsClient component (#1333)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.defineProperty(window, "location", {
+      writable: true,
+      value: { origin: "" },
+    });
   });
 
   it("renders with initial webhook URL", () => {
@@ -173,6 +187,171 @@ describe("SettingsClient component (#1333)", () => {
     await waitFor(() => {
       expect(testSlackWebhookMock).toHaveBeenCalledWith("https://hooks.slack.com/services/test");
       expect(toastSuccessMock).toHaveBeenCalledWith("Slack test notification sent successfully!");
+    });
+  });
+
+  it("renders repository status badges section with empty message when no repos", () => {
+    render(
+      <SettingsClient
+        initialWebhookUrl=""
+        initialVoiceAlertsEnabled={false}
+        initialRepositories={[]}
+      />,
+    );
+
+    expect(screen.getByText("Repository Status Badges")).toBeDefined();
+    expect(
+      screen.getByText(/No repositories connected yet. Sync your repositories/i),
+    ).toBeDefined();
+  });
+
+  it("renders repositories and allows toggling public badge", async () => {
+    updateRepositoryPublicBadgeMock.mockResolvedValueOnce({ success: true });
+
+    render(
+      <SettingsClient
+        initialWebhookUrl=""
+        initialVoiceAlertsEnabled={false}
+        initialRepositories={[
+          {
+            id: "repo-1",
+            fullName: "acme/repo-one",
+            owner: "acme",
+            publicBadgeEnabled: false,
+            codeScanningEnabled: false,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("acme/repo-one")).toBeDefined();
+    expect(screen.getByText("Public badge disabled — returns neutral unknown badge")).toBeDefined();
+
+    const switchToggle = screen.getByLabelText("Toggle public badge for acme/repo-one");
+    fireEvent.click(switchToggle);
+
+    await waitFor(() => {
+      expect(updateRepositoryPublicBadgeMock).toHaveBeenCalledWith("repo-1", true);
+      expect(toastSuccessMock).toHaveBeenCalledWith("Public status badge enabled.");
+    });
+  });
+
+  it("renders badge preview and markdown copy button when badge is enabled", async () => {
+    Object.defineProperty(window, "location", {
+      writable: true,
+      value: { origin: "https://secure-flow-six.vercel.app" },
+    });
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, {
+      clipboard: { writeText: writeTextMock },
+    });
+
+    render(
+      <SettingsClient
+        initialWebhookUrl=""
+        initialVoiceAlertsEnabled={false}
+        initialRepositories={[
+          {
+            id: "repo-2",
+            fullName: "acme/repo-two",
+            owner: "acme",
+            publicBadgeEnabled: true,
+            codeScanningEnabled: false,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Public badge enabled — shows latest scan status")).toBeDefined();
+    expect(screen.getByAltText("acme/repo-two badge").getAttribute("src")).toBe(
+      "https://secure-flow-six.vercel.app/api/badge/acme/repo-two",
+    );
+
+    const copyBtn = screen.getByRole("button", { name: /Copy Markdown/i });
+    fireEvent.click(copyBtn);
+
+    expect(writeTextMock).toHaveBeenCalledWith(
+      "[![SecureFlow Status](https://secure-flow-six.vercel.app/api/badge/acme/repo-two)](https://secure-flow-six.vercel.app)",
+    );
+    expect(toastSuccessMock).toHaveBeenCalledWith("Badge Markdown copied to clipboard!");
+  });
+
+  it("renders weekly digest card and allows toggling preference", async () => {
+    updateWeeklyDigestPreferenceMock.mockResolvedValueOnce({
+      success: true,
+      enabled: false,
+    });
+
+    render(
+      <SettingsClient
+        initialWebhookUrl=""
+        initialVoiceAlertsEnabled={false}
+        initialWeeklyDigestEnabled={true}
+      />,
+    );
+
+    expect(screen.getByText("Weekly Security Digest")).toBeDefined();
+    const digestSwitch = screen.getByLabelText("Enable weekly security digest");
+    expect(digestSwitch).toBeDefined();
+
+    fireEvent.click(digestSwitch);
+
+    await waitFor(() => {
+      expect(updateWeeklyDigestPreferenceMock).toHaveBeenCalledWith(false);
+      expect(toastSuccessMock).toHaveBeenCalledWith("Weekly security digest disabled.");
+    });
+  });
+
+  it("handles weekly digest toggle error and reverts state", async () => {
+    updateWeeklyDigestPreferenceMock.mockRejectedValueOnce(new Error("Network error"));
+
+    render(
+      <SettingsClient
+        initialWebhookUrl=""
+        initialVoiceAlertsEnabled={false}
+        initialWeeklyDigestEnabled={true}
+      />,
+    );
+
+    const digestSwitch = screen.getByLabelText("Enable weekly security digest");
+    fireEvent.click(digestSwitch);
+
+    await waitFor(() => {
+      expect(updateWeeklyDigestPreferenceMock).toHaveBeenCalledWith(false);
+      expect(toastErrorMock).toHaveBeenCalledWith("Network error");
+    });
+  });
+
+  it("allows toggling baseline scans for a repository (#2011)", async () => {
+    const { updateRepositoryBaselineConfig } = await import("@/lib/actions/baseline");
+    render(
+      <SettingsClient
+        initialWebhookUrl=""
+        initialVoiceAlertsEnabled={false}
+        initialRepositories={[
+          {
+            id: "repo-baseline-1",
+            fullName: "acme/baseline-repo",
+            owner: "acme",
+            publicBadgeEnabled: false,
+            codeScanningEnabled: false,
+            baselineScanEnabled: false,
+            baselineFrequency: "weekly",
+            baselineFileLimit: 50,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Scheduled Baseline Security Scans")).toBeDefined();
+    const toggle = screen.getByLabelText("Toggle baseline scans for acme/baseline-repo");
+    fireEvent.click(toggle);
+
+    await waitFor(() => {
+      expect(updateRepositoryBaselineConfig).toHaveBeenCalledWith("repo-baseline-1", {
+        enabled: true,
+      });
+      expect(toastSuccessMock).toHaveBeenCalledWith("Scheduled baseline scanning enabled.");
     });
   });
 });

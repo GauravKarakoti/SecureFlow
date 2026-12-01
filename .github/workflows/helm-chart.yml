@@ -4,30 +4,78 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - helm/secureflow/**
-      - scripts/test-helm-chart.sh
-      - .github/workflows/helm-chart.yml
+      - "helm/**"
+      - ".github/workflows/helm-chart.yml"
+      - ".github/ct.yaml"
+      - "scripts/test-helm-chart.sh"
   push:
     branches: [main]
     paths:
-      - helm/secureflow/**
-      - scripts/test-helm-chart.sh
-      - .github/workflows/helm-chart.yml
+      - "helm/**"
+      - ".github/workflows/helm-chart.yml"
+      - ".github/ct.yaml"
+      - "scripts/test-helm-chart.sh"
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
+  lint-and-test:
+    name: Helm Lint, Chart-Testing & Unittest
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Helm
-        uses: azure/setup-helm@v5.0.1
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v3.22.0
 
-      - name: Lint and render chart
-        run: bash scripts/test-helm-chart.sh
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          check-latest: false
+
+      - name: Set up chart-testing
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+
+      - name: Install helm-unittest plugin
+        run: |
+          helm plugin install --verify=false https://github.com/helm-unittest/helm-unittest.git
+
+      - name: Helm lint
+        run: |
+          helm lint helm/secureflow --set secrets.authSecret=local-test-only
+
+      - name: Helm schema validation (negative test with invalid values file)
+        run: |
+          echo "Verifying helm lint rejects invalid values schema..."
+          schema_output="$(helm lint helm/secureflow -f helm/secureflow/tests/invalid-values.yaml 2>&1 || true)"
+          if echo "$schema_output" | grep -q -E "additional properties|got string, want integer|maximum:|value must be one of|minimum:"; then
+            echo "✅ Helm schema correctly rejected invalid values file."
+          else
+            echo "❌ Helm schema failed to reject invalid values file!" >&2
+            echo "$schema_output" >&2
+            exit 1
+          fi
+
+      - name: Chart-testing lint (ct lint)
+        run: |
+          ct lint --config .github/ct.yaml --charts helm/secureflow
+
+      - name: Helm unit tests (helm-unittest)
+        run: |
+          helm unittest helm/secureflow
+
+      - name: Helm template contract verification
+        run: |
+          bash scripts/test-helm-chart.sh

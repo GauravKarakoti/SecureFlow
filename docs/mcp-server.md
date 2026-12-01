@@ -1,6 +1,6 @@
 # SecureFlow Threat Intelligence MCP Server
 
-The SecureFlow CLI includes a **Model Context Protocol (MCP)** server (`cli/src/mcp/index.ts`) exposing bundled advisory examples and caller-provided remediation-history summaries over standard I/O (`stdio`). It does not fetch a live CVE feed or connect to the dashboard database.
+The SecureFlow CLI includes a **Model Context Protocol (MCP)** server (`packages/cli/src/mcp/index.ts`) exposing bundled advisory examples and caller-provided remediation-history summaries over standard I/O (`stdio`). It does not fetch a live CVE feed or connect to the dashboard database.
 
 IDE agents can retrieve the bundled guidance and inspect reported remediation outcomes. Treat these as context for review, not verification that an advisory is current or that an applied patch resolves a vulnerability.
 
@@ -44,14 +44,35 @@ network requests. The existing secret-logging detector always runs. An additiona
 heuristic checks directly quoted ASCII tokens in console calls using the CLI's
 `hasHighEntropy` function and benign-value whitelist.
 
-| Argument         | Default    | Validation                                                                                                               |
-| ---------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `content`        | required   | String, at most 524,288 UTF-8 bytes                                                                                      |
-| `path`           | `input.ts` | Relative report label, at most 256 characters; ASCII letters, digits, `_`, `-`, `.`, `/`; no empty, `.` or `..` segments |
-| `minEntropy`     | `2.8`      | Finite number from 0 to 8 bits per character                                                                             |
-| `minTokenLength` | `16`       | Integer from 8 to 256                                                                                                    |
-| `format`         | `json`     | `json`, `text`, `sarif`, `csv`, `html`, `markdown`, `md`                                                                 |
-| `intentToken`    | omitted    | Optional string; existing intent verification applies                                                                    |
+| Argument            | Default    | Validation                                                                                                               |
+| ------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `content`           | required   | String, at most 524,288 UTF-8 bytes                                                                                      |
+| `path`              | `input.ts` | Relative report label, at most 256 characters; ASCII letters, digits, `_`, `-`, `.`, `/`; no empty, `.` or `..` segments |
+| `workspaceRoot`     | omitted    | Optional string; canonicalized workspace root directory boundary for path sandboxing (#1752)                             |
+| `incremental`       | `false`    | Boolean; when true, scopes scanning strictly to uncommitted/staged Git diff changes via git index (#1752)                |
+| `minEntropy`        | `2.8`      | Finite number from 0 to 8 bits per character                                                                             |
+| `minTokenLength`    | `16`       | Integer from 8 to 256                                                                                                    |
+| `format`            | `json`     | `json`, `text`, `sarif`, `csv`, `html`, `markdown`, `md`                                                                 |
+| `intentToken`       | omitted    | Optional string; existing intent verification applies                                                                    |
+| `threatIntelSource` | omitted    | Optional string (`live`, `cache`, `stale-fallback`); indicates threat intel resolution state (#1795)                     |
+
+#### Threat Intel Stale-While-Revalidate Fallback (#1795)
+
+When scanning files or diffs in air-gapped, offline, or network-constrained environments, or when remote threat feed queries return HTTP 429 or 5xx:
+
+- `packages/cli/src/threat-intel-cache.ts` provides Stale-While-Revalidate (SWR) cache support with automatic fallback to stale/expired cached indicators.
+- In-memory and Redis caches verify SHA-256 integrity checksums before loading indicators into the scan pipeline.
+- The scan output schema includes `threatIntelSource: "live" | "cache" | "stale-fallback"`, guaranteeing that tool invocations remain non-blocking even during remote feed outages.
+
+#### Path Sandboxing & Git Incremental Scanning (#1752)
+
+When `workspaceRoot` is provided (or defaulting to `process.cwd()`), all analyzed paths are strictly validated through `sandboxWorkspacePath`:
+
+- Canonical paths are resolved through realpath evaluation.
+- Relative traversal patterns (`../`, `..\\`) and symbolic links pointing outside the workspace boundary are rejected with a structured `PATH_TRAVERSAL_FORBIDDEN` error.
+- When `incremental: true` is passed, the tool interacts with `packages/cli/src/git.ts` to inspect staged repository diffs (`getStagedFiles()`, `readStagedContent()`), sandboxing each file reference and reporting violations strictly on modified code hunks.
+- Prevents malicious repository payloads from traversing outside the permitted repository directory or reading arbitary files via symlink escapes.
+- Provides native support for pre-commit CI runs and IDE agents reviewing uncommitted changes.
 
 Unknown keys, null values and invalid argument types return a tool error with
 `code: "INVALID_ARGUMENTS"`. The existing ArmorIQ gate runs first and can reject
@@ -119,7 +140,7 @@ The standalone CLI has no authenticated production-data connection. Supply only
 non-sensitive advisory IDs and outcomes; do not include source code or secrets.
 
 The input JSON Schema is defined in
-[`index.ts`](../cli/src/mcp/index.ts) and returned by
+[`index.ts`](../packages/cli/src/mcp/index.ts) and returned by
 `tools/list`:
 
 ```json
@@ -474,7 +495,7 @@ If you are developing inside the SecureFlow repository or testing local modifica
 1. Build the CLI package:
 
    ```bash
-   cd cli
+   cd packages/cli
    npm run build
    ```
 
@@ -484,11 +505,44 @@ If you are developing inside the SecureFlow repository or testing local modifica
      "mcpServers": {
        "secureflow-local": {
          "command": "node",
-         "args": ["/absolute/path/to/SecureFlow/cli/dist/index.js", "mcp"]
+         "args": ["/absolute/path/to/SecureFlow/packages/cli/dist/index.js", "mcp"]
        }
      }
    }
    ```
+
+---
+
+## Client Resilience & Stdio Stream Lifecycle (#1769)
+
+The SecureFlow MCP server implements resilient stream lifecycle management designed for long-running background daemons and IDE assistants (Cursor, Claude Desktop, Windsurf, VS Code):
+
+### 1. Broken Pipe & EOF Handling
+
+- **Broken Pipe Protection (`EPIPE`, `ERR_STREAM_DESTROYED`, `ECONNRESET`)**:
+  When an IDE client abruptly crashes or terminates its connection pipe, write attempts to `stdout` are intercepted cleanly without throwing unhandled exceptions or crashing the background daemon.
+- **EOF & Stream Termination (`end`, `close`)**:
+  When standard input encounters EOF (such as when the parent process closes the pipe), the server performs a graceful shutdown sequence: flushing pending output, releasing active stream listeners, and shutting down the transport cleanly.
+- **Signal Traps**:
+  Native signal handlers intercept `SIGINT` and `SIGTERM` to perform graceful server cleanup before exiting.
+
+### 2. Heartbeat & Ping-Pong Verification
+
+- **Bidirectional Liveness**:
+  - **Client-to-Server**: Responds automatically to client JSON-RPC `ping` requests (`PingRequestSchema`) with an empty pong result (`{}`), recording inbound activity.
+  - **Server-to-Client**: When `heartbeatIntervalMs` is configured, the server periodically issues `ping` requests to verify client responsiveness. If an IDE client becomes unresponsive and fails to answer within the heartbeat timeout, the server triggers graceful transport cleanup.
+- **Stdio Stream Stall Detection**:
+  Monitors stream inactivity through an independent watchdog. If no data is transferred within the stall threshold (`stallTimeoutMs`), the server flags the stalled stream and terminates the orphaned transport.
+
+### 3. Configuration & CLI Flags
+
+Liveness monitoring can be customized via command-line flags or environment variables:
+
+| CLI Flag                    | Environment Variable                   | Default       | Description                                                           |
+| :-------------------------- | :------------------------------------- | :------------ | :-------------------------------------------------------------------- |
+| `--heartbeat-interval=<ms>` | `SECUREFLOW_MCP_HEARTBEAT_INTERVAL_MS` | `30000` (30s) | Interval between client liveness ping checks (`0` to disable)         |
+| `--heartbeat-timeout=<ms>`  | `SECUREFLOW_MCP_HEARTBEAT_TIMEOUT_MS`  | `10000` (10s) | Timeout waiting for a client pong response                            |
+| `--stall-timeout=<ms>`      | `SECUREFLOW_MCP_LIVENESS_TIMEOUT_MS`   | `60000` (60s) | Inactivity threshold before stream stall is detected (`0` to disable) |
 
 ---
 

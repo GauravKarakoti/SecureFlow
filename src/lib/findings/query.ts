@@ -84,24 +84,56 @@ export const MAX_PAGE_SIZE = 100;
 export interface FindingsQuery {
   page?: number | null;
   pageSize?: number | null;
+  cursor?: string | null;
+  limit?: number | null;
   severity?: string[] | null;
   type?: string[] | null;
   status?: string[] | null;
   repositoryId?: string | null;
   search?: string | null;
   sort?: string | null;
+  from?: string | null;
+  to?: string | null;
+  expiring?: string | null;
+  assignee?: string | null;
+  tab?: string | null;
+  tag?: string | null;
+  source?: string | null;
+  pathPrefix?: string | null;
+  path?: string | null;
+}
+
+export type AssigneeFilter = "me" | "unassigned" | null;
+
+/** Keep only recognised assignee filters. */
+export function parseAssigneeFilter(value: unknown): AssigneeFilter {
+  if (typeof value !== "string") return null;
+  const lower = value.trim().toLowerCase();
+  if (lower === "me" || lower === "assigned_to_me") return "me";
+  if (lower === "unassigned") return "unassigned";
+  return null;
 }
 
 /** A query with every field resolved to a safe, in-range value. */
 export interface NormalizedFindingsQuery {
   page: number;
   pageSize: number;
+  cursor?: string | null;
+  limit?: number | null;
   severity: StoredSeverity[];
   type: ValidFindingType[];
   status: FindingStatus[];
   repositoryId: string | null;
   search: string | null;
   sort: FindingSort;
+  from: string | null;
+  to: string | null;
+  expiring: string | null;
+  assignee: AssigneeFilter;
+  tab: string | null;
+  tag: string | null;
+  source: string | null;
+  pathPrefix: string | null;
 }
 
 /** Longest search string worth sending to Postgres as an ILIKE pattern. */
@@ -183,6 +215,7 @@ export function parseListParam(value: string | string[] | undefined | null): str
  * `?severity=NONE&severity=INFO` is one bucket rather than two.
  */
 export function parseSeverityFilter(values: readonly string[]): StoredSeverity[] {
+  if (!Array.isArray(values)) return [];
   const wanted = new Set<StoredSeverity>();
 
   for (const value of values) {
@@ -195,13 +228,21 @@ export function parseSeverityFilter(values: readonly string[]): StoredSeverity[]
 
 /** Keep only recognised triage statuses, de-duplicated and in declared order. */
 export function parseStatusFilter(values: readonly string[]): FindingStatus[] {
-  const wanted = new Set(values.map((value) => value.trim().toUpperCase()));
+  if (!Array.isArray(values)) return [];
+  const wanted = new Set(
+    values
+      .filter((value): value is string => typeof value === "string")
+      .map((value) => value.trim().toUpperCase()),
+  );
   return FINDING_STATUSES.filter((status) => wanted.has(status));
 }
 
 /** Keep only recognised finding types, de-duplicated and in declared order. */
 export function parseTypeFilter(values: readonly string[]): ValidFindingType[] {
-  const wanted = new Set(values.map((v) => v.trim().toUpperCase()));
+  if (!Array.isArray(values)) return [];
+  const wanted = new Set(
+    values.filter((v): v is string => typeof v === "string").map((v) => v.trim().toUpperCase()),
+  );
   return VALID_FINDING_TYPES.filter((t) => wanted.has(t));
 }
 
@@ -229,11 +270,57 @@ export function normalizeSearch(value: unknown): string | null {
   return trimmed.slice(0, MAX_SEARCH_LENGTH);
 }
 
+/**
+ * Validate and normalize an ISO date string (YYYY-MM-DD).
+ *
+ * Falls back to null for any non-string, malformed, or out-of-range value
+ * without throwing errors, preventing malicious or broken query parameters
+ * from crashing the server.
+ */
+export function parseDateParam(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+
+  const [yearStr, monthStr, dayStr] = trimmed.split("-");
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+
+  if (year < 1970 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (isNaN(date.getTime())) return null;
+
+  // Strict roundtrip check to prevent rolling overflow (e.g. Feb 31 becoming Mar 3)
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() + 1 !== month ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return trimmed;
+}
+
 /** Resolve a raw query into safe, in-range values. */
 export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFindingsQuery {
-  return {
+  let from = parseDateParam(query.from);
+  let to = parseDateParam(query.to);
+
+  // If both dates exist and from is after to, gracefully swap them without erroring
+  if (from && to && from > to) {
+    const tmp = from;
+    from = to;
+    to = tmp;
+  }
+
+  const result: NormalizedFindingsQuery = {
     page: clampPage(query.page ?? 1),
-    pageSize: clampPageSize(query.pageSize ?? DEFAULT_PAGE_SIZE),
+    pageSize: clampPageSize(query.pageSize ?? query.limit ?? DEFAULT_PAGE_SIZE),
     severity: parseSeverityFilter(query.severity ?? []),
     type: parseTypeFilter(query.type ?? []),
     status: parseStatusFilter(query.status ?? []),
@@ -243,7 +330,42 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
         : null,
     search: normalizeSearch(query.search),
     sort: parseSort(query.sort),
+    from,
+    to,
+    expiring:
+      typeof query.expiring === "string" &&
+      (query.expiring.trim().toLowerCase() === "14d" ||
+        query.expiring.trim().toLowerCase() === "14" ||
+        query.expiring.trim().toLowerCase() === "true")
+        ? "14d"
+        : null,
+    assignee: parseAssigneeFilter(query.assignee),
+    tab:
+      typeof query.tab === "string" && query.tab.trim()
+        ? query.tab.trim().toLowerCase().replace(/-/g, "_")
+        : null,
+    tag: typeof query.tag === "string" && query.tag.trim() ? query.tag.trim().toUpperCase() : null,
+    source:
+      typeof query.source === "string" && query.source.trim()
+        ? query.source.trim().toLowerCase().replace(/-/g, "_")
+        : null,
+    pathPrefix:
+      typeof query.pathPrefix === "string" && query.pathPrefix.trim()
+        ? query.pathPrefix.trim()
+        : typeof query.path === "string" && query.path.trim()
+          ? query.path.trim()
+          : null,
   };
+
+  if (query.cursor !== undefined) {
+    result.cursor =
+      typeof query.cursor === "string" && query.cursor.trim() ? query.cursor.trim() : null;
+  }
+  if (query.limit !== undefined) {
+    result.limit = query.limit !== null ? clampPageSize(query.limit) : null;
+  }
+
+  return result;
 }
 
 /** Prisma `orderBy` for a sort key. */
@@ -355,6 +477,12 @@ export interface FindingsWhereContext {
    * Absent statuses are treated as empty.
    */
   fingerprintsByStatus?: Partial<Record<FindingStatus, readonly string[]>>;
+  /** Fingerprints whose triage expiry falls within the next 14 days. */
+  expiringFingerprints?: readonly string[];
+  /** Fingerprints assigned to the current user. */
+  assignedToMeFingerprints?: readonly string[];
+  /** All assigned fingerprints (for unassigned filter). */
+  assignedFingerprints?: readonly string[];
 }
 
 /**
@@ -398,7 +526,8 @@ export function buildFindingsWhere(
   const { userId, dismissedFingerprints, fingerprintsByStatus = {} } = context;
 
   const asksForDismissed = query.status.some((status) => DISMISSED_STATUSES.includes(status));
-  const includeDismissed = options.includeDismissed ?? asksForDismissed;
+  const asksForExpiring = Boolean(query.expiring);
+  const includeDismissed = options.includeDismissed ?? (asksForDismissed || asksForExpiring);
 
   const where: Record<string, unknown> = {
     scanResult: {
@@ -421,6 +550,41 @@ export function buildFindingsWhere(
 
   if (query.type.length > 0) {
     where.type = { in: query.type };
+  }
+
+  // Tag / Source filter (#2011, #2167)
+  if (query.tag) {
+    where.tag = query.tag;
+  } else if (query.tab === "baseline" || query.source === "baseline") {
+    where.tag = "BASELINE";
+  } else if (query.tab === "post_merge" || query.source === "post_merge") {
+    where.tag = "POST_MERGE";
+  } else if (
+    query.tab === "prs" ||
+    query.tab === "pr" ||
+    query.source === "pr" ||
+    query.source === "prs"
+  ) {
+    where.OR = [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }];
+  }
+
+  if (query.from || query.to) {
+    const createdAtClause: Record<string, Date> = {};
+    if (query.from) {
+      const fromDate = new Date(`${query.from}T00:00:00.000Z`);
+      if (!isNaN(fromDate.getTime())) {
+        createdAtClause.gte = fromDate;
+      }
+    }
+    if (query.to) {
+      const toDate = new Date(`${query.to}T23:59:59.999Z`);
+      if (!isNaN(toDate.getTime())) {
+        createdAtClause.lte = toDate;
+      }
+    }
+    if (Object.keys(createdAtClause).length > 0) {
+      where.createdAt = createdAtClause;
+    }
   }
 
   // The status clause goes into `AND` alongside the blanket dismissal filter
@@ -489,6 +653,35 @@ export function buildFindingsWhere(
     });
   }
 
+  if (query.pathPrefix) {
+    const prefix = query.pathPrefix.trim();
+    if (prefix === "(root)" || prefix === "root" || prefix === "/") {
+      where.fileLocation = {
+        not: { contains: "/" },
+      };
+    } else {
+      const normalizedPrefix = prefix.endsWith("/") ? prefix : `${prefix}/`;
+      where.fileLocation = {
+        OR: [{ startsWith: normalizedPrefix }, { equals: prefix.replace(/\/+$/, "") }],
+      };
+    }
+  }
+
+  if (query.expiring === "14d") {
+    const targetFingerprints = context.expiringFingerprints ?? [];
+    andClauses.push({ fingerprint: { in: [...new Set(targetFingerprints)] } });
+  }
+
+  if (query.assignee === "me") {
+    const targetFingerprints = context.assignedToMeFingerprints ?? [];
+    andClauses.push({ fingerprint: { in: [...new Set(targetFingerprints)] } });
+  } else if (query.assignee === "unassigned") {
+    const anyAssigned = context.assignedFingerprints ?? [];
+    if (anyAssigned.length > 0) {
+      andClauses.push({ fingerprint: { notIn: [...new Set(anyAssigned)] } });
+    }
+  }
+
   if (andClauses.length > 0) {
     where.AND = andClauses;
   }
@@ -519,7 +712,14 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
     query.type.length > 0 ||
     query.status.length > 0 ||
     query.repositoryId !== null ||
-    query.search !== null
+    query.search !== null ||
+    query.from !== null ||
+    query.to !== null ||
+    query.expiring !== null ||
+    query.tab !== null ||
+    query.tag !== null ||
+    query.source !== null ||
+    query.pathPrefix !== null
   );
 }
 
@@ -529,9 +729,17 @@ export function toSearchParams(query: NormalizedFindingsQuery): string {
 
   if (query.page > 1) params.set("page", String(query.page));
   if (query.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(query.pageSize));
+  if (query.cursor) params.set("cursor", query.cursor);
   if (query.sort !== DEFAULT_SORT) params.set("sort", query.sort);
   if (query.repositoryId) params.set("repo", query.repositoryId);
   if (query.search) params.set("q", query.search);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.expiring) params.set("expiring", query.expiring);
+  if (query.tab) params.set("tab", query.tab);
+  if (query.tag) params.set("tag", query.tag);
+  if (query.source) params.set("source", query.source);
+  if (query.pathPrefix) params.set("path", query.pathPrefix);
   for (const severity of query.severity) params.append("severity", severity);
   for (const type of query.type) params.append("type", type);
   for (const status of query.status) params.append("status", status);
@@ -543,18 +751,32 @@ export function toSearchParams(query: NormalizedFindingsQuery): string {
 export function fromSearchParams(
   params: Record<string, string | string[] | undefined> = {},
 ): NormalizedFindingsQuery {
+  if (!params || typeof params !== "object") {
+    return normalizeFindingsQuery({});
+  }
+
   const single = (value: string | string[] | undefined): string | undefined =>
     Array.isArray(value) ? value[0] : value;
 
   return normalizeFindingsQuery({
     page: Number(single(params.page) ?? 1),
-    pageSize: Number(single(params.pageSize) ?? DEFAULT_PAGE_SIZE),
+    pageSize: Number(single(params.pageSize) ?? single(params.limit) ?? DEFAULT_PAGE_SIZE),
+    cursor: single(params.cursor),
+    limit: params.limit !== undefined ? Number(single(params.limit)) : undefined,
     severity: parseListParam(params.severity),
     type: parseListParam(params.type),
     status: parseListParam(params.status),
     repositoryId: single(params.repo),
     search: single(params.q),
     sort: single(params.sort),
+    from: single(params.from),
+    to: single(params.to),
+    expiring: single(params.expiring),
+    assignee: single(params.assignee),
+    tab: single(params.tab),
+    tag: single(params.tag),
+    source: single(params.source),
+    pathPrefix: single(params.path) ?? single(params.pathPrefix),
   });
 }
 

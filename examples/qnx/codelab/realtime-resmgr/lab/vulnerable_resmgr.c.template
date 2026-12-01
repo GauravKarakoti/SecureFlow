@@ -1,0 +1,47 @@
+/* Intentionally flawed QNX sample for SecureFlow codelab lab exercise ONLY.
+ * Copy to a scratch .c path or submit to `secureflow mcp` scan_content to trigger:
+ *   QNX-API-001, QNX-RT-001, QNX-RT-002, QNX-MSG-001, QNX-MSG-002,
+ *   QNX-IOCTL-001, QNX-IOCTL-002, QNX-BOUNDS-001, QNX-BOUNDS-002, QNX-BOUNDS-003
+ */
+#include <devctl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/dispatch.h>
+#include <sys/iofunc.h>
+#include <sys/neutrino.h>
+#include <unistd.h>
+
+static int irq_id = -1;
+
+const struct sigevent *legacy_isr(void *area, int id) {
+    (void)area;
+    (void)id;
+    return NULL;
+}
+
+/* secureflow:realtime */
+void bad_realtime_loop(int chid, int coid) {
+    char *scratch = (char *)malloc(64);
+    printf("sampling on %d\n", chid);
+    sleep(1);
+    MsgSendPulse(coid, -1, 1, 0);
+    free(scratch);
+}
+
+void bad_msg_loop(int chid) {
+    char buf[64];
+    MsgReceive(chid, buf, sizeof(buf), NULL);
+    InterruptAttach(1, legacy_isr, NULL, 0, 0);
+}
+
+int bad_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb_t *ocb) {
+    (void)ocb;
+    char tmp[64];
+    size_t len = msg->i.nbytes;
+    char *dyn = (char *)malloc(len + 1);
+    memcpy(dyn, _IO_INPUT_PAYLOAD(msg), len);
+    sprintf(tmp, "%s", dyn);
+    free(dyn);
+    return (int)ctp->info.msglen;
+}

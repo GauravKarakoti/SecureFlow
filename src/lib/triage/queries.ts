@@ -1,7 +1,14 @@
 import prisma from "@/lib/prisma";
 import { createLogger } from "@/lib/logger";
-import { SUPPRESSED_STATUSES, isSuppressedStatus, type TriageStatus } from "./statuses";
-import { isSuppressionActive, activeSuppressionWhere } from "./expiry";
+import { SUPPRESSED_STATUSES, type TriageStatus } from "./statuses";
+import { isSuppressionActive } from "./expiry";
+import { activeSuppressionWhere } from "./expiry-server";
+import {
+  evaluatePortfolioSla,
+  type PortfolioSlaSummary,
+  type SlaEvaluationOptions,
+  type SlaFindingInput,
+} from "./sla-escalation";
 
 /**
  * Triage lookups for the dashboard (#689, #1503).
@@ -15,10 +22,23 @@ export type { TriageStatus };
 export const MAX_SUPPRESSED_FINGERPRINTS = 5_000;
 export const MAX_TRIAGE_ROWS = 5_000;
 
+export interface TriageAssignee {
+  id: string;
+  name: string | null;
+  email: string | null;
+  codename: string | null;
+  image: string | null;
+}
+
 export interface TriageEntry {
   status: string;
   note: string | null;
+  dismissalReason?: string | null;
   expiresAt?: Date | null;
+  resolvedAt?: Date | null;
+  resolvedCommitSha?: string | null;
+  assigneeId?: string | null;
+  assignee?: TriageAssignee | null;
 }
 
 export interface UserTriage {
@@ -83,7 +103,26 @@ export async function getSuppressedFingerprints(userId: string): Promise<Suppres
 export async function getUserTriage(userId: string): Promise<UserTriage> {
   const rows = await prisma.findingTriage.findMany({
     where: { repository: { userId } },
-    select: { repositoryId: true, fingerprint: true, status: true, note: true, expiresAt: true },
+    select: {
+      repositoryId: true,
+      fingerprint: true,
+      status: true,
+      note: true,
+      dismissalReason: true,
+      expiresAt: true,
+      resolvedAt: true,
+      resolvedCommitSha: true,
+      assigneeId: true,
+      assignee: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          codename: true,
+          image: true,
+        },
+      },
+    },
     orderBy: { updatedAt: "desc" },
     take: MAX_TRIAGE_ROWS + 1,
   });
@@ -99,7 +138,12 @@ export async function getUserTriage(userId: string): Promise<UserTriage> {
     byKey.set(triageKey(row.repositoryId, row.fingerprint), {
       status: row.status,
       note: row.note,
+      dismissalReason: row.dismissalReason,
       expiresAt: row.expiresAt,
+      resolvedAt: row.resolvedAt,
+      resolvedCommitSha: row.resolvedCommitSha,
+      assigneeId: row.assigneeId,
+      assignee: row.assignee,
     });
 
     if (isSuppressionActive({ status: row.status, expiresAt: row.expiresAt }, now)) {
@@ -115,4 +159,14 @@ export async function getUserTriage(userId: string): Promise<UserTriage> {
   }
 
   return { suppressedFingerprints: [...suppressed], byKey, truncated };
+}
+
+/**
+ * Compute SLA aging and breach escalation summary for dashboard findings using triage state.
+ */
+export function computeTriagePortfolioSla(
+  findings: SlaFindingInput[],
+  options?: SlaEvaluationOptions,
+): PortfolioSlaSummary {
+  return evaluatePortfolioSla(findings, options);
 }

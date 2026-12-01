@@ -48,6 +48,8 @@ export interface PurgeOptions {
   now?: Date;
   /** Injected for tests. */
   env?: Record<string, string | undefined>;
+  /** Global override for retention window in days across targets. */
+  days?: number;
 }
 
 export interface TargetOutcome {
@@ -83,6 +85,11 @@ export interface PurgeClient {
     create: (args: unknown) => Promise<unknown>;
   };
   webhookEvent: {
+    count: (args: unknown) => Promise<number>;
+    deleteMany: (args: unknown) => Promise<{ count: number }>;
+    findMany: (args: unknown) => Promise<Array<{ id: string }>>;
+  };
+  webhookDelivery?: {
     count: (args: unknown) => Promise<number>;
     deleteMany: (args: unknown) => Promise<{ count: number }>;
     findMany: (args: unknown) => Promise<Array<{ id: string }>>;
@@ -200,6 +207,28 @@ async function purgeWebhookEvents(
   );
 }
 
+async function purgeWebhookDeliveries(
+  db: PurgeClient,
+  rule: ResolvedRetention,
+  batchSize: number,
+  dryRun: boolean,
+) {
+  if (!db.webhookDelivery) {
+    return { affected: 0, batches: 0, truncated: false };
+  }
+  return runBatched(
+    (take) =>
+      db.webhookDelivery!.findMany({
+        where: { createdAt: { lt: rule.cutoff } },
+        select: { id: true },
+        take,
+      }),
+    (ids) => db.webhookDelivery!.deleteMany({ where: { id: { in: ids } } }),
+    batchSize,
+    dryRun,
+  );
+}
+
 async function purgeScanResults(
   db: PurgeClient,
   rule: ResolvedRetention,
@@ -264,7 +293,7 @@ export async function runRetention(
   const now = options.now ?? new Date();
   const startedAt = now.toISOString();
 
-  const policy = resolveRetentionPolicy(options.env, now);
+  const policy = resolveRetentionPolicy(options.env, now, options.days);
   const selected = options.only?.length
     ? policy.filter((rule) => options.only!.includes(rule.target))
     : policy;
@@ -293,6 +322,9 @@ export async function runRetention(
           break;
         case "webhookEvent":
           outcome = await purgeWebhookEvents(db, rule, batchSize, dryRun);
+          break;
+        case "webhookDelivery":
+          outcome = await purgeWebhookDeliveries(db, rule, batchSize, dryRun);
           break;
         case "scanResult":
           outcome = await purgeScanResults(db, rule, batchSize, dryRun);

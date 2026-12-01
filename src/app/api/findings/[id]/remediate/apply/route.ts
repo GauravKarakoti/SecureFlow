@@ -7,8 +7,11 @@ import prisma from "@/lib/prisma";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { ArmorIQService } from "@/lib/armor/iq";
 import { ArmorIQUnavailableError, withArmorIQBreaker } from "@/lib/armor/armoriq-breaker";
+import { enqueueUnverifiedRemediationIntent } from "@/lib/queue/remediationDlq";
 import { AUTO_REMEDIATION_ARMORIQ_SCOPE } from "@/lib/armor/auto-remediation";
 import { applyScopedUnifiedDiff, isAllowedAutoRemediationPath } from "@/lib/armor/auto-remediation";
+import { verifyOperatorClearance, ClearanceLevel } from "@/lib/middleware/clearance";
+import { logIncident } from "@/lib/incident/incident-logger";
 
 async function readScopedSource(
   octokit: any,
@@ -43,6 +46,15 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ id:
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Verify operator clearance using NextAuth session before committing action (#1819)
+  const clearanceCheck = verifyOperatorClearance(session, ClearanceLevel.USER);
+  if (!clearanceCheck.authorized) {
+    return NextResponse.json(
+      { error: "Forbidden", message: clearanceCheck.reason || "Insufficient operator clearance" },
+      { status: 403 },
+    );
   }
 
   let body: { approved?: unknown };
@@ -94,8 +106,12 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ id:
   }
 
   try {
-    const { appId, privateKey } = getGitHubAppCredentials();
-    const app = new App({ appId, privateKey });
+    const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+    const app = new App({
+      appId,
+      privateKey,
+      ...(customOctokit ? { Octokit: customOctokit } : {}),
+    });
     const installation = await app.octokit.rest.apps.getRepoInstallation({ owner, repo });
     const octokit = await app.getInstallationOctokit(installation.data.id);
     const repository = await octokit.rest.repos.get({ owner, repo });
@@ -192,9 +208,31 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ id:
       const verification = await ArmorIQService.verifyIntentToken(token);
 
       if (verification.unavailable) {
+        const { jobId } = await enqueueUnverifiedRemediationIntent({
+          type: "single",
+          userId: session.user.id,
+          findingId: finding.id,
+          owner,
+          repo,
+          fileLocation: finding.fileLocation,
+          patchDiff: finding.remediationPatch.patchDiff,
+          armorPatchHash,
+          expectedPlan,
+          policy,
+          intentToken: token,
+          token,
+          failedReason: "ArmorIQ service unavailable during verification",
+        });
+
         return NextResponse.json(
-          { error: "ArmorIQ is temporarily unavailable; remediation is blocked" },
-          { status: 503 },
+          {
+            status: "queued",
+            queued: true,
+            jobId,
+            message:
+              "ArmorIQ circuit breaker open; remediation intent queued for verification replay",
+          },
+          { status: 202 },
         );
       }
 
@@ -219,9 +257,29 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ id:
     } catch (error) {
       console.error("[AUTO_REMEDIATION] ArmorIQ authorization failed:", error);
       if (error instanceof ArmorIQUnavailableError) {
+        const { jobId } = await enqueueUnverifiedRemediationIntent({
+          type: "single",
+          userId: session.user.id,
+          findingId: finding.id,
+          owner,
+          repo,
+          fileLocation: finding.fileLocation,
+          patchDiff: finding.remediationPatch.patchDiff,
+          armorPatchHash,
+          expectedPlan,
+          policy,
+          failedReason: error.message,
+        });
+
         return NextResponse.json(
-          { error: "ArmorIQ is temporarily unavailable; remediation is blocked" },
-          { status: 503 },
+          {
+            status: "queued",
+            queued: true,
+            jobId,
+            message:
+              "ArmorIQ circuit breaker open; remediation intent queued for verification replay",
+          },
+          { status: 202 },
         );
       }
       return NextResponse.json(
@@ -305,6 +363,16 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ id:
     await prisma.remediationPatch.update({
       where: { findingId: finding.id },
       data: { status: "PR_CREATED" },
+    });
+
+    // Log committed remediation action to PostgreSQL with sub-200ms latency (#1819)
+    await logIncident({
+      userId: session.user.id,
+      action: "REMEDIATION_PATCH_COMMITTED",
+      resource: finding.fileLocation,
+      decision: "ALLOW",
+      severity: "HIGH",
+      metadata: { findingId: finding.id, branch, commit: commitSha },
     });
 
     return NextResponse.json({

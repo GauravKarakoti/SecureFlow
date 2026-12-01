@@ -11,6 +11,8 @@
  */
 
 import prisma from "@/lib/prisma";
+import { isFindingOverdue, AGE_TARGETS } from "@/lib/findings/age";
+import { fetchDirectoryHotspots, type RepoHotspotGroup } from "./hotspots";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -77,6 +79,8 @@ export interface AnalyticsPayload {
   topFindingTypes: TopFindingType[];
   /** Scan velocity data (scans per day for last 30 days) */
   scanVelocity: ScanVelocity[];
+  /** Directory hotspots grouped by repository (#2018) */
+  hotspots?: RepoHotspotGroup[];
   /** Aggregate summary stats */
   summary: {
     totalScans: number;
@@ -85,6 +89,12 @@ export interface AnalyticsPayload {
     overallPassRate: number;
     avgRiskScore: number;
     trendDirection: "up" | "down" | "flat";
+    /** Count of open findings that have exceeded their target resolution age. */
+    overdueFindings: number;
+    /** Average time to resolve findings, formatted (e.g. "4.2h" or "1.5d") (#1869). */
+    avgResolutionTime: string | null;
+    /** Total number of resolved findings. */
+    resolvedFindings: number;
   };
 }
 
@@ -609,6 +619,8 @@ export async function fetchAnalyticsSummary(userId: string, days: number = DEFAU
   const findingCounts = recentMetrics.map((m) => m.findings);
   const trendDirection = computeTrendDirection(findingCounts);
 
+  const overdueFindings = await fetchOverdueCount(userId);
+
   return {
     totalScans,
     totalFindings,
@@ -616,6 +628,128 @@ export async function fetchAnalyticsSummary(userId: string, days: number = DEFAU
     overallPassRate: computePassRate(passCount, totalScans),
     avgRiskScore: roundTo(riskAgg._avg.riskScore ?? 0),
     trendDirection,
+    overdueFindings,
+  };
+}
+
+/**
+ * Count open findings that have exceeded their target resolution age.
+ *
+ * Dismissed findings are excluded. This fetches only the minimal columns
+ * needed (severity, createdAt) for all non-dismissed findings and applies
+ * the same age logic as the Findings table's "Overdue" badge.
+ */
+export async function fetchOverdueCount(userId: string): Promise<number> {
+  // Pull all triage records for this user to identify dismissed fingerprints.
+  // We cannot join FindingTriage from Finding directly in Prisma without raw
+  // SQL, so we fetch the dismissed fingerprints separately and exclude them.
+  const dismissedTriages = await prisma.findingTriage.findMany({
+    where: {
+      repository: { userId },
+      status: "DISMISSED",
+    },
+    select: { fingerprint: true, repositoryId: true },
+  });
+
+  const dismissedKeys = new Set(
+    dismissedTriages.map(
+      (t: { fingerprint: string; repositoryId: string }) => `${t.repositoryId}:${t.fingerprint}`,
+    ),
+  );
+
+  // Fetch all findings for this user (minimal columns).
+  const findings = await prisma.finding.findMany({
+    where: {
+      scanResult: {
+        pullRequest: {
+          repository: { userId },
+        },
+      },
+    },
+    select: {
+      severity: true,
+      createdAt: true,
+      fingerprint: true,
+      scanResult: {
+        select: {
+          pullRequest: {
+            select: {
+              repositoryId: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  let count = 0;
+  for (const f of findings) {
+    const repositoryId = f.scanResult.pullRequest.repositoryId;
+    const key = `${repositoryId}:${f.fingerprint}`;
+    const triageStatus = dismissedKeys.has(key) ? "DISMISSED" : "OPEN";
+    if (isFindingOverdue(f.severity, f.createdAt, triageStatus, AGE_TARGETS)) {
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
+/**
+ * Format average resolution duration in a human-readable form.
+ */
+export function formatResolutionTime(avgHours: number | null): string | null {
+  if (avgHours === null || !Number.isFinite(avgHours) || avgHours <= 0) return null;
+  if (avgHours < 1) {
+    const mins = Math.max(1, Math.round(avgHours * 60));
+    return `${mins}m`;
+  }
+  if (avgHours < 24) {
+    return `${avgHours.toFixed(1)}h`;
+  }
+  const days = avgHours / 24;
+  return `${days.toFixed(1)}d`;
+}
+
+/**
+ * Compute resolution metrics (average resolution time and resolved count) across user's repositories (#1869).
+ */
+export async function fetchResolutionMetrics(userId: string): Promise<{
+  avgResolutionTime: string | null;
+  resolvedFindings: number;
+}> {
+  const resolvedRows = await prisma.findingTriage.findMany({
+    where: {
+      repository: { userId },
+      status: "RESOLVED",
+      resolvedAt: { not: null },
+    },
+    select: {
+      createdAt: true,
+      resolvedAt: true,
+    },
+  });
+
+  if (!resolvedRows || resolvedRows.length === 0) {
+    return { avgResolutionTime: null, resolvedFindings: 0 };
+  }
+
+  let totalHours = 0;
+  let count = 0;
+
+  for (const row of resolvedRows) {
+    if (row.resolvedAt) {
+      const diffMs = row.resolvedAt.getTime() - row.createdAt.getTime();
+      const hours = Math.max(0, diffMs / (1000 * 60 * 60));
+      totalHours += hours;
+      count += 1;
+    }
+  }
+
+  const avgHours = count > 0 ? totalHours / count : null;
+  return {
+    avgResolutionTime: formatResolutionTime(avgHours),
+    resolvedFindings: count,
   };
 }
 
@@ -629,15 +763,27 @@ export async function getAnalyticsPayload(
   userId: string,
   days: number = DEFAULT_DAYS,
 ): Promise<AnalyticsPayload> {
-  const [dailyMetrics, severityTrend, repoSummaries, topFindingTypes, scanVelocity, summary] =
-    await Promise.all([
-      fetchDailyScanMetrics(userId, days),
-      fetchSeverityTrend(userId, days),
-      fetchRepoSummaries(userId),
-      fetchTopFindingTypes(userId, days),
-      fetchScanVelocity(userId, days),
-      fetchAnalyticsSummary(userId, days),
-    ]);
+  const [
+    dailyMetrics,
+    severityTrend,
+    repoSummaries,
+    topFindingTypes,
+    scanVelocity,
+    summary,
+    overdueFindings,
+    resolutionMetrics,
+    hotspots,
+  ] = await Promise.all([
+    fetchDailyScanMetrics(userId, days),
+    fetchSeverityTrend(userId, days),
+    fetchRepoSummaries(userId),
+    fetchTopFindingTypes(userId, days),
+    fetchScanVelocity(userId, days),
+    fetchAnalyticsSummary(userId, days),
+    fetchOverdueCount(userId),
+    fetchResolutionMetrics(userId),
+    fetchDirectoryHotspots(userId),
+  ]);
 
   return {
     dailyMetrics,
@@ -645,6 +791,12 @@ export async function getAnalyticsPayload(
     repoSummaries,
     topFindingTypes,
     scanVelocity,
-    summary,
+    hotspots,
+    summary: {
+      ...summary,
+      overdueFindings,
+      avgResolutionTime: resolutionMetrics.avgResolutionTime,
+      resolvedFindings: resolutionMetrics.resolvedFindings,
+    },
   };
 }

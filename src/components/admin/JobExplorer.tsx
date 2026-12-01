@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useTransition } from "react";
 import { getQueueJobs, removeQueueJob, type QueueJobState } from "@/lib/actions/queue";
+import { TimeAgo } from "@/components/time-ago";
 import {
   ChevronDown,
   ChevronUp,
@@ -138,7 +139,7 @@ export default function JobExplorer() {
     });
   };
 
-  const fmtDate = (ts: number | null) => (ts ? new Date(ts).toLocaleString() : "—");
+  const renderDate = (ts: number | null) => (ts ? <TimeAgo date={ts} /> : "—");
 
   return (
     <div className="flex flex-col gap-4 w-full">
@@ -228,7 +229,7 @@ export default function JobExplorer() {
                   return (
                     <React.Fragment key={job.id}>
                       <tr
-                        className="border-b border-white/5 hover:bg-white/5 transition-colors cursor-pointer"
+                        className="border-b border-white/5 hover:bg-white/5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
                         onClick={() => toggleExpand(job.id)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
@@ -262,8 +263,8 @@ export default function JobExplorer() {
                         </td>
                         <td className="px-6 py-4 text-xs font-mono">
                           {activeTab === "completed"
-                            ? fmtDate(job.finishedOn)
-                            : fmtDate(job.timestamp)}
+                            ? renderDate(job.finishedOn)
+                            : renderDate(job.timestamp)}
                         </td>
                         <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                           {canRemove && (
@@ -271,7 +272,8 @@ export default function JobExplorer() {
                               onClick={() => handleRemove(job.id)}
                               disabled={isPending || isRemoving}
                               title="Remove from queue"
-                              className="p-1.5 bg-destructive/10 hover:bg-destructive/20 text-destructive border border-destructive/20 hover:border-destructive/40 rounded transition-colors disabled:opacity-50 inline-flex"
+                              aria-label={`Remove job ${job.id} from queue`}
+                              className="p-1.5 bg-destructive/10 hover:bg-destructive/20 text-destructive border border-destructive/20 hover:border-destructive/40 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive disabled:opacity-50 inline-flex"
                             >
                               {isRemoving ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -307,7 +309,7 @@ export default function JobExplorer() {
                                     Enqueued
                                   </span>
                                   <span className="font-mono text-zinc-300">
-                                    {fmtDate(job.timestamp)}
+                                    {renderDate(job.timestamp)}
                                   </span>
                                 </div>
                                 <div className="flex flex-col gap-0.5">
@@ -315,7 +317,7 @@ export default function JobExplorer() {
                                     Finished
                                   </span>
                                   <span className="font-mono text-zinc-300">
-                                    {fmtDate(job.finishedOn)}
+                                    {renderDate(job.finishedOn)}
                                   </span>
                                 </div>
                               </div>

@@ -39,9 +39,20 @@ vi.mock("../src/lib/queue/dlq-auto-retry", () => ({
   })),
 }));
 
-vi.mock("../src/lib/queue/shutdown", () => ({
-  setupWorkerSignalHandlers: vi.fn(),
+vi.mock("../src/lib/queue/remediationDlq", () => ({
+  createRemediationDlqWorker: vi.fn(() => ({
+    start: vi.fn(),
+    stop: vi.fn().mockResolvedValue(undefined),
+  })),
 }));
+
+vi.mock("../src/lib/queue/shutdown", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lib/queue/shutdown")>();
+  return {
+    ...actual,
+    setupWorkerSignalHandlers: vi.fn(),
+  };
+});
 
 import { worker } from "../src/lib/queue/worker";
 import { outboundWorker } from "../src/lib/queue/outboundWorker";
@@ -49,6 +60,7 @@ import { sbomWorker } from "../src/lib/queue/sbomWorker";
 import { scanWorkerPool } from "../src/lib/queue/workerPool";
 import { setupWorkerSignalHandlers } from "../src/lib/queue/shutdown";
 import { createDlqAutoRetryWorker } from "../src/lib/queue/dlq-auto-retry";
+import { createRemediationDlqWorker } from "../src/lib/queue/remediationDlq";
 import { createWorkerApp, startWorkerServer } from "./start-worker";
 
 describe("scripts/start-worker.ts (#1354)", () => {
@@ -95,6 +107,8 @@ describe("scripts/start-worker.ts (#1354)", () => {
 
       expect(createDlqAutoRetryWorker).toHaveBeenCalled();
       expect(result.dlqAutoRetryWorker.start).toHaveBeenCalled();
+      expect(createRemediationDlqWorker).toHaveBeenCalled();
+      expect(result.remediationDlqWorker.start).toHaveBeenCalled();
     });
 
     it("starts scanWorkerPool when scanWorkerEnabled is true", () => {
@@ -142,18 +156,19 @@ describe("scripts/start-worker.ts (#1354)", () => {
         expect.objectContaining({
           workers: [worker, outboundWorker, sbomWorker],
           drain: expect.any(Array),
-          timeoutMs: 10000,
+          timeoutMs: 25000,
           onShutdownComplete: expect.any(Function),
         }),
       );
 
-      // Verify drain contains callbacks for both scanWorkerPool and dlqAutoRetryWorker
-      expect(result.drain.length).toBe(2);
+      // Verify drain contains callbacks for scanWorkerPool, dlqAutoRetryWorker and remediationDlqWorker
+      expect(result.drain.length).toBe(3);
       for (const drainFn of result.drain) {
         drainFn();
       }
       expect(scanWorkerPool.stop).toHaveBeenCalled();
       expect(result.dlqAutoRetryWorker.stop).toHaveBeenCalled();
+      expect(result.remediationDlqWorker.stop).toHaveBeenCalled();
     });
 
     it("closes the HTTP server on shutdown completion", () => {
@@ -189,6 +204,53 @@ describe("scripts/start-worker.ts (#1354)", () => {
       expect(registeredOnComplete).toBeDefined();
       registeredOnComplete!();
       expect(mockServer.close).toHaveBeenCalled();
+    });
+
+    it("respects shutdownTimeoutMs option and WORKER_SHUTDOWN_TIMEOUT_MS env var (#1894)", () => {
+      // 1. Explicit shutdownTimeoutMs option
+      startWorkerServer({
+        autoListen: false,
+        setupSignals: true,
+        shutdownTimeoutMs: 15000,
+        plan: {
+          queues: ["github-webhooks"],
+          scanWorkerEnabled: false,
+          scanConcurrency: null,
+        },
+      });
+
+      expect(setupWorkerSignalHandlers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          timeoutMs: 15000,
+        }),
+      );
+
+      // 2. WORKER_SHUTDOWN_TIMEOUT_MS environment variable
+      const origEnv = process.env.WORKER_SHUTDOWN_TIMEOUT_MS;
+      try {
+        process.env.WORKER_SHUTDOWN_TIMEOUT_MS = "40000";
+        startWorkerServer({
+          autoListen: false,
+          setupSignals: true,
+          plan: {
+            queues: ["github-webhooks"],
+            scanWorkerEnabled: false,
+            scanConcurrency: null,
+          },
+        });
+
+        expect(setupWorkerSignalHandlers).toHaveBeenCalledWith(
+          expect.objectContaining({
+            timeoutMs: 40000,
+          }),
+        );
+      } finally {
+        if (origEnv !== undefined) {
+          process.env.WORKER_SHUTDOWN_TIMEOUT_MS = origEnv;
+        } else {
+          delete process.env.WORKER_SHUTDOWN_TIMEOUT_MS;
+        }
+      }
     });
   });
 });

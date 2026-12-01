@@ -1,0 +1,6 @@
+# Ignore rules for the QNX 8.0 real-time sensor codelab project
+[paths]
+build/**: compiled QNX binary output directory
+*.o: object compilation intermediates
+qnx-vm/**: generated mkqnximage QEMU workspace artifacts
+lab/*.template: non-compiled vulnerable lab templates for tutorial exercises

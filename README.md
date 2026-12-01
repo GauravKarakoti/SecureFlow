@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎭 SecureFlow
+# 🎭 [SecureFlow](https://www.secureflow.cv/)
 
 ## The Digital Heist Defense System — AI-Powered GitHub Pull Request Security Scanner
 
@@ -13,6 +13,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Prisma](https://img.shields.io/badge/Prisma-3982CE?style=for-the-badge&logo=Prisma&logoColor=white)](https://www.prisma.io/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
+[![SecureFlow Status](https://secure-flow-six.vercel.app/api/badge/GauravKarakoti/SecureFlow)](https://secure-flow-six.vercel.app)
 
 > _"In this heist, we're not stealing — we're protecting."_
 > **SecureFlow automatically detects vulnerabilities, hardcoded secrets, and code flaws before they reach production.**
@@ -31,6 +32,7 @@ Featured in Nexus Spring of Code
 <summary><b>Click to expand</b></summary>
 
 - [🌟 The Crew's Abilities (Features)](#-the-crews-abilities-features)
+- [⚡ GitHub Action (CI/CD Integration)](#-github-action-cicd-integration)
 - [🧠 The Blueprint (How It Works)](#-the-blueprint-how-it-works)
 - [🛠️ Tech Stack](#️-tech-stack)
 - [📁 Project Structure](#-project-structure)
@@ -47,7 +49,7 @@ Featured in Nexus Spring of Code
 - [🔒 Defense Strategy (Security Policies)](#-defense-strategy-security-policies)
 - [📊 Architecture](#-architecture)
 - [📖 Technical Documentation](#-technical-documentation)
-- [🤝 Contributing](#-contributing)
+- [🤝 Contributing & Difficulty Labels](#-contributing)
 - [❓ FAQ](#-faq)
 - [📄 License](#-license)
 
@@ -58,6 +60,8 @@ Featured in Nexus Spring of Code
 SecureFlow integrates directly with GitHub via a GitHub App and webhooks. Every time a Pull Request is opened or updated, **The Professor** — SecureFlow's AI mastermind — extracts the code diff, runs it through Groq's LLM (GPT-OSS-20B), and returns actionable security findings with AI-written explanations and remediation steps, all visible on a centralized Mission Control dashboard.
 
 Think of every Pull Request as a member of the crew trying to get into **The Vault** (your codebase). The Professor checks their credentials at the door — no leaked keys, no sloppy code, no breaches on his watch.
+
+[Forge Site - Expires 25 Feb, 2027](https://one-atlas-kizk.atlassian.net)
 
 ## 🌟 The Crew's Abilities (Features)
 
@@ -75,7 +79,7 @@ Generates precise explanations and concrete code fixes for each security finding
 
 ### 📊 Mission Control Dashboard
 
-View all your repositories, PRs, findings, and audit logs in one unified command center.
+View all your repositories, PRs, findings, and audit logs in one unified command center. Includes a keyboard-accessible **Command Palette** (`Ctrl+K` or `⌘K`) for rapid navigation and quick actions across sections.
 
 ### 💬 GitHub PR Comments
 
@@ -85,9 +89,9 @@ Posts detailed security reports directly on your PRs with collapsible remediatio
 
 Sets Pass/Review Required/Blocked status on PR commits for clear CI/CD integration.
 
-### 🎯 Custom Policies
+### 🎯 Custom Policies & Project Rules
 
-Create, toggle, and manage security policies per user or organization — write your own rules for the plan.
+Create, toggle, and manage security policies per user or organization through the dashboard. Teams can also configure project-specific regex rules in `.secureflow.json` (with ReDoS backtracking protection) to catch internal tokens and banned APIs.
 
 ### 🚫 Smart Exclusions
 
@@ -97,10 +101,92 @@ Intelligently ignores non-executable files and mock placeholders to reduce noise
 
 Maintainers can dismiss findings directly from the dashboard:
 
-- **Status & Reason**: Triage findings as `DISMISSED` with a mandatory reason category (`False positive`, `Accepted risk`, or `Won't fix`) and a required explanation note.
+- **Status & Reason**: Triage findings as `DISMISSED` with a required reason category (`False positive`, `Accepted risk`, or `Won't fix`) and an optional explanation note.
 - **Stable Fingerprints**: Findings generate deterministic SHA-256 fingerprints (`repositoryId + fileLocation + type + codeSnippet`) so dismissals reliably persist across commits and subsequent scans.
 - **Scan-time Suppression**: Dismissed findings are automatically suppressed during PR scans—they do not block pull requests or inflate open finding tallies, and are reported as previously dismissed in PR scan summaries.
 - **Audit Trail & Reversal**: Every dismissal and reopening action is logged in the Vault Audit Log with actor identity, timestamp, and notes. Reopening restores findings to `OPEN` status instantly.
+- **Current PR Verdict**: Triage refreshes the latest saved scan and its existing GitHub check when that scan matches the PR's current commit. Older scans without a recorded commit, or PRs with a newer unscanned commit, need a fresh scan before the verdict changes. The dashboard shows this pending state after saving.
+
+---
+
+## ⚡ GitHub Action (CI/CD Integration)
+
+Using SecureFlow in any repository requires just a few lines of workflow YAML—no custom scripts or dependencies needed.
+
+### Copy-Paste Minimal Workflow (<10 lines)
+
+Add this file as `.github/workflows/security.yml`:
+
+```yaml
+name: Security Scan
+on: [push, pull_request]
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: GauravKarakoti/SecureFlow@main
+```
+
+### Advanced Workflow with Inputs & Outputs
+
+```yaml
+name: Security Scan
+on: [push, pull_request]
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run SecureFlow Security Scan
+        id: secureflow
+        uses: GauravKarakoti/SecureFlow@main
+        with:
+          paths: "."
+          severity: "low"
+          fail-threshold: "high"
+          comment-on-pr: "true"
+          format: "sarif"
+          output: "results.sarif"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ steps.secureflow.outputs.sarif-file }}
+
+      - name: Inspect Findings
+        run: |
+          echo "Total findings: ${{ steps.secureflow.outputs.total-findings }}"
+          echo "Highest severity: ${{ steps.secureflow.outputs.highest-severity }}"
+```
+
+### Action Inputs Reference
+
+| Input            | Description                                                                               | Required | Default                    |
+| ---------------- | ----------------------------------------------------------------------------------------- | -------- | -------------------------- |
+| `paths`          | Directory path or file pattern to scan                                                    | No       | `.`                        |
+| `severity`       | Minimum severity to report (`critical`, `high`, `medium`, `low`, `info`)                  | No       | `low`                      |
+| `fail-threshold` | Quality gate threshold to fail the workflow (`critical`, `high`, `medium`, `low`, `none`) | No       | `high`                     |
+| `comment-on-pr`  | Post an automated summary comment with scan time & commit SHA on PRs                      | No       | `true`                     |
+| `github-token`   | GitHub token for posting comments and querying pull requests                              | No       | `${{ github.token }}`      |
+| `format`         | Output report format (`sarif`, `text`, `json`, `markdown`, `html`)                        | No       | `sarif`                    |
+| `output`         | Destination output file path                                                              | No       | `secureflow-results.sarif` |
+
+### Action Outputs Reference
+
+| Output             | Description                                                | Example                    |
+| ------------------ | ---------------------------------------------------------- | -------------------------- |
+| `total-findings`   | Total number of security findings detected                 | `3`                        |
+| `highest-severity` | Highest severity level among all detected findings         | `HIGH`                     |
+| `has-findings`     | Boolean flag indicating whether any findings were detected | `true`                     |
+| `sarif-file`       | File path to the generated SARIF report file               | `secureflow-results.sarif` |
 
 ---
 
@@ -384,30 +470,69 @@ SecureFlow's Docker image uses a secure multi-stage build running as an unprivil
 - **Built-in HEALTHCHECK**: Container liveness is continuously monitored via a native `HEALTHCHECK` directive.
 - **Database migrations**: Managed cleanly via dedicated one-shot migrator or Kubernetes hooks with non-root privileges.
 
+### 🔐 Container Image Signing & Supply Chain Verification
+
+All official SecureFlow container images (`ghcr.io/gauravkarakoti/secureflow`) are cryptographically signed with **Sigstore Cosign** via GitHub OIDC, and published with attached **CycloneDX SBOM** and **SLSA Build Provenance** attestations.
+
+#### 1. Verify Image Signature:
+
+```bash
+cosign verify \
+  --certificate-identity-regexp "^https://github\.com/GauravKarakoti/SecureFlow/\.github/workflows/docker-publish\.yml@refs/tags/v.*" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  ghcr.io/gauravkarakoti/secureflow:latest
+```
+
+#### 2. Verify CycloneDX SBOM Attestation:
+
+```bash
+cosign verify-attestation \
+  --type cyclonedx \
+  --certificate-identity-regexp "^https://github\.com/GauravKarakoti/SecureFlow/\.github/workflows/docker-publish\.yml@refs/tags/v.*" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  ghcr.io/gauravkarakoti/secureflow:latest
+```
+
+#### 3. Verify SLSA Build Provenance:
+
+```bash
+gh attestation verify oci://ghcr.io/gauravkarakoti/secureflow:latest \
+  --repo GauravKarakoti/SecureFlow
+```
+
+For detailed provenance extraction and Kubernetes admission controller (Kyverno) policies, see the **[Container Image Verification Guide](./docs/deployment.md#8-container-image-verification--supply-chain-security-cosign--slsa-provenance-1926)**.
+
+### Upgrading SecureFlow
+
+When upgrading between releases, follow our step-by-step checklist covering database backups, migration execution, health validation, and rollback procedures in the **[Safe Upgrade Guide](./docs/upgrade.md)**.
+
 ---
 
 ## 🔑 Environment Variables Reference
 
-| Variable                  | Required | Description                                                                                   |
-| ------------------------- | -------- | --------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`            | ✅       | PostgreSQL connection string (Direct/Standard)                                                |
-| `DATABASE_POOL_URL`       | ⬜       | Recommended for production serverless connection pooler (PgBouncer/Neon Pooler)               |
-| `DB_POOL_MAX`             | ⬜       | Max connections per serverless function instance (default: 10)                                |
-| `GROQ_API_KEY`            | ✅       | API key from [console.groq.com](https://console.groq.com)                                     |
-| `GITHUB_APP_ID`           | ✅       | Numeric ID of your GitHub App                                                                 |
-| `GITHUB_WEBHOOK_SECRET`   | ✅       | Secret used to verify webhook payloads                                                        |
-| `GITHUB_PRIVATE_KEY`      | ✅       | RSA private key from your GitHub App (`.pem` contents)                                        |
-| `GITHUB_APP_URL`          | ✅       | Public URL of your GitHub App (e.g. `https://github.com/apps/your-app`)                       |
-| `GITHUB_CLIENT_ID`        | ✅       | OAuth Client ID for GitHub login                                                              |
-| `GITHUB_CLIENT_SECRET`    | ✅       | OAuth Client Secret for GitHub login                                                          |
-| `AUTH_SECRET`             | ✅       | Random secret for NextAuth session encryption — generate with `openssl rand -base64 32`       |
-| `ARMORIQ_API_KEY`         | ⬜       | Optional — ArmorIQ SDK key for advanced policy features                                       |
-| `USER_ID`                 | ⬜       | Optional — ArmorIQ user ID                                                                    |
-| `AGENT_ID`                | ⬜       | Optional — ArmorIQ agent ID                                                                   |
-| `TRUSTED_PROXY_HOP_COUNT` | ⬜       | Trusted proxies in front of the app (default: `0`). Set `1` behind a single proxy — see below |
-| `TRUSTED_PROXY_IPS`       | ⬜       | Optional — comma-separated proxy addresses / IPv4 CIDRs, used instead of a fixed hop count    |
-| `DATA_RETENTION_DAYS`     | ⬜       | Optional — Auto-cleanup older findings, scans, and audit logs (default: unset / keep forever) |
-| `SCAN_CACHE_TTL_SECONDS`  | ⬜       | Scan deduplication cache TTL in seconds (default: `86400` / 24 hours)                         |
+| Variable                  | Required | Description                                                                                               |
+| ------------------------- | -------- | --------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`            | ✅       | PostgreSQL connection string (Direct/Standard)                                                            |
+| `DATABASE_POOL_URL`       | ⬜       | Recommended for production serverless connection pooler (PgBouncer/Neon Pooler)                           |
+| `DB_POOL_MAX`             | ⬜       | Max connections per serverless function instance (default: 10)                                            |
+| `GROQ_API_KEY`            | ✅       | API key from [console.groq.com](https://console.groq.com)                                                 |
+| `AI_PROVIDER`             | ⬜       | AI provider for remediation & explanations: `groq` (default), `ollama`, `vllm`, `openai`, `custom`        |
+| `AI_MODEL`                | ⬜       | Model identifier override (e.g. `openai/gpt-oss-20b`, `llama-3.3-70b-versatile`, `llama3`, `gpt-4o-mini`) |
+| `AI_BASE_URL`             | ⬜       | Optional API base URL override for local or custom inference gateways (e.g. `http://localhost:11434/v1`)  |
+| `GITHUB_APP_ID`           | ✅       | Numeric ID of your GitHub App                                                                             |
+| `GITHUB_WEBHOOK_SECRET`   | ✅       | Secret used to verify webhook payloads                                                                    |
+| `GITHUB_PRIVATE_KEY`      | ✅       | RSA private key from your GitHub App (`.pem` contents)                                                    |
+| `GITHUB_APP_URL`          | ✅       | Public URL of your GitHub App (e.g. `https://github.com/apps/your-app`)                                   |
+| `GITHUB_CLIENT_ID`        | ✅       | OAuth Client ID for GitHub login                                                                          |
+| `GITHUB_CLIENT_SECRET`    | ✅       | OAuth Client Secret for GitHub login                                                                      |
+| `AUTH_SECRET`             | ✅       | Random secret for NextAuth session encryption — generate with `openssl rand -base64 32`                   |
+| `ARMORIQ_API_KEY`         | ⬜       | Optional — ArmorIQ SDK key for advanced policy features                                                   |
+| `USER_ID`                 | ⬜       | Optional — ArmorIQ user ID                                                                                |
+| `AGENT_ID`                | ⬜       | Optional — ArmorIQ agent ID                                                                               |
+| `TRUSTED_PROXY_HOP_COUNT` | ⬜       | Trusted proxies in front of the app (default: `0`). Set `1` behind a single proxy — see below             |
+| `TRUSTED_PROXY_IPS`       | ⬜       | Optional — comma-separated proxy addresses / IPv4 CIDRs, used instead of a fixed hop count                |
+| `DATA_RETENTION_DAYS`     | ⬜       | Optional — Auto-cleanup older findings, scans, and audit logs (default: unset / keep forever)             |
+| `SCAN_CACHE_TTL_SECONDS`  | ⬜       | Scan deduplication cache TTL in seconds (default: `86400` / 24 hours)                                     |
 
 ### Trusted proxies and rate limiting
 
@@ -447,34 +572,108 @@ Findings and audit logs accumulate over time. Self-hosters can bound storage gro
 DATA_RETENTION_DAYS=90
 ```
 
-Cleanup can be executed via the dedicated CLI script:
+Retention operations can be executed via the unified CLI script:
 
-- **CLI Dry Run (default)**: `npm run cleanup` (reports eligible counts without modifying the database)
-- **CLI Applied Deletion**: `npm run cleanup -- --apply` (deletes older findings and audit logs in batches)
-- **CLI Custom Window**: `npm run cleanup -- --days=30 --apply`
-- **CLI Custom Batch Size**: `npm run cleanup -- --batch-size=200 --apply`
-- **Database Purge**: `npm run db:purge` (or `npm run db:purge -- --apply` to purge older findings, scans, and audit entries)
+- **CLI Dry Run (default)**: `npm run retention` (reports eligible counts without modifying the database)
+- **CLI Applied Deletion**: `npm run retention -- --apply` (purges eligible older records in batches)
+- **CLI Custom Window**: `npm run retention -- --days=30 --apply`
+- **CLI Custom Batch Size**: `npm run retention -- --batch-size=200 --apply`
+- **CLI Target Isolation**: `npm run retention -- --only=auditLog --apply`
 
 > 🛡️ **Safety Guarantee**: The retention cleanup strictly deletes older `Finding`, `ScanResult`, and `AuditLog` rows in safe batches. It **never deletes users, repositories, or policies**.
+
+### 🤖 Configurable AI Models for Remediation & Explanations
+
+The AI model powering vulnerability remediation patches and interactive security explanations can be configured via environment variables without modifying code. This enables operators to choose faster, cheaper, or air-gapped local models.
+
+| Variable      | Supported Values                             | Default                                                                                                                                      | Description                                            |
+| ------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `AI_PROVIDER` | `groq`, `ollama`, `vllm`, `openai`, `custom` | `groq`                                                                                                                                       | Backend inference provider                             |
+| `AI_MODEL`    | Any model identifier or tag                  | `openai/gpt-oss-20b` (for `groq`), `llama3` (for `ollama`), `meta-llama/Meta-Llama-3-8B-Instruct` (for `vllm`), `gpt-4o-mini` (for `openai`) | Model used for analysis and patch generation           |
+| `AI_BASE_URL` | Valid HTTP/HTTPS endpoint                    | Provider default (`http://localhost:11434/v1` for Ollama, `http://localhost:8000/v1` for vLLM)                                               | Endpoint base URL for custom gateways or local engines |
+
+#### Examples
+
+**Alternative cloud models with Groq:**
+
+```env
+AI_PROVIDER=groq
+AI_MODEL=groq/llama-3.3-70b-versatile
+```
+
+**Local air-gapped inference with Ollama:**
+
+```env
+AI_PROVIDER=ollama
+AI_MODEL=codellama
+AI_BASE_URL=http://localhost:11434/v1
+```
+
+**Enterprise custom or on-prem gateway:**
+
+```env
+AI_PROVIDER=custom
+AI_MODEL=my-fine-tuned-model
+AI_BASE_URL=https://llm.corp.internal/v1
+```
+
+#### Startup Validation & Verbose Mode
+
+At application or CLI startup, configuration values are validated immediately to prevent silent failures. Run with `--verbose` (or set `LOG_LEVEL=verbose`) to inspect the active model:
+
+```bash
+secureflow scan --verbose
+# Output:
+# ℹ️  [SecureFlow] Active AI model: provider=groq, model=openai/gpt-oss-20b
+```
+
+#### CI/CD Quality Gates (`--fail-on`) & Exit Codes
+
+Configure failure thresholds for CI/CD pipelines to fail only when findings reach a chosen severity:
+
+```bash
+# Fail only if critical or high findings are detected
+secureflow scan --fail-on high
+
+# Zero-tolerance mode: fail on any finding
+secureflow scan --fail-on low
+
+# Advisory mode: report findings without failing the pipeline
+secureflow scan --fail-on none
+```
+
+| Exit Code | Meaning                                                                             |
+| :-------: | :---------------------------------------------------------------------------------- |
+|    `0`    | Scan passed; findings are strictly below the `--fail-on` threshold (or 0 findings). |
+|    `1`    | Scan threshold met or exceeded; findings at or above the threshold were found.      |
+|    `2`    | Scan error (e.g. git failure, missing repository, or unreadable scan tree).         |
+
+Before exiting, SecureFlow outputs a concise one-line count per severity:
+
+```text
+Findings by severity: critical: 0, high: 2, medium: 1, low: 0
+```
 
 ---
 
 ## 📝 Available Scripts
 
-| Script               | Description                                                               |
-| -------------------- | ------------------------------------------------------------------------- |
-| `npm run dev`        | Start dev server on port 9002 with Turbopack                              |
-| `npm run build`      | Build for production                                                      |
-| `npm run start`      | Start production server                                                   |
-| `npm run lint`       | Run ESLint                                                                |
-| `npm run typecheck`  | Run TypeScript compiler checks                                            |
-| `npm run db:gen`     | Generate Prisma Client                                                    |
-| `npm run db:migrate` | Run Prisma migrations                                                     |
-| `npm run db:push`    | Push schema to DB without migrations                                      |
-| `npm run db:seed`    | Seed default policy templates                                             |
-| `npm run db:purge`   | Purge findings, scans, and audit entries older than DATA_RETENTION_DAYS   |
-| `npm run genkit:dev` | Start Genkit AI development environment                                   |
-| `npm run cleanup`    | Run data retention cleanup (dry-run default; pass `-- --apply` to delete) |
+| Script                     | Description                                                                        |
+| -------------------------- | ---------------------------------------------------------------------------------- |
+| `npm run dev`              | Start dev server on port 9002 with Turbopack                                       |
+| `npm run build`            | Build for production                                                               |
+| `npm run start`            | Start production server                                                            |
+| `npm run lint`             | Run ESLint                                                                         |
+| `npm run typecheck`        | Run TypeScript compiler checks                                                     |
+| `npm run db:gen`           | Generate Prisma Client                                                             |
+| `npm run db:migrate`       | Run Prisma migrations                                                              |
+| `npm run db:push`          | Push schema to DB without migrations                                               |
+| `npm run db:seed`          | Seed default policy templates                                                      |
+| `npm run db:backup`        | Create timestamped compressed PostgreSQL backup (`pg_dump`)                        |
+| `npm run db:restore`       | Restore backup into PostgreSQL (`pg_restore`, requires `--force` for non-empty DB) |
+| `npm run db:verify-backup` | Restore into ephemeral database and verify table counts & migrations               |
+| `npm run genkit:dev`       | Start Genkit AI development environment                                            |
+| `npm run retention`        | Unified data retention runner (dry-run default; pass `-- --apply` to delete)       |
 
 ---
 
@@ -498,13 +697,18 @@ SecureFlow ships with pre-built policy templates that are seeded into the databa
 
 ## 📊 Architecture
 
-The architecture follows a modern Next.js full-stack approach with real-time GitHub integration:
+SecureFlow links local developer workflows, automated CI/CD pipelines, and pull request audits with a centralized Mission Control dashboard:
 
-- **Frontend**: Next.js App Router with Tailwind CSS for the Mission Control dashboard
-- **Backend**: API routes handle authentication, webhooks, and business logic
-- AI Layer: Groq SDK processes code diffs through GPT-OSS-20B model — The Professor's brain
-- **Database**: PostgreSQL with Prisma ORM for data persistence — the Vault Logs
-- **GitHub Integration**: Octokit manages webhooks, PR comments, and checks
+- **CLI (`packages/cli/`)**: Standalone developer scanner and git pre-commit hook (`.husky/pre-commit`) providing local secret checking, scan caching, and `--fail-on` quality gates.
+- **GitHub Action (`.github/workflows/`)**: Automated CI security analysis via `npx secureflow-cli`, exporting SARIF code scanning reports to GitHub Security.
+- **Backend Ingestion & Workers**: Event-driven webhook handler (`/api/webhooks/github`), Redis delivery deduplication, BullMQ fair queue scheduling, and distributed workers.
+- **Scanning & Rules Engine**: High-speed deterministic rules for secrets, workflows (`.github/workflows/*.yml`), package dependencies, and IaC manifests.
+- **AI Inference Layer**: Groq, Ollama, vLLM, or OpenAI-compatible models producing contextual findings, explanations, and verified remediation diffs via Genkit.
+- **Policy Engine (`IQEngine`)**: Evaluates base-branch gate policies (`.secureflow.yml`) and suppresses dismissed triage findings.
+- **Mission Control Dashboard (`src/app/dashboard/`)**: Next.js App Router command center for repository monitoring, findings triage, policy management, and audit logs.
+- **Database**: PostgreSQL with Prisma ORM for persistent scan telemetry and cryptographic audit ledgers.
+
+> 📐 For the complete architecture, interactive Mermaid diagrams of data flow from scan to dashboard, and step-by-step contributor guides on adding rules, AI providers, and dashboard pages, see the **[Architecture & Contributor Guide](./docs/architecture.md)**.
 
 ---
 
@@ -512,38 +716,83 @@ The architecture follows a modern Next.js full-stack approach with real-time Git
 
 For more in-depth details about the architecture, developer API, and security practices of SecureFlow, check out:
 
+- **[Architecture & Contributor Guide](./docs/architecture.md)**: Comprehensive architectural blueprint explaining how the CLI, GitHub Action, Dashboard, and AI layer connect, complete Mermaid data flow diagrams from scan to dashboard, and contributor extension guides for adding rules, AI providers, and dashboard pages.
+- **[Safe Upgrade Guide](./docs/upgrade.md)**: Standardized step-by-step operator checklist for upgrading SecureFlow releases, applying Prisma migrations, verifying `/api/health` and `/api/version`, and executing zero-data-loss rollbacks.
+- **[Database Backup, Restore & Verification Guide](./docs/database-backup-restore.md)**: Procedures for compressed PostgreSQL dumps (`pg_dump`), safe restores with non-empty database safety guards, ephemeral database verification, Linux `cron`, and Kubernetes `CronJob` scheduling.
 - **[Local Development Setup](./docs/setup.md)**: Step-by-step guide to acquiring every credential (Prisma/PostgreSQL, Groq, GitHub App, GitHub OAuth/NextAuth, Redis) needed to run SecureFlow locally.
+- **[Kubernetes Deployment & Egress Hardening](./docs/deployment.md)**: Production deployment architecture, zero-trust network policies, and egress rule whitelisting for backend worker pods.
 - **[System Blueprint](./docs/blueprint.md)**: Explains the application blueprint, core capabilities, style guidelines, visual tokens, and heist-themed copywriting dictionary.
 - **[API Reference](./docs/api.md)**: Provides exhaustive details on HTTP endpoints, authentication, rate limits, error formats, and system types.
+- **[Threat Model & STRIDE Analysis](./docs/threat-model.md)**: Comprehensive threat modeling across webhook ingestion, BullMQ worker queues, static scanning, LLM providers, PostgreSQL audit ledgers, and outbound dispatchers, detailing mitigations, trust boundaries, and residual risks.
+- **[Data Handling & Privacy](./docs/data-handling.md)**: Documents every data flow item (purpose, location, masking, retention, deletion paths), self-hosting for zero cloud egress, and settings that minimize code sent or stored.
 - **[AI Security & Prompt Injection Defense](./docs/security/prompt-injection.md)**: Documents the threat vector, policy isolation boundaries, pre-filtering layers, and UI indicators used to protect against LLM prompt injection attacks.
 - **[Threat Intelligence MCP Server](./docs/mcp-server.md)**: Guide to connecting IDE agents (Cursor, Claude Desktop, Windsurf) to the SecureFlow CLI MCP server with ArmorIQ cryptographic intent verification.
+- **[QNX 8.0 (QNX Everywhere) End-to-End Codelab](./docs/qnx8-codelab.md)**: Self-contained walkthrough and reproducible C/C++ real-time resource manager sample targeting QNX SDP 8.0 (`qcc`, QEMU / hardware) with SecureFlow CLI, policy, and MCP audits.
 - **[Local Inference & VRAM Guide](./docs/local-inference.md)**: Hardware/VRAM requirements, memory management, and environment variables for air-gapped scanning with local Ollama and vLLM models.
 - **[Operator Runbook](./docs/runbook.md)**: Operational troubleshooting guide for scan outages, webhook delivery failures, queue/Redis stalls, Groq rate limits, database pooling errors, and proxy configuration.
+- **[Webhook Load Testing](./docs/load-testing.md)**: Performance benchmarks and k6 load testing suite for webhook ingestion throughput and response latency.
+- **[Status Badge](./docs/status-badge.md)**: Embed a live SVG badge in your README showing the latest scan status.
+
+---
+
+## 🏷️ Status Badge
+
+Add a security-status badge to your repository README:
+
+```markdown
+<!-- From GitHub Actions workflow -->
+
+[![SecureFlow Status](https://raw.githubusercontent.com/OWNER/REPO/main/.github/badges/secureflow.svg)](https://github.com/OWNER/REPO/actions)
+
+<!-- Or from hosted SecureFlow instance -->
+
+[![SecureFlow Status](https://secure-flow-six.vercel.app/api/badge/OWNER/REPO)](https://secure-flow-six.vercel.app)
+```
+
+The badge reflects the latest scan: **passing** (green), **review required** (yellow), **blocked** (red), or **error** / **unknown** (grey). It can be generated automatically in GitHub Actions workflows (`action.yml`) with configurable styles (`status`, `findings`, or `severity`) or served dynamically via the live API. See the [Status Badge docs](./docs/status-badge.md) for full instructions and examples.
 
 ---
 
 ## 🤝 Contributing
 
-Every good heist needs a crew. Contributions are welcome! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines on branching, commit messages, and the PR process.
+Every good heist needs a crew! Contributions are welcome from developers of all skill levels.
+
+For a comprehensive, self-contained guide covering prerequisites, running the CLI and dashboard locally, running tests with zero cloud credentials, and our full PR checklist, please read **[CONTRIBUTING.md](./CONTRIBUTING.md)**. To understand how the CLI, GitHub Action, Dashboard, and AI layer connect, explore the **[Architecture & Contributor Guide](./docs/architecture.md)**.
+
+### 🎯 Issue Difficulty Labels
+
+We label open issues by difficulty so you can immediately find work suited to your experience:
+
+- 🟢 **[`level1`](./CONTRIBUTING.md#🟢-level1-beginner--good-first-issue)** (**Beginner / Good First Issue**): Isolated bug fixes, documentation, styling, accessibility contrast, and unit tests (1–2 files).  
+  _Examples_: Severity badge contrast ratios, `--no-color` CLI support, snapshot tests.  
+  👉 [Browse `level1` issues](https://github.com/GauravKarakoti/SecureFlow/labels/level1)
+- 🟡 **[`level2`](./CONTRIBUTING.md#🟡-level2-intermediate--feature-enhancement)** (**Intermediate / Feature Enhancement**): CLI subcommands, UI components, state synchronization, and database migrations (3–6 files).  
+  _Examples_: Interactive `secureflow init` command, `--since REF` diff scanning, Dark mode toggle, side-by-side code viewer.  
+  👉 [Browse `level2` issues](https://github.com/GauravKarakoti/SecureFlow/labels/level2)
+- 🔴 **[`level3`](./CONTRIBUTING.md#🔴-level3-advanced--architectural-work)** (**Advanced / Architectural Work**): Core scanning engines, BullMQ queue workers, LLM orchestration, and cryptography (7+ files).  
+  _Examples_: Configurable AI model providers, DLQ auto-retries, HMAC audit trail chain, k6 load testing.  
+  👉 [Browse `level3` issues](https://github.com/GauravKarakoti/SecureFlow/labels/level3)
+
+> 📖 **Full Details & Matrix**: See the **[Issue Difficulty Comparison Matrix in CONTRIBUTING.md](./CONTRIBUTING.md#🎯-issue-difficulty-labels-level1-level2-level3)** for detailed expectations and guidelines.
+
+### Branch Naming Conventions
+
+Create a branch from `main` following the `<type>/<description>` format:
 
 ```bash
-# Create a branch following the naming convention
-
-
 git checkout -b fix/your-issue-name   # bug fix
-
 git checkout -b feat/your-feature     # new feature
-
 git checkout -b docs/update-readme    # documentation
+git checkout -b test/add-unit-tests   # testing
 ```
 
-Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages:
+### Commit Guidelines
+
+Use [Conventional Commits](https://www.conventionalcommits.org/) for all commit messages:
 
 ```bash
 git commit -m "fix: description of what you fixed"
-
-git commit -m "feat: description of new feature"
-
+git commit -m "feat(cli): description of new feature"
 git commit -m "docs: description of documentation change"
 ```
 
@@ -555,10 +804,13 @@ git commit -m "docs: description of documentation change"
 SecureFlow uses AI to detect hardcoded secrets and sensitive data in your code. It's designed to catch API keys, passwords, tokens, and other credentials that might accidentally be committed to your repository.
 
 **Can I customize the scanning rules?**
-Yes! You can create, toggle, and manage custom policies through the dashboard. This allows you to enforce organization-specific security rules.
+Yes! You can create, toggle, and manage custom policies through the dashboard. You can also define custom regex rules directly in `.secureflow.json` (e.g. for internal token formats or banned APIs) with built-in ReDoS backtracking protection.
+
+**Can I define custom rules for internal tokens or banned APIs?**
+Yes! In `.secureflow.json`, define rules with an `id`, `pattern`, `globs`, `severity`, and `message`. Evaluations are sandboxed with timeouts to prevent regex backtracking hangs, and findings are labeled with `[Custom Rule: <id>]`.
 
 **Is my data sent to external services?**
-Your code diffs are sent to Groq's LLM service for analysis. We do not store your code or share it with third parties. The service is compliant with data protection standards.
+By default, changed code hunks pass through local secret masking before being sent to Groq with Zero-Data-Retention headers; you can also keep all inference on-premises using Ollama or vLLM (`AI_PROVIDER=ollama` / `--local`), or run `secureflow --no-ai` for deterministic scanning only. See [Data Handling & Privacy](./docs/data-handling.md) for full details on what is sent, stored, masked, and deletable.
 
 **How much does it cost to use SecureFlow?**
 SecureFlow is open-source and free to self-host. You'll need a Groq API key (free tier available) and your own PostgreSQL database.
