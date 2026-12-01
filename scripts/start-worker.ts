@@ -10,6 +10,10 @@ import {
 } from "../src/lib/queue/scan-worker-bootstrap";
 import { createDlqAutoRetryWorker } from "../src/lib/queue/dlq-auto-retry";
 import { createRemediationDlqWorker } from "../src/lib/queue/remediationDlq";
+import {
+  isWebhookIpAllowlistEnabled,
+  startWebhookIpAllowlistScheduler,
+} from "../src/lib/github/webhook-ip-allowlist";
 import express, { type Express } from "express";
 import type { Server } from "http";
 
@@ -78,6 +82,13 @@ export function startWorkerServer(options: StartWorkerOptions = {}): StartWorker
   remediationDlqWorker.start();
   console.log("🔁 Remediation DLQ Auto-Replay Worker started");
 
+  const stopIpAllowlistScheduler = isWebhookIpAllowlistEnabled()
+    ? startWebhookIpAllowlistScheduler()
+    : null;
+  if (stopIpAllowlistScheduler) {
+    console.log("🛡️  GitHub Webhook IP Allowlist Refresh Scheduler started");
+  }
+
   // Platforms like Render inject PORT; the keep-alive workflow pings the
   // worker's health endpoint, so binding the wrong port fails health checks.
   const envPort = Number(process.env.PORT);
@@ -95,6 +106,7 @@ export function startWorkerServer(options: StartWorkerOptions = {}): StartWorker
     ...(plan.scanWorkerEnabled ? [() => scanWorkerPool.stop()] : []),
     () => dlqAutoRetryWorker.stop(),
     () => remediationDlqWorker.stop(),
+    ...(stopIpAllowlistScheduler ? [() => stopIpAllowlistScheduler()] : []),
   ];
 
   if (options.setupSignals !== false) {
