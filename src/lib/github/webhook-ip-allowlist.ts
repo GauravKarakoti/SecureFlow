@@ -59,8 +59,8 @@ export interface WebhookIpAllowlistOptions extends ClientIpOptions {
   eagerRefresh?: boolean;
 }
 
-const IPV4_MAPPED_PREFIX = 0xffffn << 32n;
-const IPV6_ALL_ONES = (1n << 128n) - 1n;
+const IPV4_MAPPED_PREFIX = BigInt(0xffff) << BigInt(32);
+const IPV6_ALL_ONES = (BigInt(1) << BigInt(128)) - BigInt(1);
 
 let memoryCache: AllowlistCacheEntry | null = null;
 let inflightRefresh: Promise<AllowlistCacheEntry | null> | null = null;
@@ -171,9 +171,9 @@ export function parseIpv6ToBigInt(rawIp: string): bigint | null {
     groups = full;
   }
 
-  let acc = 0n;
+  let acc = BigInt(0);
   for (const h of groups) {
-    acc = (acc << 16n) | BigInt(h);
+    acc = (acc << BigInt(16)) | BigInt(h);
   }
   return acc;
 }
@@ -214,7 +214,7 @@ export function parseCidr(raw: string): ParsedCidr | null {
   if (prefixPart !== null && (!/^\d+$/.test(prefixPart) || prefix < 0 || prefix > 128)) {
     return null;
   }
-  const mask = prefix === 0 ? 0n : IPV6_ALL_ONES ^ ((1n << BigInt(128 - prefix)) - 1n);
+  const mask = prefix === 0 ? BigInt(0) : IPV6_ALL_ONES ^ ((BigInt(1) << BigInt(128 - prefix)) - BigInt(1));
   return {
     family: 6,
     raw: `${addrPart.toLowerCase()}/${prefix}`,
@@ -242,8 +242,8 @@ export function matchIpAgainstCidrs(ip: string, cidrs: ParsedCidr[]): ParsedCidr
     ipv6Candidates.push(IPV4_MAPPED_PREFIX | BigInt(ipv4Direct));
   } else if (ipv6Direct !== null) {
     ipv6Candidates.push(ipv6Direct);
-    if (ipv6Direct >> 32n === 0xffffn) {
-      ipv4Candidates.push(Number(ipv6Direct & 0xffffffffn));
+    if (ipv6Direct >> BigInt(32) === BigInt(0xffff)) {
+      ipv4Candidates.push(Number(ipv6Direct & BigInt(0xffffffff)));
     }
   }
 
