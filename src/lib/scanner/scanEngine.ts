@@ -48,6 +48,8 @@ import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
 import { runSsrfSecurityRules } from "@/lib/rules/ssrf-rules";
 import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
+import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
+import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -56,7 +58,16 @@ import {
   resolveSsrfRuleOptions,
   resolveOpenRedirectRuleOptions,
   resolveCorsCookieRuleOptions,
+  resolveDefaultCredentialRuleOptions,
+  resolveErrorStackDebugRuleOptions,
+  resolveActivePresetIds,
 } from "./gate-config";
+import {
+  resolvePresetsByIds,
+  toScannerActivePolicies,
+  runPresetSecurityRules,
+  extractPresetFromComplianceTags,
+} from "@/lib/policies/presets";
 // From the side-effect-free helper, not `@/lib/queue/worker`: that module
 // constructs the webhook BullMQ Worker when it is imported, so importing the
 // credentials from it started a queue consumer in whatever process loaded this.
@@ -131,6 +142,7 @@ import {
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
 
 /** Maximum files to process in a single batch before yielding. */
@@ -161,6 +173,7 @@ export interface ScanJobResult {
   reusedFromCache?: boolean;
   expiredIgnoreRules?: ExpiredIgnoreRule[];
   appliedPolicyScopes?: AppliedScopeSummary[];
+  activePresets?: Array<{ id: string; name: string; framework: string }>;
   analyzedFiles?: string[];
   zeroScanReason?: ZeroScanReason;
   defaultSkippedCount?: number;
@@ -323,6 +336,32 @@ export async function processScanJob(
     }
   }
 
+  let repoPersistedPresets: string[] = [];
+  if (repositoryId) {
+    try {
+      const repoRecord = await (prisma as any).repository?.findUnique?.({
+        where: { id: repositoryId },
+        select: { enabledPresets: true },
+      });
+      if (Array.isArray(repoRecord?.enabledPresets)) {
+        repoPersistedPresets = repoRecord.enabledPresets;
+      }
+    } catch {
+      repoPersistedPresets = [];
+    }
+  }
+  const activePresetIds = resolveActivePresetIds(repositoryGateConfig, repoPersistedPresets);
+  const activePresets = resolvePresetsByIds(activePresetIds);
+  const activePresetSummary = activePresets.map((p) => ({
+    id: p.id,
+    name: p.name,
+    framework: p.framework,
+  }));
+  const effectiveActivePolicies = [
+    ...((activePolicies as any[]) || []),
+    ...toScannerActivePolicies(activePresetIds),
+  ];
+
   const customIgnores = [...(initialCustomIgnores ?? []), ...repositoryIgnoreConfig.ignoredPaths];
   const customPlaceholders = [
     ...(initialCustomPlaceholders ?? []),
@@ -366,7 +405,7 @@ export async function processScanJob(
 
   const cacheHash = computeScanCacheHash({
     files: fileChanges,
-    activePolicies: (activePolicies as any[]) || [],
+    activePolicies: effectiveActivePolicies,
     policyVersion,
     customIgnores,
     customPlaceholders,
@@ -444,7 +483,7 @@ export async function processScanJob(
 
     const fileGroups = groupFilesByPolicyScope(
       fileChanges,
-      activePolicies as any[],
+      effectiveActivePolicies as any[],
       repositoryGateConfig.policyScopes,
     );
 
@@ -864,6 +903,82 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic default/weak credential rules run and never duplicate precheck (#2165)
+  const defaultCredOptions = resolveDefaultCredentialRuleOptions(repositoryGateConfig);
+  const defaultCredentialFindings = runDefaultCredentialRules(fileChanges, {
+    repositoryId,
+    enabled: defaultCredOptions.enabled,
+    disabledRules: defaultCredOptions.disabledRules,
+    customPlaceholders,
+    customIgnores,
+    precheckFindings,
+  });
+  for (const dcf of defaultCredentialFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === dcf.fileLocation && f.lineStart === dcf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === dcf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === dcf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic =
+        existing.matchedSignatures?.includes("precheck-deterministic") ||
+        existing.matchedSignatures?.some((s) => dcf.matchedSignatures?.includes(s));
+      if (!isDeterministic) allFindings[existingIndex] = dcf;
+    } else {
+      allFindings.push(dcf);
+    }
+  }
+  
+  // Ensure enabled framework policy preset rules run deterministically (#2166)
+  const presetFindings = runPresetSecurityRules(fileChanges, {
+    activePresetIds,
+    repositoryId,
+  });
+  for (const pf of presetFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === pf.fileLocation && f.lineStart === pf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === pf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === pf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        pf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = pf;
+    } else {
+      allFindings.push(pf);
+    }
+  }
+
+  // Ensure deterministic Error Stack Trace and Debug Mode rules are present (#2164)
+  const errorStackDebugOptions = resolveErrorStackDebugRuleOptions(repositoryGateConfig);
+  const errorStackDebugFindings = runErrorStackDebugRules(fileChanges, {
+    repositoryId,
+    enabled: errorStackDebugOptions.enabled,
+    disabledRules: errorStackDebugOptions.disabledRules,
+  });
+  for (const esdf of errorStackDebugFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === esdf.fileLocation && f.lineStart === esdf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === esdf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === esdf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        esdf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = esdf;
+    } else {
+      allFindings.push(esdf);
+    }
+  }
+
   onProgress({
     phase: "enriching",
     scannedFiles: totalFiles,
@@ -1169,6 +1284,14 @@ export async function processScanJob(
           body += formatAppliedScopesSection(appliedPolicyScopes);
         }
 
+        if (activePresetSummary.length > 0) {
+          body += `### 🧩 Active Framework Presets (${activePresetSummary.length})\n\n`;
+          for (const preset of activePresetSummary) {
+            body += `- **${preset.name}** (\`${preset.id}\` — ${preset.framework})\n`;
+          }
+          body += `\n`;
+        }
+
         if (allSkippedFiles.length > 0) {
           body += `> ⚠️ **${allSkippedFiles.length} file(s) were not scanned** (too large or scan deadline exceeded):\n`;
           allSkippedFiles.forEach((f) => {
@@ -1189,6 +1312,13 @@ export async function processScanJob(
 
         visibleFindings.forEach((f) => {
           body += `#### ${severityBadge(f.severity)} | **${f.type}** in \`${f.fileLocation}\`\n`;
+          const presetName =
+            (f as any).presetName ||
+            extractPresetFromComplianceTags((f as any).complianceTags)?.presetName;
+          if (presetName) {
+            const policyLabel = (f as any).policyName ? ` — \`${(f as any).policyName}\`` : "";
+            body += `**Preset:** ${presetName}${policyLabel}\n\n`;
+          }
           const findingId = (f as any).id;
           if (findingId) {
             body += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${findingId})\n\n`;
@@ -1379,6 +1509,8 @@ export async function processScanJob(
         });
       });
 
+      await recalculateRepositoryGradeAfterScan(repositoryId);
+
       if (userId) {
         options.assertExecution?.();
         await prisma.auditLog.create({
@@ -1502,6 +1634,7 @@ export async function processScanJob(
     reusedFromCache,
     expiredIgnoreRules: repositoryIgnoreConfig.expiredRules ?? [],
     appliedPolicyScopes,
+    activePresets: activePresetSummary,
     zeroScanReason,
     defaultSkippedCount,
   };

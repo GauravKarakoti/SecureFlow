@@ -181,7 +181,7 @@ export function generateSecureFlowIgnore(options: { ignorePaths?: string[] }): s
 
   return [
     `# SecureFlow Scanner Ignore Rules (.secureflowignore)`,
-    `# Documentation: https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/gate-configuration.md`,
+    `# Documentation: https://secureflow-docs.netlify.app/gate-configuration`,
     ``,
     `[paths]`,
     ...pathLines.map((l) => `${l}`),

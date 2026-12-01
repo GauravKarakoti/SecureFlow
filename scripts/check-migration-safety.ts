@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
  */
 
 export const SAFE_MIGRATION_DOCS_URL =
-  "https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/safe-migrations.md";
+  "https://secureflow-docs.netlify.app/safe-migrations";
 
 export const APPROVED_MARKER_REGEX =
   /(?:--|\/\*)\s*@(?:secureflow-)?allow-destructive:\s*(.+?)(?:\*\/|$)/im;

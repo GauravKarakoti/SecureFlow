@@ -524,6 +524,25 @@ Visual regression tests run in CI as an opt-in workflow (`.github/workflows/visu
 - **Triggers**: Manually via `workflow_dispatch`, or automatically on pull requests labeled `visual-regression` or titled with `[visual]`.
 - **Failure Artifacts**: When differences exceed `maxDiffPixelRatio: 0.02`, the workflow automatically uploads diff images and Playwright reports as workflow artifacts (`visual-regression-diffs`) for quick triage.
 
+### Accessibility & Forced-Colors Testing (Windows High Contrast)
+
+SecureFlow supports `@media (forced-colors: active)` using CSS system colors (`Canvas`, `CanvasText`, `Highlight`, `HighlightText`, `ButtonText`, `GrayText`) so borders, focus indicators, severity/status badges, switches, and charts remain visible without custom colors or background images.
+
+- **Browser DevTools (Manual Check)**:
+  1. Start the dashboard locally (`npm run dev`).
+  2. Open Chrome/Edge DevTools (`F12` or `Ctrl+Shift+I`) → **More tools** → **Rendering**.
+  3. Set **Emulate CSS media feature `forced-colors`** to **`forced-colors: active`**.
+  4. Verify Findings (`/dashboard/findings`), Policies (`/dashboard/policies`), Analytics (`/dashboard/analytics`), and Settings (`/dashboard/settings`) — confirm active tabs/links, switches, severity/status icons, chart axes/legends, and keyboard `Tab` focus outlines are all clearly visible.
+- **Automated Playwright & Vitest Checks**:
+
+```bash
+# Run dashboard accessibility & forced-colors checks via Playwright
+npm run test:a11y
+
+# Run component/CSS forced-colors unit tests
+npx vitest run src/components/ui/forced-colors.test.tsx
+```
+
 ---
 
 ## 📁 Branch Naming Conventions

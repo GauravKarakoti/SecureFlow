@@ -1,6 +1,7 @@
 import { severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { maskFindingText } from "@/lib/armor/secret-masking";
+import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import {
   loadBaseCodeOwners,
   ownersForPath,
@@ -41,8 +42,16 @@ export interface ScanReportFinding {
   readyFix?: boolean;
   patchNote?: string;
   policyName?: string | null;
+  presetName?: string | null;
+  complianceTags?: readonly string[];
   helpUrl?: string | null;
   guidance?: string | null;
+}
+
+export interface ActivePresetReport {
+  id: string;
+  name: string;
+  framework: string;
 }
 
 export interface SuppressedFindingReport {
@@ -101,6 +110,8 @@ export interface ScanReportSummaryInput {
   expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[];
   /** Policy scopes applied to changed files (#1868). */
   appliedPolicyScopes?: readonly AppliedPolicyScopeReport[];
+  /** Active framework policy presets evaluated on this scan (#2166). */
+  activePresets?: readonly ActivePresetReport[];
   /** Number of files skipped by built-in default ignore patterns (#1983). */
   defaultSkippedCount?: number;
   /** Files omitted from scanning due to size or timeout limits (#2140). */
@@ -264,6 +275,7 @@ export function renderScanReportSummary({
   scanTime,
   expiredIgnoreRules = [],
   appliedPolicyScopes = [],
+  activePresets = [],
   defaultSkippedCount = 0,
   unscannedFiles = [],
   override,
@@ -316,6 +328,14 @@ export function renderScanReportSummary({
         parts.push(`Disabled **${scope.disable.join("**, **")}**`);
       }
       body += `- ${pathGlobs}: ${parts.join("; ")}${countText}\n`;
+    }
+    body += `\n`;
+  }
+
+  if (activePresets && activePresets.length > 0) {
+    body += `### 🧩 Active Framework Presets (${activePresets.length})\n\n`;
+    for (const preset of activePresets) {
+      body += `- **${preset.name}** (\`${preset.id}\` — ${preset.framework})\n`;
     }
     body += `\n`;
   }
@@ -383,6 +403,11 @@ export function renderScanReportSummary({
   for (let i = 0; i < findings.length; i++) {
     const f = findings[i];
     let block = `#### ${severityBadge(f.severity)} | **${f.type}** in ${toCodeSpan(f.fileLocation)}\n`;
+    const presetName =
+      f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
+    if (presetName) {
+      block += `**Preset:** ${presetName}${f.policyName ? ` — \`${f.policyName}\`` : ""}\n\n`;
+    }
     if (ownership) block += `**Owners:** ${formatOwners(ownership.byPath.get(f.fileLocation))}\n\n`;
     if (f.id) {
       block += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${f.id})\n\n`;
