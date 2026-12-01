@@ -897,3 +897,11 @@ export function generateShareableReportHtml(options: ShareableReportOptions): st
 </body>
 </html>`;
 }
+
+export {
+  signReportToken,
+  verifyReportToken,
+  type ReportTokenPayload,
+  type ReportTokenScope,
+  type VerifyReportTokenResult,
+} from "./report-token";
