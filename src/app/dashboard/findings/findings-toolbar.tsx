@@ -391,7 +391,7 @@ export default function FindingsToolbar({
           </SelectContent>
         </Select>
 
-        <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-1.5 bg-white/5 border border-white/10 rounded-md px-3 py-1 min-h-[44px] focus-within:ring-2 focus-within:ring-ring focus-within:border-primary/50">
+        <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-1.5 bg-white/5 border border-white/10 forced-colors:border-[CanvasText] rounded-md px-3 py-1 min-h-[44px] focus-within:ring-2 focus-within:ring-ring focus-within:border-primary/50 forced-colors:focus-within:outline forced-colors:focus-within:outline-2 forced-colors:focus-within:outline-[Highlight]">
           <span className="text-[11px] font-mono text-muted-foreground uppercase">From:</span>
           <Input
             type="date"
@@ -402,7 +402,7 @@ export default function FindingsToolbar({
           />
         </div>
 
-        <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-1.5 bg-white/5 border border-white/10 rounded-md px-3 py-1 min-h-[44px] focus-within:ring-2 focus-within:ring-ring focus-within:border-primary/50">
+        <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-1.5 bg-white/5 border border-white/10 forced-colors:border-[CanvasText] rounded-md px-3 py-1 min-h-[44px] focus-within:ring-2 focus-within:ring-ring focus-within:border-primary/50 forced-colors:focus-within:outline forced-colors:focus-within:outline-2 forced-colors:focus-within:outline-[Highlight]">
           <span className="text-[11px] font-mono text-muted-foreground uppercase">To:</span>
           <Input
             type="date"
