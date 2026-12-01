@@ -274,7 +274,11 @@ export default async function FindingDetailPage({
                   href={`/dashboard/pull-requests/${finding.scanResult.pullRequestId}`}
                   className="hover:text-primary transition-colors hover:underline"
                 >
-                  PR #{prNumber}
+                  {prNumber === -1
+                    ? "Default Branch (Post-Merge)"
+                    : prNumber === 0
+                      ? "Default Branch (Baseline)"
+                      : `PR #${prNumber}`}
                 </Link>
                 <span>•</span>
                 <span className="flex items-center gap-1">

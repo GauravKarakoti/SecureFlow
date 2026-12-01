@@ -48,6 +48,7 @@ import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
 import { runSsrfSecurityRules } from "@/lib/rules/ssrf-rules";
 import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
+import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -56,6 +57,7 @@ import {
   resolveSsrfRuleOptions,
   resolveOpenRedirectRuleOptions,
   resolveCorsCookieRuleOptions,
+  resolveErrorStackDebugRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -138,6 +140,7 @@ import {
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
 
 /** Maximum files to process in a single batch before yielding. */
@@ -921,6 +924,31 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic Error Stack Trace and Debug Mode rules are present (#2164)
+  const errorStackDebugOptions = resolveErrorStackDebugRuleOptions(repositoryGateConfig);
+  const errorStackDebugFindings = runErrorStackDebugRules(fileChanges, {
+    repositoryId,
+    enabled: errorStackDebugOptions.enabled,
+    disabledRules: errorStackDebugOptions.disabledRules,
+  });
+  for (const esdf of errorStackDebugFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === esdf.fileLocation && f.lineStart === esdf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === esdf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === esdf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        esdf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = esdf;
+    } else {
+      allFindings.push(esdf);
+    }
+  }
+
   onProgress({
     phase: "enriching",
     scannedFiles: totalFiles,
@@ -1450,6 +1478,8 @@ export async function processScanJob(
           error: err instanceof Error ? err.message : String(err),
         });
       });
+
+      await recalculateRepositoryGradeAfterScan(repositoryId);
 
       if (userId) {
         options.assertExecution?.();

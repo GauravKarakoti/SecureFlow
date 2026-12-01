@@ -294,10 +294,13 @@ export interface GateConfig {
   ssrfRulesEnabled?: boolean;
   openRedirectRulesEnabled?: boolean;
   corsCookieRulesEnabled?: boolean;
+  errorStackDebugRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
+  postMergeScan?: boolean;
+  postMerge?: boolean | { enabled?: boolean };
   pullRequestReview?: {
     enabled?: boolean;
     blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
@@ -349,6 +352,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  errorStackDebug?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   [ruleName: string]: unknown;
 }
 
@@ -390,6 +400,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   corsCookie?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  errorStackDebug?:
     | boolean
     | {
         enabled?: boolean;
@@ -555,6 +572,9 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   // #2163: CORS and cookie rules checks
   const sameCorsCookie =
     gate.corsCookieRulesEnabled === undefined || gate.corsCookieRulesEnabled === true;
+  // #2164: error stack and debug rules checks
+  const sameErrorStackDebug =
+    gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
   const noUnicodeAllowPatterns =
     !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
@@ -583,6 +603,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameSsrf &&
     sameOpenRedirect &&
     sameCorsCookie &&
+    sameErrorStackDebug &&
     noUnicodeAllowPatterns &&
     noDisabledRules
   );
@@ -1134,6 +1155,32 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let errorStackDebugRulesEnabled: boolean | undefined = undefined;
+  const rawErrorStackDebug =
+    root.errorStackDebug ??
+    (root as Record<string, unknown>).errorStackDebugRules ??
+    (root as Record<string, unknown>).errorStack ??
+    (root as Record<string, unknown>).errorExposure ??
+    gateObj.errorStackDebug ??
+    (gateObj as Record<string, unknown>).errorStackDebugRules ??
+    (gateObj as Record<string, unknown>).errorStack ??
+    (gateObj as Record<string, unknown>).errorExposure ??
+    rawRulesObj?.errorStackDebug ??
+    (rawRulesObj as Record<string, unknown>)?.errorStackDebugRules ??
+    (rawRulesObj as Record<string, unknown>)?.errorStack ??
+    (rawRulesObj as Record<string, unknown>)?.errorExposure;
+  if (rawErrorStackDebug === false || gateObj.errorStackDebugRulesEnabled === false) {
+    errorStackDebugRulesEnabled = false;
+  } else if (
+    typeof rawErrorStackDebug === "object" &&
+    rawErrorStackDebug !== null &&
+    !Array.isArray(rawErrorStackDebug)
+  ) {
+    if ((rawErrorStackDebug as Record<string, unknown>).enabled === false) {
+      errorStackDebugRulesEnabled = false;
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1368,6 +1415,27 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       presets = map;
     }
   }
+  
+  // #2167: parse opt-in post-merge default-branch push scan settings
+  const rawPostMergeScan =
+    root.postMergeScan ??
+    root.scanOnPush ??
+    gateObj.postMergeScan ??
+    gateObj.scanOnPush ??
+    rawScannerObj?.postMergeScan ??
+    rawScannerObj?.scanOnPush;
+  const postMergeScan = typeof rawPostMergeScan === "boolean" ? rawPostMergeScan : undefined;
+
+  const rawPostMerge = root.postMerge ?? gateObj.postMerge ?? rawScannerObj?.postMerge;
+  let postMerge: GateConfig["postMerge"] = undefined;
+  if (typeof rawPostMerge === "boolean") {
+    postMerge = rawPostMerge;
+  } else if (rawPostMerge && typeof rawPostMerge === "object" && !Array.isArray(rawPostMerge)) {
+    const pmObj = rawPostMerge as Record<string, unknown>;
+    if (typeof pmObj.enabled === "boolean") {
+      postMerge = { enabled: pmObj.enabled };
+    }
+  }
 
   return {
     blockOn,
@@ -1399,6 +1467,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(ssrfRulesEnabled !== undefined ? { ssrfRulesEnabled } : {}),
     ...(openRedirectRulesEnabled !== undefined ? { openRedirectRulesEnabled } : {}),
     ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
+    ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -1406,6 +1475,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
     ...(override !== undefined ? { override } : {}),
     ...(presets !== undefined ? { presets } : {}),
+    ...(postMergeScan !== undefined ? { postMergeScan } : {}),
+    ...(postMerge !== undefined ? { postMerge } : {}),
   };
 }
 
@@ -1443,6 +1514,54 @@ export function resolveActivePresetIds(
     }
   }
   return normalizePresetIds(Array.from(active));
+}
+
+
+/**
+ * Resolves whether post-merge default-branch push scanning is enabled (#2167).
+ * Opt-in by default (returns false unless enabled in `.secureflow.json` or `POST_MERGE_SCAN_ENABLED=true`).
+ */
+export function resolvePostMergeScanEnabled(
+  configured?: unknown,
+  envSource: Record<string, string | undefined> = process.env,
+): boolean {
+  if (configured && typeof configured === "object" && !Array.isArray(configured)) {
+    const obj = configured as Record<string, unknown>;
+    const gate =
+      obj.gate && typeof obj.gate === "object" && !Array.isArray(obj.gate)
+        ? (obj.gate as Record<string, unknown>)
+        : undefined;
+    const scanner =
+      obj.scanner && typeof obj.scanner === "object" && !Array.isArray(obj.scanner)
+        ? (obj.scanner as Record<string, unknown>)
+        : undefined;
+
+    const candidates = [
+      obj.postMergeScan,
+      obj.scanOnPush,
+      obj.postMerge,
+      gate?.postMergeScan,
+      gate?.scanOnPush,
+      gate?.postMerge,
+      scanner?.postMergeScan,
+      scanner?.scanOnPush,
+      scanner?.postMerge,
+    ];
+
+    for (const candidate of candidates) {
+      if (typeof candidate === "boolean") {
+        return candidate;
+      }
+      if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+        const enabled = (candidate as { enabled?: unknown }).enabled;
+        if (typeof enabled === "boolean") {
+          return enabled;
+        }
+      }
+    }
+  }
+
+  return envSource.POST_MERGE_SCAN_ENABLED === "true";
 }
 
 /**
@@ -1585,6 +1704,31 @@ export function resolveCorsCookieRuleOptions(config?: GateConfig | null): {
     disabled.includes("cors-cookie") ||
     disabled.includes("corsCookie") ||
     disabled.includes("corsCookieRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic error stack and debug rules from repository gate configuration (#2164).
+ */
+export function resolveErrorStackDebugRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.errorStackDebugRulesEnabled === false ||
+    disabled.includes("error-stack") ||
+    disabled.includes("errorStack") ||
+    disabled.includes("error-exposure") ||
+    disabled.includes("errorExposure") ||
+    disabled.includes("errorStackDebug") ||
+    disabled.includes("errorStackDebugRules");
   return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,

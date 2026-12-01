@@ -77,7 +77,9 @@ export interface EnrichedScanFinding extends ScanFinding {
   presetId?: string | null;
   /** Human-readable framework policy preset name if detected by a framework preset (#2166). */
   presetName?: string | null;
-  /** Compliance tags or preset attribution tags (#2166). */
+  /** Optional classification tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
+  tag?: string | null;
+  /** Optional compliance/category tags persisted alongside the finding. */
   complianceTags?: string[];
 }
 

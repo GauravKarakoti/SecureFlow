@@ -28,6 +28,8 @@ import {
   Shield,
   Trash2,
   Terminal,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
 import { createApiToken, revokeApiToken, type ApiTokenItem } from "@/lib/actions/settings";
 import { API_TOKEN_SCOPES, type ApiTokenScope } from "@/lib/auth/api-token-types";
@@ -378,25 +380,31 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
                       {isActive && (
                         <Badge
                           variant="outline"
-                          className="text-xs border-emerald-500/40 text-emerald-400 bg-emerald-500/10"
+                          role="status"
+                          className="text-xs border-emerald-500/40 text-emerald-400 bg-emerald-500/10 gap-1"
                         >
-                          Active
+                          <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Active</span>
                         </Badge>
                       )}
                       {isRevoked && (
                         <Badge
                           variant="outline"
-                          className="text-xs border-destructive/40 text-destructive bg-destructive/10"
+                          role="status"
+                          className="text-xs border-destructive/40 text-destructive bg-destructive/10 gap-1"
                         >
-                          Revoked
+                          <XCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Revoked</span>
                         </Badge>
                       )}
                       {!isRevoked && isExpired && (
                         <Badge
                           variant="outline"
-                          className="text-xs border-amber-500/40 text-amber-400 bg-amber-500/10"
+                          role="status"
+                          className="text-xs border-amber-500/40 text-amber-400 bg-amber-500/10 gap-1"
                         >
-                          Expired
+                          <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Expired</span>
                         </Badge>
                       )}
                     </div>
