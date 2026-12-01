@@ -4,6 +4,7 @@ import {
   clampBaselineFileLimit,
   canRunBaselineScan,
   executeBaselineScan,
+  fetchDefaultBranchFiles,
   scheduleBaselineScanJob,
   DEFAULT_BASELINE_FILE_LIMIT,
   MAX_BASELINE_FILE_LIMIT,
@@ -179,6 +180,94 @@ describe("Baseline Scanner Engine (#2011)", () => {
 
       expect(canRunBaselineScan(repo).allowed).toBe(false);
       expect(canRunBaselineScan(repo, { force: true }).allowed).toBe(true);
+    });
+  });
+
+  describe("fetchDefaultBranchFiles", () => {
+    const options = {
+      owner: "acme",
+      repo: "service",
+      defaultBranch: "main",
+      fileLimit: 2,
+      customIgnores: ["ignored/**"],
+    };
+
+    it("fills the budget from later blobs after failed or non-file reads", async () => {
+      const paths = ["ignored/a.ts", "src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/e.ts"];
+      const getTree = vi.fn().mockResolvedValue({
+        data: { tree: paths.map((path) => ({ type: "blob", path })) },
+      });
+      const getContent = vi.fn().mockImplementation(async ({ path }: { path: string }) => {
+        if (path === "src/a.ts") throw new Error("individual blob unavailable");
+        if (path === "src/b.ts") return { data: { type: "dir" } };
+        return { data: { content: Buffer.from(path).toString("base64"), encoding: "base64" } };
+      });
+      const client = { rest: { git: { getTree }, repos: { getContent } } };
+
+      expect(await fetchDefaultBranchFiles(client, options)).toEqual([
+        { filename: "src/c.ts", content: "src/c.ts" },
+        { filename: "src/d.ts", content: "src/d.ts" },
+      ]);
+      expect(getContent.mock.calls.map(([request]) => request.path)).toEqual([
+        "src/a.ts",
+        "src/b.ts",
+        "src/c.ts",
+        "src/d.ts",
+      ]);
+      expect(getTree).toHaveBeenCalledWith({
+        owner: "acme",
+        repo: "service",
+        tree_sha: "main",
+        recursive: "true",
+      });
+    });
+
+    it("returns the available readable files when candidates run out", async () => {
+      const client = {
+        rest: {
+          git: {
+            getTree: vi.fn().mockResolvedValue({
+              data: {
+                tree: [
+                  { type: "blob", path: "src/broken.ts" },
+                  { type: "blob", path: "src/ok.ts" },
+                  { type: "tree", path: "src/nested" },
+                ],
+              },
+            }),
+          },
+          repos: {
+            getContent: vi.fn().mockImplementation(async ({ path }: { path: string }) => {
+              if (path === "src/broken.ts") throw new Error("missing");
+              return { data: { content: "ok", encoding: "utf-8" } };
+            }),
+          },
+        },
+      };
+      expect(await fetchDefaultBranchFiles(client, options)).toEqual([
+        { filename: "src/ok.ts", content: "ok" },
+      ]);
+      expect(client.rest.repos.getContent).toHaveBeenCalledTimes(2);
+    });
+
+    it("returns an empty result when all reads fail", async () => {
+      const client = {
+        rest: {
+          git: {
+            getTree: vi.fn().mockResolvedValue({
+              data: {
+                tree: [
+                  { type: "blob", path: "src/a.ts" },
+                  { type: "blob", path: "src/b.ts" },
+                ],
+              },
+            }),
+          },
+          repos: { getContent: vi.fn().mockRejectedValue(new Error("unavailable")) },
+        },
+      };
+      expect(await fetchDefaultBranchFiles(client, options)).toEqual([]);
+      expect(client.rest.repos.getContent).toHaveBeenCalledTimes(2);
     });
   });
 
