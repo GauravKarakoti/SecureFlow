@@ -20,6 +20,7 @@ import {
   DEFAULT_CONTEXT_LINES,
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
+  resolvePostMergeScanEnabled,
 } from "./gate-config";
 import { ArmorIQPolicyEngine } from "@/lib/armor/iq";
 import type { ScanFinding } from "@/lib/armor/scanner";
@@ -759,6 +760,32 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
 
       const configCustom = parseSecureFlowConfig(JSON.stringify({ contextLines: 10 }));
       expect(isDefaultGate(configCustom)).toBe(false);
+    });
+  });
+
+  describe("post-merge scan opt-in configuration (#2167)", () => {
+    it("defaults to false when not configured", () => {
+      expect(resolvePostMergeScanEnabled(undefined, {})).toBe(false);
+      expect(resolvePostMergeScanEnabled(DEFAULT_GATE_CONFIG, {})).toBe(false);
+    });
+
+    it("parses postMergeScan and postMerge.enabled from .secureflow.json", () => {
+      const cfg1 = parseSecureFlowConfig(JSON.stringify({ postMergeScan: true }));
+      expect(cfg1.postMergeScan).toBe(true);
+      expect(resolvePostMergeScanEnabled(cfg1, {})).toBe(true);
+
+      const cfg2 = parseSecureFlowConfig(JSON.stringify({ postMerge: { enabled: true } }));
+      expect(cfg2.postMerge).toEqual({ enabled: true });
+      expect(resolvePostMergeScanEnabled(cfg2, {})).toBe(true);
+
+      const cfgDisabled = parseSecureFlowConfig(JSON.stringify({ postMerge: { enabled: false } }));
+      expect(resolvePostMergeScanEnabled(cfgDisabled, { POST_MERGE_SCAN_ENABLED: "true" })).toBe(
+        false,
+      );
+    });
+
+    it("supports POST_MERGE_SCAN_ENABLED env fallback when unset in config", () => {
+      expect(resolvePostMergeScanEnabled({}, { POST_MERGE_SCAN_ENABLED: "true" })).toBe(true);
     });
   });
 });

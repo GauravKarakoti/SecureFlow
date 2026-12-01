@@ -297,6 +297,8 @@ export interface GateConfig {
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
+  postMergeScan?: boolean;
+  postMerge?: boolean | { enabled?: boolean };
   pullRequestReview?: {
     enabled?: boolean;
     blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
@@ -1348,6 +1350,27 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     };
   }
 
+  // #2167: parse opt-in post-merge default-branch push scan settings
+  const rawPostMergeScan =
+    root.postMergeScan ??
+    root.scanOnPush ??
+    gateObj.postMergeScan ??
+    gateObj.scanOnPush ??
+    rawScannerObj?.postMergeScan ??
+    rawScannerObj?.scanOnPush;
+  const postMergeScan = typeof rawPostMergeScan === "boolean" ? rawPostMergeScan : undefined;
+
+  const rawPostMerge = root.postMerge ?? gateObj.postMerge ?? rawScannerObj?.postMerge;
+  let postMerge: GateConfig["postMerge"] = undefined;
+  if (typeof rawPostMerge === "boolean") {
+    postMerge = rawPostMerge;
+  } else if (rawPostMerge && typeof rawPostMerge === "object" && !Array.isArray(rawPostMerge)) {
+    const pmObj = rawPostMerge as Record<string, unknown>;
+    if (typeof pmObj.enabled === "boolean") {
+      postMerge = { enabled: pmObj.enabled };
+    }
+  }
+
   return {
     blockOn,
     reviewOn,
@@ -1384,7 +1407,56 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(breakglass !== undefined ? { breakglass } : {}),
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
     ...(override !== undefined ? { override } : {}),
+    ...(postMergeScan !== undefined ? { postMergeScan } : {}),
+    ...(postMerge !== undefined ? { postMerge } : {}),
   };
+}
+
+/**
+ * Resolves whether post-merge default-branch push scanning is enabled (#2167).
+ * Opt-in by default (returns false unless enabled in `.secureflow.json` or `POST_MERGE_SCAN_ENABLED=true`).
+ */
+export function resolvePostMergeScanEnabled(
+  configured?: unknown,
+  envSource: Record<string, string | undefined> = process.env,
+): boolean {
+  if (configured && typeof configured === "object" && !Array.isArray(configured)) {
+    const obj = configured as Record<string, unknown>;
+    const gate =
+      obj.gate && typeof obj.gate === "object" && !Array.isArray(obj.gate)
+        ? (obj.gate as Record<string, unknown>)
+        : undefined;
+    const scanner =
+      obj.scanner && typeof obj.scanner === "object" && !Array.isArray(obj.scanner)
+        ? (obj.scanner as Record<string, unknown>)
+        : undefined;
+
+    const candidates = [
+      obj.postMergeScan,
+      obj.scanOnPush,
+      obj.postMerge,
+      gate?.postMergeScan,
+      gate?.scanOnPush,
+      gate?.postMerge,
+      scanner?.postMergeScan,
+      scanner?.scanOnPush,
+      scanner?.postMerge,
+    ];
+
+    for (const candidate of candidates) {
+      if (typeof candidate === "boolean") {
+        return candidate;
+      }
+      if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+        const enabled = (candidate as { enabled?: unknown }).enabled;
+        if (typeof enabled === "boolean") {
+          return enabled;
+        }
+      }
+    }
+  }
+
+  return envSource.POST_MERGE_SCAN_ENABLED === "true";
 }
 
 /**

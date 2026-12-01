@@ -517,4 +517,28 @@ describe("GET /api/findings", () => {
       }),
     );
   });
+
+  it("filters by tag=POST_MERGE and returns tag and isPostMerge flags (#2167)", async () => {
+    const pmFinding = { ...makeFinding("pm-1", new Date()), tag: "POST_MERGE", isBaseline: false };
+    findingFindMany.mockResolvedValue([pmFinding]);
+    findingCount.mockResolvedValue(1);
+
+    const req = new Request("http://localhost:9002/api/findings?tag=POST_MERGE");
+    const res = await getFindings(req as any);
+    expect(res.status).toBe(200);
+
+    const body = await res.json();
+    expect(body.findings[0]).toMatchObject({
+      id: "pm-1",
+      tag: "POST_MERGE",
+      isPostMerge: true,
+    });
+    expect(findingFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          tag: "POST_MERGE",
+        }),
+      }),
+    );
+  });
 });

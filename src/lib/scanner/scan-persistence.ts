@@ -73,6 +73,10 @@ export interface EnrichedScanFinding extends ScanFinding {
   suppressionStatus?: string;
   /** ID of the matching SuppressionRule if suppressed by an installation rule. */
   suppressionRuleId?: string;
+  /** Optional classification tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
+  tag?: string | null;
+  /** Optional compliance/category tags persisted alongside the finding. */
+  complianceTags?: string[];
 }
 
 /**
