@@ -64,7 +64,8 @@ Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are valid
 1. **Inspect Webhook Deliveries Diagnostics in Admin Panel**:
    - Navigate to **Admin Panel &rarr; Webhook Deliveries** (`/admin/webhooks`).
    - View recent deliveries over the last 7 days with live filtering by repository and outcome (`queued`, `scanned`, `ignored`, `rejected`).
-   - Each delivery records a stable reason code (e.g. `BAD_SIGNATURE`, `UNTRACKED_EVENT`, `REPO_DISABLED`, `DRAFT_PR`, `DUPLICATE`, `PAYLOAD_TOO_LARGE`) explaining why an event was accepted, filtered, or rejected without logging payload bodies or secrets.
+   - Each delivery records a stable reason code (e.g. `IP_NOT_ALLOWED`, `BAD_SIGNATURE`, `UNTRACKED_EVENT`, `REPO_DISABLED`, `DRAFT_PR`, `DUPLICATE`, `PAYLOAD_TOO_LARGE`) explaining why an event was accepted, filtered, or rejected without logging payload bodies or secrets.
+   - If `GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED=true`, verify `TRUSTED_PROXY_HOP_COUNT` / `TRUSTED_PROXY_IPS` matches your reverse proxy topology so `IP_NOT_ALLOWED` diagnostics reflect the real sender IP rather than a proxy hop.
 2. **Inspect GitHub Delivery Log**:
    - Go to **GitHub &rarr; Settings &rarr; Developer Settings &rarr; GitHub Apps &rarr; [Your App]**.
    - In the left sidebar, click **Advanced** &rarr; **Recent Deliveries**.
