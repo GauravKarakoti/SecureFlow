@@ -99,6 +99,8 @@ export interface ScanReportSummaryInput {
   appliedPolicyScopes?: readonly AppliedPolicyScopeReport[];
   /** Number of files skipped by built-in default ignore patterns (#1983). */
   defaultSkippedCount?: number;
+  /** Optional token budget or low-cost mode notice (#2135). */
+  budgetNotice?: string | null;
   ownership?: {
     byPath: ReadonlyMap<string, readonly string[]>;
     inlinePaths: readonly string[];
@@ -178,12 +180,17 @@ export function renderScanReportSummary({
   expiredIgnoreRules = [],
   appliedPolicyScopes = [],
   defaultSkippedCount = 0,
+  budgetNotice,
   ownership,
 }: ScanReportSummaryInput): string {
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
   let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
 
   body += formatScanMetadata({ commitSha, scanTime });
+
+  if (budgetNotice) {
+    body += `${budgetNotice}\n\n`;
+  }
 
   body += `⚠️ Detected **${totalFindings}** potential issues matching your code policies. Please review them before merging.\n\n`;
 

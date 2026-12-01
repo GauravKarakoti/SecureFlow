@@ -110,6 +110,11 @@ import {
   parsePushEventContext,
   type PostMergeOctokitClient,
 } from "@/lib/scanner/post-merge";
+import {
+  formatBudgetExhaustedNotice,
+  getInstallationTokenBudgetStatus,
+  recordInstallationTokenUsage,
+} from "@/lib/limits/token-budget";
 
 // Sanitize user-controlled strings before logging to prevent log injection
 // (CWE-117). The implementation moved to src/lib/logger.ts so every module gets
@@ -803,6 +808,72 @@ export async function runPullRequestScan({
 
     const userId = dbRepo?.userId;
 
+    // Check per-installation monthly LLM token budget (#2135).
+    const instId = String(installation?.id || "default");
+    let deterministicOnlyMode = false;
+    let budgetNotice: string | null = null;
+    try {
+      const budgetStatus = await getInstallationTokenBudgetStatus(instId);
+      if (budgetStatus.exhausted && budgetStatus.budget !== null) {
+        budgetNotice = formatBudgetExhaustedNotice({
+          mode: budgetStatus.exhaustedAction,
+          usedTokens: budgetStatus.usedTokens,
+          budget: budgetStatus.budget,
+          resetsAt: budgetStatus.resetsAt,
+        });
+
+        if (budgetStatus.exhaustedAction === "PAUSE_SCANS") {
+          log.warn(
+            `[Worker] Pausing scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)}: monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
+          );
+          try {
+            assertExecution();
+            await postScanSkippedCheckRun(octokit as any, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              headSha: pullRequest.head?.sha,
+              reason: budgetNotice,
+              checkRunId: inFlightScan.checkRunId,
+            });
+          } catch (checkErr) {
+            log.warn(`[Worker] Failed to post paused check run:`, checkErr);
+          }
+
+          try {
+            assertExecution();
+            await upsertSecureFlowComment(octokit, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              issueNumber: pullRequest.number,
+              body: `${SECUREFLOW_COMMENT_MARKER}\n### ⏸️ SecureFlow Security Scan Paused\n\n${budgetNotice}`,
+            });
+          } catch (commentErr) {
+            log.warn(`[Worker] Failed to post paused comment:`, commentErr);
+          }
+
+          if (deliveryId) {
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: event || "pull_request",
+              action: action ?? null,
+              repository: repository.full_name,
+              outcome: "ignored",
+              reasonCode: WEBHOOK_REASON_CODES.TOKEN_BUDGET_PAUSED,
+              error: `Monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
+            });
+          }
+
+          return { dbRepoId: dbRepo?.id };
+        }
+
+        deterministicOnlyMode = true;
+      }
+    } catch (budgetErr) {
+      log.warn("[Worker] Non-blocking token budget check failure:", {
+        error: budgetErr instanceof Error ? budgetErr.message : String(budgetErr),
+      });
+    }
+
     // Use Redis-cached policy list to avoid two Prisma queries per scan.
     // Falls back to Prisma transparently when Redis is unavailable.
     let activePolicies: any[] = [];
@@ -1030,6 +1101,7 @@ export async function runPullRequestScan({
           report: false,
           persist: false,
           enrich: false,
+          deterministicOnly: deterministicOnlyMode,
         });
 
         span.setAttribute("secureflow.findings_count", res.findings.length);
@@ -1112,43 +1184,58 @@ export async function runPullRequestScan({
     // Enrich and post ONLY the active findings: a finding the user dismissed
     // (FALSE_POSITIVE / IGNORED) must not be re-sent to the AI (wasted Groq
     // spend) nor re-posted as a PR comment on every re-scan.
-    const enrichedFindings = await mapWithConcurrency(
-      activeFindings,
-      AI_EXPLANATION_CONCURRENCY,
-      async (finding: any) => {
-        const aiResponse = await withSpan(
-          "llm.request",
-          async (span) => {
-            span.setAttribute("secureflow.correlation_id", correlationId);
-            span.setAttribute("llm.finding_type", finding.type);
-            span.setAttribute("llm.severity", finding.severity);
-            return await developerReceivesAISecurityExplanations({
-              findingType: finding.type,
-              severity: finding.severity,
-              description: finding.description,
-              fileLocation: finding.fileLocation,
-              codeSnippet: finding.codeSnippet || "",
-            });
-          },
-          { parentContext },
-        );
-        return {
+    // When monthly token budget is exhausted in deterministic-only mode (#2135),
+    // skip AI explanation calls and retain masked deterministic descriptions/guidance.
+    const enrichedFindings = deterministicOnlyMode
+      ? activeFindings.map((finding: any) => ({
           ...finding,
-          // Redacted before anything else touches them. These two fields are
-          // generated after the scanner has finished, so they never passed
-          // through maskSecrets — and they go straight into a pull request
-          // comment and into Postgres. Remediation text is the worst case:
-          // its natural shape is to quote the offending line back at you
-          // ("move DB_PASSWORD=… into an environment variable"), and on a
-          // public repository that comment is world-readable (#591).
-          explanation: maskFindingText(aiResponse.explanation),
-          remediation: maskFindingText(aiResponse.remediationSuggestions),
-          // Layer 4 (UI surfacing): carry the injection flag through to the PR comment
-          // and dashboard so reviewers are warned when the AI narrative may be unreliable.
-          promptInjectionSuspected: aiResponse.promptInjectionSuspected,
-        };
-      },
-    );
+          explanation: maskFindingText(
+            finding.description || "Detected by deterministic security rules.",
+          ),
+          remediation: maskFindingText(
+            finding.remediation ||
+              finding.guidance ||
+              "Review and remediate according to your security policy.",
+          ),
+          promptInjectionSuspected: false,
+        }))
+      : await mapWithConcurrency(
+          activeFindings,
+          AI_EXPLANATION_CONCURRENCY,
+          async (finding: any) => {
+            const aiResponse = await withSpan(
+              "llm.request",
+              async (span) => {
+                span.setAttribute("secureflow.correlation_id", correlationId);
+                span.setAttribute("llm.finding_type", finding.type);
+                span.setAttribute("llm.severity", finding.severity);
+                return await developerReceivesAISecurityExplanations({
+                  findingType: finding.type,
+                  severity: finding.severity,
+                  description: finding.description,
+                  fileLocation: finding.fileLocation,
+                  codeSnippet: finding.codeSnippet || "",
+                });
+              },
+              { parentContext },
+            );
+            return {
+              ...finding,
+              // Redacted before anything else touches them. These two fields are
+              // generated after the scanner has finished, so they never passed
+              // through maskSecrets — and they go straight into a pull request
+              // comment and into Postgres. Remediation text is the worst case:
+              // its natural shape is to quote the offending line back at you
+              // ("move DB_PASSWORD=… into an environment variable"), and on a
+              // public repository that comment is world-readable (#591).
+              explanation: maskFindingText(aiResponse.explanation),
+              remediation: maskFindingText(aiResponse.remediationSuggestions),
+              // Layer 4 (UI surfacing): carry the injection flag through to the PR comment
+              // and dashboard so reviewers are warned when the AI narrative may be unreliable.
+              promptInjectionSuspected: aiResponse.promptInjectionSuspected,
+            };
+          },
+        );
 
     // The full list is still persisted (active + dismissed) so the dashboard
     // can show dismissed items via the triage left-join. Dismissed findings
@@ -1191,7 +1278,8 @@ export async function runPullRequestScan({
     }
 
     const gateSummary = formatGateSummaryLine(gateConfig);
-    const combinedNotice = [gateSummary, coverageNotice].filter(Boolean).join("\n\n") || undefined;
+    const combinedNotice =
+      [gateSummary, budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined;
     const analyzedFilesCount = scanResult.scannedFiles ?? fileChanges.length;
     const zeroReason =
       scanResult.zeroScanReason ||
@@ -1326,6 +1414,7 @@ export async function runPullRequestScan({
         scanTime,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         defaultSkippedCount: scanResult.defaultSkippedCount,
+        budgetNotice,
       });
 
       // Try to post the anchored findings as an inline review. If that fails
@@ -1471,6 +1560,7 @@ export async function runPullRequestScan({
       const cleanBody =
         `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
         formatScanMetadata({ commitSha: pullRequest.head?.sha, scanTime }) +
+        (budgetNotice ? `${budgetNotice}\n\n` : "") +
         `✅ Scan completed successfully. No vulnerabilities found in the **${analyzedFilesCount}** analyzed files.` +
         cleanDismissedNotice +
         cleanRuleNotice +
@@ -1655,6 +1745,26 @@ export async function runPullRequestScan({
           log.error(`[Worker] Slack notification step failed:`, {
             error: err instanceof Error ? err.message : String(err),
           });
+        }
+
+        if (!deterministicOnlyMode && !scanResult.reusedFromCache) {
+          const tokens = scanResult.tokensUsed;
+          if (tokens && tokens.totalTokens > 0) {
+            await recordInstallationTokenUsage({
+              installationId: instId,
+              repositoryId: dbRepo.id,
+              pullRequestId: dbPr.id,
+              scanResultId: (persistedScanRecord as any)?.id ?? null,
+              promptTokens: tokens.promptTokens,
+              completionTokens: tokens.completionTokens,
+              totalTokens: tokens.totalTokens,
+              source: "pr-scan",
+            }).catch((usageErr) => {
+              log.warn("[Worker] Non-blocking token usage recording failed:", {
+                error: usageErr instanceof Error ? usageErr.message : String(usageErr),
+              });
+            });
+          }
         }
 
         // Dispatch generic outbound webhooks (#1866)
