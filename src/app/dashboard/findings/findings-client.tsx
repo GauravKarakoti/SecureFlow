@@ -153,8 +153,10 @@ function FindingsClientInner({
     searchParams?.get("pathPrefix"),
   );
 
+  const rawTab = searchParams?.get("tab")?.toLowerCase().replace(/-/g, "_");
+  const rawTag = searchParams?.get("tag")?.toUpperCase();
   const currentTab =
-    searchParams?.get("tab") || (searchParams?.get("tag") === "BASELINE" ? "baseline" : "all");
+    rawTab || (rawTag === "BASELINE" ? "baseline" : rawTag === "POST_MERGE" ? "post_merge" : "all");
 
   const handleTabChange = (newTab: string) => {
     const params = new URLSearchParams(searchParams?.toString() ?? "");
@@ -165,6 +167,9 @@ function FindingsClientInner({
     } else if (newTab === "baseline") {
       params.set("tab", "baseline");
       params.set("tag", "BASELINE");
+    } else if (newTab === "post_merge") {
+      params.set("tab", "post_merge");
+      params.set("tag", "POST_MERGE");
     } else if (newTab === "prs") {
       params.set("tab", "prs");
       params.delete("tag");
@@ -451,6 +456,26 @@ function FindingsClientInner({
             BASELINE
           </Badge>
         </button>
+        <button
+          onClick={() => handleTabChange("post_merge")}
+          role="tab"
+          aria-selected={currentTab === "post_merge"}
+          data-state={currentTab === "post_merge" ? "active" : "inactive"}
+          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1.5 ${
+            currentTab === "post_merge"
+              ? "bg-amber-600 text-white font-semibold"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+          }`}
+          data-testid="tab-post-merge-findings"
+        >
+          <span>Post-Merge (Default Branch)</span>
+          <Badge
+            variant="outline"
+            className="text-[10px] bg-amber-500/20 text-amber-200 border-amber-500/40 py-0 px-1"
+          >
+            POST_MERGE
+          </Badge>
+        </button>
       </div>
 
       <FindingsToolbar
@@ -688,6 +713,15 @@ function FindingsClientInner({
                                         data-testid="finding-baseline-badge"
                                       >
                                         BASELINE
+                                      </Badge>
+                                    )}
+                                    {(finding.isPostMerge || finding.tag === "POST_MERGE") && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
+                                        data-testid="finding-post-merge-badge"
+                                      >
+                                        POST_MERGE
                                       </Badge>
                                     )}
                                     {preferences.visibleColumns.language && (
