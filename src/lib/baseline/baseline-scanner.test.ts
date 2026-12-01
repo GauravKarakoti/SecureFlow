@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   isBaselineScanDue,
   clampBaselineFileLimit,
@@ -13,11 +13,15 @@ import {
 } from "./baseline-scanner";
 import { iq } from "@/lib/armor/iq";
 import { DEFAULT_GATE_CONFIG } from "@/lib/scanner/gate-config";
-import type { ScanFinding } from "@/lib/armor/scanner";
+import { scanner, type ScanFinding } from "@/lib/armor/scanner";
 
 describe("Baseline Scanner Engine (#2011)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe("clampBaselineFileLimit", () => {
@@ -155,6 +159,18 @@ describe("Baseline Scanner Engine (#2011)", () => {
         ),
       ).toBe(true);
     });
+
+    it("retries a partial scan even when the previous completed scan is recent", () => {
+      const repo = {
+        baselineScanEnabled: true,
+        baselineFrequency: "weekly",
+        lastBaselineScanAt: now,
+        lastBaselineScanStatus: "PARTIAL",
+      };
+      expect(isBaselineScanDue(repo, now)).toBe(true);
+      expect(canRunBaselineScan(repo, { now }).allowed).toBe(true);
+      expect(isBaselineScanDue({ ...repo, lastBaselineScanStatus: "COMPLETED" }, now)).toBe(false);
+    });
   });
 
   describe("canRunBaselineScan", () => {
@@ -184,6 +200,7 @@ describe("Baseline Scanner Engine (#2011)", () => {
 
   describe("executeBaselineScan", () => {
     it("scans provided files, tags findings with BASELINE, and persists under prNumber 0", async () => {
+      vi.spyOn(scanner, "scanPullRequest").mockResolvedValue([]);
       const mockRepo = {
         id: "repo-123",
         fullName: "acme/api-service",
@@ -241,6 +258,7 @@ describe("Baseline Scanner Engine (#2011)", () => {
       });
 
       expect(result.scannedFiles).toBe(2);
+      expect(result.status).toBe("COMPLETED");
       expect(mockDb.pullRequest.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -270,6 +288,60 @@ describe("Baseline Scanner Engine (#2011)", () => {
         }),
       );
     });
+
+    it.each([
+      ["without deterministic findings", "src/clean.ts", "export const answer = 42;", 0],
+      ["with deterministic findings", ".github/workflows/unsafe.yml", "permissions: write-all", 1],
+    ])(
+      "persists a partial scan %s without recording completion",
+      async (_case, filename, content, minimumFindings) => {
+        vi.spyOn(scanner, "scanPullRequest").mockRejectedValue(new Error("scanner timed out"));
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const previousScanAt = new Date("2026-11-20T00:00:00.000Z");
+        const repo = {
+          id: "repo-partial",
+          githubId: 123,
+          baselineScanEnabled: true,
+          baselineFrequency: "weekly",
+          baselineFileLimit: 50,
+          lastBaselineScanAt: previousScanAt,
+        };
+        const db = {
+          repository: {
+            findUnique: vi.fn().mockResolvedValue(repo),
+            update: vi.fn(),
+          },
+          pullRequest: { upsert: vi.fn().mockResolvedValue({ id: "baseline-pr" }) },
+          scanResult: {
+            create: vi.fn().mockImplementation(async ({ data }) => ({
+              id: "partial-scan",
+              policyDecision: data.policyDecision,
+              riskScore: data.riskScore,
+            })),
+          },
+        };
+
+        const result = await executeBaselineScan({
+          repositoryId: repo.id,
+          repositoryFullName: "acme/repo",
+          files: [{ filename, content }],
+          db,
+          force: true,
+        });
+
+        expect(result.status).toBe("PARTIAL");
+        expect(result.policyDecision).toBe("REVIEW");
+        expect(result.findingsFound).toBeGreaterThanOrEqual(minimumFindings);
+        expect(db.scanResult.create).toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ policyDecision: "REVIEW" }) }),
+        );
+        expect(db.repository.update).toHaveBeenCalledWith({
+          where: { id: repo.id },
+          data: { lastBaselineScanStatus: "PARTIAL" },
+        });
+        expect(isBaselineScanDue({ ...repo, lastBaselineScanStatus: "PARTIAL" })).toBe(true);
+      },
+    );
   });
 
   describe("scheduleBaselineScanJob", () => {
