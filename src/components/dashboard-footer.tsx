@@ -28,7 +28,7 @@ export function DashboardFooter() {
 
       <div className="flex items-center gap-4 text-xs text-zinc-500">
         <Link
-          href="https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/data-handling.md"
+          href="https://secureflow-docs.netlify.app/data-handling"
           target="_blank"
           rel="noopener noreferrer"
           className="hover:text-foreground transition-colors"
