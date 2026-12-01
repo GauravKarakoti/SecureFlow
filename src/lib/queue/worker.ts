@@ -104,6 +104,11 @@ import {
   recordSuppressionRuleEvents,
 } from "@/lib/suppression-rules/service";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import {
+  executePostMergePushScan,
+  parsePushEventContext,
+  type PostMergeOctokitClient,
+} from "@/lib/scanner/post-merge";
 
 // Sanitize user-controlled strings before logging to prevent log injection
 // (CWE-117). The implementation moved to src/lib/logger.ts so every module gets
@@ -1774,6 +1779,7 @@ export const worker = new Worker<WebhookJobData>(
     if (
       ![
         "pull_request",
+        "push",
         "merge_group",
         "installation",
         "installation_repositories",
@@ -2431,6 +2437,50 @@ export const worker = new Worker<WebhookJobData>(
             }),
           });
         }
+      } finally {
+        lockHeartbeat.stop();
+        await releaseLock(lockKey, lockToken);
+      }
+    } else if (event === "push") {
+      const pushCtx = parsePushEventContext(payload as any);
+      const repoFullName = pushCtx.repositoryFullName || repository?.full_name || "unknown";
+      const commitKey = pushCtx.afterSha || deliveryId || String(Date.now());
+      const lockKey = `post-merge-scan:${repoFullName}:${commitKey}`;
+      const lockToken = await acquireLock(lockKey, PR_SCAN_LOCK_TTL_MS);
+      if (!lockToken) {
+        log.warn(
+          `[Worker] post-merge push ${sanitize(commitKey)} on ${sanitize(repoFullName)} is currently locked by a concurrent scan. Delaying job...`,
+        );
+        await job.moveToDelayed(Date.now() + PR_SCAN_LOCK_RETRY_DELAY_MS, job.token);
+        throw new DelayedError();
+      }
+
+      const lockHeartbeat = startLockHeartbeat(
+        lockKey,
+        lockToken,
+        PR_SCAN_LOCK_TTL_MS,
+        PR_SCAN_LOCK_RENEW_MS,
+      );
+
+      try {
+        const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+        const appClient = new App({
+          appId,
+          privateKey,
+          ...(customOctokit ? { Octokit: customOctokit } : {}),
+        });
+        const octokit = await appClient.getInstallationOctokit(Number(installation.id));
+
+        const postMergeResult = await executePostMergePushScan({
+          payload: payload as any,
+          octokit: octokit as unknown as PostMergeOctokitClient,
+          installationId: installation.id,
+          deliveryId,
+          correlationId,
+        });
+
+        if (postMergeResult.dbRepoId) dbRepoId = postMergeResult.dbRepoId;
+        if (postMergeResult.dbPrId) dbPrId = postMergeResult.dbPrId;
       } finally {
         lockHeartbeat.stop();
         await releaseLock(lockKey, lockToken);

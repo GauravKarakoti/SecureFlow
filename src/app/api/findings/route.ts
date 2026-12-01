@@ -119,8 +119,24 @@ const getHandler = withErrorHandler(
     const severity = searchParams.get("severity") || undefined;
     const type = searchParams.get("type") || undefined;
     const repositoryId = searchParams.get("repositoryId") || undefined;
+    const rawTag = searchParams.get("tag")?.trim().toUpperCase() || undefined;
+    const rawTab = (searchParams.get("tab") || searchParams.get("source"))
+      ?.trim()
+      .toLowerCase()
+      .replace(/-/g, "_");
 
     const decodedCursor = decodeCursor(cursor);
+
+    const tagWhere: Record<string, unknown> = {};
+    if (rawTag) {
+      tagWhere.tag = rawTag;
+    } else if (rawTab === "baseline") {
+      tagWhere.tag = "BASELINE";
+    } else if (rawTab === "post_merge") {
+      tagWhere.tag = "POST_MERGE";
+    } else if (rawTab === "prs" || rawTab === "pr") {
+      tagWhere.OR = [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }];
+    }
 
     const baseWhere: any = {
       scanResult: {
@@ -133,6 +149,7 @@ const getHandler = withErrorHandler(
       },
       ...(severity ? { severity } : {}),
       ...(type ? { type } : {}),
+      ...tagWhere,
     };
 
     const where: any = {
@@ -180,6 +197,9 @@ const getHandler = withErrorHandler(
       repositoryId: f.scanResult?.pullRequest?.repositoryId,
       repositoryFullName: f.scanResult?.pullRequest?.repository?.fullName ?? "",
       pullRequestNumber: f.scanResult?.pullRequest?.prNumber,
+      tag: f.tag ?? (f.isBaseline ? "BASELINE" : null),
+      isBaseline: Boolean(f.isBaseline || f.tag === "BASELINE"),
+      isPostMerge: f.tag === "POST_MERGE",
     }));
 
     return NextResponse.json({
