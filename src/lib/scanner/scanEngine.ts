@@ -133,6 +133,7 @@ import {
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
 
 /** Maximum files to process in a single batch before yielding. */
@@ -1405,6 +1406,8 @@ export async function processScanJob(
           error: err instanceof Error ? err.message : String(err),
         });
       });
+
+      await recalculateRepositoryGradeAfterScan(repositoryId);
 
       if (userId) {
         options.assertExecution?.();
