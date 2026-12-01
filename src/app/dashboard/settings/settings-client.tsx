@@ -19,12 +19,14 @@ import {
   testTeamsWebhook,
   updateRepositoryPublicBadge,
   updateRepositoryCodeScanning,
+  updateRepositoryPresets,
   updateWeeklyDigestPreference,
   updateNotificationPreferences,
   type RepoBadgeSetting,
   type ApiTokenItem,
   type NotificationPreferencesDto,
 } from "@/lib/actions/settings";
+import { FRAMEWORK_PRESETS } from "@/lib/policies/presets";
 import {
   Save,
   MessageSquare,
@@ -328,6 +330,47 @@ export default function SettingsClient({
           prev.map((r) => (r.id === repoId ? { ...r, codeScanningEnabled: !checked } : r)),
         );
         toast.error(e.message || "Failed to update code scanning setting.");
+      }
+    });
+  };
+
+  const handlePresetToggle = (repoId: string, presetId: string, checked: boolean) => {
+    const targetRepo = repositories.find((r) => r.id === repoId);
+    const previousPresets = targetRepo?.enabledPresets ?? [];
+    const nextPresets = checked
+      ? Array.from(new Set([...previousPresets, presetId]))
+      : previousPresets.filter((id) => id !== presetId);
+
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, enabledPresets: nextPresets } : r)),
+    );
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryPresets(repoId, nextPresets);
+        if (res.success) {
+          if (res.enabledPresets) {
+            setRepositories((prev) =>
+              prev.map((r) =>
+                r.id === repoId ? { ...r, enabledPresets: res.enabledPresets! } : r,
+              ),
+            );
+          }
+          const presetName = FRAMEWORK_PRESETS.find((p) => p.id === presetId)?.name ?? presetId;
+          toast.success(
+            checked ? `${presetName} enabled for repository.` : `${presetName} disabled.`,
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, enabledPresets: previousPresets } : r)),
+          );
+          toast.error(res.error || "Failed to update framework preset.");
+        }
+      } catch (e: unknown) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, enabledPresets: previousPresets } : r)),
+        );
+        toast.error(e instanceof Error ? e.message : "Failed to update framework preset.");
       }
     });
   };
@@ -913,6 +956,65 @@ export default function SettingsClient({
                         </div>
                       </div>
                     )}
+                  </div>
+
+                  {/* Framework Policy Presets (#2166) */}
+                  <div className="border-t border-border/40 pt-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-medium flex items-center gap-1.5">
+                          <Shield className="w-4 h-4 text-cyan-400" />
+                          Framework Policy Presets
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Enable or disable curated framework-specific security rules independently
+                          for this repository. Can also be configured in{" "}
+                          <code className="font-mono">.secureflow.json</code>.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {FRAMEWORK_PRESETS.map((preset) => {
+                        const enabled = (repo.enabledPresets ?? []).includes(preset.id);
+                        return (
+                          <div
+                            key={preset.id}
+                            className="flex items-start justify-between gap-3 rounded-md border border-border/60 bg-muted/20 p-2.5"
+                          >
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-semibold">{preset.name}</span>
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] font-mono py-0 px-1.5"
+                                >
+                                  {preset.framework}
+                                </Badge>
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[10px] font-mono py-0 px-1.5"
+                                >
+                                  {preset.policies.length} rules
+                                </Badge>
+                              </div>
+                              <p className="text-[11px] text-muted-foreground leading-snug">
+                                {preset.description}
+                              </p>
+                            </div>
+                            <Switch
+                              checked={enabled}
+                              onCheckedChange={(checked) =>
+                                handlePresetToggle(repo.id, preset.id, checked)
+                              }
+                              disabled={isBadgePending}
+                              data-testid={`preset-toggle-${repo.id}-${preset.id}`}
+                              aria-label={`Toggle ${preset.name} for ${repo.fullName}`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Effective Security & Governance Baseline Settings (#2010) */}
