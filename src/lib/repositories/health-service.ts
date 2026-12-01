@@ -18,7 +18,12 @@ import {
   calculateHealthScore,
   type OpenFindingCounts,
 } from "./health-score";
-import { readCachedRepoHealth, writeCachedRepoHealth } from "./health-cache";
+import { calculateSecurityGrade, type GradeFindingInput } from "./security-grade";
+import {
+  invalidateCachedRepoHealth,
+  readCachedRepoHealth,
+  writeCachedRepoHealth,
+} from "./health-cache";
 import type { RepositoryHealthItem, RepositoriesOverviewData, WeeklyTrendPoint } from "./types";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -323,12 +328,18 @@ export async function fetchRepositoryHealthData(
     };
 
     const seenFingerprints = new Set<string>();
+    const openFindingDetails: GradeFindingInput[] = [];
     for (const finding of findingsList) {
       if (finding.fingerprint) {
         if (seenFingerprints.has(finding.fingerprint)) continue;
         seenFingerprints.add(finding.fingerprint);
         if (nonOpenSet.has(finding.fingerprint)) continue;
       }
+
+      openFindingDetails.push({
+        severity: finding.severity,
+        createdAt: finding.createdAt,
+      });
 
       switch (finding.severity) {
         case "CRITICAL":
@@ -372,6 +383,13 @@ export async function fetchRepositoryHealthData(
       hasScans,
     });
 
+    const gradeBreakdown = calculateSecurityGrade({
+      hasScans,
+      openFindings: openFindingDetails,
+      referenceDate: now,
+    });
+
+    // 8-week trend calculation
     // 8-week trend calculation (as-of each checkpoint)
     const nonOpenTimestamps = nonOpenTimestampsByRepo.get(repoId) ?? [];
     const trend: WeeklyTrendPoint[] = weekTimestamps.map((w) => {
@@ -466,6 +484,8 @@ export async function fetchRepositoryHealthData(
       medianResolveTimeFormatted,
       healthScore: breakdown.score,
       healthTier: breakdown.tier,
+      securityGrade: gradeBreakdown.grade,
+      gradeBreakdown,
       trend,
     });
   }
@@ -501,4 +521,37 @@ export async function fetchRepositoryHealthData(
 
   writeCachedRepoHealth(userId, overviewData);
   return overviewData;
+}
+
+/**
+ * Fetches health and security grade data for a single repository owned by `userId`.
+ */
+export async function fetchRepositoryDetailData(
+  userId: string,
+  repositoryId: string,
+): Promise<RepositoryHealthItem | null> {
+  const overview = await fetchRepositoryHealthData(userId);
+  return overview.repositories.find((r) => r.id === repositoryId) ?? null;
+}
+
+/**
+ * Recalculates a repository's security grade after a scan completes by
+ * invalidating and refreshing the owning user's cached repository health data.
+ */
+export async function recalculateRepositoryGradeAfterScan(repositoryId: string): Promise<void> {
+  try {
+    if (!prisma.repository || typeof prisma.repository.findUnique !== "function") {
+      return;
+    }
+    const repo = await prisma.repository.findUnique({
+      where: { id: repositoryId },
+      select: { userId: true },
+    });
+    if (repo?.userId) {
+      invalidateCachedRepoHealth(repo.userId);
+      await fetchRepositoryHealthData(repo.userId, { forceRefresh: true });
+    }
+  } catch {
+    // Best-effort cache refresh; next dashboard load will compute fresh data on miss
+  }
 }
