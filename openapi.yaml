@@ -3002,6 +3002,77 @@ paths:
         "429":
           description: Rate limit exceeded
 
+  /api/tokens:
+    get:
+      summary: List personal API tokens
+      description: Returns personal API tokens belonging to the authenticated user.
+      operationId: listApiTokens
+      tags:
+        - System
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: List of API tokens
+        "401":
+          description: Unauthorized
+    post:
+      summary: Create personal API token
+      description: Creates a new scoped personal API token. Supports optional `Idempotency-Key` header for safe retries.
+      operationId: createApiToken
+      tags:
+        - System
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
+      responses:
+        "201":
+          description: API token created
+        "400":
+          description: Invalid token request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Permission denied
+        "409":
+          description: Idempotency-Key reused with a different payload
+
+  /api/findings/bulk-dismiss:
+    post:
+      summary: Bulk dismiss or triage findings
+      description: Applies a dismissal or triage status across multiple findings. Supports optional `Idempotency-Key` header for safe retries.
+      operationId: bulkDismissFindings
+      tags:
+        - Findings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
+      responses:
+        "200":
+          description: Findings updated
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Permission denied
+        "409":
+          description: Idempotency-Key reused with a different payload
+
 tags:
   - name: SBOM
     description: Software Bill of Materials scanning
