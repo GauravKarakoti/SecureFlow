@@ -176,6 +176,7 @@
     "@types/uuid": "^11.0.0",
     "@types/ws": "^8.18.2",
     "concurrently": "^10.0.7",
+    "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "eslint-config-next": "^16.4.6",
     "fast-check": "^3.23.2",
