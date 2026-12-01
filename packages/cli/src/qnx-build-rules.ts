@@ -20,7 +20,7 @@ import { KNOWN_SECRET_RULES, REDACTION_PLACEHOLDER, maskSecrets } from "./secret
 import type { Severity, Violation } from "./scanner.js";
 
 const DOC_URL =
-  "https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/qnx-build-provenance.md";
+  "https://secureflow-docs.netlify.app/qnx-build-provenance";
 
 export interface QnxBuildRule {
   id: string;
