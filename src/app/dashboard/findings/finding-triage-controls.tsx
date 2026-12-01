@@ -33,6 +33,7 @@ import {
   type TriageStatus,
   type DismissalReason,
 } from "@/lib/actions/triage";
+import { CheckCircle2, CircleDot, MinusCircle } from "lucide-react";
 import { computeExpiryDate } from "@/lib/triage/expiry";
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
@@ -193,8 +194,15 @@ function SingleTriageControls({
               {isLapsed ? "expired" : `expires on ${currentExpiryDate.toLocaleDateString()}`}
             </Badge>
           )}
-          <Badge variant="outline" className={STATUS_BADGE[currentStatus]}>
-            {statusLabel(currentStatus)}
+          <Badge variant="outline" role="status" className={`gap-1 ${STATUS_BADGE[currentStatus]}`}>
+            {currentStatus === "RESOLVED" ? (
+              <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : currentStatus === "OPEN" ? (
+              <CircleDot className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <MinusCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>{statusLabel(currentStatus)}</span>
           </Badge>
         </div>
       </div>
