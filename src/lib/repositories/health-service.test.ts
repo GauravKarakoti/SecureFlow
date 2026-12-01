@@ -216,5 +216,78 @@ describe("health-service (#1870)", () => {
       expect(cachedResult.repositories[0].healthScore).toBe(72);
       expect(prisma.repository.findMany).toHaveBeenCalledTimes(1);
     });
+
+    it("selects the latest finding severity per fingerprint regardless of DB row order (#2306)", async () => {
+      const now = new Date();
+      const twoWeeksAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+      const olderFinding = {
+        severity: "HIGH",
+        fingerprint: "fp-upgraded",
+        createdAt: twoWeeksAgo,
+        scanResult: { pullRequest: { repositoryId: "repo-order" } },
+      };
+      const newerFinding = {
+        severity: "CRITICAL",
+        fingerprint: "fp-upgraded",
+        createdAt: now,
+        scanResult: { pullRequest: { repositoryId: "repo-order" } },
+      };
+
+      const runWithRows = async (userId: string, rows: Array<typeof olderFinding>) => {
+        (prisma.repository.findMany as any).mockResolvedValueOnce([
+          { id: "repo-order", fullName: "org/order", owner: "org", createdAt: twoWeeksAgo },
+        ]);
+        (prisma.findingTriage.findMany as any).mockResolvedValueOnce([]);
+        (prisma.pullRequest.groupBy as any).mockResolvedValueOnce([]);
+        (prisma.scanResult.findMany as any).mockResolvedValueOnce([
+          { id: "scan-1", createdAt: twoWeeksAgo, pullRequest: { repositoryId: "repo-order" } },
+          { id: "scan-2", createdAt: now, pullRequest: { repositoryId: "repo-order" } },
+        ]);
+        (prisma.finding.findMany as any).mockResolvedValueOnce(rows);
+        return fetchRepositoryHealthData(userId);
+      };
+
+      const forward = await runWithRows("user-order-1", [olderFinding, newerFinding]);
+      const reversed = await runWithRows("user-order-2", [newerFinding, olderFinding]);
+
+      expect(forward.repositories[0].openFindings.critical).toBe(1);
+      expect(forward.repositories[0].openFindings.high).toBe(0);
+      expect(forward.repositories[0].healthScore).toBe(85);
+      expect(reversed.repositories[0].openFindings).toEqual(forward.repositories[0].openFindings);
+      expect(reversed.repositories[0].healthScore).toBe(forward.repositories[0].healthScore);
+      // Historical checkpoint 2 weeks ago still saw HIGH (92) before the CRITICAL re-scan
+      expect(forward.repositories[0].trend[5].score).toBe(92);
+      expect(forward.repositories[0].trend[7].score).toBe(85);
+    });
+
+    it("breaks exact timestamp ties deterministically (#2306)", async () => {
+      const ts = new Date();
+      (prisma.repository.findMany as any).mockResolvedValueOnce([
+        { id: "repo-tie", fullName: "org/tie", owner: "org", createdAt: ts },
+      ]);
+      (prisma.findingTriage.findMany as any).mockResolvedValueOnce([]);
+      (prisma.pullRequest.groupBy as any).mockResolvedValueOnce([]);
+      (prisma.scanResult.findMany as any).mockResolvedValueOnce([
+        { id: "scan-1", createdAt: ts, pullRequest: { repositoryId: "repo-tie" } },
+      ]);
+      (prisma.finding.findMany as any).mockResolvedValueOnce([
+        {
+          severity: "LOW",
+          fingerprint: "fp-tie",
+          createdAt: ts,
+          scanResult: { pullRequest: { repositoryId: "repo-tie" } },
+        },
+        {
+          severity: "CRITICAL",
+          fingerprint: "fp-tie",
+          createdAt: ts,
+          scanResult: { pullRequest: { repositoryId: "repo-tie" } },
+        },
+      ]);
+
+      const res = await fetchRepositoryHealthData("user-tie");
+      expect(res.repositories[0].openFindings.critical).toBe(1);
+      expect(res.repositories[0].openFindings.low).toBe(0);
+    });
   });
 });
