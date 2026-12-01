@@ -324,6 +324,8 @@ const KNOWN_COMMANDS = new Set([
   "cache-prune",
   "cache-stats",
   "hook",
+  "install-hook",
+  "uninstall-hook",
   "watch",
 ]);
 

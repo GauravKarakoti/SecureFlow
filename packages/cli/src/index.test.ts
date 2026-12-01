@@ -1231,6 +1231,42 @@ describe("--fail-on thresholds, exit codes, and severity counts", () => {
       });
     });
 
+    describe("install-hook and uninstall-hook commands (#2143)", () => {
+      it("supports top-level install-hook and uninstall-hook commands", async () => {
+        m.installHook.mockResolvedValue({
+          success: true,
+          message: "Successfully installed pre-commit hook",
+        });
+        const installCode = await runCli("install-hook", "--severity", "MEDIUM");
+        expect(installCode).toBe(0);
+        expect(m.installHook).toHaveBeenCalledWith(expect.objectContaining({ severity: "MEDIUM" }));
+
+        m.uninstallHook.mockResolvedValue({
+          success: true,
+          message: "Successfully uninstalled pre-commit hook",
+        });
+        const uninstallCode = await runCli("uninstall-hook");
+        expect(uninstallCode).toBe(0);
+        expect(m.uninstallHook).toHaveBeenCalled();
+      });
+
+      it("prints --no-verify bypass guidance when blocking a commit", async () => {
+        m.parseConcurrencyArg.mockReturnValue(1);
+        m.parseStagedArg.mockReturnValue(true);
+        m.getStagedFiles.mockReturnValue(["a.ts"]);
+        m.readStagedContent.mockReturnValue("console.log(secret)");
+        m.getStagedDiffLineNumbers.mockReturnValue(new Set([3]));
+        m.scanFile.mockReturnValue(scanResult("a.ts", [violation]));
+        m.requestAiFileScan.mockResolvedValue([]);
+        m.blockingAiFindings.mockReturnValue([]);
+        m.shouldFailScan.mockReturnValue(true);
+
+        const code = await runCli("scan", "--staged");
+        expect(code).toBe(1);
+        expect(output(errorSpy)).toContain("git commit --no-verify");
+      });
+    });
+
     describe("git history scan (--history, --max-commits) (#2145)", () => {
       it("runs scanGitHistory when --history is passed and exits 0 when clean", async () => {
         m.parseHistoryArg.mockReturnValue(true);
