@@ -306,7 +306,7 @@ secureflow doctor --qnx
 secureflow doctor --qnx-target 192.168.122.10
 ```
 
-See [QNX SDP 8.0 Toolchain](https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/qnx-toolchain.md) for the full list of checks and the build and run steps.
+See [QNX SDP 8.0 Toolchain](https://secureflow-docs.netlify.app/qnx-toolchain) for the full list of checks and the build and run steps.
 
 ## 👀 Real-Time Watch Mode (`--watch`)
 

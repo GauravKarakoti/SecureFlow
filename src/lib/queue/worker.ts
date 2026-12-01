@@ -36,6 +36,7 @@ import {
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { formatAppliedScopesSection } from "@/lib/scanner/policy-scopes";
 import type { IgnoreConfigClient } from "@/lib/scanner/ignore-config";
 import { computeFingerprint } from "@/lib/armor/fingerprint";
@@ -104,6 +105,11 @@ import {
   recordSuppressionRuleEvents,
 } from "@/lib/suppression-rules/service";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import {
+  executePostMergePushScan,
+  parsePushEventContext,
+  type PostMergeOctokitClient,
+} from "@/lib/scanner/post-merge";
 
 // Sanitize user-controlled strings before logging to prevent log injection
 // (CWE-117). The implementation moved to src/lib/logger.ts so every module gets
@@ -1319,6 +1325,7 @@ export async function runPullRequestScan({
         commitSha: pullRequest.head?.sha,
         scanTime,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
+        activePresets: scanResult.activePresets,
         defaultSkippedCount: scanResult.defaultSkippedCount,
       });
 
@@ -1462,6 +1469,14 @@ export async function runPullRequestScan({
           ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
           : "";
 
+      const cleanPresetsNotice =
+        scanResult.activePresets && scanResult.activePresets.length > 0
+          ? `\n\n### 🧩 Active Framework Presets (${scanResult.activePresets.length})\n\n` +
+            scanResult.activePresets
+              .map((p) => `- **${p.name}** (\`${p.id}\` — ${p.framework})`)
+              .join("\n")
+          : "";
+
       const cleanBody =
         `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
         formatScanMetadata({ commitSha: pullRequest.head?.sha, scanTime }) +
@@ -1470,6 +1485,7 @@ export async function runPullRequestScan({
         cleanRuleNotice +
         cleanExpiredNotice +
         cleanDefaultNotice +
+        cleanPresetsNotice +
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
         (coverageNotice ? `\n\n${coverageNotice}` : "");
@@ -1599,6 +1615,10 @@ export async function runPullRequestScan({
           `[WORKER] Failed to auto-resolve fixed findings: ${sanitize(err?.message || String(err))}`,
         );
       });
+
+      if (dbRepo?.id) {
+        await recalculateRepositoryGradeAfterScan(dbRepo.id);
+      }
 
       // Real-time Slack alert for CRITICAL/HIGH findings (#936). Best-effort
       // and non-throwing, so a Slack outage cannot fail the webhook job or
@@ -1774,6 +1794,7 @@ export const worker = new Worker<WebhookJobData>(
     if (
       ![
         "pull_request",
+        "push",
         "merge_group",
         "installation",
         "installation_repositories",
@@ -2431,6 +2452,50 @@ export const worker = new Worker<WebhookJobData>(
             }),
           });
         }
+      } finally {
+        lockHeartbeat.stop();
+        await releaseLock(lockKey, lockToken);
+      }
+    } else if (event === "push") {
+      const pushCtx = parsePushEventContext(payload as any);
+      const repoFullName = pushCtx.repositoryFullName || repository?.full_name || "unknown";
+      const commitKey = pushCtx.afterSha || deliveryId || String(Date.now());
+      const lockKey = `post-merge-scan:${repoFullName}:${commitKey}`;
+      const lockToken = await acquireLock(lockKey, PR_SCAN_LOCK_TTL_MS);
+      if (!lockToken) {
+        log.warn(
+          `[Worker] post-merge push ${sanitize(commitKey)} on ${sanitize(repoFullName)} is currently locked by a concurrent scan. Delaying job...`,
+        );
+        await job.moveToDelayed(Date.now() + PR_SCAN_LOCK_RETRY_DELAY_MS, job.token);
+        throw new DelayedError();
+      }
+
+      const lockHeartbeat = startLockHeartbeat(
+        lockKey,
+        lockToken,
+        PR_SCAN_LOCK_TTL_MS,
+        PR_SCAN_LOCK_RENEW_MS,
+      );
+
+      try {
+        const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+        const appClient = new App({
+          appId,
+          privateKey,
+          ...(customOctokit ? { Octokit: customOctokit } : {}),
+        });
+        const octokit = await appClient.getInstallationOctokit(Number(installation.id));
+
+        const postMergeResult = await executePostMergePushScan({
+          payload: payload as any,
+          octokit: octokit as unknown as PostMergeOctokitClient,
+          installationId: installation.id,
+          deliveryId,
+          correlationId,
+        });
+
+        if (postMergeResult.dbRepoId) dbRepoId = postMergeResult.dbRepoId;
+        if (postMergeResult.dbPrId) dbPrId = postMergeResult.dbPrId;
       } finally {
         lockHeartbeat.stop();
         await releaseLock(lockKey, lockToken);

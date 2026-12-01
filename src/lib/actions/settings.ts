@@ -29,6 +29,7 @@ import {
   resolveEffectiveSettings,
   type EffectiveResolvedSettings,
 } from "@/lib/scanner/installation-settings";
+import { normalizePresetIds } from "@/lib/policies/presets";
 import { getInstallationSettings } from "@/lib/actions/installation-settings";
 
 export interface ChatWebhookStatus {
@@ -348,6 +349,7 @@ export interface RepoBadgeSetting {
   baselineFileLimit?: number;
   lastBaselineScanAt?: Date | null;
   lastBaselineScanStatus?: string | null;
+  enabledPresets?: string[];
   effectiveSettings?: EffectiveResolvedSettings;
 }
 
@@ -371,6 +373,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
         baselineFileLimit: true,
         lastBaselineScanAt: true,
         lastBaselineScanStatus: true,
+        enabledPresets: true,
         pullRequests: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -402,6 +405,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       baselineFileLimit?: number;
       lastBaselineScanAt?: Date | null;
       lastBaselineScanStatus?: string | null;
+      enabledPresets?: string[];
       pullRequests: Array<{
         status: string;
         scanResults?: Array<{ gateConfig?: any }>;
@@ -424,6 +428,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       baselineFileLimit: repo.baselineFileLimit ?? 50,
       lastBaselineScanAt: repo.lastBaselineScanAt ?? null,
       lastBaselineScanStatus: repo.lastBaselineScanStatus ?? null,
+      enabledPresets: normalizePresetIds(repo.enabledPresets),
       effectiveSettings,
     };
   });
@@ -484,6 +489,52 @@ export async function updateRepositoryCodeScanning(
 
   revalidatePath("/dashboard/settings");
   return { success: true };
+}
+
+/**
+ * Enable or disable framework policy presets for a specific repository (#2166).
+ */
+export async function updateRepositoryPresets(
+  repositoryId: string,
+  enabledPresets: string[],
+): Promise<{ success: boolean; enabledPresets?: string[]; error?: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: { id: true, fullName: true },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const normalized = normalizePresetIds(enabledPresets);
+
+  await prisma.repository.update({
+    where: { id: repositoryId },
+    data: { enabledPresets: normalized },
+  });
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_PRESETS_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: { repositoryId, enabledPresets: normalized },
+      }),
+    });
+  } catch (err) {
+    console.warn("[Settings] Audit log recording failed for preset update:", err);
+  }
+
+  revalidatePath("/dashboard/settings");
+  return { success: true, enabledPresets: normalized };
 }
 
 export async function getWeeklyDigestPreference(): Promise<boolean> {

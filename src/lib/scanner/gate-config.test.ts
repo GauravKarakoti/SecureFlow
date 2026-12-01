@@ -20,6 +20,7 @@ import {
   DEFAULT_CONTEXT_LINES,
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
+  resolvePostMergeScanEnabled,
 } from "./gate-config";
 import { ArmorIQPolicyEngine } from "@/lib/armor/iq";
 import type { ScanFinding } from "@/lib/armor/scanner";
@@ -759,6 +760,63 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
 
       const configCustom = parseSecureFlowConfig(JSON.stringify({ contextLines: 10 }));
       expect(isDefaultGate(configCustom)).toBe(false);
+    });
+  });
+
+  describe("framework policy presets (#2166)", () => {
+    it("parses presets arrays and boolean maps from .secureflow.json", () => {
+      const arrayConfig = parseSecureFlowConfig(
+        JSON.stringify({ presets: ["nextjs", "express", "unknown"] }),
+      );
+      expect(arrayConfig.presets).toEqual(["express", "nextjs"]);
+
+      const mapConfig = parseSecureFlowConfig(
+        JSON.stringify({ presets: { django: true, express: false } }),
+      );
+      expect(mapConfig.presets).toEqual({ django: true, express: false });
+    });
+
+    it("resolves independent preset toggles over persisted repository settings", async () => {
+      const { resolveActivePresetIds } = await import("./gate-config");
+
+      // No .secureflow.json override -> uses repository persisted presets
+      expect(resolveActivePresetIds(undefined, ["nextjs", "django"])).toEqual(["django", "nextjs"]);
+
+      // Map in .secureflow.json enables/disables independently
+      const mapConfig = parseSecureFlowConfig(
+        JSON.stringify({ presets: { django: false, spring: true } }),
+      );
+      expect(resolveActivePresetIds(mapConfig, ["nextjs", "django"])).toEqual(["nextjs", "spring"]);
+
+      // Explicit array in .secureflow.json sets exact preset list
+      const arrayConfig = parseSecureFlowConfig(JSON.stringify({ presets: ["express"] }));
+      expect(resolveActivePresetIds(arrayConfig, ["nextjs", "django"])).toEqual(["express"]);
+    });
+  });
+
+  describe("post-merge scan opt-in configuration (#2167)", () => {
+    it("defaults to false when not configured", () => {
+      expect(resolvePostMergeScanEnabled(undefined, {})).toBe(false);
+      expect(resolvePostMergeScanEnabled(DEFAULT_GATE_CONFIG, {})).toBe(false);
+    });
+
+    it("parses postMergeScan and postMerge.enabled from .secureflow.json", () => {
+      const cfg1 = parseSecureFlowConfig(JSON.stringify({ postMergeScan: true }));
+      expect(cfg1.postMergeScan).toBe(true);
+      expect(resolvePostMergeScanEnabled(cfg1, {})).toBe(true);
+
+      const cfg2 = parseSecureFlowConfig(JSON.stringify({ postMerge: { enabled: true } }));
+      expect(cfg2.postMerge).toEqual({ enabled: true });
+      expect(resolvePostMergeScanEnabled(cfg2, {})).toBe(true);
+
+      const cfgDisabled = parseSecureFlowConfig(JSON.stringify({ postMerge: { enabled: false } }));
+      expect(resolvePostMergeScanEnabled(cfgDisabled, { POST_MERGE_SCAN_ENABLED: "true" })).toBe(
+        false,
+      );
+    });
+
+    it("supports POST_MERGE_SCAN_ENABLED env fallback when unset in config", () => {
+      expect(resolvePostMergeScanEnabled({}, { POST_MERGE_SCAN_ENABLED: "true" })).toBe(true);
     });
   });
 });

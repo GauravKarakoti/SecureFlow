@@ -67,6 +67,8 @@ import {
   parseBaselineArg,
   parseWatchArg,
   parseConcurrencyArg,
+  parseHistoryArg,
+  parseMaxCommitsArg,
 } from "./lib/output-args.js";
 import { scanFilesInPool } from "./worker-pool.js";
 import {
@@ -97,6 +99,7 @@ import {
 } from "./lib/tui.js";
 import { runWatchMode } from "./watch.js";
 import { handleExplainCommand } from "./explain.js";
+import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
 
 let VERBOSE = process.argv.includes("--verbose");
 let QUIET = process.argv.includes("--quiet") || process.argv.includes("-q");
@@ -176,6 +179,8 @@ Usage:
   secureflow scan [path] [options]
   secureflow scan --staged [options]
   secureflow watch [path] [options]
+  secureflow install-hook [options]
+  secureflow uninstall-hook [options]
   secureflow hook install [options]
   secureflow hook uninstall [options]
   secureflow validate [file] [options]
@@ -189,8 +194,10 @@ Usage:
 Commands:
   scan                   Scan workspace or staged files for security violations
   watch [path]           Watch workspace for file changes and rescan continuously
-  hook install           Install Git pre-commit hook to block commits with staged secrets (#2020)
-  hook uninstall         Uninstall Git pre-commit hook and restore previous hook backup (#2020)
+  install-hook           Install Git pre-commit hook to scan staged files (preserves existing hooks) (#2143)
+  uninstall-hook         Uninstall Git pre-commit hook (preserves existing hooks) (#2143)
+  hook install           Alias for 'secureflow install-hook' (#2020)
+  hook uninstall         Alias for 'secureflow uninstall-hook' (#2020)
   validate [file]        Validate .secureflow.json and .secureflowignore against schema with line-numbered error reports
   doctor                 Diagnose environment variables, DB/Redis connectivity, migrations, LLM keys, and GitHub App setup
   mcp                    Start the SecureFlow Threat Intelligence Model Context Protocol (MCP) server over stdio
@@ -218,6 +225,8 @@ Options:
   --husky                Initialize using Husky pre-commit hook (.husky/pre-commit)
   --blank                Initialize using Blank mode (package.json prepare script)
   --since <ref>          Scan only files changed versus specified git ref (e.g. --since origin/main)
+  --history              Opt-in scan of git commit history for committed and later-removed secrets (#2145)
+  --max-commits <num>    Maximum number of commits to inspect with --history (default: ${DEFAULT_MAX_COMMITS})
   --dir <path>           Recursively scan workspace directory
   --no-cache             Disable scan caching and force fresh analysis on all files
   --cache-dir <path>     Specify custom local cache directory
@@ -448,8 +457,27 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  if (process.argv[2] === "hook") {
-    const action = process.argv[3];
+  if (
+    process.argv[2] === "install-hook" ||
+    process.argv[2] === "uninstall-hook" ||
+    process.argv[2] === "hook"
+  ) {
+    const isTopLevelInstall = process.argv[2] === "install-hook";
+    const isTopLevelUninstall = process.argv[2] === "uninstall-hook";
+    const action = isTopLevelInstall
+      ? "install"
+      : isTopLevelUninstall
+        ? "uninstall"
+        : process.argv[3];
+
+    if (
+      (isTopLevelInstall || isTopLevelUninstall) &&
+      (process.argv.includes("--help") || process.argv.includes("-h"))
+    ) {
+      printHookHelp();
+      return 0;
+    }
+
     if (action === "install") {
       const force =
         process.argv.includes("--force") ||
@@ -457,7 +485,27 @@ async function main(): Promise<number> {
         process.argv.includes("-y") ||
         process.argv.includes("--yes");
       const dryRun = process.argv.includes("--dry-run");
-      const result = await installHook({ force, dryRun });
+      let severity: string | undefined;
+      for (let i = 2; i < process.argv.length; i++) {
+        const arg = process.argv[i]!;
+        if (arg === "--severity" || arg === "--fail-on") {
+          severity = process.argv[i + 1];
+          break;
+        }
+        if (arg.startsWith("--severity=")) {
+          severity = arg.slice("--severity=".length);
+          break;
+        }
+        if (arg.startsWith("--fail-on=")) {
+          severity = arg.slice("--fail-on=".length);
+          break;
+        }
+      }
+      const result = await installHook({
+        force,
+        dryRun,
+        ...(severity !== undefined ? { severity } : {}),
+      });
       if (result.success) {
         console.log(result.message);
         return 0;
@@ -802,6 +850,8 @@ Description:
   let customCacheDir: string | undefined;
   let failOnThreshold: FailOnSeverity | null = null;
   let concurrency = 1;
+  let historyMode = false;
+  let maxCommits: number | undefined;
   const ignoreSuppressions = parseIgnoreSuppressionsArg(process.argv);
 
   try {
@@ -817,6 +867,11 @@ Description:
     customCacheDir = parseCacheDirArg(process.argv);
     failOnThreshold = parseFailOnArg(process.argv);
     concurrency = parseConcurrencyArg(process.argv);
+    historyMode = parseHistoryArg(process.argv);
+    maxCommits = parseMaxCommitsArg(process.argv);
+    if (maxCommits !== undefined && !historyMode) {
+      throw new CliUsageError("--max-commits requires --history");
+    }
   } catch (error) {
     if (!(error instanceof CliUsageError)) throw error;
     console.error(`❌ [SecureFlow] ${error.message}`);
@@ -891,6 +946,48 @@ Description:
       failOnThreshold,
       ignoreSuppressions,
     });
+  }
+
+  if (historyMode) {
+    const historyCwd = targetDir ?? repoRoot;
+    try {
+      const historyResult = scanGitHistory({
+        cwd: historyCwd,
+        maxCommits,
+        customIgnores,
+        customRules,
+      });
+
+      const rendered =
+        format === "json"
+          ? JSON.stringify(historyResult, null, 2)
+          : formatHistoryReport(historyResult, { quiet: QUIET });
+
+      if (outputPath) {
+        if (DRY_RUN) {
+          console.log(`[DRY RUN] Would write to ${outputPath}:\n${rendered}`);
+        } else {
+          fs.writeFileSync(outputPath, rendered, "utf-8");
+        }
+        console.log(`📄 [SecureFlow] History scan report written to ${outputPath}`);
+      } else {
+        console.log(rendered);
+      }
+
+      if (historyResult.findings.length === 0) {
+        return 0;
+      }
+      const activeThreshold = failOnThreshold ?? parseFailOnArg();
+      const shouldFail = shouldFailScan(
+        historyResult.findings.map((f) => ({ severity: f.severity })),
+        [],
+        activeThreshold,
+      );
+      return shouldFail ? 1 : 0;
+    } catch (error) {
+      console.error(`❌ [SecureFlow] ${error instanceof GitError ? error.message : String(error)}`);
+      return hasFailOnFlag ? 2 : 1;
+    }
   }
 
   let filesToScan: string[] = [];
@@ -1178,6 +1275,7 @@ ${textOutput}`);
           activeThreshold,
         )}. Remove the exposed secrets/env variables, then re-stage.`,
       );
+      console.error("   To bypass this check, run: git commit --no-verify");
     }
     return 1;
   }

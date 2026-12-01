@@ -53,7 +53,7 @@ export default function SecurityPoliciesPage() {
             and controls are documented in the repository.
           </p>
           <Link
-            href="https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/security/prompt-injection.md"
+            href="https://secureflow-docs.netlify.app/security/prompt-injection"
             target="_blank"
             rel="noopener noreferrer"
             className="mt-3 inline-block text-sm text-primary underline-offset-4 hover:underline"
