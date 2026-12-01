@@ -7,6 +7,11 @@ import {
   type DigestFindingTypeMetric,
   type SecurityDigestData,
 } from "./email-template";
+import {
+  prioritizeDigestFindings,
+  type DigestFindingInput,
+  type PrioritizeDigestResult,
+} from "./digest-prioritizer";
 
 export interface GenerateDigestOptions {
   now?: Date;
@@ -367,4 +372,14 @@ export async function getLatestDigest(userId: string): Promise<any | null> {
     where: { userId },
     orderBy: { createdAt: "desc" },
   });
+}
+
+/**
+ * Prioritize and deduplicate open findings for digest highlights (#2322).
+ */
+export function buildPrioritizedDigestHighlights(
+  findings: readonly DigestFindingInput[],
+  maxItems = 10,
+): PrioritizeDigestResult {
+  return prioritizeDigestFindings(findings, { maxItems });
 }
