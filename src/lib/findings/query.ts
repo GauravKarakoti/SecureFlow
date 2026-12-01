@@ -340,11 +340,14 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
         ? "14d"
         : null,
     assignee: parseAssigneeFilter(query.assignee),
-    tab: typeof query.tab === "string" && query.tab.trim() ? query.tab.trim().toLowerCase() : null,
+    tab:
+      typeof query.tab === "string" && query.tab.trim()
+        ? query.tab.trim().toLowerCase().replace(/-/g, "_")
+        : null,
     tag: typeof query.tag === "string" && query.tag.trim() ? query.tag.trim().toUpperCase() : null,
     source:
       typeof query.source === "string" && query.source.trim()
-        ? query.source.trim().toLowerCase()
+        ? query.source.trim().toLowerCase().replace(/-/g, "_")
         : null,
     pathPrefix:
       typeof query.pathPrefix === "string" && query.pathPrefix.trim()
@@ -549,18 +552,20 @@ export function buildFindingsWhere(
     where.type = { in: query.type };
   }
 
-  // Tag / Baseline filter (#2011)
+  // Tag / Source filter (#2011, #2167)
   if (query.tag) {
     where.tag = query.tag;
   } else if (query.tab === "baseline" || query.source === "baseline") {
     where.tag = "BASELINE";
+  } else if (query.tab === "post_merge" || query.source === "post_merge") {
+    where.tag = "POST_MERGE";
   } else if (
     query.tab === "prs" ||
     query.tab === "pr" ||
     query.source === "pr" ||
     query.source === "prs"
   ) {
-    where.OR = [{ tag: null }, { tag: { not: "BASELINE" } }];
+    where.OR = [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }];
   }
 
   if (query.from || query.to) {
