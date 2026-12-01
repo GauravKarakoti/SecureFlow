@@ -136,4 +136,41 @@ test.describe("Mission Control Dashboard - Accessibility (a11y)", () => {
     }));
     expect(focusedElement.hasVisibleFocus).toBe(true);
   });
+
+  test("preserves visible focus indicators and interactive borders in forced-colors mode (#2168)", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+
+    for (const path of [
+      "/dashboard/findings",
+      "/dashboard/policies",
+      "/dashboard/analytics",
+      "/dashboard/settings",
+    ]) {
+      await page.goto(path, { waitUntil: "domcontentloaded" });
+      await expect(page.locator("body")).toBeVisible({ timeout: 15_000 });
+
+      const forcedColorsActive = await page.evaluate(
+        () => window.matchMedia("(forced-colors: active)").matches,
+      );
+      expect(forcedColorsActive).toBe(true);
+
+      await page.keyboard.press("Tab");
+      const focusStyles = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el === document.body) return null;
+        const style = window.getComputedStyle(el);
+        return {
+          tagName: el.tagName,
+          outlineStyle: style.outlineStyle,
+          outlineWidth: style.outlineWidth,
+        };
+      });
+
+      expect(focusStyles).not.toBeNull();
+      expect(focusStyles?.outlineStyle).not.toBe("none");
+      expect(focusStyles?.outlineWidth).not.toBe("0px");
+    }
+  });
 });

@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { TrendSparkline } from "@/components/repositories/trend-sparkline";
+import { SecurityGradeBadge } from "@/components/repositories/security-grade-badge";
 import { ConnectRepositoryWizard } from "@/components/repositories/connect-repository-wizard";
 import { HEALTH_SCORE_FORMULA_DOCS } from "@/lib/repositories/health-score";
 import type { RepositoryHealthItem, RepositoriesOverviewData } from "@/lib/repositories/types";
@@ -463,6 +464,7 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
                 <thead className="sticky top-0 bg-zinc-950/95 backdrop-blur z-10 border-b border-white/5">
                   <tr className="border-b border-white/5 bg-zinc-950/80 text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
                     <th className="py-3 px-4 font-semibold">Repository</th>
+                    <th className="py-3 px-4 font-semibold">Grade</th>
                     <th className="py-3 px-4 font-semibold">Health Score</th>
                     <th className="py-3 px-4 font-semibold">8-Week Trend</th>
                     <th className="py-3 px-4 font-semibold">Open Findings</th>
@@ -477,9 +479,9 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
                       {/* Repository Name & Link */}
                       <td className="py-3.5 px-4 font-medium">
                         <Link
-                          href={`/dashboard/findings?repo=${repo.id}`}
+                          href={`/dashboard/repositories/${repo.id}`}
                           className="flex items-center gap-2 text-foreground group-hover:text-primary transition-colors font-semibold"
-                          title={`View findings for ${repo.fullName}`}
+                          title={`View repository security details for ${repo.fullName}`}
                         >
                           <FolderGit2 className="w-4 h-4 text-zinc-400 group-hover:text-primary shrink-0" />
                           <span>{repo.fullName}</span>
@@ -489,6 +491,14 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
                             ? `Last scanned ${new Date(repo.lastScanAt).toLocaleDateString()}`
                             : "No scans recorded"}
                         </span>
+                      </td>
+
+                      {/* Security Grade (A-F or N/A) with Breakdown Tooltip */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <SecurityGradeBadge
+                          grade={repo.securityGrade ?? (repo.hasScans ? "A" : "N/A")}
+                          breakdown={repo.gradeBreakdown}
+                        />
                       </td>
 
                       {/* Health Score */}
