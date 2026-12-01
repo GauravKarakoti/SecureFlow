@@ -154,9 +154,79 @@ export function parsePnpmLockYaml(content: string, filePath: string): Dependency
   const depsMap = new Map<string, Dependency>();
   const lines = content.split(/\r?\n/);
 
-  // 1. Collect direct dependencies
+  // 1. Collect direct dependencies from root sections (v5/v6) and `importers:` (v9 workspaces)
   const directDepNames = new Set<string>();
-  let inDirectDepsSection = false;
+  let topSection: "root-deps" | "importers" | "other" = "other";
+  let rootPkgIndent: number | null = null;
+  let importerDepIndent: number | null = null;
+  let importerPkgIndent: number | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    const lineIndent = line.search(/\S/);
+
+    if (lineIndent === 0) {
+      rootPkgIndent = null;
+      importerDepIndent = null;
+      importerPkgIndent = null;
+      if (
+        line.startsWith("dependencies:") ||
+        line.startsWith("devDependencies:") ||
+        line.startsWith("optionalDependencies:")
+      ) {
+        topSection = "root-deps";
+      } else if (line.startsWith("importers:")) {
+        topSection = "importers";
+      } else {
+        topSection = "other";
+      }
+      continue;
+    }
+
+    if (topSection === "root-deps" && lineIndent > 0) {
+      if (rootPkgIndent === null) {
+        rootPkgIndent = lineIndent;
+      }
+      if (lineIndent === rootPkgIndent) {
+        const match = trimmed.match(/^['"]?((?:@[^/'":]+\/)?[^/'":]+)['"]?\s*:/);
+        if (match && match[1]) {
+          directDepNames.add(match[1]);
+        }
+      }
+    } else if (topSection === "importers" && lineIndent > 0) {
+      if (importerDepIndent !== null && lineIndent <= importerDepIndent) {
+        importerDepIndent = null;
+        importerPkgIndent = null;
+      }
+
+      if (
+        trimmed === "dependencies:" ||
+        trimmed === "devDependencies:" ||
+        trimmed === "optionalDependencies:"
+      ) {
+        importerDepIndent = lineIndent;
+        importerPkgIndent = null;
+        continue;
+      }
+
+      if (importerDepIndent !== null && lineIndent > importerDepIndent) {
+        if (importerPkgIndent === null) {
+          importerPkgIndent = lineIndent;
+        }
+        if (lineIndent === importerPkgIndent) {
+          const match = trimmed.match(/^['"]?((?:@[^/'":]+\/)?[^/'":]+)['"]?\s*:/);
+          if (match && match[1]) {
+            directDepNames.add(match[1]);
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Parse resolved packages from `packages:` section
   let inPackagesSection = false;
 
   for (let i = 0; i < lines.length; i++) {
@@ -167,30 +237,8 @@ export function parsePnpmLockYaml(content: string, filePath: string): Dependency
     const lineIndent = line.search(/\S/);
 
     if (lineIndent === 0) {
-      if (
-        line.startsWith("dependencies:") ||
-        line.startsWith("devDependencies:") ||
-        line.startsWith("optionalDependencies:")
-      ) {
-        inDirectDepsSection = true;
-        inPackagesSection = false;
-        continue;
-      } else if (line.startsWith("packages:")) {
-        inPackagesSection = true;
-        inDirectDepsSection = false;
-        continue;
-      } else {
-        inDirectDepsSection = false;
-        inPackagesSection = false;
-      }
-    }
-
-    if (inDirectDepsSection && lineIndent > 0) {
-      // Line: "  express: 4.19.2" or "  express:"
-      const match = trimmed.match(/^['"]?((?:@[^/:]+\/)?[^/:]+)['"]?\s*:/);
-      if (match && match[1]) {
-        directDepNames.add(match[1]);
-      }
+      inPackagesSection = line.startsWith("packages:");
+      continue;
     }
 
     if (inPackagesSection && lineIndent > 0) {

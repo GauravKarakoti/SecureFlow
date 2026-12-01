@@ -164,6 +164,46 @@ packages:
       expect(scopeHelper?.isTransitive).toBe(true);
     });
 
+    it("identifies direct dependencies from pnpm v9 workspace importers without misreading nested fields (#2304)", () => {
+      const v9Content = `
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      express:
+        specifier: ^4.19.2
+        version: 4.19.2
+  packages/web:
+    devDependencies:
+      '@types/node':
+        specifier: ^20.10.0
+        version: 20.10.0
+packages:
+  express@4.19.2:
+    resolution: {integrity: sha512-...}
+  '@types/node@20.10.0':
+    resolution: {integrity: sha512-...}
+  accepts@1.3.8:
+    resolution: {integrity: sha512-...}
+`;
+      const deps = parsePnpmLockYaml(v9Content, "pnpm-lock.yaml");
+      expect(deps).toHaveLength(3);
+
+      const express = deps.find((d) => d.name === "express");
+      expect(express?.version).toBe("4.19.2");
+      expect(express?.isTransitive).toBe(false);
+
+      const typesNode = deps.find((d) => d.name === "@types/node");
+      expect(typesNode?.version).toBe("20.10.0");
+      expect(typesNode?.isTransitive).toBe(false);
+
+      const accepts = deps.find((d) => d.name === "accepts");
+      expect(accepts?.isTransitive).toBe(true);
+
+      // Ensure nested `specifier` / `version` keys were not treated as package names
+      expect(deps.some((d) => d.name === "specifier" || d.name === "version")).toBe(false);
+    });
+
     it("parses pnpm lockfile v6/v9 style package entries with peer dependency suffixes", () => {
       const v6Content = `
 lockfileVersion: '6.0'
