@@ -252,7 +252,15 @@ export async function fetchRepositoryHealthData(
     }
   }
 
-  // 6. Process Findings (deduplicating by fingerprint per repository)
+  // 6. Process Findings (deduplicating by fingerprint per repository, newest first)
+  const SEVERITY_TIE_WEIGHT: Record<string, number> = {
+    CRITICAL: 5,
+    HIGH: 4,
+    MEDIUM: 3,
+    LOW: 2,
+    INFO: 1,
+  };
+
   const repoFindings = new Map<
     string,
     Array<{ severity: string; fingerprint: string; createdAt: Date }>
@@ -267,6 +275,17 @@ export async function fetchRepositoryHealthData(
       severity: f.severity,
       fingerprint: f.fingerprint,
       createdAt: f.createdAt,
+    });
+  }
+
+  for (const list of repoFindings.values()) {
+    list.sort((a, b) => {
+      const timeDiff = b.createdAt.getTime() - a.createdAt.getTime();
+      if (timeDiff !== 0) return timeDiff;
+      const weightDiff =
+        (SEVERITY_TIE_WEIGHT[b.severity] ?? 0) - (SEVERITY_TIE_WEIGHT[a.severity] ?? 0);
+      if (weightDiff !== 0) return weightDiff;
+      return a.severity.localeCompare(b.severity);
     });
   }
 
