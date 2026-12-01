@@ -1,0 +1,72 @@
+{
+  "id": "spring",
+  "framework": "Spring Boot",
+  "name": "Spring Boot Security Preset",
+  "description": "Identifies exposed Spring Boot Actuator endpoints, disabled Spring Security CSRF or wildcard permitAll(), and dynamic SpEL evaluation risks.",
+  "version": "1.0.0",
+  "manifests": [
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "application.yml",
+    "application.properties"
+  ],
+  "packages": [
+    "spring-boot",
+    "org.springframework.boot",
+    "spring-boot-starter-web",
+    "spring-boot-starter-actuator",
+    "spring-boot-starter-security"
+  ],
+  "policies": [
+    {
+      "id": "spring-actuator-exposure",
+      "name": "Spring Boot Actuator Endpoints Exposed",
+      "description": "Blocks management.endpoints.web.exposure.include=* or unauthenticated /actuator/** rules that expose /env, /heapdump, or /mappings.",
+      "severity": "CRITICAL",
+      "action": "BLOCK",
+      "guidance": "Expose only minimal endpoints such as health/info via management.endpoints.web.exposure.include=health,info and require admin authentication for /actuator/**.",
+      "rules": {
+        "conditions": [
+          "framework/spring/actuator_exposure",
+          "spring/management_endpoints_wildcard"
+        ],
+        "fileGlobs": ["**/*.yml", "**/*.yaml", "**/*.properties", "**/*.java", "**/*.kt"],
+        "regexPatterns": [
+          "management\\.endpoints\\.web\\.exposure\\.include\\s*[:=]\\s*['\"]?\\*['\"]?",
+          "exposure\\s*:\\s*\\n?\\s*include\\s*:\\s*['\"]?\\*['\"]?",
+          "[\"']/actuator/\\*\\*[\"']\\)\\s*\\.\\s*permitAll\\(\\)"
+        ]
+      }
+    },
+    {
+      "id": "spring-security-csrf-disabled",
+      "name": "Spring Security CSRF Disabled or Permissive permitAll",
+      "description": "Flags HttpSecurity configurations disabling CSRF protection globally or permitting all requests without authentication.",
+      "severity": "HIGH",
+      "action": "REVIEW REQUIRED",
+      "guidance": "Keep CSRF enabled for stateful cookie sessions and avoid .anyRequest().permitAll() on protected API routes.",
+      "rules": {
+        "conditions": ["framework/spring/csrf_disabled", "framework/spring/any_request_permit_all"],
+        "fileGlobs": ["**/*.java", "**/*.kt"],
+        "regexPatterns": [
+          "\\.csrf\\s*\\([^)]*disable",
+          "\\.anyRequest\\(\\)\\s*\\.\\s*permitAll\\(\\)"
+        ]
+      }
+    },
+    {
+      "id": "spring-spel-injection",
+      "name": "Spring Expression Language (SpEL) Injection Risk",
+      "description": "Flags SpelExpressionParser.parseExpression usage on non-constant inputs that can lead to arbitrary Java execution.",
+      "severity": "CRITICAL",
+      "action": "BLOCK",
+      "guidance": "Use SimpleEvaluationContext instead of StandardEvaluationContext and never pass untrusted input into SpelExpressionParser.parseExpression().",
+      "rules": {
+        "conditions": ["framework/spring/spel_injection", "spring/expression_parser"],
+        "fileGlobs": ["**/*.java", "**/*.kt"],
+        "regexPatterns": ["SpelExpressionParser|parseExpression\\s*\\("]
+      }
+    }
+  ]
+}

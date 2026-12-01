@@ -26,7 +26,7 @@
       "globs": ["**/*.c", "**/*.cpp", "**/*.h"],
       "severity": "HIGH",
       "message": "InterruptAttach()/InterruptAttachArray() were removed in QNX 8.0; migrate to InterruptAttachEvent() or InterruptAttachThread().",
-      "helpUrl": "https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/policies/bound-qnx-real-time-paths.md",
+      "helpUrl": "https://secureflow-docs.netlify.app/policies/bound-qnx-real-time-paths",
       "guidance": "Use InterruptAttachEvent() or InterruptAttachThread() instead of InterruptAttach()."
     },
     {
@@ -35,7 +35,7 @@
       "globs": ["Makefile", "*.build"],
       "severity": "MEDIUM",
       "message": "Pin an explicit compiler version alongside the QNX target (e.g. -V12.2.0,gcc_ntox86_64).",
-      "helpUrl": "https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/qnx-build-provenance.md",
+      "helpUrl": "https://secureflow-docs.netlify.app/qnx-build-provenance",
       "guidance": "Specify -V<version>,<target> rather than a bare architecture target."
     }
   ]
