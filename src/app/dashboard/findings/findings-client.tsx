@@ -715,6 +715,15 @@ function FindingsClientInner({
                                         BASELINE
                                       </Badge>
                                     )}
+                                    {finding.presetName && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-cyan-500/30 bg-cyan-500/10 text-cyan-300 font-mono text-[10px] shrink-0 py-0 px-1.5 h-4"
+                                        data-testid="finding-preset-badge"
+                                      >
+                                        {finding.presetName}
+                                      </Badge>
+                                    )}
                                     {(finding.isPostMerge || finding.tag === "POST_MERGE") && (
                                       <Badge
                                         variant="outline"

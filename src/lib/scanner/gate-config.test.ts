@@ -763,6 +763,37 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
     });
   });
 
+  describe("framework policy presets (#2166)", () => {
+    it("parses presets arrays and boolean maps from .secureflow.json", () => {
+      const arrayConfig = parseSecureFlowConfig(
+        JSON.stringify({ presets: ["nextjs", "express", "unknown"] }),
+      );
+      expect(arrayConfig.presets).toEqual(["express", "nextjs"]);
+
+      const mapConfig = parseSecureFlowConfig(
+        JSON.stringify({ presets: { django: true, express: false } }),
+      );
+      expect(mapConfig.presets).toEqual({ django: true, express: false });
+    });
+
+    it("resolves independent preset toggles over persisted repository settings", async () => {
+      const { resolveActivePresetIds } = await import("./gate-config");
+
+      // No .secureflow.json override -> uses repository persisted presets
+      expect(resolveActivePresetIds(undefined, ["nextjs", "django"])).toEqual(["django", "nextjs"]);
+
+      // Map in .secureflow.json enables/disables independently
+      const mapConfig = parseSecureFlowConfig(
+        JSON.stringify({ presets: { django: false, spring: true } }),
+      );
+      expect(resolveActivePresetIds(mapConfig, ["nextjs", "django"])).toEqual(["nextjs", "spring"]);
+
+      // Explicit array in .secureflow.json sets exact preset list
+      const arrayConfig = parseSecureFlowConfig(JSON.stringify({ presets: ["express"] }));
+      expect(resolveActivePresetIds(arrayConfig, ["nextjs", "django"])).toEqual(["express"]);
+    });
+  });
+
   describe("post-merge scan opt-in configuration (#2167)", () => {
     it("defaults to false when not configured", () => {
       expect(resolvePostMergeScanEnabled(undefined, {})).toBe(false);
