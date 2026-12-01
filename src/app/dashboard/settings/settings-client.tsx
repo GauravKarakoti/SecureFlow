@@ -41,6 +41,7 @@ import {
   Calendar,
   Lock,
   Sliders,
+  GitBranch,
 } from "lucide-react";
 import {
   updateRepositoryBaselineConfig,
@@ -71,15 +72,27 @@ function SettingSourceBadge({ source, isLocked }: { source: string; isLocked?: b
 
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
-      <Badge variant="outline" className={`text-[10px] font-mono font-medium ${badgeClass}`}>
-        {label}
+      <Badge
+        variant="outline"
+        role="status"
+        className={`text-[10px] font-mono font-medium gap-1 ${badgeClass}`}
+      >
+        {source === "repository" ? (
+          <GitBranch className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+        ) : source === "installation" ? (
+          <Shield className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+        ) : (
+          <Sliders className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+        )}
+        <span>{label}</span>
       </Badge>
       {isLocked && (
         <Badge
           variant="outline"
+          role="status"
           className="text-[10px] font-mono font-medium bg-amber-500/10 text-amber-400 border-amber-500/30 flex items-center gap-1"
         >
-          <Lock className="w-2.5 h-2.5" />
+          <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
           Locked Baseline
         </Badge>
       )}

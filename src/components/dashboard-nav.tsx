@@ -83,11 +83,12 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
               key={item.href}
               href={item.href || "#"}
               onClick={onNavClick}
+              aria-current={isActive ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-bold uppercase tracking-wide transition-all",
+                "flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-bold uppercase tracking-wide transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isActive
                   ? "bg-primary/10 text-primary border-l-2 border-primary"
-                  : "text-muted-foreground hover:bg-white/5 hover:text-white border-l-2 border-transparent",
+                  : "text-muted-foreground hover:bg-white/5 hover:text-white border-l-2 border-transparent forced-colors:border-transparent",
               )}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -101,11 +102,12 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
             <Link
               href="/admin"
               onClick={onNavClick}
+              aria-current={pathname?.startsWith("/admin") ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-bold uppercase tracking-wide transition-all mt-4",
+                "flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-bold uppercase tracking-wide transition-all mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 pathname?.startsWith("/admin")
                   ? "bg-red-500/10 text-red-500 border-l-2 border-red-500"
-                  : "text-muted-foreground hover:bg-white/5 hover:text-white border-l-2 border-transparent",
+                  : "text-muted-foreground hover:bg-white/5 hover:text-white border-l-2 border-transparent forced-colors:border-transparent",
               )}
             >
               <ShieldAlert className="w-4 h-4 shrink-0" />

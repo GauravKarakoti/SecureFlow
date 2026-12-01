@@ -101,13 +101,18 @@ export default function WebhookConfigCard({
       </CardHeader>
       <CardContent>
         {/* Provider Switcher */}
-        <div className="grid w-full grid-cols-2 p-1 bg-muted rounded-md mb-6 gap-1">
+        <div
+          role="tablist"
+          aria-label="Webhook provider"
+          className="grid w-full grid-cols-2 p-1 bg-muted forced-colors:border forced-colors:border-[CanvasText] rounded-md mb-6 gap-1"
+        >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "gitlab"}
+            data-state={activeTab === "gitlab" ? "active" : "inactive"}
             onClick={() => setActiveTab("gitlab")}
-            className={`inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all gap-2 ${
+            className={`inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium border border-transparent transition-all gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               activeTab === "gitlab"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -120,8 +125,9 @@ export default function WebhookConfigCard({
             type="button"
             role="tab"
             aria-selected={activeTab === "bitbucket"}
+            data-state={activeTab === "bitbucket" ? "active" : "inactive"}
             onClick={() => setActiveTab("bitbucket")}
-            className={`inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all gap-2 ${
+            className={`inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium border border-transparent transition-all gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               activeTab === "bitbucket"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
