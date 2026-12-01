@@ -39,9 +39,12 @@ import {
 import {
   checkRepositoryScanStatus,
   recordSimulatedScan,
+  detectRepositoryPresetSuggestions,
+  saveRepositoryPresetSelections,
   type ConnectableRepository,
   type RepositoryScanStatus,
 } from "@/lib/actions/connect-repo";
+import { FRAMEWORK_PRESETS, type PresetSuggestion } from "@/lib/policies/presets";
 
 export const WIZARD_STORAGE_KEY = "secureflow:connect-repo-wizard:state";
 
@@ -54,6 +57,7 @@ export interface WizardFormState {
   aiRemediation: boolean;
   paths: string;
   workflowBranch: string;
+  enabledPresets: string[];
 }
 
 export const DEFAULT_WIZARD_STATE: WizardFormState = {
@@ -65,6 +69,7 @@ export const DEFAULT_WIZARD_STATE: WizardFormState = {
   aiRemediation: false,
   paths: ".",
   workflowBranch: "main",
+  enabledPresets: [],
 };
 
 export interface ConnectRepositoryWizardProps {
@@ -107,6 +112,8 @@ export function ConnectRepositoryWizard({
   const [isCheckingScan, setIsCheckingScan] = useState(false);
   const [scanStatus, setScanStatus] = useState<RepositoryScanStatus | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
+  const [presetSuggestions, setPresetSuggestions] = useState<PresetSuggestion[]>([]);
+  const [isDetectingPresets, setIsDetectingPresets] = useState(false);
 
   const repoSelectId = useId();
   const repoInputId = useId();
@@ -131,6 +138,52 @@ export function ConnectRepositoryWizard({
   if (!state.repository && fallbackRepository) {
     setState((prev) => ({ ...prev, repository: fallbackRepository }));
   }
+
+  // Detect framework policy preset suggestions from repository manifests (#2166)
+  useEffect(() => {
+    const repoName = state.repository?.trim();
+    if (!open || !repoName) return;
+
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => {
+        if (!cancelled) setIsDetectingPresets(true);
+        return detectRepositoryPresetSuggestions(repoName);
+      })
+      .then((res) => {
+        if (cancelled) return;
+        setPresetSuggestions(res.suggestions);
+        const persisted = res.enabledPresets ?? [];
+        const initialSelection =
+          persisted.length > 0 ? persisted : res.suggestions.map((s) => s.preset.id);
+        setState((prev) =>
+          prev.repository === repoName ? { ...prev, enabledPresets: initialSelection } : prev,
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setPresetSuggestions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsDetectingPresets(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, state.repository]);
+
+  const handleWizardPresetToggle = useCallback(
+    async (presetId: string, checked: boolean) => {
+      const nextPresets = checked
+        ? Array.from(new Set([...(state.enabledPresets ?? []), presetId]))
+        : (state.enabledPresets ?? []).filter((id) => id !== presetId);
+      setState((prev) => ({ ...prev, enabledPresets: nextPresets }));
+      if (state.repository?.trim()) {
+        await saveRepositoryPresetSelections(state.repository, nextPresets).catch(() => {});
+      }
+    },
+    [state.enabledPresets, state.repository],
+  );
 
   const updateField = useCallback(
     <K extends keyof WizardFormState>(key: K, value: WizardFormState[K]) => {
@@ -488,6 +541,62 @@ export function ConnectRepositoryWizard({
                     onCheckedChange={(checked) => updateField("aiRemediation", checked)}
                     data-testid="ai-remediation-toggle"
                   />
+                </div>
+              </div>
+
+              {/* Framework Policy Presets (#2166) */}
+              <div className="space-y-2.5 pt-2 border-t border-zinc-800/80">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-mono font-bold text-zinc-200 flex items-center gap-1.5">
+                      <Shield className="w-3.5 h-3.5 text-cyan-400" />
+                      Framework Policy Presets
+                    </h4>
+                    <p className="text-[11px] font-mono text-zinc-400">
+                      {isDetectingPresets
+                        ? "Inspecting repository manifests for framework suggestions..."
+                        : presetSuggestions.length > 0
+                          ? `Detected ${presetSuggestions.map((s) => s.preset.framework).join(", ")} from repository manifests.`
+                          : "Enable curated framework rules independently or customize in .secureflow.json."}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {FRAMEWORK_PRESETS.map((preset) => {
+                    const suggestion = presetSuggestions.find((s) => s.preset.id === preset.id);
+                    const checked = (state.enabledPresets ?? []).includes(preset.id);
+                    return (
+                      <div
+                        key={preset.id}
+                        className="flex items-start justify-between gap-2 p-2.5 rounded-md bg-zinc-900/40 border border-zinc-800/80"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-mono font-bold text-zinc-200">
+                              {preset.framework}
+                            </span>
+                            {suggestion && (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] font-mono py-0 px-1.5 border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
+                              >
+                                Suggested ({suggestion.detectedVia[0]})
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-[10px] font-mono text-zinc-400 leading-snug">
+                            {preset.description}
+                          </p>
+                        </div>
+                        <Switch
+                          checked={checked}
+                          onCheckedChange={(val) => handleWizardPresetToggle(preset.id, val)}
+                          data-testid={`wizard-preset-toggle-${preset.id}`}
+                          aria-label={`Enable ${preset.name}`}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -163,6 +163,70 @@ function extractScanMetadata(scan: ComparableScanInput): ScanComparisonMetadata 
   };
 }
 
+/** A fingerprint identifies a finding across scans; an unfingerprinted row uses its stable ID. */
+function findingIdentity(finding: ScanFindingItem): string {
+  const fingerprint = finding.fingerprint?.trim();
+  return fingerprint ? `fingerprint:${fingerprint}` : `id:${finding.id}`;
+}
+
+const SEVERITY_PRIORITY: Record<string, number> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
+};
+
+/** Prefer the highest severity, then the most populated metadata, then a stable tie-breaker. */
+function compareRepresentatives(a: ScanFindingItem, b: ScanFindingItem): number {
+  const severityA = SEVERITY_PRIORITY[a.severity?.toUpperCase()] ?? 0;
+  const severityB = SEVERITY_PRIORITY[b.severity?.toUpperCase()] ?? 0;
+  if (severityA !== severityB) return severityA - severityB;
+
+  const metadata = (finding: ScanFindingItem) =>
+    [
+      finding.lineStart,
+      finding.lineEnd,
+      finding.codeSnippet?.trim(),
+      finding.explanation?.trim(),
+      finding.remediation?.trim(),
+      finding.createdAt,
+    ].filter((value) => value !== null && value !== undefined && value !== "").length;
+  const metadataA = metadata(a);
+  const metadataB = metadata(b);
+  if (metadataA !== metadataB) return metadataA - metadataB;
+
+  const stableKey = (finding: ScanFindingItem) =>
+    JSON.stringify([
+      finding.id,
+      finding.fingerprint,
+      finding.type,
+      finding.severity,
+      finding.fileLocation,
+      finding.lineStart,
+      finding.lineEnd,
+      finding.codeSnippet,
+      finding.explanation,
+      finding.remediation,
+      finding.createdAt,
+    ]);
+  const keyA = stableKey(a);
+  const keyB = stableKey(b);
+  return keyA < keyB ? 1 : keyA > keyB ? -1 : 0;
+}
+
+/** Reconcile duplicate rows without changing the input or depending on their order. */
+function canonicalFindings(findings: readonly ScanFindingItem[]): Map<string, ScanFindingItem> {
+  const byIdentity = new Map<string, ScanFindingItem>();
+  for (const finding of findings) {
+    const identity = findingIdentity(finding);
+    const current = byIdentity.get(identity);
+    if (!current || compareRepresentatives(finding, current) > 0) {
+      byIdentity.set(identity, finding);
+    }
+  }
+  return new Map([...byIdentity].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
 /**
  * Compares two scans of the same PR and groups results into New, Fixed, and Unchanged.
  *
@@ -254,28 +318,16 @@ export function compareScans(
     };
   }
 
-  // Index base fingerprints
-  const baseFpSet = new Set(
-    (baseScan.findings || [])
-      .map((f) => f.fingerprint?.trim())
-      .filter((fp): fp is string => Boolean(fp)),
-  );
-
-  // Index target fingerprints
-  const targetFpSet = new Set(
-    (targetScan.findings || [])
-      .map((f) => f.fingerprint?.trim())
-      .filter((fp): fp is string => Boolean(fp)),
-  );
+  const baseFindings = canonicalFindings(baseScan.findings || []);
+  const targetFindings = canonicalFindings(targetScan.findings || []);
 
   const newFindings: ScanFindingItem[] = [];
   const unchangedFindings: ScanFindingItem[] = [];
   const fixedFindings: ScanFindingItem[] = [];
 
   // Findings in target: either UNCHANGED or NEW
-  for (const f of targetScan.findings || []) {
-    const fp = f.fingerprint?.trim();
-    if (fp && baseFpSet.has(fp)) {
+  for (const [identity, f] of targetFindings) {
+    if (baseFindings.has(identity)) {
       unchangedFindings.push(f);
     } else {
       newFindings.push(f);
@@ -283,9 +335,8 @@ export function compareScans(
   }
 
   // Findings in base: if not in target, then FIXED
-  for (const f of baseScan.findings || []) {
-    const fp = f.fingerprint?.trim();
-    if (!fp || !targetFpSet.has(fp)) {
+  for (const [identity, f] of baseFindings) {
+    if (!targetFindings.has(identity)) {
       fixedFindings.push(f);
     }
   }

@@ -117,6 +117,14 @@ export async function triggerRepositoryBaselineScan(
     revalidatePath("/dashboard/settings");
     revalidatePath("/dashboard/findings");
 
+    if (result.status === "PARTIAL") {
+      return {
+        ok: false,
+        scanResultId: result.scanResultId,
+        error: "Baseline scan was incomplete; a retry is due.",
+      };
+    }
+
     return { ok: true, scanResultId: result.scanResultId };
   } catch (err: any) {
     return { ok: false, error: err?.message || "Failed to execute baseline scan" };
@@ -172,6 +180,7 @@ export async function runScheduledBaselineScans(
       baselineFrequency: true,
       baselineFileLimit: true,
       lastBaselineScanAt: true,
+      lastBaselineScanStatus: true,
     },
   });
 
@@ -184,12 +193,16 @@ export async function runScheduledBaselineScans(
     }
 
     try {
-      await executeBaselineScan({
+      const result = await executeBaselineScan({
         repositoryId: repo.id,
         repositoryFullName: repo.fullName,
         force: options.force,
       });
-      dispatched++;
+      if (result.status === "PARTIAL") {
+        errors++;
+      } else {
+        dispatched++;
+      }
     } catch (err) {
       errors++;
       console.warn(`[ScheduledBaseline] Failed to scan ${repo.fullName}:`, err);

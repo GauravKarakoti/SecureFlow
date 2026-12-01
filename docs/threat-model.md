@@ -20,7 +20,7 @@ SecureFlow is an automated security scanning, policy enforcement, and developer 
 - Dispatches notifications via outbound webhooks to customer endpoints (e.g., Slack, Microsoft Teams, custom SIEMs).
 - Persists finding records, scan metadata, and cryptographically chained audit events in PostgreSQL.
 
-Because SecureFlow operates at the intersection of private codebase contents, privileged GitHub App installations, and untrusted third-party pull request payloads, maintaining a rigorous, shared threat model is vital for contributors and adopters.
+Because SecureFlow operates at the intersection of private codebase contents, privileged GitHub App installations, and untrusted third-party pull request payloads, maintaining a rigorous, shared threat model is vital for contributors and adopters. For a full inventory of what data is transmitted, masked, persisted, and how retention and deletion work, see [Data Handling & Privacy](./data-handling.md).
 
 ---
 
@@ -280,7 +280,7 @@ Pull requests may introduce or touch files containing sensitive secrets, product
 1. **Deterministic Secret Pre-Screening**: [src/lib/armor/precheck.ts](../src/lib/armor/precheck.ts) runs fast regex patterns and Shannon entropy scoring against all added and modified diff lines before any LLM API call is dispatched.
 2. **Aggressive Token Masking**: [src/lib/armor/secret-masking.ts](../src/lib/armor/secret-masking.ts) redacts all detected API keys, passwords, bearer tokens, private keys, and high-entropy literals, replacing them with the immutable placeholder `[REDACTED_BY_THE_PROFESSOR]`.
 3. **Enterprise Zero-Data-Retention Contracts**: In [src/lib/armor/zero-retention-config.ts](../src/lib/armor/zero-retention-config.ts), outbound requests to Groq and OpenAI carry zero-data-retention headers (`zeroDataRetention: true`), instructing the provider not to log, store, or train on submitted diff snippets.
-4. **Air-Gapped / Local Inference Option**: Organizations with strict compliance requirements can route all AI inference requests to self-hosted local models (e.g. Ollama, vLLM) or private TEE enclaves as documented in [docs/local-inference.md](./local-inference.md), preventing any code from leaving the organization's infrastructure.
+4. **Air-Gapped / Local Inference Option**: Organizations with strict compliance requirements can route all AI inference requests to self-hosted local models (e.g. Ollama, vLLM) or private TEE enclaves as documented in [docs/local-inference.md](./local-inference.md), preventing any code from leaving the organization's infrastructure. See [docs/data-handling.md](./data-handling.md) for the complete data inventory and minimization settings.
 
 ---
 

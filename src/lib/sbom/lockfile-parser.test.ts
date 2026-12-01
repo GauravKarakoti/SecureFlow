@@ -164,6 +164,46 @@ packages:
       expect(scopeHelper?.isTransitive).toBe(true);
     });
 
+    it("identifies direct dependencies from pnpm v9 workspace importers without misreading nested fields (#2304)", () => {
+      const v9Content = `
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      express:
+        specifier: ^4.19.2
+        version: 4.19.2
+  packages/web:
+    devDependencies:
+      '@types/node':
+        specifier: ^20.10.0
+        version: 20.10.0
+packages:
+  express@4.19.2:
+    resolution: {integrity: sha512-...}
+  '@types/node@20.10.0':
+    resolution: {integrity: sha512-...}
+  accepts@1.3.8:
+    resolution: {integrity: sha512-...}
+`;
+      const deps = parsePnpmLockYaml(v9Content, "pnpm-lock.yaml");
+      expect(deps).toHaveLength(3);
+
+      const express = deps.find((d) => d.name === "express");
+      expect(express?.version).toBe("4.19.2");
+      expect(express?.isTransitive).toBe(false);
+
+      const typesNode = deps.find((d) => d.name === "@types/node");
+      expect(typesNode?.version).toBe("20.10.0");
+      expect(typesNode?.isTransitive).toBe(false);
+
+      const accepts = deps.find((d) => d.name === "accepts");
+      expect(accepts?.isTransitive).toBe(true);
+
+      // Ensure nested `specifier` / `version` keys were not treated as package names
+      expect(deps.some((d) => d.name === "specifier" || d.name === "version")).toBe(false);
+    });
+
     it("parses pnpm lockfile v6/v9 style package entries with peer dependency suffixes", () => {
       const v6Content = `
 lockfileVersion: '6.0'
@@ -269,17 +309,49 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "abc123"
 `;
       const deps = parseCargoLock(cargoLock, "Cargo.lock");
-      expect(deps).toHaveLength(2);
+      expect(deps).toHaveLength(1);
 
-      const rootPkg = deps.find((d) => d.name === "my-service");
-      expect(rootPkg?.version).toBe("0.1.0");
-      expect(rootPkg?.ecosystem).toBe("cargo");
-      expect(rootPkg?.isTransitive).toBe(false);
+      // Local workspace package without a registry source is excluded (#2305)
+      expect(deps.find((d) => d.name === "my-service")).toBeUndefined();
 
       const serdePkg = deps.find((d) => d.name === "serde");
       expect(serdePkg?.version).toBe("1.0.197");
+      expect(serdePkg?.ecosystem).toBe("cargo");
       expect(serdePkg?.isTransitive).toBe(true);
       expect(mapEcosystem("cargo")).toBe("crates.io");
+    });
+
+    it("excludes local path, no-source workspace, and git-sourced packages while preserving registry crates (#2305)", () => {
+      const mixedCargoLock = `
+version = 3
+
+[[package]]
+name = "workspace-root"
+version = "0.1.0"
+
+[[package]]
+name = "internal-crate"
+version = "0.2.0"
+source = "path+file:///workspace/crates/internal-crate"
+
+[[package]]
+name = "forked-dep"
+version = "0.5.0"
+source = "git+https://github.com/example/forked-dep#abc123"
+
+[[package]]
+name = "tokio"
+version = "1.37.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "reqwest"
+version = "0.12.4"
+source = "registry+https://index.crates.io/"
+`;
+      const deps = parseCargoLock(mixedCargoLock, "Cargo.lock");
+      expect(deps).toHaveLength(2);
+      expect(deps.map((d) => `${d.name}@${d.version}`)).toEqual(["tokio@1.37.0", "reqwest@0.12.4"]);
     });
   });
 
