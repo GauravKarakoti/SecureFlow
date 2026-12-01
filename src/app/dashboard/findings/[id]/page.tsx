@@ -33,6 +33,7 @@ import type { TriageStatus } from "@/lib/triage/statuses";
 import { TimeAgo } from "@/components/time-ago";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
+import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 
 export const dynamic = "force-dynamic";
 
@@ -204,6 +205,20 @@ export default async function FindingDetailPage({
                 </CardTitle>
                 <SeverityBadge severity={finding.severity} />
                 <CweBadge cwe={finding.cwe} />
+                {(() => {
+                  const preset = extractPresetFromComplianceTags(
+                    (finding as { complianceTags?: string[] }).complianceTags,
+                  );
+                  return preset ? (
+                    <Badge
+                      variant="outline"
+                      className="text-xs border-cyan-500/30 bg-cyan-500/10 text-cyan-300 gap-1"
+                      data-testid="finding-preset-badge"
+                    >
+                      Preset: {preset.presetName}
+                    </Badge>
+                  ) : null;
+                })()}
                 {policyDecision && (
                   <Badge variant="outline" className="text-xs border-white/20 gap-1">
                     <Shield className="w-3 h-3" />

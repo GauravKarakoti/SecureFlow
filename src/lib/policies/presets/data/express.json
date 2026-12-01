@@ -1,0 +1,54 @@
+{
+  "id": "express",
+  "framework": "Express",
+  "name": "Express Security Preset",
+  "description": "Catches missing HTTP security headers, wildcard CORS with credentials, and weak Express session or cookie configurations.",
+  "version": "1.0.0",
+  "manifests": ["package.json"],
+  "packages": ["express"],
+  "policies": [
+    {
+      "id": "express-cors-wildcard-credentials",
+      "name": "Express Permissive CORS with Credentials",
+      "description": "Blocks Express CORS middleware configurations allowing arbitrary origins ('*' or reflected req.headers.origin) alongside credentials: true.",
+      "severity": "HIGH",
+      "action": "BLOCK",
+      "guidance": "Restrict cors({ origin: [...] }) to an explicit allowlist of trusted origins whenever credentials: true is enabled.",
+      "rules": {
+        "conditions": ["framework/express/permissive_cors_credentials", "express/cors_misconfig"],
+        "fileGlobs": ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"],
+        "regexPatterns": [
+          "cors\\s*\\([^)]*origin\\s*:\\s*(?:['\"]\\*['\"]|true)[^)]*credentials\\s*:\\s*true"
+        ]
+      }
+    },
+    {
+      "id": "express-weak-session-cookie",
+      "name": "Express Insecure Session or Cookie Configuration",
+      "description": "Flags express-session configurations with hardcoded secrets or cookies disabling httpOnly or secure flags.",
+      "severity": "HIGH",
+      "action": "REVIEW REQUIRED",
+      "guidance": "Load express-session secret from environment variables and set cookie: { httpOnly: true, secure: true, sameSite: 'lax' }.",
+      "rules": {
+        "conditions": [
+          "framework/express/insecure_session_cookie",
+          "express/hardcoded_session_secret"
+        ],
+        "fileGlobs": ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"],
+        "regexPatterns": ["session\\s*\\([^)]*secret\\s*:\\s*['\"][^'\"]{6,}['\"]"]
+      }
+    },
+    {
+      "id": "express-x-powered-by-exposed",
+      "name": "Express Missing Helmet & Fingerprinting Hardening",
+      "description": "Encourages enabling helmet() and disabling X-Powered-By to reduce information disclosure and protect against MIME/XSS attacks.",
+      "severity": "MEDIUM",
+      "action": "REVIEW REQUIRED",
+      "guidance": "Register app.use(helmet()) and app.disable('x-powered-by') during Express application initialization.",
+      "rules": {
+        "conditions": ["framework/express/missing_helmet", "express/powered_by_header"],
+        "fileGlobs": ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"]
+      }
+    }
+  ]
+}

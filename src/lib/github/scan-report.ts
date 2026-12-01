@@ -1,5 +1,6 @@
 import { severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
+import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import {
   loadBaseCodeOwners,
   ownersForPath,
@@ -37,8 +38,16 @@ export interface ScanReportFinding {
   readyFix?: boolean;
   patchNote?: string;
   policyName?: string | null;
+  presetName?: string | null;
+  complianceTags?: readonly string[];
   helpUrl?: string | null;
   guidance?: string | null;
+}
+
+export interface ActivePresetReport {
+  id: string;
+  name: string;
+  framework: string;
 }
 
 export interface SuppressedFindingReport {
@@ -97,6 +106,8 @@ export interface ScanReportSummaryInput {
   expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[];
   /** Policy scopes applied to changed files (#1868). */
   appliedPolicyScopes?: readonly AppliedPolicyScopeReport[];
+  /** Active framework policy presets evaluated on this scan (#2166). */
+  activePresets?: readonly ActivePresetReport[];
   /** Number of files skipped by built-in default ignore patterns (#1983). */
   defaultSkippedCount?: number;
   ownership?: {
@@ -177,6 +188,7 @@ export function renderScanReportSummary({
   scanTime,
   expiredIgnoreRules = [],
   appliedPolicyScopes = [],
+  activePresets = [],
   defaultSkippedCount = 0,
   ownership,
 }: ScanReportSummaryInput): string {
@@ -209,6 +221,14 @@ export function renderScanReportSummary({
     body += `\n`;
   }
 
+  if (activePresets && activePresets.length > 0) {
+    body += `### 🧩 Active Framework Presets (${activePresets.length})\n\n`;
+    for (const preset of activePresets) {
+      body += `- **${preset.name}** (\`${preset.id}\` — ${preset.framework})\n`;
+    }
+    body += `\n`;
+  }
+
   if (previouslyDismissedCount > 0) {
     body += `🛡️ **${previouslyDismissedCount} previously dismissed** finding(s) were suppressed for this repository.\n\n`;
   }
@@ -237,6 +257,11 @@ export function renderScanReportSummary({
 
   for (const f of findings) {
     body += `#### ${severityBadge(f.severity)} | **${f.type}** in ${toCodeSpan(f.fileLocation)}\n`;
+    const presetName =
+      f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
+    if (presetName) {
+      body += `**Preset:** ${presetName}${f.policyName ? ` — \`${f.policyName}\`` : ""}\n\n`;
+    }
     if (ownership) body += `**Owners:** ${formatOwners(ownership.byPath.get(f.fileLocation))}\n\n`;
     if (f.id) {
       body += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${f.id})\n\n`;

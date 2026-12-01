@@ -1,0 +1,50 @@
+{
+  "id": "django",
+  "framework": "Django",
+  "name": "Django Security Preset",
+  "description": "Detects Django DEBUG=True in settings, wildcard ALLOWED_HOSTS, hardcoded SECRET_KEY values, and CSRF protection bypasses.",
+  "version": "1.0.0",
+  "manifests": ["requirements.txt", "pyproject.toml", "Pipfile", "manage.py"],
+  "packages": ["django"],
+  "policies": [
+    {
+      "id": "django-debug-true",
+      "name": "Django DEBUG Mode Enabled in Settings",
+      "description": "Blocks Django settings configurations where DEBUG = True is hardcoded, which exposes interactive tracebacks, settings, and environment variables.",
+      "severity": "CRITICAL",
+      "action": "BLOCK",
+      "guidance": "Set DEBUG = os.environ.get('DJANGO_DEBUG', 'False') == 'True' so production deployments never run with DEBUG=True.",
+      "rules": {
+        "conditions": ["framework/django/debug_enabled", "django/settings_debug_true"],
+        "fileGlobs": ["**/*.py", "**/settings*.py"],
+        "regexPatterns": ["^\\s*DEBUG\\s*=\\s*True\\b"]
+      }
+    },
+    {
+      "id": "django-wildcard-allowed-hosts",
+      "name": "Django Wildcard ALLOWED_HOSTS Configuration",
+      "description": "Flags ALLOWED_HOSTS = ['*'] in Django settings, which disables HTTP Host header validation and enables cache poisoning or password-reset poisoning.",
+      "severity": "HIGH",
+      "action": "BLOCK",
+      "guidance": "Populate ALLOWED_HOSTS with explicit production hostnames (e.g. from DJANGO_ALLOWED_HOSTS env) instead of '*'.",
+      "rules": {
+        "conditions": ["framework/django/wildcard_allowed_hosts", "django/host_header_injection"],
+        "fileGlobs": ["**/*.py", "**/settings*.py"],
+        "regexPatterns": ["ALLOWED_HOSTS\\s*=\\s*\\[\\s*['\"]\\*['\"]\\s*\\]"]
+      }
+    },
+    {
+      "id": "django-csrf-exempt-or-secret-key",
+      "name": "Django @csrf_exempt View or Hardcoded SECRET_KEY",
+      "description": "Flags views decorated with @csrf_exempt and hardcoded Django SECRET_KEY assignments.",
+      "severity": "CRITICAL",
+      "action": "REVIEW REQUIRED",
+      "guidance": "Keep Django CSRF middleware enforced on state-changing views (or require token auth for APIs) and load SECRET_KEY exclusively from environment secrets.",
+      "rules": {
+        "conditions": ["framework/django/csrf_exempt", "framework/django/hardcoded_secret_key"],
+        "fileGlobs": ["**/*.py"],
+        "regexPatterns": ["@csrf_exempt\\b", "^\\s*SECRET_KEY\\s*=\\s*['\"][^'\"]{12,}['\"]"]
+      }
+    }
+  ]
+}

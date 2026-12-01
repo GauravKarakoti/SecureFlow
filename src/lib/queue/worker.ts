@@ -1319,6 +1319,7 @@ export async function runPullRequestScan({
         commitSha: pullRequest.head?.sha,
         scanTime,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
+        activePresets: scanResult.activePresets,
         defaultSkippedCount: scanResult.defaultSkippedCount,
       });
 
@@ -1462,6 +1463,14 @@ export async function runPullRequestScan({
           ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
           : "";
 
+      const cleanPresetsNotice =
+        scanResult.activePresets && scanResult.activePresets.length > 0
+          ? `\n\n### 🧩 Active Framework Presets (${scanResult.activePresets.length})\n\n` +
+            scanResult.activePresets
+              .map((p) => `- **${p.name}** (\`${p.id}\` — ${p.framework})`)
+              .join("\n")
+          : "";
+
       const cleanBody =
         `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
         formatScanMetadata({ commitSha: pullRequest.head?.sha, scanTime }) +
@@ -1470,6 +1479,7 @@ export async function runPullRequestScan({
         cleanRuleNotice +
         cleanExpiredNotice +
         cleanDefaultNotice +
+        cleanPresetsNotice +
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
         (coverageNotice ? `\n\n${coverageNotice}` : "");
