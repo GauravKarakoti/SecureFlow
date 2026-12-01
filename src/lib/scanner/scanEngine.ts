@@ -29,6 +29,12 @@ import { logger } from "@/lib/logger";
 import { postScanCheckRun } from "./check-run";
 import { assertCurrentPullRequestHead } from "./pull-request-head";
 import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
+import {
+  allocateScanPhaseBudget,
+  evaluateScanDegradation,
+  type ScanBudgetAllocation,
+  type ScanDegradationDecision,
+} from "./budget-planner";
 export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
 import {
   compileIgnorePatterns,
@@ -930,7 +936,7 @@ export async function processScanJob(
       allFindings.push(dcf);
     }
   }
-  
+
   // Ensure enabled framework policy preset rules run deterministically (#2166)
   const presetFindings = runPresetSecurityRules(fileChanges, {
     activePresetIds,
@@ -1638,4 +1644,17 @@ export async function processScanJob(
     zeroScanReason,
     defaultSkippedCount,
   };
+}
+
+/**
+ * Plan scan-phase timing budget and graceful degradation mode for a scan job (#2326).
+ */
+export function planScanExecutionBudget(
+  totalBudgetMs: number,
+  fileCount: number,
+  elapsedMs = 0,
+): { allocation: ScanBudgetAllocation; degradation: ScanDegradationDecision } {
+  const allocation = allocateScanPhaseBudget({ totalBudgetMs, fileCount });
+  const degradation = evaluateScanDegradation({ elapsedMs, allocation });
+  return { allocation, degradation };
 }
