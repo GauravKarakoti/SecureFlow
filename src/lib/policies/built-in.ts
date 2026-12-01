@@ -16,7 +16,7 @@ export interface BuiltInPolicyDefinition {
 }
 
 export const GITHUB_DOCS_BASE_URL =
-  "https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/policies";
+  "https://secureflow-docs.netlify.app/policies";
 
 /**
  * All 24 built-in security policies provided by SecureFlow out of the box.
@@ -35,7 +35,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     action: "REVIEW REQUIRED",
     isDefault: true,
     rules: { conditions: ["db/raw_query/*", "sql/raw_query", "code/sql/injection"] },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-parameterized-queries.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-parameterized-queries`,
     guidance:
       "Use parameterized queries, prepared statements, or ORM query builders instead of concatenating raw SQL strings.",
   },
@@ -51,7 +51,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     action: "DENY",
     isDefault: false,
     rules: { conditions: ["logging/pii/*", "code/print/sensitive_data_*", "pii/leak"] },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/prevent-pii-logging.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/prevent-pii-logging`,
     guidance:
       "Mask, hash, or redact personally identifiable information (PII) before logging to stdout or disk.",
   },
@@ -73,7 +73,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "network/ssrf",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/block-internal-network-requests-ssrf.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/block-internal-network-requests-ssrf`,
     guidance:
       "Validate user-supplied URLs against an allowlist and block private IP ranges (RFC 1918) and cloud metadata addresses (169.254.169.254).",
   },
@@ -89,7 +89,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     rules: {
       conditions: ["config/cors/wildcard_origin", "config/cors/allow_all", "cors/wildcard"],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-strict-cors-policies.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-strict-cors-policies`,
     guidance:
       "Explicitly specify trusted origin domain names instead of wildcard '*' origins, especially on authenticated endpoints.",
   },
@@ -110,7 +110,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "deserialization/unsafe",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/prevent-unsafe-deserialization.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/prevent-unsafe-deserialization`,
     guidance:
       "Use safe structured formats like JSON or Protocol Buffers instead of binary object deserializers like pickle or Java ObjectInputStream.",
   },
@@ -128,7 +128,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     rules: {
       conditions: ["crypto/hash/md5", "crypto/hash/sha1", "crypto/cipher/des", "crypto/weak_hash"],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/deprecate-weak-hashing-algorithms.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/deprecate-weak-hashing-algorithms`,
     guidance:
       "Migrate from MD5 and SHA-1 to SHA-256/SHA-512 for integrity checksums, and use Argon2id or bcrypt for password hashing.",
   },
@@ -146,7 +146,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     rules: {
       conditions: ["iac/aws/s3/public_read", "iac/gcp/storage/allUsers", "iac/storage/public"],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/deny-public-cloud-storage.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/deny-public-cloud-storage`,
     guidance:
       "Enable public access blocks (e.g., aws_s3_bucket_public_access_block) and set bucket ACLs to private.",
   },
@@ -162,7 +162,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     rules: {
       conditions: ["docker/user/root", "k8s/security_context/run_as_root", "container/root_user"],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/prevent-root-execution-in-containers.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/prevent-root-execution-in-containers`,
     guidance:
       "Define a non-root USER directive in Dockerfile and enforce runAsNonRoot: true in Kubernetes security contexts.",
   },
@@ -184,7 +184,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "web3/solidity/missing_reentrancy_guard",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-smart-contract-reentrancy-guards.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-smart-contract-reentrancy-guards`,
     guidance:
       "Follow the Checks-Effects-Interactions pattern and add OpenZeppelin ReentrancyGuard nonReentrant modifier to external-facing functions.",
   },
@@ -200,7 +200,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     rules: {
       conditions: ["web3/solidity/tx_origin_auth", "web3/solidity/tx_origin_access_control"],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/block-tx-origin-authentication-in-solidity.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/block-tx-origin-authentication-in-solidity`,
     guidance:
       "Authenticate caller identity with msg.sender rather than tx.origin to prevent phishing contract delegatecall attacks.",
   },
@@ -220,7 +220,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "web3/solidity/integer_overflow",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-unchecked-arithmetic-in-smart-contracts.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-unchecked-arithmetic-in-smart-contracts`,
     guidance:
       "Rely on compiler-checked arithmetic or explicitly validate bounds with require() before performing operations in unchecked {} blocks.",
   },
@@ -240,7 +240,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "web3/soroban/missing_auth_check",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-soroban-solana-cpi-signer-verification.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-soroban-solana-cpi-signer-verification`,
     guidance:
       "Verify program IDs, signer authorization, and account owners before invoking cross-program instructions (CPI).",
   },
@@ -261,7 +261,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "web3/zk/soundness_bug",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-under-constrained-zk-circuit-signals.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-under-constrained-zk-circuit-signals`,
     guidance:
       "Use <== constrained assignments in Circom or enforce explicit constraints on all intermediate and output signals.",
   },
@@ -281,7 +281,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "web3/aleo/field_element_range",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/require-range-checks-on-zk-circuit-field-elements.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/require-range-checks-on-zk-circuit-field-elements`,
     guidance:
       "Enforce explicit range bounds on numerical inputs using bit decomposition templates such as Num2Bits.",
   },
@@ -297,7 +297,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     action: "REVIEW REQUIRED",
     isDefault: false,
     rules: { conditions: ["auth/token/no_expiry", "auth/token/long_lived", "token/no_expiry"] },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-long-lived-or-non-expiring-access-tokens.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-long-lived-or-non-expiring-access-tokens`,
     guidance:
       "Configure explicit expiration lifetimes (e.g. 15–60 minutes) for access tokens and support rotation via refresh tokens.",
   },
@@ -313,7 +313,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     action: "REVIEW REQUIRED",
     isDefault: false,
     rules: { conditions: ["auth/mfa/not_enforced", "auth/admin/no_mfa", "mfa/required"] },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/require-mfa-for-privileged-accounts.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/require-mfa-for-privileged-accounts`,
     guidance:
       "Enforce mandatory multi-factor authentication (TOTP or WebAuthn/FIDO2) for all administrator and elevated accounts.",
   },
@@ -333,7 +333,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "authz/missing_check",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-missing-authorization-checks-on-admin-routes.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-missing-authorization-checks-on-admin-routes`,
     guidance:
       "Perform permission checks (e.g., can(session.user, null, 'admin')) before invoking privileged handlers or mutating database records.",
   },
@@ -349,7 +349,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     rules: {
       conditions: ["iac/aws/iam/wildcard_action", "iac/aws/iam/wildcard_resource", "iam/wildcard"],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-least-privilege-iam-policies.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-least-privilege-iam-policies`,
     guidance:
       "Replace wildcard '*' actions and resources with explicit IAM permissions and specific resource ARNs.",
   },
@@ -367,7 +367,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     rules: {
       conditions: ["deps/vulnerability/known_cve", "deps/audit/high_severity", "deps/vulnerable"],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-known-vulnerable-dependencies.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-known-vulnerable-dependencies`,
     guidance:
       "Upgrade vulnerable dependencies to a patched release version with no known CVE advisories.",
   },
@@ -383,7 +383,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     rules: {
       conditions: ["docker/image/tag_latest", "docker/image/unpinned_digest", "docker/unpinned"],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/block-unpinned-docker-base-images.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/block-unpinned-docker-base-images`,
     guidance:
       "Pin Docker base images to explicit version tags and sha256 digests (e.g. node:20.12.0-alpine@sha256:...) to ensure reproducible builds.",
   },
@@ -406,7 +406,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "xss/inner_html",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/prevent-unsafe-dom-injection-xss.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/prevent-unsafe-dom-injection-xss`,
     guidance:
       "Sanitize untrusted HTML with DOMPurify before rendering, or prefer React/JSX text nodes which are automatically escaped.",
   },
@@ -422,7 +422,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     rules: {
       conditions: ["http/headers/missing_csp", "http/headers/csp_unsafe_inline", "csp/missing"],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-content-security-policy-headers.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-content-security-policy-headers`,
     guidance:
       "Set a strict Content-Security-Policy header without 'unsafe-inline' or 'unsafe-eval', using cryptographically secure nonces for inline scripts.",
   },
@@ -444,7 +444,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "http/no_tls",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/block-plaintext-http-endpoints.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/block-plaintext-http-endpoints`,
     guidance:
       "Use encrypted https:// protocols and TLS 1.3 for all outbound API communication, webhooks, and service endpoints.",
   },
@@ -466,7 +466,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
         "audit/missing",
       ],
     },
-    helpUrl: `${GITHUB_DOCS_BASE_URL}/require-audit-logging-for-privileged-actions.md`,
+    helpUrl: `${GITHUB_DOCS_BASE_URL}/require-audit-logging-for-privileged-actions`,
     guidance:
       "Emit an immutable audit log record containing acting user ID, timestamp, target resource, and mutated state for administrative actions.",
   },
