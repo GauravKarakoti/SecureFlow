@@ -46,6 +46,7 @@ import { fetchPullRequestFiles, formatCoverageNotice } from "@/lib/github/pull-r
 import {
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
+  renderCleanScanComment,
   SECUREFLOW_COMMENT_MARKER,
   type ScanReportFinding,
 } from "@/lib/github/scan-report";
@@ -1434,45 +1435,18 @@ export async function runPullRequestScan({
         body: emptyBody,
       });
     } else {
-      const cleanDismissedNotice =
-        suppressedFindings.length > 0
-          ? `\n\n🛡️ **${suppressedFindings.length} previously dismissed** finding(s) were suppressed for this repository.`
-          : "";
-
-      const cleanRuleNotice =
-        ruleSuppressedFindings.length > 0
-          ? `\n\n🛡️ **${ruleSuppressedFindings.length}** finding(s) were suppressed by installation suppression rule(s).`
-          : "";
-
-      const cleanExpiredNotice =
-        scanResult.expiredIgnoreRules && scanResult.expiredIgnoreRules.length > 0
-          ? `\n\n### ⚠️ Expired Ignore Rules (${scanResult.expiredIgnoreRules.length})\n\n` +
-            scanResult.expiredIgnoreRules
-              .map(
-                (r) =>
-                  `- ⚠️ ignore rule \`${r.pattern}\` expired on ${r.expires}${
-                    r.reason ? ` — reason: ${r.reason}` : ""
-                  }`,
-              )
-              .join("\n")
-          : "";
-
-      const cleanDefaultNotice =
-        scanResult.defaultSkippedCount && scanResult.defaultSkippedCount > 0
-          ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
-          : "";
-
-      const cleanBody =
-        `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
-        formatScanMetadata({ commitSha: pullRequest.head?.sha, scanTime }) +
-        `✅ Scan completed successfully. No vulnerabilities found in the **${analyzedFilesCount}** analyzed files.` +
-        cleanDismissedNotice +
-        cleanRuleNotice +
-        cleanExpiredNotice +
-        cleanDefaultNotice +
+      const cleanBody = renderCleanScanComment({
+        analyzedFilesCount,
+        commitSha: pullRequest.head?.sha,
+        scanTime,
+        previouslyDismissedCount: suppressedFindings.length,
+        ruleSuppressedCount: ruleSuppressedFindings.length,
+        expiredIgnoreRules: scanResult.expiredIgnoreRules,
+        defaultSkippedCount: scanResult.defaultSkippedCount,
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
-        (coverageNotice ? `\n\n${coverageNotice}` : "");
+        coverageNotice,
+      });
 
       assertExecution();
 

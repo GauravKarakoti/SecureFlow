@@ -1,0 +1,5 @@
+{
+  "conclusion": "neutral",
+  "title": "Scan Interrupted",
+  "summary": "SecureFlow could not complete the scan because the worker container was stopped.\n\nThe scan worker was terminated (e.g. during deployment, autoscaling, or node drain) before the scan could complete. The scan has been re-queued."
+}
