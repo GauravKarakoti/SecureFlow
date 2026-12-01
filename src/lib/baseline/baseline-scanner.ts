@@ -164,6 +164,7 @@ export async function fetchDefaultBranchFiles(
   },
 ): Promise<BaselineFileItem[]> {
   const { owner, repo, defaultBranch, fileLimit, customIgnores = [] } = options;
+  const successfulFileLimit = clampBaselineFileLimit(fileLimit);
 
   if (!client) {
     return [];
@@ -182,17 +183,17 @@ export async function fetchDefaultBranchFiles(
     const compiledIgnores = compileIgnorePatterns(customIgnores);
 
     // 2. Filter candidate blobs
-    const candidateFiles = tree
-      .filter((node: any) => {
-        if (node.type !== "blob" || typeof node.path !== "string") return false;
-        if (ignoreReasonFor(node.path, compiledIgnores)) return false;
-        return true;
-      })
-      .slice(0, clampBaselineFileLimit(fileLimit));
+    const candidateFiles = tree.filter((node: any) => {
+      if (node.type !== "blob" || typeof node.path !== "string") return false;
+      if (ignoreReasonFor(node.path, compiledIgnores)) return false;
+      return true;
+    });
 
     // 3. Retrieve content for each file
     const results: BaselineFileItem[] = [];
     for (const item of candidateFiles) {
+      // A failed or non-file response must not use one of the successful-file slots.
+      if (results.length >= successfulFileLimit) break;
       try {
         const contentRes = await client.rest.repos.getContent({
           owner,
