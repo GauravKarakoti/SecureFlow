@@ -437,9 +437,10 @@ For a tracked `pull_request` event, the handler:
 
 Repositories with **Publish findings to GitHub Code Scanning** opted in push scan results directly to GitHub's **Security → Code scanning alerts** tab:
 
-- **Format**: SARIF 2.1.0 (gzipped JSON), generated via `buildSarifDocument`.
-- **Tool driver**: `SecureFlow` with deterministic rule IDs (`ruleIdFor`) and stable partial fingerprints (`secureflow/finding/v1`) to prevent alert duplication across commit scans.
+- **Format**: SARIF 2.1.0 (gzipped JSON), generated via `buildSarifDocument` (`$schema`: `https://json.schemastore.org/sarif-2.1.0.json`).
+- **Tool driver**: `SecureFlow` with deterministic rule IDs (`ruleIdFor`), severity level mapping (`CRITICAL`/`HIGH` → `error`, `MEDIUM` → `warning`, `LOW` → `note`), masked code snippets (`region.snippet.text`), originating policy metadata (`properties.policy`), and stable partial fingerprints (`secureflow/finding/v1`) to prevent alert duplication across commit scans.
 - **Secret Redaction**: Finding messages, snippets, and descriptions pass through `maskFindingText`, ensuring raw API keys and secrets are replaced with `[REDACTED_BY_THE_PROFESSOR]`.
+- **CLI Export**: Local scans can also emit the same SARIF 2.1.0 structure to disk with `npx secureflow scan --format sarif -o results.sarif`.
 - **Fault-tolerance**: Failures due to missing GitHub App permissions (`security_events: write`) or disabled Advanced Security (403/404) do not fail the scan check run; a warning is persisted to `Repository.codeScanningWarning` and displayed on the repository card in Settings.
 
 #### Required environment variables

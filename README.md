@@ -188,6 +188,18 @@ jobs:
 | `has-findings`     | Boolean flag indicating whether any findings were detected | `true`                     |
 | `sarif-file`       | File path to the generated SARIF report file               | `secureflow-results.sarif` |
 
+### GitHub Code Scanning & SARIF 2.1.0 Export
+
+SecureFlow serializes findings to **SARIF 2.1.0** (`https://json.schemastore.org/sarif-2.1.0.json`) for native alert tracking in GitHub's **Security → Code scanning alerts** tab:
+
+- **Severity Mapping**: `CRITICAL` and `HIGH` map to `error`, `MEDIUM` maps to `warning`, and `LOW` / `INFO` map to `note` alongside numeric `security-severity` scores.
+- **Stable Fingerprints & Redaction**: Every finding includes stable `partialFingerprints` so re-scanning unchanged code does not duplicate alerts, and secrets in messages and `region.snippet.text` are automatically masked before serialization.
+- **Pull Request Automatic Upload**: Grant the GitHub App `Code scanning alerts: Read and write` (`security_events: write`) and enable **Publish findings to GitHub Code Scanning** for the repository in `/dashboard/settings`.
+- **CLI Export**: Export SARIF 2.1.0 from any local or CI scan using:
+  ```bash
+  npx secureflow scan --format sarif -o results.sarif
+  ```
+
 ---
 
 ## 🧠 The Blueprint (How It Works)
