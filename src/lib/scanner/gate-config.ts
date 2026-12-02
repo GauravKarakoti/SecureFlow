@@ -18,6 +18,7 @@ import {
   DEFAULT_MIN_COMMENT_CONFIDENCE,
 } from "@/lib/confidence";
 import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
+import { DEFAULT_JWT_MAX_EXPIRY_SECONDS, parseJwtDurationSeconds } from "@/lib/rules/jwt-rules";
 import { normalizePresetIds } from "@/lib/policies/presets";
 
 export { type PolicyScopeRule, type IacExceptionConfig };
@@ -297,6 +298,11 @@ export interface GateConfig {
   defaultCredentialRulesEnabled?: boolean;
   errorStackDebugRulesEnabled?: boolean;
   redosRulesEnabled?: boolean;
+  pathTraversalRulesEnabled?: boolean;
+  /** Toggle deterministic JWT misuse security rules (#2134). Default true. */
+  jwtRulesEnabled?: boolean;
+  /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
+  jwtMaxExpirySeconds?: number;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -375,6 +381,22 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  pathTraversal?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  jwt?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        maxExpirySeconds?: number;
+        maxExpiry?: string | number;
+      };
   [ruleName: string]: unknown;
 }
 
@@ -435,6 +457,29 @@ export interface SecureFlowConfig {
         enabled?: boolean;
         disabled?: string[];
         disabledRules?: string[];
+      };
+  redos?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  pathTraversal?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  jwt?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        maxExpirySeconds?: number;
+        maxExpiry?: string | number;
       };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
@@ -603,6 +648,14 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
   // #2132: ReDoS rules checks
   const sameRedos = gate.redosRulesEnabled === undefined || gate.redosRulesEnabled === true;
+  // #2133: path traversal and zip slip rules checks
+  const samePathTraversal =
+    gate.pathTraversalRulesEnabled === undefined || gate.pathTraversalRulesEnabled === true;
+  // #2134: JWT misuse rules checks
+  const sameJwt =
+    (gate.jwtRulesEnabled === undefined || gate.jwtRulesEnabled === true) &&
+    (gate.jwtMaxExpirySeconds === undefined ||
+      gate.jwtMaxExpirySeconds === DEFAULT_JWT_MAX_EXPIRY_SECONDS);
   const noUnicodeAllowPatterns =
     !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
@@ -634,6 +687,8 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameDefaultCredentials &&
     sameErrorStackDebug &&
     sameRedos &&
+    samePathTraversal &&
+    sameJwt &&
     noUnicodeAllowPatterns &&
     noDisabledRules
   );
@@ -1247,6 +1302,51 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let pathTraversalRulesEnabled: boolean | undefined = undefined;
+  const rawPathTraversal =
+    root.pathTraversal ??
+    (root as Record<string, unknown>).pathTraversalRules ??
+    (root as Record<string, unknown>).zipSlip ??
+    gateObj.pathTraversal ??
+    (gateObj as Record<string, unknown>).pathTraversalRules ??
+    (gateObj as Record<string, unknown>).zipSlip ??
+    rawRulesObj?.pathTraversal ??
+    (rawRulesObj as Record<string, unknown>)?.pathTraversalRules ??
+    (rawRulesObj as Record<string, unknown>)?.zipSlip;
+  if (rawPathTraversal === false || gateObj.pathTraversalRulesEnabled === false) {
+    pathTraversalRulesEnabled = false;
+  } else if (
+    typeof rawPathTraversal === "object" &&
+    rawPathTraversal !== null &&
+    !Array.isArray(rawPathTraversal)
+  ) {
+    if ((rawPathTraversal as Record<string, unknown>).enabled === false) {
+      pathTraversalRulesEnabled = false;
+    }
+  }
+
+  // #2134: rules.jwt / rules.jwtRules configuration
+  let jwtRulesEnabled: boolean | undefined = undefined;
+  let jwtMaxExpirySeconds: number | undefined = undefined;
+  const rawJwt = rawRulesObj?.jwt ?? rawRulesObj?.jwtRules;
+  if (typeof rawJwt === "boolean") {
+    jwtRulesEnabled = rawJwt;
+  } else if (rawJwt && typeof rawJwt === "object" && !Array.isArray(rawJwt)) {
+    const jwtObj = rawJwt as Record<string, unknown>;
+    if (typeof jwtObj.enabled === "boolean") {
+      jwtRulesEnabled = jwtObj.enabled;
+    }
+    const rawLimit = jwtObj.maxExpirySeconds ?? jwtObj.maxExpiry;
+    if (typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0) {
+      jwtMaxExpirySeconds = Math.floor(rawLimit);
+    } else if (typeof rawLimit === "string") {
+      const parsedLimit = parseJwtDurationSeconds(rawLimit);
+      if (parsedLimit !== null && Number.isFinite(parsedLimit) && parsedLimit > 0) {
+        jwtMaxExpirySeconds = Math.floor(parsedLimit);
+      }
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1343,6 +1443,20 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawRedos as Record<string, unknown>).disabledRules);
   }
 
+  if (
+    typeof rawPathTraversal === "object" &&
+    rawPathTraversal !== null &&
+    !Array.isArray(rawPathTraversal)
+  ) {
+    collectRules((rawPathTraversal as Record<string, unknown>).disabled);
+    collectRules((rawPathTraversal as Record<string, unknown>).disabledRules);
+  }
+
+  if (typeof rawJwt === "object" && rawJwt !== null && !Array.isArray(rawJwt)) {
+    collectRules((rawJwt as Record<string, unknown>).disabled);
+    collectRules((rawJwt as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1366,7 +1480,12 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "errorStack" &&
         key !== "errorExposure" &&
         key !== "redos" &&
-        key !== "redosRules"
+        key !== "redosRules" &&
+        key !== "pathTraversal" &&
+        key !== "pathTraversalRules" &&
+        key !== "zipSlip" &&
+        key !== "jwt" &&
+        key !== "jwtRules"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1570,6 +1689,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(defaultCredentialRulesEnabled !== undefined ? { defaultCredentialRulesEnabled } : {}),
     ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
     ...(redosRulesEnabled !== undefined ? { redosRulesEnabled } : {}),
+    ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
+    ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
+    ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -1876,6 +1998,64 @@ export function resolveRedosRuleOptions(config?: GateConfig | null): {
   return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic path traversal and zip slip rules from repository gate configuration (#2133).
+ */
+export function resolvePathTraversalRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.pathTraversalRulesEnabled === false ||
+    disabled.includes("path-traversal") ||
+    disabled.includes("pathTraversal") ||
+    disabled.includes("pathTraversalRules") ||
+    disabled.includes("zip-slip") ||
+    disabled.includes("zipSlip");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic JWT misuse security rules from repository gate configuration (#2134).
+ */
+export function resolveJwtRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  maxExpirySeconds: number;
+} {
+  if (!config) {
+    return {
+      enabled: true,
+      disabledRules: [],
+      maxExpirySeconds: DEFAULT_JWT_MAX_EXPIRY_SECONDS,
+    };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.jwtRulesEnabled === false ||
+    disabled.includes("jwt") ||
+    disabled.includes("jwt-rules") ||
+    disabled.includes("jwtRules");
+  const maxExpirySeconds =
+    typeof config.jwtMaxExpirySeconds === "number" &&
+    Number.isFinite(config.jwtMaxExpirySeconds) &&
+    config.jwtMaxExpirySeconds > 0
+      ? config.jwtMaxExpirySeconds
+      : DEFAULT_JWT_MAX_EXPIRY_SECONDS;
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    maxExpirySeconds,
   };
 }
 
