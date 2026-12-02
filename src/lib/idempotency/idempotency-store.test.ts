@@ -245,4 +245,25 @@ describe("API Idempotency-Key store & endpoints (#2138)", () => {
     expect(computeStableDeliveryId("wh_other_2", envelope.id)).not.toBe(expectedDeliveryId);
     expect(hashIdempotencyBody({ a: 1, b: 2 })).toBe(hashIdempotencyBody({ b: 2, a: 1 }));
   });
+
+  it("reuses client Idempotency-Key across identical retries and rotates on payload changes", async () => {
+    const { resolveClientIdempotencyKey } = await import("./client-key");
+    const ref: { current: { signature: string; key: string } | null } = { current: null };
+
+    const k1 = resolveClientIdempotencyKey(
+      ref,
+      JSON.stringify({ name: "CI", scopes: ["scans:write"] }),
+    );
+    const kRetry = resolveClientIdempotencyKey(
+      ref,
+      JSON.stringify({ name: "CI", scopes: ["scans:write"] }),
+    );
+    expect(kRetry).toBe(k1);
+
+    const kChanged = resolveClientIdempotencyKey(
+      ref,
+      JSON.stringify({ name: "CI-2", scopes: ["scans:write"] }),
+    );
+    expect(kChanged).not.toBe(k1);
+  });
 });
