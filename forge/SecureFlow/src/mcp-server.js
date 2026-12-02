@@ -10,6 +10,7 @@ import {
   correlateConfluenceDecisions,
   evaluateReleaseReadiness,
   postRemediationChecklist,
+  pushTeamworkContext,
   queryTeamworkContext,
   triageSecurityContext,
 } from "./rovo-actions.js";
@@ -68,6 +69,26 @@ export const MCP_TOOLS = [
       required: ["entityRef"],
     },
     execute: (args, deps) => queryTeamworkContext({ payload: args }, deps),
+  },
+  {
+    name: "push-teamwork-context",
+    description:
+      "Pushes structured SecureFlow security findings and risk verdict nodes/relationships to Jira, Confluence, or a connected Teamwork Graph datasource.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityRef: {
+          type: "string",
+          description: "Jira issue key, Confluence page ID, or repository target to enrich",
+        },
+        summary: {
+          type: "string",
+          description: "Optional custom risk summary annotation",
+        },
+      },
+      required: ["entityRef"],
+    },
+    execute: (args, deps) => pushTeamworkContext({ payload: args }, deps),
   },
   {
     name: "correlate-confluence-decisions",

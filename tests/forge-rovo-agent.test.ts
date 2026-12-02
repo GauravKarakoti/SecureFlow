@@ -5,10 +5,13 @@ import { validate as validateForgeManifest } from "@forge/manifest";
 import {
   MCP_TOOLS,
   assignSecurityFollowup,
+  connectorLifecycle,
   correlateConfluenceDecisions,
+  createPanelResolver,
   evaluateReleaseReadiness,
   handleMcpRequest,
   postRemediationChecklist,
+  pushTeamworkContext,
   queryTeamworkContext,
   triageSecurityContext,
 } from "../forge/SecureFlow/src/index.js";
@@ -405,7 +408,13 @@ describe("Forge Rovo Assignable Agent (#2216)", () => {
           function: string;
         }>;
         "rovo:mcp"?: Array<{ key: string; tools: string[] }>;
+        "jira:issuePanel"?: Array<{ key: string }>;
+        "confluence:contentBylineItem"?: Array<{ key: string }>;
         function?: Array<{ key: string; handler: string }>;
+      };
+      permissions?: {
+        scopes?: string[];
+        external?: { fetch?: { backend?: Array<{ address: string }> } };
       };
     };
 
@@ -417,14 +426,40 @@ describe("Forge Rovo Assignable Agent (#2216)", () => {
       "remediation-handoff",
     ]);
 
+    expect(yaml.modules?.["jira:issuePanel"]?.[0]?.key).toBe("secureflow-issue-context-panel");
+    expect(yaml.modules?.["confluence:contentBylineItem"]?.[0]?.key).toBe(
+      "secureflow-confluence-byline",
+    );
+
     const actions = yaml.modules?.action ?? [];
-    expect(actions.length).toBe(6);
-    for (const action of actions) {
+    expect(actions.length).toBe(7);
+    const rovoOutputActions = actions.filter((item) => item.key !== "push-teamwork-context");
+    expect(rovoOutputActions.length).toBe(6);
+    for (const action of rovoOutputActions) {
       expect(action.inputs).toBeDefined();
       expect(action.outputs).toBeDefined();
       expect(action.outputContext?.outputDomain).toBe("security");
       expect(agent?.actions).toContain(action.key);
     }
+    expect(agent?.actions).toContain("push-teamwork-context");
+
+    expect(yaml.permissions?.scopes).toEqual(
+      expect.arrayContaining([
+        "read:jira-work",
+        "write:jira-work",
+        "read:jira-user",
+        "read:issue.remote-link:jira",
+        "write:issue.remote-link:jira",
+        "read:graph:goal:atlassian",
+        "read:graph:team:atlassian",
+        "read:graph:repository:external",
+        "read:page:confluence",
+        "write:page:confluence",
+      ]),
+    );
+    expect(yaml.permissions?.external?.fetch?.backend).toEqual([
+      { address: "https://secure-flow-six.vercel.app" },
+    ]);
 
     const skillKeys = yaml.modules?.["rovo:skill"] ?? [];
     for (const skill of skillKeys) {
@@ -555,7 +590,7 @@ describe("Forge Rovo Assignable Agent (#2216)", () => {
       { forgeApi: graphError.forgeApi },
     );
     expect(resDegraded.ok).toBe(true);
-    expect(resDegraded.jiraCount).toBe(1);
+    expect(resDegraded.jiraCount).toBe(2);
     expect(resDegraded.graphRelationsCount).toBe(0);
     expect(resDegraded.contextSummary).toContain("HTTP 500");
   });
@@ -708,7 +743,7 @@ describe("Forge Rovo Assignable Agent (#2216)", () => {
     expect(readiness.blockingFactors).toBe("None");
   });
 
-  it("exposes all 6 actions over MCP JSON-RPC 2.0 and validates arguments", async () => {
+  it("exposes all 7 actions over MCP JSON-RPC 2.0 and validates arguments", async () => {
     const mock = createMockForgeEnvironment();
 
     const listRes = await handleMcpRequest(
@@ -720,7 +755,10 @@ describe("Forge Rovo Assignable Agent (#2216)", () => {
     );
     expect(listRes.statusCode).toBe(200);
     const listBody = JSON.parse(listRes.body);
-    expect(listBody.result.tools).toHaveLength(6);
+    expect(listBody.result.tools).toHaveLength(7);
+    expect(listBody.result.tools.map((t: { name: string }) => t.name)).toContain(
+      "push-teamwork-context",
+    );
 
     const invalidTypeRes = await handleMcpRequest(
       {
@@ -823,5 +861,43 @@ describe("Forge Rovo Assignable Agent (#2216)", () => {
       { forgeApi: mock.forgeApi },
     );
     assertMatchesManifestOutputs(actionMap, "assign-security-followup", res6);
+  });
+
+  it("preserves #2215 pushTeamworkContext, connectorLifecycle, and createPanelResolver exports", async () => {
+    const mock = createMockForgeEnvironment();
+    const kvsStore = new Map<string, unknown>();
+    const kvsSecrets = new Map<string, string>();
+    const kvsClient = {
+      get: async (key: string) => kvsStore.get(key),
+      set: async (key: string, val: unknown) => {
+        kvsStore.set(key, val);
+      },
+      getSecret: async (key: string) => kvsSecrets.get(key),
+      setSecret: async (key: string, val: string) => {
+        kvsSecrets.set(key, val);
+      },
+    };
+    const setObjects = vi.fn(async () => ({
+      success: true,
+      results: { accepted: [{ entityId: { id: "secureflow-finding-1" } }], rejected: [] },
+    }));
+
+    const lifecycle = await connectorLifecycle(
+      { connectionId: "conn-rovo-1", eventType: "CONNECTED" },
+      { kvsClient: kvsClient as never },
+    );
+    expect(lifecycle).toEqual({ ok: true, connected: true, connectionId: "conn-rovo-1" });
+
+    const pushed = await pushTeamworkContext(
+      { payload: { entityRef: "SEC-42", summary: "Rovo verified" }, context: { cloudId: "c1" } },
+      {
+        api: mock.forgeApi as never,
+        kvsClient: kvsClient as never,
+        graphClient: { setObjects } as never,
+        env: {},
+      },
+    );
+    expect(pushed.ok).toBe(true);
+    expect(typeof createPanelResolver).toBe("function");
   });
 });
