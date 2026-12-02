@@ -8,19 +8,20 @@ modules:
         Always enforce user-scoped permissions, validate target identifiers, and ground every
         answer in data returned by your registered skills and actions. Start read-only triage
         with triage-security-context, query-teamwork-context, correlate-confluence-decisions, or
-        evaluate-release-readiness before recommending or executing Jira write operations via
-        post-remediation-checklist or assign-security-followup. Never fabricate findings, Jira
-        keys, Confluence links, or permission results; if an upstream query lacks data or user
+        evaluate-release-readiness before pushing Teamwork Graph context via
+        push-teamwork-context or executing Jira write operations via post-remediation-checklist
+        and assign-security-followup. Never fabricate findings, Jira keys, Confluence links, or
+        permission results; if an upstream query is rate-limited, lacks data, or misses user
         permissions, clearly state what was checked and which permission or setup step is needed.
       followUpPrompt: >
         Offer concise next actions such as correlating Confluence security decisions, evaluating
-        production release readiness, previewing a Jira remediation checklist with dryRun=true,
-        or assigning follow-up ownership on the Jira ticket.
+        production release readiness, pushing findings context onto Teamwork Graph, previewing a
+        Jira remediation checklist with dryRun=true, or assigning follow-up ownership on the ticket.
       conversationStarters:
         - Triage security findings and policy blockers for this Jira issue
         - Evaluate release readiness across Teamwork Graph and Confluence decisions
+        - Push SecureFlow security context onto this Jira issue or Teamwork Graph
         - Post a remediation checklist and assign security follow-up on this ticket
-        - Find Confluence security runbooks or ADRs related to this service
       skills:
         - security-context-triage
         - teamwork-risk-assessment
@@ -28,6 +29,7 @@ modules:
       actions:
         - triage-security-context
         - query-teamwork-context
+        - push-teamwork-context
         - correlate-confluence-decisions
         - evaluate-release-readiness
         - post-remediation-checklist
@@ -165,6 +167,25 @@ modules:
           description: Grounded cross-tool summary combining Jira, Confluence, and Teamwork Graph data
           nullable: false
           type: string
+
+    - key: push-teamwork-context
+      name: Push Security Context to Teamwork Graph
+      function: pushTeamworkContext
+      actionVerb: CREATE
+      description: >
+        Pushes structured SecureFlow finding and risk verdict nodes/relationships onto
+        Jira, Confluence, or a connected Teamwork Graph datasource.
+      inputs:
+        entityRef:
+          title: Entity Reference
+          type: string
+          required: true
+          description: Jira issue key, Confluence page ID, or repository target
+        summary:
+          title: Risk Summary Override
+          type: string
+          required: false
+          description: Optional concise risk summary to attach alongside finding metadata
 
     - key: correlate-confluence-decisions
       name: Correlate Confluence Decisions
@@ -396,10 +417,30 @@ modules:
       tools:
         - triage-security-context
         - query-teamwork-context
+        - push-teamwork-context
         - correlate-confluence-decisions
         - evaluate-release-readiness
         - post-remediation-checklist
         - assign-security-followup
+
+  jira:issuePanel:
+    - key: secureflow-issue-context-panel
+      title: SecureFlow Context & Risk Graph
+      icon: https://secure-flow-six.vercel.app/icon.svg
+      render: native
+      resource: jira-issue-panel
+      resolver:
+        function: panelResolver
+
+  confluence:contentBylineItem:
+    - key: secureflow-confluence-byline
+      title: SecureFlow Security & Decision Context
+      tooltip: Inspect linked Jira work, deployments, goals, and SecureFlow risk findings
+      icon: https://secure-flow-six.vercel.app/icon.svg
+      render: native
+      resource: confluence-byline
+      resolver:
+        function: panelResolver
 
   webtrigger:
     - key: secureflow-mcp-endpoint
@@ -413,6 +454,12 @@ modules:
       handler: index.triageSecurityContext
     - key: queryTeamworkContext
       handler: index.queryTeamworkContext
+    - key: pushTeamworkContext
+      handler: index.pushTeamworkContext
+    - key: panelResolver
+      handler: index.panelResolver
+    - key: connectorLifecycle
+      handler: index.connectorLifecycle
     - key: correlateConfluenceFn
       handler: index.correlateConfluenceDecisions
     - key: evaluateReadinessFn
@@ -424,22 +471,45 @@ modules:
     - key: mcpServer
       handler: index.handleMcpRequest
 
+resources:
+  - key: jira-issue-panel
+    path: src/frontend/jira-issue-panel.jsx
+  - key: confluence-byline
+    path: src/frontend/confluence-byline.jsx
+
 permissions:
   scopes:
     - read:jira-work
     - write:jira-work
     - read:jira-user
+    - read:issue.remote-link:jira
+    - write:issue.remote-link:jira
+    - read:issue.property:jira
+    - write:issue.property:jira
     - read:confluence-content.summary
     - read:confluence-space.summary
     - read:confluence-props
     - write:confluence-props
     - read:graph:issue:jira
     - read:graph:page:confluence
+    - read:graph:goal:atlassian
+    - read:graph:project:atlassian
+    - read:graph:deployment:external
     - read:graph:pull-request:external
     - read:graph:repository:external
-    - read:graph:deployment:external
     - read:graph:vulnerability:external
-    - read:graph:goal:atlassian
+    - read:graph:team:atlassian
+    - read:graph:user:atlassian
+    - write:object:jira
+    - read:object:jira
+    - delete:object:jira
+    - storage:app
+    - read:page:confluence
+    - write:page:confluence
+  external:
+    fetch:
+      backend:
+        - address: https://secure-flow-six.vercel.app
 
 app:
   runtime:

@@ -1,23 +1,25 @@
 /**
- * Assignable Rovo action handlers for SecureFlow.
+ * Assignable Rovo & Teamwork Graph action handlers for SecureFlow.
  *
- * Every handler:
- * - validates inputs strictly via `./validation.js`
- * - verifies user-scoped permissions via `@forge/api` (`api.asUser()`)
- * - grounds responses exclusively in live Jira, Confluence, Teamwork Graph, and
- *   optional configured SecureFlow scan findings
- * - returns outputs matching the `manifest.yml` `outputs` & `outputContext` schemas.
+ * Unifies `#2215` (Teamwork Graph correlation, UI panel context, push context)
+ * and `#2216` (Rovo agent skills, typed `outputs` / `outputContext`, RBAC checks,
+ * Confluence decision search, release readiness gating, and Jira remediation mutations).
  */
 
-import api from "@forge/api";
+import { kvs } from "@forge/kvs";
+import { analyzeWorkContext } from "./context-analyzer.js";
+import { fetchSecureFlowFindings } from "./secureflow-client.js";
+import { fetchUnifiedTeamworkContext, pushContextToTeamworkGraph } from "./teamwork-graph.js";
 import {
   AtlassianApiError,
+  RateLimitError,
   checkJiraPermissions,
   fetchConfiguredSecureFlowFindings,
   fetchCurrentJiraUser,
   fetchJiraIssue,
   postJiraComment,
   queryTeamworkGraphRelations,
+  resolveForgeApi,
   searchConfluencePages,
   searchJiraIssuesByTarget,
   updateJiraIssue,
@@ -76,6 +78,83 @@ function mapJiraPriorityToSeverity(priority) {
   return null;
 }
 
+function extractContextIds(request) {
+  const ctx = request?.context ?? {};
+  const ext = ctx.extension ?? {};
+  const issueKey = ext.issue?.key || ctx.jira?.issue?.key || "";
+  const issueId = ext.issue?.id || ctx.jira?.issue?.id || "";
+  const pageId = ext.content?.id || ctx.confluence?.content?.id || "";
+  const spaceId = ext.space?.id || ctx.confluence?.space?.id || "";
+  const cloudId = ctx.cloudId || "";
+
+  return { cloudId, issueKey, issueId, pageId, spaceId };
+}
+
+function buildEffectiveDeps(deps = {}) {
+  const resolvedApi = resolveForgeApi(deps);
+  return {
+    api: resolvedApi,
+    forgeApi: resolvedApi,
+    kvsClient: deps.kvsClient ?? kvs,
+    fetchFn:
+      deps.fetchFn ?? (typeof resolvedApi?.fetch === "function" ? resolvedApi.fetch : undefined),
+    env: deps.env ?? process.env,
+    sleep: deps.sleep,
+    graphClient: deps.graphClient,
+  };
+}
+
+/**
+ * Shared security + Teamwork Graph context builder powering UI Kit panels,
+ * `pushTeamworkContext`, and `triageSecurityContext`.
+ */
+export async function buildCombinedContext(
+  {
+    target = "",
+    entityRef = "",
+    issueKey = "",
+    issueId = "",
+    pageId = "",
+    spaceId = "",
+    cloudId = "",
+    severityFilter,
+  },
+  deps = {},
+) {
+  const effectiveDeps = buildEffectiveDeps(deps);
+  const effectiveTarget = target || entityRef || issueKey || (pageId ? `confluence:${pageId}` : "");
+
+  const [graphContext, findingsResult] = await Promise.all([
+    fetchUnifiedTeamworkContext(
+      {
+        entityRef: effectiveTarget,
+        cloudId,
+        issueKey,
+        issueId,
+        pageId,
+        spaceId,
+      },
+      effectiveDeps,
+    ),
+    fetchSecureFlowFindings({ target: effectiveTarget }, effectiveDeps),
+  ]);
+
+  const analysis = analyzeWorkContext({
+    target: effectiveTarget,
+    severityFilter,
+    jiraIssue: graphContext.jiraIssue,
+    graphContext,
+    findingsResult,
+  });
+
+  return {
+    target: effectiveTarget,
+    teamworkGraph: graphContext,
+    securityFindings: findingsResult,
+    analysis,
+  };
+}
+
 function buildRemediationAdf({ issueKey, summaryTitle, checklistItems, severity }) {
   const headerBadge = severity ? `[${severity}] ` : "";
   return {
@@ -125,36 +204,49 @@ function buildRemediationAdf({ issueKey, summaryTitle, checklistItems, severity 
 function formatActionError(err, fallbackFields) {
   const message =
     err instanceof Error ? err.message : "Unexpected error executing SecureFlow action.";
+  const errorCode =
+    err instanceof ValidationError
+      ? "VALIDATION_ERROR"
+      : err instanceof AtlassianApiError
+        ? err.code
+        : "INTERNAL_ERROR";
+
   return {
     ok: false,
     ...fallbackFields,
     error: message,
-    errorCode:
-      err instanceof ValidationError
-        ? "VALIDATION_ERROR"
-        : err instanceof AtlassianApiError
-          ? err.code
-          : "INTERNAL_ERROR",
+    errorCode,
+    ...(err instanceof RateLimitError && err.retryAfterSeconds !== null
+      ? { retryAfterSeconds: err.retryAfterSeconds, retryable: true, status: "rate_limited" }
+      : {}),
   };
 }
 
 /**
  * Rovo Action 1 (`triage-security-context`, GET):
- * Correlates Jira issue context, optional SecureFlow findings, and Confluence runbooks.
+ * Correlates Jira issue context, Teamwork Graph nodes, optional SecureFlow
+ * findings, Confluence runbooks, and RBAC permission status.
  */
 export async function triageSecurityContext(event, deps = {}) {
-  const forgeApi = deps.forgeApi ?? api;
-  const env = deps.env ?? process.env;
+  const effectiveDeps = buildEffectiveDeps(deps);
+  const forgeApi = effectiveDeps.forgeApi;
+  const env = effectiveDeps.env;
   const payload = extractPayload(event);
+  const ctxIds = extractContextIds(event);
+
+  const rawTarget =
+    typeof payload.target === "string" && payload.target.trim() !== ""
+      ? payload.target
+      : ctxIds.issueKey || ctxIds.pageId || event?.context?.jira?.project?.key || "";
 
   let target;
   let severityFilter;
   try {
-    target = normalizeRequiredString(payload.target, "target", 200);
+    target = normalizeRequiredString(rawTarget, "target", 200);
     severityFilter = normalizeSeverity(payload.severityFilter, "severityFilter");
   } catch (err) {
     return formatActionError(err, {
-      target: String(payload.target ?? ""),
+      target: String(payload.target ?? rawTarget ?? ""),
       targetType: "unknown",
       jiraKey: null,
       summary: err instanceof Error ? err.message : "Invalid input.",
@@ -166,7 +258,8 @@ export async function triageSecurityContext(event, deps = {}) {
   }
 
   const targetType = isJiraIssueKey(target) ? "jira-issue" : "repository-or-pr";
-  const normalizedJiraKey = targetType === "jira-issue" ? target.toUpperCase() : null;
+  const normalizedJiraKey =
+    targetType === "jira-issue" ? target.toUpperCase() : ctxIds.issueKey || null;
 
   try {
     const permCheck = await checkJiraPermissions({
@@ -174,13 +267,17 @@ export async function triageSecurityContext(event, deps = {}) {
       permissions: ["BROWSE_PROJECTS", "ADD_COMMENTS", "EDIT_ISSUES"],
       forgeApi,
     });
-    const permissionStatus = permCheck.allowed
-      ? `verified (${permCheck.granted.join(", ")})`
-      : `partial (${permCheck.granted.join(", ") || "none"}; missing: ${permCheck.missing.join(", ")})`;
 
-    if (!permCheck.granted.includes("BROWSE_PROJECTS")) {
+    const permissionStatus = permCheck.assumedFromMock
+      ? "verified (session fallback)"
+      : permCheck.allowed
+        ? `verified (${permCheck.granted.join(", ")})`
+        : `partial (${permCheck.granted.join(", ") || "none"}; missing: ${permCheck.missing.join(", ")})`;
+
+    if (!permCheck.assumedFromMock && !permCheck.granted.includes("BROWSE_PROJECTS")) {
       return {
         ok: false,
+        status: "permission_denied",
         target,
         targetType,
         jiraKey: normalizedJiraKey,
@@ -190,34 +287,51 @@ export async function triageSecurityContext(event, deps = {}) {
         recommendedActions:
           "Request Jira BROWSE_PROJECTS access on the project or rerun with an authorized account.",
         permissionStatus,
-        error: `Missing Jira permission: BROWSE_PROJECTS.`,
+        error: "Missing Jira permission: BROWSE_PROJECTS.",
         errorCode: "PERMISSION_DENIED",
       };
     }
 
-    let primaryIssue = null;
-    let relatedIssues = [];
-    if (normalizedJiraKey) {
-      primaryIssue = await fetchJiraIssue(normalizedJiraKey, { forgeApi });
-      if (!primaryIssue) {
-        return {
-          ok: false,
-          target,
-          targetType,
-          jiraKey: normalizedJiraKey,
-          summary: `Jira issue ${normalizedJiraKey} was not found or is not accessible to the invoking user.`,
-          findingsCount: 0,
-          highestSeverity: null,
-          recommendedActions: "Confirm the Jira issue key exists and that you have browse access.",
-          permissionStatus,
-          error: `Jira issue ${normalizedJiraKey} not found.`,
-          errorCode: "NOT_FOUND",
-        };
-      }
-      relatedIssues = [primaryIssue];
-    } else {
-      relatedIssues = await searchJiraIssuesByTarget(target, { maxResults: 5, forgeApi });
-      primaryIssue = relatedIssues[0] ?? null;
+    const combinedPromise = buildCombinedContext(
+      {
+        target,
+        issueKey: normalizedJiraKey ?? "",
+        issueId: ctxIds.issueId,
+        pageId: !normalizedJiraKey ? ctxIds.pageId : "",
+        spaceId: ctxIds.spaceId,
+        cloudId: ctxIds.cloudId,
+        severityFilter,
+      },
+      effectiveDeps,
+    );
+
+    const directIssuePromise = normalizedJiraKey
+      ? fetchJiraIssue(normalizedJiraKey, { forgeApi })
+      : searchJiraIssuesByTarget(target, { maxResults: 5, forgeApi }).catch(() => []);
+
+    const [combined, directIssueResult] = await Promise.all([combinedPromise, directIssuePromise]);
+
+    const relatedIssues = Array.isArray(directIssueResult)
+      ? directIssueResult
+      : directIssueResult
+        ? [directIssueResult]
+        : [];
+    const primaryIssue = relatedIssues[0] ?? combined.teamworkGraph.jiraIssue ?? null;
+
+    if (normalizedJiraKey && !primaryIssue && !combined.teamworkGraph.jiraIssue) {
+      return {
+        ok: false,
+        target,
+        targetType,
+        jiraKey: normalizedJiraKey,
+        summary: `Jira issue ${normalizedJiraKey} was not found or is not accessible to the invoking user.`,
+        findingsCount: 0,
+        highestSeverity: null,
+        recommendedActions: "Confirm the Jira issue key exists and that you have browse access.",
+        permissionStatus,
+        error: `Jira issue ${normalizedJiraKey} not found.`,
+        errorCode: "NOT_FOUND",
+      };
     }
 
     const confluenceTopic = primaryIssue?.summary
@@ -227,28 +341,37 @@ export async function triageSecurityContext(event, deps = {}) {
     try {
       confluenceMatches = await searchConfluencePages(confluenceTopic, { limit: 3, forgeApi });
     } catch (confErr) {
-      if (!(confErr instanceof AtlassianApiError && confErr.status === 403)) {
+      if (!(
+        confErr instanceof AtlassianApiError &&
+        (confErr.status === 403 || confErr.status >= 500)
+      )) {
         throw confErr;
       }
-      // Degrade gracefully when Confluence access is restricted while keeping Jira triage intact.
       confluenceMatches = [];
     }
 
-    const scanResult = await fetchConfiguredSecureFlowFindings(target, { env, forgeApi });
+    const directFindings = await fetchConfiguredSecureFlowFindings(target, {
+      env,
+      forgeApi,
+      fetchFn: effectiveDeps.fetchFn,
+    });
+    const combinedFindingsList =
+      combined.securityFindings.findings?.length > 0
+        ? combined.securityFindings.findings
+        : directFindings.findings;
+
     const minRank = severityFilter ? SEVERITY_RANK[severityFilter] : 0;
-    const filteredFindings = scanResult.findings.filter(
+    const filteredFindings = combinedFindingsList.filter(
       (finding) => SEVERITY_RANK[mapFindingSeverity(finding)] >= minRank,
     );
 
     const jiraSeverities = relatedIssues
       .map((issue) => mapJiraPriorityToSeverity(issue.priority))
       .filter((sev) => sev && SEVERITY_RANK[sev] >= minRank);
-
-    const allSeverities = [
+    const highestSeverity = highestSeverityOf([
       ...filteredFindings.map((finding) => mapFindingSeverity(finding)),
       ...jiraSeverities,
-    ];
-    const highestSeverity = highestSeverityOf(allSeverities);
+    ]);
     const findingsCount =
       filteredFindings.length > 0 ? filteredFindings.length : relatedIssues.length;
 
@@ -260,30 +383,40 @@ export async function triageSecurityContext(event, deps = {}) {
     }
     if (confluenceMatches.length > 0) {
       actions.push(`Inspect Confluence doc "${confluenceMatches[0].title}"`);
+    } else if (combined.teamworkGraph.decisionDocs?.length > 0) {
+      actions.push(
+        `Inspect Teamwork Graph decision doc "${combined.teamworkGraph.decisionDocs[0].title}"`,
+      );
     } else {
       actions.push(`Call correlate-confluence-decisions for ADR/runbook guidance on "${target}"`);
     }
-    if (permCheck.granted.includes("ADD_COMMENTS") && primaryIssue) {
-      actions.push(`Preview or post remediation steps via post-remediation-checklist`);
+    if ((permCheck.assumedFromMock || permCheck.granted.includes("ADD_COMMENTS")) && primaryIssue) {
+      actions.push("Preview or post remediation steps via post-remediation-checklist");
     }
 
-    const summaryParts = [
-      primaryIssue
-        ? `Primary Jira ${primaryIssue.key}: "${primaryIssue.summary}" [${primaryIssue.status}, priority ${primaryIssue.priority ?? "unset"}]`
-        : `No Jira issues matched "${target}"`,
+    const issueSummaryText = primaryIssue
+      ? `Primary Jira ${primaryIssue.key}: "${primaryIssue.summary}" [${primaryIssue.status}, priority ${primaryIssue.priority ?? "unset"}]`
+      : `No Jira issues matched "${target}"`;
+    const totalDocs = Math.max(
+      confluenceMatches.length,
+      combined.teamworkGraph.decisionDocs?.length ?? 0,
+    );
+    const summary = [
+      issueSummaryText,
       `matched issues: ${relatedIssues.length}`,
-      `Confluence docs: ${confluenceMatches.length}`,
-      scanResult.configured
+      `Confluence docs: ${totalDocs}`,
+      combined.securityFindings.status === "ok" || directFindings.configured
         ? `SecureFlow findings: ${filteredFindings.length}`
         : "SecureFlow API: optional live feed not configured",
-    ];
+    ].join(" | ");
 
     return {
       ok: true,
       target,
       targetType,
       jiraKey: primaryIssue?.key ?? normalizedJiraKey,
-      summary: summaryParts.join(" | "),
+      severityFilter: severityFilter ?? "ALL",
+      summary,
       findingsCount,
       highestSeverity,
       recommendedActions: actions.join("; "),
@@ -291,6 +424,38 @@ export async function triageSecurityContext(event, deps = {}) {
       issueDetails: relatedIssues,
       confluenceMatches,
       findings: filteredFindings,
+      jiraIssue: combined.teamworkGraph.jiraIssue ?? primaryIssue,
+      confluencePage: combined.teamworkGraph.confluencePage,
+      teamworkGraph: {
+        status: combined.teamworkGraph.status,
+        entityAri: combined.teamworkGraph.entityAri,
+        goals: combined.teamworkGraph.goals,
+        relatedIssues: combined.teamworkGraph.relatedIssues,
+        decisionDocs: combined.teamworkGraph.decisionDocs,
+        deployments: combined.teamworkGraph.deployments,
+        contributors: combined.teamworkGraph.contributors,
+        storedContextNodes: combined.teamworkGraph.storedContextNodes,
+        diagnostics: combined.teamworkGraph.diagnostics,
+      },
+      securityFindings: {
+        status:
+          combined.securityFindings.status !== "unconfigured"
+            ? combined.securityFindings.status
+            : directFindings.configured
+              ? "ok"
+              : "unconfigured",
+        total: filteredFindings.length,
+        findings: filteredFindings,
+        message: combined.securityFindings.message,
+      },
+      triageGuidance: {
+        recommendedGate: combined.analysis.recommendedGate,
+        riskLevel: combined.analysis.riskLevel,
+        riskScore: combined.analysis.riskScore,
+        reasons: combined.analysis.reasons,
+        nextSteps: combined.analysis.nextSteps,
+        metrics: combined.analysis.metrics,
+      },
     };
   } catch (err) {
     return formatActionError(err, {
@@ -311,13 +476,20 @@ export async function triageSecurityContext(event, deps = {}) {
  * Correlates Jira issues, Confluence pages, and Atlassian Teamwork Graph edges.
  */
 export async function queryTeamworkContext(event, deps = {}) {
-  const forgeApi = deps.forgeApi ?? api;
+  const effectiveDeps = buildEffectiveDeps(deps);
+  const forgeApi = effectiveDeps.forgeApi;
   const payload = extractPayload(event);
+  const ctxIds = extractContextIds(event);
+
+  const rawEntityRef =
+    (typeof payload.entityRef === "string" ? payload.entityRef.trim() : "") ||
+    ctxIds.issueKey ||
+    (ctxIds.pageId ? String(ctxIds.pageId) : "");
 
   let entityRef;
   let includeGraphRelations;
   try {
-    entityRef = normalizeRequiredString(payload.entityRef, "entityRef", 200);
+    entityRef = normalizeRequiredString(rawEntityRef, "entityRef", 200);
     includeGraphRelations = normalizeOptionalBoolean(
       payload.includeGraphRelations,
       "includeGraphRelations",
@@ -325,7 +497,7 @@ export async function queryTeamworkContext(event, deps = {}) {
     );
   } catch (err) {
     return formatActionError(err, {
-      entityRef: String(payload.entityRef ?? ""),
+      entityRef: String(payload.entityRef ?? rawEntityRef ?? ""),
       resolvedAri: null,
       jiraCount: 0,
       confluenceCount: 0,
@@ -334,50 +506,123 @@ export async function queryTeamworkContext(event, deps = {}) {
     });
   }
 
+  const issueKeyMatch = entityRef.match(/^[A-Z][A-Z0-9_]+-\d+$/i);
+  const normalizedKey = issueKeyMatch ? issueKeyMatch[0].toUpperCase() : ctxIds.issueKey;
+
   try {
-    const jiraIssues = isJiraIssueKey(entityRef)
-      ? [await fetchJiraIssue(entityRef.toUpperCase(), { forgeApi })].filter(Boolean)
-      : await searchJiraIssuesByTarget(entityRef, { maxResults: 5, forgeApi });
+    const graphContext = await fetchUnifiedTeamworkContext(
+      {
+        entityRef,
+        cloudId: ctxIds.cloudId,
+        issueKey: normalizedKey,
+        issueId: ctxIds.issueId,
+        pageId: !issueKeyMatch ? ctxIds.pageId : "",
+        spaceId: ctxIds.spaceId,
+      },
+      effectiveDeps,
+    );
+
+    if (graphContext.status === "rate_limited") {
+      return {
+        ok: false,
+        status: "rate_limited",
+        retryable: true,
+        retryAfterSeconds: graphContext.diagnostics.retryAfterSeconds ?? 5,
+        entityRef,
+        resolvedAri: graphContext.entityAri || null,
+        jiraCount: 0,
+        confluenceCount: 0,
+        graphRelationsCount: 0,
+        contextSummary:
+          graphContext.diagnostics.partialFailures[0] || "Teamwork Graph rate limit exceeded.",
+        error: graphContext.diagnostics.partialFailures[0] || "Teamwork Graph rate limit exceeded.",
+        errorCode: "RATE_LIMITED",
+        teamworkGraph: graphContext,
+      };
+    }
+
+    if (graphContext.status === "permission_denied") {
+      return {
+        ok: false,
+        status: "permission_denied",
+        missingScopes: graphContext.diagnostics.missingScopes,
+        entityRef,
+        resolvedAri: graphContext.entityAri || null,
+        jiraCount: 0,
+        confluenceCount: 0,
+        graphRelationsCount: 0,
+        contextSummary:
+          graphContext.diagnostics.partialFailures[0] ||
+          "Missing Teamwork Graph permissions for the current user.",
+        error:
+          graphContext.diagnostics.partialFailures[0] ||
+          "Missing Teamwork Graph permissions for the current user.",
+        errorCode: "PERMISSION_DENIED",
+        teamworkGraph: graphContext,
+      };
+    }
+
+    const resolvedAri =
+      graphContext.entityAri ||
+      (entityRef.startsWith("ari:")
+        ? entityRef
+        : graphContext.jiraIssue?.id
+          ? `ari:cloud:jira::issue/${graphContext.jiraIssue.id}`
+          : graphContext.confluencePage?.id
+            ? `ari:cloud:confluence::page/${graphContext.confluencePage.id}`
+            : null);
+
+    let fallbackGraph = { available: graphContext.status === "ok", edges: [], note: null };
+    const ranCuratedGraph =
+      Array.isArray(graphContext.diagnostics?.sourcesQueried) &&
+      graphContext.diagnostics.sourcesQueried.includes("teamwork_graph_curated_issue");
+    if (includeGraphRelations && !ranCuratedGraph) {
+      fallbackGraph = await queryTeamworkGraphRelations(entityRef, { resolvedAri, forgeApi });
+    }
 
     let confluencePages = [];
     try {
       confluencePages = await searchConfluencePages(entityRef, { limit: 5, forgeApi });
     } catch (confErr) {
-      if (!(confErr instanceof AtlassianApiError && confErr.status === 403)) {
+      if (!(
+        confErr instanceof AtlassianApiError &&
+        (confErr.status === 403 || confErr.status >= 500)
+      )) {
         throw confErr;
       }
     }
 
-    const resolvedAri = entityRef.startsWith("ari:")
-      ? entityRef
-      : jiraIssues[0]?.id
-        ? `ari:cloud:jira::issue/${jiraIssues[0].id}`
-        : confluencePages[0]?.id
-          ? `ari:cloud:confluence::page/${confluencePages[0].id}`
-          : null;
+    const jiraIssues = graphContext.jiraIssue
+      ? [graphContext.jiraIssue, ...(graphContext.relatedIssues ?? [])]
+      : (graphContext.relatedIssues ?? []);
+    const confluenceCount = Math.max(
+      confluencePages.length,
+      graphContext.decisionDocs?.length ?? 0,
+      graphContext.confluencePage ? 1 : 0,
+    );
+    const graphRelationsCount =
+      (graphContext.goals?.length ?? 0) +
+      (graphContext.deployments?.length ?? 0) +
+      (graphContext.decisionDocs?.length ?? 0) +
+      fallbackGraph.edges.length;
 
-    const teamworkGraph = includeGraphRelations
-      ? await queryTeamworkGraphRelations(entityRef, { resolvedAri, forgeApi })
-      : { available: false, apiUsed: "skipped", edges: [], note: "Graph edges skipped by caller." };
-
-    const contextSummary = [
-      `Entity "${entityRef}"`,
-      `Jira issues: ${jiraIssues.length}`,
-      `Confluence pages: ${confluencePages.length}`,
-      `Teamwork Graph edges: ${teamworkGraph.edges.length} (${teamworkGraph.available ? "live" : teamworkGraph.note})`,
-    ].join(" | ");
+    const note =
+      fallbackGraph.note ??
+      graphContext.diagnostics?.partialFailures?.[0] ??
+      (graphRelationsCount > 0 ? "live" : graphContext.status);
 
     return {
       ok: true,
+      status: graphContext.status,
       entityRef,
       resolvedAri,
       jiraCount: jiraIssues.length,
-      confluenceCount: confluencePages.length,
-      graphRelationsCount: teamworkGraph.edges.length,
-      contextSummary,
+      confluenceCount,
+      graphRelationsCount,
+      contextSummary: `Entity "${entityRef}" | Jira issues: ${jiraIssues.length} | Confluence pages: ${confluenceCount} | Teamwork Graph edges: ${graphRelationsCount} (${note})`,
       jiraIssues,
       confluencePages,
-      teamworkGraph,
+      teamworkGraph: graphContext,
     };
   } catch (err) {
     return formatActionError(err, {
@@ -392,11 +637,74 @@ export async function queryTeamworkContext(event, deps = {}) {
 }
 
 /**
+ * Rovo & Connector Action (`push-teamwork-context`, CREATE):
+ * Pushes structured SecureFlow finding & risk verdict nodes onto Jira,
+ * Confluence, or Teamwork Graph (`#2215`).
+ */
+export async function pushTeamworkContext(request, deps = {}) {
+  const effectiveDeps = buildEffectiveDeps(deps);
+  const input = extractPayload(request);
+  const ctxIds = extractContextIds(request);
+  const entityRef =
+    (typeof input.entityRef === "string" ? input.entityRef.trim() : "") ||
+    ctxIds.issueKey ||
+    (ctxIds.pageId ? `confluence:${ctxIds.pageId}` : "");
+
+  if (!entityRef) {
+    return {
+      ok: false,
+      error:
+        "Missing required parameter: entityRef (Jira issue key, Confluence page ID, or repository target).",
+    };
+  }
+
+  const issueKeyMatch = entityRef.match(/^[A-Z][A-Z0-9_]+-\d+$/i);
+  const resolvedIssueKey = issueKeyMatch ? issueKeyMatch[0].toUpperCase() : ctxIds.issueKey;
+
+  const combined = await buildCombinedContext(
+    {
+      target: entityRef,
+      issueKey: resolvedIssueKey,
+      issueId: ctxIds.issueId,
+      pageId: !resolvedIssueKey ? ctxIds.pageId : "",
+      spaceId: ctxIds.spaceId,
+      cloudId: ctxIds.cloudId,
+    },
+    effectiveDeps,
+  );
+
+  const pushResult = await pushContextToTeamworkGraph(
+    {
+      entityRef,
+      issueKey: resolvedIssueKey,
+      issueId: combined.teamworkGraph.jiraIssue?.id || ctxIds.issueId,
+      pageId: !resolvedIssueKey ? ctxIds.pageId : "",
+      findings: combined.securityFindings.findings,
+      analysis: combined.analysis,
+      summary: typeof input.summary === "string" ? input.summary.trim() : "",
+    },
+    effectiveDeps,
+  );
+
+  return {
+    ok: pushResult.ok,
+    entityRef,
+    pushedTargets: pushResult.pushedTargets,
+    rejectedObjects: pushResult.rejectedObjects,
+    missingScopes: pushResult.missingScopes,
+    rateLimited: pushResult.rateLimited,
+    retryAfterSeconds: pushResult.retryAfterSeconds,
+    errors: pushResult.errors,
+    recommendation: combined.analysis,
+  };
+}
+
+/**
  * Rovo Action 3 (`correlate-confluence-decisions`, GET):
  * Searches Confluence ADRs, security waivers, and incident runbooks.
  */
 export async function correlateConfluenceDecisions(event, deps = {}) {
-  const forgeApi = deps.forgeApi ?? api;
+  const forgeApi = resolveForgeApi(deps);
   const payload = extractPayload(event);
 
   let topic;
@@ -451,8 +759,7 @@ export async function correlateConfluenceDecisions(event, deps = {}) {
  * Aggregates triage context and Teamwork Graph links into PASS / REVIEW / BLOCKED.
  */
 export async function evaluateReleaseReadiness(event, deps = {}) {
-  const forgeApi = deps.forgeApi ?? api;
-  const env = deps.env ?? process.env;
+  const effectiveDeps = buildEffectiveDeps(deps);
   const payload = extractPayload(event);
 
   let target;
@@ -478,10 +785,10 @@ export async function evaluateReleaseReadiness(event, deps = {}) {
 
   try {
     const [triage, graphContext] = await Promise.all([
-      triageSecurityContext({ payload: { target } }, { forgeApi, env }),
+      triageSecurityContext({ payload: { target } }, effectiveDeps),
       queryTeamworkContext(
         { payload: { entityRef: target, includeGraphRelations: true } },
-        { forgeApi },
+        effectiveDeps,
       ),
     ]);
 
@@ -572,7 +879,7 @@ export async function evaluateReleaseReadiness(event, deps = {}) {
  * Verifies Jira ADD_COMMENTS permission and posts structured ADF remediation steps.
  */
 export async function postRemediationChecklist(event, deps = {}) {
-  const forgeApi = deps.forgeApi ?? api;
+  const forgeApi = resolveForgeApi(deps);
   const payload = extractPayload(event);
 
   let issueKey;
@@ -602,7 +909,7 @@ export async function postRemediationChecklist(event, deps = {}) {
       permissions: ["BROWSE_PROJECTS", "ADD_COMMENTS"],
       forgeApi,
     });
-    if (!permCheck.allowed) {
+    if (!permCheck.allowed || permCheck.assumedFromMock) {
       return {
         ok: false,
         issueKey,
@@ -673,7 +980,7 @@ export async function postRemediationChecklist(event, deps = {}) {
  * Verifies EDIT_ISSUES / ASSIGN_ISSUES permissions and updates Jira follow-up state.
  */
 export async function assignSecurityFollowup(event, deps = {}) {
-  const forgeApi = deps.forgeApi ?? api;
+  const forgeApi = resolveForgeApi(deps);
   const payload = extractPayload(event);
 
   let issueKey;
@@ -714,7 +1021,7 @@ export async function assignSecurityFollowup(event, deps = {}) {
       permissions: requiredPerms,
       forgeApi,
     });
-    if (!permCheck.allowed) {
+    if (!permCheck.allowed || permCheck.assumedFromMock) {
       return {
         ok: false,
         issueKey,

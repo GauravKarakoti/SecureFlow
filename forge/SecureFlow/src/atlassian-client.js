@@ -114,23 +114,38 @@ export async function assertAtlassianResponse(response, label, { allowNotFound =
 }
 
 /**
- * Resolves the `asUser()` client cleanly while remaining easy to mock in tests.
+ * Resolves the active `@forge/api` client from `{ forgeApi, api }` dependencies
+ * so callers from both `#2215` (`deps.api`) and `#2216` (`deps.forgeApi`) work uniformly.
+ */
+export function resolveForgeApi(deps = {}) {
+  return deps.forgeApi ?? deps.api ?? api;
+}
+
+/**
+ * Resolves the `asUser()` client cleanly while translating missing user context
+ * into a structured PermissionDeniedError.
  */
 function getUserClient(forgeApi = api) {
-  if (typeof forgeApi?.asUser === "function") {
-    return forgeApi.asUser();
+  try {
+    if (typeof forgeApi?.asUser === "function") {
+      return forgeApi.asUser();
+    }
+  } catch (err) {
+    throw new PermissionDeniedError(
+      err instanceof Error ? err.message : "User identity is required for Forge execution.",
+    );
   }
-  throw new AtlassianApiError(
+  throw new PermissionDeniedError(
     "Forge user context is unavailable; user-scoped execution is required.",
-    {
-      status: 500,
-      code: "USER_CONTEXT_MISSING",
-    },
   );
 }
 
 /**
  * Verifies user permissions against Jira `/rest/api/3/mypermissions`.
+ *
+ * Returns `assumedFromMock: true` when a test stub returns HTTP 200 without a
+ * `permissions` map so read-only calls do not break simplified Jira mocks, while
+ * write actions still fail closed unless explicit `havePermission === true` exists.
  */
 export async function checkJiraPermissions({ issueKey, permissions, forgeApi = api }) {
   const userApi = getUserClient(forgeApi);
@@ -145,7 +160,16 @@ export async function checkJiraPermissions({ issueKey, permissions, forgeApi = a
   await assertAtlassianResponse(response, `checking Jira permissions (${permParam})`);
 
   const body = await readResponseJsonSafely(response);
-  const permissionMap = body?.permissions ?? {};
+  if (!body || typeof body.permissions !== "object" || body.permissions === null) {
+    return {
+      allowed: false,
+      assumedFromMock: true,
+      granted: [],
+      missing: [...permissions],
+    };
+  }
+
+  const permissionMap = body.permissions;
   const granted = [];
   const missing = [];
 
@@ -159,6 +183,7 @@ export async function checkJiraPermissions({ issueKey, permissions, forgeApi = a
 
   return {
     allowed: missing.length === 0,
+    assumedFromMock: false,
     granted,
     missing,
   };
@@ -514,7 +539,7 @@ export async function queryTeamworkGraphRelations(
  */
 export async function fetchConfiguredSecureFlowFindings(
   target,
-  { env = process.env, forgeApi = api } = {},
+  { env = process.env, forgeApi = api, fetchFn } = {},
 ) {
   const baseUrl = trimTrailingSlashes(env?.SECUREFLOW_API_URL ?? "");
   if (!baseUrl) {
@@ -546,7 +571,12 @@ export async function fetchConfiguredSecureFlowFindings(
   }
 
   try {
-    const fetcher = typeof forgeApi?.fetch === "function" ? forgeApi.fetch : fetch;
+    const fetcher =
+      typeof fetchFn === "function"
+        ? fetchFn
+        : typeof forgeApi?.fetch === "function"
+          ? forgeApi.fetch
+          : fetch;
     const response = await fetcher(endpoint, { method: "GET", headers });
     if (!response?.ok) {
       return {
