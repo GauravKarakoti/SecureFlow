@@ -37,6 +37,7 @@ import {
 } from "@/lib/armor/ignore-rules";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
+import { runDependencyCveChecks } from "@/lib/rules/dependency-cve-rules";
 import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
 import { runIacSecurityRules } from "@/lib/rules/iac-rules";
 import { runLicenseSecurityRules } from "@/lib/rules/license-rules";
@@ -930,7 +931,7 @@ export async function processScanJob(
       allFindings.push(dcf);
     }
   }
-  
+
   // Ensure enabled framework policy preset rules run deterministically (#2166)
   const presetFindings = runPresetSecurityRules(fileChanges, {
     activePresetIds,
@@ -977,6 +978,30 @@ export async function processScanJob(
     } else {
       allFindings.push(esdf);
     }
+  }
+
+  // Query OSV.dev batch endpoint for newly added/changed manifest and lockfile CVEs (#2355)
+  try {
+    const cveFindings = await runDependencyCveChecks(fileChanges, {
+      repositoryId,
+      activePolicies: effectiveActivePolicies,
+      gateConfig: repositoryGateConfig,
+    });
+    for (const cve of cveFindings) {
+      const alreadyExists = allFindings.some(
+        (f) =>
+          f.fileLocation === cve.fileLocation &&
+          f.lineStart === cve.lineStart &&
+          f.matchedSignatures?.some((s) => cve.matchedSignatures?.includes(s)),
+      );
+      if (!alreadyExists) {
+        allFindings.push(cve);
+      }
+    }
+  } catch (cveErr) {
+    log.warn(`[ScanEngine] OSV dependency CVE check skipped:`, {
+      error: cveErr instanceof Error ? cveErr.message : String(cveErr),
+    });
   }
 
   onProgress({

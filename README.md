@@ -684,6 +684,7 @@ SecureFlow ships with pre-built policy templates that are seeded into the databa
 | Policy                                   | Severity | Default |
 | ---------------------------------------- | -------- | ------- |
 | Enforce Parameterized Queries            | HIGH     | ✅ On   |
+| Flag Known-Vulnerable Dependencies       | HIGH     | ✅ On   |
 | Prevent PII Logging                      | CRITICAL | Off     |
 | Block Internal Network Requests (SSRF)   | HIGH     | Off     |
 | Enforce Strict CORS Policies             | MEDIUM   | Off     |

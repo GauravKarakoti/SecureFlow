@@ -288,6 +288,7 @@ export interface GateConfig {
   maxInlineComments?: number;
   disabledRules?: string[];
   iacRulesEnabled?: boolean;
+  dependencyCveEnabled?: boolean;
   patternRulesEnabled?: boolean;
   unicodeRulesEnabled?: boolean;
   unicodeAllowPatterns?: string[];
@@ -1079,6 +1080,16 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let dependencyCveEnabled: boolean | undefined = undefined;
+  const rawDepCve = root.dependencyCve ?? gateObj.dependencyCve ?? rawRulesObj?.dependencyCve;
+  if (typeof rawDepCve === "boolean") {
+    dependencyCveEnabled = rawDepCve;
+  } else if (typeof rawDepCve === "object" && rawDepCve !== null && !Array.isArray(rawDepCve)) {
+    if (typeof (rawDepCve as Record<string, unknown>).enabled === "boolean") {
+      dependencyCveEnabled = (rawDepCve as Record<string, unknown>).enabled as boolean;
+    }
+  }
+
   let patternRulesEnabled: boolean | undefined = undefined;
   const rawPatterns =
     root.patterns ??
@@ -1527,6 +1538,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(suggestions !== undefined ? { suggestions } : {}),
     ...(maxInlineComments !== undefined ? { maxInlineComments } : {}),
     ...(iacRulesEnabled !== undefined ? { iacRulesEnabled } : {}),
+    ...(dependencyCveEnabled !== undefined ? { dependencyCveEnabled } : {}),
     ...(patternRulesEnabled !== undefined ? { patternRulesEnabled } : {}),
     ...(unicodeRulesEnabled !== undefined ? { unicodeRulesEnabled } : {}),
     ...(unicodeAllowPatterns && unicodeAllowPatterns.length > 0 ? { unicodeAllowPatterns } : {}),
