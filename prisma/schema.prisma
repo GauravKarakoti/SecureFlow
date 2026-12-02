@@ -70,8 +70,9 @@ model User {
   auditLogs        AuditLog[]
   savedViews       SavedView[]
   apiTokens        ApiToken[]
-  outboundWebhooks OutboundWebhook[]
-  suppressionRules SuppressionRule[]
+  outboundWebhooks  OutboundWebhook[]
+  chatAlertChannels ChatAlertChannel[]
+  suppressionRules  SuppressionRule[]
   assignedTriages  FindingTriage[]    @relation("FindingTriageAssignee")
 
   /**
@@ -914,4 +915,30 @@ model InstallationTokenUsage {
   @@index([installationId, createdAt])
   @@index([createdAt])
   @@map("installation_token_usage")
+}
+
+/**
+ * Multi-channel real-time chat alert webhooks (Slack, Discord, Microsoft Teams) (#2357).
+ * Stores incoming webhook URLs encrypted at rest with a per-channel minimum severity threshold.
+ */
+model ChatAlertChannel {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationLogin String?
+  name              String
+  provider          String
+  encryptedUrl      String
+  maskedUrl         String
+  minSeverity       String    @default("HIGH")
+  enabled           Boolean   @default(true)
+  lastStatus        String?
+  lastError         String?
+  lastSentAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId, enabled])
+  @@index([organizationLogin])
+  @@map("chat_alert_channels")
 }
