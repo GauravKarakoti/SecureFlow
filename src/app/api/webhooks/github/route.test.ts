@@ -12,6 +12,9 @@ const {
   mockOctokitGetContent,
   mockGetInstallationOctokit,
   mockRedisSet,
+  mockRedisDel,
+  mockPrismaWebhookEvent,
+  mockPrismaWebhookDlq,
 } = vi.hoisted(() => ({
   mockEnqueueSbomScan: vi.fn(),
   mockPrismaRepo: { findUnique: vi.fn() },
@@ -20,6 +23,14 @@ const {
   mockOctokitGetContent: vi.fn(),
   mockGetInstallationOctokit: vi.fn(),
   mockRedisSet: vi.fn(),
+  mockRedisDel: vi.fn(),
+  mockPrismaWebhookEvent: {
+    create: vi.fn().mockResolvedValue({ id: "we-1" }),
+    deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+  },
+  mockPrismaWebhookDlq: {
+    create: vi.fn().mockResolvedValue({ id: "dlq-1" }),
+  },
 }));
 
 const logWarnMock = vi.hoisted(() => vi.fn());
@@ -38,6 +49,7 @@ vi.mock("@/lib/logger", () => {
 vi.mock("@/lib/redis", () => ({
   redis: {
     set: mockRedisSet,
+    del: mockRedisDel,
   },
 }));
 
@@ -49,6 +61,8 @@ vi.mock("@/lib/prisma", () => ({
   default: {
     repository: mockPrismaRepo,
     pullRequest: mockPrismaPR,
+    webhookEvent: mockPrismaWebhookEvent,
+    webhookDlq: mockPrismaWebhookDlq,
   },
 }));
 
@@ -235,6 +249,10 @@ describe("GitHub webhook route", () => {
     process.env.GITHUB_WEBHOOK_SECRET = SECRET;
     delete process.env.GITHUB_WEBHOOK_MAX_BYTES;
     mockRedisSet.mockResolvedValue("OK");
+    mockRedisDel.mockResolvedValue(1);
+    mockPrismaWebhookEvent.create.mockResolvedValue({ id: "we-1" });
+    mockPrismaWebhookEvent.deleteMany.mockResolvedValue({ count: 1 });
+    mockPrismaWebhookDlq.create.mockResolvedValue({ id: "dlq-1" });
   });
 
   describe("signature verification (x-hub-signature-256)", () => {
@@ -563,6 +581,7 @@ describe("GitHub webhook route", () => {
       const res2 = await POST(req2);
       expect(res2.status).toBe(200);
       expect(await res2.json()).toEqual({
+        status: "duplicate",
         message: "Duplicate webhook delivery ignored",
         deliveryId,
       });
@@ -639,6 +658,37 @@ describe("GitHub webhook route", () => {
       expect(res.status).toBe(401);
       expect(mockRedisSet).not.toHaveBeenCalled();
       expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("deduplicates using database unique constraint (P2002) even when Redis misses (#2354)", async () => {
+      mockRedisSet.mockRejectedValueOnce(new Error("Redis unavailable"));
+      mockPrismaWebhookEvent.create.mockRejectedValueOnce(
+        Object.assign(new Error("Unique constraint failed on deliveryId"), { code: "P2002" }),
+      );
+
+      const req = makeRequest(minimalPRPayload, { "x-github-delivery": "delivery-db-dup-1" });
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        status: "duplicate",
+        message: "Duplicate webhook delivery ignored",
+        deliveryId: "delivery-db-dup-1",
+      });
+      expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("releases delivery claim if enqueue and DLQ persistence both fail so retries are not blocked (#2354)", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(addWebhookJob).mockRejectedValueOnce(new Error("Redis queue down"));
+      mockPrismaWebhookDlq.create.mockRejectedValueOnce(new Error("DB write down"));
+
+      const req = makeRequest(minimalPRPayload, { "x-github-delivery": "delivery-enqueue-fail" });
+      await POST(req);
+
+      expect(mockRedisDel).toHaveBeenCalledWith("webhook:delivery:delivery-enqueue-fail");
+      expect(mockPrismaWebhookEvent.deleteMany).toHaveBeenCalledWith({
+        where: { deliveryId: "delivery-enqueue-fail", processedAt: null },
+      });
     });
   });
 

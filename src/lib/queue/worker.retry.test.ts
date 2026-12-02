@@ -8,12 +8,14 @@ const {
   mockPullRequest,
   mockAccount,
   mockHandlePullRequestSynchronize,
+  mockRedisDel,
 } = vi.hoisted(() => ({
-  mockWebhookEvent: { findUnique: vi.fn(), create: vi.fn() },
+  mockWebhookEvent: { findUnique: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   mockRepository: { findUnique: vi.fn() },
   mockPullRequest: { findUnique: vi.fn(), updateMany: vi.fn() },
   mockAccount: { findFirst: vi.fn() },
   mockHandlePullRequestSynchronize: vi.fn(),
+  mockRedisDel: vi.fn(),
 }));
 
 vi.mock("bullmq", () => ({
@@ -28,7 +30,7 @@ vi.mock("bullmq", () => ({
   DelayedError: class DelayedError extends Error {},
 }));
 
-vi.mock("./redis", () => ({ redis: {} }));
+vi.mock("./redis", () => ({ redis: { del: mockRedisDel } }));
 vi.mock("./lock", () => ({
   acquireLock: vi.fn(async () => "lock-token"),
   releaseLock: vi.fn(async () => {}),
@@ -94,6 +96,8 @@ describe("webhook worker: pull_request.synchronize retry (#885)", () => {
     mockHandlePullRequestSynchronize.mockReset();
     mockWebhookEvent.findUnique.mockReset().mockResolvedValue(null);
     mockWebhookEvent.create.mockReset().mockResolvedValue({});
+    mockWebhookEvent.deleteMany.mockReset().mockResolvedValue({ count: 1 });
+    mockRedisDel.mockReset().mockResolvedValue(1);
     mockRepository.findUnique.mockReset();
     mockPullRequest.findUnique.mockReset().mockResolvedValue(null);
     mockAccount.findFirst.mockReset().mockResolvedValue(null);
@@ -110,6 +114,9 @@ describe("webhook worker: pull_request.synchronize retry (#885)", () => {
 
     expect(mockHandlePullRequestSynchronize).toHaveBeenCalledTimes(1);
     expect(mockWebhookEvent.create).not.toHaveBeenCalled();
+    expect(mockWebhookEvent.deleteMany).toHaveBeenCalledWith({
+      where: { deliveryId: DELIVERY_ID, processedAt: null },
+    });
 
     // Attempt 2: BullMQ retries the same job. It fails again, later on (the
     // GitHub App credentials are unavailable), which is enough: what matters is
