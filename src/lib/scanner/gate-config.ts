@@ -18,6 +18,7 @@ import {
   DEFAULT_MIN_COMMENT_CONFIDENCE,
 } from "@/lib/confidence";
 import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
+import { DEFAULT_JWT_MAX_EXPIRY_SECONDS, parseJwtDurationSeconds } from "@/lib/rules/jwt-rules";
 import { normalizePresetIds } from "@/lib/policies/presets";
 
 export { type PolicyScopeRule, type IacExceptionConfig };
@@ -296,6 +297,10 @@ export interface GateConfig {
   corsCookieRulesEnabled?: boolean;
   defaultCredentialRulesEnabled?: boolean;
   errorStackDebugRulesEnabled?: boolean;
+  /** Toggle deterministic JWT misuse security rules (#2134). Default true. */
+  jwtRulesEnabled?: boolean;
+  /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
+  jwtMaxExpirySeconds?: number;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -366,6 +371,15 @@ export interface RulesConfig {
         enabled?: boolean;
         disabled?: string[];
         disabledRules?: string[];
+      };
+  jwt?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        maxExpirySeconds?: number;
+        maxExpiry?: string | number;
       };
   [ruleName: string]: unknown;
 }
@@ -593,6 +607,11 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   // #2164: error stack and debug rules checks
   const sameErrorStackDebug =
     gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
+  // #2134: JWT misuse rules checks
+  const sameJwt =
+    (gate.jwtRulesEnabled === undefined || gate.jwtRulesEnabled === true) &&
+    (gate.jwtMaxExpirySeconds === undefined ||
+      gate.jwtMaxExpirySeconds === DEFAULT_JWT_MAX_EXPIRY_SECONDS);
   const noUnicodeAllowPatterns =
     !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
@@ -623,6 +642,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameCorsCookie &&
     sameDefaultCredentials &&
     sameErrorStackDebug &&
+    sameJwt &&
     noUnicodeAllowPatterns &&
     noDisabledRules
   );
@@ -1220,6 +1240,28 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #2134: rules.jwt / rules.jwtRules configuration
+  let jwtRulesEnabled: boolean | undefined = undefined;
+  let jwtMaxExpirySeconds: number | undefined = undefined;
+  const rawJwt = rawRulesObj?.jwt ?? rawRulesObj?.jwtRules;
+  if (typeof rawJwt === "boolean") {
+    jwtRulesEnabled = rawJwt;
+  } else if (rawJwt && typeof rawJwt === "object" && !Array.isArray(rawJwt)) {
+    const jwtObj = rawJwt as Record<string, unknown>;
+    if (typeof jwtObj.enabled === "boolean") {
+      jwtRulesEnabled = jwtObj.enabled;
+    }
+    const rawLimit = jwtObj.maxExpirySeconds ?? jwtObj.maxExpiry;
+    if (typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0) {
+      jwtMaxExpirySeconds = Math.floor(rawLimit);
+    } else if (typeof rawLimit === "string") {
+      const parsedLimit = parseJwtDurationSeconds(rawLimit);
+      if (parsedLimit !== null && Number.isFinite(parsedLimit) && parsedLimit > 0) {
+        jwtMaxExpirySeconds = Math.floor(parsedLimit);
+      }
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1311,6 +1353,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawErrorStackDebug as Record<string, unknown>).disabledRules);
   }
 
+  if (typeof rawJwt === "object" && rawJwt !== null && !Array.isArray(rawJwt)) {
+    collectRules((rawJwt as Record<string, unknown>).disabled);
+    collectRules((rawJwt as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1332,7 +1379,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "errorStackDebug" &&
         key !== "errorStackDebugRules" &&
         key !== "errorStack" &&
-        key !== "errorExposure"
+        key !== "errorExposure" &&
+        key !== "jwt" &&
+        key !== "jwtRules"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1535,6 +1584,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
     ...(defaultCredentialRulesEnabled !== undefined ? { defaultCredentialRulesEnabled } : {}),
     ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
+    ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
+    ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -1820,6 +1871,40 @@ export function resolveErrorStackDebugRuleOptions(config?: GateConfig | null): {
   return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic JWT misuse security rules from repository gate config (#2134).
+ */
+export function resolveJwtRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  maxExpirySeconds: number;
+} {
+  if (!config) {
+    return {
+      enabled: true,
+      disabledRules: [],
+      maxExpirySeconds: DEFAULT_JWT_MAX_EXPIRY_SECONDS,
+    };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.jwtRulesEnabled === false ||
+    disabled.includes("jwt") ||
+    disabled.includes("jwt-rules") ||
+    disabled.includes("jwtRules");
+  const maxExpirySeconds =
+    typeof config.jwtMaxExpirySeconds === "number" &&
+    Number.isFinite(config.jwtMaxExpirySeconds) &&
+    config.jwtMaxExpirySeconds > 0
+      ? config.jwtMaxExpirySeconds
+      : DEFAULT_JWT_MAX_EXPIRY_SECONDS;
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    maxExpirySeconds,
   };
 }
 

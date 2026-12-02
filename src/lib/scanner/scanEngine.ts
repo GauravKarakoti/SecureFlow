@@ -56,6 +56,7 @@ import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
 import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
 import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
+import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -66,6 +67,7 @@ import {
   resolveCorsCookieRuleOptions,
   resolveDefaultCredentialRuleOptions,
   resolveErrorStackDebugRuleOptions,
+  resolveJwtRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -1008,6 +1010,32 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = esdf;
     } else {
       allFindings.push(esdf);
+    }
+  }
+
+  // Ensure deterministic JWT misuse detection rules are present (#2134)
+  const jwtOptions = resolveJwtRuleOptions(repositoryGateConfig);
+  const jwtFindings = runJwtSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: jwtOptions.enabled,
+    disabledRules: jwtOptions.disabledRules,
+    maxExpirySeconds: jwtOptions.maxExpirySeconds,
+  });
+  for (const jwtf of jwtFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === jwtf.fileLocation && f.lineStart === jwtf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === jwtf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === jwtf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        jwtf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = jwtf;
+    } else {
+      allFindings.push(jwtf);
     }
   }
 
