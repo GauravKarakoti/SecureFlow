@@ -33,6 +33,7 @@ import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
   isAuthorSkipped,
+  findMatchingSkipLabel,
   type GateConfig,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
@@ -148,6 +149,16 @@ export const payloadSchema = z
         number: z.number(),
         title: z.string().optional(),
         state: z.string().optional(),
+        draft: z.boolean().optional(),
+        labels: z
+          .array(
+            z
+              .object({
+                name: z.string(),
+              })
+              .passthrough(),
+          )
+          .optional(),
         merged: z.boolean().optional(),
         merged_at: z.string().nullable().optional(),
         head: z
@@ -717,19 +728,32 @@ export async function runPullRequestScan({
             })
           : null);
 
+      const dbRepoOverrides = dbRepo
+        ? {
+            skipDrafts: (dbRepo as { skipDrafts?: boolean | null }).skipDrafts ?? null,
+            skipLabelEnabled:
+              (dbRepo as { skipLabelEnabled?: boolean | null }).skipLabelEnabled ?? null,
+            skipLabel: (dbRepo as { skipLabel?: string | null }).skipLabel ?? null,
+          }
+        : null;
+
       if (instRecord) {
-        gateConfig = buildEffectiveGateConfig(gateConfig, {
-          installationId: instRecord.installationId,
-          gateBlockOn: instRecord.gateBlockOn,
-          gateReviewOn: instRecord.gateReviewOn,
-          minCommentConfidence: instRecord.minCommentConfidence,
-          includeDefaults: instRecord.includeDefaults,
-          skipDrafts: instRecord.skipDrafts,
-          skipAuthors: instRecord.skipAuthors,
-          lockedSettings: instRecord.lockedSettings,
-        });
+        gateConfig = buildEffectiveGateConfig(
+          gateConfig,
+          {
+            installationId: instRecord.installationId,
+            gateBlockOn: instRecord.gateBlockOn,
+            gateReviewOn: instRecord.gateReviewOn,
+            minCommentConfidence: instRecord.minCommentConfidence,
+            includeDefaults: instRecord.includeDefaults,
+            skipDrafts: instRecord.skipDrafts,
+            skipAuthors: instRecord.skipAuthors,
+            lockedSettings: instRecord.lockedSettings,
+          },
+          dbRepoOverrides,
+        );
       } else {
-        gateConfig = buildEffectiveGateConfig(gateConfig, null);
+        gateConfig = buildEffectiveGateConfig(gateConfig, null, dbRepoOverrides);
       }
     } catch {
       // Safe fallback if installation settings cannot be loaded
@@ -739,14 +763,23 @@ export async function runPullRequestScan({
     const authorLogin = pullRequest?.user?.login;
     const isDraftSkipped = isDraft && gateConfig.skipDrafts === true;
     const isSkippedAuthor = isAuthorSkipped(authorLogin, gateConfig.skipAuthors);
+    const matchedSkipLabel = findMatchingSkipLabel(pullRequest?.labels, {
+      enabled: gateConfig.skipLabelEnabled,
+      skipLabels: gateConfig.skipLabels,
+      repoSkipLabel: (dbRepo as { skipLabel?: string | null } | null)?.skipLabel ?? null,
+    });
 
-    if (isDraftSkipped || isSkippedAuthor) {
+    if (isDraftSkipped || isSkippedAuthor || matchedSkipLabel) {
       const skipReason = isDraftSkipped
         ? "Pull request is a draft and skipDrafts is enabled in repository configuration."
-        : `Author @${authorLogin} is excluded from security scanning by skipAuthors in repository configuration.`;
+        : matchedSkipLabel
+          ? `Pull request carries the '${matchedSkipLabel}' label; scan skipped per repository configuration.`
+          : `Author @${authorLogin} is excluded from security scanning by skipAuthors in repository configuration.`;
       const reasonCode = isDraftSkipped
         ? WEBHOOK_REASON_CODES.DRAFT_PR
-        : WEBHOOK_REASON_CODES.AUTHOR_SKIPPED;
+        : matchedSkipLabel
+          ? WEBHOOK_REASON_CODES.LABEL_SKIPPED
+          : WEBHOOK_REASON_CODES.AUTHOR_SKIPPED;
 
       log.info(
         `[Worker] PR #${sanitize(pullRequest.number)} on ${sanitize(repository.full_name)} skipped: ${skipReason}`,

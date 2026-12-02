@@ -28,6 +28,7 @@ const mockApiTokenCreate = vi.hoisted(() => vi.fn());
 const mockApiTokenFindFirst = vi.hoisted(() => vi.fn());
 const mockApiTokenUpdate = vi.hoisted(() => vi.fn());
 const mockAuditLogCreate = vi.hoisted(() => vi.fn());
+const mockInstallationSettingsFindUnique = vi.hoisted(() => vi.fn().mockResolvedValue(null));
 
 vi.mock("@/lib/prisma", () => ({
   default: {
@@ -60,7 +61,7 @@ vi.mock("@/lib/prisma", () => ({
       findMany: mockOutboundDeliveryFindMany,
     },
     installationSettings: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: mockInstallationSettingsFindUnique,
     },
   },
 }));
@@ -83,6 +84,7 @@ import {
   toggleOutboundWebhook,
   getOutboundWebhookDeliveries,
   updateRepositoryCodeScanning,
+  updateRepositoryScanSkipSettings,
 } from "./settings";
 
 const WEBHOOK = "https://hooks.slack.com/services/T000/B000/XXXX";
@@ -92,6 +94,7 @@ beforeEach(() => {
   session = { user: { id: "user-1" } };
   mockUpdate.mockResolvedValue({});
   mockFindUnique.mockResolvedValue(null);
+  mockInstallationSettingsFindUnique.mockResolvedValue(null);
 });
 
 describe("updateSlackWebhook", () => {
@@ -756,5 +759,119 @@ describe("Outbound Webhook Server Actions (#1866)", () => {
         take: 20,
       });
     });
+  });
+});
+
+describe("updateRepositoryScanSkipSettings", () => {
+  it("rejects callers without a session", async () => {
+    session = null;
+    await expect(updateRepositoryScanSkipSettings("repo-1", { skipDrafts: true })).rejects.toThrow(
+      "Unauthorized",
+    );
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("returns an error when the repository is not owned by the user", async () => {
+    mockRepoFindFirst.mockResolvedValue(null);
+    const res = await updateRepositoryScanSkipSettings("repo-missing", { skipDrafts: true });
+    expect(res).toEqual({ success: false, error: "Repository not found or unauthorized" });
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects updating skipDrafts when locked by administrator baseline settings", async () => {
+    mockRepoFindFirst.mockResolvedValue({
+      id: "repo-1",
+      fullName: "acme/app",
+      skipDrafts: null,
+      skipLabelEnabled: true,
+      skipLabel: "skip-secureflow",
+    });
+    mockInstallationSettingsFindUnique.mockResolvedValue({
+      id: "default",
+      skipDrafts: true,
+      lockedSettings: ["skipDrafts"],
+    });
+
+    const res = await updateRepositoryScanSkipSettings("repo-1", { skipDrafts: false });
+    expect(res).toEqual({
+      success: false,
+      error: "Draft PR skipping is locked by administrator baseline settings.",
+    });
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects empty or overly long skip labels", async () => {
+    mockRepoFindFirst.mockResolvedValue({
+      id: "repo-1",
+      fullName: "acme/app",
+      skipDrafts: null,
+      skipLabelEnabled: true,
+      skipLabel: "skip-secureflow",
+    });
+
+    await expect(updateRepositoryScanSkipSettings("repo-1", { skipLabel: "   " })).resolves.toEqual(
+      {
+        success: false,
+        error: "Skip label must be between 1 and 50 characters.",
+      },
+    );
+
+    await expect(
+      updateRepositoryScanSkipSettings("repo-1", { skipLabel: "x".repeat(51) }),
+    ).resolves.toEqual({
+      success: false,
+      error: "Skip label must be between 1 and 50 characters.",
+    });
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("updates skip settings, logs audit entry, and revalidates /dashboard/settings", async () => {
+    mockRepoFindFirst.mockResolvedValue({
+      id: "repo-1",
+      fullName: "acme/app",
+      skipDrafts: null,
+      skipLabelEnabled: true,
+      skipLabel: "skip-secureflow",
+    });
+    mockRepoUpdate.mockResolvedValue({
+      skipDrafts: true,
+      skipLabelEnabled: false,
+      skipLabel: "no-scan",
+    });
+    mockAuditLogCreate.mockResolvedValue({});
+
+    const res = await updateRepositoryScanSkipSettings("repo-1", {
+      skipDrafts: true,
+      skipLabelEnabled: false,
+      skipLabel: "  no-scan  ",
+    });
+
+    expect(res).toEqual({
+      success: true,
+      skipDrafts: true,
+      skipLabelEnabled: false,
+      skipLabel: "no-scan",
+    });
+    expect(mockRepoUpdate).toHaveBeenCalledWith({
+      where: { id: "repo-1" },
+      data: {
+        skipDrafts: true,
+        skipLabelEnabled: false,
+        skipLabel: "no-scan",
+      },
+      select: {
+        skipDrafts: true,
+        skipLabelEnabled: true,
+        skipLabel: true,
+      },
+    });
+    expect(mockAuditLogCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: "user-1",
+        action: "REPOSITORY_SKIP_SETTINGS_UPDATE",
+        resource: "repository:acme/app",
+      }),
+    });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/dashboard/settings");
   });
 });
