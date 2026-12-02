@@ -1,5 +1,6 @@
 import { Queue } from "bullmq";
 import { redis } from "./redis";
+import { isInlineWebhookWorkerEnabled } from "./inline-worker-flag";
 import { acquireLock, releaseLock } from "./lock";
 
 export interface WebhookJobData {
@@ -42,22 +43,26 @@ export interface WebhookJobData {
 export const WEBHOOK_JOB_COMPLETED_RETENTION_SECONDS = 86_400; // 24 hours
 export const WEBHOOK_JOB_FAILED_RETENTION_SECONDS = 172_800; // 48 hours
 
-export const webhookQueue = new Queue<WebhookJobData>("github-webhooks", {
-  connection: redis as any,
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: {
-      type: "exponential",
-      delay: 5000,
-    },
-    removeOnComplete: { age: WEBHOOK_JOB_COMPLETED_RETENTION_SECONDS },
-    removeOnFail: { age: WEBHOOK_JOB_FAILED_RETENTION_SECONDS },
-  },
-});
+export const webhookQueue: Queue<WebhookJobData> = isInlineWebhookWorkerEnabled()
+  ? ({} as Queue<WebhookJobData>)
+  : new Queue<WebhookJobData>("github-webhooks", {
+      connection: redis as any,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: {
+          type: "exponential",
+          delay: 5000,
+        },
+        removeOnComplete: { age: WEBHOOK_JOB_COMPLETED_RETENTION_SECONDS },
+        removeOnFail: { age: WEBHOOK_JOB_FAILED_RETENTION_SECONDS },
+      },
+    });
 
-export const webhookDLQ = new Queue("github-webhooks-dlq", {
-  connection: redis as any,
-});
+export const webhookDLQ: Queue = isInlineWebhookWorkerEnabled()
+  ? ({} as Queue)
+  : new Queue("github-webhooks-dlq", {
+      connection: redis as any,
+    });
 
 export interface AddWebhookJobOptions {
   /**
@@ -94,6 +99,16 @@ export async function addWebhookJob(payload: WebhookJobData, options: AddWebhook
   if (process.env.NEXT_PUBLIC_MOCK_DB === "true") {
     return {
       id: options.jobId ?? `mock-job-${Date.now()}`,
+      name: "process-webhook",
+      data: payload,
+    };
+  }
+  if (isInlineWebhookWorkerEnabled()) {
+    const { processWebhookJobData } = await import("./worker");
+    const jobId = options.jobId ?? `inline-${Date.now()}`;
+    await processWebhookJobData(payload, jobId);
+    return {
+      id: jobId,
       name: "process-webhook",
       data: payload,
     };

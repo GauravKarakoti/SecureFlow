@@ -195,3 +195,55 @@ describe("AuditPage Server Component (#1469)", () => {
     expect(screen.getByTestId("own-name").textContent).toBe("You");
   });
 });
+
+describe("AuditPage URL query and cursor parameters (#2371)", () => {
+  it("forwards URL searchParams filters, sort, cursor, dir, and 25/50 pageSize to getUserAuditLogs", async () => {
+    vi.mocked(authModule.auth).mockResolvedValue({
+      user: { id: "user-1", name: "Alice" },
+    } as never);
+    vi.mocked(auditActions.getUserAuditLogs).mockResolvedValue({
+      logs: [],
+      total: 105_000,
+      totalIsApproximate: true,
+      totalPages: 2100,
+      page: 1,
+      pageSize: 50,
+      nextCursor: "next-cur",
+      prevCursor: "prev-cur",
+      hasNextPage: true,
+      hasPreviousPage: true,
+    });
+    vi.mocked(auditActions.getUserAuditLogFilters).mockResolvedValue({
+      actions: ["SCAN"],
+      decisions: ["PASS"],
+    });
+    vi.mocked(prisma.repository.count).mockResolvedValue(2);
+    vi.mocked(prisma.auditLog.count).mockResolvedValue(5);
+
+    const element = await AuditPage({
+      searchParams: Promise.resolve({
+        q: "jwt",
+        action: "SCAN",
+        decision: "BLOCK",
+        sort: "oldest",
+        pageSize: "50",
+        cursor: "cur-123",
+        dir: "prev",
+      }),
+    });
+
+    expect(auditActions.getUserAuditLogs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        search: "jwt",
+        action: "SCAN",
+        decision: "BLOCK",
+        sort: "oldest",
+        pageSize: 50,
+        limit: 50,
+        cursor: "cur-123",
+        cursorDir: "prev",
+      }),
+    );
+    expect(element).toBeDefined();
+  });
+});

@@ -202,3 +202,14 @@ export function retentionFor(
   if (!found) throw new RetentionConfigError(`Unknown retention target "${target}".`);
   return found;
 }
+
+export {
+  partitionRetentionCandidates,
+  FRAMEWORK_MIN_RETENTION_DAYS,
+  type ComplianceFloorFramework,
+  type LegalHoldPartitionResult,
+  type LegalHoldPolicyContext,
+  type PurgeCandidateRecord,
+  type RetainedCandidate,
+  type RetentionHoldReason,
+} from "./legal-hold";

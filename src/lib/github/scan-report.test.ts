@@ -383,4 +383,16 @@ describe("renderScanReportSummary", () => {
     });
     expect(bodyZero).not.toContain("skipped by default ignore patterns");
   });
+
+  it("includes deterministic-only monthly token budget notice in PR summary comment (#2135)", () => {
+    const body = renderScanReportSummary({
+      findings: [finding()],
+      totalFindings: 1,
+      inlineCount: 0,
+      budgetNotice:
+        "⚡ **Monthly LLM Token Budget Exhausted — Deterministic Rules Only**: Skipped AI inference.",
+    });
+
+    expect(body).toContain("Monthly LLM Token Budget Exhausted — Deterministic Rules Only");
+  });
 });

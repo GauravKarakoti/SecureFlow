@@ -55,6 +55,8 @@ export interface ScanJobData {
   deliveryId?: string | null;
   /** Files not scanned (e.g. binary or diff too large / unpatched) with reasons (#2015). */
   skippedFiles?: Array<{ filename: string; reason: string }>;
+  /** When true, runs deterministic security rules only without LLM calls (#2135). */
+  deterministicOnly?: boolean;
 }
 
 // --- Queue setup ---
