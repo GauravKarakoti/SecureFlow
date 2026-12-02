@@ -296,6 +296,7 @@ export interface GateConfig {
   corsCookieRulesEnabled?: boolean;
   defaultCredentialRulesEnabled?: boolean;
   errorStackDebugRulesEnabled?: boolean;
+  redosRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -361,6 +362,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   errorStackDebug?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  redos?:
     | boolean
     | {
         enabled?: boolean;
@@ -593,6 +601,8 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   // #2164: error stack and debug rules checks
   const sameErrorStackDebug =
     gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
+  // #2132: ReDoS rules checks
+  const sameRedos = gate.redosRulesEnabled === undefined || gate.redosRulesEnabled === true;
   const noUnicodeAllowPatterns =
     !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
@@ -623,6 +633,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameCorsCookie &&
     sameDefaultCredentials &&
     sameErrorStackDebug &&
+    sameRedos &&
     noUnicodeAllowPatterns &&
     noDisabledRules
   );
@@ -1220,6 +1231,22 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let redosRulesEnabled: boolean | undefined = undefined;
+  const rawRedos =
+    root.redos ??
+    (root as Record<string, unknown>).redosRules ??
+    gateObj.redos ??
+    (gateObj as Record<string, unknown>).redosRules ??
+    rawRulesObj?.redos ??
+    (rawRulesObj as Record<string, unknown>)?.redosRules;
+  if (rawRedos === false || gateObj.redosRulesEnabled === false) {
+    redosRulesEnabled = false;
+  } else if (typeof rawRedos === "object" && rawRedos !== null && !Array.isArray(rawRedos)) {
+    if ((rawRedos as Record<string, unknown>).enabled === false) {
+      redosRulesEnabled = false;
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1311,6 +1338,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawErrorStackDebug as Record<string, unknown>).disabledRules);
   }
 
+  if (typeof rawRedos === "object" && rawRedos !== null && !Array.isArray(rawRedos)) {
+    collectRules((rawRedos as Record<string, unknown>).disabled);
+    collectRules((rawRedos as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1332,7 +1364,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "errorStackDebug" &&
         key !== "errorStackDebugRules" &&
         key !== "errorStack" &&
-        key !== "errorExposure"
+        key !== "errorExposure" &&
+        key !== "redos" &&
+        key !== "redosRules"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1535,6 +1569,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
     ...(defaultCredentialRulesEnabled !== undefined ? { defaultCredentialRulesEnabled } : {}),
     ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
+    ...(redosRulesEnabled !== undefined ? { redosRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -1817,6 +1852,27 @@ export function resolveErrorStackDebugRuleOptions(config?: GateConfig | null): {
     disabled.includes("errorExposure") ||
     disabled.includes("errorStackDebug") ||
     disabled.includes("errorStackDebugRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic ReDoS rules from repository gate configuration (#2132).
+ */
+export function resolveRedosRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.redosRulesEnabled === false ||
+    disabled.includes("redos") ||
+    disabled.includes("redosRules");
   return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
