@@ -19,10 +19,20 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { updateInstallationSettings } from "@/lib/actions/installation-settings";
+import {
+  updateInstallationTokenBudget,
+  type AdminTokenBudgetOverview,
+} from "@/lib/actions/token-budget";
 import type { InstallationSettingsDto } from "@/lib/scanner/installation-settings";
+import type {
+  BudgetExhaustedAction,
+  InstallationTokenBudgetStatus,
+} from "@/lib/limits/token-budget";
+import { Progress } from "@/components/ui/progress";
 
 interface InstallationSettingsClientProps {
   initialSettings: InstallationSettingsDto;
+  initialBudgetOverview?: AdminTokenBudgetOverview | null;
 }
 
 const GATE_LEVELS = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"] as const;
@@ -30,12 +40,79 @@ const CONFIDENCE_LEVELS = ["HIGH", "MEDIUM", "LOW"] as const;
 
 export default function InstallationSettingsClient({
   initialSettings,
+  initialBudgetOverview,
 }: InstallationSettingsClientProps) {
   const [settings, setSettings] = useState<InstallationSettingsDto>(initialSettings);
   const [skipAuthorsInput, setSkipAuthorsInput] = useState<string>(
     (initialSettings.skipAuthors || []).join(", "),
   );
+  const [budgetInstallations, setBudgetInstallations] = useState<InstallationTokenBudgetStatus[]>(
+    initialBudgetOverview?.installations ?? [],
+  );
+  const [selectedBudgetInstId, setSelectedBudgetInstId] = useState<string>(
+    initialSettings.installationId || "default",
+  );
+  const activeBudgetStatus = budgetInstallations.find(
+    (b) => b.installationId === selectedBudgetInstId,
+  ) ?? {
+    installationId: selectedBudgetInstId,
+    monthKey: initialBudgetOverview?.monthKey ?? new Date().toISOString().slice(0, 7),
+    resetsAt: initialBudgetOverview?.resetsAt ?? "",
+    budget: initialSettings.monthlyTokenBudget ?? null,
+    usedTokens: 0,
+    remainingTokens: initialSettings.monthlyTokenBudget ?? null,
+    percentUsed: 0,
+    warningThresholdReached: false,
+    exhausted: false,
+    exhaustedAction: initialSettings.budgetExhaustedAction ?? "DETERMINISTIC_ONLY",
+    alert80SentThisMonth: false,
+    alert100SentThisMonth: false,
+  };
+  const [budgetLimitInput, setBudgetLimitInput] = useState<string>(
+    activeBudgetStatus.budget ? String(activeBudgetStatus.budget) : "",
+  );
+  const [budgetActionInput, setBudgetActionInput] = useState<BudgetExhaustedAction>(
+    activeBudgetStatus.exhaustedAction ?? "DETERMINISTIC_ONLY",
+  );
+  const [isBudgetPending, startBudgetTransition] = useTransition();
   const [isPending, startTransition] = useTransition();
+
+  const handleSelectBudgetInstallation = (nextId: string) => {
+    setSelectedBudgetInstId(nextId);
+    const match = budgetInstallations.find((b) => b.installationId === nextId);
+    setBudgetLimitInput(match?.budget ? String(match.budget) : "");
+    setBudgetActionInput(match?.exhaustedAction ?? "DETERMINISTIC_ONLY");
+  };
+
+  const handleSaveTokenBudget = () => {
+    startBudgetTransition(async () => {
+      try {
+        const res = await updateInstallationTokenBudget({
+          installationId: selectedBudgetInstId || "default",
+          monthlyTokenBudget: budgetLimitInput.trim() === "" ? null : budgetLimitInput.trim(),
+          budgetExhaustedAction: budgetActionInput,
+        });
+        if (res.ok && res.status) {
+          toast.success(
+            `Updated monthly LLM token budget for installation "${res.status.installationId}".`,
+          );
+          setBudgetInstallations((prev) => {
+            const exists = prev.some((item) => item.installationId === res.status!.installationId);
+            if (!exists) return [...prev, res.status!];
+            return prev.map((item) =>
+              item.installationId === res.status!.installationId ? res.status! : item,
+            );
+          });
+          setBudgetLimitInput(res.status.budget ? String(res.status.budget) : "");
+          setBudgetActionInput(res.status.exhaustedAction);
+        } else {
+          toast.error(res.error || "Failed to save token budget.");
+        }
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to save token budget.");
+      }
+    });
+  };
 
   const isLocked = (key: string) => (settings.lockedSettings || []).includes(key);
 
@@ -462,6 +539,162 @@ export default function InstallationSettingsClient({
               placeholder="e.g. dependabot[bot], renovate[bot], *bot*"
               className="font-mono text-xs"
             />
+          </CardContent>
+        </Card>
+
+        {/* Monthly LLM Token Budget (#2135) */}
+        <Card className="glass-card" data-testid="token-budget-card">
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-1">
+                <CardTitle className="text-base font-semibold">Monthly LLM Token Budget</CardTitle>
+                <CardDescription className="text-xs">
+                  Cap monthly LLM token consumption per installation, alert admins at 80% and 100%,
+                  and automatically switch to deterministic rules or pause scans when exhausted.
+                  Counters reset on the 1st of each month (UTC).
+                </CardDescription>
+              </div>
+              {activeBudgetStatus.budget !== null ? (
+                <Badge
+                  variant="outline"
+                  className={
+                    activeBudgetStatus.exhausted
+                      ? "border-red-500/40 bg-red-500/10 text-red-400 text-[10px]"
+                      : activeBudgetStatus.warningThresholdReached
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-300 text-[10px]"
+                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-[10px]"
+                  }
+                  data-testid="token-budget-status-badge"
+                >
+                  {activeBudgetStatus.exhausted
+                    ? "Exhausted (100%)"
+                    : activeBudgetStatus.warningThresholdReached
+                      ? `Warning (${activeBudgetStatus.percentUsed}%)`
+                      : `Healthy (${activeBudgetStatus.percentUsed}%)`}
+                </Badge>
+              ) : (
+                <Badge
+                  variant="outline"
+                  className="border-white/20 text-muted-foreground text-[10px]"
+                  data-testid="token-budget-status-badge"
+                >
+                  Unlimited
+                </Badge>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {budgetInstallations.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {budgetInstallations.map((inst) => (
+                  <Button
+                    key={inst.installationId}
+                    type="button"
+                    size="sm"
+                    variant={selectedBudgetInstId === inst.installationId ? "default" : "outline"}
+                    className="text-xs font-mono"
+                    onClick={() => handleSelectBudgetInstallation(inst.installationId)}
+                  >
+                    {inst.installationId}
+                  </Button>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2 rounded-lg border border-white/10 bg-white/[0.02] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-mono text-muted-foreground">
+                  {activeBudgetStatus.monthKey} Usage ({selectedBudgetInstId})
+                </span>
+                <span className="font-mono font-semibold" data-testid="token-budget-usage-text">
+                  {activeBudgetStatus.budget !== null
+                    ? `${activeBudgetStatus.usedTokens.toLocaleString("en-US")} / ${activeBudgetStatus.budget.toLocaleString("en-US")} tokens (${activeBudgetStatus.percentUsed}%)`
+                    : `${activeBudgetStatus.usedTokens.toLocaleString("en-US")} tokens consumed (No limit set)`}
+                </span>
+              </div>
+              <Progress
+                value={
+                  activeBudgetStatus.budget !== null
+                    ? Math.min(activeBudgetStatus.percentUsed, 100)
+                    : 0
+                }
+                aria-label="Monthly LLM token budget consumption"
+                data-testid="token-budget-progress"
+              />
+              {activeBudgetStatus.resetsAt && (
+                <p className="text-[11px] font-mono text-muted-foreground">
+                  Resets on {activeBudgetStatus.resetsAt.slice(0, 10)} UTC
+                </p>
+              )}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="installation-budget-id" className="text-xs font-mono">
+                  Installation ID
+                </Label>
+                <Input
+                  id="installation-budget-id"
+                  value={selectedBudgetInstId}
+                  onChange={(e) => handleSelectBudgetInstallation(e.target.value)}
+                  placeholder="default"
+                  className="font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="monthly-token-budget-input" className="text-xs font-mono">
+                  Monthly Token Limit (blank = unlimited)
+                </Label>
+                <Input
+                  id="monthly-token-budget-input"
+                  type="number"
+                  min={1}
+                  step={1000}
+                  value={budgetLimitInput}
+                  onChange={(e) => setBudgetLimitInput(e.target.value)}
+                  placeholder="e.g. 500000"
+                  className="font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs font-mono">When Monthly Budget Is Exhausted</Label>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={budgetActionInput === "DETERMINISTIC_ONLY" ? "default" : "outline"}
+                  className="text-xs font-mono"
+                  onClick={() => setBudgetActionInput("DETERMINISTIC_ONLY")}
+                >
+                  Deterministic Rules Only (with PR notice)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={budgetActionInput === "PAUSE_SCANS" ? "default" : "outline"}
+                  className="text-xs font-mono"
+                  onClick={() => setBudgetActionInput("PAUSE_SCANS")}
+                >
+                  Pause Scans Until Reset
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSaveTokenBudget}
+                disabled={isBudgetPending}
+                className="gap-1.5"
+                data-testid="save-token-budget-btn"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {isBudgetPending ? "Saving Budget..." : "Save Token Budget"}
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>

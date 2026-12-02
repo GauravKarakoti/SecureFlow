@@ -340,5 +340,24 @@ describe("Installation Settings & Hierarchical Resolution Engine (#2010)", () =>
       expect(effective.timeoutBudget).toBe(60); // Repo option preserved
       expect(effective.policyScopes).toEqual([{ paths: ["src/backend/**"] }]);
     });
+
+    it("applies dashboard repository skipDrafts & skipLabel overrides while respecting locked skipDrafts (#2369)", () => {
+      const effective = buildEffectiveGateConfig(
+        { blockOn: "CRITICAL", reviewOn: "MEDIUM" },
+        { skipDrafts: false, lockedSettings: [] },
+        { skipDrafts: true, skipLabelEnabled: true, skipLabel: "skip-sec" },
+      );
+      expect(effective.skipDrafts).toBe(true);
+      expect(effective.skipLabelEnabled).toBe(true);
+      expect(effective.skipLabels).toEqual(["skip-sec"]);
+
+      const lockedEffective = buildEffectiveGateConfig(
+        { blockOn: "CRITICAL", reviewOn: "MEDIUM" },
+        { skipDrafts: false, lockedSettings: ["skipDrafts"] },
+        { skipDrafts: true, skipLabelEnabled: false },
+      );
+      expect(lockedEffective.skipDrafts).toBe(false);
+      expect(lockedEffective.skipLabelEnabled).toBe(false);
+    });
   });
 });
