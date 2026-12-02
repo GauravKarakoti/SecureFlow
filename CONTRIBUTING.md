@@ -495,6 +495,40 @@ npm run test:visual:update
 
 Always inspect the updated images in `git diff` before committing to ensure only intended visual changes are included.
 
+### Property-Based Testing (`fast-check`)
+
+Core parsers and matchers that process untrusted repository input (`diff.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
+
+- **Kept fast for CI**: Properties use bounded generator sizes (`{ numRuns: 100 }`) so the entire suite completes in well under a second in CI.
+- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }`. Add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
+
+```bash
+# Run property-based tests locally
+npx vitest run src/lib/armor/property-based.test.ts
+```
+
+### PR Comment & Check-Run Text Snapshots
+
+PR summary comments and GitHub Check Run payloads are snapshot-tested across key workflow states (`clean scan`, all severities, `blocked`, `partial` with unscanned files, `skipped` by rule, `overridden`, and error/cancelled states) in [pr-comment-check-run.snapshots.test.ts](./src/lib/github/pr-comment-check-run.snapshots.test.ts), with reviewed snapshot files stored under `src/lib/github/__snapshots__/pr-comment-check-run/`.
+
+#### Reviewing Snapshot Diffs
+
+1. Whenever a snapshot assertion fails, inspect the line-by-line diff carefully before regenerating anything:
+   - Verify required safety notices (override banner, partial-coverage warning, expired ignore rules, injection warnings) remain intact.
+   - Confirm no raw secret values or unmasked code snippets appear in PR comments or check-run outputs.
+   - Confirm output truncation guards keep payloads within GitHub's 65,536-byte comment limit and 65,535-character Check Run summary limit.
+2. Only update snapshots for intentional formatting or copy changes:
+
+```bash
+# Run snapshot tests without updating (CI behavior)
+npx vitest run src/lib/github/pr-comment-check-run.snapshots.test.ts
+
+# Regenerate reviewed snapshot files after an intentional template change
+npx vitest run -u src/lib/github/pr-comment-check-run.snapshots.test.ts
+```
+
+Review the resulting `git diff src/lib/github/__snapshots__/` before committing.
+
 #### Opt-In CI Workflow & Diff Artifacts
 
 Visual regression tests run in CI as an opt-in workflow (`.github/workflows/visual-regression.yml`):

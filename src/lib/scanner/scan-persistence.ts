@@ -73,6 +73,10 @@ export interface EnrichedScanFinding extends ScanFinding {
   suppressionStatus?: string;
   /** ID of the matching SuppressionRule if suppressed by an installation rule. */
   suppressionRuleId?: string;
+  /** Framework policy preset identifier if detected by a framework preset (#2166). */
+  presetId?: string | null;
+  /** Human-readable framework policy preset name if detected by a framework preset (#2166). */
+  presetName?: string | null;
   /** Optional classification tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
   tag?: string | null;
   /** Optional compliance/category tags persisted alongside the finding. */
@@ -237,7 +241,12 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
     suppressionRuleId: finding.suppressionRuleId || null,
     tag,
     isBaseline,
-    complianceTags: isBaseline ? ["BASELINE"] : [],
+    complianceTags: Array.from(
+      new Set([
+        ...(isBaseline ? ["BASELINE"] : []),
+        ...(Array.isArray(finding.complianceTags) ? finding.complianceTags : []),
+      ]),
+    ),
     encryptionKeyId: encrypted.encryptionKeyId || null,
   };
 }
