@@ -27,6 +27,7 @@ import { runUnicodeSecurityRules } from "@/lib/rules/unicode-rules";
 import { runObfuscationSecurityRules } from "@/lib/rules/obfuscation-rules";
 import { runOutboundSecurityRules } from "@/lib/rules/outbound-rules";
 import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
+import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
@@ -495,6 +496,8 @@ export class ArmorIQScanner {
     const outboundFindings = runOutboundSecurityRules(files, { repositoryId });
     // Deterministic sensitive filename rules (#2092).
     const sensitiveFileFindings = runSensitiveFileRules(files, { repositoryId });
+    // Deterministic weak cryptography rules (#2131).
+    const weakCryptoFindings = runWeakCryptoRules(files, { repositoryId });
     // Deterministic ReDoS detection rules (#2132).
     const redosFindings = runRedosSecurityRules(files, { repositoryId });
     // Deterministic path traversal & zip slip rules (#2133).
@@ -512,6 +515,7 @@ export class ArmorIQScanner {
       ...obfuscationFindings,
       ...outboundFindings,
       ...sensitiveFileFindings,
+      ...weakCryptoFindings,
       ...redosFindings,
       ...pathTraversalFindings,
       ...jwtFindings,
@@ -1110,6 +1114,13 @@ export {
   DATABASE_DUMP_EXTENSIONS,
   SENSITIVE_EXACT_NAMES,
 } from "@/lib/rules/sensitive-file-rules";
+export {
+  runWeakCryptoRules,
+  scanFileWithWeakCryptoRules,
+  scanSourceForWeakCrypto,
+  mergeWeakCryptoWithFindings,
+  WEAK_CRYPTO_RULE_IDS,
+} from "@/lib/rules/weak-crypto-rules";
 export {
   runRedosSecurityRules,
   scanFileWithRedosRules,
