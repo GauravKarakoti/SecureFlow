@@ -346,27 +346,28 @@ npm run worker
 
 We prioritize deterministic, fast, and comprehensive testing. Always ensure relevant suites pass before opening a PR:
 
-| Command                       | Scope                | Description                                                                  |
-| :---------------------------- | :------------------- | :--------------------------------------------------------------------------- |
-| `npm test`                    | Unit & Integration   | Runs all root and workspace unit tests via Vitest                            |
-| `npm run cli:test`            | CLI Workspace        | Runs all 700+ CLI parser, argument, and diff integration tests               |
-| `npm run typecheck`           | TypeScript           | Verifies root and dashboard types with `tsc --noEmit`                        |
-| `npm run cli:typecheck`       | TypeScript           | Verifies CLI types against `packages/cli/tsconfig.json`                      |
-| `npm run lint`                | ESLint               | Lints TypeScript and React source code                                       |
-| `npm run format:check`        | Prettier             | Checks code formatting adheres to repository standards                       |
-| `npm run format`              | Prettier             | Automatically formats all files with Prettier                                |
-| `npm run test:a11y`           | Accessibility (a11y) | Runs Playwright `@axe-core/playwright` accessibility audit                   |
-| `npm run test:e2e`            | End-to-End           | Runs Playwright browser end-to-end tests                                     |
-| `npm run test:visual`         | Visual Regression    | Runs Playwright visual regression snapshot tests for key pages               |
-| `npm run test:visual:update`  | Visual Regression    | Updates baseline visual snapshots in `e2e/__screenshots__/`                  |
-| `npm run db:check-drift`      | Prisma               | Verifies that Prisma schema and migrations are in sync                       |
-| `npm run lint:openapi`        | OpenAPI              | Validates `openapi.yaml` with Spectral linter                                |
-| `npm run verify:openapi`      | OpenAPI              | Checks that all public API routes are documented in `openapi.yaml`           |
-| `npm run analyze`             | Bundle Analysis      | Generates `@next/bundle-analyzer` HTML reports for client & server           |
-| `npm run check:bundle-budget` | Performance Budgets  | Compares per-route JS sizes against budgets in `bundle-budget.json`          |
-| `npm run lhci:audit`          | Lighthouse CI        | Audits login & dashboard against `lighthouse-budget.json`                    |
-| `npm run test:helm`           | Helm Chart           | Runs `helm-unittest` test suites under `helm/secureflow/tests/`              |
-| `npm run test:helm:all`       | Helm Chart           | Runs full lint, rendering, and contract suite (`scripts/test-helm-chart.sh`) |
+| Command                         | Scope                | Description                                                                     |
+| :------------------------------ | :------------------- | :------------------------------------------------------------------------------ |
+| `npm test`                      | Unit & Integration   | Runs all root and workspace unit tests via Vitest                               |
+| `npm run cli:test`              | CLI Workspace        | Runs all 700+ CLI parser, argument, and diff integration tests                  |
+| `npm run typecheck`             | TypeScript           | Verifies root and dashboard types with `tsc --noEmit`                           |
+| `npm run cli:typecheck`         | TypeScript           | Verifies CLI types against `packages/cli/tsconfig.json`                         |
+| `npm run lint`                  | ESLint               | Lints TypeScript and React source code                                          |
+| `npm run format:check`          | Prettier             | Checks code formatting adheres to repository standards                          |
+| `npm run format`                | Prettier             | Automatically formats all files with Prettier                                   |
+| `npm run test:a11y`             | Accessibility (a11y) | Runs Playwright `@axe-core/playwright` accessibility audit                      |
+| `npm run test:e2e`              | End-to-End           | Runs Playwright browser end-to-end tests                                        |
+| `npm run test:e2e:webhook-flow` | Full Postgres E2E    | Runs signed webhook → scan → DB findings → PR comment/check run → dashboard E2E |
+| `npm run test:visual`           | Visual Regression    | Runs Playwright visual regression snapshot tests for key pages                  |
+| `npm run test:visual:update`    | Visual Regression    | Updates baseline visual snapshots in `e2e/__screenshots__/`                     |
+| `npm run db:check-drift`        | Prisma               | Verifies that Prisma schema and migrations are in sync                          |
+| `npm run lint:openapi`          | OpenAPI              | Validates `openapi.yaml` with Spectral linter                                   |
+| `npm run verify:openapi`        | OpenAPI              | Checks that all public API routes are documented in `openapi.yaml`              |
+| `npm run analyze`               | Bundle Analysis      | Generates `@next/bundle-analyzer` HTML reports for client & server              |
+| `npm run check:bundle-budget`   | Performance Budgets  | Compares per-route JS sizes against budgets in `bundle-budget.json`             |
+| `npm run lhci:audit`            | Lighthouse CI        | Audits login & dashboard against `lighthouse-budget.json`                       |
+| `npm run test:helm`             | Helm Chart           | Runs `helm-unittest` test suites under `helm/secureflow/tests/`                 |
+| `npm run test:helm:all`         | Helm Chart           | Runs full lint, rendering, and contract suite (`scripts/test-helm-chart.sh`)    |
 
 ### Running Specific Tests
 
@@ -554,6 +555,42 @@ npm run test:a11y
 # Run component/CSS forced-colors unit tests
 npx vitest run src/components/ui/forced-colors.test.tsx
 ```
+
+### 🔁 Running the Full Webhook-to-Dashboard E2E Test Locally
+
+SecureFlow includes a full-stack Playwright end-to-end suite ([e2e/webhook-pr-pipeline.spec.ts](e2e/webhook-pr-pipeline.spec.ts)) backed by a real PostgreSQL test database and a deterministic local HTTP mock server for GitHub (Octokit) and Groq API calls. It tests:
+
+- Rejection of `pull_request` webhooks with an invalid `X-Hub-Signature-256` signature (`401`).
+- Ignoring unsupported webhook events (`200 Event not tracked`) with zero side effects.
+- Full signed `pull_request` ingestion → scan execution → PostgreSQL persistence → sticky PR comment + GitHub Check Run creation → visibility on `/dashboard/findings`.
+
+1. **Start a disposable PostgreSQL instance** (port `5432` with user `ci`, password `ci`, database `secureflow_e2e`):
+
+```bash
+docker run -d \
+  --name secureflow-e2e-pg \
+  -e POSTGRES_USER=ci \
+  -e POSTGRES_PASSWORD=ci \
+  -e POSTGRES_DB=secureflow_e2e \
+  -p 5432:5432 \
+  postgres:16-alpine
+```
+
+2. **Apply Prisma migrations to the test database**:
+
+```bash
+export DATABASE_URL="postgresql://ci:ci@localhost:5432/secureflow_e2e"
+npx prisma generate
+npx prisma migrate deploy
+```
+
+3. **Run the Playwright webhook pipeline E2E suite**:
+
+```bash
+npm run test:e2e:webhook-flow
+```
+
+All Octokit and Groq traffic is routed automatically to the local mock server started by the suite (`playwright.postgres.config.ts`), so no external network calls or live API keys are required. When finished, remove the container with `docker rm -f secureflow-e2e-pg`.
 
 ---
 
