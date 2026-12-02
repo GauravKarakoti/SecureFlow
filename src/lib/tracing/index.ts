@@ -15,7 +15,7 @@ export type { Context, Span, Tracer };
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
-import { Resource } from "@opentelemetry/resources";
+import { resourceFromAttributes } from "@opentelemetry/resources";
 import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 
 const w3cPropagator = new W3CTraceContextPropagator();
@@ -289,16 +289,14 @@ export async function initTracing(): Promise<NodeSDK | null> {
         : `${endpoint}/v1/traces`,
   });
 
-  const resource = new Resource({
+  const resource = resourceFromAttributes({
     [ATTR_SERVICE_NAME]: serviceName,
     "service.version": "0.1.0",
     "deployment.environment": process.env.NODE_ENV || "development",
   });
 
   sdkInstance = new NodeSDK({
-    resource: resource as unknown as NonNullable<
-      ConstructorParameters<typeof NodeSDK>[0]
-    >["resource"],
+    resource,
     traceExporter,
   });
 
