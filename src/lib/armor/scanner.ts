@@ -399,6 +399,11 @@ export class ArmorIQScanner {
   public lastAnalyzedFiles: string[] = [];
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
+  public lastTokenUsage: { promptTokens: number; completionTokens: number; totalTokens: number } = {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+  };
 
   async scanPullRequest(
     files: FileChange[],
@@ -411,8 +416,11 @@ export class ArmorIQScanner {
       timeoutBudgetMs?: number;
       requestTimeoutMs?: number;
       contextLines?: number;
+      deterministicOnly?: boolean;
     },
   ): Promise<ScanFinding[]> {
+    this.lastTokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    const deterministicOnly = timeoutOptions?.deterministicOnly === true;
     const scanStartedAt = Date.now();
     const effectiveTotalScanMs = timeoutOptions?.timeoutBudgetMs ?? resolveScanTimeoutBudgetMs();
     const effectiveRequestTimeoutMs =
@@ -591,6 +599,9 @@ export class ArmorIQScanner {
       }
 
       analyzedFiles.push(file.filename);
+      if (deterministicOnly) {
+        continue;
+      }
       const sanitizedLines = sanitizeRecursively(addedLines);
       const maskedLines = maskIngressFileContent(sanitizedLines);
       const detectedContext = detectFileLanguage(file.filename, file.patch);
@@ -749,6 +760,24 @@ CRITICAL RULES:
               ]);
             } finally {
               if (raceTimeoutId !== undefined) clearTimeout(raceTimeoutId);
+            }
+
+            const rawUsage = (
+              chatCompletion as {
+                usage?: {
+                  prompt_tokens?: number;
+                  completion_tokens?: number;
+                  total_tokens?: number;
+                };
+              }
+            )?.usage;
+            if (rawUsage) {
+              const promptTok = Number(rawUsage.prompt_tokens ?? 0) || 0;
+              const completionTok = Number(rawUsage.completion_tokens ?? 0) || 0;
+              const totalTok = Number(rawUsage.total_tokens ?? promptTok + completionTok) || 0;
+              this.lastTokenUsage.promptTokens += promptTok;
+              this.lastTokenUsage.completionTokens += completionTok;
+              this.lastTokenUsage.totalTokens += totalTok;
             }
 
             const responseText = chatCompletion.choices[0]?.message?.content || '{"findings": []}';
