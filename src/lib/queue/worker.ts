@@ -1666,6 +1666,9 @@ export async function runPullRequestScan({
               pullRequestId: dbPr.id,
               headSha: pullRequest.head?.sha,
               gateConfig: scanGateConfig,
+              ...(scanResult.hunkHashes && scanResult.hunkHashes.length > 0
+                ? { hunkHashes: scanResult.hunkHashes as any }
+                : {}),
               riskScore,
               policyDecision: normalizePolicyDecisionEnum(decision),
               findings: {

@@ -131,6 +131,21 @@ export interface ParsedPatch {
   hunkCount: number;
 }
 
+export interface ParsedHunk {
+  /** 0-based ordinal of this hunk inside the file's patch. */
+  hunkIndex: number;
+  /** Raw `@@ -old,cnt +new,cnt @@` header line, or null when the patch had no `@@` header. */
+  header: string | null;
+  /** First new-side line number in this hunk (1-based for `@@` hunks, 0 when headerless). */
+  newStart: number;
+  /** Number of new-side lines covered by this hunk (context + added). */
+  newCount: number;
+  /** Raw hunk patch slice (from `@@` header through last line of this hunk). */
+  rawPatch: string;
+  /** Parsed lines contained strictly within this hunk. */
+  parsed: ParsedPatch;
+}
+
 /**
  * `@@ -old,count +new,count @@` — the counts are optional, because git omits
  * them for a single-line range (`@@ -1 +7 @@`).
@@ -235,6 +250,125 @@ export function parseUnifiedPatch(patch: string): ParsedPatch {
   }
 
   return { lines, hunkCount };
+}
+
+/**
+ * Splits a unified diff patch for a single file into individual hunks (#2368).
+ * Patches without `@@` headers are returned as a single fallback hunk (`header: null`)
+ * so callers can treat every scannable patch uniformly.
+ */
+export function splitPatchIntoHunks(patch: string): ParsedHunk[] {
+  if (!patch || !patch.trim()) return [];
+
+  const normalized = patch.replace(/\r\n/g, "\n");
+  const body = normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized;
+  const rawLines = body.split("\n");
+
+  const hunks: ParsedHunk[] = [];
+  let inHunk = false;
+  let newLinesRemaining = 0;
+  let currentHeader: string | null = null;
+  let currentNewStart = 0;
+  let currentNewCount = 0;
+  let currentRawLines: string[] = [];
+  const headerlessLines: string[] = [];
+
+  const flushHunk = () => {
+    if (currentHeader === null) return;
+    const rawPatch = currentRawLines.join("\n");
+    const parsed = parseUnifiedPatch(rawPatch);
+    hunks.push({
+      hunkIndex: hunks.length,
+      header: currentHeader,
+      newStart: currentNewStart,
+      newCount: currentNewCount > 0 ? currentNewCount : parsed.lines.length,
+      rawPatch,
+      parsed,
+    });
+    currentHeader = null;
+    currentRawLines = [];
+  };
+
+  for (const raw of rawLines) {
+    const hunk = raw.match(HUNK_HEADER);
+    if (hunk) {
+      flushHunk();
+      currentHeader = raw;
+      currentNewStart = parseInt(hunk[1], 10);
+      currentNewCount = hunk[2] === undefined ? 1 : parseInt(hunk[2], 10);
+      newLinesRemaining = currentNewCount;
+      inHunk = newLinesRemaining > 0;
+      currentRawLines = [raw];
+      continue;
+    }
+
+    if (currentHeader === null) {
+      if (!inHunk && (FILE_HEADER.test(raw) || GIT_METADATA.test(raw))) {
+        continue;
+      }
+      headerlessLines.push(raw);
+      continue;
+    }
+
+    if (!inHunk && (FILE_HEADER.test(raw) || GIT_METADATA.test(raw))) {
+      continue;
+    }
+
+    currentRawLines.push(raw);
+
+    if (raw.startsWith("\\") || raw.startsWith("-")) {
+      continue;
+    }
+
+    if (raw.startsWith("+") || raw.startsWith(" ") || raw === "") {
+      if (newLinesRemaining > 0) {
+        newLinesRemaining -= 1;
+        if (newLinesRemaining === 0) inHunk = false;
+      }
+    }
+  }
+
+  flushHunk();
+
+  if (hunks.length === 0 && headerlessLines.length > 0) {
+    const rawPatch = headerlessLines.join("\n");
+    const parsed = parseUnifiedPatch(rawPatch);
+    if (parsed.lines.length > 0) {
+      hunks.push({
+        hunkIndex: 0,
+        header: null,
+        newStart: parsed.lines[0]?.number ?? 0,
+        newCount: parsed.lines.length,
+        rawPatch,
+        parsed,
+      });
+    }
+  }
+
+  return hunks;
+}
+
+/**
+ * Reconstructs a unified diff patch containing only the selected hunks while preserving
+ * any leading `diff --git` / `---` / `+++` headers from the original patch (#2368).
+ */
+export function buildPatchFromHunks(originalPatch: string, hunks: readonly ParsedHunk[]): string {
+  if (hunks.length === 0) return "";
+  if (hunks.some((h) => h.header === null)) {
+    return hunks.map((h) => h.rawPatch).join("\n");
+  }
+
+  const normalized = originalPatch.replace(/\r\n/g, "\n");
+  const body = normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized;
+  const prefixLines: string[] = [];
+  for (const raw of body.split("\n")) {
+    if (HUNK_HEADER.test(raw)) break;
+    if (FILE_HEADER.test(raw) || GIT_METADATA.test(raw)) {
+      prefixLines.push(raw);
+    }
+  }
+
+  return [...prefixLines, ...hunks.map((h) => h.rawPatch)].join("\n");
 }
 
 /**
