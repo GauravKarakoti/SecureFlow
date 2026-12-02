@@ -35,6 +35,7 @@ Featured in Nexus Spring of Code
 - [⚡ GitHub Action (CI/CD Integration)](#-github-action-cicd-integration)
 - [🧠 The Blueprint (How It Works)](#-the-blueprint-how-it-works)
 - [🛠️ Tech Stack](#️-tech-stack)
+- [🧾 AI Assistance & Third-Party Credits](#-ai-assistance--third-party-credits)
 - [📁 Project Structure](#-project-structure)
 - [🚀 Joining the Resistance (Getting Started)](#-joining-the-resistance-getting-started)
   - [Prerequisites](#prerequisites)
@@ -259,6 +260,29 @@ Run its tests:
 | **AI / LLM**           | [Groq SDK](https://groq.com/) (`openai/gpt-oss-20b`) + [Genkit](https://firebase.google.com/docs/genkit)             |
 | **GitHub Integration** | [Octokit](https://github.com/octokit/octokit.js)                                                                     |
 | **UI**                 | [Tailwind CSS](https://tailwindcss.com/) + [Radix UI](https://www.radix-ui.com/) + [Recharts](https://recharts.org/) |
+
+## 🧾 AI Assistance & Third-Party Credits
+
+Development assistance from AI tools is recorded in [`docs/ai-usage.md`](docs/ai-usage.md).
+Contributors disclose AI tools and tasks in their pull requests and update that log for
+merged AI-assisted changes. Authors remain responsible for reviewing and understanding
+submitted code.
+
+SecureFlow integrates with these external services and data sources:
+
+| Service / source                                                                                             | Use                                                                         |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| [GitHub Apps, REST API, and Webhooks](https://docs.github.com/en/apps)                                       | Repository access, pull request events, checks, and scan results            |
+| [Groq API](https://console.groq.com/docs/overview)                                                           | Hosted inference for the configured model (`openai/gpt-oss-20b` by default) |
+| [OSV.dev](https://osv.dev/)                                                                                  | Live vulnerability advisory lookups for dependency scanning                 |
+| [CISA Known Exploited Vulnerabilities Catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Threat intelligence used by the CLI                                         |
+| [ElevenLabs API](https://elevenlabs.io/docs)                                                                 | Optional voice debrief generation when configured                           |
+
+The primary open-source libraries are credited in the [tech stack](#-tech-stack).
+[`package.json`](package.json) and [`package-lock.json`](package-lock.json) identify the
+direct and transitive npm dependencies; each package retains its own license and notices.
+No third-party training dataset is bundled by this repository. When adding a dataset or
+new external service, document its source, license or terms, and how it is used here.
 
 ---
 
