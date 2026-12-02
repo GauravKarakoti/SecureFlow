@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import prisma from "@/lib/prisma";
 import { logger } from "@/lib/logger";
+import {
+  classifyIncidentBlastRadius,
+  type BlastRadiusAssessment,
+  type CorrelatedIncidentFinding,
+} from "./blast-radius";
 
 export const INCIDENT_LATENCY_SLA_MS = 200;
 
@@ -304,4 +309,13 @@ export async function getRecentIncidents(options: {
       entryHash: true,
     },
   });
+}
+
+/**
+ * Assess blast radius and escalation level for correlated incident findings (#2324).
+ */
+export function assessIncidentBlastRadius(
+  findings: readonly CorrelatedIncidentFinding[],
+): BlastRadiusAssessment {
+  return classifyIncidentBlastRadius(findings);
 }
