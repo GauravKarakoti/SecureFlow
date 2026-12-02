@@ -247,19 +247,22 @@ Defaults can also be configured across the deployment via environment variables:
 
 ## Skipping Draft Pull Requests and Automated Bot PRs (`skipDrafts` & `skipAuthors`)
 
-Draft PRs and automated PRs (dependency bots, release bots) can consume LLM quota and generate noise before work is ready for review. You can configure automatic early skips in `.secureflow.json`:
+Draft PRs, opted-out PRs (`skip-secureflow` label), and automated PRs (dependency bots, release bots) can consume LLM quota and generate noise before work is ready for review. You can configure automatic early skips per repository in the **Dashboard Settings** (`/dashboard/settings`) or in `.secureflow.json`:
 
 ```json
 {
   "skipDrafts": true,
+  "skipLabelEnabled": true,
+  "skipLabels": ["skip-secureflow"],
   "skipAuthors": ["dependabot[bot]", "renovate[bot]", "*bot*", "release-*"]
 }
 ```
 
-- **`skipDrafts`**: (Optional, boolean, default `false`). When `true`, pull requests in draft mode are skipped early from scanning. When the pull request is marked ready for review (`ready_for_review`), SecureFlow automatically triggers a full scan.
+- **`skipDrafts`**: (Optional, boolean, default `false` unless enabled in the repository dashboard settings or installation baseline). When `true`, pull requests in draft mode are skipped early from scanning with zero LLM requests. When the pull request is marked ready for review (`ready_for_review`), SecureFlow automatically triggers a full scan.
+- **`skipLabelEnabled` / `skipLabels`**: (Optional, boolean `true` and `["skip-secureflow"]` by default; customizable per repository in `/dashboard/settings`). Pull requests carrying a matching label are skipped early. Removing the label and pushing a new commit triggers a normal scan.
 - **`skipAuthors`**: (Optional, string array). A list of exact login names (case-insensitive) or wildcard patterns (e.g. `dependabot[bot]`, `*bot*`, `release-*`). Pull requests authored by matching accounts are skipped early.
-- **Early feedback**: When a scan is skipped, SecureFlow posts a short neutral check run (or comment) on the pull request stating why the scan was skipped, and records the event in webhook delivery diagnostics (`DRAFT_PR` or `AUTHOR_SKIPPED`).
-- **Base-branch authority**: Settings are read strictly from the target repository's **base branch** (`.secureflow.json`). If the file cannot be read or contains invalid values, SecureFlow logs a warning and safely falls back without skipping.
+- **Early feedback**: When a scan is skipped, SecureFlow posts a short neutral check run (`SecureFlow — Scan Skipped`) explaining why the scan was skipped, and records the event in webhook delivery diagnostics (`DRAFT_PR`, `LABEL_SKIPPED`, or `AUTHOR_SKIPPED`).
+- **Precedence**: Admin baseline locks in Installation Settings take precedence over repository settings; otherwise dashboard repository overrides and `.secureflow.json` from the repository's **base branch** govern scan behavior.
 
 ## CLI Initialization and Validation (`secureflow --init` & `secureflow validate`)
 

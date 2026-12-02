@@ -26,7 +26,7 @@ vi.mock("../src/lib/prisma", () => ({
   default: mockPrisma,
 }));
 
-import { seedLargeFindings } from "./seed-large-findings";
+import { seedLargeFindings, seedLargeAuditLogs, seedLargeDataset } from "./seed-large-findings";
 
 describe("seedLargeFindings script", () => {
   beforeEach(() => {
@@ -76,5 +76,26 @@ describe("seedLargeFindings script", () => {
     expect(mockPrisma.pullRequest.create).toHaveBeenCalled();
     expect(mockPrisma.scanResult.create).toHaveBeenCalled();
     expect(mockPrisma.finding.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("batches audit log seeding at 1,000 rows and supports combined 100k dataset helper", async () => {
+    (mockPrisma as any).auditLog = {
+      createMany: vi.fn().mockResolvedValue({ count: 1000 }),
+    };
+
+    await seedLargeAuditLogs(2500);
+    expect((mockPrisma as any).auditLog.createMany).toHaveBeenCalledTimes(3);
+
+    vi.clearAllMocks();
+    mockPrisma.user.findFirst.mockResolvedValue({ id: "user-1" });
+    mockPrisma.repository.findFirst.mockResolvedValue({ id: "repo-1" });
+    mockPrisma.pullRequest.findFirst.mockResolvedValue({ id: "pr-1" });
+    mockPrisma.scanResult.findFirst.mockResolvedValue({ id: "scan-1" });
+    mockPrisma.finding.createMany.mockResolvedValue({ count: 1000 });
+    (mockPrisma as any).auditLog.createMany.mockResolvedValue({ count: 1000 });
+
+    await seedLargeDataset(1500, 1200);
+    expect(mockPrisma.finding.createMany).toHaveBeenCalledTimes(2);
+    expect((mockPrisma as any).auditLog.createMany).toHaveBeenCalledTimes(2);
   });
 });
