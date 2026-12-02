@@ -14,6 +14,7 @@ import {
 } from "@/lib/scanner/installation-settings";
 import { parseGateLevel } from "@/lib/scanner/gate-config";
 import { parseConfidence } from "@/lib/confidence";
+import { parseBudgetExhaustedAction, parseMonthlyTokenBudget } from "@/lib/limits/token-budget";
 
 /**
  * Fetch installation settings baseline for a given installation ID (default: "default").
@@ -53,6 +54,12 @@ export async function getInstallationSettings(
     skipDrafts: settings.skipDrafts,
     skipAuthors: settings.skipAuthors,
     lockedSettings: settings.lockedSettings,
+    ...(settings.monthlyTokenBudget !== undefined
+      ? { monthlyTokenBudget: settings.monthlyTokenBudget ?? null }
+      : {}),
+    ...(settings.budgetExhaustedAction !== undefined
+      ? { budgetExhaustedAction: parseBudgetExhaustedAction(settings.budgetExhaustedAction) }
+      : {}),
   };
 }
 
@@ -96,9 +103,24 @@ export async function updateInstallationSettings(
         : null
       : undefined;
 
+  const cleanMonthlyBudget =
+    data.monthlyTokenBudget !== undefined
+      ? parseMonthlyTokenBudget(data.monthlyTokenBudget)
+      : undefined;
+  const cleanExhaustedAction =
+    data.budgetExhaustedAction !== undefined
+      ? parseBudgetExhaustedAction(data.budgetExhaustedAction)
+      : undefined;
+
   const previous = await prisma.installationSettings.findUnique({
     where: { installationId },
   });
+
+  const budgetIncreasedOrCleared =
+    cleanMonthlyBudget !== undefined &&
+    previous?.monthlyTokenBudget !== undefined &&
+    (cleanMonthlyBudget === null ||
+      (previous.monthlyTokenBudget !== null && cleanMonthlyBudget > previous.monthlyTokenBudget));
 
   const updated = await prisma.installationSettings.upsert({
     where: { installationId },
@@ -110,6 +132,11 @@ export async function updateInstallationSettings(
       ...(data.skipDrafts !== undefined ? { skipDrafts: data.skipDrafts } : {}),
       ...(data.skipAuthors !== undefined ? { skipAuthors: data.skipAuthors } : {}),
       ...(data.lockedSettings !== undefined ? { lockedSettings: validLocked } : {}),
+      ...(cleanMonthlyBudget !== undefined ? { monthlyTokenBudget: cleanMonthlyBudget } : {}),
+      ...(cleanExhaustedAction !== undefined
+        ? { budgetExhaustedAction: cleanExhaustedAction }
+        : {}),
+      ...(budgetIncreasedOrCleared ? { budgetAlert80Month: null, budgetAlert100Month: null } : {}),
       updatedBy: userId,
     },
     create: {
@@ -121,16 +148,27 @@ export async function updateInstallationSettings(
       skipDrafts: data.skipDrafts ?? null,
       skipAuthors: data.skipAuthors ?? [],
       lockedSettings: validLocked,
+      monthlyTokenBudget: cleanMonthlyBudget ?? null,
+      budgetExhaustedAction: cleanExhaustedAction ?? "DETERMINISTIC_ONLY",
       updatedBy: userId,
     },
   });
 
   // Record audit log entry
   try {
+    const budgetLimitChanged =
+      (cleanMonthlyBudget !== undefined &&
+        (previous?.monthlyTokenBudget ?? null) !== (updated.monthlyTokenBudget ?? null)) ||
+      (cleanExhaustedAction !== undefined &&
+        (previous?.budgetExhaustedAction ?? "DETERMINISTIC_ONLY") !==
+          updated.budgetExhaustedAction);
+
     await prisma.auditLog.create({
       data: sanitizeAuditLogInput({
         userId,
-        action: "INSTALLATION_SETTINGS_UPDATE",
+        action: budgetLimitChanged
+          ? "INSTALLATION_TOKEN_BUDGET_UPDATE"
+          : "INSTALLATION_SETTINGS_UPDATE",
         resource: `installation:${installationId}`,
         metadata: {
           installationId,
@@ -143,6 +181,8 @@ export async function updateInstallationSettings(
                 skipDrafts: previous.skipDrafts,
                 skipAuthors: previous.skipAuthors,
                 lockedSettings: previous.lockedSettings,
+                monthlyTokenBudget: previous.monthlyTokenBudget ?? null,
+                budgetExhaustedAction: previous.budgetExhaustedAction ?? "DETERMINISTIC_ONLY",
               }
             : null,
           updated: {
@@ -153,6 +193,8 @@ export async function updateInstallationSettings(
             skipDrafts: updated.skipDrafts,
             skipAuthors: updated.skipAuthors,
             lockedSettings: updated.lockedSettings,
+            monthlyTokenBudget: updated.monthlyTokenBudget ?? null,
+            budgetExhaustedAction: updated.budgetExhaustedAction,
           },
         },
       }),
@@ -175,6 +217,8 @@ export async function updateInstallationSettings(
       skipDrafts: updated.skipDrafts,
       skipAuthors: updated.skipAuthors,
       lockedSettings: updated.lockedSettings,
+      monthlyTokenBudget: updated.monthlyTokenBudget ?? null,
+      budgetExhaustedAction: parseBudgetExhaustedAction(updated.budgetExhaustedAction),
     },
   };
 }
