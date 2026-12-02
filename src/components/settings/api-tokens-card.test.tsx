@@ -19,17 +19,17 @@ vi.mock("sonner", () => ({
   },
 }));
 
-const mockCreateApiToken = vi.fn();
 const mockRevokeApiToken = vi.fn();
+const mockFetch = vi.fn();
 
 vi.mock("@/lib/actions/settings", () => ({
-  createApiToken: (...args: any[]) => mockCreateApiToken(...args),
   revokeApiToken: (...args: any[]) => mockRevokeApiToken(...args),
 }));
 
 describe("ApiTokensCard component (#1867)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal("fetch", mockFetch);
   });
 
   const sampleTokens: ApiTokenItem[] = [
@@ -73,21 +73,25 @@ describe("ApiTokensCard component (#1867)", () => {
     expect(screen.getByText(/from 203.0.113.195/)).toBeInTheDocument();
   });
 
-  it("opens modal and creates a new token successfully", async () => {
-    mockCreateApiToken.mockResolvedValueOnce({
-      success: true,
-      token: "sft_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
-      tokenItem: {
-        id: "tok-new",
-        name: "New Automation",
-        tokenPrefix: "sft_00112233",
-        scopes: ["scans:write", "findings:read"],
-        expiresAt: new Date(Date.now() + 86400000 * 30).toISOString(),
-        revokedAt: null,
-        lastUsedAt: null,
-        lastUsedIp: null,
-        createdAt: new Date().toISOString(),
-      },
+  it("opens modal and creates a new token via POST /api/tokens with Idempotency-Key", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        success: true,
+        token: "sft_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        tokenItem: {
+          id: "tok-new",
+          name: "New Automation",
+          tokenPrefix: "sft_00112233",
+          scopes: ["scans:write", "findings:read"],
+          expiresAt: new Date(Date.now() + 86400000 * 30).toISOString(),
+          revokedAt: null,
+          lastUsedAt: null,
+          lastUsedIp: null,
+          createdAt: new Date().toISOString(),
+        },
+      }),
     });
 
     render(<ApiTokensCard initialTokens={[]} />);
@@ -101,7 +105,18 @@ describe("ApiTokensCard component (#1867)", () => {
     fireEvent.click(screen.getByText("Create Token"));
 
     await waitFor(() => {
-      expect(mockCreateApiToken).toHaveBeenCalledWith({
+      expect(mockFetch).toHaveBeenCalledWith(
+        "/api/tokens",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({
+            "Content-Type": "application/json",
+            "Idempotency-Key": expect.any(String),
+          }),
+        }),
+      );
+      const callArgs = mockFetch.mock.calls[0];
+      expect(JSON.parse(callArgs[1].body)).toEqual({
         name: "New Automation",
         scopes: expect.arrayContaining(["scans:write", "findings:read"]),
         expiresInDays: 30,

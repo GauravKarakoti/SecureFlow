@@ -15,7 +15,15 @@ import {
   type UserAuditLogExport,
   type UserAuditLogRow,
 } from "@/lib/audit/export-limits";
-import { decodeCursor, encodeCursor, buildCursorWhere } from "@/lib/pagination/cursor";
+import {
+  buildKeysetCursorWhere,
+  buildKeysetOrderBy,
+  decodeCursor,
+  encodeCursor,
+  EXACT_COUNT_LIMIT,
+  sliceCursorPage,
+  type CursorDirection,
+} from "@/lib/pagination/cursor";
 
 async function requireUser(): Promise<string> {
   const session = await auth();
@@ -30,20 +38,26 @@ async function requireUser(): Promise<string> {
 export interface UserAuditLogResult {
   logs: UserAuditLogRow[];
   total: number;
+  totalIsApproximate?: boolean;
   page: number;
   pageSize: number;
   totalPages: number;
   nextCursor?: string | null;
+  prevCursor?: string | null;
+  hasNextPage?: boolean;
+  hasPreviousPage?: boolean;
 }
 
 export interface UserAuditLogQuery {
   action?: string;
   decision?: string;
   search?: string;
+  sort?: "newest" | "oldest";
   page?: number;
   pageSize?: number;
   limit?: number;
   cursor?: string;
+  cursorDir?: CursorDirection;
   startDate?: Date;
   endDate?: Date;
 }
@@ -103,46 +117,99 @@ export async function getUserAuditLogs(query: UserAuditLogQuery = {}): Promise<U
   const pageSize = Math.min(100, Math.max(1, Math.floor(requestedPageSize)));
   const baseWhere = buildUserAuditLogWhere(userId, query);
 
+  const sortOrder = query.sort === "oldest" ? "asc" : "desc";
+  const direction: CursorDirection = query.cursorDir === "prev" ? "prev" : "next";
   const decodedCursor = decodeCursor(query.cursor);
   const where = {
     ...baseWhere,
-    ...(query.cursor ? buildCursorWhere(decodedCursor, "timestamp") : {}),
+    ...(query.cursor
+      ? buildKeysetCursorWhere(decodedCursor, { field: "timestamp", direction, sortOrder })
+      : {}),
   };
 
-  const [rawLogs, total] = await Promise.all([
+  const countAuditEfficiently = async (): Promise<{ total: number; isApproximate: boolean }> => {
+    const hasNarrowFilter = Boolean(
+      query.action || query.decision || query.search || query.startDate || query.endDate,
+    );
+    if (!hasNarrowFilter && typeof (prisma as { $queryRaw?: unknown }).$queryRaw === "function") {
+      try {
+        const estRows = await (
+          prisma as {
+            $queryRaw: (q: TemplateStringsArray) => Promise<Array<{ est?: bigint | number }>>;
+          }
+        ).$queryRaw`SELECT reltuples::bigint AS est FROM pg_class WHERE relname = 'AuditLog'`;
+        const est = Number(estRows?.[0]?.est ?? 0);
+        if (Number.isFinite(est) && est > EXACT_COUNT_LIMIT) {
+          return { total: est, isApproximate: true };
+        }
+      } catch {
+        // Fall through to exact count
+      }
+    }
+    const exact = await prisma.auditLog.count({ where: baseWhere });
+    return { total: exact, isApproximate: exact > EXACT_COUNT_LIMIT };
+  };
+
+  const [rawLogs, countInfo] = await Promise.all([
     prisma.auditLog.findMany({
       where,
-      orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+      orderBy: query.cursor
+        ? buildKeysetOrderBy("timestamp", sortOrder, direction)
+        : [{ timestamp: sortOrder }, { id: sortOrder }],
       skip: query.cursor ? 0 : (page - 1) * pageSize,
       take: query.cursor ? pageSize + 1 : pageSize,
     }),
-    prisma.auditLog.count({ where: baseWhere }),
+    countAuditEfficiently(),
   ]);
 
+  const total = countInfo.total;
+  const totalIsApproximate = countInfo.isApproximate;
+
   let nextCursor: string | null = null;
+  let prevCursor: string | null = null;
+  let hasNextPage = false;
+  let hasPreviousPage = false;
   let logs = rawLogs;
+
   if (query.cursor) {
-    if (rawLogs.length > pageSize) {
-      logs = rawLogs.slice(0, pageSize);
+    const sliced = sliceCursorPage(rawLogs, {
+      pageSize,
+      direction,
+      hasCursor: Boolean(decodedCursor),
+    });
+    logs = sliced.items;
+    nextCursor = sliced.nextCursor;
+    prevCursor = sliced.prevCursor;
+    hasNextPage = sliced.hasNextPage;
+    hasPreviousPage = sliced.hasPreviousPage;
+  } else {
+    hasNextPage = rawLogs.length > 0 && (page - 1) * pageSize + rawLogs.length < total;
+    hasPreviousPage = page > 1 && rawLogs.length > 0;
+    if (hasNextPage) {
       nextCursor = encodeCursor({
-        createdAt: logs[logs.length - 1].timestamp,
-        id: logs[logs.length - 1].id,
+        createdAt: rawLogs[rawLogs.length - 1].timestamp,
+        id: rawLogs[rawLogs.length - 1].id,
       });
     }
-  } else if (rawLogs.length > 0 && (page - 1) * pageSize + rawLogs.length < total) {
-    nextCursor = encodeCursor({
-      createdAt: rawLogs[rawLogs.length - 1].timestamp,
-      id: rawLogs[rawLogs.length - 1].id,
-    });
+    if (hasPreviousPage) {
+      prevCursor = encodeCursor({
+        createdAt: rawLogs[0].timestamp,
+        id: rawLogs[0].id,
+      });
+    }
   }
 
   return {
     logs,
     total,
+    totalIsApproximate,
     page,
     pageSize,
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
     nextCursor,
+    prevCursor,
+    hasNextPage,
+    hasPreviousPage,
   };
 }
 

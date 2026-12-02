@@ -8,6 +8,7 @@ import {
   MAX_RESULTS,
   pullRequestRef,
   uploadSarifAnalysis,
+  validateSarifDocumentSchema,
   type CodeScanningFinding,
 } from "./code-scanning";
 
@@ -69,16 +70,63 @@ describe("buildSarifDocument", () => {
   it("maps severity onto SARIF levels and GitHub's security-severity", () => {
     const doc = buildSarifDocument([
       finding({ severity: "CRITICAL" }),
-      finding({ severity: "MEDIUM" }),
-      finding({ severity: "LOW" }),
+      finding({ severity: "HIGH", fingerprint: "fp-high" }),
+      finding({ severity: "MEDIUM", fingerprint: "fp-med" }),
+      finding({ severity: "LOW", fingerprint: "fp-low" }),
     ]);
 
-    expect(doc.runs[0].results.map((r) => r.level)).toEqual(["error", "warning", "note"]);
+    expect(doc.runs[0].results.map((r) => r.level)).toEqual(["error", "error", "warning", "note"]);
     expect(doc.runs[0].tool.driver.rules.map((r) => r.properties["security-severity"])).toEqual([
       "9.5",
+      "8.0",
       "5.5",
       "3.0",
     ]);
+  });
+
+  it("maps masked codeSnippet and policyName onto the SARIF result (#2353)", () => {
+    const rawSecret = "ghp_1234567890abcdefghijklmnopqrstuvwxyzAB";
+    const doc = buildSarifDocument([
+      finding({
+        codeSnippet: `const token = "${rawSecret}";`,
+        policyName: "No Hardcoded Secrets",
+      }),
+    ]);
+
+    const result = doc.runs[0].results[0];
+    expect(result.locations[0].physicalLocation.region?.snippet?.text).toContain(
+      "[REDACTED_BY_THE_PROFESSOR]",
+    );
+    expect(result.locations[0].physicalLocation.region?.snippet?.text).not.toContain(rawSecret);
+    expect(result.properties).toEqual({ policy: "No Hardcoded Secrets" });
+  });
+
+  it("validates against the SARIF 2.1.0 schema and keeps fingerprints stable across rescans (#2353)", () => {
+    const first = buildSarifDocument([
+      finding({
+        severity: "HIGH",
+        codeSnippet: "eval(input)",
+        policyName: "No Eval",
+        fingerprint: "stable-fp-1",
+      }),
+    ]);
+    const second = buildSarifDocument([
+      finding({
+        severity: "HIGH",
+        codeSnippet: "eval(input)",
+        policyName: "No Eval",
+        fingerprint: "stable-fp-1",
+      }),
+    ]);
+
+    expect(validateSarifDocumentSchema(first)).toEqual({ valid: true, errors: [] });
+    expect(validateSarifDocumentSchema(buildSarifDocument([]))).toEqual({
+      valid: true,
+      errors: [],
+    });
+    expect(first.runs[0].results[0].partialFingerprints).toEqual(
+      second.runs[0].results[0].partialFingerprints,
+    );
   });
 
   it("orders results most severe first", () => {
