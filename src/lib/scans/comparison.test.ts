@@ -269,6 +269,113 @@ describe("Scan Comparison (#1923)", () => {
       expect(result.summary.fixedCount).toBe(1);
       expect(result.summary.unchangedCount).toBe(0);
     });
+
+    it("counts duplicate fingerprints once and picks the same highest severity representative in either order", () => {
+      const base = makeScan({
+        id: "base",
+        findings: [makeFinding({ id: "base-shared", fingerprint: "fp-shared" })],
+      });
+      const low = makeFinding({ id: "low", fingerprint: "fp-shared", severity: "LOW" });
+      const highSparse = makeFinding({
+        id: "high-sparse",
+        fingerprint: " fp-shared ",
+        severity: "HIGH",
+        explanation: null,
+      });
+      const highRich = makeFinding({
+        id: "high-rich",
+        fingerprint: "fp-shared",
+        severity: "HIGH",
+        explanation: "Verified finding",
+      });
+
+      for (const findings of [
+        [low, highSparse, highRich],
+        [highRich, highSparse, low],
+      ]) {
+        const result = compareScans(base, makeScan({ id: "target", findings }));
+        expect(result.summary).toMatchObject({
+          newCount: 0,
+          fixedCount: 0,
+          unchangedCount: 1,
+          unchangedSeverityCounts: { HIGH: 1, LOW: 0 },
+        });
+        expect(result.groups.unchanged.findings.map((finding) => finding.id)).toEqual([
+          "high-rich",
+        ]);
+        expect(result.groups.unchanged.count).toBe(1);
+      }
+    });
+
+    it("deduplicates new and fixed findings with stable counts and ordering", () => {
+      const fixedHigh = makeFinding({
+        id: "fixed-high",
+        fingerprint: "fp-fixed",
+        severity: "HIGH",
+      });
+      const fixedLow = makeFinding({ id: "fixed-low", fingerprint: "fp-fixed", severity: "LOW" });
+      const newCritical = makeFinding({
+        id: "new-critical",
+        fingerprint: "fp-new",
+        severity: "CRITICAL",
+      });
+      const newMedium = makeFinding({
+        id: "new-medium",
+        fingerprint: "fp-new",
+        severity: "MEDIUM",
+      });
+      const baseRows = [fixedLow, fixedHigh];
+      const targetRows = [newMedium, newCritical];
+      const base = makeScan({ id: "base", findings: baseRows });
+      const target = makeScan({ id: "target", findings: targetRows });
+
+      const first = compareScans(base, target);
+      const reversed = compareScans(
+        { ...base, findings: [...baseRows].reverse() },
+        { ...target, findings: [...targetRows].reverse() },
+      );
+
+      expect(first.groups).toEqual(reversed.groups);
+      expect(first.summary).toEqual(reversed.summary);
+      expect(first.summary).toMatchObject({
+        newCount: 1,
+        fixedCount: 1,
+        unchangedCount: 0,
+        newSeverityCounts: { CRITICAL: 1, MEDIUM: 0 },
+        fixedSeverityCounts: { HIGH: 1, LOW: 0 },
+      });
+      expect(first.groups.new.findings.map((finding) => finding.id)).toEqual(["new-critical"]);
+      expect(first.groups.fixed.findings.map((finding) => finding.id)).toEqual(["fixed-high"]);
+      expect(baseRows).toEqual([fixedLow, fixedHigh]);
+      expect(targetRows).toEqual([newMedium, newCritical]);
+    });
+
+    it("uses row IDs for empty, whitespace, and missing fingerprints without collapsing distinct rows", () => {
+      const base = makeScan({
+        id: "base",
+        findings: [
+          makeFinding({ id: "shared-row", fingerprint: "" }),
+          makeFinding({ id: "base-only", fingerprint: "  " }),
+        ],
+      });
+      const target = makeScan({
+        id: "target",
+        findings: [
+          makeFinding({ id: "shared-row", fingerprint: undefined as unknown as string }),
+          makeFinding({ id: "target-only", fingerprint: null as unknown as string }),
+          makeFinding({ id: "target-third", fingerprint: " \t " }),
+        ],
+      });
+
+      const result = compareScans(base, target);
+      expect(result.summary).toMatchObject({ newCount: 2, fixedCount: 1, unchangedCount: 1 });
+      expect(result.groups.unchanged.findings.map((finding) => finding.id)).toEqual(["shared-row"]);
+      expect(result.groups.new.findings.map((finding) => finding.id)).toEqual([
+        "target-only",
+        "target-third",
+      ]);
+      expect(result.groups.fixed.findings.map((finding) => finding.id)).toEqual(["base-only"]);
+    });
   });
 
   describe("computeSeverityCounts", () => {

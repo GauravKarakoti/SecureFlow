@@ -1,0 +1,17 @@
+{
+  "conclusion": "failure",
+  "title": "Policy Decision: BLOCKED",
+  "summary": "SecureFlow detected 1 potential security issues across 3 analyzed file(s).\n\nGate: block on HIGH+, review on MEDIUM+ (from base branch)",
+  "annotationBatches": [
+    [
+      {
+        "path": "docker-compose.yml",
+        "start_line": 7,
+        "end_line": 7,
+        "annotation_level": "failure",
+        "message": "Default admin/admin database credential pair detected.",
+        "title": "Hardcoded Credential"
+      }
+    ]
+  ]
+}

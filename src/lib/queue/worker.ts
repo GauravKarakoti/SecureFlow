@@ -36,6 +36,7 @@ import {
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { formatAppliedScopesSection } from "@/lib/scanner/policy-scopes";
 import type { IgnoreConfigClient } from "@/lib/scanner/ignore-config";
 import { computeFingerprint } from "@/lib/armor/fingerprint";
@@ -46,6 +47,7 @@ import { fetchPullRequestFiles, formatCoverageNotice } from "@/lib/github/pull-r
 import {
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
+  renderCleanScanComment,
   SECUREFLOW_COMMENT_MARKER,
   type ScanReportFinding,
 } from "@/lib/github/scan-report";
@@ -104,6 +106,16 @@ import {
   recordSuppressionRuleEvents,
 } from "@/lib/suppression-rules/service";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import {
+  executePostMergePushScan,
+  parsePushEventContext,
+  type PostMergeOctokitClient,
+} from "@/lib/scanner/post-merge";
+import {
+  formatBudgetExhaustedNotice,
+  getInstallationTokenBudgetStatus,
+  recordInstallationTokenUsage,
+} from "@/lib/limits/token-budget";
 
 // Sanitize user-controlled strings before logging to prevent log injection
 // (CWE-117). The implementation moved to src/lib/logger.ts so every module gets
@@ -797,6 +809,72 @@ export async function runPullRequestScan({
 
     const userId = dbRepo?.userId;
 
+    // Check per-installation monthly LLM token budget (#2135).
+    const instId = String(installation?.id || "default");
+    let deterministicOnlyMode = false;
+    let budgetNotice: string | null = null;
+    try {
+      const budgetStatus = await getInstallationTokenBudgetStatus(instId);
+      if (budgetStatus.exhausted && budgetStatus.budget !== null) {
+        budgetNotice = formatBudgetExhaustedNotice({
+          mode: budgetStatus.exhaustedAction,
+          usedTokens: budgetStatus.usedTokens,
+          budget: budgetStatus.budget,
+          resetsAt: budgetStatus.resetsAt,
+        });
+
+        if (budgetStatus.exhaustedAction === "PAUSE_SCANS") {
+          log.warn(
+            `[Worker] Pausing scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)}: monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
+          );
+          try {
+            assertExecution();
+            await postScanSkippedCheckRun(octokit as any, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              headSha: pullRequest.head?.sha,
+              reason: budgetNotice,
+              checkRunId: inFlightScan.checkRunId,
+            });
+          } catch (checkErr) {
+            log.warn(`[Worker] Failed to post paused check run:`, checkErr);
+          }
+
+          try {
+            assertExecution();
+            await upsertSecureFlowComment(octokit, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              issueNumber: pullRequest.number,
+              body: `${SECUREFLOW_COMMENT_MARKER}\n### ⏸️ SecureFlow Security Scan Paused\n\n${budgetNotice}`,
+            });
+          } catch (commentErr) {
+            log.warn(`[Worker] Failed to post paused comment:`, commentErr);
+          }
+
+          if (deliveryId) {
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: event || "pull_request",
+              action: action ?? null,
+              repository: repository.full_name,
+              outcome: "ignored",
+              reasonCode: WEBHOOK_REASON_CODES.TOKEN_BUDGET_PAUSED,
+              error: `Monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
+            });
+          }
+
+          return { dbRepoId: dbRepo?.id };
+        }
+
+        deterministicOnlyMode = true;
+      }
+    } catch (budgetErr) {
+      log.warn("[Worker] Non-blocking token budget check failure:", {
+        error: budgetErr instanceof Error ? budgetErr.message : String(budgetErr),
+      });
+    }
+
     // Use Redis-cached policy list to avoid two Prisma queries per scan.
     // Falls back to Prisma transparently when Redis is unavailable.
     let activePolicies: any[] = [];
@@ -1024,7 +1102,8 @@ export async function runPullRequestScan({
           report: false,
           persist: false,
           enrich: false,
-        });
+          deterministicOnly: deterministicOnlyMode,
+        } as any);
 
         span.setAttribute("secureflow.findings_count", res.findings.length);
         span.setAttribute("secureflow.cache_hit", Boolean(res.reusedFromCache));
@@ -1106,43 +1185,58 @@ export async function runPullRequestScan({
     // Enrich and post ONLY the active findings: a finding the user dismissed
     // (FALSE_POSITIVE / IGNORED) must not be re-sent to the AI (wasted Groq
     // spend) nor re-posted as a PR comment on every re-scan.
-    const enrichedFindings = await mapWithConcurrency(
-      activeFindings,
-      AI_EXPLANATION_CONCURRENCY,
-      async (finding: any) => {
-        const aiResponse = await withSpan(
-          "llm.request",
-          async (span) => {
-            span.setAttribute("secureflow.correlation_id", correlationId);
-            span.setAttribute("llm.finding_type", finding.type);
-            span.setAttribute("llm.severity", finding.severity);
-            return await developerReceivesAISecurityExplanations({
-              findingType: finding.type,
-              severity: finding.severity,
-              description: finding.description,
-              fileLocation: finding.fileLocation,
-              codeSnippet: finding.codeSnippet || "",
-            });
-          },
-          { parentContext },
-        );
-        return {
+    // When monthly token budget is exhausted in deterministic-only mode (#2135),
+    // skip AI explanation calls and retain masked deterministic descriptions/guidance.
+    const enrichedFindings = deterministicOnlyMode
+      ? activeFindings.map((finding: any) => ({
           ...finding,
-          // Redacted before anything else touches them. These two fields are
-          // generated after the scanner has finished, so they never passed
-          // through maskSecrets — and they go straight into a pull request
-          // comment and into Postgres. Remediation text is the worst case:
-          // its natural shape is to quote the offending line back at you
-          // ("move DB_PASSWORD=… into an environment variable"), and on a
-          // public repository that comment is world-readable (#591).
-          explanation: maskFindingText(aiResponse.explanation),
-          remediation: maskFindingText(aiResponse.remediationSuggestions),
-          // Layer 4 (UI surfacing): carry the injection flag through to the PR comment
-          // and dashboard so reviewers are warned when the AI narrative may be unreliable.
-          promptInjectionSuspected: aiResponse.promptInjectionSuspected,
-        };
-      },
-    );
+          explanation: maskFindingText(
+            finding.description || "Detected by deterministic security rules.",
+          ),
+          remediation: maskFindingText(
+            finding.remediation ||
+              finding.guidance ||
+              "Review and remediate according to your security policy.",
+          ),
+          promptInjectionSuspected: false,
+        }))
+      : await mapWithConcurrency(
+          activeFindings,
+          AI_EXPLANATION_CONCURRENCY,
+          async (finding: any) => {
+            const aiResponse = await withSpan(
+              "llm.request",
+              async (span) => {
+                span.setAttribute("secureflow.correlation_id", correlationId);
+                span.setAttribute("llm.finding_type", finding.type);
+                span.setAttribute("llm.severity", finding.severity);
+                return await developerReceivesAISecurityExplanations({
+                  findingType: finding.type,
+                  severity: finding.severity,
+                  description: finding.description,
+                  fileLocation: finding.fileLocation,
+                  codeSnippet: finding.codeSnippet || "",
+                });
+              },
+              { parentContext },
+            );
+            return {
+              ...finding,
+              // Redacted before anything else touches them. These two fields are
+              // generated after the scanner has finished, so they never passed
+              // through maskSecrets — and they go straight into a pull request
+              // comment and into Postgres. Remediation text is the worst case:
+              // its natural shape is to quote the offending line back at you
+              // ("move DB_PASSWORD=… into an environment variable"), and on a
+              // public repository that comment is world-readable (#591).
+              explanation: maskFindingText(aiResponse.explanation),
+              remediation: maskFindingText(aiResponse.remediationSuggestions),
+              // Layer 4 (UI surfacing): carry the injection flag through to the PR comment
+              // and dashboard so reviewers are warned when the AI narrative may be unreliable.
+              promptInjectionSuspected: aiResponse.promptInjectionSuspected,
+            };
+          },
+        );
 
     // The full list is still persisted (active + dismissed) so the dashboard
     // can show dismissed items via the triage left-join. Dismissed findings
@@ -1185,7 +1279,8 @@ export async function runPullRequestScan({
     }
 
     const gateSummary = formatGateSummaryLine(gateConfig);
-    const combinedNotice = [gateSummary, coverageNotice].filter(Boolean).join("\n\n") || undefined;
+    const combinedNotice =
+      [gateSummary, budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined;
     const analyzedFilesCount = scanResult.scannedFiles ?? fileChanges.length;
     const zeroReason =
       scanResult.zeroScanReason ||
@@ -1311,7 +1406,7 @@ export async function runPullRequestScan({
         findings,
         totalFindings: enrichedFindings.length,
         inlineCount: inlineComments.length,
-        coverageNotice,
+        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
         rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         previouslyDismissedCount: suppressedFindings.length,
@@ -1319,6 +1414,7 @@ export async function runPullRequestScan({
         commitSha: pullRequest.head?.sha,
         scanTime,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
+        activePresets: scanResult.activePresets,
         defaultSkippedCount: scanResult.defaultSkippedCount,
       });
 
@@ -1421,7 +1517,7 @@ export async function runPullRequestScan({
           scanResult.defaultSkippedCount && scanResult.defaultSkippedCount > 0
             ? `ℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
             : undefined,
-        coverageNotice: coverageNotice || undefined,
+        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
       });
 
       assertExecution();
@@ -1434,45 +1530,29 @@ export async function runPullRequestScan({
         body: emptyBody,
       });
     } else {
-      const cleanDismissedNotice =
-        suppressedFindings.length > 0
-          ? `\n\n🛡️ **${suppressedFindings.length} previously dismissed** finding(s) were suppressed for this repository.`
-          : "";
-
-      const cleanRuleNotice =
-        ruleSuppressedFindings.length > 0
-          ? `\n\n🛡️ **${ruleSuppressedFindings.length}** finding(s) were suppressed by installation suppression rule(s).`
-          : "";
-
-      const cleanExpiredNotice =
-        scanResult.expiredIgnoreRules && scanResult.expiredIgnoreRules.length > 0
-          ? `\n\n### ⚠️ Expired Ignore Rules (${scanResult.expiredIgnoreRules.length})\n\n` +
-            scanResult.expiredIgnoreRules
-              .map(
-                (r) =>
-                  `- ⚠️ ignore rule \`${r.pattern}\` expired on ${r.expires}${
-                    r.reason ? ` — reason: ${r.reason}` : ""
-                  }`,
-              )
+      const cleanPresetsNotice =
+        scanResult.activePresets && scanResult.activePresets.length > 0
+          ? `\n\n### 🧩 Active Framework Presets (${scanResult.activePresets.length})\n\n` +
+            scanResult.activePresets
+              .map((p) => `- **${p.name}** (\`${p.id}\` — ${p.framework})`)
               .join("\n")
           : "";
 
-      const cleanDefaultNotice =
-        scanResult.defaultSkippedCount && scanResult.defaultSkippedCount > 0
-          ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
-          : "";
-
-      const cleanBody =
-        `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
-        formatScanMetadata({ commitSha: pullRequest.head?.sha, scanTime }) +
-        `✅ Scan completed successfully. No vulnerabilities found in the **${analyzedFilesCount}** analyzed files.` +
-        cleanDismissedNotice +
-        cleanRuleNotice +
-        cleanExpiredNotice +
-        cleanDefaultNotice +
+      const cleanBody = renderCleanScanComment({
+        analyzedFilesCount,
+        commitSha: pullRequest.head?.sha,
+        scanTime,
+        previouslyDismissedCount: suppressedFindings.length,
+        ruleSuppressedCount: ruleSuppressedFindings.length,
+        expiredIgnoreRules: scanResult.expiredIgnoreRules,
+        defaultSkippedCount: scanResult.defaultSkippedCount,
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
-        (coverageNotice ? `\n\n${coverageNotice}` : "");
+        coverageNotice:
+          [budgetNotice, coverageNotice, cleanPresetsNotice ? cleanPresetsNotice.trim() : null]
+            .filter(Boolean)
+            .join("\n\n") || undefined,
+      });
 
       assertExecution();
 
@@ -1600,6 +1680,10 @@ export async function runPullRequestScan({
         );
       });
 
+      if (dbRepo?.id) {
+        await recalculateRepositoryGradeAfterScan(dbRepo.id);
+      }
+
       // Real-time Slack alert for CRITICAL/HIGH findings (#936). Best-effort
       // and non-throwing, so a Slack outage cannot fail the webhook job or
       // trigger a BullMQ retry of an already-persisted scan. The severity
@@ -1645,6 +1729,26 @@ export async function runPullRequestScan({
           log.error(`[Worker] Slack notification step failed:`, {
             error: err instanceof Error ? err.message : String(err),
           });
+        }
+
+        if (!deterministicOnlyMode && !scanResult.reusedFromCache) {
+          const tokens = (scanResult as any).tokensUsed;
+          if (tokens && tokens.totalTokens > 0) {
+            await recordInstallationTokenUsage({
+              installationId: instId,
+              repositoryId: dbRepo.id,
+              pullRequestId: dbPr.id,
+              scanResultId: (persistedScanRecord as any)?.id ?? null,
+              promptTokens: tokens.promptTokens,
+              completionTokens: tokens.completionTokens,
+              totalTokens: tokens.totalTokens,
+              source: "pr-scan",
+            }).catch((usageErr) => {
+              log.warn("[Worker] Non-blocking token usage recording failed:", {
+                error: usageErr instanceof Error ? usageErr.message : String(usageErr),
+              });
+            });
+          }
         }
 
         // Dispatch generic outbound webhooks (#1866)
@@ -1774,6 +1878,7 @@ export const worker = new Worker<WebhookJobData>(
     if (
       ![
         "pull_request",
+        "push",
         "merge_group",
         "installation",
         "installation_repositories",
@@ -2431,6 +2536,50 @@ export const worker = new Worker<WebhookJobData>(
             }),
           });
         }
+      } finally {
+        lockHeartbeat.stop();
+        await releaseLock(lockKey, lockToken);
+      }
+    } else if (event === "push") {
+      const pushCtx = parsePushEventContext(payload as any);
+      const repoFullName = pushCtx.repositoryFullName || repository?.full_name || "unknown";
+      const commitKey = pushCtx.afterSha || deliveryId || String(Date.now());
+      const lockKey = `post-merge-scan:${repoFullName}:${commitKey}`;
+      const lockToken = await acquireLock(lockKey, PR_SCAN_LOCK_TTL_MS);
+      if (!lockToken) {
+        log.warn(
+          `[Worker] post-merge push ${sanitize(commitKey)} on ${sanitize(repoFullName)} is currently locked by a concurrent scan. Delaying job...`,
+        );
+        await job.moveToDelayed(Date.now() + PR_SCAN_LOCK_RETRY_DELAY_MS, job.token);
+        throw new DelayedError();
+      }
+
+      const lockHeartbeat = startLockHeartbeat(
+        lockKey,
+        lockToken,
+        PR_SCAN_LOCK_TTL_MS,
+        PR_SCAN_LOCK_RENEW_MS,
+      );
+
+      try {
+        const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+        const appClient = new App({
+          appId,
+          privateKey,
+          ...(customOctokit ? { Octokit: customOctokit } : {}),
+        });
+        const octokit = await appClient.getInstallationOctokit(Number(installation.id));
+
+        const postMergeResult = await executePostMergePushScan({
+          payload: payload as any,
+          octokit: octokit as unknown as PostMergeOctokitClient,
+          installationId: installation.id,
+          deliveryId,
+          correlationId,
+        });
+
+        if (postMergeResult.dbRepoId) dbRepoId = postMergeResult.dbRepoId;
+        if (postMergeResult.dbPrId) dbPrId = postMergeResult.dbPrId;
       } finally {
         lockHeartbeat.stop();
         await releaseLock(lockKey, lockToken);

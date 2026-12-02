@@ -29,6 +29,12 @@ import { logger } from "@/lib/logger";
 import { postScanCheckRun } from "./check-run";
 import { assertCurrentPullRequestHead } from "./pull-request-head";
 import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
+import {
+  allocateScanPhaseBudget,
+  evaluateScanDegradation,
+  type ScanBudgetAllocation,
+  type ScanDegradationDecision,
+} from "./budget-planner";
 export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
 import {
   compileIgnorePatterns,
@@ -48,7 +54,12 @@ import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
 import { runSsrfSecurityRules } from "@/lib/rules/ssrf-rules";
 import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
+import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
 import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
+import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
+import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
+import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
+import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -57,8 +68,20 @@ import {
   resolveSsrfRuleOptions,
   resolveOpenRedirectRuleOptions,
   resolveCorsCookieRuleOptions,
+  resolveDefaultCredentialRuleOptions,
   resolveErrorStackDebugRuleOptions,
+  resolveWeakCryptoRuleOptions,
+  resolveRedosRuleOptions,
+  resolvePathTraversalRuleOptions,
+  resolveJwtRuleOptions,
+  resolveActivePresetIds,
 } from "./gate-config";
+import {
+  resolvePresetsByIds,
+  toScannerActivePolicies,
+  runPresetSecurityRules,
+  extractPresetFromComplianceTags,
+} from "@/lib/policies/presets";
 // From the side-effect-free helper, not `@/lib/queue/worker`: that module
 // constructs the webhook BullMQ Worker when it is imported, so importing the
 // credentials from it started a queue consumer in whatever process loaded this.
@@ -133,6 +156,7 @@ import {
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
 
 /** Maximum files to process in a single batch before yielding. */
@@ -163,11 +187,18 @@ export interface ScanJobResult {
   reusedFromCache?: boolean;
   expiredIgnoreRules?: ExpiredIgnoreRule[];
   appliedPolicyScopes?: AppliedScopeSummary[];
+  activePresets?: Array<{ id: string; name: string; framework: string }>;
   analyzedFiles?: string[];
   zeroScanReason?: ZeroScanReason;
   defaultSkippedCount?: number;
   isPartial?: boolean;
   timedOut?: boolean;
+  deterministicOnly?: boolean;
+  tokensUsed?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  };
 }
 
 export interface ScanProgress {
@@ -197,6 +228,7 @@ export interface ProcessScanJobOptions {
   report?: boolean;
   persist?: boolean;
   enrich?: boolean;
+  deterministicOnly?: boolean;
 }
 
 export async function processScanJob(
@@ -205,6 +237,7 @@ export async function processScanJob(
   options: ProcessScanJobOptions = {},
 ): Promise<ScanJobResult> {
   const { report = true, persist = true, enrich = true } = options;
+  const deterministicOnly = options.deterministicOnly ?? data.deterministicOnly ?? false;
   const {
     scanJobId,
     repositoryId,
@@ -325,6 +358,32 @@ export async function processScanJob(
     }
   }
 
+  let repoPersistedPresets: string[] = [];
+  if (repositoryId) {
+    try {
+      const repoRecord = await (prisma as any).repository?.findUnique?.({
+        where: { id: repositoryId },
+        select: { enabledPresets: true },
+      });
+      if (Array.isArray(repoRecord?.enabledPresets)) {
+        repoPersistedPresets = repoRecord.enabledPresets;
+      }
+    } catch {
+      repoPersistedPresets = [];
+    }
+  }
+  const activePresetIds = resolveActivePresetIds(repositoryGateConfig, repoPersistedPresets);
+  const activePresets = resolvePresetsByIds(activePresetIds);
+  const activePresetSummary = activePresets.map((p) => ({
+    id: p.id,
+    name: p.name,
+    framework: p.framework,
+  }));
+  const effectiveActivePolicies = [
+    ...((activePolicies as any[]) || []),
+    ...toScannerActivePolicies(activePresetIds),
+  ];
+
   const customIgnores = [...(initialCustomIgnores ?? []), ...repositoryIgnoreConfig.ignoredPaths];
   const customPlaceholders = [
     ...(initialCustomPlaceholders ?? []),
@@ -368,14 +427,16 @@ export async function processScanJob(
 
   const cacheHash = computeScanCacheHash({
     files: fileChanges,
-    activePolicies: (activePolicies as any[]) || [],
+    activePolicies: effectiveActivePolicies,
     policyVersion,
     customIgnores,
     customPlaceholders,
     policyScopes: repositoryGateConfig.policyScopes,
     detectionConfig: scanDetectionConfig(repositoryGateConfig),
   });
-  const cacheKey = scanCacheKey(cacheHash);
+  const cacheKey = deterministicOnly
+    ? `${scanCacheKey(cacheHash)}:deterministic`
+    : scanCacheKey(cacheHash);
 
   let reusedFromCache = false;
   let allFindings: EnrichedScanFinding[] = [];
@@ -439,6 +500,7 @@ export async function processScanJob(
     });
 
     let scannedFiles = 0;
+    const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     const timeoutBudgetMs = resolveScanTimeoutBudgetMs(repositoryGateConfig);
     const requestTimeoutMs = resolveScanRequestTimeoutMs(repositoryGateConfig);
     const scanStartedAt = Date.now();
@@ -446,7 +508,7 @@ export async function processScanJob(
 
     const fileGroups = groupFilesByPolicyScope(
       fileChanges,
-      activePolicies as any[],
+      effectiveActivePolicies as any[],
       repositoryGateConfig.policyScopes,
     );
 
@@ -482,10 +544,11 @@ export async function processScanJob(
             timeoutBudgetMs: remainingBudgetMs,
             requestTimeoutMs,
             contextLines: repositoryGateConfig.contextLines,
+            ...(deterministicOnly ? { deterministicOnly: true } : {}),
           };
 
           const chunkFindings =
-            hasCustomIgnoreOptions || hasCustomTimeouts
+            hasCustomIgnoreOptions || hasCustomTimeouts || deterministicOnly
               ? await scanner.scanPullRequest(
                   chunk,
                   group.policies as any[],
@@ -502,6 +565,20 @@ export async function processScanJob(
                   customPlaceholders,
                 );
           allFindings.push(...chunkFindings);
+          const chunkUsage = (
+            scanner as {
+              lastTokenUsage?: {
+                promptTokens?: number;
+                completionTokens?: number;
+                totalTokens?: number;
+              };
+            }
+          ).lastTokenUsage;
+          if (!deterministicOnly && chunkUsage) {
+            scanTokens.promptTokens += chunkUsage.promptTokens ?? 0;
+            scanTokens.completionTokens += chunkUsage.completionTokens ?? 0;
+            scanTokens.totalTokens += chunkUsage.totalTokens ?? 0;
+          }
           if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
             allSkippedFiles.push(...scanner.lastSkippedFiles);
           }
@@ -866,6 +943,57 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic default/weak credential rules run and never duplicate precheck (#2165)
+  const defaultCredOptions = resolveDefaultCredentialRuleOptions(repositoryGateConfig);
+  const defaultCredentialFindings = runDefaultCredentialRules(fileChanges, {
+    repositoryId,
+    enabled: defaultCredOptions.enabled,
+    disabledRules: defaultCredOptions.disabledRules,
+    customPlaceholders,
+    customIgnores,
+    precheckFindings,
+  });
+  for (const dcf of defaultCredentialFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === dcf.fileLocation && f.lineStart === dcf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === dcf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === dcf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic =
+        existing.matchedSignatures?.includes("precheck-deterministic") ||
+        existing.matchedSignatures?.some((s) => dcf.matchedSignatures?.includes(s));
+      if (!isDeterministic) allFindings[existingIndex] = dcf;
+    } else {
+      allFindings.push(dcf);
+    }
+  }
+
+  // Ensure enabled framework policy preset rules run deterministically (#2166)
+  const presetFindings = runPresetSecurityRules(fileChanges, {
+    activePresetIds,
+    repositoryId,
+  });
+  for (const pf of presetFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === pf.fileLocation && f.lineStart === pf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === pf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === pf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        pf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = pf;
+    } else {
+      allFindings.push(pf);
+    }
+  }
+
   // Ensure deterministic Error Stack Trace and Debug Mode rules are present (#2164)
   const errorStackDebugOptions = resolveErrorStackDebugRuleOptions(repositoryGateConfig);
   const errorStackDebugFindings = runErrorStackDebugRules(fileChanges, {
@@ -888,6 +1016,92 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = esdf;
     } else {
       allFindings.push(esdf);
+    }
+  }
+
+  // Ensure deterministic Weak Cryptography & Insecure Randomness rules merge with LLM findings (#2131)
+  const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
+  const weakCryptoFindings = runWeakCryptoRules(fileChanges, {
+    repositoryId,
+    enabled: weakCryptoOptions.enabled,
+    disabledRules: weakCryptoOptions.disabledRules,
+  });
+  const mergedWithCrypto = mergeWeakCryptoWithFindings(allFindings, weakCryptoFindings);
+  allFindings.splice(0, allFindings.length, ...mergedWithCrypto);
+  
+  // Ensure deterministic ReDoS rules are present (#2132)
+  const redosOptions = resolveRedosRuleOptions(repositoryGateConfig);
+  const redosFindings = runRedosSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: redosOptions.enabled,
+    disabledRules: redosOptions.disabledRules,
+  });
+  for (const rf of redosFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === rf.fileLocation && f.lineStart === rf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === rf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === rf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        rf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = rf;
+    } else {
+      allFindings.push(rf);
+    }
+  }
+
+  // Ensure deterministic Path Traversal and Zip Slip rules are present (#2133)
+  const pathTraversalOptions = resolvePathTraversalRuleOptions(repositoryGateConfig);
+  const pathTraversalFindings = runPathTraversalRules(fileChanges, {
+    repositoryId,
+    enabled: pathTraversalOptions.enabled,
+    disabledRules: pathTraversalOptions.disabledRules,
+  });
+  for (const ptf of pathTraversalFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ptf.fileLocation && f.lineStart === ptf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ptf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ptf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ptf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ptf;
+    } else {
+      allFindings.push(ptf);
+    }
+  }
+
+  // Ensure deterministic JWT misuse detection rules are present (#2134)
+  const jwtOptions = resolveJwtRuleOptions(repositoryGateConfig);
+  const jwtFindings = runJwtSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: jwtOptions.enabled,
+    disabledRules: jwtOptions.disabledRules,
+    maxExpirySeconds: jwtOptions.maxExpirySeconds,
+  });
+  for (const jwtf of jwtFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === jwtf.fileLocation && f.lineStart === jwtf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === jwtf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === jwtf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        jwtf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = jwtf;
+    } else {
+      allFindings.push(jwtf);
     }
   }
 
@@ -1196,6 +1410,14 @@ export async function processScanJob(
           body += formatAppliedScopesSection(appliedPolicyScopes);
         }
 
+        if (activePresetSummary.length > 0) {
+          body += `### 🧩 Active Framework Presets (${activePresetSummary.length})\n\n`;
+          for (const preset of activePresetSummary) {
+            body += `- **${preset.name}** (\`${preset.id}\` — ${preset.framework})\n`;
+          }
+          body += `\n`;
+        }
+
         if (allSkippedFiles.length > 0) {
           body += `> ⚠️ **${allSkippedFiles.length} file(s) were not scanned** (too large or scan deadline exceeded):\n`;
           allSkippedFiles.forEach((f) => {
@@ -1216,6 +1438,13 @@ export async function processScanJob(
 
         visibleFindings.forEach((f) => {
           body += `#### ${severityBadge(f.severity)} | **${f.type}** in \`${f.fileLocation}\`\n`;
+          const presetName =
+            (f as any).presetName ||
+            extractPresetFromComplianceTags((f as any).complianceTags)?.presetName;
+          if (presetName) {
+            const policyLabel = (f as any).policyName ? ` — \`${(f as any).policyName}\`` : "";
+            body += `**Preset:** ${presetName}${policyLabel}\n\n`;
+          }
           const findingId = (f as any).id;
           if (findingId) {
             body += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${findingId})\n\n`;
@@ -1406,6 +1635,8 @@ export async function processScanJob(
         });
       });
 
+      await recalculateRepositoryGradeAfterScan(repositoryId);
+
       if (userId) {
         options.assertExecution?.();
         await prisma.auditLog.create({
@@ -1526,10 +1757,26 @@ export async function processScanJob(
     skippedFiles: allSkippedFiles,
     isPartial: budgetExceeded || allSkippedFiles.length > 0,
     timedOut: budgetExceeded,
+    deterministicOnly,
+    tokensUsed: scanTokens,
     reusedFromCache,
     expiredIgnoreRules: repositoryIgnoreConfig.expiredRules ?? [],
     appliedPolicyScopes,
+    activePresets: activePresetSummary,
     zeroScanReason,
     defaultSkippedCount,
   };
+}
+
+/**
+ * Plan scan-phase timing budget and graceful degradation mode for a scan job (#2326).
+ */
+export function planScanExecutionBudget(
+  totalBudgetMs: number,
+  fileCount: number,
+  elapsedMs = 0,
+): { allocation: ScanBudgetAllocation; degradation: ScanDegradationDecision } {
+  const allocation = allocateScanPhaseBudget({ totalBudgetMs, fileCount });
+  const degradation = evaluateScanDegradation({ elapsedMs, allocation });
+  return { allocation, degradation };
 }
