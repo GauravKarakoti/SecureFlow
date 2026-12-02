@@ -17,6 +17,11 @@
  */
 
 import { resolveRetentionPolicy, type PurgeTarget, type ResolvedRetention } from "./policy";
+import {
+  partitionRetentionCandidates,
+  type LegalHoldPolicyContext,
+  type PurgeCandidateRecord,
+} from "./legal-hold";
 
 /** Rows touched per statement. Small enough to keep locks short. */
 export const DEFAULT_BATCH_SIZE = 500;
@@ -50,6 +55,8 @@ export interface PurgeOptions {
   env?: Record<string, string | undefined>;
   /** Global override for retention window in days across targets. */
   days?: number;
+  /** Optional legal-hold and regulatory compliance-floor context (#2323). */
+  legalHold?: LegalHoldPolicyContext;
 }
 
 export interface TargetOutcome {
@@ -421,4 +428,15 @@ export function formatReport(report: PurgeReport): string {
   if (report.hadErrors) lines.push("One or more targets failed — see above.");
 
   return lines.join("\n");
+}
+
+/**
+ * Filter purge candidate records through legal-hold, open-incident, and regulatory floor checks (#2323).
+ */
+export function filterPurgeCandidatesWithLegalHold<T extends PurgeCandidateRecord>(
+  candidates: readonly T[],
+  cutoffDate: Date,
+  context?: LegalHoldPolicyContext,
+) {
+  return partitionRetentionCandidates(candidates, cutoffDate, context);
 }
