@@ -24,6 +24,9 @@ export { type PolicyScopeRule, type IacExceptionConfig };
 
 export const SECUREFLOW_CONFIG_FILE = ".secureflow.json";
 
+/** Default PR label that skips SecureFlow scanning when present (#2369). */
+export const DEFAULT_SKIP_LABEL = "skip-secureflow";
+
 /** Default scan timeout budget in seconds (#1981). */
 export const DEFAULT_SCAN_TIMEOUT_BUDGET_SECONDS = 120;
 
@@ -286,6 +289,10 @@ export interface GateConfig {
         maxInlineComments?: number;
       };
   maxInlineComments?: number;
+  skipDrafts?: boolean;
+  skipAuthors?: string[];
+  skipLabelEnabled?: boolean;
+  skipLabels?: string[];
   disabledRules?: string[];
   iacRulesEnabled?: boolean;
   patternRulesEnabled?: boolean;
@@ -443,6 +450,8 @@ export interface SecureFlowConfig {
   requestTimeoutSeconds?: number;
   skipDrafts?: boolean;
   skipAuthors?: string[];
+  skipLabelEnabled?: boolean;
+  skipLabels?: string[];
   contextLines?: number;
   scanner?: {
     timeoutBudget?: number;
@@ -965,6 +974,45 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     } else {
       console.warn(
         `[GateConfig] Invalid skipAuthors value '${String(rawSkipAuthors)}' (expected array of strings); ignoring.`,
+      );
+    }
+  }
+
+  const rawSkipLabelEnabled = root.skipLabelEnabled ?? gateObj.skipLabelEnabled;
+  let skipLabelEnabled: boolean | undefined = undefined;
+  if (rawSkipLabelEnabled !== undefined) {
+    if (typeof rawSkipLabelEnabled === "boolean") {
+      skipLabelEnabled = rawSkipLabelEnabled;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown skipLabelEnabled value '${String(rawSkipLabelEnabled)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawSkipLabels =
+    root.skipLabels ?? gateObj.skipLabels ?? root.skipLabel ?? gateObj.skipLabel;
+  let skipLabels: string[] | undefined = undefined;
+  if (rawSkipLabels !== undefined) {
+    if (typeof rawSkipLabels === "string" && rawSkipLabels.trim()) {
+      skipLabels = [rawSkipLabels.trim()];
+    } else if (Array.isArray(rawSkipLabels)) {
+      const parsedLabels: string[] = [];
+      for (const item of rawSkipLabels) {
+        if (typeof item === "string" && item.trim()) {
+          parsedLabels.push(item.trim());
+        } else if (item !== undefined && item !== null) {
+          console.warn(
+            `[GateConfig] Invalid skipLabels entry '${String(item)}' (expected string); ignoring.`,
+          );
+        }
+      }
+      if (parsedLabels.length > 0) {
+        skipLabels = parsedLabels;
+      }
+    } else {
+      console.warn(
+        `[GateConfig] Invalid skipLabels value '${String(rawSkipLabels)}' (expected string or array of strings); ignoring.`,
       );
     }
   }
@@ -1519,6 +1567,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(skipDrafts !== undefined ? { skipDrafts } : {}),
     ...(skipAuthors && skipAuthors.length > 0 ? { skipAuthors } : {}),
+    ...(skipLabelEnabled !== undefined ? { skipLabelEnabled } : {}),
+    ...(skipLabels && skipLabels.length > 0 ? { skipLabels } : {}),
     ...(verifyCritical !== undefined
       ? { verifyCritical, verifyCriticalFindings: verifyCritical }
       : {}),
@@ -2012,6 +2062,60 @@ export function isAuthorSkipped(
   }
 
   return false;
+}
+
+export type PullRequestLabelLike = string | { name?: unknown } | null | undefined;
+
+/**
+ * Returns the matched skip label name when label-based PR skipping is enabled
+ * and the PR carries a matching label (defaults to `skip-secureflow`, #2369).
+ */
+export function findMatchingSkipLabel(
+  labels: readonly PullRequestLabelLike[] | null | undefined,
+  options?: {
+    enabled?: boolean | null;
+    skipLabels?: readonly string[] | null;
+    repoSkipLabel?: string | null;
+  },
+): string | null {
+  if (options?.enabled === false) {
+    return null;
+  }
+  if (!Array.isArray(labels) || labels.length === 0) {
+    return null;
+  }
+
+  const targets = new Set<string>();
+  const repoLabel = options?.repoSkipLabel?.trim();
+  if (repoLabel) {
+    targets.add(repoLabel.toLowerCase());
+  }
+  if (Array.isArray(options?.skipLabels)) {
+    for (const lbl of options.skipLabels) {
+      if (typeof lbl === "string" && lbl.trim()) {
+        targets.add(lbl.trim().toLowerCase());
+      }
+    }
+  }
+  if (targets.size === 0) {
+    targets.add(DEFAULT_SKIP_LABEL);
+  }
+
+  for (const label of labels) {
+    const rawName =
+      typeof label === "string"
+        ? label
+        : label && typeof label === "object" && typeof label.name === "string"
+          ? label.name
+          : null;
+    if (!rawName) continue;
+    const normalized = rawName.trim().toLowerCase();
+    if (normalized && targets.has(normalized)) {
+      return rawName.trim();
+    }
+  }
+
+  return null;
 }
 
 /**

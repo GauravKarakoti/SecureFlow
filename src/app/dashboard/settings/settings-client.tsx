@@ -20,6 +20,7 @@ import {
   updateRepositoryPublicBadge,
   updateRepositoryCodeScanning,
   updateRepositoryPresets,
+  updateRepositoryScanSkipSettings,
   updateWeeklyDigestPreference,
   updateNotificationPreferences,
   type RepoBadgeSetting,
@@ -172,6 +173,9 @@ export default function SettingsClient({
 
   // --- Status badges state ---
   const [repositories, setRepositories] = useState<RepoBadgeSetting[]>(initialRepositories);
+  const [skipLabelInputs, setSkipLabelInputs] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initialRepositories.map((r) => [r.id, r.skipLabel ?? "skip-secureflow"])),
+  );
   const [isBadgePending, startBadgeTransition] = useTransition();
   const appOrigin = useSyncExternalStore(subscribeToOrigin, getBrowserOrigin, getServerOrigin);
 
@@ -371,6 +375,130 @@ export default function SettingsClient({
           prev.map((r) => (r.id === repoId ? { ...r, enabledPresets: previousPresets } : r)),
         );
         toast.error(e instanceof Error ? e.message : "Failed to update framework preset.");
+      }
+    });
+  };
+
+  const handleSkipDraftsToggle = (repoId: string, checked: boolean) => {
+    const prevRepo = repositories.find((r) => r.id === repoId);
+    const previousValue = prevRepo?.skipDrafts ?? null;
+    const previousEffective = prevRepo?.effectiveSettings?.skipDrafts;
+
+    setRepositories((prev) =>
+      prev.map((r) =>
+        r.id === repoId
+          ? {
+              ...r,
+              skipDrafts: checked,
+              effectiveSettings: r.effectiveSettings
+                ? {
+                    ...r.effectiveSettings,
+                    skipDrafts: { value: checked, source: "repository", isLocked: false },
+                  }
+                : undefined,
+            }
+          : r,
+      ),
+    );
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryScanSkipSettings(repoId, { skipDrafts: checked });
+        if (res.success) {
+          toast.success(
+            checked
+              ? "Draft pull requests will be skipped until ready for review."
+              : "Draft pull requests will be scanned on open and push.",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) =>
+              r.id === repoId
+                ? {
+                    ...r,
+                    skipDrafts: previousValue,
+                    effectiveSettings:
+                      r.effectiveSettings && previousEffective
+                        ? { ...r.effectiveSettings, skipDrafts: previousEffective }
+                        : r.effectiveSettings,
+                  }
+                : r,
+            ),
+          );
+          toast.error(res.error || "Failed to update draft PR skip setting.");
+        }
+      } catch (e: unknown) {
+        setRepositories((prev) =>
+          prev.map((r) =>
+            r.id === repoId
+              ? {
+                  ...r,
+                  skipDrafts: previousValue,
+                  effectiveSettings:
+                    r.effectiveSettings && previousEffective
+                      ? { ...r.effectiveSettings, skipDrafts: previousEffective }
+                      : r.effectiveSettings,
+                }
+              : r,
+          ),
+        );
+        toast.error(e instanceof Error ? e.message : "Failed to update draft PR skip setting.");
+      }
+    });
+  };
+
+  const handleSkipLabelToggle = (repoId: string, checked: boolean) => {
+    const previousValue = repositories.find((r) => r.id === repoId)?.skipLabelEnabled ?? true;
+
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, skipLabelEnabled: checked } : r)),
+    );
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryScanSkipSettings(repoId, {
+          skipLabelEnabled: checked,
+        });
+        if (res.success) {
+          toast.success(
+            checked ? "Label-based PR skipping enabled." : "Label-based PR skipping disabled.",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, skipLabelEnabled: previousValue } : r)),
+          );
+          toast.error(res.error || "Failed to update skip label setting.");
+        }
+      } catch (e: unknown) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, skipLabelEnabled: previousValue } : r)),
+        );
+        toast.error(e instanceof Error ? e.message : "Failed to update skip label setting.");
+      }
+    });
+  };
+
+  const handleSkipLabelSave = (repoId: string) => {
+    const rawLabel = (skipLabelInputs[repoId] ?? "skip-secureflow").trim();
+    if (!rawLabel) {
+      toast.error("Skip label cannot be empty.");
+      return;
+    }
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryScanSkipSettings(repoId, { skipLabel: rawLabel });
+        if (res.success && res.skipLabel) {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, skipLabel: res.skipLabel } : r)),
+          );
+          setSkipLabelInputs((prev) => ({ ...prev, [repoId]: res.skipLabel! }));
+          toast.success(`Skip label updated to '${res.skipLabel}'.`);
+        } else {
+          toast.error(res.error || "Failed to update skip label.");
+        }
+      } catch (e: unknown) {
+        toast.error(e instanceof Error ? e.message : "Failed to update skip label.");
       }
     });
   };
@@ -956,6 +1084,98 @@ export default function SettingsClient({
                         </div>
                       </div>
                     )}
+                  </div>
+
+                  {/* Pull Request Scan Skip Rules (#2369) */}
+                  <div className="border-t border-border/40 pt-3 space-y-3">
+                    <div>
+                      <p className="text-sm font-medium">Pull Request Scan Filters</p>
+                      <p className="text-xs text-muted-foreground">
+                        Skip work-in-progress draft pull requests (until marked ready for review) or
+                        PRs carrying a skip label, posting a neutral check run explaining why.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="flex items-start justify-between gap-3 rounded-md border border-border/60 bg-muted/20 p-3">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold">Skip Draft Pull Requests</span>
+                            {repo.effectiveSettings?.skipDrafts.isLocked && (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] py-0 px-1.5 text-amber-400 border-amber-500/30 gap-1"
+                              >
+                                <Lock className="w-2.5 h-2.5" />
+                                Locked
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground leading-snug">
+                            Defer LLM scans until a PR transitions via <code>ready_for_review</code>
+                            .
+                          </p>
+                        </div>
+                        <Switch
+                          checked={
+                            typeof repo.skipDrafts === "boolean"
+                              ? repo.skipDrafts
+                              : (repo.effectiveSettings?.skipDrafts.value ?? false)
+                          }
+                          onCheckedChange={(checked) => handleSkipDraftsToggle(repo.id, checked)}
+                          disabled={isBadgePending || repo.effectiveSettings?.skipDrafts.isLocked}
+                          data-testid={`skip-drafts-toggle-${repo.id}`}
+                          aria-label={`Skip draft pull requests for ${repo.fullName}`}
+                        />
+                      </div>
+
+                      <div className="space-y-2 rounded-md border border-border/60 bg-muted/20 p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-0.5">
+                            <span className="text-xs font-semibold">Skip PRs with Skip Label</span>
+                            <p className="text-[11px] text-muted-foreground leading-snug">
+                              Skip PRs carrying this label; removing it and pushing triggers a scan.
+                            </p>
+                          </div>
+                          <Switch
+                            checked={repo.skipLabelEnabled ?? true}
+                            onCheckedChange={(checked) => handleSkipLabelToggle(repo.id, checked)}
+                            disabled={isBadgePending}
+                            data-testid={`skip-label-toggle-${repo.id}`}
+                            aria-label={`Skip labeled pull requests for ${repo.fullName}`}
+                          />
+                        </div>
+                        {(repo.skipLabelEnabled ?? true) && (
+                          <div className="flex items-center gap-2 pt-1">
+                            <Input
+                              value={
+                                skipLabelInputs[repo.id] ?? repo.skipLabel ?? "skip-secureflow"
+                              }
+                              onChange={(e) =>
+                                setSkipLabelInputs((prev) => ({
+                                  ...prev,
+                                  [repo.id]: e.target.value,
+                                }))
+                              }
+                              aria-label={`Skip label name for ${repo.fullName}`}
+                              data-testid={`skip-label-input-${repo.id}`}
+                              className="h-8 text-xs font-mono"
+                              placeholder="skip-secureflow"
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleSkipLabelSave(repo.id)}
+                              disabled={isBadgePending}
+                              data-testid={`skip-label-save-${repo.id}`}
+                              className="h-8 text-xs shrink-0"
+                            >
+                              Save
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Framework Policy Presets (#2166) */}
