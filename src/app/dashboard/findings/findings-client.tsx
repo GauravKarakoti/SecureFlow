@@ -1,14 +1,17 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import CountUp from "react-countup";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   ShieldAlert,
+  ShieldCheck,
   Info,
   CheckCircle2,
   AlertOctagon,
+  AlertTriangle,
   Terminal,
   Download,
   ExternalLink,
@@ -19,6 +22,7 @@ import {
   MessageSquare,
   UserCheck,
   GitPullRequest,
+  MinusCircle,
 } from "lucide-react";
 import CreateIssueDialog from "@/components/findings/create-issue-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -53,6 +57,7 @@ import {
 import type { SbomScanResult } from "@/types/sbom"; // [NEW] Import SBOM Type
 import { TimeAgo } from "@/components/time-ago";
 import { formatAgeDays } from "@/lib/findings/age";
+import { parseSort } from "@/lib/findings/query";
 import type { SavedViewDto } from "@/lib/actions/saved-views";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import {
@@ -81,8 +86,12 @@ interface FindingsClientProps {
   page: number;
   pageSize: number;
   total: number;
+  totalIsApproximate?: boolean;
   totalPages: number;
   nextCursor?: string | null;
+  prevCursor?: string | null;
+  hasNextPage?: boolean;
+  hasPreviousPage?: boolean;
   sbomReport?: SbomScanResult | null; // [NEW] Optional SBOM Report prop
   savedViews?: SavedViewDto[];
   userId?: string | null;
@@ -103,8 +112,12 @@ function FindingsClientInner({
   page,
   pageSize,
   total,
+  totalIsApproximate,
   totalPages,
   nextCursor,
+  prevCursor,
+  hasNextPage,
+  hasPreviousPage,
   sbomReport, // [NEW] Destructure SBOM report
   savedViews = [],
 }: FindingsClientProps) {
@@ -150,8 +163,10 @@ function FindingsClientInner({
     searchParams?.get("pathPrefix"),
   );
 
+  const rawTab = searchParams?.get("tab")?.toLowerCase().replace(/-/g, "_");
+  const rawTag = searchParams?.get("tag")?.toUpperCase();
   const currentTab =
-    searchParams?.get("tab") || (searchParams?.get("tag") === "BASELINE" ? "baseline" : "all");
+    rawTab || (rawTag === "BASELINE" ? "baseline" : rawTag === "POST_MERGE" ? "post_merge" : "all");
 
   const handleTabChange = (newTab: string) => {
     const params = new URLSearchParams(searchParams?.toString() ?? "");
@@ -162,6 +177,9 @@ function FindingsClientInner({
     } else if (newTab === "baseline") {
       params.set("tab", "baseline");
       params.set("tag", "BASELINE");
+    } else if (newTab === "post_merge") {
+      params.set("tab", "post_merge");
+      params.set("tag", "POST_MERGE");
     } else if (newTab === "prs") {
       params.set("tab", "prs");
       params.delete("tag");
@@ -281,6 +299,177 @@ function FindingsClientInner({
     [displayedFindings, selected],
   );
 
+  // Virtualized findings table state (#2137): keeps only the visible slice +
+  // overscan mounted while preserving sticky headers, full-dataset selection,
+  // accordion expansion state, and keyboard navigation across large sets.
+  const [openFindingId, setOpenFindingId] = useState<string>("");
+  const [focusedRowIndex, setFocusedRowIndex] = useState<number>(0);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const pendingFocusIndexRef = useRef<number | null>(null);
+
+  const currentSort = parseSort(searchParams?.get("sort") ?? undefined);
+  const handleHeaderSort = useCallback(
+    (nextSort: string) => {
+      setIsPageLoading(true);
+      const params = new URLSearchParams(searchParams?.toString() ?? "");
+      params.set("sort", nextSort);
+      params.delete("page");
+      params.delete("cursor");
+      const query = params.toString();
+      const navigate = router.push ?? router.replace;
+      navigate.call(router, query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
+  const estimatedRowHeight = preferences.density === "compact" ? 72 : 92;
+  const measureRowElement = useCallback(
+    (element: Element, entry: ResizeObserverEntry | undefined) => {
+      const measured = entry?.borderBoxSize?.[0]?.blockSize
+        ? Math.round(entry.borderBoxSize[0].blockSize)
+        : element instanceof HTMLElement
+          ? element.offsetHeight
+          : element.getBoundingClientRect().height;
+      return measured > 0 ? measured : estimatedRowHeight;
+    },
+    [estimatedRowHeight],
+  );
+
+  const rowVirtualizer = useVirtualizer({
+    count: displayedFindings.length,
+    getScrollElement: () => tableScrollRef.current,
+    estimateSize: () => estimatedRowHeight,
+    getItemKey: (index) => displayedFindings[index]?.id ?? index,
+    overscan: 5,
+    gap: 12,
+    scrollPaddingStart: 44,
+    initialRect: { width: 1024, height: 640 },
+    useFlushSync: false,
+    measureElement: measureRowElement,
+    observeElementRect: (instance, cb) => {
+      const element = instance.scrollElement;
+      if (!element) return;
+      const targetWindow = instance.targetWindow;
+      if (!targetWindow) return;
+      if (
+        element.clientHeight === 0 &&
+        element.scrollHeight === 0 &&
+        !Object.getOwnPropertyDescriptor(element, "scrollHeight")
+      ) {
+        Object.defineProperty(element, "clientHeight", {
+          configurable: true,
+          get: () => 640,
+        });
+        Object.defineProperty(element, "scrollHeight", {
+          configurable: true,
+          get: () => Math.max(640, instance.getTotalSize() + 44),
+        });
+      }
+      const notify = (rect: { width: number; height: number }) => {
+        cb({
+          width: rect.width > 0 ? Math.round(rect.width) : 1024,
+          height: rect.height > 0 ? Math.round(rect.height) : 640,
+        });
+      };
+      notify({ width: element.offsetWidth, height: element.offsetHeight });
+      if (!targetWindow.ResizeObserver) return;
+      const observer = new targetWindow.ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (entry?.borderBoxSize?.[0]) {
+          notify({
+            width: entry.borderBoxSize[0].inlineSize,
+            height: entry.borderBoxSize[0].blockSize,
+          });
+          return;
+        }
+        notify({ width: element.offsetWidth, height: element.offsetHeight });
+      });
+      observer.observe(element, { box: "border-box" });
+      return () => observer.unobserve(element);
+    },
+    scrollToFn: (offset, { adjustments = 0, behavior }, instance) => {
+      const el = instance.scrollElement;
+      if (!el) return;
+      const targetOffset = offset + adjustments;
+      if (typeof el.scrollTo === "function") {
+        el.scrollTo({ top: targetOffset, behavior });
+      } else {
+        el.scrollTop = targetOffset;
+        el.dispatchEvent(new Event("scroll"));
+      }
+    },
+  });
+
+  const virtualItems = rowVirtualizer.getVirtualItems();
+
+  useEffect(() => {
+    const targetIndex = pendingFocusIndexRef.current;
+    if (targetIndex === null) return;
+    const target = tableScrollRef.current?.querySelector<HTMLElement>(
+      `[data-index="${targetIndex}"] [data-finding-row-trigger="true"]`,
+    );
+    if (target) {
+      pendingFocusIndexRef.current = null;
+      target.focus({ preventScroll: true });
+    }
+  }, [focusedRowIndex, virtualItems]);
+
+  const handleGridKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (displayedFindings.length === 0) return;
+
+      const targetEl = e.target as HTMLElement | null;
+      if (!targetEl) return;
+      if (
+        targetEl.closest(
+          'input, textarea, select, [contenteditable="true"], [role="listbox"], [role="menu"], [role="dialog"]',
+        )
+      ) {
+        return;
+      }
+
+      const rowHost = targetEl.closest<HTMLElement>("[data-index]");
+      const inStickyHeader = Boolean(targetEl.closest('[data-testid="findings-sticky-header"]'));
+      const currentIndex = rowHost
+        ? Number(rowHost.getAttribute("data-index") ?? focusedRowIndex)
+        : inStickyHeader
+          ? -1
+          : focusedRowIndex;
+
+      let nextIndex: number | null = null;
+      switch (e.key) {
+        case "ArrowDown":
+          nextIndex = Math.min(displayedFindings.length - 1, currentIndex + 1);
+          break;
+        case "ArrowUp":
+          if (currentIndex <= 0) nextIndex = 0;
+          else nextIndex = currentIndex - 1;
+          break;
+        case "Home":
+          nextIndex = 0;
+          break;
+        case "End":
+          nextIndex = displayedFindings.length - 1;
+          break;
+        case "PageDown":
+          nextIndex = Math.min(displayedFindings.length - 1, Math.max(0, currentIndex) + 10);
+          break;
+        case "PageUp":
+          nextIndex = Math.max(0, Math.max(0, currentIndex) - 10);
+          break;
+        default:
+          return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      pendingFocusIndexRef.current = nextIndex;
+      setFocusedRowIndex(nextIndex);
+      rowVirtualizer.scrollToIndex(nextIndex, { align: "auto" });
+    },
+    [displayedFindings.length, focusedRowIndex, rowVirtualizer],
+  );
+
   return (
     <div className="space-y-8 w-full animate-in fade-in duration-700">
       <div>
@@ -336,8 +525,20 @@ function FindingsClientInner({
               <span className="text-xs font-mono text-muted-foreground">/ 100 Index</span>
             </div>
           </div>
-          <Badge className="bg-[#5A29E4]/25 text-violet-300 border-[#5A29E4]/40 font-mono text-xs">
-            {heistRisk.level}
+          <Badge
+            role="status"
+            className="bg-[#5A29E4]/25 text-violet-300 border-[#5A29E4]/40 font-mono text-xs gap-1.5"
+          >
+            {heistRisk.score >= 80 ? (
+              <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : heistRisk.score >= 50 ? (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : heistRisk.score >= 25 ? (
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{heistRisk.level}</span>
           </Badge>
         </div>
 
@@ -353,8 +554,18 @@ function FindingsClientInner({
               <span className="text-xs font-mono text-muted-foreground">Defense Posture</span>
             </div>
           </div>
-          <Badge className="bg-[#0A5C3E] text-emerald-100 border-emerald-500/40 font-mono text-xs">
-            {vaultIntegrity.status}
+          <Badge
+            role="status"
+            className="bg-[#0A5C3E] text-emerald-100 border-emerald-500/40 font-mono text-xs gap-1.5"
+          >
+            {vaultIntegrity.percentage >= 75 ? (
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : vaultIntegrity.percentage >= 50 ? (
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{vaultIntegrity.status}</span>
           </Badge>
         </div>
       </div>
@@ -370,10 +581,18 @@ function FindingsClientInner({
       )}
 
       {/* Findings Source Tabs (#2011) */}
-      <div className="flex items-center gap-2 border-b border-border/40 pb-2">
+      <div
+        className="flex items-center gap-2 border-b border-border/40 pb-2"
+        role="tablist"
+        aria-label="Findings source"
+      >
         <button
+          type="button"
+          role="tab"
+          aria-selected={currentTab === "all"}
+          data-state={currentTab === "all" ? "active" : "inactive"}
           onClick={() => handleTabChange("all")}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "all"
               ? "bg-primary text-primary-foreground font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -383,8 +602,12 @@ function FindingsClientInner({
           All Findings
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={currentTab === "prs"}
+          data-state={currentTab === "prs" ? "active" : "inactive"}
           onClick={() => handleTabChange("prs")}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "prs"
               ? "bg-primary text-primary-foreground font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -394,8 +617,12 @@ function FindingsClientInner({
           PR Scans
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={currentTab === "baseline"}
+          data-state={currentTab === "baseline" ? "active" : "inactive"}
           onClick={() => handleTabChange("baseline")}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1.5 ${
+          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "baseline"
               ? "bg-purple-600 text-white font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -408,6 +635,26 @@ function FindingsClientInner({
             className="text-[10px] bg-purple-500/20 text-purple-200 border-purple-500/40 py-0 px-1"
           >
             BASELINE
+          </Badge>
+        </button>
+        <button
+          onClick={() => handleTabChange("post_merge")}
+          role="tab"
+          aria-selected={currentTab === "post_merge"}
+          data-state={currentTab === "post_merge" ? "active" : "inactive"}
+          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1.5 ${
+            currentTab === "post_merge"
+              ? "bg-amber-600 text-white font-semibold"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+          }`}
+          data-testid="tab-post-merge-findings"
+        >
+          <span>Post-Merge (Default Branch)</span>
+          <Badge
+            variant="outline"
+            className="text-[10px] bg-amber-500/20 text-amber-200 border-amber-500/40 py-0 px-1"
+          >
+            POST_MERGE
           </Badge>
         </button>
       </div>
@@ -585,389 +832,538 @@ function FindingsClientInner({
                   )}
                 </div>
               )}
-              <Accordion
-                type="single"
-                collapsible
-                className="space-y-4"
-                data-testid="findings-table"
+              <div
+                ref={tableScrollRef}
+                role="grid"
+                aria-label="Security findings"
+                aria-rowcount={displayedFindings.length + 1}
+                data-testid="findings-scroll-container"
+                onKeyDown={handleGridKeyDown}
+                className="max-h-[70vh] overflow-y-auto rounded-xl border border-white/10"
               >
-                {displayedFindings.map((finding) => {
-                  const selectable = Boolean(finding.repositoryId && finding.fingerprint);
-                  const expiryDate = finding.triageExpiresAt
-                    ? new Date(finding.triageExpiresAt)
-                    : null;
-                  const isExpired = expiryDate ? expiryDate.getTime() <= nowMs : false;
-
-                  return (
-                    <AccordionItem
-                      key={finding.id}
-                      value={finding.id}
-                      data-testid="finding-row"
-                      className="border border-white/10 rounded-xl overflow-hidden px-4 transition-all duration-300 hover:border-primary/40 hover:shadow-lg"
-                    >
-                      <div className="flex items-center gap-3">
-                        {bulkMode && selectable && (
-                          <Checkbox
-                            checked={selected.has(finding.id)}
-                            onCheckedChange={() => toggleOne(finding.id)}
-                            aria-label={`Select finding in ${finding.fileLocation}`}
-                            className="shrink-0 min-h-[20px] min-w-[20px]"
-                          />
-                        )}
-                        <AccordionTrigger
-                          className={`flex-1 hover:no-underline ${
-                            preferences.density === "compact" ? "py-2" : "py-4"
-                          }`}
+                <div
+                  role="rowgroup"
+                  data-testid="findings-sticky-header"
+                  className="sticky top-0 z-20 bg-background/95 backdrop-blur-md border-b border-white/10 px-4 py-2.5 text-[11px] font-mono uppercase tracking-wider text-muted-foreground"
+                >
+                  <div
+                    role="row"
+                    aria-rowindex={1}
+                    className="flex items-center justify-between gap-4 w-full"
+                  >
+                    {(preferences.visibleColumns.type || preferences.visibleColumns.file) && (
+                      <div
+                        role="columnheader"
+                        aria-sort={currentSort === "file" ? "ascending" : "none"}
+                        className="flex-1 min-w-0"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleHeaderSort("file")}
+                          className="w-full text-left uppercase hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
                         >
-                          <div
-                            className={`flex flex-col md:flex-row md:items-center ${
-                              preferences.density === "compact"
-                                ? "gap-1.5 md:gap-2.5"
-                                : "gap-2.5 md:gap-4"
-                            } w-full text-left pr-2 md:pr-0`}
+                          Finding / File {currentSort === "file" ? "↑" : ""}
+                        </button>
+                      </div>
+                    )}
+                    <div role="presentation" className="flex items-center gap-4 shrink-0">
+                      {preferences.visibleColumns.age && (
+                        <div
+                          role="columnheader"
+                          aria-sort={
+                            currentSort === "newest"
+                              ? "descending"
+                              : currentSort === "oldest"
+                                ? "ascending"
+                                : "none"
+                          }
+                          className="hidden md:flex items-center"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleHeaderSort(currentSort === "newest" ? "oldest" : "newest")
+                            }
+                            className="inline-flex items-center gap-1 uppercase hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
                           >
-                            {/* On mobile: flex header row. On desktop: contents unwraps children into the row */}
-                            <div className="flex items-start justify-between md:contents gap-2">
-                              {(preferences.visibleColumns.type ||
-                                preferences.visibleColumns.file) && (
-                                <div className="flex-1 min-w-0" data-testid="finding-file">
-                                  {preferences.visibleColumns.type && (
-                                    <div className="font-bold text-sm mb-0.5 truncate">
-                                      {finding.type} Detected
+                            Age{" "}
+                            {currentSort === "newest" ? "↓" : currentSort === "oldest" ? "↑" : ""}
+                          </button>
+                        </div>
+                      )}
+                      {preferences.visibleColumns.assignee && (
+                        <span role="columnheader" className="hidden md:inline-block">
+                          Assignee
+                        </span>
+                      )}
+                      <div
+                        role="columnheader"
+                        aria-sort={currentSort === "severity" ? "descending" : "none"}
+                        className="flex items-center"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleHeaderSort("severity")}
+                          className="uppercase hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+                        >
+                          Severity {currentSort === "severity" ? "↓" : ""}
+                        </button>
+                      </div>
+                      <span role="columnheader" className="hidden sm:inline-block">
+                        Actions
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <Accordion
+                  type="single"
+                  collapsible
+                  value={openFindingId}
+                  onValueChange={setOpenFindingId}
+                  role="rowgroup"
+                  className="relative w-full"
+                  style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
+                  data-testid="findings-table"
+                >
+                  {virtualItems.map((virtualItem) => {
+                    const finding = displayedFindings[virtualItem.index];
+                    if (!finding) return null;
+                    const selectable = Boolean(finding.repositoryId && finding.fingerprint);
+                    const expiryDate = finding.triageExpiresAt
+                      ? new Date(finding.triageExpiresAt)
+                      : null;
+                    const isExpired = expiryDate ? expiryDate.getTime() <= nowMs : false;
+
+                    return (
+                      <AccordionItem
+                        key={finding.id}
+                        value={finding.id}
+                        data-index={virtualItem.index}
+                        ref={rowVirtualizer.measureElement}
+                        role="row"
+                        aria-rowindex={virtualItem.index + 2}
+                        data-testid="finding-row"
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          left: 0,
+                          width: "100%",
+                          transform: `translateY(${virtualItem.start}px)`,
+                        }}
+                        className="border border-white/10 rounded-xl overflow-hidden px-4 bg-card/40 transition-colors duration-300 hover:border-primary/40 hover:shadow-lg"
+                      >
+                        <div role="gridcell" className="w-full">
+                          <div className="flex items-center gap-3">
+                            {bulkMode && selectable && (
+                              <Checkbox
+                                checked={selected.has(finding.id)}
+                                onCheckedChange={() => toggleOne(finding.id)}
+                                aria-label={`Select finding in ${finding.fileLocation}`}
+                                className="shrink-0 min-h-[20px] min-w-[20px]"
+                              />
+                            )}
+                            <AccordionTrigger
+                              data-finding-row-trigger="true"
+                              onFocus={() => setFocusedRowIndex(virtualItem.index)}
+                              className={`flex-1 hover:no-underline ${
+                                preferences.density === "compact" ? "py-2" : "py-4"
+                              }`}
+                            >
+                              <div
+                                className={`flex flex-col md:flex-row md:items-center ${
+                                  preferences.density === "compact"
+                                    ? "gap-1.5 md:gap-2.5"
+                                    : "gap-2.5 md:gap-4"
+                                } w-full text-left pr-2 md:pr-0`}
+                              >
+                                {/* On mobile: flex header row. On desktop: contents unwraps children into the row */}
+                                <div className="flex items-start justify-between md:contents gap-2">
+                                  {(preferences.visibleColumns.type ||
+                                    preferences.visibleColumns.file) && (
+                                    <div className="flex-1 min-w-0" data-testid="finding-file">
+                                      {preferences.visibleColumns.type && (
+                                        <div className="font-bold text-sm mb-0.5 truncate">
+                                          {finding.type} Detected
+                                        </div>
+                                      )}
+                                      <div className="text-[10px] font-mono text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 break-all">
+                                        {preferences.visibleColumns.file && (
+                                          <span>{finding.fileLocation}</span>
+                                        )}
+                                        {finding.isBaseline && (
+                                          <Badge
+                                            variant="outline"
+                                            className="border-purple-500/30 bg-purple-500/10 text-purple-400 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
+                                            data-testid="finding-baseline-badge"
+                                          >
+                                            BASELINE
+                                          </Badge>
+                                        )}
+                                        {finding.presetName && (
+                                          <Badge
+                                            variant="outline"
+                                            className="border-cyan-500/30 bg-cyan-500/10 text-cyan-300 font-mono text-[10px] shrink-0 py-0 px-1.5 h-4"
+                                            data-testid="finding-preset-badge"
+                                          >
+                                            {finding.presetName}
+                                          </Badge>
+                                        )}
+                                        {(finding.isPostMerge || finding.tag === "POST_MERGE") && (
+                                          <Badge
+                                            variant="outline"
+                                            className="border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
+                                            data-testid="finding-post-merge-badge"
+                                          >
+                                            POST_MERGE
+                                          </Badge>
+                                        )}
+                                        {preferences.visibleColumns.language && (
+                                          <Badge
+                                            variant="outline"
+                                            className="border-white/15 bg-white/5 text-muted-foreground font-mono text-[10px] shrink-0 capitalize py-0 px-1.5 h-4"
+                                            data-testid="finding-language"
+                                          >
+                                            {finding.language ||
+                                              detectFileLanguage(finding.fileLocation).language}
+                                          </Badge>
+                                        )}
+                                        {preferences.visibleColumns.age && finding.createdAt && (
+                                          <>
+                                            <span>•</span>
+                                            <TimeAgo date={finding.createdAt} />
+                                          </>
+                                        )}
+                                        {preferences.visibleColumns.age && (
+                                          <span className="inline-flex md:hidden items-center gap-1">
+                                            <span>•</span>
+                                            <Clock className="w-3 h-3" />
+                                            {formatAgeDays(finding.createdAt)}
+                                          </span>
+                                        )}
+                                      </div>
                                     </div>
                                   )}
-                                  <div className="text-[10px] font-mono text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 break-all">
-                                    {preferences.visibleColumns.file && (
-                                      <span>{finding.fileLocation}</span>
-                                    )}
-                                    {finding.isBaseline && (
-                                      <Badge
-                                        variant="outline"
-                                        className="border-purple-500/30 bg-purple-500/10 text-purple-400 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
-                                        data-testid="finding-baseline-badge"
-                                      >
-                                        BASELINE
-                                      </Badge>
-                                    )}
-                                    {preferences.visibleColumns.language && (
-                                      <Badge
-                                        variant="outline"
-                                        className="border-white/15 bg-white/5 text-muted-foreground font-mono text-[10px] shrink-0 capitalize py-0 px-1.5 h-4"
-                                        data-testid="finding-language"
-                                      >
-                                        {finding.language ||
-                                          detectFileLanguage(finding.fileLocation).language}
-                                      </Badge>
-                                    )}
-                                    {preferences.visibleColumns.age && finding.createdAt && (
-                                      <>
-                                        <span>•</span>
-                                        <TimeAgo date={finding.createdAt} />
-                                      </>
-                                    )}
-                                    {preferences.visibleColumns.age && (
-                                      <span className="inline-flex md:hidden items-center gap-1">
-                                        <span>•</span>
-                                        <Clock className="w-3 h-3" />
-                                        {formatAgeDays(finding.createdAt)}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
-                              <div data-testid="finding-severity" className="shrink-0 md:order-5">
-                                <SeverityBadge
-                                  severity={finding.severity}
-                                  title={`Raw severity: ${finding.severity}`}
-                                />
-                              </div>
-                            </div>
-
-                            {/* Badges: wrapped row on mobile, inline on desktop */}
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 md:pt-0 md:contents">
-                              {preferences.visibleColumns.cwe && <CweBadge cwe={finding.cwe} />}
-                              {finding.promptInjectionSuspected && (
-                                <Badge
-                                  className="bg-yellow-500 text-black shrink-0 text-[10px]"
-                                  title="The scanned code may contain content crafted to influence the AI explanation. Trust the severity badge over the narrative below."
-                                >
-                                  ⚠️ Verify manually
-                                </Badge>
-                              )}
-                              {preferences.visibleColumns.status &&
-                                finding.triageStatus &&
-                                finding.triageStatus !== "OPEN" && (
-                                  <Badge
-                                    variant="outline"
-                                    className={
-                                      finding.triageStatus === "RESOLVED"
-                                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] shrink-0"
-                                        : "border-white/15 bg-white/5 text-muted-foreground font-mono text-[10px] shrink-0"
-                                    }
-                                    title={
-                                      finding.triageStatus === "RESOLVED" &&
-                                      finding.resolvedCommitSha
-                                        ? `Resolved by commit ${finding.resolvedCommitSha}`
-                                        : "Triage status"
-                                    }
+                                  <div
+                                    data-testid="finding-severity"
+                                    className="shrink-0 md:order-5"
                                   >
-                                    {finding.triageStatus === "RESOLVED" &&
-                                    finding.resolvedCommitSha
-                                      ? `resolved by commit ${finding.resolvedCommitSha.slice(0, 7)}`
-                                      : (TRIAGE_LABELS[finding.triageStatus] ??
-                                        finding.triageStatus)}
-                                  </Badge>
-                                )}
-                              {expiryDate && (
-                                <Badge
-                                  variant="outline"
-                                  className={
-                                    isExpired
-                                      ? "border-red-500/20 bg-red-500/10 text-red-400 font-mono text-[10px] shrink-0"
-                                      : "border-amber-500/20 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0"
-                                  }
-                                  title={`Dismissal expiry: ${expiryDate.toLocaleDateString()}`}
-                                >
-                                  <Clock className="w-3 h-3 mr-1 inline" />
-                                  {isExpired
-                                    ? "expired"
-                                    : `expires on ${expiryDate.toLocaleDateString()}`}
-                                </Badge>
-                              )}
-                              {finding.triageNote?.includes("previous dismissal expired on") && (
-                                <Badge
-                                  variant="outline"
-                                  className="border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0"
-                                >
-                                  ⚠️ {finding.triageNote}
-                                </Badge>
-                              )}
-                              {/* Overdue badge */}
-                              {finding.isOverdue && (
-                                <Badge
-                                  className="bg-red-600/80 text-white border-red-500/60 font-mono text-[10px] animate-pulse shrink-0"
-                                  title="This finding has exceeded its target resolution age"
-                                >
-                                  <AlertCircle className="w-3 h-3 mr-1" />
-                                  Overdue
-                                </Badge>
-                              )}
-                              {/* Reviewer discussion note count badge (#1920) */}
-                              {preferences.visibleColumns.notes &&
-                                Boolean(finding.noteCount && finding.noteCount > 0) && (
-                                  <Badge
-                                    variant="outline"
-                                    className="border-blue-500/30 bg-blue-500/10 text-blue-400 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
-                                    title={`${finding.noteCount} ${finding.noteCount === 1 ? "reviewer note" : "reviewer notes"}`}
-                                    data-testid="finding-note-count"
-                                  >
-                                    <MessageSquare className="w-3 h-3" />
-                                    <span>{finding.noteCount}</span>
-                                  </Badge>
-                                )}
-                              {preferences.visibleColumns.issue && finding.issueUrl && (
-                                <Badge
-                                  variant="outline"
-                                  className="border-purple-500/30 bg-purple-500/10 text-purple-300 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
-                                  title={`GitHub Issue: ${finding.issueUrl}`}
-                                  data-testid="finding-table-issue-badge"
-                                >
-                                  <GitPullRequest className="w-3 h-3 text-purple-400" />
-                                  <span>Issue #{finding.issueUrl.split("/").pop()}</span>
-                                </Badge>
-                              )}
-                            </div>
-
-                            {/* Age column on desktop */}
-                            {preferences.visibleColumns.age && (
-                              <span
-                                className="hidden md:inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground shrink-0 md:order-4"
-                                title="Finding age"
-                              >
-                                <Clock className="w-3 h-3" />
-                                {formatAgeDays(finding.createdAt)}
-                              </span>
-                            )}
-
-                            {/* Assignee display in header */}
-                            {preferences.visibleColumns.assignee && (
-                              <div
-                                className="shrink-0 md:order-5 flex items-center gap-1.5"
-                                data-testid="finding-assignee-display"
-                              >
-                                {finding.assignee ? (
-                                  <span
-                                    className="inline-flex items-center gap-1.5 text-xs text-muted-foreground font-mono bg-white/5 border border-white/10 px-2 py-0.5 rounded-full"
-                                    title={`Assigned to ${finding.assignee.name || finding.assignee.email}`}
-                                  >
-                                    <Avatar className="h-3.5 w-3.5">
-                                      <AvatarImage
-                                        src={finding.assignee.image ?? undefined}
-                                        alt={finding.assignee.name ?? "Assignee"}
-                                      />
-                                      <AvatarFallback className="text-[8px]">
-                                        {(finding.assignee.name ?? finding.assignee.email ?? "U")
-                                          .slice(0, 2)
-                                          .toUpperCase()}
-                                      </AvatarFallback>
-                                    </Avatar>
-                                    <span className="max-w-[80px] truncate">
-                                      {finding.assignee.name || finding.assignee.email}
-                                    </span>
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] text-muted-foreground/60 font-mono">
-                                    Unassigned
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Action row on mobile / button on desktop */}
-                            <div className="flex items-center justify-between md:justify-end w-full md:w-auto pt-1 md:pt-0 md:order-6">
-                              <span className="text-[11px] text-muted-foreground font-mono md:hidden">
-                                Tap to view triage &amp; AI patch
-                              </span>
-                              <Link
-                                href={findingDetailHref(finding.id)}
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground font-mono transition-colors px-2 py-1 rounded-md hover:bg-white/5 border border-transparent hover:border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px] shrink-0"
-                                title="View finding permalink"
-                                aria-label={`View finding ${finding.id} details`}
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span className="hidden sm:inline">Details</span>
-                              </Link>
-                            </div>
-                          </div>
-                        </AccordionTrigger>
-                        <div className="hidden sm:flex items-center gap-1.5 shrink-0 pr-2">
-                          <CreateIssueDialog
-                            findingId={finding.id}
-                            existingIssueUrl={finding.issueUrl}
-                            onIssueCreated={(url) => {
-                              setDisplayedFindings((prev) =>
-                                prev.map((f) =>
-                                  f.id === finding.id ? { ...f, issueUrl: url } : f,
-                                ),
-                              );
-                            }}
-                          />
-                        </div>
-                        {finding.repositoryId && finding.fingerprint && (
-                          <div className="hidden lg:block shrink-0 pr-2">
-                            <FindingAssigneeSelect
-                              repositoryId={finding.repositoryId}
-                              fingerprint={finding.fingerprint}
-                              currentAssignee={finding.assignee}
-                              variant="table"
-                            />
-                          </div>
-                        )}
-                      </div>
-                      <AccordionContent className="pb-6 pt-2">
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 px-4">
-                          <div className="space-y-6">
-                            <FindingAudioPlayer
-                              findingId={finding.id}
-                              findingType={finding.type}
-                              severity={finding.severity}
-                            />
-
-                            {finding.promptInjectionSuspected && (
-                              <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-4 text-xs text-yellow-200">
-                                ⚠️{" "}
-                                <strong>
-                                  AI explanation may be unreliable for this finding — verify
-                                  manually.
-                                </strong>{" "}
-                                The scanned code may contain content crafted to look like
-                                instructions. The severity badge is set by the static scanner and is
-                                not affected by this.
-                              </div>
-                            )}
-                            <StreamingExplanation
-                              findingId={finding.id}
-                              storedExplanation={finding.explanation || "No explanation provided."}
-                            />
-
-                            <div>
-                              <h4 className="text-xs font-bold text-green-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-                                <CheckCircle2 className="w-3 h-3" /> Remediation Steps
-                              </h4>
-                              <div className="text-sm text-muted-foreground leading-relaxed p-4 bg-white/5 border border-white/5 rounded-xl">
-                                {finding.remediation ||
-                                  "Follow standard security practices to resolve this."}
-                              </div>
-                            </div>
-
-                            {finding.repositoryId && finding.fingerprint && (
-                              <div className="space-y-4">
-                                <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-2">
-                                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                                    <UserCheck className="w-3.5 h-3.5" /> Assigned Reviewer
-                                  </h4>
-                                  <FindingAssigneeSelect
-                                    repositoryId={finding.repositoryId}
-                                    fingerprint={finding.fingerprint}
-                                    currentAssignee={finding.assignee}
-                                    variant="detail"
-                                  />
-                                </div>
-                                <FindingTriageControls
-                                  repositoryId={finding.repositoryId}
-                                  fingerprint={finding.fingerprint}
-                                  currentStatus={(finding.triageStatus ?? "OPEN") as TriageStatus}
-                                  currentNote={finding.triageNote ?? null}
-                                  currentReason={finding.triageReason as DismissalReason | null}
-                                  currentExpiresAt={finding.triageExpiresAt}
-                                />
-                                <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-2">
-                                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                                    <GitPullRequest className="w-3.5 h-3.5 text-purple-400" />{" "}
-                                    GitHub Issue Tracking
-                                  </h4>
-                                  <div className="pt-1">
-                                    <CreateIssueDialog
-                                      findingId={finding.id}
-                                      existingIssueUrl={finding.issueUrl}
-                                      onIssueCreated={(url) => {
-                                        setDisplayedFindings((prev) =>
-                                          prev.map((f) =>
-                                            f.id === finding.id ? { ...f, issueUrl: url } : f,
-                                          ),
-                                        );
-                                      }}
-                                      variant="detail"
+                                    <SeverityBadge
+                                      severity={finding.severity}
+                                      title={`Raw severity: ${finding.severity}`}
                                     />
                                   </div>
                                 </div>
+
+                                {/* Badges: wrapped row on mobile, inline on desktop */}
+                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 md:pt-0 md:contents">
+                                  {preferences.visibleColumns.cwe && <CweBadge cwe={finding.cwe} />}
+                                  {finding.promptInjectionSuspected && (
+                                    <Badge
+                                      className="bg-yellow-500 text-black shrink-0 text-[10px]"
+                                      title="The scanned code may contain content crafted to influence the AI explanation. Trust the severity badge over the narrative below."
+                                    >
+                                      ⚠️ Verify manually
+                                    </Badge>
+                                  )}
+                                  {preferences.visibleColumns.status &&
+                                    finding.triageStatus &&
+                                    finding.triageStatus !== "OPEN" && (
+                                      <Badge
+                                        variant="outline"
+                                        role="status"
+                                        className={
+                                          finding.triageStatus === "RESOLVED"
+                                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] shrink-0 gap-1"
+                                            : "border-white/15 bg-white/5 text-muted-foreground font-mono text-[10px] shrink-0 gap-1"
+                                        }
+                                        title={
+                                          finding.triageStatus === "RESOLVED" &&
+                                          finding.resolvedCommitSha
+                                            ? `Resolved by commit ${finding.resolvedCommitSha}`
+                                            : "Triage status"
+                                        }
+                                      >
+                                        {finding.triageStatus === "RESOLVED" ? (
+                                          <CheckCircle2
+                                            className="w-3 h-3 shrink-0"
+                                            aria-hidden="true"
+                                          />
+                                        ) : (
+                                          <MinusCircle
+                                            className="w-3 h-3 shrink-0"
+                                            aria-hidden="true"
+                                          />
+                                        )}
+                                        <span>
+                                          {finding.triageStatus === "RESOLVED" &&
+                                          finding.resolvedCommitSha
+                                            ? `resolved by commit ${finding.resolvedCommitSha.slice(0, 7)}`
+                                            : (TRIAGE_LABELS[finding.triageStatus] ??
+                                              finding.triageStatus)}
+                                        </span>
+                                      </Badge>
+                                    )}
+                                  {expiryDate && (
+                                    <Badge
+                                      variant="outline"
+                                      className={
+                                        isExpired
+                                          ? "border-red-500/20 bg-red-500/10 text-red-400 font-mono text-[10px] shrink-0"
+                                          : "border-amber-500/20 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0"
+                                      }
+                                      title={`Dismissal expiry: ${expiryDate.toLocaleDateString()}`}
+                                    >
+                                      <Clock className="w-3 h-3 mr-1 inline" />
+                                      {isExpired
+                                        ? "expired"
+                                        : `expires on ${expiryDate.toLocaleDateString()}`}
+                                    </Badge>
+                                  )}
+                                  {finding.triageNote?.includes(
+                                    "previous dismissal expired on",
+                                  ) && (
+                                    <Badge
+                                      variant="outline"
+                                      className="border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0"
+                                    >
+                                      ⚠️ {finding.triageNote}
+                                    </Badge>
+                                  )}
+                                  {/* Overdue badge */}
+                                  {finding.isOverdue && (
+                                    <Badge
+                                      className="bg-red-600/80 text-white border-red-500/60 font-mono text-[10px] animate-pulse shrink-0"
+                                      title="This finding has exceeded its target resolution age"
+                                    >
+                                      <AlertCircle className="w-3 h-3 mr-1" />
+                                      Overdue
+                                    </Badge>
+                                  )}
+                                  {/* Reviewer discussion note count badge (#1920) */}
+                                  {preferences.visibleColumns.notes &&
+                                    Boolean(finding.noteCount && finding.noteCount > 0) && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-blue-500/30 bg-blue-500/10 text-blue-400 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
+                                        title={`${finding.noteCount} ${finding.noteCount === 1 ? "reviewer note" : "reviewer notes"}`}
+                                        data-testid="finding-note-count"
+                                      >
+                                        <MessageSquare className="w-3 h-3" />
+                                        <span>{finding.noteCount}</span>
+                                      </Badge>
+                                    )}
+                                  {preferences.visibleColumns.issue && finding.issueUrl && (
+                                    <Badge
+                                      variant="outline"
+                                      className="border-purple-500/30 bg-purple-500/10 text-purple-300 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
+                                      title={`GitHub Issue: ${finding.issueUrl}`}
+                                      data-testid="finding-table-issue-badge"
+                                    >
+                                      <GitPullRequest className="w-3 h-3 text-purple-400" />
+                                      <span>Issue #{finding.issueUrl.split("/").pop()}</span>
+                                    </Badge>
+                                  )}
+                                </div>
+
+                                {/* Age column on desktop */}
+                                {preferences.visibleColumns.age && (
+                                  <span
+                                    className="hidden md:inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground shrink-0 md:order-4"
+                                    title="Finding age"
+                                  >
+                                    <Clock className="w-3 h-3" />
+                                    {formatAgeDays(finding.createdAt)}
+                                  </span>
+                                )}
+
+                                {/* Assignee display in header */}
+                                {preferences.visibleColumns.assignee && (
+                                  <div
+                                    className="shrink-0 md:order-5 flex items-center gap-1.5"
+                                    data-testid="finding-assignee-display"
+                                  >
+                                    {finding.assignee ? (
+                                      <span
+                                        className="inline-flex items-center gap-1.5 text-xs text-muted-foreground font-mono bg-white/5 border border-white/10 px-2 py-0.5 rounded-full"
+                                        title={`Assigned to ${finding.assignee.name || finding.assignee.email}`}
+                                      >
+                                        <Avatar className="h-3.5 w-3.5">
+                                          <AvatarImage
+                                            src={finding.assignee.image ?? undefined}
+                                            alt={finding.assignee.name ?? "Assignee"}
+                                          />
+                                          <AvatarFallback className="text-[8px]">
+                                            {(
+                                              finding.assignee.name ??
+                                              finding.assignee.email ??
+                                              "U"
+                                            )
+                                              .slice(0, 2)
+                                              .toUpperCase()}
+                                          </AvatarFallback>
+                                        </Avatar>
+                                        <span className="max-w-[80px] truncate">
+                                          {finding.assignee.name || finding.assignee.email}
+                                        </span>
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] text-muted-foreground/60 font-mono">
+                                        Unassigned
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {/* Mobile hint inside trigger; Details permalink sits outside button to avoid nested interactive elements */}
+                                <div className="flex items-center justify-between md:hidden w-full pt-1">
+                                  <span className="text-[11px] text-muted-foreground font-mono">
+                                    Tap to view triage &amp; AI patch
+                                  </span>
+                                </div>
+                              </div>
+                            </AccordionTrigger>
+                            <Link
+                              href={findingDetailHref(finding.id)}
+                              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground font-mono transition-colors px-2 py-1 rounded-md hover:bg-white/5 border border-transparent hover:border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px] shrink-0"
+                              title="View finding permalink"
+                              aria-label={`View finding ${finding.id} details`}
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span className="hidden sm:inline">Details</span>
+                            </Link>
+                            <div className="hidden sm:flex items-center gap-1.5 shrink-0 pr-2">
+                              <CreateIssueDialog
+                                findingId={finding.id}
+                                existingIssueUrl={finding.issueUrl}
+                                onIssueCreated={(url) => {
+                                  setDisplayedFindings((prev) =>
+                                    prev.map((f) =>
+                                      f.id === finding.id ? { ...f, issueUrl: url } : f,
+                                    ),
+                                  );
+                                }}
+                              />
+                            </div>
+                            {finding.repositoryId && finding.fingerprint && (
+                              <div className="hidden lg:block shrink-0 pr-2">
+                                <FindingAssigneeSelect
+                                  repositoryId={finding.repositoryId}
+                                  fingerprint={finding.fingerprint}
+                                  currentAssignee={finding.assignee}
+                                  variant="table"
+                                />
                               </div>
                             )}
                           </div>
+                          <AccordionContent className="pb-6 pt-2">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 px-4">
+                              <div className="space-y-6">
+                                <FindingAudioPlayer
+                                  findingId={finding.id}
+                                  findingType={finding.type}
+                                  severity={finding.severity}
+                                />
 
-                          <div className="space-y-4">
-                            <div className="flex items-center justify-between mb-1">
-                              <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                                <Terminal className="w-3 h-3" /> Source Context
-                              </h4>
-                              <Link
-                                href={findingDetailHref(finding.id)}
-                                className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-mono"
-                              >
-                                Side-by-side review & fix &rarr;
-                              </Link>
+                                {finding.promptInjectionSuspected && (
+                                  <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-4 text-xs text-yellow-200">
+                                    ⚠️{" "}
+                                    <strong>
+                                      AI explanation may be unreliable for this finding — verify
+                                      manually.
+                                    </strong>{" "}
+                                    The scanned code may contain content crafted to look like
+                                    instructions. The severity badge is set by the static scanner
+                                    and is not affected by this.
+                                  </div>
+                                )}
+                                <StreamingExplanation
+                                  findingId={finding.id}
+                                  storedExplanation={
+                                    finding.explanation || "No explanation provided."
+                                  }
+                                />
+
+                                <div>
+                                  <h4 className="text-xs font-bold text-green-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                    <CheckCircle2 className="w-3 h-3" /> Remediation Steps
+                                  </h4>
+                                  <div className="text-sm text-muted-foreground leading-relaxed p-4 bg-white/5 border border-white/5 rounded-xl">
+                                    {finding.remediation ||
+                                      "Follow standard security practices to resolve this."}
+                                  </div>
+                                </div>
+
+                                {finding.repositoryId && finding.fingerprint && (
+                                  <div className="space-y-4">
+                                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-2">
+                                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                                        <UserCheck className="w-3.5 h-3.5" /> Assigned Reviewer
+                                      </h4>
+                                      <FindingAssigneeSelect
+                                        repositoryId={finding.repositoryId}
+                                        fingerprint={finding.fingerprint}
+                                        currentAssignee={finding.assignee}
+                                        variant="detail"
+                                      />
+                                    </div>
+                                    <FindingTriageControls
+                                      repositoryId={finding.repositoryId}
+                                      fingerprint={finding.fingerprint}
+                                      currentStatus={
+                                        (finding.triageStatus ?? "OPEN") as TriageStatus
+                                      }
+                                      currentNote={finding.triageNote ?? null}
+                                      currentReason={finding.triageReason as DismissalReason | null}
+                                      currentExpiresAt={finding.triageExpiresAt}
+                                    />
+                                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-2">
+                                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                                        <GitPullRequest className="w-3.5 h-3.5 text-purple-400" />{" "}
+                                        GitHub Issue Tracking
+                                      </h4>
+                                      <div className="pt-1">
+                                        <CreateIssueDialog
+                                          findingId={finding.id}
+                                          existingIssueUrl={finding.issueUrl}
+                                          onIssueCreated={(url) => {
+                                            setDisplayedFindings((prev) =>
+                                              prev.map((f) =>
+                                                f.id === finding.id ? { ...f, issueUrl: url } : f,
+                                              ),
+                                            );
+                                          }}
+                                          variant="detail"
+                                        />
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="space-y-4">
+                                <div className="flex items-center justify-between mb-1">
+                                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                                    <Terminal className="w-3 h-3" /> Source Context
+                                  </h4>
+                                  <Link
+                                    href={findingDetailHref(finding.id)}
+                                    className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-mono"
+                                  >
+                                    Side-by-side review & fix &rarr;
+                                  </Link>
+                                </div>
+                                <div className="rounded-xl border border-primary/20 bg-black/60 p-6 font-mono text-[11px] text-primary overflow-x-auto whitespace-pre shadow-inner">
+                                  {finding.codeSnippet || "Code snippet unavailable."}
+                                </div>
+                              </div>
                             </div>
-                            <div className="rounded-xl border border-primary/20 bg-black/60 p-6 font-mono text-[11px] text-primary overflow-x-auto whitespace-pre shadow-inner">
-                              {finding.codeSnippet || "Code snippet unavailable."}
-                            </div>
-                          </div>
+                          </AccordionContent>
                         </div>
-                      </AccordionContent>
-                    </AccordionItem>
-                  );
-                })}
-              </Accordion>
+                      </AccordionItem>
+                    );
+                  })}
+                </Accordion>
+              </div>
             </div>
           )}
         </CardContent>
@@ -990,7 +1386,13 @@ function FindingsClientInner({
           page={page}
           pageSize={pageSize}
           total={total}
+          totalIsApproximate={totalIsApproximate}
           totalPages={totalPages}
+          nextCursor={nextCursor}
+          prevCursor={prevCursor}
+          hasNextPage={hasNextPage}
+          hasPreviousPage={hasPreviousPage}
+          supportsCursor={currentSort === "newest" || currentSort === "oldest"}
           onLoadingChange={setIsPageLoading}
         />
       </Card>
@@ -1056,9 +1458,9 @@ function StatBox({
           {icon}
         </div>
 
-        <h3 className="text-4xl font-bold">
+        <h2 className="text-4xl font-bold">
           <CountUp end={value} duration={1.8} />
-        </h3>
+        </h2>
 
         <p className="mt-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
           {label}

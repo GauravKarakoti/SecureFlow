@@ -9,6 +9,9 @@
  * - Handles missing permissions gracefully with a warning, without causing scan failure.
  */
 
+import { loadBaseCodeOwners, type CodeOwnersClient } from "./codeowners";
+import { routeSecurityReviewers, type ReviewerRoutingResult } from "./reviewer-router";
+
 export const SECUREFLOW_REVIEW_MARKER = "<!-- secureflow-review-marker -->";
 
 export interface PullRequestReviewConfig {
@@ -242,4 +245,34 @@ export async function syncPullRequestReview(
       warning: errorMsg,
     };
   }
+}
+
+/**
+ * Resolve CODEOWNERS-based security reviewers for a blocked/reviewed pull request (#2320).
+ */
+export async function resolveSecurityReviewersForReview(
+  client: CodeOwnersClient,
+  params: {
+    owner: string;
+    repo: string;
+    baseRef: string | null | undefined;
+    filePaths: readonly string[];
+    excludeAuthor?: string;
+    fallbackReviewers?: readonly string[];
+    maxReviewers?: number;
+  },
+): Promise<ReviewerRoutingResult> {
+  const rules = await loadBaseCodeOwners(client, {
+    owner: params.owner,
+    repo: params.repo,
+    baseRef: params.baseRef,
+  });
+
+  return routeSecurityReviewers({
+    filePaths: params.filePaths,
+    rules: rules ?? [],
+    excludeAuthor: params.excludeAuthor,
+    fallbackReviewers: params.fallbackReviewers,
+    maxReviewers: params.maxReviewers,
+  });
 }

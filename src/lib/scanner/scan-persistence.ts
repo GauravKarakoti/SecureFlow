@@ -73,6 +73,14 @@ export interface EnrichedScanFinding extends ScanFinding {
   suppressionStatus?: string;
   /** ID of the matching SuppressionRule if suppressed by an installation rule. */
   suppressionRuleId?: string;
+  /** Framework policy preset identifier if detected by a framework preset (#2166). */
+  presetId?: string | null;
+  /** Human-readable framework policy preset name if detected by a framework preset (#2166). */
+  presetName?: string | null;
+  /** Optional classification tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
+  tag?: string | null;
+  /** Optional compliance/category tags persisted alongside the finding. */
+  complianceTags?: string[];
 }
 
 /**
@@ -233,7 +241,12 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
     suppressionRuleId: finding.suppressionRuleId || null,
     tag,
     isBaseline,
-    complianceTags: isBaseline ? ["BASELINE"] : [],
+    complianceTags: Array.from(
+      new Set([
+        ...(isBaseline ? ["BASELINE"] : []),
+        ...(Array.isArray(finding.complianceTags) ? finding.complianceTags : []),
+      ]),
+    ),
     encryptionKeyId: encrypted.encryptionKeyId || null,
   };
 }
@@ -254,6 +267,7 @@ export interface ScanResultCreateData {
   pullRequestId: string;
   headSha?: string;
   gateConfig?: object;
+  hunkHashes?: unknown;
   riskScore: number;
   policyDecision: StoredPolicyDecision;
   scanType?: string;
@@ -274,6 +288,7 @@ export function scanResultCreateData(args: {
   pullRequestId: string;
   headSha?: string;
   gateConfig?: object;
+  hunkHashes?: unknown;
   decision: unknown;
   scoredFindings: readonly EnrichedScanFinding[];
   findingsToPersist: readonly EnrichedScanFinding[];
@@ -283,6 +298,7 @@ export function scanResultCreateData(args: {
     pullRequestId: args.pullRequestId,
     ...(args.headSha ? { headSha: args.headSha } : {}),
     ...(args.gateConfig ? { gateConfig: args.gateConfig } : {}),
+    ...(args.hunkHashes !== undefined ? { hunkHashes: args.hunkHashes } : {}),
     riskScore: storedRiskScore(args.scoredFindings),
     policyDecision: storedPolicyDecision(args.decision),
     ...(args.scanType ? { scanType: args.scanType } : {}),

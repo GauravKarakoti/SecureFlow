@@ -17,6 +17,7 @@ import prisma from "@/lib/prisma";
 import { createGitHubAppClient } from "@/lib/github/app-auth";
 import { checkRateLimitDetailed } from "@/lib/redis";
 import { createLogger } from "@/lib/logger";
+import { planWebhookRetry } from "@/lib/webhooks/retry-backoff";
 
 const log = createLogger({ context: { component: "webhook-redelivery" } });
 
@@ -249,4 +250,15 @@ async function recordRedeliveryAudit(params: {
       error: auditErr instanceof Error ? auditErr.message : String(auditErr),
     });
   }
+}
+
+/**
+ * Computes the next retry schedule for a failed webhook redelivery attempt.
+ */
+export function computeRedeliveryRetryPlan(
+  attempt: number,
+  statusCode?: number | null,
+  retryAfterHeader?: string | null,
+) {
+  return planWebhookRetry({ attempt, statusCode, retryAfterHeader });
 }

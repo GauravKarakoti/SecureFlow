@@ -26,6 +26,8 @@ import { env } from "@/lib/env";
 import prisma from "@/lib/prisma";
 import { withSpan, injectTraceContext } from "@/lib/tracing";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
+import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
 
 /**
  * GitHub webhook ingest (#562, #1534).
@@ -94,6 +96,29 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     span.setAttribute("secureflow.correlation_id", correlationId);
     span.setAttribute("secureflow.event", eventHeader);
     if (deliveryId) span.setAttribute("secureflow.delivery_id", deliveryId);
+
+    // 1.5 Opt-in GitHub source IP allowlist before reading body or checking secrets (#2136).
+    const ipCheck = await verifyGithubWebhookSourceIp(req);
+    if (!ipCheck.allowed) {
+      const errorDetail =
+        ipCheck.clientIp === UNKNOWN_CLIENT_IP || !ipCheck.clientIp
+          ? "Client IP could not be verified against trusted proxy configuration"
+          : `Source IP ${ipCheck.clientIp} is not in the GitHub webhook IP allowlist`;
+      log.warn(`[SECURITY_WARNING] GitHub webhook rejected by IP allowlist: ${errorDetail}`, {
+        reasonCode: WEBHOOK_REASON_CODES.IP_NOT_ALLOWED,
+        clientIp: ipCheck.clientIp,
+        checkReason: ipCheck.reason,
+        allowlistSource: ipCheck.source,
+      });
+      await recordWebhookDelivery({
+        deliveryId: deliveryId || "unknown",
+        eventType: eventHeader,
+        outcome: "rejected",
+        reasonCode: WEBHOOK_REASON_CODES.IP_NOT_ALLOWED,
+        error: errorDetail,
+      });
+      throw new AppError("Webhook request rejected: source IP is not allowed", 403);
+    }
 
     // 2. Validate environment configuration
     const secret = process.env.GITHUB_WEBHOOK_SECRET?.trim();
@@ -320,6 +345,65 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
         { message: "Event not tracked", deliveryId, correlationId },
         { status: 200 },
       );
+    }
+
+    if (event === "push") {
+      const pushPayload = parsed.payload as Record<string, unknown>;
+      const pushRepo = pushPayload.repository as
+        { full_name?: string; default_branch?: string } | undefined;
+      const isDeleted =
+        pushPayload.deleted === true ||
+        pushPayload.after === "0000000000000000000000000000000000000000";
+      if (isDeleted) {
+        log.info("Push branch deletion event ignored");
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "push",
+          repository: pushRepo?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.BRANCH_DELETED,
+        });
+        return NextResponse.json(
+          { message: "Branch deletion push ignored", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
+
+      const pushRef = typeof pushPayload.ref === "string" ? pushPayload.ref : null;
+      const defaultBranch =
+        typeof pushRepo?.default_branch === "string" && pushRepo.default_branch.trim()
+          ? pushRepo.default_branch.trim()
+          : null;
+
+      if (pushRef && !pushRef.startsWith("refs/heads/")) {
+        log.info(`Non-branch push ref ignored: ${pushRef}`);
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "push",
+          repository: pushRepo?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.NON_DEFAULT_BRANCH,
+        });
+        return NextResponse.json(
+          { message: "Non-branch push ignored", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
+
+      if (pushRef && defaultBranch && pushRef !== `refs/heads/${defaultBranch}`) {
+        log.info(`Push to non-default branch ignored: ${pushRef} (default: ${defaultBranch})`);
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "push",
+          repository: pushRepo?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.NON_DEFAULT_BRANCH,
+        });
+        return NextResponse.json(
+          { message: "Push to non-default branch ignored", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
     }
 
     if (event === "merge_group" && parsed.payload.action !== "checks_requested") {

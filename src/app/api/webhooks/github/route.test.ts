@@ -55,6 +55,9 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("octokit", () => {
   return {
     Octokit: class MockOctokit {
+      static plugin() {
+        return this;
+      }
       // GitHub's page walk: request pages until one comes back short.
       paginate = {
         iterator: async function* (
@@ -711,9 +714,57 @@ describe("GitHub webhook route", () => {
     });
 
     it("returns 200 but does NOT queue for an untracked event type", async () => {
-      const req = makeRequest(minimalPRPayload, {}, "push");
+      const req = makeRequest(minimalPRPayload, {}, "issues");
       const res = await POST(req);
       expect(res.status).toBe(200);
+      expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("returns 202 and queues a push event targeting the default branch (#2167)", async () => {
+      const pushPayload = JSON.stringify({
+        ref: "refs/heads/main",
+        before: "1111111111111111111111111111111111111111",
+        after: "2222222222222222222222222222222222222222",
+        deleted: false,
+        repository: {
+          id: 42,
+          name: "repo",
+          full_name: "acme/repo",
+          default_branch: "main",
+        },
+        installation: { id: 99 },
+      });
+      const req = makeRequest(pushPayload, {}, "push");
+      const res = await POST(req);
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledOnce();
+    });
+
+    it("returns 200 and ignores push events on non-default branches or branch deletions (#2167)", async () => {
+      const featurePush = JSON.stringify({
+        ref: "refs/heads/feature/x",
+        before: "1111111111111111111111111111111111111111",
+        after: "2222222222222222222222222222222222222222",
+        repository: {
+          id: 42,
+          name: "repo",
+          full_name: "acme/repo",
+          default_branch: "main",
+        },
+      });
+      const resFeature = await POST(makeRequest(featurePush, {}, "push"));
+      expect(resFeature.status).toBe(200);
+
+      const deletedPush = JSON.stringify({
+        ref: "refs/heads/main",
+        before: "1111111111111111111111111111111111111111",
+        after: "0000000000000000000000000000000000000000",
+        deleted: true,
+        repository: { id: 42, name: "repo", full_name: "acme/repo", default_branch: "main" },
+      });
+      const resDeleted = await POST(makeRequest(deletedPush, {}, "push"));
+      expect(resDeleted.status).toBe(200);
+
       expect(addWebhookJob).not.toHaveBeenCalled();
     });
 
@@ -1340,5 +1391,74 @@ describe("GitHub webhook route", () => {
       });
       expect(addWebhookJob).not.toHaveBeenCalled();
     });
+  });
+
+  describe("pull_request draft, ready_for_review, and skip-secureflow label payloads (#2369)", () => {
+    it.each([
+      [
+        "draft opened",
+        {
+          action: "opened",
+          pull_request: {
+            id: 501,
+            number: 51,
+            draft: true,
+            head: { sha: "abc" },
+            user: { login: "dev" },
+          },
+          repository: { id: 1, full_name: "acme/repo" },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "ready_for_review",
+        {
+          action: "ready_for_review",
+          pull_request: {
+            id: 502,
+            number: 52,
+            draft: false,
+            head: { sha: "def" },
+            user: { login: "dev" },
+          },
+          repository: { id: 1, full_name: "acme/repo" },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "skip-secureflow label",
+        {
+          action: "synchronize",
+          pull_request: {
+            id: 503,
+            number: 53,
+            draft: false,
+            labels: [{ name: "skip-secureflow" }],
+            head: { sha: "ghi" },
+            user: { login: "dev" },
+          },
+          repository: { id: 1, full_name: "acme/repo" },
+          installation: { id: 111 },
+        },
+      ],
+    ])(
+      "accepts and enqueues %s pull_request webhook with preserved metadata",
+      async (_label, bodyObj) => {
+        const req = makeRequest(JSON.stringify(bodyObj), {}, "pull_request");
+        const res = await POST(req);
+
+        expect(res.status).toBe(202);
+        expect(addWebhookJob).toHaveBeenCalledWith(
+          expect.objectContaining({
+            event: "pull_request",
+            payload: expect.objectContaining({
+              action: bodyObj.action,
+              pull_request: expect.objectContaining({ id: bodyObj.pull_request.id }),
+            }),
+          }),
+          expect.any(Object),
+        );
+      },
+    );
   });
 });

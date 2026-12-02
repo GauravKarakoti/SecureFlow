@@ -78,6 +78,7 @@ export default defineConfig({
           { text: "Architecture & Contributor Guide", link: "/architecture" },
           { text: "System Blueprint", link: "/blueprint" },
           { text: "Threat Model & STRIDE Analysis", link: "/threat-model" },
+          { text: "Data Handling & Privacy", link: "/data-handling" },
           { text: "CODEOWNERS & Ownership", link: "/codeowners-ownership" },
           { text: "Data Retention Policy", link: "/data-retention" },
           { text: "Status Badge", link: "/status-badge" },

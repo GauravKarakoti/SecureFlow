@@ -29,12 +29,16 @@ export interface CodeScanningFinding {
   fileLocation?: string | null;
   lineStart?: number | null;
   lineEnd?: number | null;
+  codeSnippet?: string | null;
+  policyName?: string | null;
   description?: string | null;
   explanation?: string | null;
   remediation?: string | null;
   fingerprint?: string | null;
   cwe?: string | null;
 }
+
+export const SARIF_SCHEMA_URL = "https://json.schemastore.org/sarif-2.1.0.json";
 
 export interface SarifDocument {
   $schema: string;
@@ -73,10 +77,11 @@ interface SarifResult {
   locations: Array<{
     physicalLocation: {
       artifactLocation: { uri: string };
-      region?: { startLine: number; endLine?: number };
+      region?: { startLine: number; endLine?: number; snippet?: { text: string } };
     };
   }>;
   partialFingerprints?: Record<string, string>;
+  properties?: { policy?: string; [key: string]: unknown };
 }
 
 const TOOL_NAME = "SecureFlow";
@@ -229,6 +234,14 @@ export function buildSarifDocument(findings: readonly CodeScanningFinding[]): Sa
 
     const startLine = normalizeLine(finding.lineStart);
     const endLine = normalizeLine(finding.lineEnd);
+    const maskedSnippet =
+      typeof finding.codeSnippet === "string" && finding.codeSnippet.trim().length > 0
+        ? maskFindingText(finding.codeSnippet.trim())
+        : null;
+    const policyName =
+      typeof finding.policyName === "string" && finding.policyName.trim().length > 0
+        ? finding.policyName.trim()
+        : null;
 
     results.push({
       ruleId: id,
@@ -247,6 +260,7 @@ export function buildSarifDocument(findings: readonly CodeScanningFinding[]): Sa
                   region: {
                     startLine,
                     ...(endLine !== null && endLine >= startLine ? { endLine } : {}),
+                    ...(maskedSnippet ? { snippet: { text: maskedSnippet } } : {}),
                   },
                 }
               : {}),
@@ -256,11 +270,12 @@ export function buildSarifDocument(findings: readonly CodeScanningFinding[]): Sa
       ...(finding.fingerprint
         ? { partialFingerprints: { [FINGERPRINT_KEY]: finding.fingerprint } }
         : {}),
+      ...(policyName ? { properties: { policy: policyName } } : {}),
     });
   }
 
   return {
-    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    $schema: SARIF_SCHEMA_URL,
     version: "2.1.0",
     runs: [
       {
@@ -279,6 +294,81 @@ export function buildSarifDocument(findings: readonly CodeScanningFinding[]): Sa
       },
     ],
   };
+}
+
+/**
+ * Validates that a serialized payload satisfies the SARIF 2.1.0 structure
+ * expected by GitHub Code Scanning and OASIS SARIF consumers (#2353).
+ */
+export function validateSarifDocumentSchema(doc: unknown): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return { valid: false, errors: ["SARIF document must be an object"] };
+  }
+  const root = doc as Record<string, unknown>;
+  if (typeof root.$schema !== "string" || !root.$schema.includes("sarif")) {
+    errors.push("$schema must reference SARIF 2.1.0 schema");
+  }
+  if (root.version !== "2.1.0") {
+    errors.push("version must be '2.1.0'");
+  }
+  if (!Array.isArray(root.runs) || root.runs.length === 0) {
+    errors.push("runs must be a non-empty array");
+    return { valid: false, errors };
+  }
+  for (const [runIdx, runVal] of root.runs.entries()) {
+    const run = runVal as Record<string, unknown>;
+    const driver = (run?.tool as Record<string, unknown> | undefined)?.driver as
+      Record<string, unknown> | undefined;
+    if (!driver || typeof driver.name !== "string" || !driver.name.trim()) {
+      errors.push(`runs[${runIdx}].tool.driver.name is required`);
+    }
+    if (!Array.isArray(driver?.rules)) {
+      errors.push(`runs[${runIdx}].tool.driver.rules must be an array`);
+    }
+    if (!Array.isArray(run?.results)) {
+      errors.push(`runs[${runIdx}].results must be an array`);
+    } else {
+      const ruleCount = Array.isArray(driver?.rules) ? driver.rules.length : 0;
+      for (const [resIdx, resVal] of run.results.entries()) {
+        const res = resVal as Record<string, unknown>;
+        if (typeof res.ruleId !== "string" || !res.ruleId.trim()) {
+          errors.push(`runs[${runIdx}].results[${resIdx}].ruleId is required`);
+        }
+        if (
+          typeof res.ruleIndex === "number" &&
+          (res.ruleIndex < 0 || res.ruleIndex >= ruleCount)
+        ) {
+          errors.push(`runs[${runIdx}].results[${resIdx}].ruleIndex out of range`);
+        }
+        if (!["error", "warning", "note"].includes(String(res.level))) {
+          errors.push(`runs[${runIdx}].results[${resIdx}].level must be error|warning|note`);
+        }
+        const msg = (res.message as Record<string, unknown> | undefined)?.text;
+        if (typeof msg !== "string" || !msg.trim()) {
+          errors.push(`runs[${runIdx}].results[${resIdx}].message.text is required`);
+        }
+        if (!Array.isArray(res.locations) || res.locations.length === 0) {
+          errors.push(`runs[${runIdx}].results[${resIdx}].locations is required`);
+        } else {
+          const region = (
+            (res.locations[0] as Record<string, unknown>)?.physicalLocation as
+              Record<string, unknown> | undefined
+          )?.region as Record<string, unknown> | undefined;
+          if (region !== undefined) {
+            if (
+              typeof region.startLine !== "number" ||
+              !Number.isInteger(region.startLine) ||
+              region.startLine < 1
+            ) {
+              errors.push(`runs[${runIdx}].results[${resIdx}].region.startLine must be >= 1`);
+            }
+          }
+        }
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
 }
 
 /** gzip, then Base64 — the encoding the endpoint requires. */

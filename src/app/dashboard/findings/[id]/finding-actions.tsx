@@ -24,7 +24,14 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { Trash2, ShieldCheck, AlertTriangle } from "lucide-react";
+import {
+  Trash2,
+  ShieldCheck,
+  AlertTriangle,
+  CheckCircle2,
+  CircleDot,
+  MinusCircle,
+} from "lucide-react";
 import type { TriageStatus } from "@/lib/triage/statuses";
 
 const STATUS_OPTIONS: { value: TriageStatus; label: string }[] = [
@@ -168,8 +175,17 @@ export default function FindingActions({
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">Current:</span>
-          <Badge variant="outline" className={STATUS_BADGE[triageStatus]}>
-            {STATUS_OPTIONS.find((s) => s.value === triageStatus)?.label || triageStatus}
+          <Badge variant="outline" role="status" className={`gap-1 ${STATUS_BADGE[triageStatus]}`}>
+            {triageStatus === "RESOLVED" ? (
+              <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : triageStatus === "OPEN" ? (
+              <CircleDot className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <MinusCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>
+              {STATUS_OPTIONS.find((s) => s.value === triageStatus)?.label || triageStatus}
+            </span>
           </Badge>
         </div>
       </div>

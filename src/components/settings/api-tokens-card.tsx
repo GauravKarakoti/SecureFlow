@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -28,9 +28,16 @@ import {
   Shield,
   Trash2,
   Terminal,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
-import { createApiToken, revokeApiToken, type ApiTokenItem } from "@/lib/actions/settings";
+import { revokeApiToken, type ApiTokenItem } from "@/lib/actions/settings";
 import { API_TOKEN_SCOPES, type ApiTokenScope } from "@/lib/auth/api-token-types";
+import {
+  IDEMPOTENCY_HEADER,
+  resolveClientIdempotencyKey,
+  type PendingIdempotencyState,
+} from "@/lib/idempotency/client-key";
 
 const SCOPE_DESCRIPTIONS: Record<ApiTokenScope, string> = {
   "findings:read": "Read security findings, triage status, and code locations",
@@ -64,6 +71,7 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
   // One-time newly generated token state
   const [newlyCreatedToken, setNewlyCreatedToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const idempotencyRef = useRef<PendingIdempotencyState | null>(null);
 
   const handleScopeToggle = (scope: ApiTokenScope) => {
     setSelectedScopes((prev) =>
@@ -96,17 +104,36 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
 
     startCreateTransition(async () => {
       try {
-        const result = await createApiToken({
+        const serializedBody = JSON.stringify({
           name: name.trim(),
           scopes: selectedScopes,
           expiresInDays,
           customExpiresAt,
         });
+        const idempotencyKey = resolveClientIdempotencyKey(idempotencyRef, serializedBody);
 
-        if (!result.success || !result.token) {
+        const response = await fetch("/api/tokens", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            [IDEMPOTENCY_HEADER]: idempotencyKey,
+          },
+          body: serializedBody,
+        });
+        const result = (await response.json()) as {
+          ok?: boolean;
+          success?: boolean;
+          token?: string;
+          tokenItem?: ApiTokenItem;
+          error?: string;
+        };
+
+        if (!response.ok || !result.success || !result.token) {
           toast.error(result.error || "Failed to create API token.");
           return;
         }
+
+        idempotencyRef.current = null;
 
         if (result.tokenItem) {
           setTokens((prev) => [result.tokenItem!, ...prev]);
@@ -378,25 +405,31 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
                       {isActive && (
                         <Badge
                           variant="outline"
-                          className="text-xs border-emerald-500/40 text-emerald-400 bg-emerald-500/10"
+                          role="status"
+                          className="text-xs border-emerald-500/40 text-emerald-400 bg-emerald-500/10 gap-1"
                         >
-                          Active
+                          <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Active</span>
                         </Badge>
                       )}
                       {isRevoked && (
                         <Badge
                           variant="outline"
-                          className="text-xs border-destructive/40 text-destructive bg-destructive/10"
+                          role="status"
+                          className="text-xs border-destructive/40 text-destructive bg-destructive/10 gap-1"
                         >
-                          Revoked
+                          <XCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Revoked</span>
                         </Badge>
                       )}
                       {!isRevoked && isExpired && (
                         <Badge
                           variant="outline"
-                          className="text-xs border-amber-500/40 text-amber-400 bg-amber-500/10"
+                          role="status"
+                          className="text-xs border-amber-500/40 text-amber-400 bg-amber-500/10 gap-1"
                         >
-                          Expired
+                          <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Expired</span>
                         </Badge>
                       )}
                     </div>
