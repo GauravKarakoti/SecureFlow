@@ -56,6 +56,7 @@ import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
 import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
 import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
+import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import {
@@ -68,6 +69,7 @@ import {
   resolveCorsCookieRuleOptions,
   resolveDefaultCredentialRuleOptions,
   resolveErrorStackDebugRuleOptions,
+  resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
   resolveActivePresetIds,
@@ -1012,6 +1014,31 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = esdf;
     } else {
       allFindings.push(esdf);
+    }
+  }
+
+  // Ensure deterministic ReDoS rules are present (#2132)
+  const redosOptions = resolveRedosRuleOptions(repositoryGateConfig);
+  const redosFindings = runRedosSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: redosOptions.enabled,
+    disabledRules: redosOptions.disabledRules,
+  });
+  for (const rf of redosFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === rf.fileLocation && f.lineStart === rf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === rf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === rf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        rf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = rf;
+    } else {
+      allFindings.push(rf);
     }
   }
 
