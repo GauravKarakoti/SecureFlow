@@ -7,7 +7,12 @@ import { checkUserRepoAccess } from "@/lib/actions/assignee";
 import { isExpiringSoon } from "@/lib/triage/expiry";
 import { SUPPRESSED_STATUSES } from "@/lib/triage/statuses";
 
-export type NotificationType = "FINDING_ASSIGNED" | "MENTION" | "DISMISSAL_EXPIRING";
+export type NotificationType =
+  | "FINDING_ASSIGNED"
+  | "MENTION"
+  | "DISMISSAL_EXPIRING"
+  | "TOKEN_BUDGET_WARNING"
+  | "TOKEN_BUDGET_EXHAUSTED";
 
 export interface NotificationDto {
   id: string;
