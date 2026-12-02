@@ -297,6 +297,7 @@ export interface GateConfig {
   corsCookieRulesEnabled?: boolean;
   defaultCredentialRulesEnabled?: boolean;
   errorStackDebugRulesEnabled?: boolean;
+  pathTraversalRulesEnabled?: boolean;
   /** Toggle deterministic JWT misuse security rules (#2134). Default true. */
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
@@ -372,6 +373,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  pathTraversal?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   jwt?:
     | boolean
     | {
@@ -436,6 +444,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   errorStackDebug?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  pathTraversal?:
     | boolean
     | {
         enabled?: boolean;
@@ -607,6 +622,9 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   // #2164: error stack and debug rules checks
   const sameErrorStackDebug =
     gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
+  // #2133: path traversal and zip slip rules checks
+  const samePathTraversal =
+    gate.pathTraversalRulesEnabled === undefined || gate.pathTraversalRulesEnabled === true;
   // #2134: JWT misuse rules checks
   const sameJwt =
     (gate.jwtRulesEnabled === undefined || gate.jwtRulesEnabled === true) &&
@@ -642,6 +660,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameCorsCookie &&
     sameDefaultCredentials &&
     sameErrorStackDebug &&
+    samePathTraversal &&
     sameJwt &&
     noUnicodeAllowPatterns &&
     noDisabledRules
@@ -1240,6 +1259,29 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let pathTraversalRulesEnabled: boolean | undefined = undefined;
+  const rawPathTraversal =
+    root.pathTraversal ??
+    (root as Record<string, unknown>).pathTraversalRules ??
+    (root as Record<string, unknown>).zipSlip ??
+    gateObj.pathTraversal ??
+    (gateObj as Record<string, unknown>).pathTraversalRules ??
+    (gateObj as Record<string, unknown>).zipSlip ??
+    rawRulesObj?.pathTraversal ??
+    (rawRulesObj as Record<string, unknown>)?.pathTraversalRules ??
+    (rawRulesObj as Record<string, unknown>)?.zipSlip;
+  if (rawPathTraversal === false || gateObj.pathTraversalRulesEnabled === false) {
+    pathTraversalRulesEnabled = false;
+  } else if (
+    typeof rawPathTraversal === "object" &&
+    rawPathTraversal !== null &&
+    !Array.isArray(rawPathTraversal)
+  ) {
+    if ((rawPathTraversal as Record<string, unknown>).enabled === false) {
+      pathTraversalRulesEnabled = false;
+    }
+  }
+
   // #2134: rules.jwt / rules.jwtRules configuration
   let jwtRulesEnabled: boolean | undefined = undefined;
   let jwtMaxExpirySeconds: number | undefined = undefined;
@@ -1353,6 +1395,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawErrorStackDebug as Record<string, unknown>).disabledRules);
   }
 
+  if (
+    typeof rawPathTraversal === "object" &&
+    rawPathTraversal !== null &&
+    !Array.isArray(rawPathTraversal)
+  ) {
+    collectRules((rawPathTraversal as Record<string, unknown>).disabled);
+    collectRules((rawPathTraversal as Record<string, unknown>).disabledRules);
+  }
+
   if (typeof rawJwt === "object" && rawJwt !== null && !Array.isArray(rawJwt)) {
     collectRules((rawJwt as Record<string, unknown>).disabled);
     collectRules((rawJwt as Record<string, unknown>).disabledRules);
@@ -1380,6 +1431,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "errorStackDebugRules" &&
         key !== "errorStack" &&
         key !== "errorExposure" &&
+        key !== "pathTraversal" &&
+        key !== "pathTraversalRules" &&
+        key !== "zipSlip" &&
         key !== "jwt" &&
         key !== "jwtRules"
       ) {
@@ -1584,6 +1638,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
     ...(defaultCredentialRulesEnabled !== undefined ? { defaultCredentialRulesEnabled } : {}),
     ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
+    ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
@@ -1875,7 +1930,31 @@ export function resolveErrorStackDebugRuleOptions(config?: GateConfig | null): {
 }
 
 /**
- * Resolves options for deterministic JWT misuse security rules from repository gate config (#2134).
+ * Resolves options for deterministic path traversal and zip slip rules from repository gate configuration (#2133).
+ */
+export function resolvePathTraversalRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.pathTraversalRulesEnabled === false ||
+    disabled.includes("path-traversal") ||
+    disabled.includes("pathTraversal") ||
+    disabled.includes("pathTraversalRules") ||
+    disabled.includes("zip-slip") ||
+    disabled.includes("zipSlip");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic JWT misuse security rules from repository gate configuration (#2134).
  */
 export function resolveJwtRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
