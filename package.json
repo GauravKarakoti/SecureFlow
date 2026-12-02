@@ -29,6 +29,7 @@
     "threat-feed:sync": "tsx scripts/sync-threat-feed.ts",
     "threat-feed:sync:render": "tsx --env-file=.env scripts/sync-threat-feed.ts",
     "test:e2e": "playwright test",
+    "test:e2e:webhook-flow": "playwright test --config=playwright.postgres.config.ts",
     "test:a11y": "playwright test e2e/dashboard-accessibility.spec.ts",
     "test:visual": "playwright test e2e/visual-regression.spec.ts --project=visual",
     "test:visual:update": "playwright test e2e/visual-regression.spec.ts --project=visual --update-snapshots",
