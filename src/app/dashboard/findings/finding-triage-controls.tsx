@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { can } from "@/lib/auth/permissions";
@@ -28,12 +28,16 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import {
   setFindingStatus,
-  setFindingStatuses,
   type FindingTriageTarget,
   type TriageStatus,
   type DismissalReason,
 } from "@/lib/actions/triage";
 import { computeExpiryDate } from "@/lib/triage/expiry";
+import {
+  IDEMPOTENCY_HEADER,
+  resolveClientIdempotencyKey,
+  type PendingIdempotencyState,
+} from "@/lib/idempotency/client-key";
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -340,6 +344,7 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
   const [pendingStatus, setPendingStatus] = useState<TriageStatus | null>(null);
   const [expiryDays, setExpiryDays] = useState<string>("none");
   const [customExpiryDate, setCustomExpiryDate] = useState<string>("");
+  const idempotencyRef = useRef<PendingIdempotencyState | null>(null);
 
   const count = targets.length;
 
@@ -356,14 +361,34 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
           applyStatus === "IGNORED";
         const computedExpiry = isDismissal ? computeExpiryDate(expiryDays, customExpiryDate) : null;
 
-        const result = await setFindingStatuses({
+        const payload = {
           items: targets,
           status: applyStatus,
-          reason: applyStatus === "DISMISSED" ? reason : undefined,
+          ...(applyStatus === "DISMISSED" ? { reason } : {}),
           note,
           expiresAt: computedExpiry,
+        };
+        const serializedBody = JSON.stringify(payload);
+        const idempotencyKey = resolveClientIdempotencyKey(idempotencyRef, serializedBody);
+
+        const response = await fetch("/api/findings/bulk-dismiss", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            [IDEMPOTENCY_HEADER]: idempotencyKey,
+          },
+          body: serializedBody,
         });
-        if (result.ok) {
+        const result = (await response.json()) as {
+          ok?: boolean;
+          updatedCount?: number;
+          skippedCount?: number;
+          warning?: string;
+          error?: string;
+        };
+
+        if (response.ok && result.ok) {
+          idempotencyRef.current = null;
           toast({
             variant: result.skippedCount && result.skippedCount > 0 ? "default" : "success",
             title:
