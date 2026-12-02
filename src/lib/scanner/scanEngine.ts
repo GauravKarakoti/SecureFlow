@@ -29,6 +29,12 @@ import { logger } from "@/lib/logger";
 import { postScanCheckRun } from "./check-run";
 import { assertCurrentPullRequestHead } from "./pull-request-head";
 import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
+import {
+  allocateScanPhaseBudget,
+  evaluateScanDegradation,
+  type ScanBudgetAllocation,
+  type ScanDegradationDecision,
+} from "./budget-planner";
 export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
 import {
   compileIgnorePatterns,
@@ -181,6 +187,12 @@ export interface ScanJobResult {
   defaultSkippedCount?: number;
   isPartial?: boolean;
   timedOut?: boolean;
+  deterministicOnly?: boolean;
+  tokensUsed?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  };
 }
 
 export interface ScanProgress {
@@ -210,6 +222,7 @@ export interface ProcessScanJobOptions {
   report?: boolean;
   persist?: boolean;
   enrich?: boolean;
+  deterministicOnly?: boolean;
 }
 
 export async function processScanJob(
@@ -218,6 +231,7 @@ export async function processScanJob(
   options: ProcessScanJobOptions = {},
 ): Promise<ScanJobResult> {
   const { report = true, persist = true, enrich = true } = options;
+  const deterministicOnly = options.deterministicOnly ?? data.deterministicOnly ?? false;
   const {
     scanJobId,
     repositoryId,
@@ -414,7 +428,9 @@ export async function processScanJob(
     policyScopes: repositoryGateConfig.policyScopes,
     detectionConfig: scanDetectionConfig(repositoryGateConfig),
   });
-  const cacheKey = scanCacheKey(cacheHash);
+  const cacheKey = deterministicOnly
+    ? `${scanCacheKey(cacheHash)}:deterministic`
+    : scanCacheKey(cacheHash);
 
   let reusedFromCache = false;
   let allFindings: EnrichedScanFinding[] = [];
@@ -478,6 +494,7 @@ export async function processScanJob(
     });
 
     let scannedFiles = 0;
+    const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     const timeoutBudgetMs = resolveScanTimeoutBudgetMs(repositoryGateConfig);
     const requestTimeoutMs = resolveScanRequestTimeoutMs(repositoryGateConfig);
     const scanStartedAt = Date.now();
@@ -521,10 +538,11 @@ export async function processScanJob(
             timeoutBudgetMs: remainingBudgetMs,
             requestTimeoutMs,
             contextLines: repositoryGateConfig.contextLines,
+            ...(deterministicOnly ? { deterministicOnly: true } : {}),
           };
 
           const chunkFindings =
-            hasCustomIgnoreOptions || hasCustomTimeouts
+            hasCustomIgnoreOptions || hasCustomTimeouts || deterministicOnly
               ? await scanner.scanPullRequest(
                   chunk,
                   group.policies as any[],
@@ -541,6 +559,20 @@ export async function processScanJob(
                   customPlaceholders,
                 );
           allFindings.push(...chunkFindings);
+          const chunkUsage = (
+            scanner as {
+              lastTokenUsage?: {
+                promptTokens?: number;
+                completionTokens?: number;
+                totalTokens?: number;
+              };
+            }
+          ).lastTokenUsage;
+          if (!deterministicOnly && chunkUsage) {
+            scanTokens.promptTokens += chunkUsage.promptTokens ?? 0;
+            scanTokens.completionTokens += chunkUsage.completionTokens ?? 0;
+            scanTokens.totalTokens += chunkUsage.totalTokens ?? 0;
+          }
           if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
             allSkippedFiles.push(...scanner.lastSkippedFiles);
           }
@@ -1659,6 +1691,8 @@ export async function processScanJob(
     skippedFiles: allSkippedFiles,
     isPartial: budgetExceeded || allSkippedFiles.length > 0,
     timedOut: budgetExceeded,
+    deterministicOnly,
+    tokensUsed: scanTokens,
     reusedFromCache,
     expiredIgnoreRules: repositoryIgnoreConfig.expiredRules ?? [],
     appliedPolicyScopes,
@@ -1666,4 +1700,17 @@ export async function processScanJob(
     zeroScanReason,
     defaultSkippedCount,
   };
+}
+
+/**
+ * Plan scan-phase timing budget and graceful degradation mode for a scan job (#2326).
+ */
+export function planScanExecutionBudget(
+  totalBudgetMs: number,
+  fileCount: number,
+  elapsedMs = 0,
+): { allocation: ScanBudgetAllocation; degradation: ScanDegradationDecision } {
+  const allocation = allocateScanPhaseBudget({ totalBudgetMs, fileCount });
+  const degradation = evaluateScanDegradation({ elapsedMs, allocation });
+  return { allocation, degradation };
 }

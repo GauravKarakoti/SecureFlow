@@ -114,6 +114,8 @@ export interface ScanReportSummaryInput {
   activePresets?: readonly ActivePresetReport[];
   /** Number of files skipped by built-in default ignore patterns (#1983). */
   defaultSkippedCount?: number;
+  /** Optional token budget or low-cost mode notice (#2135). */
+  budgetNotice?: string | null;
   /** Files omitted from scanning due to size or timeout limits (#2140). */
   unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
   /** Break-glass override banner details when a blocked gate is overridden (#2140). */
@@ -277,6 +279,7 @@ export function renderScanReportSummary({
   appliedPolicyScopes = [],
   activePresets = [],
   defaultSkippedCount = 0,
+  budgetNotice,
   unscannedFiles = [],
   override,
   ownership,
@@ -286,6 +289,10 @@ export function renderScanReportSummary({
 
   body += formatScanMetadata({ commitSha, scanTime });
 
+  if (budgetNotice) {
+    body += `${budgetNotice}\n\n`;
+  }
+  
   if (override?.isOverridden) {
     const expiry =
       override.expiresAt instanceof Date
