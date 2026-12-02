@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Search,
@@ -64,6 +64,31 @@ export interface AuditLogInitialFilters {
   pageSize?: number;
   cursor?: string;
   cursorDir?: CursorDirection;
+}
+
+export function buildAuditExportHref(
+  filters: {
+    search?: string;
+    action?: string;
+    decision?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    armoriqOnly?: boolean;
+    sort?: "newest" | "oldest";
+  },
+  format: "csv" | "json" = "csv",
+): string {
+  const params = new URLSearchParams();
+  const trimmedSearch = filters.search?.trim();
+  if (trimmedSearch) params.set("q", trimmedSearch);
+  if (filters.action && filters.action !== ALL) params.set("action", filters.action);
+  if (filters.decision && filters.decision !== ALL) params.set("decision", filters.decision);
+  if (filters.dateFrom) params.set("from", filters.dateFrom);
+  if (filters.dateTo) params.set("to", filters.dateTo);
+  if (filters.armoriqOnly) params.set("armoriq", "1");
+  if (filters.sort === "oldest") params.set("sort", "oldest");
+  params.set("format", format);
+  return `/api/audit/export?${params.toString()}`;
 }
 
 export default function AuditLogTable({
@@ -200,12 +225,44 @@ export default function AuditLogTable({
     });
   };
 
-  // Exports every log matching the current filters — including the date
-  // range, action, decision, and search — not just the current page. The
-  // table above is paginated for readability, but an export should cover
-  // everything the user has filtered down to, not just the 10 rows shown.
+  const csvExportHref = useMemo(
+    () =>
+      buildAuditExportHref(
+        {
+          search,
+          action: actionFilter,
+          decision: decisionFilter,
+          dateFrom,
+          dateTo,
+          armoriqOnly,
+          sort,
+        },
+        "csv",
+      ),
+    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, sort],
+  );
+
+  const jsonExportHref = useMemo(
+    () =>
+      buildAuditExportHref(
+        {
+          search,
+          action: actionFilter,
+          decision: decisionFilter,
+          dateFrom,
+          dateTo,
+          armoriqOnly,
+          sort,
+        },
+        "json",
+      ),
+    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, sort],
+  );
+
+  // Exports compliance reports matching the current filters. CSV and JSON exports
+  // stream directly from `/api/audit/export` so large audit logs stay out of RAM.
   const exportLogs = async (
-    exportFormat: "csv" | "json" | "soc2-pdf" | "soc2-json" | "iso-pdf" | "iso-csv" = "csv",
+    exportFormat: "soc2-pdf" | "soc2-json" | "iso-pdf" | "iso-csv" = "soc2-pdf",
   ) => {
     setIsExporting(true);
     try {
@@ -379,26 +436,6 @@ export default function AuditLogTable({
                 };
               });
         downloadCSV(isoCsvRows, `iso27001-compliance-${dateStamp}.csv`);
-      } else if (exportFormat === "json") {
-        const jsonRows = result.rows.map((log) => ({
-          id: log.id,
-          action: log.action,
-          user: displayUser(log),
-          resource: log.resource,
-          decision: log.decision || "INFO",
-          timestamp: new Date(log.timestamp).toISOString(),
-          metadata: log.metadata ?? null,
-        }));
-        downloadJSON(jsonRows, `audit-logs-${dateStamp}.json`);
-      } else {
-        const rows = result.rows.map((log) => ({
-          action: log.action,
-          user: displayUser(log),
-          resource: log.resource,
-          decision: log.decision || "INFO",
-          timestamp: new Date(log.timestamp).toISOString(),
-        }));
-        downloadCSV(rows, `audit-logs-${dateStamp}.csv`);
       }
 
       // The export is capped, and a capped file that looks complete is the
@@ -657,8 +694,16 @@ export default function AuditLogTable({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => exportLogs("csv")}>Export as CSV</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => exportLogs("json")}>Export as JSON</DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href={csvExportHref} download>
+                  Export as CSV
+                </a>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href={jsonExportHref} download>
+                  Export as JSON
+                </a>
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => exportLogs("soc2-pdf")}>
                 🛡️ SOC 2 Evidence (PDF)
               </DropdownMenuItem>

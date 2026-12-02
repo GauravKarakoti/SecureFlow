@@ -6,7 +6,7 @@ import { getUserTriage, triageKey } from "@/lib/triage/queries";
 import {
   buildFindingsOrderBy,
   buildFindingsWhere,
-  groupFingerprintsByStatus,
+  buildFindingsWhereContext,
   normalizeFindingsQuery,
   planSeverityPage,
   requiresSeverityPlan,
@@ -170,36 +170,9 @@ export async function getUserFindings(
   const userId = await requireUser();
   const normalized = normalizeFindingsQuery(query);
 
-  const { suppressedFingerprints, byKey } = await getUserTriage(userId);
-  const now = new Date();
-  const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
-  const expiringFingerprints: string[] = [];
-  const assignedToMeFingerprints: string[] = [];
-  const assignedFingerprints: string[] = [];
-  for (const [key, entry] of byKey) {
-    const fingerprint = key.slice(key.indexOf(":") + 1);
-    if (entry.expiresAt) {
-      const expTime = new Date(entry.expiresAt).getTime();
-      if (expTime > now.getTime() && expTime <= now.getTime() + fourteenDaysMs) {
-        expiringFingerprints.push(fingerprint);
-      }
-    }
-    if (entry.assigneeId) {
-      assignedFingerprints.push(fingerprint);
-      if (entry.assigneeId === userId) {
-        assignedToMeFingerprints.push(fingerprint);
-      }
-    }
-  }
-
-  const context = {
-    userId,
-    dismissedFingerprints: suppressedFingerprints,
-    fingerprintsByStatus: groupFingerprintsByStatus(byKey),
-    expiringFingerprints,
-    assignedToMeFingerprints,
-    assignedFingerprints,
-  };
+  const triage = await getUserTriage(userId);
+  const { byKey } = triage;
+  const context = buildFindingsWhereContext(userId, triage);
 
   const listWhere = buildFindingsWhere(context, normalized);
   const statWhere = buildFindingsWhere(context, normalized, { includeDismissed: false });
