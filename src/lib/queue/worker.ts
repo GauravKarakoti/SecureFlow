@@ -26,6 +26,7 @@ import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/gith
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
 import { processScanJob } from "@/lib/scanner/scanEngine";
+import { formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { iq } from "@/lib/armor/iq";
@@ -1479,21 +1480,29 @@ export async function runPullRequestScan({
 
       assertExecution();
 
+      const yamlConfigErrorNotice =
+        scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
+          ? formatYamlConfigErrorSection(scanResult.yamlConfigErrors)
+          : "";
+      const renderedReportBody = await renderScanReportWithBaseOwners(
+        octokit,
+        {
+          owner: repository.owner.login,
+          repo: repository.name,
+          baseRef: pullRequest.base?.sha || pullRequest.base?.ref,
+        },
+        summaryInput(inlinePosted ? summaryFindings : enrichedFindings),
+        inlinePosted ? inlineComments.map((comment) => comment.path) : [],
+      );
+
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
         commentId: pendingComment.data.id,
-        body: await renderScanReportWithBaseOwners(
-          octokit,
-          {
-            owner: repository.owner.login,
-            repo: repository.name,
-            baseRef: pullRequest.base?.sha || pullRequest.base?.ref,
-          },
-          summaryInput(inlinePosted ? summaryFindings : enrichedFindings),
-          inlinePosted ? inlineComments.map((comment) => comment.path) : [],
-        ),
+        body: yamlConfigErrorNotice
+          ? `${renderedReportBody}\n\n${yamlConfigErrorNotice}`
+          : renderedReportBody,
       });
 
       if (userId) {
@@ -1542,6 +1551,11 @@ export async function runPullRequestScan({
           ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
           : "";
 
+      const yamlConfigErrorNotice =
+        scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
+          ? formatYamlConfigErrorSection(scanResult.yamlConfigErrors)
+          : "";
+
       const emptyBody = formatZeroScanComment(zeroReason ?? "no changed files", {
         commitSha: pullRequest.head?.sha,
         cleanDismissedNotice,
@@ -1551,7 +1565,10 @@ export async function runPullRequestScan({
           scanResult.defaultSkippedCount && scanResult.defaultSkippedCount > 0
             ? `ℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
             : undefined,
-        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        coverageNotice:
+          [budgetNotice, coverageNotice, yamlConfigErrorNotice || null]
+            .filter(Boolean)
+            .join("\n\n") || undefined,
       });
 
       assertExecution();
@@ -1572,6 +1589,11 @@ export async function runPullRequestScan({
               .join("\n")
           : "";
 
+      const yamlConfigErrorNotice =
+        scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
+          ? formatYamlConfigErrorSection(scanResult.yamlConfigErrors)
+          : "";
+
       const cleanBody = renderCleanScanComment({
         analyzedFilesCount,
         commitSha: pullRequest.head?.sha,
@@ -1583,7 +1605,12 @@ export async function runPullRequestScan({
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
         coverageNotice:
-          [budgetNotice, coverageNotice, cleanPresetsNotice ? cleanPresetsNotice.trim() : null]
+          [
+            budgetNotice,
+            coverageNotice,
+            yamlConfigErrorNotice || null,
+            cleanPresetsNotice ? cleanPresetsNotice.trim() : null,
+          ]
             .filter(Boolean)
             .join("\n\n") || undefined,
       });

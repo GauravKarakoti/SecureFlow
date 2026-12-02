@@ -31,6 +31,7 @@ import {
   type OutputFormat,
   type Severity,
 } from "./scanner.js";
+import { parseSecureFlowYaml, SECUREFLOW_YAML_FILE } from "./contracts/index.js";
 import { loadCustomRulesFromConfig, type CompiledCustomRule } from "./custom-rules.js";
 import {
   NetworkUnavailableError,
@@ -198,7 +199,7 @@ Commands:
   uninstall-hook         Uninstall Git pre-commit hook (preserves existing hooks) (#2143)
   hook install           Alias for 'secureflow install-hook' (#2020)
   hook uninstall         Alias for 'secureflow uninstall-hook' (#2020)
-  validate [file]        Validate .secureflow.json and .secureflowignore against schema with line-numbered error reports
+  validate [file]        Validate .secureflow.json, .secureflow.yml, and .secureflowignore against schema with line-numbered error reports
   doctor                 Diagnose environment variables, DB/Redis connectivity, migrations, LLM keys, and GitHub App setup
   mcp                    Start the SecureFlow Threat Intelligence Model Context Protocol (MCP) server over stdio
   sbom <file>            Scan software bill of materials (manifests: package.json, requirements.txt, etc.)
@@ -216,7 +217,7 @@ Options:
   --concurrency <num>    Number of concurrent file scan workers (default: CPU count)
   --baseline [file]      Path to baseline file to suppress legacy findings (default: .secureflow-baseline.json)
   --staged               Scan only the staged diff (blocks commits on secrets at configured severity)
-  --init                 Initialize SecureFlow (interactive wizard for git hooks, .secureflow.json, and .secureflowignore)
+  --init                 Initialize SecureFlow (interactive wizard for git hooks, .secureflow.json, .secureflow.yml, and .secureflowignore)
   --validate [file]      Validate configuration files against schema
   --force, -f            Overwrite existing configuration files without confirmation
   --severity <level>     Minimum blocking severity threshold for init or fail-on
@@ -905,9 +906,36 @@ Description:
   }
   let baselineSuppressedCount = 0;
   const ignoreData = loadSecureFlowIgnore(customIgnorePath, repoRoot);
+
+  // Load optional .secureflow.yml from repository root or cwd for ignore paths & minSeverity (#2356)
+  const yamlBaseDir = repoRoot || targetDir || process.cwd();
+  const yamlConfigPath = path.join(yamlBaseDir, SECUREFLOW_YAML_FILE);
+  let yamlIgnoreGlobs: string[] = [];
+  let yamlSeverityFilter: Set<Severity> | null = null;
+  if (fs.existsSync(yamlConfigPath)) {
+    try {
+      const yamlRaw = fs.readFileSync(yamlConfigPath, "utf-8");
+      const parsedYaml = parseSecureFlowYaml(yamlRaw, SECUREFLOW_YAML_FILE);
+      if (parsedYaml.valid && parsedYaml.config) {
+        yamlIgnoreGlobs = parsedYaml.config.ignore;
+        if (parsedYaml.config.minSeverity && !severityFilter) {
+          yamlSeverityFilter = parseSeverityFilter(parsedYaml.config.minSeverity);
+        }
+      } else if (!parsedYaml.valid) {
+        console.warn(
+          `⚠️  [SecureFlow] Invalid ${SECUREFLOW_YAML_FILE}: ${parsedYaml.errors.join("; ")}. Ignoring YAML config and using defaults.`,
+        );
+      }
+    } catch {
+      // Ignore unreadable local YAML config
+    }
+  }
+
+  const effectiveSeverityFilter = severityFilter ?? yamlSeverityFilter;
   const customIgnores = compileIgnorePatterns([
     ...DEFAULT_IGNORE_PATTERNS,
     ...(ignoreData ? ignoreData.config.ignoredPaths : []),
+    ...yamlIgnoreGlobs,
   ]);
 
   const customRulesResult = loadCustomRulesFromConfig({
@@ -942,7 +970,7 @@ Description:
       workspaceRoot: repoRoot ?? process.cwd(),
       customIgnores,
       customRules,
-      severityFilter,
+      severityFilter: effectiveSeverityFilter,
       failOnThreshold,
       ignoreSuppressions,
     });
@@ -1105,8 +1133,8 @@ Description:
     );
   }
 
-  const filteredResults = severityFilter
-    ? filterBySeverity(fileResults, severityFilter)
+  const filteredResults = effectiveSeverityFilter
+    ? filterBySeverity(fileResults, effectiveSeverityFilter)
     : fileResults;
 
   const aiSpinner =
@@ -1134,8 +1162,8 @@ Description:
   }
 
   const allAiFindings = [...cachedAiFindings, ...aiFindings];
-  const filteredAiFindings = severityFilter
-    ? allAiFindings.filter((f) => severityFilter.has(f.severity))
+  const filteredAiFindings = effectiveSeverityFilter
+    ? allAiFindings.filter((f) => effectiveSeverityFilter.has(f.severity))
     : allAiFindings;
   if (format === "text") {
     for (const finding of filteredAiFindings) {

@@ -280,18 +280,19 @@ npx secureflow --init
 npx secureflow --init --husky --severity HIGH --languages typescript,terraform --force
 ```
 
-This creates both `.secureflow.json` and `.secureflowignore` with helpful comments and sensible defaults. Existing files will never be overwritten without explicit confirmation or the `--force` flag.
+This creates `.secureflow.json`, `.secureflow.yml`, and `.secureflowignore` with helpful comments and sensible defaults. Existing files will never be overwritten without explicit confirmation or the `--force` flag. See [Repository YAML Configuration (`.secureflow.yml`)](./yaml-configuration.md) for the `.secureflow.yml` schema and precedence rules.
 
 ### 2. Validating Configuration (`secureflow validate`)
 
 Run `secureflow validate` in CI or locally to verify your configuration files against the schema:
 
 ```bash
-# Validates both .secureflow.json and .secureflowignore in the current repository
+# Validates .secureflow.json, .secureflow.yml, and .secureflowignore in the current repository
 npx secureflow validate
 
 # Validate a specific file
 npx secureflow validate .secureflow.json
+npx secureflow validate .secureflow.yml
 ```
 
 `secureflow validate` reports unknown keys, invalid severity levels, and malformed globs with exact file and line numbers, exiting non-zero when errors are detected.
