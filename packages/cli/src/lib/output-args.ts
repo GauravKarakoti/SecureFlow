@@ -309,6 +309,8 @@ const FLAGS_WITH_VALUE = new Set([
   "--severity",
   "--validate",
   "--dir",
+  "--max-commits",
+  "--concurrency",
 ]);
 
 const KNOWN_COMMANDS = new Set([
@@ -322,6 +324,8 @@ const KNOWN_COMMANDS = new Set([
   "cache-prune",
   "cache-stats",
   "hook",
+  "install-hook",
+  "uninstall-hook",
   "watch",
 ]);
 
@@ -464,6 +468,40 @@ export function parseConcurrencyArg(argv: readonly string[]): number {
   const num = parseInt(raw.trim(), 10);
   if (isNaN(num) || num <= 0 || String(num) !== raw.trim()) {
     throw new CliUsageError(`Invalid --concurrency "${raw}": expected an integer greater than 0`);
+  }
+  return num;
+}
+
+/**
+ * Checks whether `--history` was passed (opt-in git commit history secret scan).
+ */
+export function parseHistoryArg(argv: readonly string[]): boolean {
+  for (const arg of argv) {
+    if (arg === "--history") return true;
+    if (arg.startsWith("--history=")) {
+      const val = arg.slice("--history=".length).toLowerCase();
+      if (val === "true" || val === "1") return true;
+      if (val === "false" || val === "0") return false;
+      throw new CliUsageError(`Unknown --history value "${arg.slice("--history=".length)}"`);
+    }
+  }
+  return false;
+}
+
+/**
+ * Parse `--max-commits <num>` or `--max-commits=<num>`, returning `undefined` if not specified.
+ */
+export function parseMaxCommitsArg(argv: readonly string[]): number | undefined {
+  const raw = optionValue(argv, ["--max-commits"]);
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (raw === null || raw.trim().length === 0) {
+    throw new CliUsageError("--max-commits requires an integer value greater than 0");
+  }
+  const num = parseInt(raw.trim(), 10);
+  if (isNaN(num) || num <= 0 || String(num) !== raw.trim()) {
+    throw new CliUsageError(`Invalid --max-commits "${raw}": expected an integer greater than 0`);
   }
   return num;
 }

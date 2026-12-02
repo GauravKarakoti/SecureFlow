@@ -1,5 +1,29 @@
 # secureflow-cli
 
+## 3.23.0
+
+### Minor Changes
+
+- 03b67c9: feat(rules): detect default credential pairs and weak literal passwords in config, seed, Docker Compose, and CI files without duplicating secret pre-scanner findings (#2165).
+- 9612f32: feat(ui): support forced-colors and high-contrast mode in dashboard (#2168)
+- a6fd5d2: feat(policies): add curated framework policy presets for Next.js, Express, Django, and Spring with per-repository toggles, `.secureflow.json` configuration, onboarding manifest detection, PR summary reporting, and CI schema validation (#2166).
+- 862317f: Add opt-in `GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED` setting to fetch and cache GitHub's `/meta` webhook IPv4/IPv6 CIDR ranges on a schedule with last-good fallback, reject non-GitHub requests before body parsing using `TRUSTED_PROXY_HOP_COUNT`/`TRUSTED_PROXY_IPS`, and log rejections in delivery diagnostics (`IP_NOT_ALLOWED`).
+- f3dbf7a: feat(scans): add opt-in post-merge default-branch push scanning (#2167)
+- 8f15143: feat(rules): flag responses that expose stack traces, exception objects, or internal error details (#2164)
+- 3c579ad: Virtualize the Security Findings table with `@tanstack/react-virtual` so large datasets (10,000+ rows) render only visible rows plus overscan while preserving sticky column headers, keyboard navigation, ARIA grid semantics (`aria-rowcount`, `aria-rowindex`), sorting, filtering, and full-dataset bulk selection.
+
+### Patch Changes
+
+- 9228233: docs(privacy): add data handling and privacy guide (#2169)
+- b846b7f: Fill baseline scan file budgets with readable blobs after individual content failures.
+- c321ab5: Calculate 8-week repository health trend checkpoints from as-of triage, blocked PR, and resolution timestamps (#2307).
+- f608019: Sort repository findings newest-first per fingerprint so current and weekly health scores reflect the latest severity regardless of DB row order (#2306).
+- 5fe541b: Exclude local workspace, path, and git-sourced packages from published Cargo.lock registry dependencies (#2305).
+- c9f0eeb: Identify direct dependencies from pnpm v9 workspace `importers:` sections in `parsePnpmLockYaml` (#2304).
+- c4e6768: test(pr): add reviewed snapshot tests, secret leakage checks, and GitHub payload size-limit guards for PR comments and check-runs (#2140).
+- 69e9a5e: test(core): add fast-check property-based tests for unified diff parsing, ignore matching, and finding fingerprinting, and fix CRLF handling in parseUnifiedPatch (#2139).
+- d38b0d5: test(resilience): add failure injection integration tests for Redis, database and LLM outages (#2103)
+
 ## 3.22.0
 
 ### Minor Changes

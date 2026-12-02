@@ -100,8 +100,10 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                 <button
                   key={d}
                   type="button"
+                  aria-pressed={period === d}
+                  data-active={period === d}
                   onClick={() => setPeriod(d)}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                  className={`px-3 py-1 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     period === d
                       ? "bg-primary text-primary-foreground shadow"
                       : "text-muted-foreground hover:text-white"
@@ -209,6 +211,8 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                 key={status}
                 variant={statusFilter === status ? "secondary" : "ghost"}
                 size="sm"
+                aria-pressed={statusFilter === status}
+                data-active={statusFilter === status}
                 onClick={() => setStatusFilter(status)}
                 className="h-7 text-xs px-2.5"
                 data-testid={`filter-status-${status}`}
