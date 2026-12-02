@@ -290,6 +290,7 @@ model ScanResult {
   findings       Finding[]
   headSha        String?
   gateConfig     Json?
+  hunkHashes     Json?
   riskScore      Int
   policyDecision PolicyDecision @default(REVIEW)
   scanType       String         @default("PR")
