@@ -44,12 +44,19 @@ function PageButtonSlot({ disabled, children }: { disabled: boolean; children: R
 }
 
 export const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
+export const CURSOR_PAGE_SIZE_OPTIONS = [20, 25, 50, 100] as const;
 
 export interface FindingsPaginationProps {
   page: number;
   pageSize: number;
   total: number;
+  totalIsApproximate?: boolean;
   totalPages: number;
+  nextCursor?: string | null;
+  prevCursor?: string | null;
+  hasNextPage?: boolean;
+  hasPreviousPage?: boolean;
+  supportsCursor?: boolean;
   onLoadingChange?: (loading: boolean) => void;
   onPageSizeChange?: (newPageSize: number) => void;
 }
@@ -58,7 +65,13 @@ export default function FindingsPagination({
   page,
   pageSize,
   total,
+  totalIsApproximate = false,
   totalPages,
+  nextCursor,
+  prevCursor,
+  hasNextPage,
+  hasPreviousPage,
+  supportsCursor = false,
   onLoadingChange,
   onPageSizeChange,
 }: FindingsPaginationProps) {
@@ -79,6 +92,7 @@ export default function FindingsPagination({
       }
       params.delete("page");
       params.delete("cursor");
+      params.delete("dir");
 
       const query = params.toString();
       startTransition(() => {
@@ -86,6 +100,32 @@ export default function FindingsPagination({
       });
     },
     [pathname, router, searchParams, onLoadingChange, onPageSizeChange],
+  );
+
+  const navigateCursor = useCallback(
+    (direction: "next" | "prev") => {
+      onLoadingChange?.(true);
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("page");
+      if (direction === "next" && nextCursor) {
+        params.set("cursor", nextCursor);
+        params.delete("dir");
+      } else if (direction === "prev") {
+        if (prevCursor) {
+          params.set("cursor", prevCursor);
+          params.set("dir", "prev");
+        } else {
+          params.delete("cursor");
+          params.delete("dir");
+        }
+      }
+
+      const query = params.toString();
+      startTransition(() => {
+        router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+      });
+    },
+    [pathname, router, searchParams, nextCursor, prevCursor, onLoadingChange],
   );
 
   const goTo = useCallback(
@@ -97,6 +137,7 @@ export default function FindingsPagination({
       if (nextPage <= 1) params.delete("page");
       else params.set("page", String(nextPage));
       params.delete("cursor");
+      params.delete("dir");
 
       const query = params.toString();
       startTransition(() => {
@@ -108,13 +149,17 @@ export default function FindingsPagination({
 
   if (total === 0) return null;
 
+  const isCursorActive = supportsCursor || Boolean(searchParams.get("cursor"));
   const first = (page - 1) * pageSize + 1;
   const last = Math.min(total, page * pageSize);
 
+  const canPrev = isCursorActive ? Boolean(hasPreviousPage || prevCursor) : page > 1;
+  const canNext = isCursorActive ? Boolean(hasNextPage ?? nextCursor) : page < totalPages;
+
   // Both buttons are also disabled while a navigation is in flight, so a double
   // click cannot queue two page changes.
-  const previousDisabled = page <= 1 || isPending;
-  const nextDisabled = page >= totalPages || isPending;
+  const previousDisabled = !canPrev || isPending;
+  const nextDisabled = !canNext || isPending;
 
   return (
     <nav
@@ -124,9 +169,22 @@ export default function FindingsPagination({
     >
       <div className="flex flex-wrap items-center gap-4">
         <p className="text-xs text-muted-foreground" aria-live="polite">
-          Showing <span className="font-medium text-foreground">{first.toLocaleString()}</span>–
-          <span className="font-medium text-foreground">{last.toLocaleString()}</span> of{" "}
-          <span className="font-medium text-foreground">{total.toLocaleString()}</span>
+          {isCursorActive && searchParams.get("cursor") ? (
+            <>
+              Showing <span className="font-medium text-foreground">{pageSize}</span> per page of{" "}
+              <span className="font-medium text-foreground">
+                {totalIsApproximate ? `~${total.toLocaleString()}+` : total.toLocaleString()}
+              </span>
+            </>
+          ) : (
+            <>
+              Showing <span className="font-medium text-foreground">{first.toLocaleString()}</span>–
+              <span className="font-medium text-foreground">{last.toLocaleString()}</span> of{" "}
+              <span className="font-medium text-foreground">
+                {totalIsApproximate ? `~${total.toLocaleString()}+` : total.toLocaleString()}
+              </span>
+            </>
+          )}
         </p>
 
         <div className="flex items-center gap-2" data-testid="page-size-selector-container">
@@ -145,7 +203,7 @@ export default function FindingsPagination({
             onChange={(e) => changePageSize(Number(e.target.value))}
             className="h-8 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 cursor-pointer"
           >
-            {PAGE_SIZE_OPTIONS.map((size) => (
+            {(supportsCursor ? CURSOR_PAGE_SIZE_OPTIONS : PAGE_SIZE_OPTIONS).map((size) => (
               <option key={size} value={size} className="bg-background text-foreground">
                 {size}
               </option>
@@ -161,7 +219,7 @@ export default function FindingsPagination({
             size="sm"
             className={DISABLED_BUTTON_CLASSES}
             disabled={previousDisabled}
-            onClick={() => goTo(page - 1)}
+            onClick={() => (isCursorActive ? navigateCursor("prev") : goTo(page - 1))}
             aria-label="Previous page"
           >
             <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
@@ -170,7 +228,9 @@ export default function FindingsPagination({
         </PageButtonSlot>
 
         <span className="px-2 text-xs text-muted-foreground">
-          Page {page.toLocaleString()} of {totalPages.toLocaleString()}
+          {isCursorActive && searchParams.get("cursor")
+            ? "Cursor navigation"
+            : `Page ${page.toLocaleString()} of ${totalPages.toLocaleString()}`}
         </span>
 
         <PageButtonSlot disabled={nextDisabled}>
@@ -179,7 +239,7 @@ export default function FindingsPagination({
             size="sm"
             className={DISABLED_BUTTON_CLASSES}
             disabled={nextDisabled}
-            onClick={() => goTo(page + 1)}
+            onClick={() => (isCursorActive ? navigateCursor("next") : goTo(page + 1))}
             aria-label="Next page"
           >
             Next
