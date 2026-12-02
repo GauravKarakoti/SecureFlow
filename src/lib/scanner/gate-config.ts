@@ -296,6 +296,7 @@ export interface GateConfig {
   corsCookieRulesEnabled?: boolean;
   defaultCredentialRulesEnabled?: boolean;
   errorStackDebugRulesEnabled?: boolean;
+  weakCryptoRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -361,6 +362,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   errorStackDebug?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  weakCrypto?:
     | boolean
     | {
         enabled?: boolean;
@@ -593,6 +601,9 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   // #2164: error stack and debug rules checks
   const sameErrorStackDebug =
     gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
+  // #2131: weak cryptography rules checks
+  const sameWeakCrypto =
+    gate.weakCryptoRulesEnabled === undefined || gate.weakCryptoRulesEnabled === true;
   const noUnicodeAllowPatterns =
     !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
@@ -623,6 +634,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameCorsCookie &&
     sameDefaultCredentials &&
     sameErrorStackDebug &&
+    sameWeakCrypto &&
     noUnicodeAllowPatterns &&
     noDisabledRules
   );
@@ -1220,6 +1232,29 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let weakCryptoRulesEnabled: boolean | undefined = undefined;
+  const rawWeakCrypto =
+    root.weakCrypto ??
+    (root as Record<string, unknown>).weakCryptoRules ??
+    (root as Record<string, unknown>).crypto ??
+    gateObj.weakCrypto ??
+    (gateObj as Record<string, unknown>).weakCryptoRules ??
+    (gateObj as Record<string, unknown>).crypto ??
+    rawRulesObj?.weakCrypto ??
+    (rawRulesObj as Record<string, unknown>)?.weakCryptoRules ??
+    (rawRulesObj as Record<string, unknown>)?.crypto;
+  if (rawWeakCrypto === false || gateObj.weakCryptoRulesEnabled === false) {
+    weakCryptoRulesEnabled = false;
+  } else if (
+    typeof rawWeakCrypto === "object" &&
+    rawWeakCrypto !== null &&
+    !Array.isArray(rawWeakCrypto)
+  ) {
+    if ((rawWeakCrypto as Record<string, unknown>).enabled === false) {
+      weakCryptoRulesEnabled = false;
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1311,6 +1346,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawErrorStackDebug as Record<string, unknown>).disabledRules);
   }
 
+  if (
+    typeof rawWeakCrypto === "object" &&
+    rawWeakCrypto !== null &&
+    !Array.isArray(rawWeakCrypto)
+  ) {
+    collectRules((rawWeakCrypto as Record<string, unknown>).disabled);
+    collectRules((rawWeakCrypto as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1332,7 +1376,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "errorStackDebug" &&
         key !== "errorStackDebugRules" &&
         key !== "errorStack" &&
-        key !== "errorExposure"
+        key !== "errorExposure" &&
+        key !== "weakCrypto" &&
+        key !== "weakCryptoRules" &&
+        key !== "crypto"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1535,6 +1582,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
     ...(defaultCredentialRulesEnabled !== undefined ? { defaultCredentialRulesEnabled } : {}),
     ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
+    ...(weakCryptoRulesEnabled !== undefined ? { weakCryptoRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -1817,6 +1865,29 @@ export function resolveErrorStackDebugRuleOptions(config?: GateConfig | null): {
     disabled.includes("errorExposure") ||
     disabled.includes("errorStackDebug") ||
     disabled.includes("errorStackDebugRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic weak cryptography rules from repository gate configuration (#2131).
+ */
+export function resolveWeakCryptoRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.weakCryptoRulesEnabled === false ||
+    disabled.includes("weak-crypto") ||
+    disabled.includes("weakCrypto") ||
+    disabled.includes("weakCryptoRules") ||
+    disabled.includes("crypto");
   return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,

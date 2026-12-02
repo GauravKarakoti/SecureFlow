@@ -50,6 +50,7 @@ import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
 import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
 import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
+import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -60,6 +61,7 @@ import {
   resolveCorsCookieRuleOptions,
   resolveDefaultCredentialRuleOptions,
   resolveErrorStackDebugRuleOptions,
+  resolveWeakCryptoRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -930,7 +932,7 @@ export async function processScanJob(
       allFindings.push(dcf);
     }
   }
-  
+
   // Ensure enabled framework policy preset rules run deterministically (#2166)
   const presetFindings = runPresetSecurityRules(fileChanges, {
     activePresetIds,
@@ -978,6 +980,16 @@ export async function processScanJob(
       allFindings.push(esdf);
     }
   }
+
+  // Ensure deterministic Weak Cryptography & Insecure Randomness rules merge with LLM findings (#2131)
+  const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
+  const weakCryptoFindings = runWeakCryptoRules(fileChanges, {
+    repositoryId,
+    enabled: weakCryptoOptions.enabled,
+    disabledRules: weakCryptoOptions.disabledRules,
+  });
+  const mergedWithCrypto = mergeWeakCryptoWithFindings(allFindings, weakCryptoFindings);
+  allFindings.splice(0, allFindings.length, ...mergedWithCrypto);
 
   onProgress({
     phase: "enriching",
