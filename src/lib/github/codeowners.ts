@@ -151,3 +151,9 @@ export async function loadBaseCodeOwners(
   }
   return null;
 }
+
+export {
+  routeSecurityReviewers,
+  type ReviewerRoutingInput,
+  type ReviewerRoutingResult,
+} from "./reviewer-router";

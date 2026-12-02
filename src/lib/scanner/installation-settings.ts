@@ -45,6 +45,8 @@ export interface InstallationSettingsDto {
   skipDrafts?: boolean | null;
   skipAuthors?: string[] | null;
   lockedSettings?: string[];
+  monthlyTokenBudget?: number | null;
+  budgetExhaustedAction?: "DETERMINISTIC_ONLY" | "PAUSE_SCANS" | null;
 }
 
 export interface EffectiveResolvedSettings {
