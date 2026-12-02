@@ -25,6 +25,7 @@ import {
   type OutboundEventType,
 } from "@/lib/webhooks/outbound-dispatcher";
 import { can, assertCan } from "@/lib/auth/permissions";
+import { DEFAULT_SKIP_LABEL } from "@/lib/scanner/gate-config";
 import {
   resolveEffectiveSettings,
   type EffectiveResolvedSettings,
@@ -350,6 +351,9 @@ export interface RepoBadgeSetting {
   lastBaselineScanAt?: Date | null;
   lastBaselineScanStatus?: string | null;
   enabledPresets?: string[];
+  skipDrafts?: boolean | null;
+  skipLabelEnabled?: boolean;
+  skipLabel?: string;
   effectiveSettings?: EffectiveResolvedSettings;
 }
 
@@ -374,6 +378,9 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
         lastBaselineScanAt: true,
         lastBaselineScanStatus: true,
         enabledPresets: true,
+        skipDrafts: true,
+        skipLabelEnabled: true,
+        skipLabel: true,
         pullRequests: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -406,6 +413,9 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       lastBaselineScanAt?: Date | null;
       lastBaselineScanStatus?: string | null;
       enabledPresets?: string[];
+      skipDrafts?: boolean | null;
+      skipLabelEnabled?: boolean;
+      skipLabel?: string;
       pullRequests: Array<{
         status: string;
         scanResults?: Array<{ gateConfig?: any }>;
@@ -413,7 +423,11 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
     }>
   ).map((repo) => {
     const latestGateConfig = repo.pullRequests[0]?.scanResults?.[0]?.gateConfig ?? null;
-    const effectiveSettings = resolveEffectiveSettings(latestGateConfig, installationSettings);
+    const effectiveSettings = resolveEffectiveSettings(latestGateConfig, installationSettings, {
+      skipDrafts: repo.skipDrafts ?? null,
+      skipLabelEnabled: repo.skipLabelEnabled ?? true,
+      skipLabel: repo.skipLabel ?? DEFAULT_SKIP_LABEL,
+    });
 
     return {
       id: repo.id,
@@ -429,6 +443,9 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       lastBaselineScanAt: repo.lastBaselineScanAt ?? null,
       lastBaselineScanStatus: repo.lastBaselineScanStatus ?? null,
       enabledPresets: normalizePresetIds(repo.enabledPresets),
+      skipDrafts: repo.skipDrafts ?? null,
+      skipLabelEnabled: repo.skipLabelEnabled ?? true,
+      skipLabel: repo.skipLabel || DEFAULT_SKIP_LABEL,
       effectiveSettings,
     };
   });
@@ -535,6 +552,120 @@ export async function updateRepositoryPresets(
 
   revalidatePath("/dashboard/settings");
   return { success: true, enabledPresets: normalized };
+}
+
+/**
+ * Updates per-repository PR skip settings (draft PR skipping and label-based skipping, #2369).
+ */
+export async function updateRepositoryScanSkipSettings(
+  repositoryId: string,
+  input: {
+    skipDrafts?: boolean | null;
+    skipLabelEnabled?: boolean;
+    skipLabel?: string;
+  },
+): Promise<{
+  success: boolean;
+  skipDrafts?: boolean | null;
+  skipLabelEnabled?: boolean;
+  skipLabel?: string;
+  error?: string;
+}> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: {
+      id: true,
+      fullName: true,
+      skipDrafts: true,
+      skipLabelEnabled: true,
+      skipLabel: true,
+    },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const updateData: {
+    skipDrafts?: boolean | null;
+    skipLabelEnabled?: boolean;
+    skipLabel?: string;
+  } = {};
+
+  if (input.skipDrafts !== undefined) {
+    const installationSettings = await getInstallationSettings("default");
+    if (
+      installationSettings?.lockedSettings?.includes("skipDrafts") &&
+      typeof installationSettings.skipDrafts === "boolean"
+    ) {
+      return {
+        success: false,
+        error: "Draft PR skipping is locked by administrator baseline settings.",
+      };
+    }
+    updateData.skipDrafts = input.skipDrafts === null ? null : Boolean(input.skipDrafts);
+  }
+
+  if (input.skipLabelEnabled !== undefined) {
+    updateData.skipLabelEnabled = Boolean(input.skipLabelEnabled);
+  }
+
+  if (input.skipLabel !== undefined) {
+    const trimmed = input.skipLabel.trim();
+    if (!trimmed || trimmed.length > 50) {
+      return {
+        success: false,
+        error: "Skip label must be between 1 and 50 characters.",
+      };
+    }
+    updateData.skipLabel = trimmed;
+  }
+
+  const updated = (await prisma.repository.update({
+    where: { id: repositoryId },
+    data: updateData,
+    select: {
+      skipDrafts: true,
+      skipLabelEnabled: true,
+      skipLabel: true,
+    },
+  })) as {
+    skipDrafts: boolean | null;
+    skipLabelEnabled: boolean;
+    skipLabel: string;
+  };
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_SKIP_SETTINGS_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: {
+          repositoryId,
+          skipDrafts: updated.skipDrafts,
+          skipLabelEnabled: updated.skipLabelEnabled,
+          skipLabel: updated.skipLabel,
+        },
+      }),
+    });
+  } catch (err) {
+    console.warn("[Settings] Audit log recording failed for skip settings update:", err);
+  }
+
+  revalidatePath("/dashboard/settings");
+  return {
+    success: true,
+    skipDrafts: updated.skipDrafts,
+    skipLabelEnabled: updated.skipLabelEnabled,
+    skipLabel: updated.skipLabel,
+  };
 }
 
 export async function getWeeklyDigestPreference(): Promise<boolean> {

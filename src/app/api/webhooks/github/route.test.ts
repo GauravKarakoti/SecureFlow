@@ -55,6 +55,9 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("octokit", () => {
   return {
     Octokit: class MockOctokit {
+      static plugin() {
+        return this;
+      }
       // GitHub's page walk: request pages until one comes back short.
       paginate = {
         iterator: async function* (
@@ -1388,5 +1391,74 @@ describe("GitHub webhook route", () => {
       });
       expect(addWebhookJob).not.toHaveBeenCalled();
     });
+  });
+
+  describe("pull_request draft, ready_for_review, and skip-secureflow label payloads (#2369)", () => {
+    it.each([
+      [
+        "draft opened",
+        {
+          action: "opened",
+          pull_request: {
+            id: 501,
+            number: 51,
+            draft: true,
+            head: { sha: "abc" },
+            user: { login: "dev" },
+          },
+          repository: { id: 1, full_name: "acme/repo" },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "ready_for_review",
+        {
+          action: "ready_for_review",
+          pull_request: {
+            id: 502,
+            number: 52,
+            draft: false,
+            head: { sha: "def" },
+            user: { login: "dev" },
+          },
+          repository: { id: 1, full_name: "acme/repo" },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "skip-secureflow label",
+        {
+          action: "synchronize",
+          pull_request: {
+            id: 503,
+            number: 53,
+            draft: false,
+            labels: [{ name: "skip-secureflow" }],
+            head: { sha: "ghi" },
+            user: { login: "dev" },
+          },
+          repository: { id: 1, full_name: "acme/repo" },
+          installation: { id: 111 },
+        },
+      ],
+    ])(
+      "accepts and enqueues %s pull_request webhook with preserved metadata",
+      async (_label, bodyObj) => {
+        const req = makeRequest(JSON.stringify(bodyObj), {}, "pull_request");
+        const res = await POST(req);
+
+        expect(res.status).toBe(202);
+        expect(addWebhookJob).toHaveBeenCalledWith(
+          expect.objectContaining({
+            event: "pull_request",
+            payload: expect.objectContaining({
+              action: bodyObj.action,
+              pull_request: expect.objectContaining({ id: bodyObj.pull_request.id }),
+            }),
+          }),
+          expect.any(Object),
+        );
+      },
+    );
   });
 });
