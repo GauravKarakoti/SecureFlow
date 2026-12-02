@@ -178,4 +178,41 @@ describe("FindingsPagination", () => {
       expect(replace).toHaveBeenCalledWith("/dashboard/findings", { scroll: false });
     });
   });
+
+  describe("Cursor Navigation (#2371)", () => {
+    it("uses ?cursor=... for Next and ?cursor=...&dir=prev for Previous while preserving filters", () => {
+      currentParams = new URLSearchParams("severity=HIGH&sort=oldest&pageSize=25");
+
+      render(
+        <FindingsPagination
+          page={1}
+          pageSize={25}
+          total={105_000}
+          totalIsApproximate
+          totalPages={4200}
+          supportsCursor
+          nextCursor="next-tok-1"
+          prevCursor="prev-tok-1"
+          hasNextPage
+          hasPreviousPage
+        />,
+      );
+
+      expect(screen.getByText(/~105,000\+/)).toBeInTheDocument();
+      const options = screen.getAllByRole("option");
+      expect(options.map((o) => o.textContent)).toEqual(["20", "25", "50", "100"]);
+
+      fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+      expect(replace).toHaveBeenCalledWith(
+        "/dashboard/findings?severity=HIGH&sort=oldest&pageSize=25&cursor=next-tok-1",
+        { scroll: false },
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /previous page/i }));
+      expect(replace).toHaveBeenCalledWith(
+        "/dashboard/findings?severity=HIGH&sort=oldest&pageSize=25&cursor=prev-tok-1&dir=prev",
+        { scroll: false },
+      );
+    });
+  });
 });

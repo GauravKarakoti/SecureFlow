@@ -31,6 +31,7 @@ vi.mock("@/lib/prisma", () => ({
 import * as auditActions from "./audit";
 import { getUserAuditLogFilters, getUserAuditLogs, getUserAuditLogsForExport } from "./audit";
 import { MAX_EXPORT_ROWS } from "@/lib/audit/export-limits";
+import { encodeCursor } from "@/lib/pagination/cursor";
 import { __setUserFilterClockForTests } from "@/lib/audit/user-filter-cache";
 
 function logRow(i: number) {
@@ -299,5 +300,52 @@ describe('"use server" module contract', () => {
       "getUserAuditLogs",
       "getUserAuditLogsForExport",
     ]);
+  });
+
+  it("reverses backward cursor pages cleanly and preserves nextCursor/prevCursor", async () => {
+    const cursor = encodeCursor({
+      timestamp: new Date("2026-01-01T00:00:00.000Z"),
+      id: "log-2",
+    });
+
+    mockFindMany.mockResolvedValue([logRow(3), logRow(4), logRow(5)]);
+    mockCount.mockResolvedValue(10);
+
+    const res = await getUserAuditLogs({
+      cursor,
+      cursorDir: "prev",
+      limit: 2,
+      pageSize: 2,
+    });
+
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ timestamp: "asc" }, { id: "asc" }],
+        take: 3,
+        skip: 0,
+      }),
+    );
+    expect(res.logs.map((l) => l.id)).toEqual(["log-4", "log-3"]);
+    expect(res.hasNextPage).toBe(true);
+    expect(res.hasPreviousPage).toBe(true);
+    expect(res.prevCursor).toBeTruthy();
+    expect(res.nextCursor).toBeTruthy();
+  });
+
+  it("supports oldest sort order and reports exact count within threshold", async () => {
+    mockFindMany.mockResolvedValue([logRow(1), logRow(2)]);
+    mockCount.mockResolvedValue(2);
+
+    const res = await getUserAuditLogs({ sort: "oldest", limit: 25 });
+
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ timestamp: "asc" }, { id: "asc" }],
+        take: 25,
+      }),
+    );
+    expect(res.total).toBe(2);
+    expect(res.totalIsApproximate).toBe(false);
+    expect(res.hasNextPage).toBe(false);
   });
 });

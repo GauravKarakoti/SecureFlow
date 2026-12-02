@@ -355,6 +355,11 @@ model Finding {
   @@index([tag])
   @@index([isBaseline])
   @@index([encryptionKeyId])
+  // Composite keyset pagination indexes (#2371) matching ORDER BY createdAt DESC, id DESC
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([severity, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([scanResultId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([scanResultId, severity, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model FindingNote {
@@ -522,6 +527,10 @@ model AuditLog {
   @@index([userId, decision])
   @@index([action, timestamp(sort: Desc)])
   @@index([entryHash])
+  // Composite keyset pagination indexes (#2371) for /dashboard/audit filtered keyset pages
+  @@index([userId, timestamp(sort: Desc), id(sort: Desc)])
+  @@index([userId, action, timestamp(sort: Desc), id(sort: Desc)])
+  @@index([userId, decision, timestamp(sort: Desc), id(sort: Desc)])
 }
 
 model SavedView {
