@@ -35,6 +35,7 @@ Featured in Nexus Spring of Code
 - [⚡ GitHub Action (CI/CD Integration)](#-github-action-cicd-integration)
 - [🧠 The Blueprint (How It Works)](#-the-blueprint-how-it-works)
 - [🛠️ Tech Stack](#️-tech-stack)
+- [🧾 AI Assistance & Third-Party Credits](#-ai-assistance--third-party-credits)
 - [📁 Project Structure](#-project-structure)
 - [🚀 Joining the Resistance (Getting Started)](#-joining-the-resistance-getting-started)
   - [Prerequisites](#prerequisites)
@@ -188,6 +189,18 @@ jobs:
 | `has-findings`     | Boolean flag indicating whether any findings were detected | `true`                     |
 | `sarif-file`       | File path to the generated SARIF report file               | `secureflow-results.sarif` |
 
+### GitHub Code Scanning & SARIF 2.1.0 Export
+
+SecureFlow serializes findings to **SARIF 2.1.0** (`https://json.schemastore.org/sarif-2.1.0.json`) for native alert tracking in GitHub's **Security → Code scanning alerts** tab:
+
+- **Severity Mapping**: `CRITICAL` and `HIGH` map to `error`, `MEDIUM` maps to `warning`, and `LOW` / `INFO` map to `note` alongside numeric `security-severity` scores.
+- **Stable Fingerprints & Redaction**: Every finding includes stable `partialFingerprints` so re-scanning unchanged code does not duplicate alerts, and secrets in messages and `region.snippet.text` are automatically masked before serialization.
+- **Pull Request Automatic Upload**: Grant the GitHub App `Code scanning alerts: Read and write` (`security_events: write`) and enable **Publish findings to GitHub Code Scanning** for the repository in `/dashboard/settings`.
+- **CLI Export**: Export SARIF 2.1.0 from any local or CI scan using:
+  ```bash
+  npx secureflow scan --format sarif -o results.sarif
+  ```
+
 ---
 
 ## 🧠 The Blueprint (How It Works)
@@ -259,6 +272,29 @@ Run its tests:
 | **AI / LLM**           | [Groq SDK](https://groq.com/) (`openai/gpt-oss-20b`) + [Genkit](https://firebase.google.com/docs/genkit)             |
 | **GitHub Integration** | [Octokit](https://github.com/octokit/octokit.js)                                                                     |
 | **UI**                 | [Tailwind CSS](https://tailwindcss.com/) + [Radix UI](https://www.radix-ui.com/) + [Recharts](https://recharts.org/) |
+
+## 🧾 AI Assistance & Third-Party Credits
+
+Development assistance from AI tools is recorded in [`docs/ai-usage.md`](docs/ai-usage.md).
+Contributors disclose AI tools and tasks in their pull requests and update that log for
+merged AI-assisted changes. Authors remain responsible for reviewing and understanding
+submitted code.
+
+SecureFlow integrates with these external services and data sources:
+
+| Service / source                                                                                             | Use                                                                         |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| [GitHub Apps, REST API, and Webhooks](https://docs.github.com/en/apps)                                       | Repository access, pull request events, checks, and scan results            |
+| [Groq API](https://console.groq.com/docs/overview)                                                           | Hosted inference for the configured model (`openai/gpt-oss-20b` by default) |
+| [OSV.dev](https://osv.dev/)                                                                                  | Live vulnerability advisory lookups for dependency scanning                 |
+| [CISA Known Exploited Vulnerabilities Catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Threat intelligence used by the CLI                                         |
+| [ElevenLabs API](https://elevenlabs.io/docs)                                                                 | Optional voice debrief generation when configured                           |
+
+The primary open-source libraries are credited in the [tech stack](#-tech-stack).
+[`package.json`](package.json) and [`package-lock.json`](package-lock.json) identify the
+direct and transitive npm dependencies; each package retains its own license and notices.
+No third-party training dataset is bundled by this repository. When adding a dataset or
+new external service, document its source, license or terms, and how it is used here.
 
 ---
 
@@ -724,6 +760,7 @@ For more in-depth details about the architecture, developer API, and security pr
 - **[System Blueprint](./docs/blueprint.md)**: Explains the application blueprint, core capabilities, style guidelines, visual tokens, and heist-themed copywriting dictionary.
 - **[API Reference](./docs/api.md)**: Provides exhaustive details on HTTP endpoints, authentication, rate limits, error formats, and system types.
 - **[Threat Model & STRIDE Analysis](./docs/threat-model.md)**: Comprehensive threat modeling across webhook ingestion, BullMQ worker queues, static scanning, LLM providers, PostgreSQL audit ledgers, and outbound dispatchers, detailing mitigations, trust boundaries, and residual risks.
+- **[Data Handling & Privacy](./docs/data-handling.md)**: Documents every data flow item (purpose, location, masking, retention, deletion paths), self-hosting for zero cloud egress, and settings that minimize code sent or stored.
 - **[AI Security & Prompt Injection Defense](./docs/security/prompt-injection.md)**: Documents the threat vector, policy isolation boundaries, pre-filtering layers, and UI indicators used to protect against LLM prompt injection attacks.
 - **[Threat Intelligence MCP Server](./docs/mcp-server.md)**: Guide to connecting IDE agents (Cursor, Claude Desktop, Windsurf) to the SecureFlow CLI MCP server with ArmorIQ cryptographic intent verification.
 - **[QNX 8.0 (QNX Everywhere) End-to-End Codelab](./docs/qnx8-codelab.md)**: Self-contained walkthrough and reproducible C/C++ real-time resource manager sample targeting QNX SDP 8.0 (`qcc`, QEMU / hardware) with SecureFlow CLI, policy, and MCP audits.
@@ -809,7 +846,7 @@ Yes! You can create, toggle, and manage custom policies through the dashboard. Y
 Yes! In `.secureflow.json`, define rules with an `id`, `pattern`, `globs`, `severity`, and `message`. Evaluations are sandboxed with timeouts to prevent regex backtracking hangs, and findings are labeled with `[Custom Rule: <id>]`.
 
 **Is my data sent to external services?**
-Your code diffs are sent to Groq's LLM service for analysis. We do not store your code or share it with third parties. The service is compliant with data protection standards.
+By default, changed code hunks pass through local secret masking before being sent to Groq with Zero-Data-Retention headers; you can also keep all inference on-premises using Ollama or vLLM (`AI_PROVIDER=ollama` / `--local`), or run `secureflow --no-ai` for deterministic scanning only. See [Data Handling & Privacy](./docs/data-handling.md) for full details on what is sent, stored, masked, and deletable.
 
 **How much does it cost to use SecureFlow?**
 SecureFlow is open-source and free to self-host. You'll need a Groq API key (free tier available) and your own PostgreSQL database.

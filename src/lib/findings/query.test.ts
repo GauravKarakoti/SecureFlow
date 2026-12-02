@@ -754,10 +754,10 @@ describe("Assignee filtering (#1921)", () => {
       expect(where.tag).toBe("BASELINE");
     });
 
-    it("filters out BASELINE findings when tab is prs", () => {
+    it("filters out BASELINE and POST_MERGE findings when tab is prs", () => {
       const query = normalizeFindingsQuery({ tab: "prs" });
       const where = buildFindingsWhere(CONTEXT, query) as any;
-      expect(where.OR).toEqual([{ tag: null }, { tag: { not: "BASELINE" } }]);
+      expect(where.OR).toEqual([{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }]);
     });
 
     it("round-trips tab and tag in searchParams", () => {
@@ -773,6 +773,26 @@ describe("Assignee filtering (#1921)", () => {
     it("marks hasActiveFilters true when tab or tag is set", () => {
       expect(hasActiveFilters(normalizeFindingsQuery({ tab: "baseline" }))).toBe(true);
       expect(hasActiveFilters(normalizeFindingsQuery({ tag: "BASELINE" }))).toBe(true);
+    });
+  });
+
+  describe("Post-Merge scan filtering (#2167)", () => {
+    it("filters to POST_MERGE tag when tab is post_merge or post-merge", () => {
+      const q1 = normalizeFindingsQuery({ tab: "post_merge" });
+      expect((buildFindingsWhere(CONTEXT, q1) as any).tag).toBe("POST_MERGE");
+
+      const q2 = normalizeFindingsQuery({ tab: "post-merge" });
+      expect(q2.tab).toBe("post_merge");
+      expect((buildFindingsWhere(CONTEXT, q2) as any).tag).toBe("POST_MERGE");
+    });
+
+    it("filters to POST_MERGE tag when tag or source is explicitly POST_MERGE", () => {
+      const byTag = normalizeFindingsQuery({ tag: "post_merge" });
+      expect(byTag.tag).toBe("POST_MERGE");
+      expect((buildFindingsWhere(CONTEXT, byTag) as any).tag).toBe("POST_MERGE");
+
+      const bySource = normalizeFindingsQuery({ source: "post-merge" });
+      expect((buildFindingsWhere(CONTEXT, bySource) as any).tag).toBe("POST_MERGE");
     });
   });
 
@@ -813,6 +833,38 @@ describe("Assignee filtering (#1921)", () => {
     it("marks hasActiveFilters true when pathPrefix is set", () => {
       expect(hasActiveFilters(normalizeFindingsQuery({ pathPrefix: "src/" }))).toBe(true);
       expect(hasActiveFilters(normalizeFindingsQuery({ pathPrefix: "(root)" }))).toBe(true);
+    });
+  });
+
+  describe("Cursor pagination URL serialization (#2371)", () => {
+    it("round-trips cursor, dir=prev, sort, pageSize and filters in searchParams", () => {
+      const q = fromSearchParams({
+        cursor: "abc123",
+        dir: "prev",
+        sort: "oldest",
+        pageSize: "50",
+        severity: "CRITICAL",
+      });
+      expect(q.cursor).toBe("abc123");
+      expect(q.cursorDir).toBe("prev");
+      expect(q.sort).toBe("oldest");
+      expect(q.pageSize).toBe(50);
+
+      const serialized = toSearchParams(q);
+      expect(serialized).toContain("cursor=abc123");
+      expect(serialized).toContain("dir=prev");
+      expect(serialized).toContain("sort=oldest");
+      expect(serialized).toContain("pageSize=50");
+      expect(serialized).toContain("severity=CRITICAL");
+      expect(serialized).not.toContain("page=");
+    });
+
+    it("omits dir=next when navigating forward with a cursor", () => {
+      const q = normalizeFindingsQuery({ cursor: "abc123", cursorDir: "next", page: 4 });
+      const serialized = toSearchParams(q);
+      expect(serialized).toContain("cursor=abc123");
+      expect(serialized).not.toContain("dir=");
+      expect(serialized).not.toContain("page=");
     });
   });
 });

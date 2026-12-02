@@ -11,11 +11,11 @@
 
 import type { Severity, Violation } from "./scanner.js";
 
-const POLICY_BASE_URL = "https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/policies";
+const POLICY_BASE_URL = "https://secureflow-docs.netlify.app/policies";
 
-const REALTIME_DOC = "bound-qnx-real-time-paths.md";
-const INPUT_DOC = "validate-qnx-resource-manager-inputs.md";
-const BOUNDS_DOC = "enforce-bounds-checks-in-qnx-drivers.md";
+const REALTIME_DOC = "bound-qnx-real-time-paths";
+const INPUT_DOC = "validate-qnx-resource-manager-inputs";
+const BOUNDS_DOC = "enforce-bounds-checks-in-qnx-drivers";
 
 export interface QnxRule {
   id: string;

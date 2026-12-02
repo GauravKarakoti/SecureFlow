@@ -1,4 +1,5 @@
 import { redis } from "./redis";
+import { isInlineWebhookWorkerEnabled } from "./inline-worker-flag";
 import { v4 as uuidv4 } from "uuid";
 
 /**
@@ -10,8 +11,8 @@ import { v4 as uuidv4 } from "uuid";
  * picking a TTL long enough to outlast the slowest run.
  */
 export async function acquireLock(key: string, ttlMs: number): Promise<string | null> {
-  // Mock DB environments do not use Redis
-  if (process.env.NEXT_PUBLIC_MOCK_DB === "true") {
+  // Mock DB or inline E2E worker environments do not use Redis
+  if (process.env.NEXT_PUBLIC_MOCK_DB === "true" || isInlineWebhookWorkerEnabled()) {
     return `mock-lock-token-${Date.now()}`;
   }
 
@@ -37,7 +38,7 @@ export async function acquireLock(key: string, ttlMs: number): Promise<string | 
  * a rejection the lease may well still be valid.
  */
 export async function extendLock(key: string, token: string, ttlMs: number): Promise<boolean> {
-  if (process.env.NEXT_PUBLIC_MOCK_DB === "true") {
+  if (process.env.NEXT_PUBLIC_MOCK_DB === "true" || isInlineWebhookWorkerEnabled()) {
     return true;
   }
 
@@ -59,7 +60,7 @@ export async function extendLock(key: string, token: string, ttlMs: number): Pro
  * preventing accidental deletion of a lock held by another process if it expired.
  */
 export async function releaseLock(key: string, token: string): Promise<boolean> {
-  if (process.env.NEXT_PUBLIC_MOCK_DB === "true") {
+  if (process.env.NEXT_PUBLIC_MOCK_DB === "true" || isInlineWebhookWorkerEnabled()) {
     return true;
   }
 
