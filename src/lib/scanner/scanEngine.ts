@@ -50,6 +50,7 @@ import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
 import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
 import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
+import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -60,6 +61,7 @@ import {
   resolveCorsCookieRuleOptions,
   resolveDefaultCredentialRuleOptions,
   resolveErrorStackDebugRuleOptions,
+  resolvePathTraversalRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -930,7 +932,7 @@ export async function processScanJob(
       allFindings.push(dcf);
     }
   }
-  
+
   // Ensure enabled framework policy preset rules run deterministically (#2166)
   const presetFindings = runPresetSecurityRules(fileChanges, {
     activePresetIds,
@@ -976,6 +978,31 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = esdf;
     } else {
       allFindings.push(esdf);
+    }
+  }
+
+  // Ensure deterministic Path Traversal and Zip Slip rules are present (#2133)
+  const pathTraversalOptions = resolvePathTraversalRuleOptions(repositoryGateConfig);
+  const pathTraversalFindings = runPathTraversalRules(fileChanges, {
+    repositoryId,
+    enabled: pathTraversalOptions.enabled,
+    disabledRules: pathTraversalOptions.disabledRules,
+  });
+  for (const ptf of pathTraversalFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ptf.fileLocation && f.lineStart === ptf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ptf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ptf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ptf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ptf;
+    } else {
+      allFindings.push(ptf);
     }
   }
 

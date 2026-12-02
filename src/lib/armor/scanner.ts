@@ -27,6 +27,7 @@ import { runUnicodeSecurityRules } from "@/lib/rules/unicode-rules";
 import { runObfuscationSecurityRules } from "@/lib/rules/obfuscation-rules";
 import { runOutboundSecurityRules } from "@/lib/rules/outbound-rules";
 import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
+import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { type ConfidenceLevel, normalizeConfidence, DEFAULT_CONFIDENCE } from "@/lib/confidence";
 import {
@@ -484,6 +485,8 @@ export class ArmorIQScanner {
     const outboundFindings = runOutboundSecurityRules(files, { repositoryId });
     // Deterministic sensitive filename rules (#2092).
     const sensitiveFileFindings = runSensitiveFileRules(files, { repositoryId });
+    // Deterministic path traversal & zip slip rules (#2133).
+    const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
     const allDeterministicFindings = [
       ...deterministicFindings,
       ...dependencyFindings,
@@ -495,6 +498,7 @@ export class ArmorIQScanner {
       ...obfuscationFindings,
       ...outboundFindings,
       ...sensitiveFileFindings,
+      ...pathTraversalFindings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -1069,4 +1073,10 @@ export {
   DATABASE_DUMP_EXTENSIONS,
   SENSITIVE_EXACT_NAMES,
 } from "@/lib/rules/sensitive-file-rules";
+export {
+  runPathTraversalRules,
+  scanFileWithPathTraversalRules,
+  scanSourceForPathTraversal,
+  PATH_TRAVERSAL_RULE_IDS,
+} from "@/lib/rules/path-traversal-rules";
 export const scanner = new ArmorIQScanner();
