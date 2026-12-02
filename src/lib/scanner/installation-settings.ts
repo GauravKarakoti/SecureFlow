@@ -89,12 +89,19 @@ export function isConfidenceWeaker(candidate: ConfidenceLevel, baseline: Confide
   return confidenceRank(candidate) < confidenceRank(baseline);
 }
 
+export interface RepoSkipOverrides {
+  skipDrafts?: boolean | null;
+  skipLabelEnabled?: boolean | null;
+  skipLabel?: string | null;
+}
+
 /**
  * Resolves effective settings across Built-in, Installation, and Repository layers.
  */
 export function resolveEffectiveSettings(
   repoConfig?: Partial<GateConfig> | null,
   installationSettings?: InstallationSettingsDto | null,
+  repoOverrides?: RepoSkipOverrides | null,
 ): EffectiveResolvedSettings {
   const lockedKeys = new Set(installationSettings?.lockedSettings || []);
 
@@ -236,6 +243,8 @@ export function resolveEffectiveSettings(
   const isSkipDraftsLocked = lockedKeys.has("skipDrafts");
   const instSkipDrafts =
     typeof installationSettings?.skipDrafts === "boolean" ? installationSettings.skipDrafts : null;
+  const repoDashboardSkipDrafts =
+    typeof repoOverrides?.skipDrafts === "boolean" ? repoOverrides.skipDrafts : null;
   const repoSkipDrafts = typeof repoConfig?.skipDrafts === "boolean" ? repoConfig.skipDrafts : null;
 
   if (isSkipDraftsLocked && instSkipDrafts !== null) {
@@ -243,6 +252,12 @@ export function resolveEffectiveSettings(
       value: instSkipDrafts,
       source: "installation",
       isLocked: true,
+    };
+  } else if (repoDashboardSkipDrafts !== null) {
+    skipDrafts = {
+      value: repoDashboardSkipDrafts,
+      source: "repository",
+      isLocked: false,
     };
   } else if (repoSkipDrafts !== null) {
     skipDrafts = {
@@ -319,8 +334,23 @@ export function resolveEffectiveSettings(
 export function buildEffectiveGateConfig(
   repoConfig?: GateConfig | null,
   installationSettings?: InstallationSettingsDto | null,
+  repoOverrides?: RepoSkipOverrides | null,
 ): GateConfig {
-  const resolved = resolveEffectiveSettings(repoConfig, installationSettings);
+  const resolved = resolveEffectiveSettings(repoConfig, installationSettings, repoOverrides);
+
+  const effectiveSkipLabelEnabled =
+    typeof repoConfig?.skipLabelEnabled === "boolean"
+      ? repoConfig.skipLabelEnabled
+      : typeof repoOverrides?.skipLabelEnabled === "boolean"
+        ? repoOverrides.skipLabelEnabled
+        : true;
+
+  const effectiveSkipLabels =
+    repoConfig?.skipLabels && repoConfig.skipLabels.length > 0
+      ? repoConfig.skipLabels
+      : repoOverrides?.skipLabel?.trim()
+        ? [repoOverrides.skipLabel.trim()]
+        : undefined;
 
   return {
     ...DEFAULT_GATE_CONFIG,
@@ -331,5 +361,7 @@ export function buildEffectiveGateConfig(
     includeDefaults: resolved.includeDefaults.value,
     skipDrafts: resolved.skipDrafts.value,
     skipAuthors: resolved.skipAuthors.value,
+    skipLabelEnabled: effectiveSkipLabelEnabled,
+    ...(effectiveSkipLabels ? { skipLabels: effectiveSkipLabels } : {}),
   };
 }
