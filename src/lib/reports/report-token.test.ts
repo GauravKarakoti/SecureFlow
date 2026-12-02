@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { signReportToken, verifyReportToken } from "./report-token";
-import { signReportToken as signViaShareableReport } from "./shareable-report";
+import {
+  createSignedShareableReport,
+  signReportToken as signViaShareableReport,
+  verifyShareableReportAccess,
+} from "./shareable-report";
 
 const TEST_SECRET = "super-secret-signing-key-32bytes!!";
 
@@ -61,5 +65,19 @@ describe("HMAC-Signed Shareable Report Token (#2325)", () => {
       valid: false,
       reason: "scope_mismatch",
     });
+  });
+
+  it("embeds and verifies signed tokens in shareable HTML reports", () => {
+    const { html, token } = createSignedShareableReport(
+      {
+        reportId: "SEC-SIGNED-1",
+        findings: [],
+        tokenScope: "AUDITOR_DOSSIER",
+      },
+      TEST_SECRET,
+    );
+    expect(html).toContain(`<meta name="secureflow-report-token" content="${token}" />`);
+    const access = verifyShareableReportAccess(token, TEST_SECRET, "AUDITOR_DOSSIER");
+    expect(access.valid).toBe(true);
   });
 });

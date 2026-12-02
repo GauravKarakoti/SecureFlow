@@ -6,6 +6,14 @@
  * and distinctive styling accented with #5A29E4 (Electric Royal Violet) and #0A5C3E (Deep Vault Emerald).
  */
 
+import {
+  signReportToken,
+  verifyReportToken,
+  type ReportTokenPayload,
+  type ReportTokenScope,
+  type VerifyReportTokenResult,
+} from "./report-token";
+
 export interface SeverityDistribution {
   critical: number;
   high: number;
@@ -54,6 +62,9 @@ export interface ShareableReportOptions {
   distribution?: SeverityDistribution;
   heistRiskScore?: number;
   vaultIntegrity?: number;
+  signingSecret?: string;
+  tokenTtlSeconds?: number;
+  tokenScope?: ReportTokenScope;
 }
 
 /**
@@ -260,6 +271,21 @@ export function generateShareableReportHtml(options: ShareableReportOptions): st
     (f) => f.status && f.status.toUpperCase() === "RESOLVED",
   ).length;
 
+  const signedToken = options.signingSecret
+    ? signReportToken(
+        {
+          reportId,
+          scope: options.tokenScope,
+          ttlSeconds: options.tokenTtlSeconds,
+          nowMs: now.getTime(),
+        },
+        options.signingSecret,
+      )
+    : null;
+  const tokenMetaTag = signedToken
+    ? `\n  <meta name="secureflow-report-token" content="${escapeHtml(signedToken)}" />`
+    : "";
+
   // Build Finding Cards
   const findingCardsHtml =
     findings.length === 0
@@ -339,7 +365,7 @@ export function generateShareableReportHtml(options: ShareableReportOptions): st
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">${tokenMetaTag}
   <title>SecureFlow // Security Dossier - ${escapeHtml(reportId)}</title>
   <style>
     :root {
@@ -898,10 +924,47 @@ export function generateShareableReportHtml(options: ShareableReportOptions): st
 </html>`;
 }
 
+/**
+ * Generates a signed shareable HTML report and returns both the HTML and verification token (#2325).
+ */
+export function createSignedShareableReport(
+  options: ShareableReportOptions,
+  signingSecret: string,
+): { html: string; token: string } {
+  const now = options.generatedAt ? new Date(options.generatedAt) : new Date();
+  const reportId =
+    options.reportId ||
+    `SEC-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  const token = signReportToken(
+    {
+      reportId,
+      scope: options.tokenScope,
+      ttlSeconds: options.tokenTtlSeconds,
+      nowMs: now.getTime(),
+    },
+    signingSecret,
+  );
+  const html = generateShareableReportHtml({
+    ...options,
+    reportId,
+    generatedAt: now,
+    signingSecret,
+  });
+  return { html, token };
+}
+
+export function verifyShareableReportAccess(
+  token: string,
+  signingSecret: string,
+  requiredScope?: ReportTokenScope,
+): VerifyReportTokenResult {
+  return verifyReportToken(token, signingSecret, { requiredScope });
+}
+
 export {
   signReportToken,
   verifyReportToken,
   type ReportTokenPayload,
   type ReportTokenScope,
   type VerifyReportTokenResult,
-} from "./report-token";
+};
