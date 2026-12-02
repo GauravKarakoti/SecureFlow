@@ -1,0 +1,60 @@
+/**
+ * GET  /api/tokens - List personal API tokens for the signed-in user.
+ * POST /api/tokens - Create a new personal API token (supports Idempotency-Key #2138).
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/auth";
+import { withErrorHandler } from "@/lib/middleware/error-handler";
+import { createApiToken, getApiTokens, type CreateApiTokenInput } from "@/lib/actions/settings";
+import { withIdempotencyResponse } from "@/lib/idempotency/idempotency-store";
+
+export const dynamic = "force-dynamic";
+
+export const GET = withErrorHandler(async () => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  const tokens = await getApiTokens();
+  return NextResponse.json({ ok: true, tokens });
+});
+
+export const POST = withErrorHandler(async (req: NextRequest) => {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  let body: CreateApiTokenInput;
+  try {
+    body = (await req.json()) as CreateApiTokenInput;
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  return withIdempotencyResponse(
+    req,
+    {
+      userId,
+      scope: "POST:/api/tokens",
+      body,
+    },
+    async () => {
+      const result = await createApiToken(body);
+      if (!result.success) {
+        const status = result.error?.toLowerCase().includes("permission denied") ? 403 : 400;
+        return {
+          status,
+          body: { ok: false, success: false, error: result.error || "Failed to create API token" },
+        };
+      }
+      return {
+        status: 201,
+        body: { ok: true, ...result },
+      };
+    },
+  );
+});

@@ -863,6 +863,26 @@ model InstallationSettings {
 }
 
 /**
+ * Idempotency key responses stored for 24 hours per user (#2138).
+ * Prevents duplicate resource creation when clients or queues retry POST requests.
+ */
+model IdempotencyKey {
+  id           String   @id @default(cuid())
+  userId       String
+  scope        String
+  key          String
+  requestHash  String
+  statusCode   Int
+  responseBody Json
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+/**
  * Per-installation LLM token usage records (#2135).
  * Aggregated within each UTC calendar month against `InstallationSettings.monthlyTokenBudget`.
  */
