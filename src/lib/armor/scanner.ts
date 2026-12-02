@@ -27,6 +27,7 @@ import { runUnicodeSecurityRules } from "@/lib/rules/unicode-rules";
 import { runObfuscationSecurityRules } from "@/lib/rules/obfuscation-rules";
 import { runOutboundSecurityRules } from "@/lib/rules/outbound-rules";
 import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
+import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { type ConfidenceLevel, normalizeConfidence, DEFAULT_CONFIDENCE } from "@/lib/confidence";
 import {
@@ -492,6 +493,8 @@ export class ArmorIQScanner {
     const outboundFindings = runOutboundSecurityRules(files, { repositoryId });
     // Deterministic sensitive filename rules (#2092).
     const sensitiveFileFindings = runSensitiveFileRules(files, { repositoryId });
+    // Deterministic JWT misuse detection rules (#2134).
+    const jwtFindings = runJwtSecurityRules(files, { repositoryId });
     const allDeterministicFindings = [
       ...deterministicFindings,
       ...dependencyFindings,
@@ -503,6 +506,7 @@ export class ArmorIQScanner {
       ...obfuscationFindings,
       ...outboundFindings,
       ...sensitiveFileFindings,
+      ...jwtFindings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -1098,4 +1102,13 @@ export {
   DATABASE_DUMP_EXTENSIONS,
   SENSITIVE_EXACT_NAMES,
 } from "@/lib/rules/sensitive-file-rules";
+export {
+  runJwtSecurityRules,
+  scanFileWithJwtRules,
+  scanSourceForJwtMisuse,
+  parseJwtDurationSeconds,
+  JWT_RULE_IDS,
+  DEFAULT_JWT_MAX_EXPIRY_SECONDS,
+  MIN_RECOMMENDED_SECRET_LENGTH,
+} from "@/lib/rules/jwt-rules";
 export const scanner = new ArmorIQScanner();
