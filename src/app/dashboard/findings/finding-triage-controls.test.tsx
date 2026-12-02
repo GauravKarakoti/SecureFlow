@@ -5,10 +5,10 @@ import "@testing-library/jest-dom/vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import FindingTriageControls from "./finding-triage-controls";
-import { setFindingStatus, setFindingStatuses } from "@/lib/actions/triage";
 
-const { mockToast } = vi.hoisted(() => ({
+const { mockToast, mockFetch } = vi.hoisted(() => ({
   mockToast: vi.fn(),
+  mockFetch: vi.fn(),
 }));
 
 vi.mock("@/hooks/use-toast", () => ({
@@ -21,7 +21,6 @@ vi.mock("@/hooks/use-toast", () => ({
 
 vi.mock("@/lib/actions/triage", () => ({
   setFindingStatus: vi.fn().mockResolvedValue({ ok: true }),
-  setFindingStatuses: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -43,6 +42,11 @@ const targets = [
 describe("FindingTriageControls bulk actions (#677)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, updatedCount: 2 }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
   });
 
   it("does not render bulk actions when there are no targets", () => {
@@ -70,7 +74,17 @@ describe("FindingTriageControls bulk actions (#677)", () => {
       fireEvent.click(screen.getByRole("button", { name: /apply to all/i }));
     });
 
-    expect(setFindingStatuses).toHaveBeenCalledWith({
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/findings/bulk-dismiss",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          "Content-Type": "application/json",
+          "Idempotency-Key": expect.any(String),
+        }),
+      }),
+    );
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
       items: targets,
       status: "IGNORED",
       note: "",
@@ -95,7 +109,13 @@ describe("FindingTriageControls bulk actions (#677)", () => {
       fireEvent.click(screen.getByRole("button", { name: /apply to all/i }));
     });
 
-    expect(setFindingStatuses).toHaveBeenCalledWith({
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/findings/bulk-dismiss",
+      expect.objectContaining({
+        method: "POST",
+      }),
+    );
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
       items: targets,
       status: "FALSE_POSITIVE",
       note: "Known test keys",
@@ -119,7 +139,13 @@ describe("FindingTriageControls bulk actions (#677)", () => {
       fireEvent.click(screen.getByRole("button", { name: /apply to all/i }));
     });
 
-    expect(setFindingStatuses).toHaveBeenCalledWith({
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/findings/bulk-dismiss",
+      expect.objectContaining({
+        method: "POST",
+      }),
+    );
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
       items: targets,
       status: "DISMISSED",
       reason: "FALSE_POSITIVE",
@@ -135,11 +161,14 @@ describe("FindingTriageControls bulk actions (#677)", () => {
   });
 
   it("displays warning toast when items are skipped due to access restrictions", async () => {
-    vi.mocked(setFindingStatuses).mockResolvedValueOnce({
+    mockFetch.mockResolvedValueOnce({
       ok: true,
-      updatedCount: 1,
-      skippedCount: 1,
-      warning: "Updated 1 finding(s). Skipped 1 finding(s) in repositories you cannot access.",
+      json: async () => ({
+        ok: true,
+        updatedCount: 1,
+        skippedCount: 1,
+        warning: "Updated 1 finding(s). Skipped 1 finding(s) in repositories you cannot access.",
+      }),
     });
 
     render(<FindingTriageControls variant="bulk" targets={targets} />);

@@ -835,4 +835,36 @@ describe("Assignee filtering (#1921)", () => {
       expect(hasActiveFilters(normalizeFindingsQuery({ pathPrefix: "(root)" }))).toBe(true);
     });
   });
+
+  describe("Cursor pagination URL serialization (#2371)", () => {
+    it("round-trips cursor, dir=prev, sort, pageSize and filters in searchParams", () => {
+      const q = fromSearchParams({
+        cursor: "abc123",
+        dir: "prev",
+        sort: "oldest",
+        pageSize: "50",
+        severity: "CRITICAL",
+      });
+      expect(q.cursor).toBe("abc123");
+      expect(q.cursorDir).toBe("prev");
+      expect(q.sort).toBe("oldest");
+      expect(q.pageSize).toBe(50);
+
+      const serialized = toSearchParams(q);
+      expect(serialized).toContain("cursor=abc123");
+      expect(serialized).toContain("dir=prev");
+      expect(serialized).toContain("sort=oldest");
+      expect(serialized).toContain("pageSize=50");
+      expect(serialized).toContain("severity=CRITICAL");
+      expect(serialized).not.toContain("page=");
+    });
+
+    it("omits dir=next when navigating forward with a cursor", () => {
+      const q = normalizeFindingsQuery({ cursor: "abc123", cursorDir: "next", page: 4 });
+      const serialized = toSearchParams(q);
+      expect(serialized).toContain("cursor=abc123");
+      expect(serialized).not.toContain("dir=");
+      expect(serialized).not.toContain("page=");
+    });
+  });
 });

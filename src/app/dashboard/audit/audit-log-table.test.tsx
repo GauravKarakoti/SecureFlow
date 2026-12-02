@@ -1,11 +1,20 @@
 import { describe, it, expect, vi } from "vitest";
 import React from "react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import AuditLogTable from "./audit-log-table";
 import type { UserAuditLogResult } from "@/lib/actions/audit";
 
-// Mock server actions
+// Mock server actions and Next navigation hooks
 vi.mock("@/lib/actions/audit", () => ({
   getUserAuditLogs: vi.fn(),
+  getUserAuditLogsForExport: vi.fn(),
+}));
+
+const mockReplace = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: mockReplace }),
+  usePathname: () => "/dashboard/audit",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 describe("AuditLogTable component", () => {
@@ -91,5 +100,52 @@ describe("AuditLogTable component", () => {
     expect(element).toBeDefined();
     expect(element.props.initialResult.logs[0].action).toBe("ARMORIQ_INTENT_ENFORCEMENT");
     expect((element.props.initialResult.logs[0].metadata as any).isArmorIQ).toBe(true);
+  });
+
+  it("renders cursor navigation, 25/50 page sizes, approximate count, and syncs URL on Next/Previous", () => {
+    mockReplace.mockClear();
+
+    const cursorResult: UserAuditLogResult = {
+      ...mockInitialResult,
+      total: 100_400,
+      totalIsApproximate: true,
+      totalPages: 4016,
+      pageSize: 25,
+      nextCursor: "cur-next-1",
+      prevCursor: "cur-prev-1",
+      hasNextPage: true,
+      hasPreviousPage: true,
+    };
+
+    render(
+      React.createElement(AuditLogTable, {
+        initialResult: cursorResult,
+        actions: ["AUDIT_CHECK"],
+        decisions: ["PASS"],
+        ownName: "Test User",
+        initialFilters: {
+          search: "jwt",
+          sort: "oldest",
+          pageSize: 25,
+        },
+      }),
+    );
+
+    expect(screen.getByText(/~100,400\+/)).toBeTruthy();
+
+    const sizeSelect = screen.getByLabelText(/rows per page/i) as HTMLSelectElement;
+    expect(Array.from(sizeSelect.options).map((o) => o.value)).toEqual(["25", "50"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    expect(mockReplace).toHaveBeenCalledWith(
+      "/dashboard/audit?q=jwt&sort=oldest&cursor=cur-next-1",
+      { scroll: false },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /previous page/i }));
+    expect(mockReplace).toHaveBeenCalledWith(
+      "/dashboard/audit?q=jwt&sort=oldest&cursor=cur-prev-1&dir=prev",
+      { scroll: false },
+    );
   });
 });

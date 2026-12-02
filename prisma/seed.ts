@@ -36,6 +36,17 @@ async function main() {
   });
 
   console.log("Successfully seeded advanced policy templates!");
+  const largeFlag = process.argv.includes("--large") || process.env.SEED_LARGE === "true";
+  const countArg = process.argv.find((a) => a.startsWith("--count="));
+  const rawLargeCount = countArg ? countArg.split("=")[1] : process.env.SEED_LARGE_COUNT;
+  if (largeFlag || rawLargeCount) {
+    const parsedCount = Number(rawLargeCount ?? 100_000);
+    const largeCount =
+      Number.isFinite(parsedCount) && parsedCount > 0 ? Math.floor(parsedCount) : 100_000;
+    const { seedLargeDataset } = await import("../scripts/seed-large-findings");
+    await seedLargeDataset(largeCount);
+  }
+
   console.log("Seeding finished.");
 }
 
