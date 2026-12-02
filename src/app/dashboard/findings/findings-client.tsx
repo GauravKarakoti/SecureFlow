@@ -86,8 +86,12 @@ interface FindingsClientProps {
   page: number;
   pageSize: number;
   total: number;
+  totalIsApproximate?: boolean;
   totalPages: number;
   nextCursor?: string | null;
+  prevCursor?: string | null;
+  hasNextPage?: boolean;
+  hasPreviousPage?: boolean;
   sbomReport?: SbomScanResult | null; // [NEW] Optional SBOM Report prop
   savedViews?: SavedViewDto[];
   userId?: string | null;
@@ -108,8 +112,12 @@ function FindingsClientInner({
   page,
   pageSize,
   total,
+  totalIsApproximate,
   totalPages,
   nextCursor,
+  prevCursor,
+  hasNextPage,
+  hasPreviousPage,
   sbomReport, // [NEW] Destructure SBOM report
   savedViews = [],
 }: FindingsClientProps) {
@@ -1378,7 +1386,13 @@ function FindingsClientInner({
           page={page}
           pageSize={pageSize}
           total={total}
+          totalIsApproximate={totalIsApproximate}
           totalPages={totalPages}
+          nextCursor={nextCursor}
+          prevCursor={prevCursor}
+          hasNextPage={hasNextPage}
+          hasPreviousPage={hasPreviousPage}
+          supportsCursor={currentSort === "newest" || currentSort === "oldest"}
           onLoadingChange={setIsPageLoading}
         />
       </Card>
