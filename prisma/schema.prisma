@@ -177,6 +177,7 @@ model Repository {
   baselineFileLimit      Int       @default(50)
   lastBaselineScanAt     DateTime?
   lastBaselineScanStatus String?
+  enabledPresets         String[]  @default([])
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)

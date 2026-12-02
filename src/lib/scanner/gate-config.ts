@@ -18,6 +18,7 @@ import {
   DEFAULT_MIN_COMMENT_CONFIDENCE,
 } from "@/lib/confidence";
 import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
+import { normalizePresetIds } from "@/lib/policies/presets";
 
 export { type PolicyScopeRule, type IacExceptionConfig };
 
@@ -293,6 +294,7 @@ export interface GateConfig {
   ssrfRulesEnabled?: boolean;
   openRedirectRulesEnabled?: boolean;
   corsCookieRulesEnabled?: boolean;
+  defaultCredentialRulesEnabled?: boolean;
   errorStackDebugRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
@@ -307,6 +309,7 @@ export interface GateConfig {
     blockedMessage?: string;
     passedMessage?: string;
   };
+  presets?: string[] | Record<string, boolean>;
 }
 
 export interface RulesConfig {
@@ -344,6 +347,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   corsCookie?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  defaultCredentials?:
     | boolean
     | {
         enabled?: boolean;
@@ -398,6 +408,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   corsCookie?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  defaultCredentials?:
     | boolean
     | {
         enabled?: boolean;
@@ -570,6 +587,9 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   // #2163: CORS and cookie rules checks
   const sameCorsCookie =
     gate.corsCookieRulesEnabled === undefined || gate.corsCookieRulesEnabled === true;
+  // #2165: default credential rules checks
+  const sameDefaultCredentials =
+    gate.defaultCredentialRulesEnabled === undefined || gate.defaultCredentialRulesEnabled === true;
   // #2164: error stack and debug rules checks
   const sameErrorStackDebug =
     gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
@@ -601,6 +621,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameSsrf &&
     sameOpenRedirect &&
     sameCorsCookie &&
+    sameDefaultCredentials &&
     sameErrorStackDebug &&
     noUnicodeAllowPatterns &&
     noDisabledRules
@@ -1153,6 +1174,26 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let defaultCredentialRulesEnabled: boolean | undefined = undefined;
+  const rawDefaultCreds =
+    (root as Record<string, unknown>).defaultCredentials ??
+    (root as Record<string, unknown>).defaultCredentialRules ??
+    (gateObj as Record<string, unknown>).defaultCredentials ??
+    (gateObj as Record<string, unknown>).defaultCredentialRules ??
+    (rawRulesObj as Record<string, unknown>)?.defaultCredentials ??
+    (rawRulesObj as Record<string, unknown>)?.defaultCredentialRules;
+  if (rawDefaultCreds === false || gateObj.defaultCredentialRulesEnabled === false) {
+    defaultCredentialRulesEnabled = false;
+  } else if (
+    typeof rawDefaultCreds === "object" &&
+    rawDefaultCreds !== null &&
+    !Array.isArray(rawDefaultCreds)
+  ) {
+    if ((rawDefaultCreds as Record<string, unknown>).enabled === false) {
+      defaultCredentialRulesEnabled = false;
+    }
+  }
+
   let errorStackDebugRulesEnabled: boolean | undefined = undefined;
   const rawErrorStackDebug =
     root.errorStackDebug ??
@@ -1252,6 +1293,24 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawCorsCookie as Record<string, unknown>).disabledRules);
   }
 
+  if (
+    typeof rawDefaultCreds === "object" &&
+    rawDefaultCreds !== null &&
+    !Array.isArray(rawDefaultCreds)
+  ) {
+    collectRules((rawDefaultCreds as Record<string, unknown>).disabled);
+    collectRules((rawDefaultCreds as Record<string, unknown>).disabledRules);
+  }
+
+  if (
+    typeof rawErrorStackDebug === "object" &&
+    rawErrorStackDebug !== null &&
+    !Array.isArray(rawErrorStackDebug)
+  ) {
+    collectRules((rawErrorStackDebug as Record<string, unknown>).disabled);
+    collectRules((rawErrorStackDebug as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1264,7 +1323,16 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "ssrf" &&
         key !== "ssrfRules" &&
         key !== "openRedirect" &&
-        key !== "openRedirectRules"
+        key !== "openRedirectRules" &&
+        key !== "corsCookie" &&
+        key !== "corsCookieRules" &&
+        key !== "cors" &&
+        key !== "defaultCredentials" &&
+        key !== "defaultCredentialRules" &&
+        key !== "errorStackDebug" &&
+        key !== "errorStackDebugRules" &&
+        key !== "errorStack" &&
+        key !== "errorExposure"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1395,6 +1463,25 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     };
   }
 
+  // #2166: parse framework policy presets (array of IDs or { [presetId]: boolean })
+  const rawPresets = root.presets ?? gateObj.presets ?? rawRulesObj?.presets;
+  let presets: GateConfig["presets"] = undefined;
+  if (Array.isArray(rawPresets)) {
+    presets = normalizePresetIds(
+      rawPresets.filter((item): item is string => typeof item === "string"),
+    );
+  } else if (rawPresets && typeof rawPresets === "object") {
+    const map: Record<string, boolean> = {};
+    for (const [key, val] of Object.entries(rawPresets as Record<string, unknown>)) {
+      if (typeof val === "boolean") {
+        map[key.trim().toLowerCase()] = val;
+      }
+    }
+    if (Object.keys(map).length > 0) {
+      presets = map;
+    }
+  }
+
   // #2167: parse opt-in post-merge default-branch push scan settings
   const rawPostMergeScan =
     root.postMergeScan ??
@@ -1446,6 +1533,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(ssrfRulesEnabled !== undefined ? { ssrfRulesEnabled } : {}),
     ...(openRedirectRulesEnabled !== undefined ? { openRedirectRulesEnabled } : {}),
     ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
+    ...(defaultCredentialRulesEnabled !== undefined ? { defaultCredentialRulesEnabled } : {}),
     ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
@@ -1453,9 +1541,46 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(breakglass !== undefined ? { breakglass } : {}),
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
     ...(override !== undefined ? { override } : {}),
+    ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
     ...(postMerge !== undefined ? { postMerge } : {}),
   };
+}
+
+/**
+ * Resolves the active framework preset IDs from `.secureflow.json` and
+ * persisted repository settings (#2166).
+ *
+ * - When `.secureflow.json` sets `presets: ["nextjs", ...]`, that list is authoritative.
+ * - When `.secureflow.json` sets `presets: { nextjs: true, django: false }`, each key
+ *   independently enables or disables that preset on top of `repoPersistedPresets`.
+ * - Otherwise `repoPersistedPresets` applies unchanged.
+ */
+export function resolveActivePresetIds(
+  config?: GateConfig | null,
+  repoPersistedPresets?: readonly string[] | null,
+): string[] {
+  const base = normalizePresetIds(repoPersistedPresets);
+  const configured = config?.presets;
+  if (!configured) {
+    return base;
+  }
+
+  if (Array.isArray(configured)) {
+    return normalizePresetIds(configured);
+  }
+
+  const active = new Set<string>(base);
+  for (const [rawId, enabled] of Object.entries(configured)) {
+    const normalized = normalizePresetIds([rawId]);
+    if (normalized.length === 0) continue;
+    if (enabled) {
+      active.add(normalized[0]);
+    } else {
+      active.delete(normalized[0]);
+    }
+  }
+  return normalizePresetIds(Array.from(active));
 }
 
 /**
@@ -1645,6 +1770,28 @@ export function resolveCorsCookieRuleOptions(config?: GateConfig | null): {
     disabled.includes("cors-cookie") ||
     disabled.includes("corsCookie") ||
     disabled.includes("corsCookieRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic default/weak credential rules from gate config (#2165).
+ */
+export function resolveDefaultCredentialRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.defaultCredentialRulesEnabled === false ||
+    disabled.includes("default-credentials") ||
+    disabled.includes("defaultCredentials") ||
+    disabled.includes("defaultCredentialRules");
   return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,

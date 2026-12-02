@@ -1,0 +1,5 @@
+{
+  "conclusion": "neutral",
+  "title": "SecureFlow — Scan Skipped",
+  "summary": "PR skipped: authored by excluded bot `dependabot[bot]` in `.secureflow.json`."
+}

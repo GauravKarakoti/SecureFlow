@@ -1,0 +1,5 @@
+{
+  "conclusion": "failure",
+  "title": "Scan could not complete",
+  "summary": "SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: Upstream LLM provider timed out after 60000ms while analyzing diff."
+}
