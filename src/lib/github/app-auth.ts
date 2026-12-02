@@ -48,7 +48,12 @@ export function getGitHubApiUrl(
 
   const isProduction = (env.NODE_ENV ?? process.env.NODE_ENV) === "production";
   if (isProduction && parsed.protocol !== "https:") {
-    throw new WebhookConfigurationError("GITHUB_API_URL must use HTTPS in production.");
+    const isLoopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(
+      parsed.hostname.toLowerCase(),
+    );
+    if (!(isLoopback && env.ALLOW_INSECURE_LOCAL_GITHUB_API === "true")) {
+      throw new WebhookConfigurationError("GITHUB_API_URL must use HTTPS in production.");
+    }
   }
 
   return rawApiUrl.replace(/\/+$/, "");
