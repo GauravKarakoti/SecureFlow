@@ -267,6 +267,7 @@ export interface ScanResultCreateData {
   pullRequestId: string;
   headSha?: string;
   gateConfig?: object;
+  hunkHashes?: unknown;
   riskScore: number;
   policyDecision: StoredPolicyDecision;
   scanType?: string;
@@ -287,6 +288,7 @@ export function scanResultCreateData(args: {
   pullRequestId: string;
   headSha?: string;
   gateConfig?: object;
+  hunkHashes?: unknown;
   decision: unknown;
   scoredFindings: readonly EnrichedScanFinding[];
   findingsToPersist: readonly EnrichedScanFinding[];
@@ -296,6 +298,7 @@ export function scanResultCreateData(args: {
     pullRequestId: args.pullRequestId,
     ...(args.headSha ? { headSha: args.headSha } : {}),
     ...(args.gateConfig ? { gateConfig: args.gateConfig } : {}),
+    ...(args.hunkHashes !== undefined ? { hunkHashes: args.hunkHashes } : {}),
     riskScore: storedRiskScore(args.scoredFindings),
     policyDecision: storedPolicyDecision(args.decision),
     ...(args.scanType ? { scanType: args.scanType } : {}),

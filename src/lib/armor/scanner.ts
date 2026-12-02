@@ -36,6 +36,7 @@ import {
   DEFAULT_CONTEXT_LINES,
   MAX_CONTEXT_LINES,
 } from "@/lib/scanner/gate-config";
+export { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 
 export type ScanFinding = {
   type: string;
