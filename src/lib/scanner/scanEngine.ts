@@ -56,6 +56,7 @@ import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
 import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
 import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
+import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
@@ -69,6 +70,7 @@ import {
   resolveCorsCookieRuleOptions,
   resolveDefaultCredentialRuleOptions,
   resolveErrorStackDebugRuleOptions,
+  resolveWeakCryptoRuleOptions,
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
@@ -1017,6 +1019,16 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic Weak Cryptography & Insecure Randomness rules merge with LLM findings (#2131)
+  const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
+  const weakCryptoFindings = runWeakCryptoRules(fileChanges, {
+    repositoryId,
+    enabled: weakCryptoOptions.enabled,
+    disabledRules: weakCryptoOptions.disabledRules,
+  });
+  const mergedWithCrypto = mergeWeakCryptoWithFindings(allFindings, weakCryptoFindings);
+  allFindings.splice(0, allFindings.length, ...mergedWithCrypto);
+  
   // Ensure deterministic ReDoS rules are present (#2132)
   const redosOptions = resolveRedosRuleOptions(repositoryGateConfig);
   const redosFindings = runRedosSecurityRules(fileChanges, {

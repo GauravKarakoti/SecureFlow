@@ -1,2308 +1,1797 @@
 /**
- * Configuration for the server-side PR policy gate.
+ * Scan Engine — Processes scan jobs with chunked file processing and progress reporting.
  *
- * Maintainers can configure the gate with `.secureflow.json` at the repository root,
- * read from the PR's base branch (never from the head branch).
+ * Refactors the synchronous scanPullRequest flow into an async, queue-compatible
+ * pipeline that reports progress as files are scanned.
  *
- * Implements Issue #1491 & #1470.
+ * Usage (from worker):
+ *    import { processScanJob } from '@/lib/scanner/scanEngine';
+ *    const result = await processScanJob(jobData, onProgress);
  */
 
-import { parseSeverity } from "@/lib/severity";
-import { stripJsonComments } from "secureflow-cli/contracts";
-import type { IgnoreConfigClient } from "./ignore-config";
-import { resolveBaseRef } from "./ignore-config";
-import { parsePolicyScopes, type PolicyScopeRule } from "./policy-scopes";
+import { scanner, ScannerTimeoutError } from "@/lib/armor/scanner";
+import { estimateDiffTokens } from "@/lib/armor/diff";
+import { iq } from "@/lib/armor/iq";
+import { computeFingerprint } from "@/lib/armor/fingerprint";
+import { developerReceivesAISecurityExplanations } from "@/ai/flows/developer-receives-ai-security-explanations";
+import { maskFindingText } from "@/lib/armor/secret-masking";
+import prisma from "@/lib/prisma";
+import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
+import { severityBadge } from "@/lib/severity";
+import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import {
-  type ConfidenceLevel,
-  parseConfidence,
-  DEFAULT_MIN_COMMENT_CONFIDENCE,
-} from "@/lib/confidence";
-import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
-import { DEFAULT_JWT_MAX_EXPIRY_SECONDS, parseJwtDurationSeconds } from "@/lib/rules/jwt-rules";
-import { normalizePresetIds } from "@/lib/policies/presets";
+  upsertSecureFlowComment,
+  SECUREFLOW_COMMENT_MARKER,
+  formatScanMetadata,
+} from "@/lib/github/sticky-comment";
+import { App } from "octokit";
+import { logger } from "@/lib/logger";
+import { postScanCheckRun } from "./check-run";
+import { assertCurrentPullRequestHead } from "./pull-request-head";
+import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
+import {
+  allocateScanPhaseBudget,
+  evaluateScanDegradation,
+  type ScanBudgetAllocation,
+  type ScanDegradationDecision,
+} from "./budget-planner";
+export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
+import {
+  compileIgnorePatterns,
+  ignoreReasonFor,
+  resolveDefaultSkippedFiles,
+} from "@/lib/armor/ignore-rules";
+import { runDeterministicPrecheck } from "@/lib/armor/precheck";
+import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
+import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
+import { runIacSecurityRules } from "@/lib/rules/iac-rules";
+import { runLicenseSecurityRules } from "@/lib/rules/license-rules";
+import { runPatternSecurityRules } from "@/lib/rules/pattern-rules";
+import { runUnicodeSecurityRules } from "@/lib/rules/unicode-rules";
+import { runObfuscationSecurityRules } from "@/lib/rules/obfuscation-rules";
+import { runOutboundSecurityRules } from "@/lib/rules/outbound-rules";
+import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
+import { runSsrfSecurityRules } from "@/lib/rules/ssrf-rules";
+import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
+import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
+import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
+import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
+import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
+import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
+import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
+import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import {
+  resolveIacRuleOptions,
+  resolvePatternRuleOptions,
+  resolveUnicodeRuleOptions,
+  resolveLicenseRuleOptions,
+  resolveSsrfRuleOptions,
+  resolveOpenRedirectRuleOptions,
+  resolveCorsCookieRuleOptions,
+  resolveDefaultCredentialRuleOptions,
+  resolveErrorStackDebugRuleOptions,
+  resolveWeakCryptoRuleOptions,
+  resolveRedosRuleOptions,
+  resolvePathTraversalRuleOptions,
+  resolveJwtRuleOptions,
+  resolveActivePresetIds,
+} from "./gate-config";
+import {
+  resolvePresetsByIds,
+  toScannerActivePolicies,
+  runPresetSecurityRules,
+  extractPresetFromComplianceTags,
+} from "@/lib/policies/presets";
+// From the side-effect-free helper, not `@/lib/queue/worker`: that module
+// constructs the webhook BullMQ Worker when it is imported, so importing the
+// credentials from it started a queue consumer in whatever process loaded this.
+import { getGitHubAppCredentials } from "@/lib/github/app-auth";
+import { fetchPullRequestFiles } from "@/lib/github/pull-request-files";
+import type { ScanJobData } from "@/lib/queue/scanQueue";
+import { updateScanJobProgress } from "@/lib/queue/scanQueue";
+import {
+  parseInstallationId,
+  progressPercent,
+  scanResultCreateData,
+  ScanPersistenceError,
+  storedPolicyDecision,
+  storedRiskScore,
+  type EnrichedScanFinding,
+} from "./scan-persistence";
+import { resolvePullRequestRecord, splitRepositoryFullName } from "./pull-request-record";
+import {
+  loadTrustedIgnoreConfig,
+  type IgnoreConfigClient,
+  type SecureFlowIgnoreConfig,
+  type ExpiredIgnoreRule,
+} from "./ignore-config";
+import {
+  loadTrustedGateConfig,
+  formatGateSummaryLine,
+  DEFAULT_GATE_CONFIG,
+  type GateConfig,
+  resolveScanTimeoutBudgetMs,
+  resolveScanRequestTimeoutMs,
+  resolveVerifyCritical,
+  resolveContextLines,
+  resolveSuggestionsConfig,
+  resolveBreakglassConfig,
+  resolvePullRequestReviewConfig,
+} from "./gate-config";
+import { syncPullRequestReview } from "@/lib/github/pull-request-review";
+import {
+  evaluateBreakglassOverride,
+  recordOverrideAuditLog,
+  type BreakglassConfig,
+  type OverrideEvaluationResult,
+} from "./breakglass-override";
+import { buildEffectiveGateConfig } from "./installation-settings";
+import { verifyCriticalFindings } from "./critical-verification";
+import { commentableLineNumbers, parseUnifiedPatch } from "@/lib/armor/diff";
+import {
+  buildInlineReviewComments,
+  postSuggestedChangesReview,
+} from "@/lib/github/suggested-changes";
+import { evaluateSuppressionRules } from "@/lib/suppression-rules/matcher";
+import {
+  getActiveSuppressionRules,
+  recordSuppressionRuleEvents,
+} from "@/lib/suppression-rules/service";
+import {
+  groupFilesByPolicyScope,
+  collectAppliedScopes,
+  formatAppliedScopesSection,
+  type AppliedScopeSummary,
+} from "./policy-scopes";
+import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
+import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
+import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
+import { activeSuppressionWhere, handleExpiredDismissals } from "../triage/expiry-server";
+import {
+  computeScanCacheHash,
+  getCachedScan,
+  scanCacheKey,
+  setCachedScan,
+  scanDetectionConfig,
+} from "./scan-cache";
+import { getPolicyVersion } from "@/lib/policies/policy-cache";
+import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
+import { isConfidenceAtLeast } from "@/lib/confidence";
 
-export { type PolicyScopeRule, type IacExceptionConfig };
+/** Maximum files to process in a single batch before yielding. */
+const CHUNK_SIZE = 10;
 
-export const SECUREFLOW_CONFIG_FILE = ".secureflow.json";
-
-/** Default scan timeout budget in seconds (#1981). */
-export const DEFAULT_SCAN_TIMEOUT_BUDGET_SECONDS = 120;
-
-/** Default scan request timeout in seconds (#1981). */
-export const DEFAULT_SCAN_REQUEST_TIMEOUT_SECONDS = 60;
-
-/** Default maximum number of verification calls per scan (#2007). */
-export const DEFAULT_MAX_VERIFICATION_CALLS = 5;
-
-/** Hard upper limit on verification calls per scan (#2007). */
-export const MAX_VERIFICATION_CALLS_LIMIT = 20;
-
-/** Resolves whether critical finding verification is enabled (#2007). */
-export function resolveVerifyCritical(configured?: unknown): boolean {
-  if (configured && typeof configured === "object") {
-    const obj = configured as Record<string, unknown>;
-    const val =
-      obj.verifyCritical ??
-      obj.verifyCriticalFindings ??
-      (obj.gate as Record<string, unknown> | undefined)?.verifyCritical ??
-      (obj.gate as Record<string, unknown> | undefined)?.verifyCriticalFindings ??
-      (obj.scanner as Record<string, unknown> | undefined)?.verifyCritical ??
-      (obj.scanner as Record<string, unknown> | undefined)?.verifyCriticalFindings;
-    if (typeof val === "boolean") return val;
-  }
-  return process.env.VERIFY_CRITICAL_FINDINGS === "true";
-}
-
-/** Resolves maximum verification calls allowed per scan (#2007). */
-export function resolveMaxVerificationCalls(configured?: unknown): number {
-  let raw: unknown = configured;
-  if (configured && typeof configured === "object") {
-    const obj = configured as Record<string, unknown>;
-    raw =
-      obj.maxVerificationCalls ??
-      (obj.gate as Record<string, unknown> | undefined)?.maxVerificationCalls ??
-      (obj.scanner as Record<string, unknown> | undefined)?.maxVerificationCalls;
-  }
-  const val = raw ?? process.env.MAX_VERIFICATION_CALLS;
-  if (val === undefined || val === null || val === "") {
-    return DEFAULT_MAX_VERIFICATION_CALLS;
-  }
-  const n = typeof val === "number" ? val : Number(val);
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
-    console.warn(
-      `[GateConfig] Invalid maxVerificationCalls value '${String(val)}'; using default ${DEFAULT_MAX_VERIFICATION_CALLS}.`,
-    );
-    return DEFAULT_MAX_VERIFICATION_CALLS;
-  }
-  return Math.min(n, MAX_VERIFICATION_CALLS_LIMIT);
-}
-
-/** Default number of surrounding context lines around diff hunks (#2006). */
-export const DEFAULT_CONTEXT_LINES = 5;
-
-/** Maximum number of surrounding context lines allowed (#2006). */
-export const MAX_CONTEXT_LINES = 20;
-
-/** Minimum number of surrounding context lines (#2006). */
-export const MIN_CONTEXT_LINES = 0;
-
-/**
- * Resolves the number of context lines from configuration or environment (#2006).
- * Validated and capped between 0 and 20 (defaults to 5).
- */
-export function resolveContextLines(
-  configured?:
-    | number
-    | string
-    | {
-        contextLines?: number;
-        scanner?: { contextLines?: number };
-        gate?: { contextLines?: number };
-      }
-    | null,
-): number {
-  let raw: unknown = configured;
-  if (configured && typeof configured === "object") {
-    raw =
-      configured.contextLines ?? configured.scanner?.contextLines ?? configured.gate?.contextLines;
-  }
-  const val =
-    typeof raw === "number"
-      ? raw
-      : (raw ?? process.env.SCANNER_CONTEXT_LINES ?? process.env.CONTEXT_LINES)?.toString().trim();
-  if (val === undefined || val === null || val === "") {
-    return DEFAULT_CONTEXT_LINES;
-  }
-  const n = typeof val === "number" ? val : Number(val);
-  if (!Number.isFinite(n) || !Number.isInteger(n)) {
-    console.warn(
-      `[GateConfig] Invalid contextLines value '${String(val)}' (expected integer between ${MIN_CONTEXT_LINES} and ${MAX_CONTEXT_LINES}); using default ${DEFAULT_CONTEXT_LINES}.`,
-    );
-    return DEFAULT_CONTEXT_LINES;
-  }
-  if (n < MIN_CONTEXT_LINES) {
-    console.warn(
-      `[GateConfig] contextLines value ${n} is below minimum ${MIN_CONTEXT_LINES}; clamping to ${MIN_CONTEXT_LINES}.`,
-    );
-    return MIN_CONTEXT_LINES;
-  }
-  if (n > MAX_CONTEXT_LINES) {
-    console.warn(
-      `[GateConfig] contextLines value ${n} exceeds maximum ${MAX_CONTEXT_LINES}; capping at ${MAX_CONTEXT_LINES}.`,
-    );
-    return MAX_CONTEXT_LINES;
-  }
-  return n;
-}
-
-/**
- * Resolves the total scan timeout budget in milliseconds from configuration or environment (#1981).
- * Default is 120 seconds (120,000 ms).
- */
-export function resolveScanTimeoutBudgetMs(
-  configured?:
-    | number
-    | string
-    | {
-        timeoutBudget?: number;
-        timeoutBudgetSeconds?: number;
-        scanner?: { timeoutBudget?: number; timeoutBudgetSeconds?: number };
-      }
-    | null,
-): number {
-  let raw: unknown = configured;
-  if (configured && typeof configured === "object") {
-    raw =
-      configured.timeoutBudget ??
-      configured.timeoutBudgetSeconds ??
-      configured.scanner?.timeoutBudget ??
-      configured.scanner?.timeoutBudgetSeconds;
-  }
-  const val =
-    typeof raw === "number"
-      ? raw
-      : (raw ?? process.env.SCAN_TIMEOUT_BUDGET_SECONDS)?.toString().trim();
-  const n = val ? Number(val) : NaN;
-  return Number.isInteger(n) && n > 0 ? n * 1000 : DEFAULT_SCAN_TIMEOUT_BUDGET_SECONDS * 1000;
-}
+/** Delay between chunks to avoid overwhelming the LLM API. */
+const CHUNK_DELAY_MS = 100;
 
 /**
- * Resolves the per-request LLM timeout in milliseconds from configuration or environment (#1981).
- * Default is 60 seconds (60,000 ms).
+ * Maximum number of findings enriched with AI explanations concurrently.
+ *
+ * Previously all findings were enriched with Promise.all, firing every AI call
+ * at once. On a PR with many findings this immediately exhausted the Groq rate
+ * limit (429) and caused all retries to fire simultaneously — a thundering herd.
+ * Processing in batches of this size keeps the request rate within limits.
  */
-export function resolveScanRequestTimeoutMs(
-  configured?:
-    | number
-    | string
-    | {
-        requestTimeout?: number;
-        requestTimeoutSeconds?: number;
-        scanner?: { requestTimeout?: number; requestTimeoutSeconds?: number };
-      }
-    | null,
-): number {
-  let raw: unknown = configured;
-  if (configured && typeof configured === "object") {
-    raw =
-      configured.requestTimeout ??
-      configured.requestTimeoutSeconds ??
-      configured.scanner?.requestTimeout ??
-      configured.scanner?.requestTimeoutSeconds;
-  }
-  const val =
-    typeof raw === "number"
-      ? raw
-      : (raw ?? process.env.SCAN_REQUEST_TIMEOUT_SECONDS)?.toString().trim();
-  const n = val ? Number(val) : NaN;
-  return Number.isInteger(n) && n > 0 ? n * 1000 : DEFAULT_SCAN_REQUEST_TIMEOUT_SECONDS * 1000;
-}
+const AI_ENRICHMENT_CONCURRENCY = 3;
 
-/** Gate threshold level including NONE (which turns that gate level off). */
-export type GateLevel = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "NONE";
-
-/** Type-specific override configuration. */
-export interface GateOverride {
-  type: string;
-  blockOn?: GateLevel;
-  reviewOn?: GateLevel;
-}
-
-/** Path-scoped gate rule (#1557). The first matching rule in file order wins per key. */
-export interface GatePathRule {
-  glob: string;
-  blockOn?: GateLevel;
-  reviewOn?: GateLevel;
-}
-
-export interface ConfidenceConfig {
-  minCommentConfidence?: ConfidenceLevel;
-  minConfidence?: ConfidenceLevel;
-  filterBlocking?: boolean;
-}
-
-export interface LicenseComplianceConfig {
-  enabled?: boolean;
-  allow?: string[];
-  allowList?: string[];
-  deny?: string[];
-  denyList?: string[];
-  reportUnknown?: boolean;
-  packageOverrides?: Record<string, string>;
-}
-
-export interface BreakglassOverrideConfig {
-  enabled?: boolean;
-  label?: string;
-  labels?: string[];
-  allowedRoles?: string[];
-  allowedUsers?: string[];
-  expiresInMinutes?: number;
-  revokeOnNewCommits?: boolean;
-  requireReason?: boolean;
-}
-
-export interface GateConfig {
-  blockOn: GateLevel;
-  reviewOn: GateLevel;
-  overrides?: GateOverride[];
-  paths?: GatePathRule[];
-  policyScopes?: PolicyScopeRule[];
-  minCommentConfidence?: ConfidenceLevel;
-  minBlockingConfidence?: ConfidenceLevel;
-  filterBlocking?: boolean;
-  includeDefaults?: boolean;
-  forceInclude?: string[];
-  timeoutBudget?: number;
-  timeoutBudgetSeconds?: number;
-  requestTimeout?: number;
-  requestTimeoutSeconds?: number;
-  verifyCritical?: boolean;
-  verifyCriticalFindings?: boolean;
-  maxVerificationCalls?: number;
-  contextLines?: number;
-  suggestions?:
-    | boolean
-    | {
-        enabled?: boolean;
-        maxSuggestions?: number;
-        limit?: number;
-        maxInlineComments?: number;
-        maxComments?: number;
-      };
-  suggestedChanges?:
-    | boolean
-    | {
-        enabled?: boolean;
-        maxSuggestions?: number;
-        limit?: number;
-        maxInlineComments?: number;
-        maxComments?: number;
-      };
-  inlineComments?:
-    | boolean
-    | {
-        enabled?: boolean;
-        maxComments?: number;
-        limit?: number;
-        maxInlineComments?: number;
-      };
-  maxInlineComments?: number;
-  disabledRules?: string[];
-  iacRulesEnabled?: boolean;
-  patternRulesEnabled?: boolean;
-  unicodeRulesEnabled?: boolean;
-  unicodeAllowPatterns?: string[];
-  ssrfRulesEnabled?: boolean;
-  openRedirectRulesEnabled?: boolean;
-  corsCookieRulesEnabled?: boolean;
-  defaultCredentialRulesEnabled?: boolean;
-  errorStackDebugRulesEnabled?: boolean;
-  redosRulesEnabled?: boolean;
-  pathTraversalRulesEnabled?: boolean;
-  /** Toggle deterministic JWT misuse security rules (#2134). Default true. */
-  jwtRulesEnabled?: boolean;
-  /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
-  jwtMaxExpirySeconds?: number;
-  licenses?: LicenseComplianceConfig;
-  iacExceptions?: IacExceptionConfig[];
-  breakglass?: BreakglassOverrideConfig;
-  override?: BreakglassOverrideConfig;
-  postMergeScan?: boolean;
-  postMerge?: boolean | { enabled?: boolean };
-  pullRequestReview?: {
-    enabled?: boolean;
-    blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
-    dismissOnPass?: boolean;
-    blockedMessage?: string;
-    passedMessage?: string;
-  };
-  presets?: string[] | Record<string, boolean>;
-}
-
-export interface RulesConfig {
-  disabled?: string[];
-  disabledRules?: string[];
-  iac?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-        exceptions?: IacExceptionConfig[];
-      };
-  patterns?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
-  unicode?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-        allowPatterns?: string[];
-      };
-  ssrf?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  openRedirect?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  corsCookie?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  defaultCredentials?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  errorStackDebug?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  redos?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  pathTraversal?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  jwt?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-        maxExpirySeconds?: number;
-        maxExpiry?: string | number;
-      };
-  [ruleName: string]: unknown;
-}
-
-export interface SuggestionsConfig {
-  enabled: boolean;
-  maxSuggestions: number;
-  maxInlineComments?: number;
-}
-
-export const DEFAULT_MAX_SUGGESTIONS = 5;
-export const DEFAULT_MAX_INLINE_COMMENTS = 5;
-
-export interface SecureFlowConfig {
-  gate: GateConfig;
-  rules?: RulesConfig;
-  disabledRules?: string[];
-  iac?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
-  patterns?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
-  unicode?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-        allowPatterns?: string[];
-      };
-  ssrf?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  openRedirect?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  corsCookie?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  defaultCredentials?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  errorStackDebug?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  redos?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  pathTraversal?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-      };
-  jwt?:
-    | boolean
-    | {
-        enabled?: boolean;
-        disabled?: string[];
-        disabledRules?: string[];
-        maxExpirySeconds?: number;
-        maxExpiry?: string | number;
-      };
-  licenses?: LicenseComplianceConfig;
-  breakglass?: BreakglassOverrideConfig;
-  override?: BreakglassOverrideConfig;
-  policyScopes?: PolicyScopeRule[];
-  confidence?: ConfidenceConfig;
-  minCommentConfidence?: ConfidenceLevel;
-  filterBlocking?: boolean;
-  includeDefaults?: boolean;
-  forceInclude?: string[];
-  timeoutBudget?: number;
-  timeoutBudgetSeconds?: number;
-  requestTimeout?: number;
-  requestTimeoutSeconds?: number;
-  skipDrafts?: boolean;
-  skipAuthors?: string[];
-  contextLines?: number;
-  scanner?: {
-    timeoutBudget?: number;
-    timeoutBudgetSeconds?: number;
-    requestTimeout?: number;
-    requestTimeoutSeconds?: number;
-    verifyCritical?: boolean;
-    verifyCriticalFindings?: boolean;
-    maxVerificationCalls?: number;
-    contextLines?: number;
-  };
-  verifyCritical?: boolean;
-  verifyCriticalFindings?: boolean;
-  maxVerificationCalls?: number;
-  suggestions?:
-    | boolean
-    | {
-        enabled?: boolean;
-        maxSuggestions?: number;
-        limit?: number;
-        maxInlineComments?: number;
-        maxComments?: number;
-      };
-  suggestedChanges?:
-    | boolean
-    | {
-        enabled?: boolean;
-        maxSuggestions?: number;
-        limit?: number;
-        maxInlineComments?: number;
-        maxComments?: number;
-      };
-  inlineComments?:
-    | boolean
-    | {
-        enabled?: boolean;
-        maxComments?: number;
-        limit?: number;
-        maxInlineComments?: number;
-      };
-  maxInlineComments?: number;
-  ignore?: {
-    includeDefaults?: boolean;
-    forceInclude?: string[];
+export interface ScanJobResult {
+  scanJobId: string;
+  scannedFiles: number;
+  vulnerabilitiesFound: number;
+  riskScore: number;
+  policyDecision: "PASS" | "REVIEW" | "BLOCK";
+  verdict: string;
+  findings: EnrichedScanFinding[];
+  skippedFiles?: Array<{ filename: string; reason: string }>;
+  reusedFromCache?: boolean;
+  expiredIgnoreRules?: ExpiredIgnoreRule[];
+  appliedPolicyScopes?: AppliedScopeSummary[];
+  activePresets?: Array<{ id: string; name: string; framework: string }>;
+  analyzedFiles?: string[];
+  zeroScanReason?: ZeroScanReason;
+  defaultSkippedCount?: number;
+  isPartial?: boolean;
+  timedOut?: boolean;
+  deterministicOnly?: boolean;
+  tokensUsed?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
   };
 }
 
-/** Default gate thresholds when no config exists or on bad configuration. */
-export const DEFAULT_GATE_CONFIG: Readonly<GateConfig> = {
-  blockOn: "CRITICAL",
-  reviewOn: "MEDIUM",
-  overrides: [],
-  minCommentConfidence: DEFAULT_MIN_COMMENT_CONFIDENCE,
-  filterBlocking: false,
-};
+export interface ScanProgress {
+  phase: "starting" | "scanning" | "enriching" | "posting" | "completed";
+  scannedFiles: number;
+  totalFiles: number;
+  vulnerabilitiesFound: number;
+  progress: number;
+}
 
-/** Helper to parse a GateLevel string case-insensitively. */
-export function parseGateLevel(value: unknown): GateLevel | null {
-  if (typeof value !== "string") return null;
-  const upper = value.trim().toUpperCase();
-  if (upper === "NONE") return "NONE";
-  const parsed = parseSeverity(upper);
-  if (
-    parsed === "CRITICAL" ||
-    parsed === "HIGH" ||
-    parsed === "MEDIUM" ||
-    parsed === "LOW" ||
-    parsed === "NONE"
+type ProgressCallback = (progress: ScanProgress) => void;
+
+export class ScanIncompleteError extends Error {
+  constructor(
+    readonly failedFiles: readonly string[],
+    readonly cause: unknown,
   ) {
-    return parsed;
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(`Scan incomplete: ${failedFiles.length} file(s) could not be analysed (${reason})`);
+    this.name = "ScanIncompleteError";
   }
-  return null;
 }
 
-/**
- * Normalizes an unknown gate level to a valid GateLevel, falling back to `fallback`.
- */
-export function normalizeGateLevel(value: unknown, fallback: GateLevel): GateLevel {
-  return parseGateLevel(value) ?? fallback;
+export interface ProcessScanJobOptions {
+  /** Called before publication/persistence to fence a cancelled or expired execution. */
+  assertExecution?: () => void;
+  report?: boolean;
+  persist?: boolean;
+  enrich?: boolean;
+  deterministicOnly?: boolean;
 }
 
-/**
- * Returns true if the given gate is identical to the default gate.
- */
-export function isDefaultGate(gate?: GateConfig | null): boolean {
-  if (!gate) return true;
-  const sameBlock = gate.blockOn === DEFAULT_GATE_CONFIG.blockOn;
-  const sameReview = gate.reviewOn === DEFAULT_GATE_CONFIG.reviewOn;
-  const noOverrides = !gate.overrides || gate.overrides.length === 0;
-  // #1557: a config with path rules is never the default gate.
-  const noPaths = !gate.paths || gate.paths.length === 0;
-  // #1868: a config with policyScopes is never the default gate.
-  const noScopes = !gate.policyScopes || gate.policyScopes.length === 0;
-  // #1924: confidence settings check
-  const sameConfidence =
-    (gate.minCommentConfidence ?? DEFAULT_GATE_CONFIG.minCommentConfidence) ===
-    DEFAULT_GATE_CONFIG.minCommentConfidence;
-  const sameFilterBlocking = (gate.filterBlocking ?? false) === false;
-  // #1983: default ignore pattern overrides
-  const sameIncludeDefaults = gate.includeDefaults === undefined || gate.includeDefaults === true;
-  const noForceInclude = !gate.forceInclude || gate.forceInclude.length === 0;
-  // #1981: timeout settings check
-  const sameTimeoutBudget =
-    (gate.timeoutBudget === undefined ||
-      gate.timeoutBudget === DEFAULT_SCAN_TIMEOUT_BUDGET_SECONDS) &&
-    (gate.timeoutBudgetSeconds === undefined ||
-      gate.timeoutBudgetSeconds === DEFAULT_SCAN_TIMEOUT_BUDGET_SECONDS);
-  const sameRequestTimeout =
-    (gate.requestTimeout === undefined ||
-      gate.requestTimeout === DEFAULT_SCAN_REQUEST_TIMEOUT_SECONDS) &&
-    (gate.requestTimeoutSeconds === undefined ||
-      gate.requestTimeoutSeconds === DEFAULT_SCAN_REQUEST_TIMEOUT_SECONDS);
-  // #1982: skipDrafts and skipAuthors checks
-  const sameSkipDrafts = gate.skipDrafts === undefined || gate.skipDrafts === false;
-  const noSkipAuthors = !gate.skipAuthors || gate.skipAuthors.length === 0;
-  // #2007: verifyCritical checks
-  const sameVerifyCritical =
-    (gate.verifyCritical === undefined || gate.verifyCritical === false) &&
-    (gate.verifyCriticalFindings === undefined || gate.verifyCriticalFindings === false);
-  const sameMaxVerificationCalls =
-    gate.maxVerificationCalls === undefined ||
-    gate.maxVerificationCalls === DEFAULT_MAX_VERIFICATION_CALLS;
-  // #2006: contextLines check
-  const sameContextLines =
-    gate.contextLines === undefined || gate.contextLines === DEFAULT_CONTEXT_LINES;
-  // #2005: suggestions checks (opt-in, disabled by default)
-  const sameSuggestions =
-    gate.suggestions === undefined ||
-    (typeof gate.suggestions === "boolean" && !gate.suggestions) ||
-    (typeof gate.suggestions === "object" && !gate.suggestions?.enabled);
-  // #2004: IaC rules and disabledRules checks
-  const sameIac = gate.iacRulesEnabled === undefined || gate.iacRulesEnabled === true;
-  // #2088: pattern rules checks
-  const samePatterns = gate.patternRulesEnabled === undefined || gate.patternRulesEnabled === true;
-  // #2089: unicode rules checks
-  const sameUnicode = gate.unicodeRulesEnabled === undefined || gate.unicodeRulesEnabled === true;
-  // #2162: SSRF rules checks
-  const sameSsrf = gate.ssrfRulesEnabled === undefined || gate.ssrfRulesEnabled === true;
-  // #2161: open redirect rules checks
-  const sameOpenRedirect =
-    gate.openRedirectRulesEnabled === undefined || gate.openRedirectRulesEnabled === true;
-  // #2163: CORS and cookie rules checks
-  const sameCorsCookie =
-    gate.corsCookieRulesEnabled === undefined || gate.corsCookieRulesEnabled === true;
-  // #2165: default credential rules checks
-  const sameDefaultCredentials =
-    gate.defaultCredentialRulesEnabled === undefined || gate.defaultCredentialRulesEnabled === true;
-  // #2164: error stack and debug rules checks
-  const sameErrorStackDebug =
-    gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
-  // #2132: ReDoS rules checks
-  const sameRedos = gate.redosRulesEnabled === undefined || gate.redosRulesEnabled === true;
-  // #2133: path traversal and zip slip rules checks
-  const samePathTraversal =
-    gate.pathTraversalRulesEnabled === undefined || gate.pathTraversalRulesEnabled === true;
-  // #2134: JWT misuse rules checks
-  const sameJwt =
-    (gate.jwtRulesEnabled === undefined || gate.jwtRulesEnabled === true) &&
-    (gate.jwtMaxExpirySeconds === undefined ||
-      gate.jwtMaxExpirySeconds === DEFAULT_JWT_MAX_EXPIRY_SECONDS);
-  const noUnicodeAllowPatterns =
-    !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
-  const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
+export async function processScanJob(
+  data: ScanJobData,
+  onProgress: ProgressCallback = () => {},
+  options: ProcessScanJobOptions = {},
+): Promise<ScanJobResult> {
+  const { report = true, persist = true, enrich = true } = options;
+  const deterministicOnly = options.deterministicOnly ?? data.deterministicOnly ?? false;
+  const {
+    scanJobId,
+    repositoryId,
+    installationId,
+    repositoryFullName,
+    prNumber,
+    headSha,
+    baseRef,
+    fileChanges: initialFileChanges,
+    activePolicies,
+    customIgnores: initialCustomIgnores,
+    customPlaceholders: initialCustomPlaceholders,
+    userId,
+  } = data;
 
-  return (
-    sameBlock &&
-    sameReview &&
-    noOverrides &&
-    noPaths &&
-    noScopes &&
-    sameConfidence &&
-    sameFilterBlocking &&
-    sameIncludeDefaults &&
-    noForceInclude &&
-    sameTimeoutBudget &&
-    sameRequestTimeout &&
-    sameSkipDrafts &&
-    noSkipAuthors &&
-    sameVerifyCritical &&
-    sameMaxVerificationCalls &&
-    sameContextLines &&
-    sameSuggestions &&
-    sameIac &&
-    samePatterns &&
-    sameUnicode &&
-    sameSsrf &&
-    sameOpenRedirect &&
-    sameCorsCookie &&
-    sameDefaultCredentials &&
-    sameErrorStackDebug &&
-    sameRedos &&
-    samePathTraversal &&
-    sameJwt &&
-    noUnicodeAllowPatterns &&
-    noDisabledRules
-  );
-}
+  const correlationId = data.correlationId || data.scanJobId;
+  const log = logger.child({ correlationId, scanJobId: data.scanJobId });
 
-/**
- * Formats a single-line summary of the gate configuration for check-run summaries.
- * e.g. "Gate: block on HIGH+, review on MEDIUM+ (from base branch)"
- */
-export function formatGateSummaryLine(gate?: GateConfig | null): string | null {
-  if (!gate || isDefaultGate(gate)) return null;
+  log.info(`[ScanEngine] Starting scan for ${repositoryFullName}#${prNumber}`);
+  console.log(`[ScanEngine] Starting scan for ${repositoryFullName}#${prNumber}`);
 
-  const parts: string[] = [];
-  if (gate.blockOn === "NONE") {
-    parts.push("block off");
-  } else {
-    parts.push(`block on ${gate.blockOn}+`);
-  }
-
-  if (gate.reviewOn === "NONE") {
-    parts.push("review off");
-  } else {
-    parts.push(`review on ${gate.reviewOn}+`);
-  }
-
-  // #2007: tell the reader that critical verification is on.
-  if (gate.verifyCritical || gate.verifyCriticalFindings) {
-    parts.push("critical verification on");
-  }
-
-  // #1557: tell the reader that path rules are active.
-  const pathRuleCount = gate.paths?.length ?? 0;
-  if (pathRuleCount > 0) {
-    parts.push(`${pathRuleCount} path rule${pathRuleCount === 1 ? "" : "s"} active`);
-  }
-
-  // #1868: tell the reader that policy scopes are active.
-  const policyScopeCount = gate.policyScopes?.length ?? 0;
-  if (policyScopeCount > 0) {
-    parts.push(`${policyScopeCount} policy scope${policyScopeCount === 1 ? "" : "s"} active`);
-  }
-
-  return `Gate: ${parts.join(", ")} (from base branch)`;
-}
-
-function isNotFound(error: unknown): boolean {
-  return (
-    typeof error === "object" && error !== null && (error as { status?: unknown }).status === 404
-  );
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * Parses one `gate.paths` entry (#1557). A malformed rule (not an object, a missing or
- * non-string glob, or an unknown level) is skipped with a warning, never thrown.
- */
-function parsePathRule(raw: unknown, label: string): GatePathRule | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    console.warn(`[GateConfig] ${label} must be an object; skipping this rule.`);
-    return null;
-  }
-
-  const rule = raw as Record<string, unknown>;
-  if (typeof rule.glob !== "string" || !rule.glob.trim()) {
-    console.warn(`[GateConfig] ${label} needs a non-empty string 'glob'; skipping this rule.`);
-    return null;
-  }
-
-  const parsedRule: GatePathRule = { glob: rule.glob.trim() };
-
-  const rawBlock = rule.blockOn ?? rule.blockAt;
-  if (rawBlock !== undefined) {
-    const level = parseGateLevel(rawBlock);
-    if (level === null) {
-      console.warn(
-        `[GateConfig] ${label} has unknown blockOn '${String(rawBlock)}'; skipping this rule.`,
-      );
-      return null;
-    }
-    parsedRule.blockOn = level;
-  }
-
-  const rawReview = rule.reviewOn ?? rule.reviewAt;
-  if (rawReview !== undefined) {
-    const level = parseGateLevel(rawReview);
-    if (level === null) {
-      console.warn(
-        `[GateConfig] ${label} has unknown reviewOn '${String(rawReview)}'; skipping this rule.`,
-      );
-      return null;
-    }
-    parsedRule.reviewOn = level;
-  }
-
-  return parsedRule;
-}
-
-function parsePathRules(rawPaths: unknown): GatePathRule[] {
-  if (rawPaths === undefined || rawPaths === null) return [];
-  if (!Array.isArray(rawPaths)) {
-    console.warn(`[GateConfig] 'gate.paths' in ${SECUREFLOW_CONFIG_FILE} must be an array.`);
-    return [];
-  }
-
-  const rules: GatePathRule[] = [];
-  rawPaths.forEach((raw, index) => {
-    const rule = parsePathRule(raw, `gate.paths[${index}]`);
-    if (rule) rules.push(rule);
+  onProgress({
+    phase: "starting",
+    scannedFiles: 0,
+    totalFiles: initialFileChanges.length,
+    vulnerabilitiesFound: 0,
+    progress: 0,
   });
-  return rules;
-}
 
-/**
- * Parses raw JSON string into a validated GateConfig with safe fallbacks.
- * A malformed file, invalid JSON, or wrong type logs a warning and returns DEFAULT_GATE_CONFIG.
- * An unknown value for one key uses the default for that key only and logs a warning.
- */
-export function parseSecureFlowConfig(rawJson: string): GateConfig {
-  let parsed: unknown;
+  const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+  const appClient = new App({
+    appId,
+    privateKey,
+    ...(customOctokit ? { Octokit: customOctokit } : {}),
+  });
+  const octokit = await appClient.getInstallationOctokit(parseInstallationId(installationId));
+
+  const assertCurrentHead = async () => {
+    const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+    await assertCurrentPullRequestHead(
+      (coordinates) => octokit.rest.pulls.get(coordinates),
+      { owner, repo, pull_number: prNumber },
+      headSha,
+    );
+  };
+  options.assertExecution?.();
+  if (report || persist) await assertCurrentHead();
+
+  let repositoryGateConfig: GateConfig = { ...DEFAULT_GATE_CONFIG };
+  let repositoryIgnoreConfig: SecureFlowIgnoreConfig = {
+    ignoredPaths: [],
+    placeholders: [],
+    rules: [],
+    expiredRules: [],
+    warnings: [],
+  };
   try {
-    parsed = JSON.parse(stripJsonComments(rawJson));
+    const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+    const client = octokit as unknown as IgnoreConfigClient;
+    repositoryIgnoreConfig = await loadTrustedIgnoreConfig(client, {
+      owner,
+      repo,
+      prNumber,
+      baseRef,
+    });
+    repositoryGateConfig = await loadTrustedGateConfig(client, {
+      owner,
+      repo,
+      prNumber,
+      baseRef,
+    });
   } catch (err) {
-    console.warn(`[GateConfig] Invalid JSON in ${SECUREFLOW_CONFIG_FILE}: ${describeError(err)}`);
-    return { ...DEFAULT_GATE_CONFIG };
+    log.warn(`[ScanEngine] Could not load ignore configuration for ${repositoryFullName}:`, {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    console.warn(
+      `[ScanEngine] Could not load ignore configuration for ${repositoryFullName}:`,
+      err,
+    );
   }
 
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    console.warn(`[GateConfig] Top-level value in ${SECUREFLOW_CONFIG_FILE} must be an object.`);
-    return { ...DEFAULT_GATE_CONFIG };
+  // Hierarchical settings resolution: Built-in -> Installation -> Repository (.secureflow.json) (#2010)
+  try {
+    const instId = String(installationId || "default");
+    const instRecord =
+      (await (prisma as any).installationSettings?.findUnique?.({
+        where: { installationId: instId },
+      })) ||
+      (instId !== "default"
+        ? await (prisma as any).installationSettings?.findUnique?.({
+            where: { installationId: "default" },
+          })
+        : null);
+
+    if (instRecord) {
+      repositoryGateConfig = buildEffectiveGateConfig(repositoryGateConfig, {
+        installationId: instRecord.installationId,
+        gateBlockOn: instRecord.gateBlockOn,
+        gateReviewOn: instRecord.gateReviewOn,
+        minCommentConfidence: instRecord.minCommentConfidence,
+        includeDefaults: instRecord.includeDefaults,
+        skipDrafts: instRecord.skipDrafts,
+        skipAuthors: instRecord.skipAuthors,
+        lockedSettings: instRecord.lockedSettings,
+      });
+    } else {
+      repositoryGateConfig = buildEffectiveGateConfig(repositoryGateConfig, null);
+    }
+  } catch (err) {
+    log.warn(`[ScanEngine] Could not load installation settings for ${repositoryFullName}:`, {
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 
-  const root = parsed as Record<string, unknown>;
-  const rawGate = root.gate;
+  if (repositoryIgnoreConfig.warnings && repositoryIgnoreConfig.warnings.length > 0) {
+    for (const warning of repositoryIgnoreConfig.warnings) {
+      log.warn(`[ScanEngine] ${warning}`);
+    }
+  }
 
+  let repoPersistedPresets: string[] = [];
+  if (repositoryId) {
+    try {
+      const repoRecord = await (prisma as any).repository?.findUnique?.({
+        where: { id: repositoryId },
+        select: { enabledPresets: true },
+      });
+      if (Array.isArray(repoRecord?.enabledPresets)) {
+        repoPersistedPresets = repoRecord.enabledPresets;
+      }
+    } catch {
+      repoPersistedPresets = [];
+    }
+  }
+  const activePresetIds = resolveActivePresetIds(repositoryGateConfig, repoPersistedPresets);
+  const activePresets = resolvePresetsByIds(activePresetIds);
+  const activePresetSummary = activePresets.map((p) => ({
+    id: p.id,
+    name: p.name,
+    framework: p.framework,
+  }));
+  const effectiveActivePolicies = [
+    ...((activePolicies as any[]) || []),
+    ...toScannerActivePolicies(activePresetIds),
+  ];
+
+  const customIgnores = [...(initialCustomIgnores ?? []), ...repositoryIgnoreConfig.ignoredPaths];
+  const customPlaceholders = [
+    ...(initialCustomPlaceholders ?? []),
+    ...repositoryIgnoreConfig.placeholders,
+  ];
+  const compiledCustomIgnores = compileIgnorePatterns(customIgnores);
+
+  let fileChanges = initialFileChanges;
+  const fetchedUnscannedFiles: Array<{ filename: string; reason: string }> = [];
   if (
-    rawGate !== undefined &&
-    rawGate !== null &&
-    (typeof rawGate !== "object" || Array.isArray(rawGate))
+    (!fileChanges || fileChanges.length === 0) &&
+    typeof (octokit as any)?.paginate?.iterator === "function"
   ) {
-    console.warn(`[GateConfig] 'gate' in ${SECUREFLOW_CONFIG_FILE} must be an object.`);
+    const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+    const result = await fetchPullRequestFiles(octokit as any, {
+      owner,
+      repo,
+      pullNumber: prNumber,
+    });
+    fileChanges = result.files
+      .filter((f: any) => f.patch && f.status !== "removed")
+      .map((f: any) => ({ filename: f.filename, patch: f.patch }));
+    if (result.unscannedFiles && result.unscannedFiles.length > 0) {
+      fetchedUnscannedFiles.push(...result.unscannedFiles);
+    }
   }
+  fileChanges = fileChanges ?? [];
 
-  const gateObj =
-    rawGate && typeof rawGate === "object" && !Array.isArray(rawGate)
-      ? (rawGate as Record<string, unknown>)
-      : {};
+  const totalFiles = fileChanges.length;
+  log.info(`[ScanEngine] Scanning ${totalFiles} files`);
+  console.log(`[ScanEngine] Scanning ${totalFiles} files`);
 
-  const rawBlock = gateObj.blockOn ?? gateObj.blockAt;
-  const rawReview = gateObj.reviewOn ?? gateObj.reviewAt;
-
-  let blockOn: GateLevel = DEFAULT_GATE_CONFIG.blockOn;
-  if (rawBlock !== undefined) {
-    const parsedBlock = parseGateLevel(rawBlock);
-    if (parsedBlock !== null) {
-      blockOn = parsedBlock;
-    } else {
-      console.warn(
-        `[GateConfig] Unknown blockOn value '${String(rawBlock)}'; using default ${DEFAULT_GATE_CONFIG.blockOn}.`,
-      );
+  let policyVersion = "1.0.0";
+  if (userId) {
+    try {
+      policyVersion = await getPolicyVersion(userId);
+    } catch {
+      policyVersion = "1.0.0";
     }
   }
 
-  let reviewOn: GateLevel = DEFAULT_GATE_CONFIG.reviewOn;
-  if (rawReview !== undefined) {
-    const parsedReview = parseGateLevel(rawReview);
-    if (parsedReview !== null) {
-      reviewOn = parsedReview;
-    } else {
-      console.warn(
-        `[GateConfig] Unknown reviewOn value '${String(rawReview)}'; using default ${DEFAULT_GATE_CONFIG.reviewOn}.`,
-      );
-    }
-  }
+  const cacheHash = computeScanCacheHash({
+    files: fileChanges,
+    activePolicies: effectiveActivePolicies,
+    policyVersion,
+    customIgnores,
+    customPlaceholders,
+    policyScopes: repositoryGateConfig.policyScopes,
+    detectionConfig: scanDetectionConfig(repositoryGateConfig),
+  });
+  const cacheKey = deterministicOnly
+    ? `${scanCacheKey(cacheHash)}:deterministic`
+    : scanCacheKey(cacheHash);
 
-  const overrides: GateOverride[] = [];
-  if (Array.isArray(gateObj.overrides)) {
-    for (const ov of gateObj.overrides) {
-      if (ov && typeof ov === "object" && typeof ov.type === "string" && ov.type.trim()) {
-        const rawOvBlock = ov.blockOn ?? ov.blockAt;
-        const rawOvReview = ov.reviewOn ?? ov.reviewAt;
-        const ovBlock = rawOvBlock !== undefined ? parseGateLevel(rawOvBlock) : undefined;
-        const ovReview = rawOvReview !== undefined ? parseGateLevel(rawOvReview) : undefined;
+  let reusedFromCache = false;
+  let allFindings: EnrichedScanFinding[] = [];
+  let allAnalyzedFiles: string[] = [];
+  const allSkippedFiles: Array<{ filename: string; reason: string }> = [
+    ...(data.skippedFiles ?? []),
+    ...fetchedUnscannedFiles,
+  ];
+  let budgetExceeded = false;
 
-        overrides.push({
-          type: ov.type.trim(),
-          ...(ovBlock !== null && ovBlock !== undefined ? { blockOn: ovBlock } : {}),
-          ...(ovReview !== null && ovReview !== undefined ? { reviewOn: ovReview } : {}),
+  const ignoreOptions = {
+    includeDefaults: repositoryGateConfig.includeDefaults,
+    forceInclude: repositoryGateConfig.forceInclude,
+  };
+
+  const precheckFindings = runDeterministicPrecheck(fileChanges, {
+    customPlaceholders,
+    customIgnores,
+    repositoryId,
+  });
+  const precheckFilesWithSecrets = new Set(precheckFindings.map((f) => f.fileLocation));
+
+  const {
+    skippedByDefault,
+    skippedCount: defaultSkippedCount,
+    exemptSecretFiles,
+  } = resolveDefaultSkippedFiles(fileChanges, customIgnores, {
+    includeDefaults: repositoryGateConfig.includeDefaults,
+    forceInclude: repositoryGateConfig.forceInclude,
+    hasDeterministicSecrets: (file) => precheckFilesWithSecrets.has(file.filename),
+  });
+
+  const appliedPolicyScopes = collectAppliedScopes(fileChanges, repositoryGateConfig.policyScopes);
+
+  const cachedFindings = await getCachedScan(cacheKey);
+  if (cachedFindings) {
+    reusedFromCache = true;
+    allFindings = cachedFindings.map((f) => ({ ...f }));
+    allAnalyzedFiles = fileChanges.map((f) => f.filename);
+    log.info(
+      `[ScanEngine] Reusing ${allFindings.length} scan findings from cache for ${repositoryFullName}#${prNumber}`,
+    );
+    console.log(
+      `[ScanEngine] Reusing ${allFindings.length} scan findings from cache for ${repositoryFullName}#${prNumber}`,
+    );
+
+    onProgress({
+      phase: "scanning",
+      scannedFiles: totalFiles,
+      totalFiles,
+      vulnerabilitiesFound: allFindings.length,
+      progress: 80,
+    });
+  } else {
+    onProgress({
+      phase: "scanning",
+      scannedFiles: 0,
+      totalFiles,
+      vulnerabilitiesFound: 0,
+      progress: 0,
+    });
+
+    let scannedFiles = 0;
+    const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    const timeoutBudgetMs = resolveScanTimeoutBudgetMs(repositoryGateConfig);
+    const requestTimeoutMs = resolveScanRequestTimeoutMs(repositoryGateConfig);
+    const scanStartedAt = Date.now();
+    budgetExceeded = false;
+
+    const fileGroups = groupFilesByPolicyScope(
+      fileChanges,
+      effectiveActivePolicies as any[],
+      repositoryGateConfig.policyScopes,
+    );
+
+    for (const group of fileGroups) {
+      for (let i = 0; i < group.files.length; i += CHUNK_SIZE) {
+        const chunk = group.files.slice(i, i + CHUNK_SIZE);
+
+        if (budgetExceeded || Date.now() - scanStartedAt >= timeoutBudgetMs) {
+          budgetExceeded = true;
+          for (const f of chunk) {
+            allSkippedFiles.push({
+              filename: f.filename,
+              reason: `Scan time budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
+            });
+          }
+          continue;
+        }
+
+        try {
+          const hasCustomIgnoreOptions =
+            repositoryGateConfig.includeDefaults !== undefined ||
+            (repositoryGateConfig.forceInclude && repositoryGateConfig.forceInclude.length > 0);
+
+          const hasCustomTimeouts =
+            repositoryGateConfig.timeoutBudget !== undefined ||
+            repositoryGateConfig.timeoutBudgetSeconds !== undefined ||
+            repositoryGateConfig.requestTimeout !== undefined ||
+            repositoryGateConfig.requestTimeoutSeconds !== undefined ||
+            repositoryGateConfig.contextLines !== undefined;
+
+          const remainingBudgetMs = Math.max(0, timeoutBudgetMs - (Date.now() - scanStartedAt));
+          const timeoutOptions = {
+            timeoutBudgetMs: remainingBudgetMs,
+            requestTimeoutMs,
+            contextLines: repositoryGateConfig.contextLines,
+            ...(deterministicOnly ? { deterministicOnly: true } : {}),
+          };
+
+          const chunkFindings =
+            hasCustomIgnoreOptions || hasCustomTimeouts || deterministicOnly
+              ? await scanner.scanPullRequest(
+                  chunk,
+                  group.policies as any[],
+                  customIgnores,
+                  customPlaceholders,
+                  repositoryId || "default-repo",
+                  ignoreOptions,
+                  timeoutOptions,
+                )
+              : await scanner.scanPullRequest(
+                  chunk,
+                  group.policies as any[],
+                  customIgnores,
+                  customPlaceholders,
+                );
+          allFindings.push(...chunkFindings);
+          const chunkUsage = (
+            scanner as {
+              lastTokenUsage?: {
+                promptTokens?: number;
+                completionTokens?: number;
+                totalTokens?: number;
+              };
+            }
+          ).lastTokenUsage;
+          if (!deterministicOnly && chunkUsage) {
+            scanTokens.promptTokens += chunkUsage.promptTokens ?? 0;
+            scanTokens.completionTokens += chunkUsage.completionTokens ?? 0;
+            scanTokens.totalTokens += chunkUsage.totalTokens ?? 0;
+          }
+          if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
+            allSkippedFiles.push(...scanner.lastSkippedFiles);
+          }
+          if (scanner.lastAnalyzedFiles && scanner.lastAnalyzedFiles.length > 0) {
+            allAnalyzedFiles.push(...scanner.lastAnalyzedFiles);
+          } else if (scanner.lastAnalyzedFiles === undefined) {
+            const scannableChunkFiles = chunk
+              .filter(
+                (f) =>
+                  !skippedByDefault.has(f.filename) &&
+                  (exemptSecretFiles.has(f.filename) ||
+                    ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions) === null),
+              )
+              .map((f) => f.filename);
+            allAnalyzedFiles.push(...scannableChunkFiles);
+          }
+        } catch (err) {
+          options.assertExecution?.();
+          const isTimeout =
+            err instanceof ScannerTimeoutError ||
+            (err instanceof Error &&
+              (err.name === "ScannerTimeoutError" ||
+                /timed out|timeout|deadline/i.test(err.message))) ||
+            Date.now() - scanStartedAt >= timeoutBudgetMs;
+
+          if (isTimeout) {
+            budgetExceeded = true;
+            log.warn(
+              `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
+              {
+                error: err instanceof Error ? err.message : String(err),
+              },
+            );
+            console.warn(
+              `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
+              err,
+            );
+            for (const f of chunk) {
+              allSkippedFiles.push({
+                filename: f.filename,
+                reason: `Scan timeout budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
+              });
+            }
+            continue;
+          }
+
+          log.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, {
+            error: err instanceof Error ? err.message : String(err),
+          });
+          console.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, err);
+          throw new ScanIncompleteError(
+            chunk.map((file) => file.filename),
+            err,
+          );
+        }
+
+        scannedFiles += chunk.length;
+        const vulnCount = allFindings.length;
+        const progress = progressPercent(scannedFiles, totalFiles);
+
+        onProgress({
+          phase: "scanning",
+          scannedFiles,
+          totalFiles,
+          vulnerabilitiesFound: vulnCount,
+          progress,
         });
+
+        await updateScanJobProgress(scanJobId, {
+          scannedFiles,
+          vulnerabilitiesFound: vulnCount,
+        }).catch(() => {});
+
+        if (scannedFiles < totalFiles) {
+          await new Promise((resolve) => setTimeout(resolve, CHUNK_DELAY_MS));
+        }
+      }
+    }
+
+    await setCachedScan(cacheKey, allFindings).catch((err) => {
+      console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
+    });
+  }
+
+  // Ensure deterministic dependency security checks are present (#2003)
+  const dependencyRuleFindings = runDependencySecurityRules(fileChanges, { repositoryId });
+  for (const df of dependencyRuleFindings) {
+    const alreadyExists = allFindings.some(
+      (f) =>
+        f.fileLocation === df.fileLocation &&
+        f.lineStart === df.lineStart &&
+        f.matchedSignatures?.some((s) => df.matchedSignatures?.includes(s)),
+    );
+    if (!alreadyExists) {
+      allFindings.push(df);
+    }
+  }
+
+  // Ensure deterministic workflow security rules are present (#2002)
+  const workflowRuleFindings = runWorkflowSecurityRules(fileChanges, { repositoryId });
+  for (const wf of workflowRuleFindings) {
+    const alreadyExists = allFindings.some(
+      (f) =>
+        f.fileLocation === wf.fileLocation &&
+        f.lineStart === wf.lineStart &&
+        f.matchedSignatures?.some((s) => wf.matchedSignatures?.includes(s)),
+    );
+    if (!alreadyExists) {
+      allFindings.push(wf);
+    }
+  }
+
+  // Ensure deterministic IaC security rules are present (#2004, #2160)
+  const iacOptions = resolveIacRuleOptions(repositoryGateConfig);
+  const iacRuleFindings = runIacSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: iacOptions.enabled,
+    disabledRules: iacOptions.disabledRules,
+    exceptions: iacOptions.exceptions,
+  });
+  for (const iac of iacRuleFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === iac.fileLocation && f.lineStart === iac.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === iac.dynamicFingerprint) ||
+        ((f as any).fingerprint && (f as any).fingerprint === (iac as any).fingerprint),
+    );
+    if (existingIndex >= 0) {
+      // If it was an LLM finding, replace it with the deterministic rule finding to avoid duplicates
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        iac.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) {
+        allFindings[existingIndex] = iac;
+      }
+    } else {
+      allFindings.push(iac);
+    }
+  }
+
+  // Ensure deterministic License compliance rules are present (#2093)
+  const licenseOptions = resolveLicenseRuleOptions(repositoryGateConfig);
+  const licenseRuleFindings = runLicenseSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: licenseOptions.enabled,
+    disabledRules: licenseOptions.disabledRules,
+    allowList: licenseOptions.allowList,
+    denyList: licenseOptions.denyList,
+    reportUnknown: licenseOptions.reportUnknown,
+    packageLicenseOverrides: licenseOptions.packageLicenseOverrides,
+  });
+  for (const lic of licenseRuleFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === lic.fileLocation && f.lineStart === lic.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === lic.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === lic.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        lic.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) {
+        allFindings[existingIndex] = lic;
+      }
+    } else {
+      allFindings.push(lic);
+    }
+  }
+
+  // Ensure deterministic dangerous pattern security rules are present (#2088)
+  const patternOptions = resolvePatternRuleOptions(repositoryGateConfig);
+  const patternRuleFindings = runPatternSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: patternOptions.enabled,
+    disabledRules: patternOptions.disabledRules,
+  });
+  for (const pat of patternRuleFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === pat.fileLocation && f.lineStart === pat.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === pat.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === pat.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      // If it was an LLM finding, replace it with the deterministic rule finding to avoid duplicates
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        pat.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) {
+        allFindings[existingIndex] = pat;
+      }
+    } else {
+      allFindings.push(pat);
+    }
+  }
+
+  // Ensure deterministic hidden Unicode / Trojan Source rules are present (#2089)
+  const unicodeOptions = resolveUnicodeRuleOptions(repositoryGateConfig);
+  const unicodeRuleFindings = runUnicodeSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: unicodeOptions.enabled,
+    disabledRules: unicodeOptions.disabledRules,
+    allowPatterns: unicodeOptions.allowPatterns,
+  });
+  for (const uni of unicodeRuleFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === uni.fileLocation && f.lineStart === uni.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === uni.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === uni.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      // If it was an LLM finding, replace it with the deterministic rule finding to avoid duplicates
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        uni.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) {
+        allFindings[existingIndex] = uni;
+      }
+    } else {
+      allFindings.push(uni);
+    }
+  }
+
+  // Ensure obfuscation detection rules are present (#2090)
+  const obfuscationFindings = runObfuscationSecurityRules(fileChanges, { repositoryId });
+  for (const obf of obfuscationFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === obf.fileLocation && f.lineStart === obf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === obf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === obf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        obf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = obf;
+    } else {
+      allFindings.push(obf);
+    }
+  }
+
+  // Ensure outbound-destination detection rules are present (#2091)
+  const outboundFindings = runOutboundSecurityRules(fileChanges, { repositoryId });
+  for (const out of outboundFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === out.fileLocation && f.lineStart === out.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === out.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === out.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        out.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = out;
+    } else {
+      allFindings.push(out);
+    }
+  }
+
+  // Ensure sensitive filename detection rules are present (#2092)
+  const sensitiveFileFindings = runSensitiveFileRules(fileChanges, { repositoryId });
+  for (const sf of sensitiveFileFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === sf.fileLocation && f.lineStart === sf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === sf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === sf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        sf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = sf;
+    } else {
+      allFindings.push(sf);
+    }
+  }
+
+  // Ensure deterministic SSRF detection rules are present (#2162)
+  const ssrfOptions = resolveSsrfRuleOptions(repositoryGateConfig);
+  const ssrfFindings = runSsrfSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: ssrfOptions.enabled,
+    disabledRules: ssrfOptions.disabledRules,
+  });
+  for (const ssrf of ssrfFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ssrf.fileLocation && f.lineStart === ssrf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ssrf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ssrf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ssrf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ssrf;
+    } else {
+      allFindings.push(ssrf);
+    }
+  }
+
+  // Ensure deterministic Open Redirect detection rules are present (#2161)
+  const openRedirectOptions = resolveOpenRedirectRuleOptions(repositoryGateConfig);
+  const openRedirectFindings = runOpenRedirectRules(fileChanges, {
+    repositoryId,
+    enabled: openRedirectOptions.enabled,
+    disabledRules: openRedirectOptions.disabledRules,
+  });
+  for (const orf of openRedirectFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === orf.fileLocation && f.lineStart === orf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === orf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === orf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        orf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = orf;
+    } else {
+      allFindings.push(orf);
+    }
+  }
+
+  // Ensure deterministic CORS and cookie security rules are present (#2163)
+  const corsCookieOptions = resolveCorsCookieRuleOptions(repositoryGateConfig);
+  const corsCookieFindings = runCorsCookieSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: corsCookieOptions.enabled,
+    disabledRules: corsCookieOptions.disabledRules,
+  });
+  for (const ccf of corsCookieFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ccf.fileLocation && f.lineStart === ccf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ccf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ccf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ccf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ccf;
+    } else {
+      allFindings.push(ccf);
+    }
+  }
+
+  // Ensure deterministic default/weak credential rules run and never duplicate precheck (#2165)
+  const defaultCredOptions = resolveDefaultCredentialRuleOptions(repositoryGateConfig);
+  const defaultCredentialFindings = runDefaultCredentialRules(fileChanges, {
+    repositoryId,
+    enabled: defaultCredOptions.enabled,
+    disabledRules: defaultCredOptions.disabledRules,
+    customPlaceholders,
+    customIgnores,
+    precheckFindings,
+  });
+  for (const dcf of defaultCredentialFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === dcf.fileLocation && f.lineStart === dcf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === dcf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === dcf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic =
+        existing.matchedSignatures?.includes("precheck-deterministic") ||
+        existing.matchedSignatures?.some((s) => dcf.matchedSignatures?.includes(s));
+      if (!isDeterministic) allFindings[existingIndex] = dcf;
+    } else {
+      allFindings.push(dcf);
+    }
+  }
+
+  // Ensure enabled framework policy preset rules run deterministically (#2166)
+  const presetFindings = runPresetSecurityRules(fileChanges, {
+    activePresetIds,
+    repositoryId,
+  });
+  for (const pf of presetFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === pf.fileLocation && f.lineStart === pf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === pf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === pf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        pf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = pf;
+    } else {
+      allFindings.push(pf);
+    }
+  }
+
+  // Ensure deterministic Error Stack Trace and Debug Mode rules are present (#2164)
+  const errorStackDebugOptions = resolveErrorStackDebugRuleOptions(repositoryGateConfig);
+  const errorStackDebugFindings = runErrorStackDebugRules(fileChanges, {
+    repositoryId,
+    enabled: errorStackDebugOptions.enabled,
+    disabledRules: errorStackDebugOptions.disabledRules,
+  });
+  for (const esdf of errorStackDebugFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === esdf.fileLocation && f.lineStart === esdf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === esdf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === esdf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        esdf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = esdf;
+    } else {
+      allFindings.push(esdf);
+    }
+  }
+
+  // Ensure deterministic Weak Cryptography rules are present (#2131)
+  const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
+  const weakCryptoFindings = runWeakCryptoRules(fileChanges, {
+    repositoryId,
+    enabled: weakCryptoOptions.enabled,
+    disabledRules: weakCryptoOptions.disabledRules,
+  });
+  for (const wcf of weakCryptoFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === wcf.fileLocation && f.lineStart === wcf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === wcf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === wcf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        wcf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = wcf;
+    } else {
+      allFindings.push(wcf);
+    }
+  }
+
+  // Ensure deterministic ReDoS rules are present (#2132)
+  const redosOptions = resolveRedosRuleOptions(repositoryGateConfig);
+  const redosFindings = runRedosSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: redosOptions.enabled,
+    disabledRules: redosOptions.disabledRules,
+  });
+  for (const rf of redosFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === rf.fileLocation && f.lineStart === rf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === rf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === rf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        rf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = rf;
+    } else {
+      allFindings.push(rf);
+    }
+  }
+
+  // Ensure deterministic Path Traversal and Zip Slip rules are present (#2133)
+  const pathTraversalOptions = resolvePathTraversalRuleOptions(repositoryGateConfig);
+  const pathTraversalFindings = runPathTraversalRules(fileChanges, {
+    repositoryId,
+    enabled: pathTraversalOptions.enabled,
+    disabledRules: pathTraversalOptions.disabledRules,
+  });
+  for (const ptf of pathTraversalFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ptf.fileLocation && f.lineStart === ptf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ptf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ptf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ptf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ptf;
+    } else {
+      allFindings.push(ptf);
+    }
+  }
+
+  // Ensure deterministic JWT misuse detection rules are present (#2134)
+  const jwtOptions = resolveJwtRuleOptions(repositoryGateConfig);
+  const jwtFindings = runJwtSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: jwtOptions.enabled,
+    disabledRules: jwtOptions.disabledRules,
+    maxExpirySeconds: jwtOptions.maxExpirySeconds,
+  });
+  for (const jwtf of jwtFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === jwtf.fileLocation && f.lineStart === jwtf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === jwtf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === jwtf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        jwtf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = jwtf;
+    } else {
+      allFindings.push(jwtf);
+    }
+  }
+
+  onProgress({
+    phase: "enriching",
+    scannedFiles: totalFiles,
+    totalFiles,
+    vulnerabilitiesFound: allFindings.length,
+    progress: 90,
+  });
+
+  allFindings.forEach((f) => {
+    f.fingerprint = computeFingerprint(repositoryId, f.fileLocation, f.type, f.codeSnippet);
+  });
+
+  const now = new Date();
+  if (repositoryId) {
+    await handleExpiredDismissals(repositoryId, allFindings, now, {
+      prismaClient: prisma,
+      repoFullName: repositoryFullName,
+      userId,
+    });
+  }
+
+  const suppressedFingerprints = new Set<string>();
+  if (repositoryId) {
+    const dismissed = await prisma.findingTriage.findMany({
+      where: {
+        repositoryId,
+        ...activeSuppressionWhere(now),
+      },
+      select: { fingerprint: true },
+    });
+    dismissed.forEach((t: { fingerprint: string }) => suppressedFingerprints.add(t.fingerprint));
+  }
+
+  const nonDismissedFindings = allFindings.filter(
+    (f) => !f.fingerprint || !suppressedFingerprints.has(f.fingerprint),
+  );
+
+  let activeFindings = nonDismissedFindings;
+  let ruleSuppressedFindings: EnrichedScanFinding[] = [];
+
+  try {
+    const activeRules = await getActiveSuppressionRules(new Date());
+    if (activeRules.length > 0) {
+      const suppressionEval = evaluateSuppressionRules(
+        nonDismissedFindings,
+        activeRules,
+        repositoryId,
+        new Date(),
+      );
+      activeFindings = suppressionEval.activeFindings;
+      ruleSuppressedFindings = suppressionEval.suppressedFindings;
+
+      if (suppressionEval.ruleMatches.length > 0) {
+        await recordSuppressionRuleEvents(
+          suppressionEval.ruleMatches.map((m) => ({
+            ruleId: m.rule.id,
+            repositoryId,
+            findingFingerprint: m.finding.fingerprint,
+            fileLocation: m.finding.fileLocation,
+          })),
+        );
+      }
+    }
+  } catch (err) {
+    log.error("[ScanEngine] Failed evaluating suppression rules:", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  const enrichedFindings: EnrichedScanFinding[] = [];
+
+  for (let i = 0; i < activeFindings.length; i += AI_ENRICHMENT_CONCURRENCY) {
+    const batch = activeFindings.slice(i, i + AI_ENRICHMENT_CONCURRENCY);
+
+    const batchResults = await Promise.all(
+      batch.map(async (finding): Promise<EnrichedScanFinding> => {
+        if (!enrich) return finding;
+        try {
+          const aiResponse = await developerReceivesAISecurityExplanations({
+            findingType: finding.type,
+            severity: finding.severity,
+            description: finding.description,
+            fileLocation: finding.fileLocation,
+            codeSnippet: finding.codeSnippet || "",
+          });
+          return {
+            ...finding,
+            explanation: maskFindingText(aiResponse.explanation),
+            remediation: maskFindingText(aiResponse.remediationSuggestions),
+            promptInjectionSuspected: aiResponse.promptInjectionSuspected,
+          };
+        } catch (err) {
+          options.assertExecution?.();
+          log.error(`[ScanEngine] Failed to enrich finding:`, {
+            error: err instanceof Error ? err.message : String(err),
+          });
+          console.error(`[ScanEngine] Failed to enrich finding:`, err);
+          return finding;
+        }
+      }),
+    );
+
+    enrichedFindings.push(...batchResults);
+  }
+
+  // #2007: Run verification pass for CRITICAL findings before evaluating gate
+  if (
+    repositoryGateConfig.verifyCritical ||
+    repositoryGateConfig.verifyCriticalFindings ||
+    resolveVerifyCritical(repositoryGateConfig)
+  ) {
+    await verifyCriticalFindings(enrichedFindings, {
+      gateConfig: repositoryGateConfig,
+      fileChanges,
+      policies: (activePolicies as any[]) || [],
+    });
+    for (let j = 0; j < activeFindings.length; j++) {
+      if (enrichedFindings[j]) {
+        activeFindings[j].verificationStatus = enrichedFindings[j].verificationStatus;
+        activeFindings[j].verificationReason = enrichedFindings[j].verificationReason;
+        activeFindings[j].verificationRawResponse = enrichedFindings[j].verificationRawResponse;
       }
     }
   }
 
-  const paths = parsePathRules(gateObj.paths);
-  const rawPolicyScopes = root.policyScopes ?? gateObj.policyScopes;
-  const { scopes: policyScopes } = parsePolicyScopes(rawPolicyScopes);
+  options.assertExecution?.();
+  if (report || persist) await assertCurrentHead();
 
-  const rawConfidenceObj =
-    root.confidence && typeof root.confidence === "object" && !Array.isArray(root.confidence)
-      ? (root.confidence as Record<string, unknown>)
-      : undefined;
+  let decision = iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
 
-  const rawMinConfidence =
-    rawConfidenceObj?.minCommentConfidence ??
-    rawConfidenceObj?.minConfidence ??
-    root.minCommentConfidence ??
-    root.minConfidence ??
-    gateObj.minCommentConfidence ??
-    gateObj.minConfidence;
+  // #2094: Evaluate break-glass emergency override label
+  let overrideResult: OverrideEvaluationResult = { isOverridden: false, status: "NO_OVERRIDE" };
+  const breakglassConfig = resolveBreakglassConfig(repositoryGateConfig);
+  const { owner, repo } = splitRepositoryFullName(repositoryFullName);
 
-  let minCommentConfidence = DEFAULT_GATE_CONFIG.minCommentConfidence;
-  if (rawMinConfidence !== undefined) {
-    const parsedConf = parseConfidence(rawMinConfidence);
-    if (parsedConf !== null) {
-      minCommentConfidence = parsedConf;
-    } else {
-      console.warn(
-        `[GateConfig] Unknown minCommentConfidence '${String(rawMinConfidence)}'; using default ${minCommentConfidence}.`,
-      );
-    }
-  }
+  if (breakglassConfig.enabled) {
+    try {
+      // Fetch labels and comments for PR from GitHub API if available
+      let prLabels: string[] = [];
+      let prComments: Array<{
+        author: string;
+        body: string;
+        createdAt: string | Date;
+        authorAssociation?: string;
+      }> = [];
 
-  const rawFilterBlocking =
-    rawConfidenceObj?.filterBlocking ??
-    rawConfidenceObj?.filterBlockingByConfidence ??
-    root.filterBlocking ??
-    gateObj.filterBlocking;
-  const filterBlocking = typeof rawFilterBlocking === "boolean" ? rawFilterBlocking : false;
-
-  const rawIgnoreObj =
-    root.ignore && typeof root.ignore === "object" && !Array.isArray(root.ignore)
-      ? (root.ignore as Record<string, unknown>)
-      : undefined;
-
-  const rawScannerObj =
-    root.scanner && typeof root.scanner === "object" && !Array.isArray(root.scanner)
-      ? (root.scanner as Record<string, unknown>)
-      : undefined;
-
-  const rawIncludeDefaults =
-    root.includeDefaults ??
-    gateObj.includeDefaults ??
-    rawIgnoreObj?.includeDefaults ??
-    rawScannerObj?.includeDefaults;
-
-  const includeDefaults = typeof rawIncludeDefaults === "boolean" ? rawIncludeDefaults : undefined;
-
-  const rawForceInclude =
-    root.forceInclude ??
-    gateObj.forceInclude ??
-    rawIgnoreObj?.forceInclude ??
-    rawScannerObj?.forceInclude;
-
-  const forceInclude: string[] = [];
-  if (Array.isArray(rawForceInclude)) {
-    for (const item of rawForceInclude) {
-      if (typeof item === "string" && item.trim()) {
-        forceInclude.push(item.trim());
-      }
-    }
-  }
-
-  const rawTimeoutBudget =
-    root.timeoutBudget ??
-    root.timeoutBudgetSeconds ??
-    rawScannerObj?.timeoutBudget ??
-    rawScannerObj?.timeoutBudgetSeconds ??
-    gateObj.timeoutBudget ??
-    gateObj.timeoutBudgetSeconds;
-
-  let timeoutBudget: number | undefined = undefined;
-  if (rawTimeoutBudget !== undefined && rawTimeoutBudget !== null) {
-    const num =
-      typeof rawTimeoutBudget === "number"
-        ? rawTimeoutBudget
-        : Number(String(rawTimeoutBudget).trim());
-    if (Number.isInteger(num) && num > 0) {
-      timeoutBudget = num;
-    } else {
-      console.warn(
-        `[GateConfig] Invalid timeoutBudget value '${String(rawTimeoutBudget)}' (expected positive integer in seconds); ignoring.`,
-      );
-    }
-  }
-
-  const rawRequestTimeout =
-    root.requestTimeout ??
-    root.requestTimeoutSeconds ??
-    rawScannerObj?.requestTimeout ??
-    rawScannerObj?.requestTimeoutSeconds ??
-    gateObj.requestTimeout ??
-    gateObj.requestTimeoutSeconds;
-
-  let requestTimeout: number | undefined = undefined;
-  if (rawRequestTimeout !== undefined && rawRequestTimeout !== null) {
-    const num =
-      typeof rawRequestTimeout === "number"
-        ? rawRequestTimeout
-        : Number(String(rawRequestTimeout).trim());
-    if (Number.isInteger(num) && num > 0) {
-      requestTimeout = num;
-    } else {
-      console.warn(
-        `[GateConfig] Invalid requestTimeout value '${String(rawRequestTimeout)}' (expected positive integer in seconds); ignoring.`,
-      );
-    }
-  }
-
-  const rawSkipDrafts = root.skipDrafts ?? gateObj.skipDrafts;
-  let skipDrafts: boolean | undefined = undefined;
-  if (rawSkipDrafts !== undefined) {
-    if (typeof rawSkipDrafts === "boolean") {
-      skipDrafts = rawSkipDrafts;
-    } else {
-      console.warn(
-        `[GateConfig] Unknown skipDrafts value '${String(rawSkipDrafts)}' (expected boolean); ignoring.`,
-      );
-    }
-  }
-
-  const rawSkipAuthors = root.skipAuthors ?? gateObj.skipAuthors;
-  let skipAuthors: string[] | undefined = undefined;
-  if (rawSkipAuthors !== undefined) {
-    if (Array.isArray(rawSkipAuthors)) {
-      const parsedAuthors: string[] = [];
-      for (const item of rawSkipAuthors) {
-        if (typeof item === "string" && item.trim()) {
-          parsedAuthors.push(item.trim());
-        } else if (item !== undefined && item !== null) {
-          console.warn(
-            `[GateConfig] Invalid skipAuthors entry '${String(item)}' (expected string); ignoring.`,
+      if (octokit?.rest?.issues?.get) {
+        const issueRes = await octokit.rest.issues.get({ owner, repo, issue_number: prNumber });
+        if (issueRes?.data?.labels) {
+          prLabels = issueRes.data.labels.map((l: any) =>
+            typeof l === "string" ? l : l.name || "",
           );
         }
       }
-      if (parsedAuthors.length > 0) {
-        skipAuthors = parsedAuthors;
-      }
-    } else {
-      console.warn(
-        `[GateConfig] Invalid skipAuthors value '${String(rawSkipAuthors)}' (expected array of strings); ignoring.`,
-      );
-    }
-  }
 
-  const rawVerifyCritical =
-    root.verifyCritical ??
-    root.verifyCriticalFindings ??
-    rawScannerObj?.verifyCritical ??
-    rawScannerObj?.verifyCriticalFindings ??
-    gateObj.verifyCritical ??
-    gateObj.verifyCriticalFindings;
-
-  let verifyCritical: boolean | undefined = undefined;
-  if (rawVerifyCritical !== undefined) {
-    if (typeof rawVerifyCritical === "boolean") {
-      verifyCritical = rawVerifyCritical;
-    } else {
-      console.warn(
-        `[GateConfig] Unknown verifyCritical value '${String(rawVerifyCritical)}' (expected boolean); ignoring.`,
-      );
-    }
-  }
-
-  const rawMaxVerificationCalls =
-    root.maxVerificationCalls ??
-    rawScannerObj?.maxVerificationCalls ??
-    gateObj.maxVerificationCalls;
-
-  let maxVerificationCalls: number | undefined = undefined;
-  if (rawMaxVerificationCalls !== undefined && rawMaxVerificationCalls !== null) {
-    const num =
-      typeof rawMaxVerificationCalls === "number"
-        ? rawMaxVerificationCalls
-        : Number(String(rawMaxVerificationCalls).trim());
-    if (Number.isInteger(num) && num > 0) {
-      maxVerificationCalls = Math.min(num, MAX_VERIFICATION_CALLS_LIMIT);
-    } else {
-      console.warn(
-        `[GateConfig] Invalid maxVerificationCalls value '${String(rawMaxVerificationCalls)}' (expected positive integer); ignoring.`,
-      );
-    }
-  }
-
-  const rawContextLines = root.contextLines ?? rawScannerObj?.contextLines ?? gateObj.contextLines;
-  let contextLines: number | undefined = undefined;
-  if (rawContextLines !== undefined && rawContextLines !== null) {
-    const num =
-      typeof rawContextLines === "number"
-        ? rawContextLines
-        : Number(String(rawContextLines).trim());
-    if (Number.isInteger(num)) {
-      if (num < MIN_CONTEXT_LINES) {
-        console.warn(
-          `[GateConfig] contextLines value ${num} is below minimum ${MIN_CONTEXT_LINES}; clamping to ${MIN_CONTEXT_LINES}.`,
-        );
-        contextLines = MIN_CONTEXT_LINES;
-      } else if (num > MAX_CONTEXT_LINES) {
-        console.warn(
-          `[GateConfig] contextLines value ${num} exceeds maximum ${MAX_CONTEXT_LINES}; capping at ${MAX_CONTEXT_LINES}.`,
-        );
-        contextLines = MAX_CONTEXT_LINES;
-      } else {
-        contextLines = num;
-      }
-    } else {
-      console.warn(
-        `[GateConfig] Invalid contextLines value '${String(rawContextLines)}' (expected integer between ${MIN_CONTEXT_LINES} and ${MAX_CONTEXT_LINES}); ignoring.`,
-      );
-    }
-  }
-
-  const rawSuggestions =
-    root.suggestions ??
-    root.suggestedChanges ??
-    (root as Record<string, unknown>).inlineComments ??
-    gateObj.suggestions ??
-    gateObj.suggestedChanges ??
-    (gateObj as Record<string, unknown>).inlineComments;
-
-  let suggestions: GateConfig["suggestions"] = undefined;
-  if (rawSuggestions !== undefined) {
-    if (typeof rawSuggestions === "boolean") {
-      suggestions = rawSuggestions;
-    } else if (
-      typeof rawSuggestions === "object" &&
-      rawSuggestions !== null &&
-      !Array.isArray(rawSuggestions)
-    ) {
-      suggestions = rawSuggestions as {
-        enabled?: boolean;
-        maxSuggestions?: number;
-        limit?: number;
-        maxInlineComments?: number;
-        maxComments?: number;
-      };
-    }
-  }
-
-  const rawRules = root.rules ?? gateObj.rules;
-  const rawRulesObj =
-    rawRules && typeof rawRules === "object" && !Array.isArray(rawRules)
-      ? (rawRules as Record<string, unknown>)
-      : undefined;
-
-  let iacRulesEnabled: boolean | undefined = undefined;
-  const rawIac = root.iac ?? gateObj.iac ?? rawRulesObj?.iac;
-  if (rawIac === false) {
-    iacRulesEnabled = false;
-  } else if (typeof rawIac === "object" && rawIac !== null && !Array.isArray(rawIac)) {
-    if ((rawIac as Record<string, unknown>).enabled === false) {
-      iacRulesEnabled = false;
-    }
-  }
-
-  let patternRulesEnabled: boolean | undefined = undefined;
-  const rawPatterns =
-    root.patterns ??
-    (root as Record<string, unknown>).patternRules ??
-    gateObj.patterns ??
-    (gateObj as Record<string, unknown>).patternRules ??
-    rawRulesObj?.patterns ??
-    (rawRulesObj as Record<string, unknown>)?.patternRules;
-  if (rawPatterns === false || gateObj.patternRulesEnabled === false) {
-    patternRulesEnabled = false;
-  } else if (
-    typeof rawPatterns === "object" &&
-    rawPatterns !== null &&
-    !Array.isArray(rawPatterns)
-  ) {
-    if ((rawPatterns as Record<string, unknown>).enabled === false) {
-      patternRulesEnabled = false;
-    }
-  }
-
-  let unicodeRulesEnabled: boolean | undefined = undefined;
-  const rawUnicode =
-    root.unicode ??
-    (root as Record<string, unknown>).unicodeRules ??
-    gateObj.unicode ??
-    (gateObj as Record<string, unknown>).unicodeRules ??
-    rawRulesObj?.unicode ??
-    (rawRulesObj as Record<string, unknown>)?.unicodeRules;
-  if (rawUnicode === false || gateObj.unicodeRulesEnabled === false) {
-    unicodeRulesEnabled = false;
-  } else if (typeof rawUnicode === "object" && rawUnicode !== null && !Array.isArray(rawUnicode)) {
-    if ((rawUnicode as Record<string, unknown>).enabled === false) {
-      unicodeRulesEnabled = false;
-    }
-  }
-
-  let ssrfRulesEnabled: boolean | undefined = undefined;
-  const rawSsrf =
-    root.ssrf ??
-    (root as Record<string, unknown>).ssrfRules ??
-    gateObj.ssrf ??
-    (gateObj as Record<string, unknown>).ssrfRules ??
-    rawRulesObj?.ssrf ??
-    (rawRulesObj as Record<string, unknown>)?.ssrfRules;
-  if (rawSsrf === false || gateObj.ssrfRulesEnabled === false) {
-    ssrfRulesEnabled = false;
-  } else if (typeof rawSsrf === "object" && rawSsrf !== null && !Array.isArray(rawSsrf)) {
-    if ((rawSsrf as Record<string, unknown>).enabled === false) {
-      ssrfRulesEnabled = false;
-    }
-  }
-
-  let openRedirectRulesEnabled: boolean | undefined = undefined;
-  const rawOpenRedirect =
-    root.openRedirect ??
-    (root as Record<string, unknown>).openRedirectRules ??
-    gateObj.openRedirect ??
-    (gateObj as Record<string, unknown>).openRedirectRules ??
-    rawRulesObj?.openRedirect ??
-    (rawRulesObj as Record<string, unknown>)?.openRedirectRules;
-  if (rawOpenRedirect === false || gateObj.openRedirectRulesEnabled === false) {
-    openRedirectRulesEnabled = false;
-  } else if (
-    typeof rawOpenRedirect === "object" &&
-    rawOpenRedirect !== null &&
-    !Array.isArray(rawOpenRedirect)
-  ) {
-    if ((rawOpenRedirect as Record<string, unknown>).enabled === false) {
-      openRedirectRulesEnabled = false;
-    }
-  }
-
-  let corsCookieRulesEnabled: boolean | undefined = undefined;
-  const rawCorsCookie =
-    root.corsCookie ??
-    (root as Record<string, unknown>).corsCookieRules ??
-    (root as Record<string, unknown>).cors ??
-    gateObj.corsCookie ??
-    (gateObj as Record<string, unknown>).corsCookieRules ??
-    (gateObj as Record<string, unknown>).cors ??
-    rawRulesObj?.corsCookie ??
-    (rawRulesObj as Record<string, unknown>)?.corsCookieRules ??
-    (rawRulesObj as Record<string, unknown>)?.cors;
-  if (rawCorsCookie === false || gateObj.corsCookieRulesEnabled === false) {
-    corsCookieRulesEnabled = false;
-  } else if (
-    typeof rawCorsCookie === "object" &&
-    rawCorsCookie !== null &&
-    !Array.isArray(rawCorsCookie)
-  ) {
-    if ((rawCorsCookie as Record<string, unknown>).enabled === false) {
-      corsCookieRulesEnabled = false;
-    }
-  }
-
-  let defaultCredentialRulesEnabled: boolean | undefined = undefined;
-  const rawDefaultCreds =
-    (root as Record<string, unknown>).defaultCredentials ??
-    (root as Record<string, unknown>).defaultCredentialRules ??
-    (gateObj as Record<string, unknown>).defaultCredentials ??
-    (gateObj as Record<string, unknown>).defaultCredentialRules ??
-    (rawRulesObj as Record<string, unknown>)?.defaultCredentials ??
-    (rawRulesObj as Record<string, unknown>)?.defaultCredentialRules;
-  if (rawDefaultCreds === false || gateObj.defaultCredentialRulesEnabled === false) {
-    defaultCredentialRulesEnabled = false;
-  } else if (
-    typeof rawDefaultCreds === "object" &&
-    rawDefaultCreds !== null &&
-    !Array.isArray(rawDefaultCreds)
-  ) {
-    if ((rawDefaultCreds as Record<string, unknown>).enabled === false) {
-      defaultCredentialRulesEnabled = false;
-    }
-  }
-
-  let errorStackDebugRulesEnabled: boolean | undefined = undefined;
-  const rawErrorStackDebug =
-    root.errorStackDebug ??
-    (root as Record<string, unknown>).errorStackDebugRules ??
-    (root as Record<string, unknown>).errorStack ??
-    (root as Record<string, unknown>).errorExposure ??
-    gateObj.errorStackDebug ??
-    (gateObj as Record<string, unknown>).errorStackDebugRules ??
-    (gateObj as Record<string, unknown>).errorStack ??
-    (gateObj as Record<string, unknown>).errorExposure ??
-    rawRulesObj?.errorStackDebug ??
-    (rawRulesObj as Record<string, unknown>)?.errorStackDebugRules ??
-    (rawRulesObj as Record<string, unknown>)?.errorStack ??
-    (rawRulesObj as Record<string, unknown>)?.errorExposure;
-  if (rawErrorStackDebug === false || gateObj.errorStackDebugRulesEnabled === false) {
-    errorStackDebugRulesEnabled = false;
-  } else if (
-    typeof rawErrorStackDebug === "object" &&
-    rawErrorStackDebug !== null &&
-    !Array.isArray(rawErrorStackDebug)
-  ) {
-    if ((rawErrorStackDebug as Record<string, unknown>).enabled === false) {
-      errorStackDebugRulesEnabled = false;
-    }
-  }
-
-  let redosRulesEnabled: boolean | undefined = undefined;
-  const rawRedos =
-    root.redos ??
-    (root as Record<string, unknown>).redosRules ??
-    gateObj.redos ??
-    (gateObj as Record<string, unknown>).redosRules ??
-    rawRulesObj?.redos ??
-    (rawRulesObj as Record<string, unknown>)?.redosRules;
-  if (rawRedos === false || gateObj.redosRulesEnabled === false) {
-    redosRulesEnabled = false;
-  } else if (typeof rawRedos === "object" && rawRedos !== null && !Array.isArray(rawRedos)) {
-    if ((rawRedos as Record<string, unknown>).enabled === false) {
-      redosRulesEnabled = false;
-    }
-  }
-
-  let pathTraversalRulesEnabled: boolean | undefined = undefined;
-  const rawPathTraversal =
-    root.pathTraversal ??
-    (root as Record<string, unknown>).pathTraversalRules ??
-    (root as Record<string, unknown>).zipSlip ??
-    gateObj.pathTraversal ??
-    (gateObj as Record<string, unknown>).pathTraversalRules ??
-    (gateObj as Record<string, unknown>).zipSlip ??
-    rawRulesObj?.pathTraversal ??
-    (rawRulesObj as Record<string, unknown>)?.pathTraversalRules ??
-    (rawRulesObj as Record<string, unknown>)?.zipSlip;
-  if (rawPathTraversal === false || gateObj.pathTraversalRulesEnabled === false) {
-    pathTraversalRulesEnabled = false;
-  } else if (
-    typeof rawPathTraversal === "object" &&
-    rawPathTraversal !== null &&
-    !Array.isArray(rawPathTraversal)
-  ) {
-    if ((rawPathTraversal as Record<string, unknown>).enabled === false) {
-      pathTraversalRulesEnabled = false;
-    }
-  }
-
-  // #2134: rules.jwt / rules.jwtRules configuration
-  let jwtRulesEnabled: boolean | undefined = undefined;
-  let jwtMaxExpirySeconds: number | undefined = undefined;
-  const rawJwt = rawRulesObj?.jwt ?? rawRulesObj?.jwtRules;
-  if (typeof rawJwt === "boolean") {
-    jwtRulesEnabled = rawJwt;
-  } else if (rawJwt && typeof rawJwt === "object" && !Array.isArray(rawJwt)) {
-    const jwtObj = rawJwt as Record<string, unknown>;
-    if (typeof jwtObj.enabled === "boolean") {
-      jwtRulesEnabled = jwtObj.enabled;
-    }
-    const rawLimit = jwtObj.maxExpirySeconds ?? jwtObj.maxExpiry;
-    if (typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0) {
-      jwtMaxExpirySeconds = Math.floor(rawLimit);
-    } else if (typeof rawLimit === "string") {
-      const parsedLimit = parseJwtDurationSeconds(rawLimit);
-      if (parsedLimit !== null && Number.isFinite(parsedLimit) && parsedLimit > 0) {
-        jwtMaxExpirySeconds = Math.floor(parsedLimit);
-      }
-    }
-  }
-
-  const unicodeAllowPatternsSet = new Set<string>();
-  const collectAllowPatterns = (arr: unknown) => {
-    if (Array.isArray(arr)) {
-      for (const item of arr) {
-        if (typeof item === "string" && item.trim()) {
-          unicodeAllowPatternsSet.add(item.trim());
+      if (octokit?.rest?.issues?.listComments) {
+        const commentsRes = await octokit.rest.issues.listComments({
+          owner,
+          repo,
+          issue_number: prNumber,
+          per_page: 50,
+        });
+        if (Array.isArray(commentsRes?.data)) {
+          prComments = commentsRes.data.map((c: any) => ({
+            author: c.user?.login || "",
+            body: c.body || "",
+            createdAt: c.created_at,
+            authorAssociation: c.author_association,
+          }));
         }
       }
-    }
-  };
-  if (typeof rawUnicode === "object" && rawUnicode !== null && !Array.isArray(rawUnicode)) {
-    collectAllowPatterns((rawUnicode as Record<string, unknown>).allowPatterns);
-    collectAllowPatterns((rawUnicode as Record<string, unknown>).allow);
-  }
-  collectAllowPatterns((root as Record<string, unknown>).unicodeAllowPatterns);
-  collectAllowPatterns(gateObj.unicodeAllowPatterns);
-  const unicodeAllowPatterns =
-    unicodeAllowPatternsSet.size > 0 ? Array.from(unicodeAllowPatternsSet) : undefined;
 
-  const disabledRulesSet = new Set<string>();
-  const collectRules = (arr: unknown) => {
-    if (Array.isArray(arr)) {
-      for (const item of arr) {
-        if (typeof item === "string" && item.trim()) {
-          disabledRulesSet.add(item.trim());
-        }
+      overrideResult = evaluateBreakglassOverride(
+        {
+          labels: prLabels,
+          comments: prComments,
+          currentHeadSha: headSha,
+          sender: { login: userId || "" },
+        },
+        breakglassConfig,
+      );
+
+      if (overrideResult.isOverridden) {
+        decision = "PASS";
+        await recordOverrideAuditLog({
+          repositoryId,
+          repositoryFullName,
+          prNumber,
+          actor: overrideResult.actor || userId || "unknown",
+          reason: overrideResult.reason || "Emergency release override",
+          headSha,
+          expiresAt: overrideResult.expiresAt || new Date(Date.now() + 2 * 60 * 60 * 1000),
+        });
       }
+    } catch (overrideErr) {
+      console.warn("[ScanEngine] Error evaluating break-glass override:", overrideErr);
     }
-  };
-
-  collectRules(root.disabledRules);
-  collectRules(gateObj.disabledRules);
-  collectRules(rawRulesObj?.disabled);
-  collectRules(rawRulesObj?.disabledRules);
-
-  if (typeof rawIac === "object" && rawIac !== null && !Array.isArray(rawIac)) {
-    collectRules((rawIac as Record<string, unknown>).disabled);
-    collectRules((rawIac as Record<string, unknown>).disabledRules);
   }
 
-  if (typeof rawPatterns === "object" && rawPatterns !== null && !Array.isArray(rawPatterns)) {
-    collectRules((rawPatterns as Record<string, unknown>).disabled);
-    collectRules((rawPatterns as Record<string, unknown>).disabledRules);
-  }
+  const analyzedFilesCount = reusedFromCache ? totalFiles : allAnalyzedFiles.length;
+  const zeroScanReason =
+    analyzedFilesCount === 0 ? getZeroScanReason(fileChanges, customIgnores) : undefined;
 
-  if (typeof rawUnicode === "object" && rawUnicode !== null && !Array.isArray(rawUnicode)) {
-    collectRules((rawUnicode as Record<string, unknown>).disabled);
-    collectRules((rawUnicode as Record<string, unknown>).disabledRules);
-  }
+  onProgress({
+    phase: "posting",
+    scannedFiles: totalFiles,
+    totalFiles,
+    vulnerabilitiesFound: enrichedFindings.length,
+    progress: 95,
+  });
 
-  if (typeof rawSsrf === "object" && rawSsrf !== null && !Array.isArray(rawSsrf)) {
-    collectRules((rawSsrf as Record<string, unknown>).disabled);
-    collectRules((rawSsrf as Record<string, unknown>).disabledRules);
-  }
+  if (report) {
+    try {
+      const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+      const gateSummary = formatGateSummaryLine(repositoryGateConfig);
 
-  if (
-    typeof rawOpenRedirect === "object" &&
-    rawOpenRedirect !== null &&
-    !Array.isArray(rawOpenRedirect)
-  ) {
-    collectRules((rawOpenRedirect as Record<string, unknown>).disabled);
-    collectRules((rawOpenRedirect as Record<string, unknown>).disabledRules);
-  }
+      const checkNoticeParts: string[] = [];
+      if (gateSummary) checkNoticeParts.push(gateSummary);
+      if (allSkippedFiles.length > 0) {
+        checkNoticeParts.push(
+          `⚠️ ${allSkippedFiles.length} file(s) were not scanned (oversized or scan deadline exceeded).`,
+        );
+      }
+      const checkNotice = checkNoticeParts.length > 0 ? checkNoticeParts.join("\n\n") : undefined;
 
-  if (
-    typeof rawCorsCookie === "object" &&
-    rawCorsCookie !== null &&
-    !Array.isArray(rawCorsCookie)
-  ) {
-    collectRules((rawCorsCookie as Record<string, unknown>).disabled);
-    collectRules((rawCorsCookie as Record<string, unknown>).disabledRules);
-  }
+      const isPartialScan = budgetExceeded || allSkippedFiles.length > 0;
 
-  if (
-    typeof rawDefaultCreds === "object" &&
-    rawDefaultCreds !== null &&
-    !Array.isArray(rawDefaultCreds)
-  ) {
-    collectRules((rawDefaultCreds as Record<string, unknown>).disabled);
-    collectRules((rawDefaultCreds as Record<string, unknown>).disabledRules);
-  }
+      options.assertExecution?.();
+      await postScanCheckRun(octokit as any, {
+        owner,
+        repo,
+        headSha,
+        decision,
+        findingsCount: enrichedFindings.length,
+        fileCount: analyzedFilesCount,
+        emptyReason: analyzedFilesCount === 0 ? zeroScanReason : undefined,
+        notice: checkNotice,
+        findings: enrichedFindings,
+        isPartial: isPartialScan,
+        unscannedFiles: allSkippedFiles,
+        conclusion: overrideResult.isOverridden ? "success" : isPartialScan ? "neutral" : undefined,
+        isOverridden: overrideResult.isOverridden,
+        overrideReason: overrideResult.reason,
+        overrideActor: overrideResult.actor,
+      });
 
-  if (
-    typeof rawErrorStackDebug === "object" &&
-    rawErrorStackDebug !== null &&
-    !Array.isArray(rawErrorStackDebug)
-  ) {
-    collectRules((rawErrorStackDebug as Record<string, unknown>).disabled);
-    collectRules((rawErrorStackDebug as Record<string, unknown>).disabledRules);
-  }
+      const expiredRules = repositoryIgnoreConfig.expiredRules ?? [];
+      const previouslyDismissedCount = allFindings.length - nonDismissedFindings.length;
 
-  if (typeof rawRedos === "object" && rawRedos !== null && !Array.isArray(rawRedos)) {
-    collectRules((rawRedos as Record<string, unknown>).disabled);
-    collectRules((rawRedos as Record<string, unknown>).disabledRules);
-  }
+      const minConfidence = repositoryGateConfig.minCommentConfidence ?? "MEDIUM";
+      const visibleFindings = enrichedFindings.filter((f) =>
+        isConfidenceAtLeast(f.confidence, minConfidence),
+      );
+      const hiddenByConfidenceCount = enrichedFindings.length - visibleFindings.length;
 
-  if (
-    typeof rawPathTraversal === "object" &&
-    rawPathTraversal !== null &&
-    !Array.isArray(rawPathTraversal)
-  ) {
-    collectRules((rawPathTraversal as Record<string, unknown>).disabled);
-    collectRules((rawPathTraversal as Record<string, unknown>).disabledRules);
-  }
-
-  if (typeof rawJwt === "object" && rawJwt !== null && !Array.isArray(rawJwt)) {
-    collectRules((rawJwt as Record<string, unknown>).disabled);
-    collectRules((rawJwt as Record<string, unknown>).disabledRules);
-  }
-
-  if (rawRulesObj) {
-    for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
-        val === false &&
-        key !== "iac" &&
-        key !== "patterns" &&
-        key !== "patternRules" &&
-        key !== "unicode" &&
-        key !== "unicodeRules" &&
-        key !== "ssrf" &&
-        key !== "ssrfRules" &&
-        key !== "openRedirect" &&
-        key !== "openRedirectRules" &&
-        key !== "corsCookie" &&
-        key !== "corsCookieRules" &&
-        key !== "cors" &&
-        key !== "defaultCredentials" &&
-        key !== "defaultCredentialRules" &&
-        key !== "errorStackDebug" &&
-        key !== "errorStackDebugRules" &&
-        key !== "errorStack" &&
-        key !== "errorExposure" &&
-        key !== "redos" &&
-        key !== "redosRules" &&
-        key !== "pathTraversal" &&
-        key !== "pathTraversalRules" &&
-        key !== "zipSlip" &&
-        key !== "jwt" &&
-        key !== "jwtRules"
+        enrichedFindings.length > 0 ||
+        allSkippedFiles.length > 0 ||
+        expiredRules.length > 0 ||
+        ruleSuppressedFindings.length > 0 ||
+        analyzedFilesCount === 0 ||
+        defaultSkippedCount > 0
       ) {
-        disabledRulesSet.add(key);
-      }
-    }
-  }
+        const scanTime = new Date().toISOString();
+        let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
+        if (typeof formatScanMetadata === "function") {
+          body += formatScanMetadata({ commitSha: headSha, scanTime });
+        } else {
+          if (headSha) {
+            body += `Scanned commit: \`${headSha}\`\n`;
+          }
+          body += `Scan time: \`${scanTime}\`\n\n`;
+        }
+        if (enrichedFindings.length > 0) {
+          if (overrideResult.isOverridden) {
+            body += `> ⚠️ **SECURITY GATE OVERRIDDEN** by @${overrideResult.actor || "authorized-user"}\n> **Reason:** ${overrideResult.reason}\n> **Expires:** ${overrideResult.expiresAt?.toISOString() || "in 2 hours"}\n\n`;
+          }
+          body += `⚠️ Detected **${enrichedFindings.length}** potential issues matching your code policies.\n\n`;
+        } else if (analyzedFilesCount === 0) {
+          body += `⚪ Nothing to scan: ${zeroScanReason}.\n\n`;
+        } else {
+          body += `✅ No security vulnerabilities detected in scanned files.\n\n`;
+        }
 
-  const disabledRules = disabledRulesSet.size > 0 ? Array.from(disabledRulesSet) : undefined;
+        if (defaultSkippedCount > 0) {
+          body += `ℹ️ **${defaultSkippedCount} file${defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.\n\n`;
+        }
 
-  const rawLicenses = root.licenses ?? gateObj.licenses ?? rawRulesObj?.licenses;
-  let licenses: GateConfig["licenses"] = undefined;
-  if (rawLicenses && typeof rawLicenses === "object" && !Array.isArray(rawLicenses)) {
-    const licObj = rawLicenses as Record<string, unknown>;
-    const allowArr = Array.isArray(licObj.allow)
-      ? (licObj.allow as string[])
-      : Array.isArray(licObj.allowList)
-        ? (licObj.allowList as string[])
-        : undefined;
-    const denyArr = Array.isArray(licObj.deny)
-      ? (licObj.deny as string[])
-      : Array.isArray(licObj.denyList)
-        ? (licObj.denyList as string[])
-        : undefined;
+        if (hiddenByConfidenceCount > 0) {
+          body += `🛡️ **${hiddenByConfidenceCount} lower-confidence finding${hiddenByConfidenceCount === 1 ? "" : "s"}** below the \`${minConfidence}\` confidence threshold ${hiddenByConfidenceCount === 1 ? "was" : "were"} hidden from this comment (all findings remain visible in dashboard).\n\n`;
+        }
 
-    licenses = {
-      ...(typeof licObj.enabled === "boolean" ? { enabled: licObj.enabled } : {}),
-      ...(allowArr ? { allowList: allowArr.map(String) } : {}),
-      ...(denyArr ? { denyList: denyArr.map(String) } : {}),
-      ...(typeof licObj.reportUnknown === "boolean" ? { reportUnknown: licObj.reportUnknown } : {}),
-      ...(licObj.packageOverrides && typeof licObj.packageOverrides === "object"
-        ? { packageOverrides: licObj.packageOverrides as Record<string, string> }
-        : {}),
-    };
-  }
+        if (expiredRules.length > 0) {
+          body += `### ⚠️ Expired Ignore Rules (${expiredRules.length})\n\n`;
+          expiredRules.forEach((rule) => {
+            const reasonText = rule.reason ? ` — reason: ${rule.reason}` : "";
+            body += `- ⚠️ ignore rule \`${rule.pattern}\` expired on ${rule.expires}${reasonText}\n`;
+          });
+          body += `\n`;
+        }
 
-  const parseOverrideBlock = (raw: unknown): BreakglassOverrideConfig | undefined => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-    const bgObj = raw as Record<string, unknown>;
-    return {
-      ...(typeof bgObj.enabled === "boolean" ? { enabled: bgObj.enabled } : {}),
-      ...(typeof bgObj.label === "string" ? { label: bgObj.label.trim() } : {}),
-      ...(Array.isArray(bgObj.labels) ? { labels: bgObj.labels.map(String) } : {}),
-      ...(Array.isArray(bgObj.allowedRoles)
-        ? { allowedRoles: bgObj.allowedRoles.map(String) }
-        : {}),
-      ...(Array.isArray(bgObj.allowedUsers)
-        ? { allowedUsers: bgObj.allowedUsers.map(String) }
-        : {}),
-      ...(typeof bgObj.expiresInMinutes === "number"
-        ? { expiresInMinutes: bgObj.expiresInMinutes }
-        : {}),
-      ...(typeof bgObj.revokeOnNewCommits === "boolean"
-        ? { revokeOnNewCommits: bgObj.revokeOnNewCommits }
-        : {}),
-      ...(typeof bgObj.requireReason === "boolean" ? { requireReason: bgObj.requireReason } : {}),
-    };
-  };
+        if (appliedPolicyScopes.length > 0) {
+          body += formatAppliedScopesSection(appliedPolicyScopes);
+        }
 
-  const breakglass = parseOverrideBlock(root.breakglass ?? gateObj.breakglass);
-  const override = parseOverrideBlock(root.override ?? gateObj.override);
+        if (activePresetSummary.length > 0) {
+          body += `### 🧩 Active Framework Presets (${activePresetSummary.length})\n\n`;
+          for (const preset of activePresetSummary) {
+            body += `- **${preset.name}** (\`${preset.id}\` — ${preset.framework})\n`;
+          }
+          body += `\n`;
+        }
 
-  const rawMaxInline =
-    root.maxInlineComments ??
-    gateObj.maxInlineComments ??
-    (typeof rawSuggestions === "object" && rawSuggestions !== null
-      ? ((rawSuggestions as Record<string, unknown>).maxInlineComments ??
-        (rawSuggestions as Record<string, unknown>).maxComments)
-      : undefined);
+        if (allSkippedFiles.length > 0) {
+          body += `> ⚠️ **${allSkippedFiles.length} file(s) were not scanned** (too large or scan deadline exceeded):\n`;
+          allSkippedFiles.forEach((f) => {
+            body += `> - \`${f.filename}\` (${f.reason})\n`;
+          });
+          body += `\n`;
+        }
 
-  let maxInlineComments: number | undefined = undefined;
-  if (typeof rawMaxInline === "number" && Number.isInteger(rawMaxInline) && rawMaxInline > 0) {
-    maxInlineComments = rawMaxInline;
-  }
+        if (previouslyDismissedCount > 0) {
+          body += `🛡️ **${previouslyDismissedCount} previously dismissed** finding(s) were suppressed for this repository.\n\n`;
+        }
 
-  // #2160: parse IaC exceptions per repository
-  const rawIacObj =
-    typeof root.iac === "object" && root.iac !== null && !Array.isArray(root.iac)
-      ? (root.iac as Record<string, unknown>)
-      : typeof rawRulesObj?.iac === "object" &&
-          rawRulesObj.iac !== null &&
-          !Array.isArray(rawRulesObj.iac)
-        ? (rawRulesObj.iac as Record<string, unknown>)
-        : undefined;
+        if (ruleSuppressedFindings.length > 0) {
+          body += `🛡️ **${ruleSuppressedFindings.length}** finding(s) were suppressed by installation suppression rule(s).\n\n`;
+        }
 
-  const rawIacExceptions = rawIacObj?.exceptions ?? root.iacExceptions ?? gateObj.iacExceptions;
+        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
 
-  const iacExceptions: IacExceptionConfig[] = [];
-  if (Array.isArray(rawIacExceptions)) {
-    for (const item of rawIacExceptions) {
-      if (item && typeof item === "object") {
-        const obj = item as Record<string, unknown>;
-        const reason = typeof obj.reason === "string" ? obj.reason.trim() : "";
-        if (reason) {
-          iacExceptions.push({
-            rule:
-              typeof obj.rule === "string"
-                ? obj.rule.trim()
-                : typeof obj.ruleId === "string"
-                  ? obj.ruleId.trim()
-                  : undefined,
-            file: typeof obj.file === "string" ? obj.file.trim() : undefined,
-            path: typeof obj.path === "string" ? obj.path.trim() : undefined,
-            line: typeof obj.line === "number" ? obj.line : undefined,
-            lines: Array.isArray(obj.lines) ? (obj.lines as number[]) : undefined,
-            reason,
+        visibleFindings.forEach((f) => {
+          body += `#### ${severityBadge(f.severity)} | **${f.type}** in \`${f.fileLocation}\`\n`;
+          const presetName =
+            (f as any).presetName ||
+            extractPresetFromComplianceTags((f as any).complianceTags)?.presetName;
+          if (presetName) {
+            const policyLabel = (f as any).policyName ? ` — \`${(f as any).policyName}\`` : "";
+            body += `**Preset:** ${presetName}${policyLabel}\n\n`;
+          }
+          const findingId = (f as any).id;
+          if (findingId) {
+            body += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${findingId})\n\n`;
+          }
+          const policyInfo = resolvePolicyGuidance(f);
+          const helpUrl = (f as any).helpUrl || policyInfo.helpUrl;
+          const guidance = (f as any).guidance || policyInfo.guidance;
+          if (helpUrl) {
+            body += `📖 [How to fix](${helpUrl})${guidance ? ` — ${guidance}` : ""}\n\n`;
+          }
+          if (f.verificationStatus === "UNVERIFIED") {
+            body += `> ℹ️ **Verification: UNVERIFIED (Non-blocking)**${f.verificationReason ? ` — Reason: ${f.verificationReason}` : ""}\n\n`;
+          } else if (f.verificationStatus === "CONFIRMED") {
+            body += `> 🛡️ **Verification: CONFIRMED**${f.verificationReason ? ` — Reason: ${f.verificationReason}` : ""}\n\n`;
+          }
+          if (f.confidence) {
+            const reasonSuffix = f.confidenceReason ? ` — ${f.confidenceReason}` : "";
+            body += `> **Confidence:** ${f.confidence}${reasonSuffix}\n\n`;
+          }
+          if (f.promptInjectionSuspected) {
+            body += `> ⚠️ **AI explanation may be unreliable for this finding — verify manually.**\n\n`;
+          }
+          body += `> ${f.explanation ?? f.description}\n\n`;
+          body += `---\n\n`;
+        });
+
+        options.assertExecution?.();
+        await upsertSecureFlowComment(octokit, {
+          owner,
+          repo,
+          issueNumber: prNumber,
+          body,
+        });
+
+        // Post suggested changes as inline review comments when enabled (#2005)
+        const suggestionsConfig = resolveSuggestionsConfig(repositoryGateConfig);
+        if (
+          suggestionsConfig.enabled &&
+          fileChanges.length > 0 &&
+          typeof octokit?.rest?.pulls?.createReview === "function"
+        ) {
+          const commentableLinesByFile = new Map<string, Set<number>>();
+          for (const file of fileChanges) {
+            if (file.patch) {
+              commentableLinesByFile.set(
+                file.filename,
+                commentableLineNumbers(parseUnifiedPatch(file.patch)),
+              );
+            }
+          }
+
+          const { inlineComments } = buildInlineReviewComments(
+            enrichedFindings,
+            commentableLinesByFile,
+            { suggestionsConfig },
+          );
+
+          if (inlineComments.length > 0) {
+            options.assertExecution?.();
+            await postSuggestedChangesReview(octokit, {
+              owner,
+              repo,
+              pullNumber: prNumber,
+              commitId: headSha,
+              comments: inlineComments,
+            });
+          }
+        }
+
+        const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig);
+        const createReview = octokit?.rest?.pulls?.createReview;
+        if (prReviewConfig.enabled && typeof createReview === "function") {
+          const isBlockedState =
+            decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
+          options.assertExecution?.();
+          await syncPullRequestReview({
+            client: octokit as any,
+            owner,
+            repo,
+            prNumber,
+            isBlocked: isBlockedState && !overrideResult.isOverridden,
+            findingsCount: enrichedFindings.length,
+            config: prReviewConfig,
+            headSha,
           });
         }
       }
+    } catch (err) {
+      options.assertExecution?.();
+      log.error(`[ScanEngine] Failed to post to GitHub:`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      console.error(`[ScanEngine] Failed to post to GitHub:`, err);
     }
   }
 
-  // #2095: parse pullRequestReview configuration
-  const rawReviewMode = root.pullRequestReview ?? gateObj.pullRequestReview;
-  let pullRequestReview: GateConfig["pullRequestReview"] = undefined;
-  if (rawReviewMode && typeof rawReviewMode === "object" && !Array.isArray(rawReviewMode)) {
-    const rObj = rawReviewMode as Record<string, unknown>;
-    pullRequestReview = {
-      ...(typeof rObj.enabled === "boolean" ? { enabled: rObj.enabled } : {}),
-      ...(rObj.blockedEvent === "COMMENT" || rObj.blockedEvent === "REQUEST_CHANGES"
-        ? { blockedEvent: rObj.blockedEvent }
-        : {}),
-      ...(typeof rObj.dismissOnPass === "boolean" ? { dismissOnPass: rObj.dismissOnPass } : {}),
-      ...(typeof rObj.blockedMessage === "string"
-        ? { blockedMessage: rObj.blockedMessage.trim() }
-        : {}),
-      ...(typeof rObj.passedMessage === "string"
-        ? { passedMessage: rObj.passedMessage.trim() }
-        : {}),
-    };
-  }
+  let persistenceError: string | null = null;
+  let dbPrRecord: any = null;
+  let createdScanResult: any = null;
 
-  // #2166: parse framework policy presets (array of IDs or { [presetId]: boolean })
-  const rawPresets = root.presets ?? gateObj.presets ?? rawRulesObj?.presets;
-  let presets: GateConfig["presets"] = undefined;
-  if (Array.isArray(rawPresets)) {
-    presets = normalizePresetIds(
-      rawPresets.filter((item): item is string => typeof item === "string"),
-    );
-  } else if (rawPresets && typeof rawPresets === "object") {
-    const map: Record<string, boolean> = {};
-    for (const [key, val] of Object.entries(rawPresets as Record<string, unknown>)) {
-      if (typeof val === "boolean") {
-        map[key.trim().toLowerCase()] = val;
-      }
-    }
-    if (Object.keys(map).length > 0) {
-      presets = map;
-    }
-  }
+  if (persist && repositoryId) {
+    try {
+      options.assertExecution?.();
+      const dbPr = await resolvePullRequestRecord({
+        store: prisma.pullRequest as never,
+        fetchPullRequest: (params) => octokit.rest.pulls.get(params) as never,
+        repositoryId,
+        repositoryFullName,
+        prNumber,
+      });
+      dbPrRecord = dbPr;
 
-  // #2167: parse opt-in post-merge default-branch push scan settings
-  const rawPostMergeScan =
-    root.postMergeScan ??
-    root.scanOnPush ??
-    gateObj.postMergeScan ??
-    gateObj.scanOnPush ??
-    rawScannerObj?.postMergeScan ??
-    rawScannerObj?.scanOnPush;
-  const postMergeScan = typeof rawPostMergeScan === "boolean" ? rawPostMergeScan : undefined;
-
-  const rawPostMerge = root.postMerge ?? gateObj.postMerge ?? rawScannerObj?.postMerge;
-  let postMerge: GateConfig["postMerge"] = undefined;
-  if (typeof rawPostMerge === "boolean") {
-    postMerge = rawPostMerge;
-  } else if (rawPostMerge && typeof rawPostMerge === "object" && !Array.isArray(rawPostMerge)) {
-    const pmObj = rawPostMerge as Record<string, unknown>;
-    if (typeof pmObj.enabled === "boolean") {
-      postMerge = { enabled: pmObj.enabled };
-    }
-  }
-
-  return {
-    blockOn,
-    reviewOn,
-    overrides,
-    ...(paths.length > 0 ? { paths } : {}),
-    ...(policyScopes.length > 0 ? { policyScopes } : {}),
-    minCommentConfidence,
-    filterBlocking,
-    ...(includeDefaults !== undefined ? { includeDefaults } : {}),
-    ...(forceInclude.length > 0 ? { forceInclude } : {}),
-    ...(timeoutBudget !== undefined ? { timeoutBudget, timeoutBudgetSeconds: timeoutBudget } : {}),
-    ...(requestTimeout !== undefined
-      ? { requestTimeout, requestTimeoutSeconds: requestTimeout }
-      : {}),
-    ...(skipDrafts !== undefined ? { skipDrafts } : {}),
-    ...(skipAuthors && skipAuthors.length > 0 ? { skipAuthors } : {}),
-    ...(verifyCritical !== undefined
-      ? { verifyCritical, verifyCriticalFindings: verifyCritical }
-      : {}),
-    ...(maxVerificationCalls !== undefined ? { maxVerificationCalls } : {}),
-    ...(contextLines !== undefined ? { contextLines } : {}),
-    ...(suggestions !== undefined ? { suggestions } : {}),
-    ...(maxInlineComments !== undefined ? { maxInlineComments } : {}),
-    ...(iacRulesEnabled !== undefined ? { iacRulesEnabled } : {}),
-    ...(patternRulesEnabled !== undefined ? { patternRulesEnabled } : {}),
-    ...(unicodeRulesEnabled !== undefined ? { unicodeRulesEnabled } : {}),
-    ...(unicodeAllowPatterns && unicodeAllowPatterns.length > 0 ? { unicodeAllowPatterns } : {}),
-    ...(ssrfRulesEnabled !== undefined ? { ssrfRulesEnabled } : {}),
-    ...(openRedirectRulesEnabled !== undefined ? { openRedirectRulesEnabled } : {}),
-    ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
-    ...(defaultCredentialRulesEnabled !== undefined ? { defaultCredentialRulesEnabled } : {}),
-    ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
-    ...(redosRulesEnabled !== undefined ? { redosRulesEnabled } : {}),
-    ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
-    ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
-    ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
-    ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
-    ...(licenses !== undefined ? { licenses } : {}),
-    ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
-    ...(breakglass !== undefined ? { breakglass } : {}),
-    ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
-    ...(override !== undefined ? { override } : {}),
-    ...(presets !== undefined ? { presets } : {}),
-    ...(postMergeScan !== undefined ? { postMergeScan } : {}),
-    ...(postMerge !== undefined ? { postMerge } : {}),
-  };
-}
-
-/**
- * Resolves the active framework preset IDs from `.secureflow.json` and
- * persisted repository settings (#2166).
- *
- * - When `.secureflow.json` sets `presets: ["nextjs", ...]`, that list is authoritative.
- * - When `.secureflow.json` sets `presets: { nextjs: true, django: false }`, each key
- *   independently enables or disables that preset on top of `repoPersistedPresets`.
- * - Otherwise `repoPersistedPresets` applies unchanged.
- */
-export function resolveActivePresetIds(
-  config?: GateConfig | null,
-  repoPersistedPresets?: readonly string[] | null,
-): string[] {
-  const base = normalizePresetIds(repoPersistedPresets);
-  const configured = config?.presets;
-  if (!configured) {
-    return base;
-  }
-
-  if (Array.isArray(configured)) {
-    return normalizePresetIds(configured);
-  }
-
-  const active = new Set<string>(base);
-  for (const [rawId, enabled] of Object.entries(configured)) {
-    const normalized = normalizePresetIds([rawId]);
-    if (normalized.length === 0) continue;
-    if (enabled) {
-      active.add(normalized[0]);
-    } else {
-      active.delete(normalized[0]);
-    }
-  }
-  return normalizePresetIds(Array.from(active));
-}
-
-/**
- * Resolves whether post-merge default-branch push scanning is enabled (#2167).
- * Opt-in by default (returns false unless enabled in `.secureflow.json` or `POST_MERGE_SCAN_ENABLED=true`).
- */
-export function resolvePostMergeScanEnabled(
-  configured?: unknown,
-  envSource: Record<string, string | undefined> = process.env,
-): boolean {
-  if (configured && typeof configured === "object" && !Array.isArray(configured)) {
-    const obj = configured as Record<string, unknown>;
-    const gate =
-      obj.gate && typeof obj.gate === "object" && !Array.isArray(obj.gate)
-        ? (obj.gate as Record<string, unknown>)
-        : undefined;
-    const scanner =
-      obj.scanner && typeof obj.scanner === "object" && !Array.isArray(obj.scanner)
-        ? (obj.scanner as Record<string, unknown>)
-        : undefined;
-
-    const candidates = [
-      obj.postMergeScan,
-      obj.scanOnPush,
-      obj.postMerge,
-      gate?.postMergeScan,
-      gate?.scanOnPush,
-      gate?.postMerge,
-      scanner?.postMergeScan,
-      scanner?.scanOnPush,
-      scanner?.postMerge,
-    ];
-
-    for (const candidate of candidates) {
-      if (typeof candidate === "boolean") {
-        return candidate;
-      }
-      if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
-        const enabled = (candidate as { enabled?: unknown }).enabled;
-        if (typeof enabled === "boolean") {
-          return enabled;
-        }
-      }
-    }
-  }
-
-  return envSource.POST_MERGE_SCAN_ENABLED === "true";
-}
-
-/**
- * Resolves options for IaC security rules from repository gate configuration (#2004, #2160).
- */
-export function resolveIacRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-  exceptions: IacExceptionConfig[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [], exceptions: [] };
-  }
-  return {
-    enabled: config.iacRulesEnabled !== false,
-    disabledRules: config.disabledRules ?? [],
-    exceptions: config.iacExceptions ?? [],
-  };
-}
-
-/**
- * Resolves options for dependency license compliance rules from repository gate configuration (#2093).
- */
-export function resolveLicenseRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-  allowList?: string[] | undefined;
-  denyList?: string[] | undefined;
-  reportUnknown?: boolean | undefined;
-  packageLicenseOverrides?: Record<string, string> | undefined;
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const lic = config.licenses;
-  return {
-    enabled: lic?.enabled !== false,
-    disabledRules: config.disabledRules ?? [],
-    ...(lic?.allowList !== undefined ? { allowList: lic.allowList } : {}),
-    ...(lic?.denyList !== undefined ? { denyList: lic.denyList } : {}),
-    ...(lic?.reportUnknown !== undefined ? { reportUnknown: lic.reportUnknown } : {}),
-    ...(lic?.packageOverrides !== undefined
-      ? { packageLicenseOverrides: lic.packageOverrides }
-      : {}),
-  };
-}
-
-/**
- * Resolves options for deterministic pattern security rules from gate config (#2088).
- */
-export function resolvePatternRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  return {
-    enabled: config.patternRulesEnabled !== false,
-    disabledRules: config.disabledRules ?? [],
-  };
-}
-
-/**
- * Resolves options for deterministic Unicode/Trojan Source security rules from gate config (#2089).
- */
-export function resolveUnicodeRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-  allowPatterns: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [], allowPatterns: [] };
-  }
-  return {
-    enabled: config.unicodeRulesEnabled !== false,
-    disabledRules: config.disabledRules ?? [],
-    allowPatterns: config.unicodeAllowPatterns ?? [],
-  };
-}
-
-/**
- * Resolves options for deterministic SSRF security rules from gate config (#2162).
- */
-export function resolveSsrfRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.ssrfRulesEnabled === false ||
-    disabled.includes("SEC_SSRF") ||
-    disabled.includes("ssrf") ||
-    disabled.includes("ssrfRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic Open Redirect security rules from gate config (#2161).
- */
-export function resolveOpenRedirectRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.openRedirectRulesEnabled === false ||
-    disabled.includes("SEC_OPEN_REDIRECT") ||
-    disabled.includes("open-redirect") ||
-    disabled.includes("openRedirect");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic CORS and cookie security rules from gate config (#2163).
- */
-export function resolveCorsCookieRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.corsCookieRulesEnabled === false ||
-    disabled.includes("cors") ||
-    disabled.includes("cors-cookie") ||
-    disabled.includes("corsCookie") ||
-    disabled.includes("corsCookieRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic default/weak credential rules from gate config (#2165).
- */
-export function resolveDefaultCredentialRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.defaultCredentialRulesEnabled === false ||
-    disabled.includes("default-credentials") ||
-    disabled.includes("defaultCredentials") ||
-    disabled.includes("defaultCredentialRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic error stack and debug rules from repository gate configuration (#2164).
- */
-export function resolveErrorStackDebugRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.errorStackDebugRulesEnabled === false ||
-    disabled.includes("error-stack") ||
-    disabled.includes("errorStack") ||
-    disabled.includes("error-exposure") ||
-    disabled.includes("errorExposure") ||
-    disabled.includes("errorStackDebug") ||
-    disabled.includes("errorStackDebugRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic ReDoS rules from repository gate configuration (#2132).
- */
-export function resolveRedosRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.redosRulesEnabled === false ||
-    disabled.includes("redos") ||
-    disabled.includes("redosRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic path traversal and zip slip rules from repository gate configuration (#2133).
- */
-export function resolvePathTraversalRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.pathTraversalRulesEnabled === false ||
-    disabled.includes("path-traversal") ||
-    disabled.includes("pathTraversal") ||
-    disabled.includes("pathTraversalRules") ||
-    disabled.includes("zip-slip") ||
-    disabled.includes("zipSlip");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic JWT misuse security rules from repository gate configuration (#2134).
- */
-export function resolveJwtRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-  maxExpirySeconds: number;
-} {
-  if (!config) {
-    return {
-      enabled: true,
-      disabledRules: [],
-      maxExpirySeconds: DEFAULT_JWT_MAX_EXPIRY_SECONDS,
-    };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.jwtRulesEnabled === false ||
-    disabled.includes("jwt") ||
-    disabled.includes("jwt-rules") ||
-    disabled.includes("jwtRules");
-  const maxExpirySeconds =
-    typeof config.jwtMaxExpirySeconds === "number" &&
-    Number.isFinite(config.jwtMaxExpirySeconds) &&
-    config.jwtMaxExpirySeconds > 0
-      ? config.jwtMaxExpirySeconds
-      : DEFAULT_JWT_MAX_EXPIRY_SECONDS;
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-    maxExpirySeconds,
-  };
-}
-
-/**
- * Resolves options for break-glass emergency override from repository gate configuration (#2094).
- */
-export function resolveBreakglassConfig(config?: GateConfig | null): BreakglassOverrideConfig & {
-  enabled: boolean;
-} {
-  if (!config) {
-    return { enabled: true };
-  }
-  const bg = config.breakglass ?? config.override;
-  return {
-    enabled: bg?.enabled !== false,
-    ...(bg?.label !== undefined ? { label: bg.label } : {}),
-    ...(bg?.labels !== undefined ? { labels: bg.labels } : {}),
-    ...(bg?.allowedRoles !== undefined ? { allowedRoles: bg.allowedRoles } : {}),
-    ...(bg?.allowedUsers !== undefined ? { allowedUsers: bg.allowedUsers } : {}),
-    ...(bg?.expiresInMinutes !== undefined ? { expiresInMinutes: bg.expiresInMinutes } : {}),
-    ...(bg?.revokeOnNewCommits !== undefined ? { revokeOnNewCommits: bg.revokeOnNewCommits } : {}),
-    ...(bg?.requireReason !== undefined ? { requireReason: bg.requireReason } : {}),
-  };
-}
-
-/**
- * Resolves options for pull request review mode from repository gate configuration (#2095).
- */
-export function resolvePullRequestReviewConfig(config?: GateConfig | null): {
-  enabled: boolean;
-  blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
-  dismissOnPass?: boolean;
-  blockedMessage?: string;
-  passedMessage?: string;
-} {
-  if (!config) {
-    return { enabled: false };
-  }
-  const prReview = config.pullRequestReview;
-  return {
-    enabled: prReview?.enabled === true,
-    blockedEvent: prReview?.blockedEvent,
-    dismissOnPass: prReview?.dismissOnPass,
-    blockedMessage: prReview?.blockedMessage,
-    passedMessage: prReview?.passedMessage,
-  };
-}
-
-/**
- * Resolves suggestions configuration from gate config or root config (#2005).
- * Opt-in by default: returns { enabled: false, maxSuggestions: 5 } unless configured.
- */
-export function resolveSuggestionsConfig(
-  config?:
-    | boolean
-    | {
-        enabled?: boolean;
-        maxSuggestions?: number;
-        limit?: number;
-        maxInlineComments?: number;
-        maxComments?: number;
-        suggestions?:
-          | boolean
-          | {
-              enabled?: boolean;
-              maxSuggestions?: number;
-              limit?: number;
-              maxInlineComments?: number;
-              maxComments?: number;
-            };
-        suggestedChanges?:
-          | boolean
-          | {
-              enabled?: boolean;
-              maxSuggestions?: number;
-              limit?: number;
-              maxInlineComments?: number;
-              maxComments?: number;
-            };
-        inlineComments?:
-          | boolean
-          | {
-              enabled?: boolean;
-              maxComments?: number;
-              limit?: number;
-              maxInlineComments?: number;
-            };
-      }
-    | null,
-): SuggestionsConfig {
-  if (config === true) {
-    return {
-      enabled: true,
-      maxSuggestions: DEFAULT_MAX_SUGGESTIONS,
-      maxInlineComments: DEFAULT_MAX_INLINE_COMMENTS,
-    };
-  }
-  if (!config || typeof config !== "object") {
-    return {
-      enabled: false,
-      maxSuggestions: DEFAULT_MAX_SUGGESTIONS,
-      maxInlineComments: DEFAULT_MAX_INLINE_COMMENTS,
-    };
-  }
-
-  const raw = config.inlineComments ?? config.suggestions ?? config.suggestedChanges ?? config;
-
-  const rawMaxInline =
-    config.maxInlineComments ??
-    (typeof raw === "object" && raw !== null
-      ? ((raw as { maxInlineComments?: number; maxComments?: number; limit?: number })
-          .maxInlineComments ??
-        (raw as { maxInlineComments?: number; maxComments?: number; limit?: number }).maxComments ??
-        (raw as { maxInlineComments?: number; maxComments?: number; limit?: number }).limit)
-      : undefined);
-
-  const maxInlineComments =
-    typeof rawMaxInline === "number" && Number.isInteger(rawMaxInline) && rawMaxInline > 0
-      ? rawMaxInline
-      : DEFAULT_MAX_INLINE_COMMENTS;
-
-  if (raw === true) {
-    return {
-      enabled: true,
-      maxSuggestions: DEFAULT_MAX_SUGGESTIONS,
-      maxInlineComments,
-    };
-  }
-  if (typeof raw === "object" && raw !== null) {
-    const rawObj = raw as {
-      enabled?: boolean;
-      maxSuggestions?: number;
-      limit?: number;
-      maxInlineComments?: number;
-      maxComments?: number;
-    };
-    const enabled = rawObj.enabled === true;
-    const rawMax = rawObj.maxSuggestions ?? rawObj.limit;
-    const maxSuggestions =
-      typeof rawMax === "number" && Number.isInteger(rawMax) && rawMax > 0
-        ? rawMax
-        : DEFAULT_MAX_SUGGESTIONS;
-    return { enabled, maxSuggestions, maxInlineComments };
-  }
-
-  return {
-    enabled: false,
-    maxSuggestions: DEFAULT_MAX_SUGGESTIONS,
-    maxInlineComments,
-  };
-}
-
-/**
- * Checks whether an author login matches the configured skipAuthors patterns (#1982).
- * Supports exact case-insensitive login matching and wildcard/glob patterns (e.g. 'dependabot[bot]', '*bot*').
- */
-export function isAuthorSkipped(
-  authorLogin?: string | null,
-  skipAuthors?: string[] | null,
-): boolean {
-  if (!authorLogin || !skipAuthors || !Array.isArray(skipAuthors) || skipAuthors.length === 0) {
-    return false;
-  }
-
-  const cleanAuthor = authorLogin.trim().toLowerCase();
-  if (!cleanAuthor) return false;
-
-  for (const pattern of skipAuthors) {
-    if (typeof pattern !== "string") continue;
-    const cleanPattern = pattern.trim().toLowerCase();
-    if (!cleanPattern) continue;
-
-    if (cleanPattern.includes("*") || cleanPattern.includes("?")) {
-      const regexStr =
-        "^" +
-        cleanPattern
-          .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-          .replace(/\*/g, ".*")
-          .replace(/\?/g, ".") +
-        "$";
-      try {
-        const regex = new RegExp(regexStr, "i");
-        if (regex.test(cleanAuthor)) return true;
-      } catch {
-        if (cleanAuthor === cleanPattern) return true;
-      }
-    } else {
-      if (cleanAuthor === cleanPattern) return true;
-    }
-  }
-
-  return false;
-}
-
-/**
- * Loads the gate configuration from `baseRef`.
- * Missing file (404) quietly resolves to defaults.
- * Any other error logs a warning and safely resolves to defaults.
- */
-export async function loadBaseGateConfig(
-  client: IgnoreConfigClient,
-  args: { owner: string; repo: string; baseRef: string },
-): Promise<GateConfig> {
-  try {
-    const { data } = await client.rest.repos.getContent({
-      owner: args.owner,
-      repo: args.repo,
-      path: SECUREFLOW_CONFIG_FILE,
-      ref: args.baseRef,
-    });
-
-    if (!data || typeof data !== "object" || Array.isArray(data)) {
-      return { ...DEFAULT_GATE_CONFIG };
-    }
-
-    const { content } = data as { content?: unknown };
-    if (typeof content !== "string") {
-      return { ...DEFAULT_GATE_CONFIG };
-    }
-
-    const utf8 = Buffer.from(content, "base64").toString("utf8");
-    return parseSecureFlowConfig(utf8);
-  } catch (error) {
-    if (!isNotFound(error)) {
-      console.warn(
-        `[GateConfig] Could not read ${SECUREFLOW_CONFIG_FILE} from ${args.owner}/${args.repo}@${args.baseRef}; using default gate: ${describeError(error)}`,
+      const suppressedFindings = allFindings.filter(
+        (f) => f.fingerprint && suppressedFingerprints.has(f.fingerprint),
       );
+      const findingsToPersist = [
+        ...enrichedFindings,
+        ...suppressedFindings,
+        ...ruleSuppressedFindings,
+      ];
+
+      const isPartialScan = budgetExceeded || allSkippedFiles.length > 0;
+      const scanGateConfig = isPartialScan
+        ? {
+            ...repositoryGateConfig,
+            isPartialScan: true,
+            isPartial: true,
+            skippedFiles: allSkippedFiles.map((f) => f.filename),
+          }
+        : repositoryGateConfig;
+
+      options.assertExecution?.();
+      createdScanResult = await prisma.scanResult.create({
+        data: scanResultCreateData({
+          pullRequestId: dbPr.id,
+          headSha,
+          gateConfig: scanGateConfig,
+          decision,
+          scoredFindings: activeFindings,
+          findingsToPersist,
+        }),
+      });
+
+      if (
+        (prisma as any).storedScanInput &&
+        typeof (prisma as any).storedScanInput.create === "function" &&
+        fileChanges.length > 0
+      ) {
+        const effectiveContext = resolveContextLines(repositoryGateConfig.contextLines);
+        const tokenEstimate = fileChanges.reduce(
+          (sum, f) =>
+            sum +
+            estimateDiffTokens(f.patch, {
+              contextLines: effectiveContext,
+              fullContent: (f as any).content,
+            }),
+          0,
+        );
+        await (prisma as any).storedScanInput
+          .create({
+            data: {
+              repositoryId,
+              pullRequestId: dbPr.id,
+              headSha,
+              filesJson: JSON.stringify(fileChanges),
+              tokenEstimate,
+            },
+          })
+          .catch((err: any) => {
+            log.warn(`[ScanEngine] Failed to persist stored scan input:`, {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          });
+      }
+
+      await autoResolveFixedFindings({
+        repositoryId,
+        pullRequestId: dbPr.id,
+        headSha,
+        currentFindings: allFindings,
+        fileChanges,
+        isPartialScan,
+        userId,
+        repoFullName: repositoryFullName,
+      }).catch((err) => {
+        log.warn(`[ScanEngine] Failed to auto-resolve fixed findings:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+
+      await recalculateRepositoryGradeAfterScan(repositoryId);
+
+      if (userId) {
+        options.assertExecution?.();
+        await prisma.auditLog.create({
+          data: sanitizeAuditLogInput({
+            userId,
+            action: reusedFromCache
+              ? "Background Scan Completed (reused from cache)"
+              : "Background Scan Completed",
+            resource: `${repositoryFullName}#${prNumber}`,
+            decision,
+            metadata: {
+              correlationId,
+              scanJobId,
+              deliveryId: data.deliveryId,
+              findingsCount: enrichedFindings.length,
+              totalFiles,
+              riskScore: storedRiskScore(activeFindings),
+              reusedFromCache,
+              cacheHit: reusedFromCache,
+              cacheStatus: reusedFromCache ? "reused from cache" : "fresh scan",
+            },
+          }),
+        });
+      }
+    } catch (err) {
+      options.assertExecution?.();
+      persistenceError = err instanceof Error ? err.message : String(err);
+      log.error(`[ScanEngine] Failed to persist results:`, { error: persistenceError });
+      console.error(`[ScanEngine] Failed to persist results:`, err);
     }
-    return { ...DEFAULT_GATE_CONFIG };
   }
+
+  if (userId && enrichedFindings.length > 0) {
+    try {
+      const owner = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { slackWebhookUrl: true },
+      });
+
+      await notifyHighSeverityFindings(owner?.slackWebhookUrl, {
+        repositoryFullName,
+        prNumber,
+        findings: enrichedFindings,
+      });
+
+      // Dispatch Slack or Discord webhook alert for newly introduced critical findings
+      await dispatchCriticalChatAlert({
+        userId,
+        repositoryId,
+        repositoryFullName,
+        pullRequestId: dbPrRecord?.id,
+        prNumber,
+        findings: enrichedFindings,
+        currentScanResultId: createdScanResult?.id,
+      });
+    } catch (err) {
+      options.assertExecution?.();
+      log.error(`[ScanEngine] Slack notification step failed:`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      console.error(`[ScanEngine] Slack notification step failed:`, err);
+    }
+
+    const isBlockedDecision = decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
+
+    if (isBlockedDecision) {
+      try {
+        await notifyBlockedScan({
+          scanJobId,
+          deliveryId: data.deliveryId,
+          correlationId,
+          userId,
+          repositoryFullName,
+          prNumber,
+          findings: enrichedFindings,
+          decision,
+        });
+      } catch (err) {
+        options.assertExecution?.();
+        log.error(`[ScanEngine] Blocked scan notification failed:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        console.error(`[ScanEngine] Blocked scan notification failed:`, err);
+      }
+    }
+  }
+
+  onProgress({
+    phase: "completed",
+    scannedFiles: totalFiles,
+    totalFiles,
+    vulnerabilitiesFound: enrichedFindings.length,
+    progress: 100,
+  });
+
+  const riskScore = storedRiskScore(activeFindings);
+
+  log.info(
+    `[ScanEngine] Scan complete: ${enrichedFindings.length} findings, risk=${riskScore}, decision=${decision}`,
+  );
+  console.log(
+    `[ScanEngine] Scan complete: ${enrichedFindings.length} findings, risk=${riskScore}, decision=${decision}`,
+  );
+
+  if (persistenceError) {
+    throw new ScanPersistenceError(persistenceError);
+  }
+
+  return {
+    scanJobId,
+    scannedFiles: analyzedFilesCount,
+    analyzedFiles: allAnalyzedFiles,
+    vulnerabilitiesFound: enrichedFindings.length,
+    riskScore,
+    policyDecision: storedPolicyDecision(decision),
+    verdict: decision,
+    findings: enrichedFindings,
+    skippedFiles: allSkippedFiles,
+    isPartial: budgetExceeded || allSkippedFiles.length > 0,
+    timedOut: budgetExceeded,
+    deterministicOnly,
+    tokensUsed: scanTokens,
+    reusedFromCache,
+    expiredIgnoreRules: repositoryIgnoreConfig.expiredRules ?? [],
+    appliedPolicyScopes,
+    activePresets: activePresetSummary,
+    zeroScanReason,
+    defaultSkippedCount,
+  };
 }
 
 /**
- * Loads the trusted gate configuration for this pull request from its base branch.
+ * Plan scan-phase timing budget and graceful degradation mode for a scan job (#2326).
  */
-export async function loadTrustedGateConfig(
-  client: IgnoreConfigClient,
-  args: { owner: string; repo: string; prNumber: number; baseRef?: string | null },
-): Promise<GateConfig> {
-  const baseRef = args.baseRef || (await resolveBaseRef(client, args));
-
-  if (!baseRef) {
-    console.warn(
-      `[GateConfig] No trusted ref for ${args.owner}/${args.repo}#${args.prNumber}; using default gate.`,
-    );
-    return { ...DEFAULT_GATE_CONFIG };
-  }
-
-  return loadBaseGateConfig(client, { owner: args.owner, repo: args.repo, baseRef });
+export function planScanExecutionBudget(
+  totalBudgetMs: number,
+  fileCount: number,
+  elapsedMs = 0,
+): { allocation: ScanBudgetAllocation; degradation: ScanDegradationDecision } {
+  const allocation = allocateScanPhaseBudget({ totalBudgetMs, fileCount });
+  const degradation = evaluateScanDegradation({ elapsedMs, allocation });
+  return { allocation, degradation };
 }
