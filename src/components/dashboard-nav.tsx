@@ -34,6 +34,7 @@ import { NotificationsDropdown } from "@/components/notifications-dropdown";
 const NAV_ITEMS = [
   { name: "Mission Control", href: "/dashboard", icon: LayoutDashboard },
   { name: "Breach Attempts", href: "/dashboard/findings", icon: ShieldAlert },
+  { name: "Scan History", href: "/dashboard/scans", icon: History },
   { name: "Notifications", href: "/dashboard/notifications", icon: Bell },
   { name: "Incident Intake", href: "/dashboard/incident", icon: Siren },
   { name: "Repositories", href: "/dashboard/repositories", icon: FolderGit2 },
