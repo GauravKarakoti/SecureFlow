@@ -635,7 +635,9 @@ model RolePermission {
 enum ScanJobStatus {
   PENDING
   PROCESSING
+  RUNNING
   COMPLETED
+  DONE
   FAILED
 }
 
@@ -645,7 +647,17 @@ model ScanJob {
   repository           Repository?             @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
   pullRequestId        String?
   pullRequest          PullRequest?            @relation(fields: [pullRequestId], references: [id], onDelete: SetNull)
+  deliveryId           String?
+  correlationId        String?
+  repositoryFullName   String?
+  prNumber             Int?
+  headSha              String?
+  commitKey            String?
   status               ScanJobStatus           @default(PENDING)
+  attempts             Int                     @default(0)
+  maxAttempts          Int                     @default(3)
+  nextRetryAt          DateTime?
+  payload              Json?
   totalFiles           Int                     @default(0)
   scannedFiles         Int                     @default(0)
   vulnerabilitiesFound Int                     @default(0)
@@ -664,7 +676,10 @@ model ScanJob {
   @@index([status])
   @@index([repositoryId])
   @@index([pullRequestId])
+  @@index([commitKey])
+  @@index([deliveryId])
   @@index([status, queuedAt])
+  @@index([status, nextRetryAt])
   @@index([repositoryId, status])
   @@index([createdAt(sort: Desc)])
   @@index([status, leaseExpiresAt])
