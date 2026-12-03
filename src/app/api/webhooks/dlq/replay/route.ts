@@ -1,13 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { batchReplayDlq } from "@/lib/webhooks/dlq";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   const session = await auth();
-  if (!session?.user || !session.user.roles?.includes("ADMIN")) {
-    return NextResponse.json({ error: "Unauthorized: Admin access required" }, { status: 403 });
+  const effectiveUser = await resolveUserWithOrgRole(session?.user);
+  if (!session?.user || !can(effectiveUser, null, "webhooks:manage")) {
+    return NextResponse.json(
+      { error: "Forbidden: Owner role required to manage webhooks" },
+      { status: 403 },
+    );
   }
 
   let ids: string[] | undefined;

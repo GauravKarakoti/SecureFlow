@@ -69,7 +69,7 @@ export default function StatusClient({ status, timestamp, uptime, components }: 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetch("/api/health", { cache: "no-store" });
+      const res = await fetch("/api/status", { cache: "no-store" });
       const report = await res.json();
       setData(report);
     } catch {
@@ -84,7 +84,7 @@ export default function StatusClient({ status, timestamp, uptime, components }: 
       return;
     }
 
-    const es = new EventSource("/api/health?stream=true");
+    const es = new EventSource("/api/status?stream=true");
     eventSourceRef.current = es;
 
     es.onopen = () => {

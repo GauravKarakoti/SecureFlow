@@ -121,16 +121,17 @@ export function NotificationsDropdown() {
     <DropdownMenu open={isOpen} onOpenChange={handleOpenChange}>
       <DropdownMenuTrigger asChild>
         <button
-          className="relative w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          type="button"
+          className="relative w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title="Notifications"
           aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
           data-testid="notifications-bell"
         >
-          <Bell className="w-4 h-4" />
+          <Bell className="w-4 h-4" aria-hidden="true" />
           {unreadCount > 0 && (
             <span
               data-testid="unread-badge"
-              className="absolute top-2 right-2 flex items-center justify-center px-1 min-w-[16px] h-4 text-[10px] font-bold text-white bg-primary rounded-full ring-2 ring-background animate-in zoom-in-75 duration-200"
+              className="absolute top-2 right-2 flex items-center justify-center px-1 min-w-[16px] h-4 text-[10px] font-bold text-primary-foreground bg-primary rounded-full ring-2 ring-background animate-in zoom-in-75 duration-200"
             >
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
@@ -140,58 +141,61 @@ export function NotificationsDropdown() {
 
       <DropdownMenuContent
         align="end"
-        className="w-80 sm:w-96 p-0 bg-sidebar/95 backdrop-blur-md border border-white/10 shadow-2xl rounded-xl z-50 text-foreground"
+        className="w-80 sm:w-96 p-0 bg-popover/95 backdrop-blur-md border border-border shadow-2xl rounded-xl z-50 text-popover-foreground"
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border/60">
           <div className="flex items-center gap-2">
-            <span className="font-headline font-semibold text-sm tracking-wide text-white">
+            <span className="font-headline font-semibold text-sm tracking-wide text-foreground">
               Notifications
             </span>
             {unreadCount > 0 && (
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30">
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30">
                 {unreadCount} unread
               </span>
             )}
           </div>
           {unreadCount > 0 && (
             <button
+              type="button"
               onClick={handleMarkAllRead}
               disabled={isPending}
-              className="text-xs text-muted-foreground hover:text-white flex items-center gap-1 transition-colors disabled:opacity-50"
+              className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors disabled:opacity-50"
               data-testid="mark-all-read-dropdown"
             >
-              <CheckCheck className="w-3.5 h-3.5" />
+              <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
               Mark all as read
             </button>
           )}
         </div>
 
-        <div className="max-h-80 overflow-y-auto divide-y divide-white/5">
+        <div className="max-h-80 overflow-y-auto divide-y divide-border/50">
           {notifications.length === 0 ? (
             <div className="p-6 text-center text-xs text-muted-foreground">
-              <Bell className="w-8 h-8 mx-auto mb-2 opacity-30" />
+              <Bell className="w-8 h-8 mx-auto mb-2 opacity-30" aria-hidden="true" />
               No notifications yet.
             </div>
           ) : (
             notifications.map((notif) => {
               const isUnread = !notif.readAt;
               return (
-                <div
+                <DropdownMenuItem
                   key={notif.id}
-                  onClick={() => handleItemClick(notif)}
+                  onSelect={() => handleItemClick(notif)}
                   className={cn(
-                    "flex items-start gap-3 p-3.5 transition-colors cursor-pointer text-left hover:bg-white/5",
+                    "flex items-start gap-3 p-3.5 transition-colors cursor-pointer text-left rounded-none focus:bg-accent/10",
                     isUnread && "bg-primary/5",
                   )}
                   data-testid={`notification-item-${notif.id}`}
                 >
-                  <div className="mt-0.5">{getNotificationIcon(notif.type)}</div>
+                  <div className="mt-0.5" aria-hidden="true">
+                    {getNotificationIcon(notif.type)}
+                  </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1 mb-0.5">
                       <p
                         className={cn(
                           "text-xs font-medium truncate",
-                          isUnread ? "text-white font-semibold" : "text-zinc-300",
+                          isUnread ? "text-foreground font-semibold" : "text-muted-foreground",
                         )}
                       >
                         {notif.title}
@@ -204,8 +208,13 @@ export function NotificationsDropdown() {
                       {notif.message}
                     </p>
                   </div>
-                  {isUnread && <span className="w-2 h-2 rounded-full bg-primary shrink-0 mt-1.5" />}
-                </div>
+                  {isUnread && (
+                    <span
+                      className="w-2 h-2 rounded-full bg-primary shrink-0 mt-1.5"
+                      aria-label="Unread"
+                    />
+                  )}
+                </DropdownMenuItem>
               );
             })
           )}

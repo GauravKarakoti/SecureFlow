@@ -12,7 +12,12 @@ import { Skeleton } from "@/components/ui/skeleton";
  */
 export default function FindingsLoading() {
   return (
-    <div className="w-full space-y-8" aria-busy="true" aria-label="Loading security findings">
+    <div
+      className="w-full space-y-8"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading security findings"
+    >
       <div className="space-y-2">
         <Skeleton className="h-4 w-32" />
         <Skeleton className="h-10 w-72" />

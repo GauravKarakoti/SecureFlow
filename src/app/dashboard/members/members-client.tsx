@@ -21,15 +21,17 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-const ROLE_OPTIONS: RoleName[] = ["ADMIN", "TRIAGER", "VIEWER"];
+const ROLE_OPTIONS: RoleName[] = ["OWNER", "ADMIN", "VIEWER"];
 const ITEMS_PER_PAGE = 10;
 
 function roleBadgeClass(role: string): string {
   switch (role) {
-    case "ADMIN":
+    case "OWNER":
       return "bg-red-500/10 text-red-500 border border-red-500/30";
-    case "TRIAGER":
+    case "ADMIN":
       return "bg-amber-500/10 text-amber-500 border border-amber-500/30";
+    case "TRIAGER":
+      return "bg-purple-500/10 text-purple-500 border border-purple-500/30";
     case "VIEWER":
       return "bg-blue-500/10 text-blue-500 border border-blue-500/30";
     default:
@@ -39,10 +41,12 @@ function roleBadgeClass(role: string): string {
 
 function RoleIcon({ role }: { role: string }) {
   switch (role) {
-    case "ADMIN":
+    case "OWNER":
       return <ShieldCheck className="w-3.5 h-3.5 text-red-400" />;
-    case "TRIAGER":
+    case "ADMIN":
       return <UserCheck className="w-3.5 h-3.5 text-amber-400" />;
+    case "TRIAGER":
+      return <UserCheck className="w-3.5 h-3.5 text-purple-400" />;
     case "VIEWER":
       return <Eye className="w-3.5 h-3.5 text-blue-400" />;
     default:
@@ -159,6 +163,7 @@ export default function MembersClient({ members, canManage, currentUserId }: Mem
             data-testid="members-role-filter"
           >
             <option value="ALL">All Roles</option>
+            <option value="OWNER">Owner</option>
             <option value="ADMIN">Admin</option>
             <option value="TRIAGER">Triager</option>
             <option value="VIEWER">Viewer</option>
@@ -192,7 +197,9 @@ export default function MembersClient({ members, canManage, currentUserId }: Mem
                   const isSelf = member.id === currentUserId;
                   const isUpdating = isPending && pendingId === member.id;
                   const disableRoleSelect =
-                    !canManage || isUpdating || (isSelf && member.role === "ADMIN");
+                    !canManage ||
+                    isUpdating ||
+                    (isSelf && (member.role === "OWNER" || member.role === "ADMIN"));
 
                   return (
                     <tr
@@ -267,6 +274,9 @@ export default function MembersClient({ members, canManage, currentUserId }: Mem
                                   {r}
                                 </option>
                               ))}
+                              {member.role === "TRIAGER" && (
+                                <option value="TRIAGER">TRIAGER</option>
+                              )}
                               {member.role === "USER" && <option value="USER">USER</option>}
                             </select>
                           </div>
@@ -294,7 +304,9 @@ export default function MembersClient({ members, canManage, currentUserId }: Mem
             const isSelf = member.id === currentUserId;
             const isUpdating = isPending && pendingId === member.id;
             const disableRoleSelect =
-              !canManage || isUpdating || (isSelf && member.role === "ADMIN");
+              !canManage ||
+              isUpdating ||
+              (isSelf && (member.role === "OWNER" || member.role === "ADMIN"));
 
             return (
               <div
@@ -363,6 +375,7 @@ export default function MembersClient({ members, canManage, currentUserId }: Mem
                             {r}
                           </option>
                         ))}
+                        {member.role === "TRIAGER" && <option value="TRIAGER">TRIAGER</option>}
                         {member.role === "USER" && <option value="USER">USER</option>}
                       </select>
                     </div>

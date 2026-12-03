@@ -60,7 +60,7 @@ tests:
           path: spec.template.spec.containers[0].readinessProbe
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.path
-          value: /api/health
+          value: /api/ready
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.port
           value: 9002
@@ -131,6 +131,9 @@ tests:
       app.livenessProbe.httpGet.path: /custom/health
       app.livenessProbe.initialDelaySeconds: 30
       app.livenessProbe.periodSeconds: 45
+      app.readinessProbe.httpGet.path: /custom/ready
+      app.readinessProbe.initialDelaySeconds: 20
+      app.readinessProbe.periodSeconds: 15
       app.podAnnotations:
         custom.company.io/cost-center: secops
     asserts:
@@ -167,6 +170,15 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.periodSeconds
           value: 45
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /custom/ready
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.initialDelaySeconds
+          value: 20
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.periodSeconds
+          value: 15
       - equal:
           path: spec.template.metadata.annotations["custom.company.io/cost-center"]
           value: secops
