@@ -1399,8 +1399,18 @@ export default function SettingsClient({
         </CardContent>
       </Card>
 
-      {/* Personal API Tokens (#1867) */}
-      <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />
+      {/* Personal API Tokens (#1867, #2406) */}
+      <div className="space-y-2">
+        <div className="flex justify-end">
+          <a
+            href="/dashboard/settings/tokens"
+            className="text-xs font-medium text-primary hover:underline"
+          >
+            Open dedicated API Tokens page &rarr;
+          </a>
+        </div>
+        <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />
+      </div>
     </div>
   );
 }

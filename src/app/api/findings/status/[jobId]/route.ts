@@ -22,7 +22,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { authenticateUserOrToken } from "@/lib/auth/api-token";
 import prisma from "@/lib/prisma";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { withRateLimit, TIERS } from "@/lib/middleware/rate-limit";
@@ -33,10 +33,11 @@ const handler = withErrorHandler(async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ jobId: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    throw new AppError("Unauthorized", 401);
+  const authRes = await authenticateUserOrToken(req, { requiredScopes: ["scans:read"] });
+  if (!authRes.ok) {
+    throw new AppError(authRes.message, authRes.status);
   }
+  const userId = authRes.userId;
 
   const { jobId } = await params;
 
@@ -49,7 +50,7 @@ const handler = withErrorHandler(async function GET(
   // oracle for "does this job id exist", which is most of what id-guessing
   // wants, and the caller has no legitimate use for the difference.
   const ownership = await loadScanJobOwnership(prisma.scanJob as never, jobId);
-  if (scanJobVisibility(ownership, session.user.id) !== "visible") {
+  if (scanJobVisibility(ownership, userId) !== "visible") {
     throw new AppError("Scan job not found", 404);
   }
 

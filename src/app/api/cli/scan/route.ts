@@ -17,7 +17,7 @@ import { getOrSynthesize } from "@/lib/audio-cache";
 import { resolveVoiceId, streamSpeech } from "@/lib/elevenlabs";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { authenticateUserOrToken } from "@/lib/auth/api-token";
+import { authenticateApiToken } from "@/lib/auth/api-token";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import {
   withRateLimit,
@@ -82,7 +82,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
   let userId: string | null = null;
   const authHeader = req.headers.get("authorization") || req.headers.get("Authorization");
   if (authHeader) {
-    const authResult = await authenticateUserOrToken(req, { requiredScopes: ["scans:write"] });
+    const authResult = await authenticateApiToken(req, { requiredScopes: ["scans:write"] });
     if (!authResult.ok) {
       return NextResponse.json(
         { error: authResult.error, message: authResult.message },

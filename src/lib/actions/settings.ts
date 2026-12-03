@@ -14,7 +14,7 @@ import {
 import { assertSlackWebhookUrl, sendSlackAlert } from "@/lib/integrations/slack";
 import { assertTeamsWebhookUrl, sendTeamsAlert, buildTeamsAlert } from "@/lib/integrations/teams";
 import { buildBlockedSlackAlert } from "@/lib/integrations/notification-dispatcher";
-import { generateApiToken, isValidScope } from "@/lib/auth/api-token";
+import { generateApiToken, isValidScope, normalizeApiTokenScope } from "@/lib/auth/api-token";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { validateOutboundWebhookUrl } from "@/lib/webhooks/outbound-security";
 import { generateOutboundWebhookSecret } from "@/lib/webhooks/outbound-signature";
@@ -60,6 +60,7 @@ export async function updateChatWebhook(
       } as any,
     });
     revalidatePath("/dashboard/settings");
+    revalidatePath("/dashboard/settings/tokens");
     return { success: true };
   }
 
@@ -74,6 +75,7 @@ export async function updateChatWebhook(
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return { success: true, provider };
 }
 
@@ -175,6 +177,7 @@ export async function updateSlackWebhook(url: string | null) {
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return { success: true };
 }
 
@@ -214,6 +217,7 @@ export async function updateTeamsWebhook(url: string | null) {
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return { success: true };
 }
 
@@ -332,6 +336,7 @@ export async function updateVoiceAlerts(enabled: boolean): Promise<{ success: bo
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return { success: true };
 }
 
@@ -489,6 +494,7 @@ export async function updateRepositoryPublicBadge(
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return { success: true };
 }
 
@@ -521,6 +527,7 @@ export async function updateRepositoryCodeScanning(
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return { success: true };
 }
 
@@ -569,6 +576,7 @@ export async function updateRepositoryPresets(
   }
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return { success: true, enabledPresets: normalized };
 }
 
@@ -680,6 +688,7 @@ export async function updateRepositoryScanSkipSettings(
   }
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return {
     success: true,
     skipDrafts: updated.skipDrafts,
@@ -719,6 +728,7 @@ export async function updateWeeklyDigestPreference(
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   revalidatePath("/dashboard/digest");
   return { success: true, enabled: updated.weeklyDigestEnabled };
 }
@@ -742,6 +752,7 @@ export interface CreateApiTokenInput {
   scopes: string[];
   expiresInDays?: number | null;
   customExpiresAt?: string | null;
+  neverExpires?: boolean;
 }
 
 export interface CreateApiTokenResult {
@@ -825,7 +836,14 @@ export async function createApiToken(input: CreateApiTokenInput): Promise<Create
   }
 
   const rawScopes = Array.isArray(input?.scopes) ? input.scopes : [];
-  const validScopes = rawScopes.filter((s) => isValidScope(s));
+  const validScopes = Array.from(
+    new Set(
+      rawScopes
+        .filter((s) => typeof s === "string" && isValidScope(s))
+        .map((s) => normalizeApiTokenScope(s)!)
+        .filter(Boolean),
+    ),
+  );
   if (validScopes.length === 0) {
     return {
       success: false,
@@ -834,7 +852,13 @@ export async function createApiToken(input: CreateApiTokenInput): Promise<Create
   }
 
   let expiresAt: Date | null = null;
-  if (typeof input.expiresInDays === "number" && input.expiresInDays > 0) {
+  if (
+    input.neverExpires === true ||
+    (input.expiresInDays === null &&
+      (input.customExpiresAt === null || input.customExpiresAt === undefined))
+  ) {
+    expiresAt = null;
+  } else if (typeof input.expiresInDays === "number" && input.expiresInDays > 0) {
     expiresAt = new Date(Date.now() + input.expiresInDays * 24 * 60 * 60 * 1000);
   } else if (input.customExpiresAt) {
     const customDate = new Date(input.customExpiresAt);
@@ -883,6 +907,7 @@ export async function createApiToken(input: CreateApiTokenInput): Promise<Create
   }
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
 
   return {
     success: true,
@@ -954,6 +979,7 @@ export async function revokeApiToken(tokenId: string): Promise<RevokeApiTokenRes
   }
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
 
   return { success: true };
 }
@@ -1083,6 +1109,7 @@ export async function createOutboundWebhook(input: {
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
 
   return {
     success: true,
@@ -1120,6 +1147,7 @@ export async function deleteOutboundWebhook(
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return { success: true };
 }
 
@@ -1149,6 +1177,7 @@ export async function toggleOutboundWebhook(
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return { success: true };
 }
 
@@ -1229,6 +1258,7 @@ export async function testOutboundWebhook(webhookId: string): Promise<{
   });
 
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/settings/tokens");
   return outcome;
 }
 

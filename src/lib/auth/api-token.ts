@@ -7,18 +7,25 @@ import { getClientIp } from "@/lib/client-ip";
 import {
   API_TOKEN_SCOPES,
   type ApiTokenScope,
+  normalizeApiTokenScope,
   TOKEN_PREFIX,
   TOKEN_PREFIX_DISPLAY_LENGTH,
 } from "./api-token-types";
 import { findMissingScopes } from "./scope-attenuation";
 
-export { API_TOKEN_SCOPES, type ApiTokenScope, TOKEN_PREFIX, TOKEN_PREFIX_DISPLAY_LENGTH };
+export {
+  API_TOKEN_SCOPES,
+  type ApiTokenScope,
+  normalizeApiTokenScope,
+  TOKEN_PREFIX,
+  TOKEN_PREFIX_DISPLAY_LENGTH,
+};
 
 /**
- * Validate whether a string is a recognized ApiTokenScope.
+ * Validate whether a string is a recognized ApiTokenScope (including `scan:write` alias).
  */
 export function isValidScope(scope: string): scope is ApiTokenScope {
-  return API_TOKEN_SCOPES.includes(scope as ApiTokenScope);
+  return normalizeApiTokenScope(scope) !== null;
 }
 
 /**
