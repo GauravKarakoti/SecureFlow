@@ -9,8 +9,11 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
+
+export const DEFAULT_CLI_VERSION = "3.23.0";
 
 export const SEVERITY_LEVELS = {
   NONE: 0,
@@ -95,6 +98,11 @@ export function parseSarifSummary(sarifContent) {
       totalFindings += results.length;
 
       for (const res of results) {
+        const propSeverity = normalizeSeverity(res?.properties?.severity);
+        if (propSeverity !== "NONE") {
+          severities.push(propSeverity);
+          continue;
+        }
         const level = res?.level;
         // Map SARIF level to SecureFlow severity
         if (level === "error") {
@@ -295,6 +303,112 @@ export function writeGithubOutputs(outputs) {
 }
 
 /**
+ * Formats and writes a Markdown job summary to $GITHUB_STEP_SUMMARY (#2365).
+ */
+export function formatJobSummaryMarkdown({
+  totalFindings,
+  highestSeverity,
+  failThreshold,
+  failed,
+  scanScope = ".",
+  reportPath = "",
+}) {
+  const gateBadge = failed ? "❌ Failed" : "✅ Passed";
+  let md = `## 🛡️ SecureFlow CI Security Scan\n\n`;
+  md += `| Metric | Value |\n`;
+  md += `| --- | --- |\n`;
+  md += `| **Findings Count** | \`${totalFindings}\` |\n`;
+  md += `| **Highest Severity** | \`${highestSeverity}\` |\n`;
+  md += `| **Fail Threshold** | \`${failThreshold.toUpperCase()}\` |\n`;
+  md += `| **Scan Scope** | \`${scanScope}\` |\n`;
+  md += `| **Quality Gate** | ${gateBadge} |\n`;
+  if (reportPath) {
+    md += `| **Report File** | \`${reportPath}\` |\n`;
+  }
+  md += `\n`;
+  return md;
+}
+
+export function writeJobSummary(summaryParams) {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  const markdown = formatJobSummaryMarkdown(summaryParams);
+  fs.appendFileSync(summaryPath, markdown, "utf-8");
+}
+
+/**
+ * Masks sensitive values in GitHub Actions logs and scrubs them from arbitrary strings.
+ */
+export function redactSecret(text, secret) {
+  if (!text || !secret) return String(text ?? "");
+  return String(text).split(secret).join("***");
+}
+
+export function parseIgnorePatterns(raw) {
+  if (!raw || typeof raw !== "string") return [];
+  return raw
+    .split(/[\r\n,]+/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+}
+
+export function createMergedIgnoreFile(pathsIgnoreRaw, cwd = process.cwd()) {
+  const extraPatterns = parseIgnorePatterns(pathsIgnoreRaw);
+  if (extraPatterns.length === 0) return null;
+
+  const existingIgnorePath = path.join(cwd, ".secureflowignore");
+  const existingContent = fs.existsSync(existingIgnorePath)
+    ? fs.readFileSync(existingIgnorePath, "utf-8").trimEnd()
+    : "";
+
+  const mergedLines = [
+    ...(existingContent ? [existingContent] : []),
+    "# Patterns supplied via action inputs.paths-ignore (#2365)",
+    ...extraPatterns,
+  ].join("\n");
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "secureflow-action-ignore-"));
+  const ignoreFilePath = path.join(tempDir, ".secureflowignore");
+  fs.writeFileSync(ignoreFilePath, `${mergedLines}\n`, "utf-8");
+  return {
+    ignoreFilePath,
+    cleanup: () => fs.rmSync(tempDir, { recursive: true, force: true }),
+  };
+}
+
+export function resolvePrDiffBaseRef({ cwd = process.cwd(), eventData = null } = {}) {
+  if (process.env.INPUT_SCAN_PR_DIFF === "false") return null;
+  if (process.env.GITHUB_EVENT_NAME !== "pull_request") return null;
+
+  const baseRefName = process.env.GITHUB_BASE_REF?.trim();
+  const baseSha = eventData?.pull_request?.base?.sha;
+  const candidates = [
+    ...(baseRefName ? [`origin/${baseRefName}`, baseRefName] : []),
+    ...(typeof baseSha === "string" && baseSha.trim() ? [baseSha.trim()] : []),
+  ];
+
+  for (const ref of candidates) {
+    try {
+      execFileSync("git", ["rev-parse", "--verify", "--end-of-options", `${ref}^{tree}`], {
+        cwd,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      return ref;
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
+
+function validateCliVersion(rawVersion) {
+  const candidate = (rawVersion || DEFAULT_CLI_VERSION).trim();
+  return /^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$/.test(candidate)
+    ? candidate
+    : DEFAULT_CLI_VERSION;
+}
+
+/**
  * Posts or updates a sticky comment on a GitHub pull request.
  */
 export async function postOrUpdatePRComment({ token, repository, prNumber, body }) {
@@ -359,10 +473,15 @@ export async function postOrUpdatePRComment({ token, repository, prNumber, body 
  */
 export async function run({ executeCommand = execSync } = {}) {
   const paths = process.env.INPUT_PATHS || ".";
+  const pathsIgnore = process.env.INPUT_PATHS_IGNORE || "";
   const severity = process.env.INPUT_SEVERITY || "low";
   const commentOnPr = process.env.INPUT_COMMENT_ON_PR !== "false";
-  const failThreshold = process.env.INPUT_FAIL_THRESHOLD || "high";
+  const failThreshold =
+    (process.env.INPUT_FAIL_ON_SEVERITY || "").trim() || process.env.INPUT_FAIL_THRESHOLD || "high";
   const githubToken = process.env.INPUT_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
+  const apiUrl = (process.env.INPUT_API_URL || "").trim();
+  const apiKey = (process.env.INPUT_API_KEY || "").trim();
+  const cliVersion = validateCliVersion(process.env.INPUT_CLI_VERSION);
   const format = process.env.INPUT_FORMAT || "sarif";
   const output = process.env.INPUT_OUTPUT || "secureflow-results.sarif";
 
@@ -374,16 +493,37 @@ export async function run({ executeCommand = execSync } = {}) {
     (generateBadge ? "secureflow-badge.svg" : "");
   const badgeStyle = process.env.INPUT_BADGE_STYLE || "status";
 
+  if (apiKey && process.env.GITHUB_ACTIONS === "true") {
+    // Register secret mask directly with GitHub Actions runner without logging via console.*
+    process.stdout.write(`::add-mask::${apiKey}\n`);
+  }
+
+  let eventData = null;
+  if (process.env.GITHUB_EVENT_PATH && fs.existsSync(process.env.GITHUB_EVENT_PATH)) {
+    try {
+      eventData = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf-8"));
+    } catch {
+      eventData = null;
+    }
+  }
+
+  const prDiffBaseRef =
+    paths === "." ? resolvePrDiffBaseRef({ cwd: process.cwd(), eventData }) : null;
+  const scanScope = prDiffBaseRef ? `PR diff vs ${prDiffBaseRef}` : paths;
+
   console.log("🛡️ Starting SecureFlow Security Scan...");
-  console.log(`   Target Paths: ${paths}`);
+  console.log(`   Scan Scope: ${scanScope}`);
   console.log(`   Minimum Severity: ${severity}`);
   console.log(`   Fail Threshold: ${failThreshold}`);
   console.log(`   Report Format: ${format} -> ${output}`);
+  if (apiUrl) {
+    console.log(`   API URL: ${apiUrl}`);
+  }
   if (badgeFile) {
     console.log(`   Badge Output: ${badgeFile} (style: ${badgeStyle})`);
   }
 
-  // Resolve CLI execution path
+  // Resolve CLI execution path (prefer local built CLI in action repo, else pinned npm version)
   const actionRoot = path.resolve(import.meta.dirname, "..");
   const localCliDist = path.join(actionRoot, "packages", "cli", "dist", "index.js");
   let cliCmd = "";
@@ -391,33 +531,53 @@ export async function run({ executeCommand = execSync } = {}) {
   if (fs.existsSync(localCliDist)) {
     cliCmd = `node "${localCliDist}"`;
   } else {
-    cliCmd = "npx --yes secureflow-cli";
+    cliCmd = `npx --yes secureflow-cli@${cliVersion}`;
   }
 
+  const tempIgnore = createMergedIgnoreFile(pathsIgnore, process.cwd());
+  const scanTargetArgs = prDiffBaseRef ? ["--since", prDiffBaseRef] : [paths];
   const scanArgs = [
     "scan",
-    paths,
+    ...scanTargetArgs,
     "--format",
     format,
     "-o",
     output,
     "--fail-on",
-    "none", // Allow action runner to inspect and report findings first
+    "none", // Allow action runner to inspect, write job summary, and export outputs first
   ];
+
+  if (!apiKey && !apiUrl) {
+    scanArgs.push("--local");
+  }
+
+  if (tempIgnore) {
+    scanArgs.push("--ignore-file", `"${tempIgnore.ignoreFilePath}"`);
+  }
 
   if (severity && severity !== "low") {
     scanArgs.push("--severity", severity);
   }
+
+  const childEnv = {
+    ...process.env,
+    ...(apiUrl ? { SECUREFLOW_API_URL: apiUrl } : {}),
+    ...(apiKey ? { SECUREFLOW_API_KEY: apiKey } : {}),
+  };
 
   let scannerExecutionFailed = false;
   try {
     executeCommand(`${cliCmd} ${scanArgs.join(" ")}`, {
       stdio: "inherit",
       cwd: process.cwd(),
+      env: childEnv,
     });
   } catch (err) {
     scannerExecutionFailed = true;
-    console.warn(`[SecureFlow Action] Scanner execution returned warning: ${err.message}`);
+    const safeMsg = redactSecret(err instanceof Error ? err.message : String(err), apiKey);
+    console.warn(`[SecureFlow Action] Scanner execution returned warning: ${safeMsg}`);
+  } finally {
+    tempIgnore?.cleanup();
   }
 
   // Parse findings from generated report
@@ -433,10 +593,21 @@ export async function run({ executeCommand = execSync } = {}) {
     } else if (format === "json") {
       try {
         const jsonFindings = JSON.parse(fileContent);
-        totalFindings = Array.isArray(jsonFindings) ? jsonFindings.length : 0;
-        highestSeverity = calculateHighestSeverity(
-          (jsonFindings || []).map((f) => f.severity || "NONE"),
-        );
+        if (Array.isArray(jsonFindings)) {
+          const severities = [];
+          for (const item of jsonFindings) {
+            if (Array.isArray(item?.violations)) {
+              totalFindings += item.violations.length;
+              for (const v of item.violations) {
+                severities.push(v?.severity || "HIGH");
+              }
+            } else {
+              totalFindings += 1;
+              severities.push(item?.severity || "NONE");
+            }
+          }
+          highestSeverity = calculateHighestSeverity(severities);
+        }
       } catch {
         // Fallback
       }
@@ -467,12 +638,24 @@ export async function run({ executeCommand = execSync } = {}) {
       generatedBadgePath = badgeFile;
       console.log(`🏷️  Generated SVG status badge at: ${badgeFile}`);
     } catch (badgeErr) {
-      console.warn(`[SecureFlow Action] Failed to write badge: ${badgeErr.message}`);
+      const safeBadgeMsg = redactSecret(badgeErr?.message || String(badgeErr), apiKey);
+      console.warn(`[SecureFlow Action] Failed to write badge: ${safeBadgeMsg}`);
     }
   }
 
+  // Write GitHub job summary ($GITHUB_STEP_SUMMARY)
+  writeJobSummary({
+    totalFindings,
+    highestSeverity,
+    failThreshold,
+    failed,
+    scanScope,
+    reportPath: output,
+  });
+
   // Export GitHub step outputs
   writeGithubOutputs({
+    "findings-count": totalFindings,
     "total-findings": totalFindings,
     "highest-severity": highestSeverity,
     "has-findings": hasFindings,
@@ -482,18 +665,8 @@ export async function run({ executeCommand = execSync } = {}) {
 
   // Pull request comment handling
   if (commentOnPr && process.env.GITHUB_EVENT_NAME === "pull_request") {
-    let prNumber = null;
-    let repoFullName = process.env.GITHUB_REPOSITORY;
-
-    if (process.env.GITHUB_EVENT_PATH && fs.existsSync(process.env.GITHUB_EVENT_PATH)) {
-      try {
-        const eventData = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf-8"));
-        prNumber = eventData?.pull_request?.number;
-        repoFullName = eventData?.repository?.full_name || repoFullName;
-      } catch {
-        // Fallback
-      }
-    }
+    const prNumber = eventData?.pull_request?.number ?? null;
+    const repoFullName = eventData?.repository?.full_name || process.env.GITHUB_REPOSITORY;
 
     if (prNumber && githubToken) {
       console.log(`💬 Posting scan summary to Pull Request #${prNumber}...`);

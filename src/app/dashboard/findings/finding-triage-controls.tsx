@@ -228,7 +228,11 @@ function SingleTriageControls({
         }}
         disabled={!canTriage || isPending}
       >
-        <SelectTrigger className="min-h-[44px] text-sm" data-testid="triage-status-select">
+        <SelectTrigger
+          className="min-h-[44px] text-sm"
+          aria-label="Triage status"
+          data-testid="triage-status-select"
+        >
           <SelectValue placeholder="Set status" />
         </SelectTrigger>
         <SelectContent>
@@ -248,7 +252,11 @@ function SingleTriageControls({
             onValueChange={(v) => setReason(v as DismissalReason)}
             disabled={!canTriage || isPending}
           >
-            <SelectTrigger className="min-h-[44px] text-sm" data-testid="triage-reason-select">
+            <SelectTrigger
+              className="min-h-[44px] text-sm"
+              aria-label="Dismissal reason"
+              data-testid="triage-reason-select"
+            >
               <SelectValue placeholder="Select reason" />
             </SelectTrigger>
             <SelectContent>
@@ -270,7 +278,11 @@ function SingleTriageControls({
             onValueChange={setExpirySelection}
             disabled={!canTriage || isPending}
           >
-            <SelectTrigger className="min-h-[44px] text-sm" data-testid="triage-expiry-select">
+            <SelectTrigger
+              className="min-h-[44px] text-sm"
+              aria-label="Dismissal expiry"
+              data-testid="triage-expiry-select"
+            >
               <SelectValue placeholder="Select expiry period" />
             </SelectTrigger>
             <SelectContent>
@@ -448,7 +460,7 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
       </div>
 
       {!canTriage && (
-        <div className="rounded border border-amber-500/20 bg-amber-500/10 p-2 text-xs text-amber-300">
+        <div className="rounded border border-amber-500/20 bg-amber-500/10 p-2 text-xs text-amber-900 dark:text-amber-300">
           Read-only view: You need Triager or Admin permissions to perform bulk triage.
         </div>
       )}
@@ -456,7 +468,11 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
       <div className="space-y-1.5">
         <label className="text-xs font-medium text-muted-foreground">Dismissal Expiry</label>
         <Select value={expiryDays} onValueChange={setExpiryDays} disabled={!canTriage || isPending}>
-          <SelectTrigger className="h-9 text-sm" data-testid="bulk-triage-expiry-select">
+          <SelectTrigger
+            className="h-9 text-sm"
+            aria-label="Bulk triage dismissal expiry"
+            data-testid="bulk-triage-expiry-select"
+          >
             <SelectValue placeholder="Select expiry period" />
           </SelectTrigger>
           <SelectContent>

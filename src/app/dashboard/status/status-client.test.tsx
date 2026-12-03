@@ -123,7 +123,7 @@ describe("StatusClient component (#1333)", () => {
     fireEvent.click(refreshButton);
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith("/api/health", { cache: "no-store" });
+      expect(global.fetch).toHaveBeenCalledWith("/api/status", { cache: "no-store" });
       expect(screen.getByText("8ms")).toBeDefined();
       expect(screen.getByText("2ms")).toBeDefined();
     });

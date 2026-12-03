@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
  */
 export default function DashboardLoading() {
   return (
-    <div className="space-y-8" aria-busy="true" aria-label="Loading dashboard">
+    <div className="space-y-8" role="status" aria-busy="true" aria-label="Loading dashboard">
       <div className="space-y-2">
         <Skeleton className="h-9 w-64" />
         <Skeleton className="h-4 w-96 max-w-full" />

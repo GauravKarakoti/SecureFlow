@@ -2,7 +2,7 @@
  * System Health Check
  *
  * Probes each infrastructure component and returns a structured report.
- * Designed to be called from both the /api/health endpoint and the
+ * Designed to be called from both the /api/status endpoint and the
  * /dashboard/status page without duplicating logic.
  */
 

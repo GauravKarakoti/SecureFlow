@@ -539,6 +539,12 @@ Visual regression tests run in CI as an opt-in workflow (`.github/workflows/visu
 
 ### Accessibility & Forced-Colors Testing (Windows High Contrast)
 
+Dashboard UI changes must maintain **WCAG 2.1 AA** compliance across Mission Control (`/dashboard`), Breach Attempts (`/dashboard/findings`), Analytics (`/dashboard/analytics`), Defense Strategy (`/dashboard/policies`), and Vault Logs (`/dashboard/audit`):
+
+- **Contrast & Theme Tokens**: Keep light/dark heist tokens (`--primary`, `--accent`, `--destructive`, `--muted-foreground`) at or above 4.5:1 contrast for normal text and avoid opacity drops or hardcoded white/dark-only classes that fail in the opposite color scheme.
+- **Keyboard & Focus Management**: Preserve the `#main-content` skip-to-content link, visible `:focus-visible` outlines, accessible names on all icon buttons and form controls (matching visible label text per WCAG 2.5.3), and focus trapping + focus restoration in dialogs and the mobile navigation drawer.
+- **Severity & Charts**: Always pair color indicators with visible text labels/icons (`SeverityBadge`), and keep semantic `<table>` summaries alongside Recharts visualizations.
+
 SecureFlow supports `@media (forced-colors: active)` using CSS system colors (`Canvas`, `CanvasText`, `Highlight`, `HighlightText`, `ButtonText`, `GrayText`) so borders, focus indicators, severity/status badges, switches, and charts remain visible without custom colors or background images.
 
 - **Browser DevTools (Manual Check)**:
@@ -827,6 +833,25 @@ export async function generateRemediation(options: any) {
 - Include code examples, expected output, and CLI flags for complex features.
 - Update `README.md` and related documents in `docs/` whenever introducing new flags, configuration options, or commands.
 - Ensure all markdown links are valid and point to existing files or anchors.
+
+---
+
+## 🌐 Adding a New Language (i18n)
+
+SecureFlow stores localized UI copy in JSON catalogs under `messages/` (`messages/en.json`, `messages/hi.json`, `messages/es.json`), powered by our App Router i18n helpers (`src/lib/i18n/` and `src/components/i18n-provider.tsx`).
+
+1. **Create a new catalog**: Copy `messages/en.json` to `messages/<locale>.json` (for example `messages/fr.json`) and translate every string value.
+2. **Preserve placeholders, severity names, and policy IDs**: Keep `{placeholder}` variable names identical to `en.json`, and do not translate severity identifiers (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`) or policy template IDs/slugs.
+3. **Register the locale**:
+   - Add the locale code to `SUPPORTED_LOCALES` and its native display label to `LOCALE_LABELS` in `src/lib/i18n/config.ts`.
+   - Import and register the JSON catalog in `MESSAGES` inside `src/lib/i18n/messages.ts`.
+   - Keep the heist terminology consistent with `docs/blueprint.md`.
+4. **Verify translation parity**:
+   ```bash
+   npm run lint:i18n
+   npx vitest run src/lib/i18n/messages.test.ts
+   ```
+   Both checks fail if any translation catalog is missing keys or placeholders present in `messages/en.json`. Missing keys at runtime fall back to English (`en`).
 
 ---
 

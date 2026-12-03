@@ -9,7 +9,9 @@
  * Existing users with role "USER" or repository owners keep their current full access as default.
  */
 
-export type InstallationRole = "ADMIN" | "TRIAGER" | "VIEWER" | "USER";
+export type OrganizationRole = "OWNER" | "ADMIN" | "VIEWER";
+
+export type InstallationRole = "OWNER" | "ADMIN" | "TRIAGER" | "VIEWER" | "USER";
 
 export type PermissionAction =
   | "findings:read"
@@ -33,6 +35,8 @@ export type PermissionAction =
   | "settings:edit"
   | "members:read"
   | "members:manage"
+  | "webhooks:read"
+  | "webhooks:manage"
   | "audit:read";
 
 export const ROLE_PERMISSIONS: Record<InstallationRole, ReadonlySet<PermissionAction>> = {
@@ -45,6 +49,7 @@ export const ROLE_PERMISSIONS: Record<InstallationRole, ReadonlySet<PermissionAc
     "api_tokens:read",
     "settings:read",
     "members:read",
+    "webhooks:read",
     "audit:read",
   ]),
   TRIAGER: new Set<PermissionAction>([
@@ -56,6 +61,7 @@ export const ROLE_PERMISSIONS: Record<InstallationRole, ReadonlySet<PermissionAc
     "api_tokens:read",
     "settings:read",
     "members:read",
+    "webhooks:read",
     "audit:read",
     // Triage capabilities
     "findings:dismiss",
@@ -86,7 +92,33 @@ export const ROLE_PERMISSIONS: Record<InstallationRole, ReadonlySet<PermissionAc
     "settings:read",
     "settings:edit",
     "members:read",
+    "webhooks:read",
+    "audit:read",
+  ]),
+  OWNER: new Set<PermissionAction>([
+    "findings:read",
+    "findings:dismiss",
+    "findings:restore",
+    "findings:notes",
+    "findings:assign",
+    "findings:remediate",
+    "findings:create_issue",
+    "findings:delete",
+    "analytics:read",
+    "reports:read",
+    "policies:read",
+    "policies:edit",
+    "policies:toggle",
+    "suppression_rules:read",
+    "suppression_rules:manage",
+    "api_tokens:read",
+    "api_tokens:manage",
+    "settings:read",
+    "settings:edit",
+    "members:read",
     "members:manage",
+    "webhooks:read",
+    "webhooks:manage",
     "audit:read",
   ]),
   // Existing default role USER keeps full access so existing installations do not break
@@ -112,6 +144,8 @@ export const ROLE_PERMISSIONS: Record<InstallationRole, ReadonlySet<PermissionAc
     "settings:edit",
     "members:read",
     "members:manage",
+    "webhooks:read",
+    "webhooks:manage",
     "audit:read",
   ]),
 };
@@ -120,16 +154,18 @@ export interface UserRoleLike {
   id?: string;
   roles?: string[];
   role?: string;
+  organizationRole?: string | null;
   email?: string | null;
 }
 
 /**
- * Normalizes a user reference to their installation role.
+ * Normalizes a user reference to their installation / organization role.
  */
 export function getUserRole(user: UserRoleLike | string | null | undefined): InstallationRole {
   if (!user) return "VIEWER";
   if (typeof user === "string") {
     const upper = user.toUpperCase().trim();
+    if (upper === "OWNER") return "OWNER";
     if (upper === "ADMIN") return "ADMIN";
     if (upper === "TRIAGER") return "TRIAGER";
     if (upper === "VIEWER") return "VIEWER";
@@ -137,13 +173,25 @@ export function getUserRole(user: UserRoleLike | string | null | undefined): Ins
     return "VIEWER";
   }
 
-  const roleList = (user.roles || (user.role ? [user.role] : [])).map((r) => r.toUpperCase());
+  const orgRole = user.organizationRole?.toUpperCase().trim();
+  if (orgRole === "OWNER") return "OWNER";
+  if (orgRole === "ADMIN") return "ADMIN";
+  if (orgRole === "VIEWER") return "VIEWER";
+
+  const roleList = (user.roles || (user.role ? [user.role] : [])).map((r) =>
+    r.toUpperCase().trim(),
+  );
+  if (roleList.includes("OWNER")) return "OWNER";
   if (roleList.includes("ADMIN")) return "ADMIN";
   if (roleList.includes("TRIAGER")) return "TRIAGER";
   if (roleList.includes("VIEWER")) return "VIEWER";
   if (roleList.includes("USER")) return "USER";
 
-  // Default for existing users / backward compatibility
+  if (roleList.length > 0) {
+    return "VIEWER";
+  }
+
+  // Default for existing users / backward compatibility when no role is specified
   return "USER";
 }
 

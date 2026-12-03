@@ -59,6 +59,7 @@ import {
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
   renderCleanScanComment,
+  renderUnscannedFilesSection,
   SECUREFLOW_COMMENT_MARKER,
   type ScanReportFinding,
 } from "@/lib/github/scan-report";
@@ -98,6 +99,7 @@ import { getActivePoliciesForUser } from "@/lib/policies/policy-cache";
 import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
+import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { publishVoiceAlert } from "@/lib/voice-alert-events";
 import {
   dispatchOutboundWebhooksForUser,
@@ -1451,6 +1453,7 @@ export async function runPullRequestScan({
         totalFindings: enrichedFindings.length,
         inlineCount: inlineComments.length,
         coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        unscannedFiles: unscannedFilesList,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
         rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         previouslyDismissedCount: suppressedFindings.length,
@@ -1560,6 +1563,11 @@ export async function runPullRequestScan({
           ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
           : "";
 
+      const unscannedSummary =
+        unscannedFilesList && unscannedFilesList.length > 0
+          ? renderUnscannedFilesSection(unscannedFilesList).trimEnd()
+          : null;
+      
       const yamlConfigErrorNotice =
         scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
           ? formatYamlConfigErrorSection(scanResult.yamlConfigErrors)
@@ -1575,7 +1583,7 @@ export async function runPullRequestScan({
             ? `ℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
             : undefined,
         coverageNotice:
-          [budgetNotice, coverageNotice, yamlConfigErrorNotice || null]
+          [budgetNotice, coverageNotice, unscannedSummary, yamlConfigErrorNotice || null]
             .filter(Boolean)
             .join("\n\n") || undefined,
       });
@@ -1611,6 +1619,7 @@ export async function runPullRequestScan({
         ruleSuppressedCount: ruleSuppressedFindings.length,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         defaultSkippedCount: scanResult.defaultSkippedCount,
+        unscannedFiles: unscannedFilesList,
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
         coverageNotice:
@@ -1783,6 +1792,17 @@ export async function runPullRequestScan({
             prNumber: pullRequest.number,
             findings: enrichedFindings,
             currentScanResultId: (persistedScanRecord as any)?.id,
+          });
+
+          // Multi-channel chat alerts (Slack, Discord, Teams) matching channel minSeverity (#2357)
+          await dispatchScanChatAlerts({
+            scanJobId: `webhook-${deliveryId || Date.now()}`,
+            deliveryId,
+            correlationId,
+            userId,
+            repositoryFullName: repository.full_name,
+            prNumber: pullRequest.number,
+            findings: enrichedFindings,
           });
 
           if (decision === "BLOCKED") {
