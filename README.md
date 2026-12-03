@@ -112,21 +112,33 @@ Maintainers can dismiss findings directly from the dashboard:
 
 ## ⚡ GitHub Action (CI/CD Integration)
 
-Using SecureFlow in any repository requires just a few lines of workflow YAML—no custom scripts or dependencies needed.
+Teams that cannot install the GitHub App—or want scans directly inside their own CI—can use SecureFlow's composite GitHub Action (`action.yml`). It installs the pinned `secureflow-cli` release, scans the PR diff on `pull_request` events (or specified paths), writes a GitHub Job Summary, and enforces quality-gate thresholds.
 
-### Copy-Paste Minimal Workflow (<10 lines)
+### Copy-Paste Minimal Workflow
 
-Add this file as `.github/workflows/security.yml`:
+Add this file as `.github/workflows/security.yml` using a pinned tag or commit SHA:
 
 ```yaml
 name: Security Scan
 on: [push, pull_request]
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
 jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: GauravKarakoti/SecureFlow@main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: GauravKarakoti/SecureFlow@v3
+        with:
+          api-url: "https://your-secureflow-instance.example.com"
+          api-key: ${{ secrets.SECUREFLOW_API_KEY }}
+          fail-on-severity: "high"
+          paths-ignore: "tests/,fixtures/,**/*.test.ts"
 ```
 
 ### Advanced Workflow with Inputs & Outputs
@@ -142,15 +154,19 @@ jobs:
       pull-requests: write
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Run SecureFlow Security Scan
         id: secureflow
-        uses: GauravKarakoti/SecureFlow@main
+        uses: GauravKarakoti/SecureFlow@v3
         with:
-          paths: "."
+          api-url: ${{ vars.SECUREFLOW_API_URL }}
+          api-key: ${{ secrets.SECUREFLOW_API_KEY }}
+          fail-on-severity: "high"
+          paths-ignore: "docs/,**/*.md"
           severity: "low"
-          fail-threshold: "high"
           comment-on-pr: "true"
           format: "sarif"
           output: "results.sarif"
@@ -158,36 +174,50 @@ jobs:
 
       - name: Upload SARIF to GitHub Code Scanning
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ${{ steps.secureflow.outputs.sarif-file }}
 
       - name: Inspect Findings
+        if: always()
         run: |
-          echo "Total findings: ${{ steps.secureflow.outputs.total-findings }}"
+          echo "Findings count: ${{ steps.secureflow.outputs.findings-count }}"
           echo "Highest severity: ${{ steps.secureflow.outputs.highest-severity }}"
 ```
 
 ### Action Inputs Reference
 
-| Input            | Description                                                                               | Required | Default                    |
-| ---------------- | ----------------------------------------------------------------------------------------- | -------- | -------------------------- |
-| `paths`          | Directory path or file pattern to scan                                                    | No       | `.`                        |
-| `severity`       | Minimum severity to report (`critical`, `high`, `medium`, `low`, `info`)                  | No       | `low`                      |
-| `fail-threshold` | Quality gate threshold to fail the workflow (`critical`, `high`, `medium`, `low`, `none`) | No       | `high`                     |
-| `comment-on-pr`  | Post an automated summary comment with scan time & commit SHA on PRs                      | No       | `true`                     |
-| `github-token`   | GitHub token for posting comments and querying pull requests                              | No       | `${{ github.token }}`      |
-| `format`         | Output report format (`sarif`, `text`, `json`, `markdown`, `html`)                        | No       | `sarif`                    |
-| `output`         | Destination output file path                                                              | No       | `secureflow-results.sarif` |
+| Input              | Description                                                                             | Required | Default                    |
+| ------------------ | --------------------------------------------------------------------------------------- | -------- | -------------------------- |
+| `api-url`          | SecureFlow API base URL for hosted AI analysis (runs local deterministic scan if unset) | No       | `""`                       |
+| `api-key`          | SecureFlow API key from GitHub secrets (`::add-mask::` applied; never printed in logs)  | No       | `""`                       |
+| `fail-on-severity` | Minimum severity to fail the workflow (`critical`, `high`, `medium`, `low`, `none`)     | No       | `""` (uses `high`)         |
+| `paths-ignore`     | Comma- or newline-separated glob/path patterns to exclude from scanning                 | No       | `""`                       |
+| `paths`            | Directory path or file pattern to scan                                                  | No       | `.`                        |
+| `scan-pr-diff`     | On `pull_request` with `paths: "."`, scan only the PR diff vs base ref when available   | No       | `true`                     |
+| `cli-version`      | Pinned `secureflow-cli` npm version used outside the repository                         | No       | `3.23.0`                   |
+| `severity`         | Minimum severity to report (`critical`, `high`, `medium`, `low`, `info`)                | No       | `low`                      |
+| `fail-threshold`   | Deprecated alias for `fail-on-severity`                                                 | No       | `high`                     |
+| `comment-on-pr`    | Post an automated summary comment with scan time & commit SHA on PRs                    | No       | `true`                     |
+| `github-token`     | GitHub token for posting comments and querying pull requests                            | No       | `${{ github.token }}`      |
+| `format`           | Output report format (`sarif`, `text`, `json`, `markdown`, `html`)                      | No       | `sarif`                    |
+| `output`           | Destination output file path                                                            | No       | `secureflow-results.sarif` |
 
 ### Action Outputs Reference
 
 | Output             | Description                                                | Example                    |
 | ------------------ | ---------------------------------------------------------- | -------------------------- |
-| `total-findings`   | Total number of security findings detected                 | `3`                        |
+| `findings-count`   | Total number of security findings detected                 | `3`                        |
 | `highest-severity` | Highest severity level among all detected findings         | `HIGH`                     |
+| `total-findings`   | Alias for `findings-count`                                 | `3`                        |
 | `has-findings`     | Boolean flag indicating whether any findings were detected | `true`                     |
 | `sarif-file`       | File path to the generated SARIF report file               | `secureflow-results.sarif` |
+
+### Action Release & Tagging Process
+
+1. Update the pinned CLI version (`cli-version` default in `action.yml` and `DEFAULT_CLI_VERSION` in `scripts/action-runner.js`) to match the released `secureflow-cli` version in `packages/cli/package.json`.
+2. Ensure `.github/workflows/action-test.yml` and `npx vitest run scripts/action-runner.test.ts` pass on `main`.
+3. Create and push an immutable semantic version tag (e.g. `git tag -a v3.23.0 -m "Release v3.23.0" && git push origin v3.23.0`), then update the moving major tag (`git tag -f v3 v3.23.0 && git push -f origin v3`) and publish a GitHub Release so consumers pinning `@v3` or `@v3.23.0` stay protected from breaking changes.
 
 ### GitHub Code Scanning & SARIF 2.1.0 Export
 
