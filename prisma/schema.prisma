@@ -309,6 +309,12 @@ model ScanResult {
   @@index([scanType])
 }
 
+enum FindingSource {
+  PR
+  BASELINE
+  POST_MERGE
+}
+
 model Finding {
   id                       String                  @id @default(cuid())
   scanResultId             String
@@ -326,6 +332,7 @@ model Finding {
   cwe                      String?
   complianceTags           String[]                @default([])
   tag                      String?
+  source                   FindingSource           @default(PR)
   isBaseline               Boolean                 @default(false)
   encryptionKeyId          String?
   suppressionStatus        String?
@@ -357,6 +364,7 @@ model Finding {
   @@index([suppressionRuleId])
   @@index([issueUrl])
   @@index([tag])
+  @@index([source])
   @@index([isBaseline])
   @@index([encryptionKeyId])
   // Composite keyset pagination indexes (#2371) matching ORDER BY createdAt DESC, id DESC
