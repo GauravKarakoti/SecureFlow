@@ -25,6 +25,7 @@ import {
   type OutboundEventType,
 } from "@/lib/webhooks/outbound-dispatcher";
 import { can, assertCan } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { DEFAULT_SKIP_LABEL } from "@/lib/scanner/gate-config";
 import {
   resolveEffectiveSettings,
@@ -48,7 +49,8 @@ export async function updateChatWebhook(
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  assertCan(session?.user, null, "settings:edit");
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   if (!url || url.trim() === "") {
     await prisma.user.update({
@@ -117,6 +119,8 @@ export async function testChatWebhook(
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   try {
     let urlToTest = rawUrl?.trim();
@@ -156,7 +160,8 @@ export async function updateSlackWebhook(url: string | null) {
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  assertCan(session?.user, null, "settings:edit");
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   if (url !== null && url.trim() !== "") {
     assertSlackWebhookUrl(url);
@@ -194,7 +199,8 @@ export async function updateTeamsWebhook(url: string | null) {
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  assertCan(session?.user, null, "settings:edit");
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   if (url !== null && url.trim() !== "") {
     assertTeamsWebhookUrl(url);
@@ -232,6 +238,8 @@ export async function testSlackWebhook(
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   try {
     let targetUrl = url?.trim();
@@ -285,6 +293,8 @@ export async function testTeamsWebhook(url: string): Promise<{ success: boolean;
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   try {
     assertTeamsWebhookUrl(url);
@@ -313,6 +323,8 @@ export async function updateVoiceAlerts(enabled: boolean): Promise<{ success: bo
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
 
   await prisma.user.update({
     where: { id: userId },
@@ -460,6 +472,8 @@ export async function updateRepositoryPublicBadge(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
 
   const repo = await prisma.repository.findFirst({
     where: { id: repositoryId, userId },
@@ -487,6 +501,8 @@ export async function updateRepositoryCodeScanning(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
 
   const repo = await prisma.repository.findFirst({
     where: { id: repositoryId, userId },
@@ -520,6 +536,8 @@ export async function updateRepositoryPresets(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "policies:edit");
 
   const repo = await prisma.repository.findFirst({
     where: { id: repositoryId, userId },
@@ -576,6 +594,8 @@ export async function updateRepositoryScanSkipSettings(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
 
   const repo = await prisma.repository.findFirst({
     where: { id: repositoryId, userId },
@@ -689,6 +709,8 @@ export async function updateWeeklyDigestPreference(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
 
   const updated = await prisma.user.update({
     where: { id: userId },
@@ -786,7 +808,8 @@ export async function createApiToken(input: CreateApiTokenInput): Promise<Create
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  if (!can(session?.user, null, "api_tokens:manage")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "api_tokens:manage")) {
     return {
       success: false,
       error: "Permission denied: Only administrators can create API tokens.",
@@ -884,7 +907,8 @@ export async function revokeApiToken(tokenId: string): Promise<RevokeApiTokenRes
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  if (!can(session?.user, null, "api_tokens:manage")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "api_tokens:manage")) {
     return {
       success: false,
       error: "Permission denied: Only administrators can revoke API tokens.",
@@ -1025,6 +1049,8 @@ export async function createOutboundWebhook(input: {
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   if (!Array.isArray(input.events) || input.events.length === 0) {
     return { success: false, error: "Please select at least one event." };
@@ -1078,6 +1104,8 @@ export async function deleteOutboundWebhook(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   const webhook = await prisma.outboundWebhook.findFirst({
     where: { id: webhookId, userId },
@@ -1104,6 +1132,8 @@ export async function toggleOutboundWebhook(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   const webhook = await prisma.outboundWebhook.findFirst({
     where: { id: webhookId, userId },
@@ -1166,6 +1196,8 @@ export async function testOutboundWebhook(webhookId: string): Promise<{
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   const webhook = await prisma.outboundWebhook.findFirst({
     where: { id: webhookId, userId },

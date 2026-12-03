@@ -25,7 +25,13 @@ interface TestFinding {
   lineEnd?: number;
 }
 
-export function TestPolicyPanel({ policies = [] }: { policies?: PolicyOption[] }) {
+export function TestPolicyPanel({
+  policies = [],
+  canTest = true,
+}: {
+  policies?: PolicyOption[];
+  canTest?: boolean;
+}) {
   const [selectedPolicyId, setSelectedPolicyId] = useState<string>(policies[0]?.id || "custom");
   const [customDescription, setCustomDescription] = useState<string>(
     policies[0]?.description || "",
@@ -49,6 +55,7 @@ export function TestPolicyPanel({ policies = [] }: { policies?: PolicyOption[] }
   };
 
   const handleRunTest = async () => {
+    if (!canTest) return;
     if (!customDescription.trim()) {
       toast.error("Please provide or select a policy description to test.");
       return;
@@ -171,14 +178,16 @@ export function TestPolicyPanel({ policies = [] }: { policies?: PolicyOption[] }
         <div className="flex justify-between items-center pt-2">
           <Button
             onClick={handleRunTest}
-            disabled={isLoading || !customDescription.trim() || !snippet.trim()}
+            disabled={!canTest || isLoading || !customDescription.trim() || !snippet.trim()}
             className="gap-2"
           >
             <Play className="w-4 h-4" />
             {isLoading ? "Running Test Scanner..." : "Test Policy"}
           </Button>
           <span className="text-xs text-muted-foreground">
-            Isolated in-memory scan • Zero database writes
+            {canTest
+              ? "Isolated in-memory scan • Zero database writes"
+              : "Read-only role • Admin or Owner access required to run policy tests"}
           </span>
         </div>
 
