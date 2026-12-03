@@ -250,6 +250,8 @@ model PolicyVersion {
   rules            Json?
   helpUrl          String?
   guidance         String?
+  isActive         Boolean?
+  changeType       String?
   createdAt        DateTime        @default(now())
 
   template PolicyTemplate @relation(fields: [policyTemplateId], references: [id], onDelete: Cascade)

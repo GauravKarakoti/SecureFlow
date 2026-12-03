@@ -144,11 +144,29 @@ export function PolicyHistoryModal({
                       : "bg-white/5 border-white/5 text-zinc-400 hover:bg-white/10"
                   }`}
                 >
-                  <div className="flex items-center justify-between font-semibold">
+                  <div className="flex items-center justify-between font-semibold gap-1">
                     <span>Version {ver.versionNumber}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-[10px] text-zinc-300">
-                      {ver.severity}
-                    </span>
+                    <div className="flex items-center gap-1">
+                      {ver.changeType && (
+                        <span className="px-1.5 py-0.5 rounded bg-primary/15 text-[10px] text-primary font-mono">
+                          {ver.changeType}
+                        </span>
+                      )}
+                      {typeof ver.isActive === "boolean" && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                            ver.isActive
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-zinc-700 text-zinc-300"
+                          }`}
+                        >
+                          {ver.isActive ? "ON" : "OFF"}
+                        </span>
+                      )}
+                      <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-[10px] text-zinc-300">
+                        {ver.severity}
+                      </span>
+                    </div>
                   </div>
                   <div className="text-[11px] text-zinc-500 mt-1">
                     <TimeAgo date={ver.createdAt} />
