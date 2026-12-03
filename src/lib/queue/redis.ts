@@ -1,5 +1,6 @@
 import Redis from "ioredis";
 import { resolveQueueRedisUrl } from "@/lib/redis-config";
+import { isInlineWebhookWorkerEnabled } from "./inline-worker-flag";
 
 const redisOptions = {
   maxRetriesPerRequest: null,
@@ -18,13 +19,14 @@ const globalForRedis = global as unknown as { queueRedis: any };
 
 export const redis =
   globalForRedis.queueRedis ||
-  (process.env.NEXT_PUBLIC_MOCK_DB === "true"
+  (process.env.NEXT_PUBLIC_MOCK_DB === "true" || isInlineWebhookWorkerEnabled()
     ? ({
         on: () => {},
         info: async () => "redis_version:6.2.6",
         get: async () => null,
         set: async () => "OK",
         del: async () => 1,
+        eval: async () => 1,
       } as any)
     : // Throws in production when REDIS_URL is missing or malformed, instead of
       // quietly connecting to localhost. See `@/lib/redis-config`.

@@ -29,11 +29,13 @@ vi.mock("@/ai/flows/developer-receives-ai-security-explanations", () => ({
 
 import {
   addedLines,
+  buildPatchFromHunks,
   commentableLineNumbers,
   extractDiffFileMetadata,
   lineAt,
   parseUnifiedPatch,
   renderNumberedLines,
+  splitPatchIntoHunks,
 } from "./diff";
 import { extractAddedLines } from "./scanner";
 import { getCommentableLines } from "@/lib/queue/worker";
@@ -368,5 +370,44 @@ deleted file mode 100644
       renamedFiles: [],
       deletedFiles: [],
     });
+  });
+});
+
+describe("splitPatchIntoHunks & buildPatchFromHunks (#2368)", () => {
+  it("splits multi-hunk unified patches and preserves file headers on reconstruction", () => {
+    const raw = [
+      "diff --git a/src/service.ts b/src/service.ts",
+      "index 1111111..2222222 100644",
+      "--- a/src/service.ts",
+      "+++ b/src/service.ts",
+      "@@ -1,3 +1,4 @@",
+      " const a = 1;",
+      "+const b = 2;",
+      " const c = 3;",
+      "@@ -40,2 +41,3 @@",
+      " const x = 10;",
+      "+const y = 20;",
+    ].join("\n");
+
+    const hunks = splitPatchIntoHunks(raw);
+    expect(hunks).toHaveLength(2);
+    expect(hunks[0].newStart).toBe(1);
+    expect(hunks[0].newCount).toBe(4);
+    expect(hunks[1].newStart).toBe(41);
+    expect(hunks[1].newCount).toBe(3);
+
+    const onlySecond = buildPatchFromHunks(raw, [hunks[1]]);
+    expect(onlySecond).toContain("+++ b/src/service.ts");
+    expect(onlySecond).toContain("@@ -40,2 +41,3 @@");
+    expect(onlySecond).not.toContain("const b = 2;");
+    expect(parseUnifiedPatch(onlySecond).lines.map((l) => l.number)).toEqual([41, 42]);
+  });
+
+  it("wraps headerless patches as a single fallback hunk", () => {
+    const raw = "+const standalone = true;";
+    const hunks = splitPatchIntoHunks(raw);
+    expect(hunks).toHaveLength(1);
+    expect(hunks[0].header).toBeNull();
+    expect(buildPatchFromHunks(raw, hunks)).toBe(raw);
   });
 });

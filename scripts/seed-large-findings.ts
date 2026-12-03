@@ -145,13 +145,98 @@ export async function seedLargeFindings(totalCount = 5000) {
   );
 }
 
-// Allow CLI invocation: npx tsx scripts/seed-large-findings.ts
-if (process.argv[1]?.includes("seed-large-findings")) {
-  const countArg = process.argv.find((a) => a.startsWith("--count="));
-  const rawCount = countArg ? countArg.split("=")[1] : process.env.COUNT;
-  const count = rawCount ? parseInt(rawCount, 10) : 5000;
+/**
+ * Generates synthetic AuditLog entries in batches of 1,000 for pagination
+ * and composite-index benchmarking on `/dashboard/audit`.
+ */
+export async function seedLargeAuditLogs(totalCount = 100_000) {
+  console.log(`🚀 Starting batch seed of ${totalCount.toLocaleString()} audit logs...`);
+  const startTime = Date.now();
 
-  seedLargeFindings(count)
+  let user = await prisma.user.findFirst();
+  if (!user) {
+    user = await prisma.user.create({
+      data: {
+        email: "benchmark-seed@secureflow.dev",
+        name: "Benchmark Seed User",
+        role: "USER",
+      },
+    });
+  }
+
+  const actions = [
+    "PR_SCAN_COMPLETED",
+    "FINDING_DISMISSED",
+    "FINDING_AUTO_FIXED",
+    "POLICY_EVALUATED",
+    "RULE_TRIGGERED",
+  ];
+  const decisions = ["ALLOW", "BLOCK", "WARN", "INFO"];
+  const resources = [
+    "secureflow/benchmark-monorepo",
+    "src/auth/jwt.ts",
+    "src/api/payments.ts",
+    "src/db/queries.ts",
+  ];
+
+  const batchSize = 1000;
+  const totalBatches = Math.ceil(totalCount / batchSize);
+
+  for (let b = 0; b < totalBatches; b++) {
+    const currentBatchCount = Math.min(batchSize, totalCount - b * batchSize);
+    const data = [];
+
+    for (let i = 0; i < currentBatchCount; i++) {
+      const idx = b * batchSize + i;
+      const daysAgo = idx % 90;
+      const timestamp = new Date(Date.now() - daysAgo * 86400000 - (idx % 86400000));
+      data.push({
+        userId: user.id,
+        action: actions[idx % actions.length]!,
+        resource: `${resources[idx % resources.length]!}#${idx + 1}`,
+        decision: decisions[idx % decisions.length]!,
+        timestamp,
+        metadata: {
+          seeded: true,
+          batch: b + 1,
+          sequence: idx + 1,
+        },
+      });
+    }
+
+    await prisma.auditLog.createMany({
+      data,
+      skipDuplicates: true,
+    });
+  }
+
+  const durationSec = ((Date.now() - startTime) / 1000).toFixed(2);
+  console.log(
+    `✨ Successfully generated ${totalCount.toLocaleString()} audit logs in ${durationSec}s.`,
+  );
+}
+
+/**
+ * Seeds both large Findings and AuditLog datasets (default 100,000 each).
+ */
+export async function seedLargeDataset(findingsCount = 100_000, auditCount = findingsCount) {
+  await seedLargeFindings(findingsCount);
+  await seedLargeAuditLogs(auditCount);
+}
+
+// Allow CLI invocation: npx tsx scripts/seed-large-findings.ts --count=100000
+if (process.argv[1]?.includes("seed-large-findings")) {
+  const largeFlag = process.argv.includes("--large");
+  const countArg = process.argv.find((a) => a.startsWith("--count="));
+  const auditCountArg = process.argv.find((a) => a.startsWith("--audit-count="));
+  const rawCount = countArg ? countArg.split("=")[1] : process.env.COUNT;
+  const rawAuditCount = auditCountArg ? auditCountArg.split("=")[1] : process.env.AUDIT_COUNT;
+  const count = rawCount ? parseInt(rawCount, 10) : largeFlag ? 100_000 : 5000;
+  const auditCount = rawAuditCount ? parseInt(rawAuditCount, 10) : largeFlag ? count : 0;
+
+  const task = auditCount > 0 ? seedLargeDataset(count, auditCount) : seedLargeFindings(count);
+
+  task
     .then(() => process.exit(0))
     .catch((err) => {
       console.error("❌ Seeding failed:", err);

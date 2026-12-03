@@ -85,6 +85,7 @@ export interface FindingsQuery {
   page?: number | null;
   pageSize?: number | null;
   cursor?: string | null;
+  cursorDir?: "next" | "prev" | null;
   limit?: number | null;
   severity?: string[] | null;
   type?: string[] | null;
@@ -119,6 +120,7 @@ export interface NormalizedFindingsQuery {
   page: number;
   pageSize: number;
   cursor?: string | null;
+  cursorDir?: "next" | "prev";
   limit?: number | null;
   severity: StoredSeverity[];
   type: ValidFindingType[];
@@ -360,6 +362,9 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
   if (query.cursor !== undefined) {
     result.cursor =
       typeof query.cursor === "string" && query.cursor.trim() ? query.cursor.trim() : null;
+  }
+  if (query.cursorDir !== undefined && query.cursorDir !== null) {
+    result.cursorDir = query.cursorDir === "prev" ? "prev" : "next";
   }
   if (query.limit !== undefined) {
     result.limit = query.limit !== null ? clampPageSize(query.limit) : null;
@@ -727,9 +732,13 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
 export function toSearchParams(query: NormalizedFindingsQuery): string {
   const params = new URLSearchParams();
 
-  if (query.page > 1) params.set("page", String(query.page));
+  if (query.cursor) {
+    params.set("cursor", query.cursor);
+    if (query.cursorDir === "prev") params.set("dir", "prev");
+  } else if (query.page > 1) {
+    params.set("page", String(query.page));
+  }
   if (query.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(query.pageSize));
-  if (query.cursor) params.set("cursor", query.cursor);
   if (query.sort !== DEFAULT_SORT) params.set("sort", query.sort);
   if (query.repositoryId) params.set("repo", query.repositoryId);
   if (query.search) params.set("q", query.search);
@@ -758,10 +767,13 @@ export function fromSearchParams(
   const single = (value: string | string[] | undefined): string | undefined =>
     Array.isArray(value) ? value[0] : value;
 
+  const rawDir = single(params.dir) ?? single(params.cursorDir);
+
   return normalizeFindingsQuery({
     page: Number(single(params.page) ?? 1),
     pageSize: Number(single(params.pageSize) ?? single(params.limit) ?? DEFAULT_PAGE_SIZE),
     cursor: single(params.cursor),
+    ...(rawDir ? { cursorDir: rawDir === "prev" ? "prev" : "next" } : {}),
     limit: params.limit !== undefined ? Number(single(params.limit)) : undefined,
     severity: parseListParam(params.severity),
     type: parseListParam(params.type),

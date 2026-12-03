@@ -101,6 +101,31 @@ describe("getGitHubApiUrl", () => {
       }),
     ).toBe("http://localhost:8080/api/v3");
   });
+
+  it("allows loopback HTTP in production only when ALLOW_INSECURE_LOCAL_GITHUB_API is true", () => {
+    expect(() =>
+      getGitHubApiUrl({
+        NODE_ENV: "production",
+        GITHUB_API_URL: "http://127.0.0.1:4199",
+      }),
+    ).toThrow(/GITHUB_API_URL must use HTTPS in production/);
+
+    expect(
+      getGitHubApiUrl({
+        NODE_ENV: "production",
+        GITHUB_API_URL: "http://127.0.0.1:4199/",
+        ALLOW_INSECURE_LOCAL_GITHUB_API: "true",
+      }),
+    ).toBe("http://127.0.0.1:4199");
+
+    expect(() =>
+      getGitHubApiUrl({
+        NODE_ENV: "production",
+        GITHUB_API_URL: "http://ghe.mycorp.com/api/v3",
+        ALLOW_INSECURE_LOCAL_GITHUB_API: "true",
+      }),
+    ).toThrow(/GITHUB_API_URL must use HTTPS in production/);
+  });
 });
 
 describe("getGitHubWebUrl", () => {

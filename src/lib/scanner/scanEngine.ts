@@ -29,6 +29,12 @@ import { logger } from "@/lib/logger";
 import { postScanCheckRun } from "./check-run";
 import { assertCurrentPullRequestHead } from "./pull-request-head";
 import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
+import {
+  allocateScanPhaseBudget,
+  evaluateScanDegradation,
+  type ScanBudgetAllocation,
+  type ScanDegradationDecision,
+} from "./budget-planner";
 export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
 import {
   compileIgnorePatterns,
@@ -51,6 +57,10 @@ import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
 import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
 import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
+import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
+import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
+import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
+import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -61,6 +71,10 @@ import {
   resolveCorsCookieRuleOptions,
   resolveDefaultCredentialRuleOptions,
   resolveErrorStackDebugRuleOptions,
+  resolveWeakCryptoRuleOptions,
+  resolveRedosRuleOptions,
+  resolvePathTraversalRuleOptions,
+  resolveJwtRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -126,6 +140,7 @@ import {
 } from "@/lib/suppression-rules/service";
 import {
   groupFilesByPolicyScope,
+  resolvePoliciesForFile,
   collectAppliedScopes,
   formatAppliedScopesSection,
   type AppliedScopeSummary,
@@ -135,11 +150,17 @@ import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
 import { activeSuppressionWhere, handleExpiredDismissals } from "../triage/expiry-server";
 import {
+  assignFindingsToHunks,
+  buildHunkHashDescriptors,
   computeScanCacheHash,
+  getCachedHunk,
   getCachedScan,
+  partitionFileChangesByHunkCache,
   scanCacheKey,
+  setCachedHunk,
   setCachedScan,
   scanDetectionConfig,
+  type StoredHunkHashRecord,
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
@@ -172,6 +193,14 @@ export interface ScanJobResult {
   findings: EnrichedScanFinding[];
   skippedFiles?: Array<{ filename: string; reason: string }>;
   reusedFromCache?: boolean;
+  hunkHashes?: StoredHunkHashRecord[];
+  cacheStats?: {
+    totalHunks: number;
+    cachedHunks: number;
+    scannedHunks: number;
+    cachedFiles: number;
+    scannedFiles: number;
+  };
   expiredIgnoreRules?: ExpiredIgnoreRule[];
   appliedPolicyScopes?: AppliedScopeSummary[];
   activePresets?: Array<{ id: string; name: string; framework: string }>;
@@ -180,6 +209,12 @@ export interface ScanJobResult {
   defaultSkippedCount?: number;
   isPartial?: boolean;
   timedOut?: boolean;
+  deterministicOnly?: boolean;
+  tokensUsed?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  };
 }
 
 export interface ScanProgress {
@@ -209,6 +244,7 @@ export interface ProcessScanJobOptions {
   report?: boolean;
   persist?: boolean;
   enrich?: boolean;
+  deterministicOnly?: boolean;
 }
 
 export async function processScanJob(
@@ -217,6 +253,7 @@ export async function processScanJob(
   options: ProcessScanJobOptions = {},
 ): Promise<ScanJobResult> {
   const { report = true, persist = true, enrich = true } = options;
+  const deterministicOnly = options.deterministicOnly ?? data.deterministicOnly ?? false;
   const {
     scanJobId,
     repositoryId,
@@ -413,7 +450,9 @@ export async function processScanJob(
     policyScopes: repositoryGateConfig.policyScopes,
     detectionConfig: scanDetectionConfig(repositoryGateConfig),
   });
-  const cacheKey = scanCacheKey(cacheHash);
+  const cacheKey = deterministicOnly
+    ? `${scanCacheKey(cacheHash)}:deterministic`
+    : scanCacheKey(cacheHash);
 
   let reusedFromCache = false;
   let allFindings: EnrichedScanFinding[] = [];
@@ -447,12 +486,63 @@ export async function processScanJob(
   });
 
   const appliedPolicyScopes = collectAppliedScopes(fileChanges, repositoryGateConfig.policyScopes);
+  const detectionCfg = scanDetectionConfig(repositoryGateConfig);
+  const resolveFilePolicies = (filename: string) =>
+    resolvePoliciesForFile(
+      filename,
+      effectiveActivePolicies as any[],
+      repositoryGateConfig.policyScopes,
+    ).policies;
+
+  const scannableFileChanges = fileChanges.filter(
+    (f) =>
+      Boolean(f.patch?.trim()) &&
+      !skippedByDefault.has(f.filename) &&
+      (exemptSecretFiles.has(f.filename) ||
+        ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions) === null),
+  );
+
+  let hunkHashes: StoredHunkHashRecord[] = [];
+  let cacheStats = {
+    totalHunks: 0,
+    cachedHunks: 0,
+    scannedHunks: 0,
+    cachedFiles: 0,
+    scannedFiles: 0,
+  };
+  const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
 
   const cachedFindings = await getCachedScan(cacheKey);
   if (cachedFindings) {
     reusedFromCache = true;
     allFindings = cachedFindings.map((f) => ({ ...f }));
     allAnalyzedFiles = fileChanges.map((f) => f.filename);
+    const fullHitDescriptors = buildHunkHashDescriptors({
+      files: scannableFileChanges,
+      activePolicies: effectiveActivePolicies,
+      policyVersion,
+      customIgnores,
+      customPlaceholders,
+      policyScopes: repositoryGateConfig.policyScopes,
+      detectionConfig: detectionCfg,
+      resolvePoliciesForFile: resolveFilePolicies,
+    });
+    hunkHashes = fullHitDescriptors.map((d) => ({
+      filename: d.file.filename,
+      hunkIndex: d.hunk.hunkIndex,
+      hash: d.hash,
+      cacheKey: d.cacheKey,
+      newStart: d.hunk.newStart,
+      newCount: d.hunk.newCount,
+      cacheHit: true,
+    }));
+    cacheStats = {
+      totalHunks: hunkHashes.length,
+      cachedHunks: hunkHashes.length,
+      scannedHunks: 0,
+      cachedFiles: scannableFileChanges.length,
+      scannedFiles: 0,
+    };
     log.info(
       `[ScanEngine] Reusing ${allFindings.length} scan findings from cache for ${repositoryFullName}#${prNumber}`,
     );
@@ -468,161 +558,276 @@ export async function processScanJob(
       progress: 80,
     });
   } else {
-    onProgress({
-      phase: "scanning",
-      scannedFiles: 0,
-      totalFiles,
-      vulnerabilitiesFound: 0,
-      progress: 0,
-    });
-
-    let scannedFiles = 0;
-    const timeoutBudgetMs = resolveScanTimeoutBudgetMs(repositoryGateConfig);
-    const requestTimeoutMs = resolveScanRequestTimeoutMs(repositoryGateConfig);
-    const scanStartedAt = Date.now();
-    budgetExceeded = false;
-
-    const fileGroups = groupFilesByPolicyScope(
-      fileChanges,
-      effectiveActivePolicies as any[],
-      repositoryGateConfig.policyScopes,
+    const hunkPartition = await partitionFileChangesByHunkCache(
+      {
+        files: scannableFileChanges,
+        activePolicies: effectiveActivePolicies,
+        policyVersion,
+        customIgnores,
+        customPlaceholders,
+        policyScopes: repositoryGateConfig.policyScopes,
+        detectionConfig: detectionCfg,
+        resolvePoliciesForFile: resolveFilePolicies,
+      },
+      {
+        getHunk: (key) => getCachedHunk(key),
+      },
     );
 
-    for (const group of fileGroups) {
-      for (let i = 0; i < group.files.length; i += CHUNK_SIZE) {
-        const chunk = group.files.slice(i, i + CHUNK_SIZE);
+    hunkHashes = hunkPartition.hunkHashes;
+    allFindings.push(...hunkPartition.cachedFindings);
+    allAnalyzedFiles.push(...hunkPartition.cachedFiles);
+    cacheStats = {
+      totalHunks: hunkPartition.totalHunks,
+      cachedHunks: hunkPartition.cachedHunks,
+      scannedHunks: hunkPartition.scannedHunks,
+      cachedFiles: hunkPartition.cachedFiles.length,
+      scannedFiles: hunkPartition.uncachedFiles.length,
+    };
 
-        if (budgetExceeded || Date.now() - scanStartedAt >= timeoutBudgetMs) {
-          budgetExceeded = true;
-          for (const f of chunk) {
-            allSkippedFiles.push({
-              filename: f.filename,
-              reason: `Scan time budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
-            });
-          }
-          continue;
-        }
+    if (hunkPartition.totalHunks > 0 && hunkPartition.uncachedFiles.length === 0) {
+      reusedFromCache = true;
+      log.info(
+        `[ScanEngine] Reusing ${allFindings.length} scan findings across ${hunkPartition.cachedHunks} cached hunk(s) for ${repositoryFullName}#${prNumber}`,
+      );
+      onProgress({
+        phase: "scanning",
+        scannedFiles: totalFiles,
+        totalFiles,
+        vulnerabilitiesFound: allFindings.length,
+        progress: 80,
+      });
 
-        try {
-          const hasCustomIgnoreOptions =
-            repositoryGateConfig.includeDefaults !== undefined ||
-            (repositoryGateConfig.forceInclude && repositoryGateConfig.forceInclude.length > 0);
+      await setCachedScan(cacheKey, allFindings).catch((err) => {
+        console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
+      });
+    } else {
+      const filesToScan = hunkPartition.totalHunks > 0 ? hunkPartition.uncachedFiles : fileChanges;
 
-          const hasCustomTimeouts =
-            repositoryGateConfig.timeoutBudget !== undefined ||
-            repositoryGateConfig.timeoutBudgetSeconds !== undefined ||
-            repositoryGateConfig.requestTimeout !== undefined ||
-            repositoryGateConfig.requestTimeoutSeconds !== undefined ||
-            repositoryGateConfig.contextLines !== undefined;
+      if (hunkPartition.cachedHunks > 0) {
+        log.info(
+          `[ScanEngine] Incremental hunk cache: reusing ${hunkPartition.cachedHunks}/${hunkPartition.totalHunks} hunk(s), scanning ${filesToScan.length} file(s) with uncached hunks`,
+        );
+      }
 
-          const remainingBudgetMs = Math.max(0, timeoutBudgetMs - (Date.now() - scanStartedAt));
-          const timeoutOptions = {
-            timeoutBudgetMs: remainingBudgetMs,
-            requestTimeoutMs,
-            contextLines: repositoryGateConfig.contextLines,
-          };
+      onProgress({
+        phase: "scanning",
+        scannedFiles: hunkPartition.cachedFiles.length,
+        totalFiles,
+        vulnerabilitiesFound: allFindings.length,
+        progress: progressPercent(hunkPartition.cachedFiles.length, totalFiles),
+      });
 
-          const chunkFindings =
-            hasCustomIgnoreOptions || hasCustomTimeouts
-              ? await scanner.scanPullRequest(
-                  chunk,
-                  group.policies as any[],
-                  customIgnores,
-                  customPlaceholders,
-                  repositoryId || "default-repo",
-                  ignoreOptions,
-                  timeoutOptions,
-                )
-              : await scanner.scanPullRequest(
-                  chunk,
-                  group.policies as any[],
-                  customIgnores,
-                  customPlaceholders,
-                );
-          allFindings.push(...chunkFindings);
-          if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
-            allSkippedFiles.push(...scanner.lastSkippedFiles);
-          }
-          if (scanner.lastAnalyzedFiles && scanner.lastAnalyzedFiles.length > 0) {
-            allAnalyzedFiles.push(...scanner.lastAnalyzedFiles);
-          } else if (scanner.lastAnalyzedFiles === undefined) {
-            const scannableChunkFiles = chunk
-              .filter(
-                (f) =>
-                  !skippedByDefault.has(f.filename) &&
-                  (exemptSecretFiles.has(f.filename) ||
-                    ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions) === null),
-              )
-              .map((f) => f.filename);
-            allAnalyzedFiles.push(...scannableChunkFiles);
-          }
-        } catch (err) {
-          options.assertExecution?.();
-          const isTimeout =
-            err instanceof ScannerTimeoutError ||
-            (err instanceof Error &&
-              (err.name === "ScannerTimeoutError" ||
-                /timed out|timeout|deadline/i.test(err.message))) ||
-            Date.now() - scanStartedAt >= timeoutBudgetMs;
+      let scannedFiles = hunkPartition.cachedFiles.length;
+      const timeoutBudgetMs = resolveScanTimeoutBudgetMs(repositoryGateConfig);
+      const requestTimeoutMs = resolveScanRequestTimeoutMs(repositoryGateConfig);
+      const scanStartedAt = Date.now();
+      budgetExceeded = false;
 
-          if (isTimeout) {
+      const freshLlmFindings: EnrichedScanFinding[] = [];
+      const scannedFilenames = new Set<string>();
+
+      const fileGroups = groupFilesByPolicyScope(
+        filesToScan,
+        effectiveActivePolicies as any[],
+        repositoryGateConfig.policyScopes,
+      );
+
+      for (const group of fileGroups) {
+        for (let i = 0; i < group.files.length; i += CHUNK_SIZE) {
+          const chunk = group.files.slice(i, i + CHUNK_SIZE);
+
+          if (budgetExceeded || Date.now() - scanStartedAt >= timeoutBudgetMs) {
             budgetExceeded = true;
-            log.warn(
-              `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
-              {
-                error: err instanceof Error ? err.message : String(err),
-              },
-            );
-            console.warn(
-              `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
-              err,
-            );
             for (const f of chunk) {
               allSkippedFiles.push({
                 filename: f.filename,
-                reason: `Scan timeout budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
+                reason: `Scan time budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
               });
             }
             continue;
           }
 
-          log.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, {
-            error: err instanceof Error ? err.message : String(err),
+          try {
+            const hasCustomIgnoreOptions =
+              repositoryGateConfig.includeDefaults !== undefined ||
+              (repositoryGateConfig.forceInclude && repositoryGateConfig.forceInclude.length > 0);
+
+            const hasCustomTimeouts =
+              repositoryGateConfig.timeoutBudget !== undefined ||
+              repositoryGateConfig.timeoutBudgetSeconds !== undefined ||
+              repositoryGateConfig.requestTimeout !== undefined ||
+              repositoryGateConfig.requestTimeoutSeconds !== undefined ||
+              repositoryGateConfig.contextLines !== undefined;
+
+            const remainingBudgetMs = Math.max(0, timeoutBudgetMs - (Date.now() - scanStartedAt));
+            const timeoutOptions = {
+              timeoutBudgetMs: remainingBudgetMs,
+              requestTimeoutMs,
+              contextLines: repositoryGateConfig.contextLines,
+              ...(deterministicOnly ? { deterministicOnly: true } : {}),
+            };
+
+            const chunkFindings =
+              hasCustomIgnoreOptions || hasCustomTimeouts || deterministicOnly
+                ? await scanner.scanPullRequest(
+                    chunk,
+                    group.policies as any[],
+                    customIgnores,
+                    customPlaceholders,
+                    repositoryId || "default-repo",
+                    ignoreOptions,
+                    timeoutOptions,
+                  )
+                : await scanner.scanPullRequest(
+                    chunk,
+                    group.policies as any[],
+                    customIgnores,
+                    customPlaceholders,
+                  );
+
+            for (const cf of chunkFindings) {
+              freshLlmFindings.push(cf);
+              const dup = allFindings.some(
+                (existing) =>
+                  existing.fileLocation === cf.fileLocation &&
+                  existing.lineStart === cf.lineStart &&
+                  existing.type === cf.type &&
+                  existing.description === cf.description,
+              );
+              if (!dup) {
+                allFindings.push(cf);
+              }
+            }
+
+            const chunkUsage = (
+              scanner as {
+                lastTokenUsage?: {
+                  promptTokens?: number;
+                  completionTokens?: number;
+                  totalTokens?: number;
+                };
+              }
+            ).lastTokenUsage;
+            if (!deterministicOnly && chunkUsage) {
+              scanTokens.promptTokens += chunkUsage.promptTokens ?? 0;
+              scanTokens.completionTokens += chunkUsage.completionTokens ?? 0;
+              scanTokens.totalTokens += chunkUsage.totalTokens ?? 0;
+            }
+
+            for (const f of chunk) {
+              scannedFilenames.add(f.filename);
+            }
+
+            if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
+              allSkippedFiles.push(...scanner.lastSkippedFiles);
+            }
+            if (scanner.lastAnalyzedFiles && scanner.lastAnalyzedFiles.length > 0) {
+              allAnalyzedFiles.push(...scanner.lastAnalyzedFiles);
+            } else if (scanner.lastAnalyzedFiles === undefined) {
+              const scannableChunkFiles = chunk
+                .filter(
+                  (f) =>
+                    !skippedByDefault.has(f.filename) &&
+                    (exemptSecretFiles.has(f.filename) ||
+                      ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions) === null),
+                )
+                .map((f) => f.filename);
+              allAnalyzedFiles.push(...scannableChunkFiles);
+            }
+          } catch (err) {
+            options.assertExecution?.();
+            const isTimeout =
+              err instanceof ScannerTimeoutError ||
+              (err instanceof Error &&
+                (err.name === "ScannerTimeoutError" ||
+                  /timed out|timeout|deadline/i.test(err.message))) ||
+              Date.now() - scanStartedAt >= timeoutBudgetMs;
+
+            if (isTimeout) {
+              budgetExceeded = true;
+              log.warn(
+                `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
+                {
+                  error: err instanceof Error ? err.message : String(err),
+                },
+              );
+              console.warn(
+                `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
+                err,
+              );
+              for (const f of chunk) {
+                allSkippedFiles.push({
+                  filename: f.filename,
+                  reason: `Scan timeout budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
+                });
+              }
+              continue;
+            }
+
+            log.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, {
+              error: err instanceof Error ? err.message : String(err),
+            });
+            console.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, err);
+            throw new ScanIncompleteError(
+              chunk.map((file) => file.filename),
+              err,
+            );
+          }
+
+          scannedFiles += chunk.length;
+          const vulnCount = allFindings.length;
+          const progress = progressPercent(scannedFiles, totalFiles);
+
+          onProgress({
+            phase: "scanning",
+            scannedFiles,
+            totalFiles,
+            vulnerabilitiesFound: vulnCount,
+            progress,
           });
-          console.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, err);
-          throw new ScanIncompleteError(
-            chunk.map((file) => file.filename),
-            err,
-          );
-        }
 
-        scannedFiles += chunk.length;
-        const vulnCount = allFindings.length;
-        const progress = progressPercent(scannedFiles, totalFiles);
+          await updateScanJobProgress(scanJobId, {
+            scannedFiles,
+            vulnerabilitiesFound: vulnCount,
+          }).catch(() => {});
 
-        onProgress({
-          phase: "scanning",
-          scannedFiles,
-          totalFiles,
-          vulnerabilitiesFound: vulnCount,
-          progress,
-        });
-
-        await updateScanJobProgress(scanJobId, {
-          scannedFiles,
-          vulnerabilitiesFound: vulnCount,
-        }).catch(() => {});
-
-        if (scannedFiles < totalFiles) {
-          await new Promise((resolve) => setTimeout(resolve, CHUNK_DELAY_MS));
+          if (scannedFiles < totalFiles) {
+            await new Promise((resolve) => setTimeout(resolve, CHUNK_DELAY_MS));
+          }
         }
       }
-    }
 
-    await setCachedScan(cacheKey, allFindings).catch((err) => {
-      console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
-    });
+      if (hunkPartition.missedHunksByFile.size > 0) {
+        const hunkWrites: Promise<void>[] = [];
+        const skippedSet = new Set(allSkippedFiles.map((s) => s.filename));
+        for (const [filename, missedDescriptors] of hunkPartition.missedHunksByFile.entries()) {
+          if (!scannedFilenames.has(filename) || skippedSet.has(filename)) continue;
+          const fileFindings = freshLlmFindings.filter((f) => f.fileLocation === filename);
+          const attributed = assignFindingsToHunks(
+            fileFindings,
+            missedDescriptors.map((d) => d.hunk),
+          );
+          for (const desc of missedDescriptors) {
+            hunkWrites.push(
+              setCachedHunk(desc.cacheKey, attributed.get(desc.hunk.hunkIndex) ?? []).catch(
+                (err) => {
+                  console.warn("[ScanEngine] Failed to save hunk cache entry:", err);
+                },
+              ),
+            );
+          }
+        }
+        await Promise.all(hunkWrites);
+      }
+
+      await setCachedScan(cacheKey, allFindings).catch((err) => {
+        console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
+      });
+    }
   }
+
+  allAnalyzedFiles = Array.from(new Set(allAnalyzedFiles));
 
   // Ensure deterministic dependency security checks are present (#2003)
   const dependencyRuleFindings = runDependencySecurityRules(fileChanges, { repositoryId });
@@ -668,7 +873,6 @@ export async function processScanJob(
         ((f as any).fingerprint && (f as any).fingerprint === (iac as any).fingerprint),
     );
     if (existingIndex >= 0) {
-      // If it was an LLM finding, replace it with the deterministic rule finding to avoid duplicates
       const existing = allFindings[existingIndex];
       const isDeterministic = existing.matchedSignatures?.some((s) =>
         iac.matchedSignatures?.includes(s),
@@ -727,7 +931,6 @@ export async function processScanJob(
         (f.fingerprint && f.fingerprint === pat.fingerprint),
     );
     if (existingIndex >= 0) {
-      // If it was an LLM finding, replace it with the deterministic rule finding to avoid duplicates
       const existing = allFindings[existingIndex];
       const isDeterministic = existing.matchedSignatures?.some((s) =>
         pat.matchedSignatures?.includes(s),
@@ -756,7 +959,6 @@ export async function processScanJob(
         (f.fingerprint && f.fingerprint === uni.fingerprint),
     );
     if (existingIndex >= 0) {
-      // If it was an LLM finding, replace it with the deterministic rule finding to avoid duplicates
       const existing = allFindings[existingIndex];
       const isDeterministic = existing.matchedSignatures?.some((s) =>
         uni.matchedSignatures?.includes(s),
@@ -1002,6 +1204,92 @@ export async function processScanJob(
     log.warn(`[ScanEngine] OSV dependency CVE check skipped:`, {
       error: cveErr instanceof Error ? cveErr.message : String(cveErr),
     });
+  }
+  
+  // Ensure deterministic Weak Cryptography & Insecure Randomness rules merge with LLM findings (#2131)
+  const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
+  const weakCryptoFindings = runWeakCryptoRules(fileChanges, {
+    repositoryId,
+    enabled: weakCryptoOptions.enabled,
+    disabledRules: weakCryptoOptions.disabledRules,
+  });
+  const mergedWithCrypto = mergeWeakCryptoWithFindings(allFindings, weakCryptoFindings);
+  allFindings.splice(0, allFindings.length, ...mergedWithCrypto);
+
+  // Ensure deterministic ReDoS rules are present (#2132)
+  const redosOptions = resolveRedosRuleOptions(repositoryGateConfig);
+  const redosFindings = runRedosSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: redosOptions.enabled,
+    disabledRules: redosOptions.disabledRules,
+  });
+  for (const rf of redosFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === rf.fileLocation && f.lineStart === rf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === rf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === rf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        rf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = rf;
+    } else {
+      allFindings.push(rf);
+    }
+  }
+
+  // Ensure deterministic Path Traversal and Zip Slip rules are present (#2133)
+  const pathTraversalOptions = resolvePathTraversalRuleOptions(repositoryGateConfig);
+  const pathTraversalFindings = runPathTraversalRules(fileChanges, {
+    repositoryId,
+    enabled: pathTraversalOptions.enabled,
+    disabledRules: pathTraversalOptions.disabledRules,
+  });
+  for (const ptf of pathTraversalFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ptf.fileLocation && f.lineStart === ptf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ptf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ptf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ptf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ptf;
+    } else {
+      allFindings.push(ptf);
+    }
+  }
+
+  // Ensure deterministic JWT misuse detection rules are present (#2134)
+  const jwtOptions = resolveJwtRuleOptions(repositoryGateConfig);
+  const jwtFindings = runJwtSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: jwtOptions.enabled,
+    disabledRules: jwtOptions.disabledRules,
+    maxExpirySeconds: jwtOptions.maxExpirySeconds,
+  });
+  for (const jwtf of jwtFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === jwtf.fileLocation && f.lineStart === jwtf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === jwtf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === jwtf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        jwtf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = jwtf;
+    } else {
+      allFindings.push(jwtf);
+    }
   }
 
   onProgress({
@@ -1481,6 +1769,7 @@ export async function processScanJob(
           pullRequestId: dbPr.id,
           headSha,
           gateConfig: scanGateConfig,
+          hunkHashes: hunkHashes.length > 0 ? hunkHashes : undefined,
           decision,
           scoredFindings: activeFindings,
           findingsToPersist,
@@ -1555,7 +1844,12 @@ export async function processScanJob(
               riskScore: storedRiskScore(activeFindings),
               reusedFromCache,
               cacheHit: reusedFromCache,
-              cacheStatus: reusedFromCache ? "reused from cache" : "fresh scan",
+              cacheStatus: reusedFromCache
+                ? "reused from cache"
+                : cacheStats.cachedHunks > 0
+                  ? "partial hunk cache hit"
+                  : "fresh scan",
+              cacheStats,
             },
           }),
         });
@@ -1656,11 +1950,28 @@ export async function processScanJob(
     skippedFiles: allSkippedFiles,
     isPartial: budgetExceeded || allSkippedFiles.length > 0,
     timedOut: budgetExceeded,
+    deterministicOnly,
+    tokensUsed: scanTokens,
     reusedFromCache,
+    hunkHashes,
+    cacheStats,
     expiredIgnoreRules: repositoryIgnoreConfig.expiredRules ?? [],
     appliedPolicyScopes,
     activePresets: activePresetSummary,
     zeroScanReason,
     defaultSkippedCount,
   };
+}
+
+/**
+ * Plan scan-phase timing budget and graceful degradation mode for a scan job (#2326).
+ */
+export function planScanExecutionBudget(
+  totalBudgetMs: number,
+  fileCount: number,
+  elapsedMs = 0,
+): { allocation: ScanBudgetAllocation; degradation: ScanDegradationDecision } {
+  const allocation = allocateScanPhaseBudget({ totalBudgetMs, fileCount });
+  const degradation = evaluateScanDegradation({ elapsedMs, allocation });
+  return { allocation, degradation };
 }

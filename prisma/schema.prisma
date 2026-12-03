@@ -178,6 +178,9 @@ model Repository {
   lastBaselineScanAt     DateTime?
   lastBaselineScanStatus String?
   enabledPresets         String[]  @default([])
+  skipDrafts             Boolean?
+  skipLabelEnabled       Boolean   @default(true)
+  skipLabel              String    @default("skip-secureflow")
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -290,6 +293,7 @@ model ScanResult {
   findings       Finding[]
   headSha        String?
   gateConfig     Json?
+  hunkHashes     Json?
   riskScore      Int
   policyDecision PolicyDecision @default(REVIEW)
   scanType       String         @default("PR")
@@ -355,6 +359,11 @@ model Finding {
   @@index([tag])
   @@index([isBaseline])
   @@index([encryptionKeyId])
+  // Composite keyset pagination indexes (#2371) matching ORDER BY createdAt DESC, id DESC
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([severity, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([scanResultId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([scanResultId, severity, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model FindingNote {
@@ -376,6 +385,8 @@ enum NotificationType {
   FINDING_ASSIGNED
   MENTION
   DISMISSAL_EXPIRING
+  TOKEN_BUDGET_WARNING
+  TOKEN_BUDGET_EXHAUSTED
 }
 
 model Notification {
@@ -520,6 +531,10 @@ model AuditLog {
   @@index([userId, decision])
   @@index([action, timestamp(sort: Desc)])
   @@index([entryHash])
+  // Composite keyset pagination indexes (#2371) for /dashboard/audit filtered keyset pages
+  @@index([userId, timestamp(sort: Desc), id(sort: Desc)])
+  @@index([userId, action, timestamp(sort: Desc), id(sort: Desc)])
+  @@index([userId, decision, timestamp(sort: Desc), id(sort: Desc)])
 }
 
 model SavedView {
@@ -543,11 +558,13 @@ model WebhookEvent {
   repository    Repository?  @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
   pullRequestId String?
   pullRequest   PullRequest? @relation(fields: [pullRequestId], references: [id], onDelete: SetNull)
+  processedAt   DateTime?
   createdAt     DateTime     @default(now())
 
   @@index([repositoryId])
   @@index([pullRequestId])
   @@index([createdAt(sort: Desc)])
+  @@index([processedAt])
   @@index([repositoryId, createdAt(sort: Desc)])
 }
 
@@ -839,19 +856,64 @@ model SecurityDigest {
  * Admins can mark specific settings as locked so repositories cannot weaken them.
  */
 model InstallationSettings {
-  id                   String   @id @default(cuid())
-  installationId       String   @unique @default("default")
-  gateBlockOn          String?
-  gateReviewOn         String?
-  minCommentConfidence String?
-  includeDefaults      Boolean?
-  skipDrafts           Boolean?
-  skipAuthors          String[] @default([])
-  lockedSettings       String[] @default([])
-  updatedBy            String?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  installationId        String   @unique @default("default")
+  gateBlockOn           String?
+  gateReviewOn          String?
+  minCommentConfidence  String?
+  includeDefaults       Boolean?
+  skipDrafts            Boolean?
+  skipAuthors           String[] @default([])
+  lockedSettings        String[] @default([])
+  monthlyTokenBudget    Int?
+  budgetExhaustedAction String   @default("DETERMINISTIC_ONLY")
+  budgetAlert80Month    String?
+  budgetAlert100Month   String?
+  updatedBy             String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   @@index([installationId])
   @@map("installation_settings")
+}
+
+/**
+ * Idempotency key responses stored for 24 hours per user (#2138).
+ * Prevents duplicate resource creation when clients or queues retry POST requests.
+ */
+model IdempotencyKey {
+  id           String   @id @default(cuid())
+  userId       String
+  scope        String
+  key          String
+  requestHash  String
+  statusCode   Int
+  responseBody Json
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+/**
+ * Per-installation LLM token usage records (#2135).
+ * Aggregated within each UTC calendar month against `InstallationSettings.monthlyTokenBudget`.
+ */
+model InstallationTokenUsage {
+  id               String   @id @default(cuid())
+  installationId   String   @default("default")
+  repositoryId     String?
+  pullRequestId    String?
+  scanResultId     String?
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  totalTokens      Int      @default(0)
+  source           String   @default("scan")
+  createdAt        DateTime @default(now())
+
+  @@index([installationId, createdAt])
+  @@index([createdAt])
+  @@map("installation_token_usage")
 }

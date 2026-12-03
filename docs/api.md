@@ -315,16 +315,16 @@ The `X-Hub-Signature-256` header must be `sha256=` + the hex HMAC of the raw req
 
 #### Events handled
 
-| `X-GitHub-Event`            | `action`                            | Behavior                                                                                                |
-| --------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `pull_request`              | `opened`, `synchronize`, `reopened` | Full scan pipeline (below).                                                                             |
-| `pull_request`              | `closed`                            | Records merge/closure state for leaderboard scoring. No scan.                                           |
-| `merge_group`               | `checks_requested`                  | Merge queue evaluation: reuses PR scan result if diff unchanged or runs fast combined scan.             |
-| `installation`              | `created`                           | Links the installer's GitHub account (via `sender.id`) and bulk-inserts selected repos in chunks of 50. |
-| `installation_repositories` | `added`                             | Inserts newly-added repos for an existing installation.                                                 |
-| `check_run`                 | `rerequested`                       | Enqueues scan job for attached PR(s) and updates the existing check run. Foreign checks are ignored.    |
-| `check_suite`               | `rerequested`                       | Enqueues scan job for attached PR(s). Foreign check suites are ignored.                                 |
-| _(anything else)_           | —                                   | Returns `200 { "message": "Event not tracked" }`.                                                       |
+| `X-GitHub-Event`            | `action`                                                | Behavior                                                                                                                       |
+| --------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `pull_request`              | `opened`, `synchronize`, `reopened`, `ready_for_review` | Full scan pipeline (skips draft PRs when `skipDrafts` is enabled and PRs carrying `skip-secureflow` with a neutral check run). |
+| `pull_request`              | `closed`                                                | Records merge/closure state for leaderboard scoring. No scan.                                                                  |
+| `merge_group`               | `checks_requested`                                      | Merge queue evaluation: reuses PR scan result if diff unchanged or runs fast combined scan.                                    |
+| `installation`              | `created`                                               | Links the installer's GitHub account (via `sender.id`) and bulk-inserts selected repos in chunks of 50.                        |
+| `installation_repositories` | `added`                                                 | Inserts newly-added repos for an existing installation.                                                                        |
+| `check_run`                 | `rerequested`                                           | Enqueues scan job for attached PR(s) and updates the existing check run. Foreign checks are ignored.                           |
+| `check_suite`               | `rerequested`                                           | Enqueues scan job for attached PR(s). Foreign check suites are ignored.                                                        |
+| _(anything else)_           | —                                                       | Returns `200 { "message": "Event not tracked" }`.                                                                              |
 
 #### Payload schema (validated subset)
 
@@ -338,6 +338,8 @@ SecureFlow uses a Zod schema that's intentionally permissive (`.passthrough()`) 
     number: number;
     title?: string;
     state?: string;
+    draft?: boolean;
+    labels?: Array<{ name: string }>;
     merged?: boolean;
     merged_at?: string | null;
     head?: { sha: string };
@@ -437,9 +439,10 @@ For a tracked `pull_request` event, the handler:
 
 Repositories with **Publish findings to GitHub Code Scanning** opted in push scan results directly to GitHub's **Security → Code scanning alerts** tab:
 
-- **Format**: SARIF 2.1.0 (gzipped JSON), generated via `buildSarifDocument`.
-- **Tool driver**: `SecureFlow` with deterministic rule IDs (`ruleIdFor`) and stable partial fingerprints (`secureflow/finding/v1`) to prevent alert duplication across commit scans.
+- **Format**: SARIF 2.1.0 (gzipped JSON), generated via `buildSarifDocument` (`$schema`: `https://json.schemastore.org/sarif-2.1.0.json`).
+- **Tool driver**: `SecureFlow` with deterministic rule IDs (`ruleIdFor`), severity level mapping (`CRITICAL`/`HIGH` → `error`, `MEDIUM` → `warning`, `LOW` → `note`), masked code snippets (`region.snippet.text`), originating policy metadata (`properties.policy`), and stable partial fingerprints (`secureflow/finding/v1`) to prevent alert duplication across commit scans.
 - **Secret Redaction**: Finding messages, snippets, and descriptions pass through `maskFindingText`, ensuring raw API keys and secrets are replaced with `[REDACTED_BY_THE_PROFESSOR]`.
+- **CLI Export**: Local scans can also emit the same SARIF 2.1.0 structure to disk with `npx secureflow scan --format sarif -o results.sarif`.
 - **Fault-tolerance**: Failures due to missing GitHub App permissions (`security_events: write`) or disabled Advanced Security (403/404) do not fail the scan check run; a warning is persisted to `Repository.codeScanningWarning` and displayed on the repository card in Settings.
 
 #### Required environment variables
