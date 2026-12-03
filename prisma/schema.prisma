@@ -558,11 +558,13 @@ model WebhookEvent {
   repository    Repository?  @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
   pullRequestId String?
   pullRequest   PullRequest? @relation(fields: [pullRequestId], references: [id], onDelete: SetNull)
+  processedAt   DateTime?
   createdAt     DateTime     @default(now())
 
   @@index([repositoryId])
   @@index([pullRequestId])
   @@index([createdAt(sort: Desc)])
+  @@index([processedAt])
   @@index([repositoryId, createdAt(sort: Desc)])
 }
 

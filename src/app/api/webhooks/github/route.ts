@@ -21,7 +21,7 @@ import {
   resolveWebhookSecrets,
   webhookJobId,
 } from "@/lib/github/webhook-verification";
-import { isDuplicateDelivery } from "@/lib/github/webhook-dedup";
+import { claimPersistentWebhookDelivery, releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
 import { env } from "@/lib/env";
 import prisma from "@/lib/prisma";
 import { withSpan, injectTraceContext } from "@/lib/tracing";
@@ -276,8 +276,8 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     // them from app settings. Deduplicate using an atomic set-if-absent in Redis
     // with a 24-hour TTL after signature verification so unauthenticated requests
     // cannot poison keys. Repeat deliveries return 200 without enqueuing a scan (#1534).
-    const isDuplicate = await isDuplicateDelivery(deliveryId);
-    if (isDuplicate) {
+    const dedup = await claimPersistentWebhookDelivery(deliveryId, { db: prisma as any });
+    if (dedup.isDuplicate) {
       console.warn(`[WEBHOOK_DEDUPE] Duplicate GitHub webhook delivery ignored: ${deliveryId}`);
       await recordWebhookDelivery({
         deliveryId,
@@ -287,7 +287,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
         error: "Duplicate webhook delivery ignored",
       });
       return NextResponse.json(
-        { message: "Duplicate webhook delivery ignored", deliveryId },
+        { status: "duplicate", message: "Duplicate webhook delivery ignored", deliveryId },
         { status: 200 },
       );
     }
@@ -560,6 +560,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
         const dbErrMsg = `[DLQ_FALLBACK] CRITICAL: Failed to save to Database DLQ for delivery ${deliveryId}`;
         console.error(dbErrMsg, dbError);
         log.error(dbErrMsg, { error: dbError?.message });
+        await releaseWebhookDelivery(deliveryId, { db: prisma as any });
       }
     }
 
