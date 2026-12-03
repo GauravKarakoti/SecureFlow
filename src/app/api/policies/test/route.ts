@@ -26,10 +26,30 @@ import { scanner, type FileChange, type ScannerPolicy } from "@/lib/armor/scanne
 
 export const MAX_SNIPPET_LENGTH = 64 * 1024; // 64 KB
 export const MAX_POLICY_DESC_LENGTH = 2000;
+export const MAX_POLICY_NAME_LENGTH = 200;
+export const MAX_FILENAME_LENGTH = 255;
+export const MAX_REQUEST_BYTES = 128 * 1024; // 128 KB raw request payload cap
+
+const ALLOWED_POLICY_SEVERITIES = new Set(["CRITICAL", "HIGH", "MEDIUM", "LOW"]);
+
+function sanitizeSnippetFilename(raw: unknown): string {
+  if (typeof raw !== "string") return "snippet.ts";
+  const cleaned = raw
+    .replace(/[\r\n\0\u0000-\u001f\u007f]/g, "")
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter((segment) => segment.length > 0 && segment !== "." && segment !== "..")
+    .join("/")
+    .trim()
+    .slice(0, MAX_FILENAME_LENGTH);
+  return cleaned || "snippet.ts";
+}
 
 interface TestPolicyBody {
   snippet?: string;
   policyDescription?: string;
+  policyName?: string;
+  policySeverity?: string;
   filename?: string;
 }
 
@@ -53,6 +73,8 @@ async function handler(req: NextRequest) {
     },
   );
 
+  const rateLimitHeaders = buildRateLimitHeaders(userLimit);
+
   if (!userLimit.allowed) {
     return NextResponse.json(
       { error: "Rate limit exceeded. Please wait before testing another policy." },
@@ -60,35 +82,75 @@ async function handler(req: NextRequest) {
         status: 429,
         headers: {
           "Cache-Control": "no-store",
-          ...buildRateLimitHeaders(userLimit),
+          ...rateLimitHeaders,
           "Retry-After": String(secondsUntilReset(userLimit.resetAt)),
         },
       },
     );
   }
 
-  // 3. Body validation
-  let body: TestPolicyBody;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  // 3. Raw payload byte guard & JSON body validation
+  const contentLengthHeader = req.headers?.get?.("content-length");
+  if (contentLengthHeader) {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BYTES) {
+      return NextResponse.json(
+        { error: `Request payload exceeds maximum size of ${MAX_REQUEST_BYTES} bytes` },
+        { status: 413, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
+      );
+    }
   }
 
-  const { snippet, policyDescription, filename } = body;
+  let body: TestPolicyBody;
+  try {
+    let parsed: unknown;
+    if (typeof req.text === "function") {
+      const rawBody = await req.text();
+      if (Buffer.byteLength(rawBody, "utf8") > MAX_REQUEST_BYTES) {
+        return NextResponse.json(
+          { error: `Request payload exceeds maximum size of ${MAX_REQUEST_BYTES} bytes` },
+          { status: 413, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
+        );
+      }
+      parsed = rawBody ? JSON.parse(rawBody) : null;
+    } else {
+      parsed = await req.json();
+    }
+
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return NextResponse.json(
+        { error: "Invalid JSON body" },
+        { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
+      );
+    }
+    body = parsed as TestPolicyBody;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON body" },
+      { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
+    );
+  }
+
+  const { snippet, policyDescription, policyName, policySeverity, filename } = body;
 
   if (typeof snippet !== "string" || !snippet.trim()) {
-    return NextResponse.json({ error: "Code snippet is required" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Code snippet is required" },
+      { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
+    );
   }
 
   if (typeof policyDescription !== "string" || !policyDescription.trim()) {
-    return NextResponse.json({ error: "Policy description is required" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Policy description is required" },
+      { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
+    );
   }
 
   if (snippet.length > MAX_SNIPPET_LENGTH) {
     return NextResponse.json(
       { error: `Snippet exceeds maximum length of ${MAX_SNIPPET_LENGTH} characters` },
-      { status: 400 },
+      { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
     );
   }
 
@@ -97,37 +159,62 @@ async function handler(req: NextRequest) {
       {
         error: `Policy description exceeds maximum length of ${MAX_POLICY_DESC_LENGTH} characters`,
       },
-      { status: 400 },
+      { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
     );
   }
 
-  // 4. Prompt injection pre-filtering on both policy description and snippet
-  const [descSafety, snippetSafety] = await Promise.all([
+  const normalizedPolicyName =
+    typeof policyName === "string" ? policyName.replace(/[\r\n\0]/g, " ").trim() : "";
+  if (normalizedPolicyName.length > MAX_POLICY_NAME_LENGTH) {
+    return NextResponse.json(
+      {
+        error: `Policy name exceeds maximum length of ${MAX_POLICY_NAME_LENGTH} characters`,
+      },
+      { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
+    );
+  }
+
+  const normalizedSeverity =
+    typeof policySeverity === "string" &&
+    ALLOWED_POLICY_SEVERITIES.has(policySeverity.trim().toUpperCase())
+      ? policySeverity.trim().toUpperCase()
+      : undefined;
+
+  const normalizedSnippet = snippet.replace(/\r\n?/g, "\n");
+
+  // 4. Prompt injection pre-filtering on policy description, snippet, and optional name
+  const safetyChecks = [
     evaluatePromptSafety(policyDescription),
-    evaluatePromptSafety(snippet),
-  ]);
+    evaluatePromptSafety(normalizedSnippet),
+    ...(normalizedPolicyName ? [evaluatePromptSafety(normalizedPolicyName)] : []),
+  ];
+  const [descSafety, snippetSafety, nameSafety] = await Promise.all(safetyChecks);
 
   if (!descSafety.isSafe) {
     return NextResponse.json(
       { error: "Policy description contains disallowed prompt injection patterns or instructions" },
-      { status: 400 },
+      { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
     );
   }
 
   if (!snippetSafety.isSafe) {
     return NextResponse.json(
       { error: "Code snippet contains disallowed prompt injection instructions" },
-      { status: 400 },
+      { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
+    );
+  }
+
+  if (nameSafety && !nameSafety.isSafe) {
+    return NextResponse.json(
+      { error: "Policy name contains disallowed prompt injection instructions" },
+      { status: 400, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
     );
   }
 
   // 5. Construct synthesized diff for the scanner
-  const targetFile = (filename && filename.trim()) || "snippet.ts";
-  const patchLines = snippet
-    .split("\n")
-    .map((line) => `+${line}`)
-    .join("\n");
-  const simulatedPatch = `@@ -0,0 +1,${snippet.split("\n").length} @@\n${patchLines}`;
+  const targetFile = sanitizeSnippetFilename(filename);
+  const patchLines = normalizedSnippet.split("\n");
+  const simulatedPatch = `@@ -0,0 +1,${patchLines.length} @@\n${patchLines.map((line) => `+${line}`).join("\n")}`;
 
   const files: FileChange[] = [
     {
@@ -137,10 +224,14 @@ async function handler(req: NextRequest) {
   ];
 
   const activePolicy: ScannerPolicy = {
-    description: policyDescription.trim(),
+    description: normalizedPolicyName
+      ? `${normalizedPolicyName}: ${policyDescription.trim()}`
+      : policyDescription.trim(),
+    ...(normalizedPolicyName ? { name: normalizedPolicyName } : {}),
+    ...(normalizedSeverity ? { severity: normalizedSeverity } : {}),
   };
 
-  // 6. Run the scanner in-memory with ONLY this policy
+  // 6. Run the scanner in-memory with ONLY this policy (no database writes, no GitHub calls)
   try {
     const rawFindings = await scanner.scanPullRequest(files, [activePolicy], [], []);
 
@@ -154,16 +245,19 @@ async function handler(req: NextRequest) {
       lineEnd: f.lineEnd,
     }));
 
-    return NextResponse.json({
-      success: true,
-      findingsCount: findings.length,
-      findings,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        findingsCount: findings.length,
+        findings,
+      },
+      { status: 200, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
+    );
   } catch (err) {
     console.error("[PolicyTest] Scan failed:", err);
     return NextResponse.json(
       { error: "Policy test scan failed. Please check the policy phrasing and try again." },
-      { status: 500 },
+      { status: 500, headers: { "Cache-Control": "no-store", ...rateLimitHeaders } },
     );
   }
 }

@@ -10,6 +10,7 @@ import { TestPolicyPanel } from "./test-policy-panel";
 import { PolicyExportImport } from "./policy-export-import";
 import { PolicyEffectivenessCard } from "./policy-effectiveness-card";
 import { togglePolicy } from "./actions";
+import { BUILT_IN_POLICIES } from "@/lib/policies/built-in";
 
 // --- Page Component ---
 export default async function PoliciesPage() {
@@ -93,11 +94,30 @@ export default async function PoliciesPage() {
 
       {/* Test Policy Playground Panel */}
       <TestPolicyPanel
-        policies={templates.map((t: any) => ({
-          id: t.id,
-          name: t.name,
-          description: t.description,
-        }))}
+        policies={(() => {
+          const seenNames = new Set(
+            templates.map((t: any) =>
+              String(t.name || "")
+                .trim()
+                .toLowerCase(),
+            ),
+          );
+          const dbPolicies = templates.map((t: any) => ({
+            id: t.id,
+            name: t.name,
+            description: t.description,
+            isBuiltIn: Boolean(t.isDefault),
+          }));
+          const builtInExtras = BUILT_IN_POLICIES.filter(
+            (b) => !seenNames.has(b.name.trim().toLowerCase()),
+          ).map((b) => ({
+            id: `built-in:${b.id}`,
+            name: b.name,
+            description: b.description,
+            isBuiltIn: true,
+          }));
+          return [...dbPolicies, ...builtInExtras];
+        })()}
       />
 
       {/* Policy Effectiveness & Dismissal Analytics Report (#2019) */}
