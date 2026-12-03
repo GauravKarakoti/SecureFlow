@@ -3,6 +3,8 @@ import { GitBranch, Shield } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { getTranslations } from "@/lib/i18n/server";
 import { handleGithubSignIn } from "./actions";
 
 export default async function LoginPage({
@@ -11,11 +13,12 @@ export default async function LoginPage({
   searchParams: Promise<{ callbackUrl?: string }>;
 }) {
   // Await the searchParams to extract the callbackUrl
-  const { callbackUrl } = await searchParams;
+  const [{ callbackUrl }, t] = await Promise.all([searchParams, getTranslations("login")]);
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center relative overflow-hidden px-4">
-      <div className="absolute top-6 right-6 z-20">
+      <div className="absolute top-6 right-6 z-20 flex items-center gap-2">
+        <LanguageSwitcher compact />
         <ThemeToggle />
       </div>
       {/* Background Gradients to match landing page */}
@@ -32,10 +35,8 @@ export default async function LoginPage({
           />
         </div>
 
-        <h1 className="font-headline text-3xl font-bold mb-2 tracking-tight">Welcome!!</h1>
-        <p className="text-muted-foreground text-center mb-8">
-          Sign in to secure your CI/CD pipeline and protect your codebase.
-        </p>
+        <h1 className="font-headline text-3xl font-bold mb-2 tracking-tight">{t("title")}</h1>
+        <p className="text-muted-foreground text-center mb-8">{t("subtitle")}</p>
 
         {/* Server Action Form to trigger Auth.js SignIn */}
         <form className="w-full" action={handleGithubSignIn}>
@@ -46,20 +47,20 @@ export default async function LoginPage({
             className="w-full bg-primary text-primary-foreground hover:bg-primary/90 glow-primary font-semibold h-12 text-md"
           >
             <GitBranch className="w-5 h-5 mr-2" />
-            Continue with GitHub
+            {t("continueWithGithub")}
           </Button>
         </form>
 
         <div className="mt-8 pt-6 border-t border-white/10 w-full flex flex-col items-center gap-4">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Shield className="w-4 h-4 text-green-400" />
-            Secure, automated OAuth login
+            {t("oauthNote")}
           </div>
           <Link
             href="/"
             className="text-sm text-muted-foreground hover:text-foreground transition-colors"
           >
-            ← Back to home
+            {t("backToHome")}
           </Link>
         </div>
       </main>

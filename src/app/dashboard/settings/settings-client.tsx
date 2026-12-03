@@ -53,6 +53,8 @@ import {
 import WebhookConfigCard from "@/components/settings/webhook-config-card";
 import ApiTokensCard from "@/components/settings/api-tokens-card";
 import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { useTranslations } from "@/components/i18n-provider";
 import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
 import { type OutboundWebhookView } from "@/lib/actions/settings";
 import { type ChatAlertChannelView } from "@/lib/actions/chat-alert-channels";
@@ -139,6 +141,7 @@ export default function SettingsClient({
   canManageTokens?: boolean;
 }) {
   // --- In-app notification preferences state (#1979) ---
+  const t = useTranslations("settings");
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferencesDto>(
     initialNotificationPreferences,
   );
@@ -613,15 +616,22 @@ export default function SettingsClient({
     <div className="space-y-8 w-full animate-in fade-in duration-700 max-w-4xl">
       <div>
         <span className="text-sm font-medium uppercase tracking-widest text-primary">
-          Configuration
+          {t("eyebrow")}
         </span>
-        <h1 className="mt-1 font-headline text-4xl font-extrabold tracking-tight">
-          Integrations & Settings
-        </h1>
-        <p className="mt-2 max-w-2xl text-muted-foreground">
-          Manage your integrations, configure inbound CI/CD webhooks, and external alerts.
-        </p>
+        <h1 className="mt-1 font-headline text-4xl font-extrabold tracking-tight">{t("title")}</h1>
+        <p className="mt-2 max-w-2xl text-muted-foreground">{t("description")}</p>
       </div>
+
+      {/* ── Dashboard Language (#2367) ── */}
+      <Card className="glass-card">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <CardTitle>{t("languageTitle")}</CardTitle>
+            <CardDescription>{t("languageDesc")}</CardDescription>
+          </div>
+          <LanguageSwitcher />
+        </CardHeader>
+      </Card>
 
       {/* ── Inbound VCS Webhook Configuration (GitLab & Bitbucket) ── */}
       <WebhookConfigCard />

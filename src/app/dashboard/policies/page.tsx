@@ -12,11 +12,12 @@ import { TestPolicyPanel } from "./test-policy-panel";
 import { PolicyExportImport } from "./policy-export-import";
 import { PolicyEffectivenessCard } from "./policy-effectiveness-card";
 import { togglePolicy } from "./actions";
+import { getTranslations } from "@/lib/i18n/server";
 import { BUILT_IN_POLICIES } from "@/lib/policies/built-in";
 
 // --- Page Component ---
 export default async function PoliciesPage() {
-  const session = await auth();
+  const [session, t] = await Promise.all([auth(), getTranslations("policies")]);
 
   if (!session?.user?.id || !session?.user?.email) {
     redirect("/api/auth/signin");
@@ -57,10 +58,8 @@ export default async function PoliciesPage() {
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
-          <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">The Rules</h1>
-          <p className="text-muted-foreground">
-            Toggle automated guardrails used to protect your main branch.
-          </p>
+          <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">{t("title")}</h1>
+          <p className="text-muted-foreground">{t("description")}</p>
         </div>
         <PolicyExportImport canImport={canEditPolicies} />
       </div>
@@ -69,11 +68,10 @@ export default async function PoliciesPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <Terminal className="w-5 h-5 text-primary" />
-            <CardTitle className="text-lg">Programmatic Rule Set</CardTitle>
+            <CardTitle className="text-lg">{t("programmaticTitle")}</CardTitle>
           </div>
           <CardDescription>
-            Your active rules below are compiled dynamically into this execution guardrail for the
-            agent scope: <strong className="text-foreground">{userEmail}</strong>.
+            {t("programmaticDesc")} <strong className="text-foreground">{userEmail}</strong>.
             {!armoriqConfigured && (
               <span className="mt-1 block text-xs text-amber-800 dark:text-amber-400">
                 ArmorIQ cloud enforcement is inactive — set <code>ARMORIQ_API_KEY</code> (from{" "}
@@ -132,7 +130,7 @@ export default async function PoliciesPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {policiesToRender.length === 0 && (
           <div className="col-span-full text-center text-muted-foreground p-8 border border-dashed border-white/10 rounded-xl">
-            No rule templates available. (Administrators need to seed the database).
+            {t("noTemplates")}
           </div>
         )}
 

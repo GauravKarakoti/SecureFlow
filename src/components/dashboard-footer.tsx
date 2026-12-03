@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { getVersionInfo } from "@/lib/version";
+import { useTranslations } from "@/components/i18n-provider";
 
 export function DashboardFooter() {
   const { version, commit } = getVersionInfo();
+  const t = useTranslations("footer");
   const shortCommit =
     commit && commit !== "development" && commit !== "unknown" ? commit.slice(0, 7) : null;
 
@@ -14,7 +16,7 @@ export function DashboardFooter() {
       className="border-t border-border/60 py-3 px-4 sm:px-8 text-xs text-muted-foreground flex flex-col sm:flex-row items-center justify-between gap-2 bg-background/50 backdrop-blur-sm"
     >
       <div className="flex items-center gap-2">
-        <span className="font-medium text-foreground">SecureFlow Mission Control</span>
+        <span className="font-medium text-foreground">{t("brand")}</span>
         <span aria-hidden="true">·</span>
         <span className="font-mono text-muted-foreground" data-testid="dashboard-version">
           v{version}
@@ -36,7 +38,7 @@ export function DashboardFooter() {
           rel="noopener noreferrer"
           className="hover:text-foreground transition-colors"
         >
-          Data Handling
+          {t("dataHandling")}
         </Link>
         <span>·</span>
         <Link
@@ -45,7 +47,7 @@ export function DashboardFooter() {
           rel="noopener noreferrer"
           className="hover:text-foreground transition-colors"
         >
-          Changelog
+          {t("changelog")}
         </Link>
         <span>·</span>
         <Link
@@ -53,7 +55,7 @@ export function DashboardFooter() {
           target="_blank"
           className="hover:text-foreground transition-colors font-mono"
         >
-          /api/version
+          {t("apiVersion")}
         </Link>
       </div>
     </footer>
