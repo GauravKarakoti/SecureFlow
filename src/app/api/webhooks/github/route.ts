@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import * as nextServer from "next/server";
 import { addWebhookJob } from "@/lib/queue/webhookQueue";
+import { enqueueWebhookScanJob } from "@/lib/queue/webhook-scan-job";
 import { logger } from "@/lib/logger";
 
 export const maxDuration = 60; // optionally increase timeout if not already set
@@ -526,22 +528,78 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
 
     const traceContext = injectTraceContext({}, span);
 
-    try {
-      await addWebhookJob(
-        {
-          payload: parsed.payload,
+    let scanJobId: string | undefined;
+    if (typeof (prisma as any)?.scanJob?.create === "function") {
+      try {
+        const enqueueResult = await enqueueWebhookScanJob({
           deliveryId,
-          event,
           correlationId,
-          traceContext,
-        },
-        { jobId: webhookJobId(deliveryId), replaceFailed: true },
-      );
+          event,
+          payload: parsed.payload as Record<string, unknown>,
+          db: prisma as any,
+        });
+        scanJobId = enqueueResult.scanJob.id;
+
+        if (enqueueResult.commitDeduplicated) {
+          log.info(
+            `Deduplicated concurrent webhook delivery ${deliveryId} against ScanJob ${scanJobId}`,
+          );
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: event || "unknown",
+            action: (parsed.payload as any)?.action ?? null,
+            repository: (parsed.payload as any)?.repository?.full_name ?? null,
+            outcome: "queued",
+            reasonCode: WEBHOOK_REASON_CODES.QUEUED,
+          });
+          return NextResponse.json(
+            { status: "queued", deliveryId, correlationId, scanJobId, deduplicated: true },
+            { status: 202 },
+          );
+        }
+      } catch (scanJobErr: any) {
+        log.warn("Failed to persist durable ScanJob row; falling back to queue-only dispatch", {
+          error: scanJobErr?.message,
+          deliveryId,
+        });
+      }
+    }
+
+    const jobData = {
+      payload: parsed.payload,
+      deliveryId,
+      event,
+      correlationId,
+      ...(scanJobId ? { scanJobId } : {}),
+      traceContext,
+    };
+
+    try {
+      await addWebhookJob(jobData, { jobId: webhookJobId(deliveryId), replaceFailed: true });
       log.info(`Successfully enqueued webhook job for delivery ${deliveryId}`);
     } catch (error: any) {
       const errMsg = `[DLQ_FALLBACK] BullMQ enqueue failed for delivery ${deliveryId}. Routing to Dead Letter Queue...`;
       console.error(errMsg, error);
       log.error(errMsg, { error: error?.message });
+
+      if (process.env.WEBHOOK_USE_AFTER_HOOK === "true") {
+        const nextAfter = (nextServer as { after?: (cb: () => Promise<void> | void) => void })
+          .after;
+        if (typeof nextAfter === "function") {
+          try {
+            nextAfter(async () => {
+              const { processWebhookJobData } = await import("@/lib/queue/worker");
+              await processWebhookJobData(jobData, webhookJobId(deliveryId));
+            });
+          } catch (afterErr: any) {
+            log.warn("Failed to schedule Next.js after() fallback scan", {
+              error: afterErr?.message,
+              deliveryId,
+            });
+          }
+        }
+      }
+
       try {
         // Dead-Letter Queue (DLQ) Fallback: Store failed webhook deliveries in the database
         // to ensure no repository scans or push events are skipped during Redis downtime.
@@ -573,7 +631,10 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       reasonCode: WEBHOOK_REASON_CODES.QUEUED,
     });
 
-    return NextResponse.json({ status: "queued", deliveryId, correlationId }, { status: 202 });
+    return NextResponse.json(
+      { status: "queued", deliveryId, correlationId, ...(scanJobId ? { scanJobId } : {}) },
+      { status: 202 },
+    );
   });
 });
 

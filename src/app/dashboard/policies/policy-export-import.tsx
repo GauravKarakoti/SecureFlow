@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import type { PolicyConflictStrategy, PolicyImportPreview } from "@/lib/policies/export-import";
 
-export function PolicyExportImport() {
+export function PolicyExportImport({ canImport = true }: { canImport?: boolean } = {}) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -168,21 +168,23 @@ export function PolicyExportImport() {
           Export
         </Button>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isUploading}
-          data-testid="import-policies-button"
-          className="gap-2 border-white/10 hover:bg-white/5"
-        >
-          {isUploading ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <Upload className="w-4 h-4" />
-          )}
-          Import
-        </Button>
+        {canImport && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            data-testid="import-policies-button"
+            className="gap-2 border-white/10 hover:bg-white/5"
+          >
+            {isUploading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Upload className="w-4 h-4" />
+            )}
+            Import
+          </Button>
+        )}
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

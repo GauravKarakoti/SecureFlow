@@ -3,14 +3,19 @@ import { auth } from "@/auth";
 import { CodenameForm } from "./codename-form";
 import { VenetianMask, Shield, Sparkles } from "lucide-react";
 import { Metadata } from "next";
+import { getTranslations } from "@/lib/i18n/server";
+import { LanguageSwitcher } from "@/components/language-switcher";
 
-export const metadata: Metadata = {
-  title: "The Naming Ceremony · Resistance Onboarding",
-  description: "Select your city codename to enter the SecureFlow Vault.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("setup");
+  return {
+    title: t("metaTitle"),
+    description: t("metaDescription"),
+  };
+}
 
 export default async function CodenameSetupPage() {
-  const session = await auth();
+  const [session, t] = await Promise.all([auth(), getTranslations("setup")]);
 
   if (!session?.user?.id) {
     redirect("/login?callbackUrl=/setup/codename");
@@ -23,6 +28,9 @@ export default async function CodenameSetupPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col justify-center items-center p-4 relative overflow-hidden">
+      <div className="absolute top-6 right-6 z-20">
+        <LanguageSwitcher compact />
+      </div>
       {/* Tactical Background Grid & Gradients */}
       <div
         className="absolute inset-0 opacity-[0.04] [background-image:linear-gradient(hsl(var(--foreground)/0.45)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--foreground)/0.45)_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none"
@@ -45,15 +53,14 @@ export default async function CodenameSetupPage() {
           </div>
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-primary/30 bg-primary/5 text-primary text-[10px] font-mono font-bold tracking-widest uppercase mb-2">
-              <Sparkles className="w-3 h-3" /> Operation Vault Shield // Induction
+              <Sparkles className="w-3 h-3" /> {t("badge")}
             </div>
           </div>
           <h1 className="text-3xl sm:text-4xl font-black tracking-tight font-headline">
-            The Naming Ceremony
+            {t("title")}
           </h1>
           <p className="text-sm sm:text-base text-muted-foreground max-w-lg mx-auto leading-relaxed">
-            Welcome to the Resistance. To safeguard operations and protect your fellow crew members,
-            real names are strictly prohibited.
+            {t("subtitle")}
           </p>
         </div>
 
@@ -65,7 +72,7 @@ export default async function CodenameSetupPage() {
 
         {/* Footer info */}
         <div className="text-center mt-6 text-[11px] font-mono text-muted-foreground/60 flex items-center justify-center gap-2">
-          <Shield className="w-3.5 h-3.5" /> SECUREFLOW VAULT PROTOCOL // ENCRYPTED INDUCTION
+          <Shield className="w-3.5 h-3.5" /> {t("footerProtocol")}
         </div>
       </div>
     </div>

@@ -16,6 +16,7 @@ import {
   editPolicySchema,
   rollbackPolicySchema,
 } from "@/lib/policies/versioning";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 /**
  * Enable or disable one policy rule for the signed-in user.
@@ -43,7 +44,8 @@ export async function togglePolicy(input: unknown): Promise<TogglePolicyResult> 
   if (!session?.user?.id) {
     return { ok: false, error: TOGGLE_ERRORS.unauthenticated };
   }
-  if (!can(session.user, null, "policies:toggle")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:toggle")) {
     return {
       ok: false,
       error: "Permission denied: You do not have permission to modify policies.",
@@ -300,7 +302,8 @@ export async function editPolicy(input: unknown): Promise<EditPolicyResult> {
   if (!session?.user?.id) {
     return { ok: false, error: "Your session has expired. Sign in again to edit policies." };
   }
-  if (!can(session.user, null, "policies:edit")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
     return { ok: false, error: "Permission denied: You do not have permission to edit policies." };
   }
   const userId = session.user.id;
@@ -411,7 +414,8 @@ export async function rollbackPolicy(input: unknown): Promise<RollbackPolicyResu
   if (!session?.user?.id) {
     return { ok: false, error: "Your session has expired. Sign in again to rollback policies." };
   }
-  if (!can(session.user, null, "policies:edit")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
     return {
       ok: false,
       error: "Permission denied: You do not have permission to rollback policies.",
