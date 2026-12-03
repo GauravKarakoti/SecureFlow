@@ -41,8 +41,10 @@ const EVENT_DESCRIPTIONS: Record<OutboundEventType, string> = {
 
 export default function OutboundWebhooksCard({
   initialWebhooks = [],
+  canManage = true,
 }: {
   initialWebhooks?: OutboundWebhookView[];
+  canManage?: boolean;
 }) {
   const [webhooks, setWebhooks] = useState<OutboundWebhookView[]>(initialWebhooks);
   const [isPending, startTransition] = useTransition();
@@ -320,31 +322,39 @@ export default function OutboundWebhooksCard({
           </CardDescription>
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              if (isViewingDlq) {
-                setIsViewingDlq(false);
-              } else {
-                handleOpenDlq();
-              }
-            }}
-            className="flex items-center gap-1.5"
-            title="Dead-Letter Queue (DLQ)"
-          >
-            <RefreshCw className="h-4 w-4 text-amber-500" />
-            <span>Dead-Letter Queue (DLQ)</span>
-          </Button>
-          {!isCreating && (
-            <Button
-              size="sm"
-              onClick={() => setIsCreating(true)}
-              className="flex items-center gap-1.5"
-            >
-              <Plus className="h-4 w-4" />
-              Add Webhook
-            </Button>
+          {canManage ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (isViewingDlq) {
+                    setIsViewingDlq(false);
+                  } else {
+                    handleOpenDlq();
+                  }
+                }}
+                className="flex items-center gap-1.5"
+                title="Dead-Letter Queue (DLQ)"
+              >
+                <RefreshCw className="h-4 w-4 text-amber-500" />
+                <span>Dead-Letter Queue (DLQ)</span>
+              </Button>
+              {!isCreating && (
+                <Button
+                  size="sm"
+                  onClick={() => setIsCreating(true)}
+                  className="flex items-center gap-1.5"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Webhook
+                </Button>
+              )}
+            </>
+          ) : (
+            <Badge variant="outline" className="text-xs font-mono text-muted-foreground">
+              Owner Only (Read-only)
+            </Badge>
           )}
         </div>
       </CardHeader>
@@ -523,51 +533,55 @@ export default function OutboundWebhooksCard({
                   <Switch
                     checked={hook.enabled}
                     onCheckedChange={() => handleToggle(hook.id, hook.enabled)}
-                    disabled={isPending}
+                    disabled={!canManage || isPending}
                     aria-label={`Toggle webhook ${hook.url}`}
                   />
 
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleTestPing(hook.id)}
-                    disabled={isPending}
-                    title="Send Test Ping"
-                  >
-                    <Send className="h-3.5 w-3.5 mr-1" />
-                    Test
-                  </Button>
+                  {canManage && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleTestPing(hook.id)}
+                        disabled={isPending}
+                        title="Send Test Ping"
+                      >
+                        <Send className="h-3.5 w-3.5 mr-1" />
+                        Test
+                      </Button>
 
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleOpenDeliveries(hook.id)}
-                    title="View Delivery Logs"
-                  >
-                    <History className="h-3.5 w-3.5 mr-1" />
-                    Logs
-                  </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleOpenDeliveries(hook.id)}
+                        title="View Delivery Logs"
+                      >
+                        <History className="h-3.5 w-3.5 mr-1" />
+                        Logs
+                      </Button>
 
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleOpenDlq(hook.id)}
-                    title="View Quarantined Deliveries (DLQ)"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 mr-1 text-amber-500" />
-                    DLQ
-                  </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleOpenDlq(hook.id)}
+                        title="View Quarantined Deliveries (DLQ)"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 mr-1 text-amber-500" />
+                        DLQ
+                      </Button>
 
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => handleDelete(hook.id)}
-                    disabled={isPending}
-                    className="text-destructive hover:text-destructive"
-                    title="Delete Webhook"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleDelete(hook.id)}
+                        disabled={isPending}
+                        className="text-destructive hover:text-destructive"
+                        title="Delete Webhook"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </>
+                  )}
                 </div>
               </div>
             ))}

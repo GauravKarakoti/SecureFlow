@@ -1,15 +1,19 @@
 import { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { getUserRole } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { ShieldAlert } from "lucide-react";
 import { AdminSidebarNav, AdminMobileNav } from "@/components/admin/AdminNav";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const session = await auth();
+  const effectiveUser = await resolveUserWithOrgRole(session?.user);
+  const role = getUserRole(effectiveUser);
 
-  // Hard gate: only ADMINs may render anything under /admin.
-  if (!session?.user || !session.user.roles?.includes("ADMIN")) {
+  // Hard gate: only OWNER and ADMIN roles may render anything under /admin.
+  if (!session?.user || (role !== "OWNER" && role !== "ADMIN")) {
     redirect("/");
   }
 

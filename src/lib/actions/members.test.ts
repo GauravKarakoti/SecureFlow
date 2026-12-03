@@ -9,6 +9,9 @@ const {
   userCountMock,
   userRoleDeleteManyMock,
   userRoleCreateMock,
+  orgMemberFindUniqueMock,
+  orgMemberUpsertMock,
+  orgMemberCountMock,
   roleUpsertMock,
   roleFindUniqueMock,
   auditLogCreateMock,
@@ -19,6 +22,9 @@ const {
   userCountMock: vi.fn(),
   userRoleDeleteManyMock: vi.fn(),
   userRoleCreateMock: vi.fn(),
+  orgMemberFindUniqueMock: vi.fn(),
+  orgMemberUpsertMock: vi.fn(),
+  orgMemberCountMock: vi.fn(),
   roleUpsertMock: vi.fn(),
   roleFindUniqueMock: vi.fn(),
   auditLogCreateMock: vi.fn(),
@@ -37,6 +43,11 @@ vi.mock("@/lib/prisma", () => ({
       deleteMany: userRoleDeleteManyMock,
       create: userRoleCreateMock,
     },
+    organizationMember: {
+      findUnique: orgMemberFindUniqueMock,
+      upsert: orgMemberUpsertMock,
+      count: orgMemberCountMock,
+    },
     role: {
       upsert: roleUpsertMock,
       findUnique: roleFindUniqueMock,
@@ -50,6 +61,10 @@ vi.mock("@/lib/prisma", () => ({
         userRole: {
           deleteMany: userRoleDeleteManyMock,
           create: userRoleCreateMock,
+        },
+        organizationMember: {
+          upsert: orgMemberUpsertMock,
+          count: orgMemberCountMock,
         },
         role: {
           upsert: roleUpsertMock,
@@ -70,6 +85,8 @@ vi.mock("next/cache", () => ({
 describe("Member Management & Role Actions (#1922)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    orgMemberFindUniqueMock.mockResolvedValue(null);
+    orgMemberCountMock.mockResolvedValue(2);
   });
 
   describe("getInstallationMembers", () => {
@@ -122,66 +139,92 @@ describe("Member Management & Role Actions (#1922)", () => {
   });
 
   describe("updateMemberRole", () => {
-    it("rejects non-admin callers (VIEWER or TRIAGER) with PermissionDeniedError", async () => {
-      authMock.mockResolvedValueOnce({ user: { id: "u-viewer", roles: ["VIEWER"] } });
+    it("rejects non-owner callers (VIEWER, TRIAGER, ADMIN) with PermissionDeniedError", async () => {
+      authMock.mockResolvedValueOnce({
+        user: { id: "u-viewer", organizationRole: "VIEWER", roles: ["VIEWER"] },
+      });
+      await expect(updateMemberRole("u-target", "ADMIN")).rejects.toThrow(PermissionDeniedError);
 
-      await expect(updateMemberRole("u-target", "TRIAGER")).rejects.toThrow(PermissionDeniedError);
+      authMock.mockResolvedValueOnce({
+        user: { id: "u-triager", roles: ["TRIAGER"] },
+      });
+      await expect(updateMemberRole("u-target", "VIEWER")).rejects.toThrow(PermissionDeniedError);
 
-      authMock.mockResolvedValueOnce({ user: { id: "u-triager", roles: ["TRIAGER"] } });
+      authMock.mockResolvedValueOnce({
+        user: { id: "u-admin", organizationRole: "ADMIN", roles: ["ADMIN"] },
+      });
       await expect(updateMemberRole("u-target", "VIEWER")).rejects.toThrow(PermissionDeniedError);
     });
 
-    it("allows ADMIN to update member roles and records audit log", async () => {
-      authMock.mockResolvedValueOnce({ user: { id: "admin-1", roles: ["ADMIN"] } });
+    it("allows OWNER to update member roles, syncs OrganizationMember, and records Vault Logs audit entry", async () => {
+      authMock.mockResolvedValueOnce({
+        user: { id: "owner-1", organizationRole: "OWNER", roles: ["OWNER"] },
+      });
       userFindUniqueMock.mockResolvedValueOnce({
         id: "u-2",
         email: "bob@example.com",
         codename: "DENVER",
         roles: [{ role: { name: "VIEWER" } }],
+        organizationMembership: { role: "VIEWER" },
       });
-      userCountMock.mockResolvedValue(2);
-      roleUpsertMock.mockResolvedValueOnce({ id: "role-triager", name: "TRIAGER" });
+      orgMemberCountMock.mockResolvedValue(2);
+      roleUpsertMock.mockResolvedValueOnce({ id: "role-admin", name: "ADMIN" });
 
-      const result = await updateMemberRole("u-2", "TRIAGER");
+      const result = await updateMemberRole("u-2", "ADMIN");
       expect(result).toEqual({ success: true });
 
       expect(userRoleDeleteManyMock).toHaveBeenCalledWith({ where: { userId: "u-2" } });
       expect(userRoleCreateMock).toHaveBeenCalledWith({
-        data: { userId: "u-2", roleId: "role-triager" },
+        data: { userId: "u-2", roleId: "role-admin" },
+      });
+      expect(orgMemberUpsertMock).toHaveBeenCalledWith({
+        where: { userId: "u-2" },
+        create: { userId: "u-2", role: "ADMIN" },
+        update: { role: "ADMIN" },
       });
 
       expect(auditLogCreateMock).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            userId: "admin-1",
+            userId: "owner-1",
             action: "MEMBER_ROLE_UPDATE",
             resource: "user:u-2",
-            decision: "TRIAGER",
+            decision: "ADMIN",
+            metadata: expect.objectContaining({
+              targetUserId: "u-2",
+              oldRole: "VIEWER",
+              newRole: "ADMIN",
+            }),
           }),
         }),
       );
     });
 
-    it("prevents self-demotion from ADMIN", async () => {
-      authMock.mockResolvedValueOnce({ user: { id: "admin-1", roles: ["ADMIN"] } });
+    it("prevents self-demotion from OWNER", async () => {
+      authMock.mockResolvedValueOnce({
+        user: { id: "owner-1", organizationRole: "OWNER", roles: ["OWNER"] },
+      });
 
-      await expect(updateMemberRole("admin-1", "VIEWER")).rejects.toThrow(
-        "You cannot remove your own admin role",
+      await expect(updateMemberRole("owner-1", "VIEWER")).rejects.toThrow(
+        "You cannot remove your own owner role",
       );
     });
 
-    it("prevents demoting the last remaining ADMIN", async () => {
-      authMock.mockResolvedValueOnce({ user: { id: "admin-1", roles: ["ADMIN"] } });
+    it("prevents demoting the last remaining OWNER", async () => {
+      authMock.mockResolvedValueOnce({
+        user: { id: "owner-1", organizationRole: "OWNER", roles: ["OWNER"] },
+      });
       userFindUniqueMock.mockResolvedValueOnce({
-        id: "admin-2",
+        id: "owner-2",
         email: "other@example.com",
         codename: "BERLIN",
-        roles: [{ role: { name: "ADMIN" } }],
+        roles: [{ role: { name: "OWNER" } }],
+        organizationMembership: { role: "OWNER" },
       });
-      userCountMock.mockResolvedValueOnce(1); // Only 1 admin remains
+      orgMemberCountMock.mockResolvedValueOnce(1);
 
-      await expect(updateMemberRole("admin-2", "VIEWER")).rejects.toThrow(
-        "Cannot demote the last remaining administrator",
+      await expect(updateMemberRole("owner-2", "VIEWER")).rejects.toThrow(
+        "Cannot demote the last remaining organization owner",
       );
     });
   });

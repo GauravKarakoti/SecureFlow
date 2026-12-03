@@ -40,6 +40,8 @@ export function PolicyCard({
   rules,
   helpUrl,
   guidance,
+  canToggle: canToggleProp,
+  canEdit: canEditProp,
   toggleAction,
 }: any) {
   const policyGuidance = resolvePolicyGuidance({ name: title, helpUrl, guidance });
@@ -52,8 +54,18 @@ export function PolicyCard({
   );
   const [isPending, startTransition] = useTransition();
   const { data: session } = useSession();
-  const canToggle = session?.user ? can(session.user, null, "policies:toggle") : true;
-  const canEdit = session?.user ? can(session.user, null, "policies:edit") : true;
+  const canToggle =
+    canToggleProp !== undefined
+      ? Boolean(canToggleProp)
+      : session?.user
+        ? can(session.user, null, "policies:toggle")
+        : true;
+  const canEdit =
+    canEditProp !== undefined
+      ? Boolean(canEditProp)
+      : session?.user
+        ? can(session.user, null, "policies:edit")
+        : true;
   const { toast } = useToast();
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -73,6 +85,7 @@ export function PolicyCard({
    * own when the action settles; the toast is what tells the user why.
    */
   const handleToggle = (checked: boolean) => {
+    if (!canToggle) return;
     startTransition(async () => {
       addOptimisticActive(checked);
 
@@ -251,7 +264,10 @@ export function PolicyCard({
             variant="ghost"
             size="sm"
             className="h-10 min-h-[44px] min-w-[44px] px-3 text-[11px] uppercase font-mono tracking-wider hover:bg-primary/10 hover:text-primary"
-            onClick={() => setIsEditOpen(true)}
+            onClick={() => {
+              if (!canEdit) return;
+              setIsEditOpen(true);
+            }}
             disabled={!canEdit}
             aria-label={`Edit ${title}`}
             data-testid={`edit-policy-${id}`}
