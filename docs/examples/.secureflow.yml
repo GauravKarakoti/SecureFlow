@@ -1,0 +1,23 @@
+# SecureFlow Repository Configuration (.secureflow.yml)
+# Commit to your repository's default/base branch.
+# Pull requests cannot weaken their own scan by modifying this file on the head branch.
+version: 1
+
+# Minimum finding severity to report (CRITICAL, HIGH, MEDIUM, LOW)
+minSeverity: MEDIUM
+
+# Glob patterns excluded from the diff sent to the LLM
+ignore:
+  - "docs/**"
+  - "**/*.md"
+  - "dist/**"
+  - "coverage/**"
+  - "tests/fixtures/**"
+
+# Per-policy overrides applied over dashboard user/org policies.
+# Accepts boolean (`true`/`false`), `"enabled"`/`"disabled"`, or `{ enabled: true|false }`,
+# OR `{ enable: [...], disable: [...] }` lists.
+policies:
+  enforce-parameterized-queries: true
+  flag-known-vulnerable-dependencies: true
+  prevent-pii-logging: false

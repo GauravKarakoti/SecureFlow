@@ -41,6 +41,13 @@ vi.mock("@/lib/prisma", () => ({
     },
     policyTemplate: { findMany: vi.fn(async () => []) },
     userPolicyToggle: { findMany: vi.fn(async () => []) },
+    chatAlertChannel: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(async () => ({})),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    },
     webhookEvent: { findUnique: vi.fn(async () => null), create: vi.fn(async () => ({})) },
     webhookDelivery: {
       count: vi.fn(async () => 0),

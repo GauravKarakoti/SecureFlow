@@ -15,8 +15,7 @@ export interface BuiltInPolicyDefinition {
   guidance: string;
 }
 
-export const GITHUB_DOCS_BASE_URL =
-  "https://secureflow-docs.netlify.app/policies";
+export const GITHUB_DOCS_BASE_URL = "https://secureflow-docs.netlify.app/policies";
 
 /**
  * All 24 built-in security policies provided by SecureFlow out of the box.
@@ -363,7 +362,7 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
       "Flags dependency changes that introduce a package version with a known high or critical severity CVE.",
     severity: "HIGH",
     action: "REVIEW REQUIRED",
-    isDefault: false,
+    isDefault: true,
     rules: {
       conditions: ["deps/vulnerability/known_cve", "deps/audit/high_severity", "deps/vulnerable"],
     },

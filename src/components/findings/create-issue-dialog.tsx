@@ -115,12 +115,12 @@ export default function CreateIssueDialog({
         href={currentIssueUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className={`inline-flex items-center gap-1.5 font-mono text-xs text-purple-400 hover:text-purple-300 bg-purple-500/10 border border-purple-500/20 px-2.5 py-1 rounded-md hover:bg-purple-500/20 transition-colors shrink-0 ${className}`}
+        className={`inline-flex items-center gap-1.5 font-mono text-xs text-purple-800 dark:text-purple-400 hover:text-purple-900 dark:hover:text-purple-300 bg-purple-500/10 border border-purple-500/20 px-2.5 py-1 rounded-md hover:bg-purple-500/20 transition-colors shrink-0 ${className}`}
         title={`Linked GitHub Issue: ${currentIssueUrl}`}
         data-testid="finding-issue-link"
         onClick={(e) => e.stopPropagation()}
       >
-        <GitPullRequest className="w-3.5 h-3.5 text-purple-400" />
+        <GitPullRequest className="w-3.5 h-3.5 text-purple-700 dark:text-purple-400" />
         <span>Issue #{issueNum}</span>
         <ExternalLink className="w-3 h-3 ml-0.5 opacity-70" />
       </a>
@@ -129,8 +129,8 @@ export default function CreateIssueDialog({
 
   const buttonClass =
     variant === "detail"
-      ? `gap-1.5 font-mono text-xs border-purple-500/30 text-purple-300 hover:bg-purple-500/10 w-full sm:w-auto ${className}`
-      : `gap-1.5 font-mono text-xs border-purple-500/30 text-purple-300 hover:bg-purple-500/10 ${className}`;
+      ? `gap-1.5 font-mono text-xs border-purple-500/30 text-purple-800 dark:text-purple-300 hover:bg-purple-500/10 w-full sm:w-auto ${className}`
+      : `gap-1.5 font-mono text-xs border-purple-500/30 text-purple-800 dark:text-purple-300 hover:bg-purple-500/10 ${className}`;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
