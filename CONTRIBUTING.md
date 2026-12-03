@@ -830,6 +830,25 @@ export async function generateRemediation(options: any) {
 
 ---
 
+## 🌐 Adding a New Language (i18n)
+
+SecureFlow stores localized UI copy in JSON catalogs under `messages/` (`messages/en.json`, `messages/hi.json`, `messages/es.json`), powered by our App Router i18n helpers (`src/lib/i18n/` and `src/components/i18n-provider.tsx`).
+
+1. **Create a new catalog**: Copy `messages/en.json` to `messages/<locale>.json` (for example `messages/fr.json`) and translate every string value.
+2. **Preserve placeholders, severity names, and policy IDs**: Keep `{placeholder}` variable names identical to `en.json`, and do not translate severity identifiers (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`) or policy template IDs/slugs.
+3. **Register the locale**:
+   - Add the locale code to `SUPPORTED_LOCALES` and its native display label to `LOCALE_LABELS` in `src/lib/i18n/config.ts`.
+   - Import and register the JSON catalog in `MESSAGES` inside `src/lib/i18n/messages.ts`.
+   - Keep the heist terminology consistent with `docs/blueprint.md`.
+4. **Verify translation parity**:
+   ```bash
+   npm run lint:i18n
+   npx vitest run src/lib/i18n/messages.test.ts
+   ```
+   Both checks fail if any translation catalog is missing keys or placeholders present in `messages/en.json`. Missing keys at runtime fall back to English (`en`).
+
+---
+
 ## 🛡️ Database Migrations & The Expand-and-Contract Pattern
 
 Database migrations in production run against live databases during rolling zero-downtime deployments. Unsafe DDL operations (such as `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN ... TYPE`, or renames) can destroy data or break running application instances that still expect the old schema.

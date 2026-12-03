@@ -103,6 +103,7 @@ model User {
    * Enabled by default — users can opt out in settings (#1788).
    */
   weeklyDigestEnabled Boolean @default(true)
+  preferredLocale     String  @default("en")
 
   digests      SecurityDigest[]
   findingNotes FindingNote[]

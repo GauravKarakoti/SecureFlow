@@ -8,6 +8,7 @@ import { RESISTANCE_CITIES } from "./constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { useTranslations } from "@/components/i18n-provider";
 import {
   Dice5,
   Shield,
@@ -23,6 +24,7 @@ export function CodenameForm({ initialName }: { initialName?: string | null }) {
   const router = useRouter();
   const { update } = useSession();
   const { toast } = useToast();
+  const t = useTranslations("setup");
   const [codename, setCodename] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -51,7 +53,7 @@ export function CodenameForm({ initialName }: { initialName?: string | null }) {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!codename.trim()) {
-      setError("Please choose or generate a city codename.");
+      setError(t("emptyError"));
       return;
     }
 
@@ -59,16 +61,16 @@ export function CodenameForm({ initialName }: { initialName?: string | null }) {
     startTransition(async () => {
       const res = await setCrewCodename(codename);
       if (!res.success) {
-        setError(res.error || "Failed to secure codename.");
+        setError(res.error || t("failedError"));
         toast({
-          title: "TRANSMISSION REJECTED",
-          description: res.error || "Could not lock in codename.",
+          title: t("rejectedTitle"),
+          description: res.error || t("rejectedFallback"),
           variant: "destructive",
         });
       } else {
         toast({
-          title: "🎭 IDENTITY SECURED // CLEARANCE GRANTED",
-          description: `Welcome to the Resistance, Agent ${res.codename}. Redirecting to Mission Control...`,
+          title: t("grantedTitle"),
+          description: t("grantedDescription", { codename: res.codename || codename }),
           variant: "success",
         });
         // Refresh session state to propagate new codename to JWT token
@@ -86,10 +88,9 @@ export function CodenameForm({ initialName }: { initialName?: string | null }) {
         <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
         <div>
           <span className="font-mono font-bold uppercase tracking-wider block mb-0.5">
-            Security Protocol 0x01: Identity Minimization
+            {t("protocolTitle")}
           </span>
-          No real names or personal identities allowed in Vault logs. All crew members must operate
-          under a designated city codename.
+          {t("protocolDescription")}
         </div>
       </div>
 
@@ -100,10 +101,10 @@ export function CodenameForm({ initialName }: { initialName?: string | null }) {
             htmlFor="codename-input"
             className="font-mono font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5"
           >
-            <Globe className="w-3.5 h-3.5 text-primary" /> City Codename
+            <Globe className="w-3.5 h-3.5 text-primary" /> {t("codenameLabel")}
           </label>
           <span className="text-[10px] font-mono text-muted-foreground/80">
-            Letters, numbers & hyphens (2-30 chars)
+            {t("codenameHint")}
           </span>
         </div>
 
@@ -113,7 +114,7 @@ export function CodenameForm({ initialName }: { initialName?: string | null }) {
             <Input
               id="codename-input"
               type="text"
-              placeholder="e.g. Tokyo, Berlin, Nairobi..."
+              placeholder={t("codenamePlaceholder")}
               value={codename}
               onChange={(e) => {
                 setCodename(e.target.value);
@@ -132,10 +133,10 @@ export function CodenameForm({ initialName }: { initialName?: string | null }) {
             onClick={handleRollDice}
             disabled={isPending || isRolling}
             className="h-11 px-3.5 border-foreground/20 hover:bg-primary/10 hover:border-primary/50 text-xs font-mono gap-1.5 shrink-0"
-            title="Generate Random Resistance City"
+            title={t("randomTitle")}
           >
             <Dice5 className={`w-4 h-4 text-primary ${isRolling ? "animate-spin" : ""}`} />
-            <span className="hidden sm:inline">Random</span>
+            <span className="hidden sm:inline">{t("randomButton")}</span>
           </Button>
         </div>
 
@@ -149,9 +150,9 @@ export function CodenameForm({ initialName }: { initialName?: string | null }) {
       {/* Suggested Resistance Cities */}
       <div className="space-y-2 pt-1">
         <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center justify-between">
-          <span>Resistance City Registry (Quick Pick)</span>
+          <span>{t("registryTitle")}</span>
           <span className="text-[9px] text-muted-foreground/60">
-            {RESISTANCE_CITIES.length} Available
+            {t("availableCount", { count: RESISTANCE_CITIES.length })}
           </span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2 max-h-48 overflow-y-auto pr-1 p-0.5">
@@ -185,12 +186,11 @@ export function CodenameForm({ initialName }: { initialName?: string | null }) {
         >
           {isPending ? (
             <>
-              <Shield className="w-4 h-4 animate-spin" /> Securing Identity in Vault...
+              <Shield className="w-4 h-4 animate-spin" /> {t("submitting")}
             </>
           ) : (
             <>
-              <CheckCircle2 className="w-4 h-4" /> Finalize Naming Ceremony & Enter Vault{" "}
-              <ArrowRight className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4" /> {t("submit")} <ArrowRight className="w-4 h-4" />
             </>
           )}
         </Button>
