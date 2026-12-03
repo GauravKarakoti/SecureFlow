@@ -24,7 +24,7 @@ export default async function LoginPage({
       {/* Background Gradients to match landing page */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-3xl h-[600px] bg-[radial-gradient(circle_at_center,rgba(146,123,255,0.15)_0%,transparent_60%)] pointer-events-none" />
 
-      <div className="w-full max-w-md p-8 rounded-2xl glass-card border border-white/10 shadow-2xl relative z-10 flex flex-col items-center">
+      <main className="w-full max-w-md p-8 rounded-2xl glass-card border border-white/10 shadow-2xl relative z-10 flex flex-col items-center">
         <div className="w-14 h-14 rounded-xl flex items-center justify-center glow-primary mb-6 bg-primary">
           <Image
             src="/logo.png"
@@ -44,7 +44,7 @@ export default async function LoginPage({
           <Button
             type="submit"
             size="lg"
-            className="w-full bg-primary text-background hover:bg-primary/90 glow-primary font-semibold h-12 text-md"
+            className="w-full bg-primary text-primary-foreground hover:bg-primary/90 glow-primary font-semibold h-12 text-md"
           >
             <GitBranch className="w-5 h-5 mr-2" />
             {t("continueWithGithub")}
@@ -58,12 +58,12 @@ export default async function LoginPage({
           </div>
           <Link
             href="/"
-            className="text-sm text-muted-foreground hover:text-white transition-colors"
+            className="text-sm text-muted-foreground hover:text-foreground transition-colors"
           >
             {t("backToHome")}
           </Link>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

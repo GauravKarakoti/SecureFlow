@@ -55,7 +55,9 @@ import ApiTokensCard from "@/components/settings/api-tokens-card";
 import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useTranslations } from "@/components/i18n-provider";
+import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
 import { type OutboundWebhookView } from "@/lib/actions/settings";
+import { type ChatAlertChannelView } from "@/lib/actions/chat-alert-channels";
 
 const subscribeToOrigin = () => () => {};
 const getBrowserOrigin = () => window.location.origin;
@@ -113,12 +115,16 @@ export default function SettingsClient({
   initialRepositories = [],
   initialApiTokens = [],
   initialOutboundWebhooks = [],
+  initialChatAlertChannels = [],
   initialWeeklyDigestEnabled = true,
   initialNotificationPreferences = {
     notifyOnAssignment: true,
     notifyOnMention: true,
     notifyOnDismissalExpiry: true,
   },
+  canManageWebhooks = true,
+  canEditSettings = true,
+  canManageTokens = true,
 }: {
   initialChatWebhookStatus?: ChatWebhookStatus;
   initialWebhookUrl: string | null;
@@ -127,8 +133,12 @@ export default function SettingsClient({
   initialRepositories?: RepoBadgeSetting[];
   initialApiTokens?: ApiTokenItem[];
   initialOutboundWebhooks?: OutboundWebhookView[];
+  initialChatAlertChannels?: ChatAlertChannelView[];
   initialWeeklyDigestEnabled?: boolean;
   initialNotificationPreferences?: NotificationPreferencesDto;
+  canManageWebhooks?: boolean;
+  canEditSettings?: boolean;
+  canManageTokens?: boolean;
 }) {
   // --- In-app notification preferences state (#1979) ---
   const t = useTranslations("settings");
@@ -626,6 +636,9 @@ export default function SettingsClient({
       {/* ── Inbound VCS Webhook Configuration (GitLab & Bitbucket) ── */}
       <WebhookConfigCard />
 
+      {/* ── Multi-Channel Chat Alerts (Slack, Discord, Microsoft Teams) (#2357) ── */}
+      <ChatAlertChannelsCard initialChannels={initialChatAlertChannels} />
+
       {/* ── Chat Alerts Integration (Slack & Discord) ── */}
       <Card className="glass-card">
         <CardHeader>
@@ -662,6 +675,7 @@ export default function SettingsClient({
               placeholder="https://hooks.slack.com/services/..."
               value={webhookUrl}
               onChange={(e) => setWebhookUrl(e.target.value)}
+              disabled={!canManageWebhooks}
               className="font-mono text-sm"
               autoComplete="off"
             />
@@ -677,14 +691,18 @@ export default function SettingsClient({
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
-            <Button onClick={handleSave} disabled={isPending} className="gap-2">
+            <Button
+              onClick={handleSave}
+              disabled={!canManageWebhooks || isPending}
+              className="gap-2"
+            >
               <Save className="w-4 h-4" />
               {isPending ? "Saving..." : "Save Settings"}
             </Button>
             <Button
               variant="outline"
               onClick={handleTestSlack}
-              disabled={isSlackTesting}
+              disabled={!canManageWebhooks || isSlackTesting}
               className="gap-2"
             >
               <Send className="w-4 h-4" />
@@ -717,6 +735,7 @@ export default function SettingsClient({
               placeholder="https://outlook.office.com/webhook/..."
               value={teamsWebhookUrl}
               onChange={(e) => setTeamsWebhookUrl(e.target.value)}
+              disabled={!canManageWebhooks}
               className="font-mono text-sm"
             />
             <p className="text-xs text-muted-foreground">
@@ -725,14 +744,18 @@ export default function SettingsClient({
           </div>
 
           <div className="flex items-center gap-3">
-            <Button onClick={handleSaveTeams} disabled={isTeamsPending} className="gap-2">
+            <Button
+              onClick={handleSaveTeams}
+              disabled={!canManageWebhooks || isTeamsPending}
+              className="gap-2"
+            >
               <Save className="w-4 h-4" />
               {isTeamsPending ? "Saving..." : "Save Teams Settings"}
             </Button>
             <Button
               variant="outline"
               onClick={handleTestTeams}
-              disabled={isTeamsTesting || !teamsWebhookUrl}
+              disabled={!canManageWebhooks || isTeamsTesting || !teamsWebhookUrl}
               className="gap-2"
             >
               <Send className="w-4 h-4" />
@@ -770,7 +793,7 @@ export default function SettingsClient({
             <Switch
               checked={voiceAlertsEnabled}
               onCheckedChange={handleVoiceToggle}
-              disabled={isVoicePending}
+              disabled={!canEditSettings || isVoicePending}
               aria-label="Enable voice alerts"
             />
           </div>
@@ -778,7 +801,10 @@ export default function SettingsClient({
       </Card>
 
       {/* ── Outbound Webhooks ── */}
-      <OutboundWebhooksCard initialWebhooks={initialOutboundWebhooks} />
+      <OutboundWebhooksCard
+        initialWebhooks={initialOutboundWebhooks}
+        canManage={canManageWebhooks}
+      />
 
       {/* ── Weekly Security Digest ── */}
       <Card className="glass-card">
@@ -808,7 +834,7 @@ export default function SettingsClient({
             <Switch
               checked={weeklyDigestEnabled}
               onCheckedChange={handleDigestToggle}
-              disabled={isDigestPending}
+              disabled={!canEditSettings || isDigestPending}
               aria-label="Enable weekly security digest"
             />
           </div>
@@ -1374,7 +1400,7 @@ export default function SettingsClient({
       </Card>
 
       {/* Personal API Tokens (#1867) */}
-      <ApiTokensCard initialTokens={initialApiTokens} />
+      <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />
     </div>
   );
 }

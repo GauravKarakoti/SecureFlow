@@ -258,7 +258,7 @@ export function FindingsColumnsMenu({
           variant={triggerVariant}
           size={triggerSize}
           className={`gap-2 min-h-[36px] ${className || ""}`}
-          aria-label="Customize columns and density"
+          aria-label="Columns & View — customize columns and density"
           data-testid="findings-columns-menu-trigger"
         >
           <SlidersHorizontal className="h-4 w-4" />

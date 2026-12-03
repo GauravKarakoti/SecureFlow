@@ -40,11 +40,13 @@ interface RepositoryOption {
 interface SuppressionRulesClientProps {
   initialRules: SuppressionRuleWithStats[];
   repositories: RepositoryOption[];
+  canManage?: boolean;
 }
 
 export default function SuppressionRulesClient({
   initialRules,
   repositories,
+  canManage = true,
 }: SuppressionRulesClientProps) {
   const [rules, setRules] = useState<SuppressionRuleWithStats[]>(initialRules);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -267,13 +269,15 @@ export default function SuppressionRulesClient({
         <h2 className="text-xl font-semibold tracking-tight text-foreground">
           Configured Suppression Rules
         </h2>
-        <button
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition shadow-sm"
-        >
-          <Plus className="w-4 h-4" />
-          Create Suppression Rule
-        </button>
+        {canManage && (
+          <button
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            Create Suppression Rule
+          </button>
+        )}
       </div>
 
       {/* Rules Table / Cards */}
@@ -285,13 +289,15 @@ export default function SuppressionRulesClient({
             Create an organization-wide suppression rule to safely accept specific finding types,
             policy checks, or file patterns across your repositories.
           </p>
-          <button
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition"
-          >
-            <Plus className="w-4 h-4" />
-            New Suppression Rule
-          </button>
+          {canManage && (
+            <button
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition"
+            >
+              <Plus className="w-4 h-4" />
+              New Suppression Rule
+            </button>
+          )}
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden divide-y divide-border">
@@ -378,40 +384,42 @@ export default function SuppressionRulesClient({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0 self-start md:self-center">
-                  <button
-                    onClick={(event) => {
-                      if (rule.expiresAt && new Date(rule.expiresAt) <= new Date()) {
-                        renewalTrigger.current = event.currentTarget;
-                        setRenewalDate("");
-                        setError(null);
-                        setRenewingRule(rule);
-                      } else {
-                        openEditModal(rule);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 p-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition"
-                    title={expired ? "Renew Rule" : "Edit Rule"}
-                    aria-label={expired ? `Renew ${rule.name}` : `Edit ${rule.name}`}
-                  >
-                    {expired ? (
-                      <>
-                        <Calendar className="w-4 h-4" aria-hidden="true" />
-                        Renew
-                      </>
-                    ) : (
-                      <Edit2 className="w-4 h-4" aria-hidden="true" />
-                    )}
-                  </button>
-                  <button
-                    onClick={() => handleDelete(rule.id, rule.name)}
-                    className="p-2 text-red-600 hover:text-red-700 hover:bg-red-500/10 rounded-lg transition"
-                    title="Delete Rule"
-                    aria-label="Delete Rule"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                {canManage && (
+                  <div className="flex items-center gap-2 shrink-0 self-start md:self-center">
+                    <button
+                      onClick={(event) => {
+                        if (rule.expiresAt && new Date(rule.expiresAt) <= new Date()) {
+                          renewalTrigger.current = event.currentTarget;
+                          setRenewalDate("");
+                          setError(null);
+                          setRenewingRule(rule);
+                        } else {
+                          openEditModal(rule);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 p-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition"
+                      title={expired ? "Renew Rule" : "Edit Rule"}
+                      aria-label={expired ? `Renew ${rule.name}` : `Edit ${rule.name}`}
+                    >
+                      {expired ? (
+                        <>
+                          <Calendar className="w-4 h-4" aria-hidden="true" />
+                          Renew
+                        </>
+                      ) : (
+                        <Edit2 className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                    <button
+                      onClick={() => handleDelete(rule.id, rule.name)}
+                      className="p-2 text-red-600 hover:text-red-700 hover:bg-red-500/10 rounded-lg transition"
+                      title="Delete Rule"
+                      aria-label="Delete Rule"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}

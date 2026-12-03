@@ -7,6 +7,7 @@
  */
 
 import type { Dependency } from "@/types/sbom";
+import { evaluateDependenciesDistributionMatrix, type DistributionModel } from "./license-matrix";
 
 export type LicenseCategory =
   "permissive" | "public-domain" | "weak-copyleft" | "strong-copyleft" | "proprietary" | "unknown";
@@ -551,4 +552,14 @@ export function evaluateDependenciesLicenses(
     unknownCount,
     violations,
   };
+}
+
+/**
+ * Evaluate SBOM dependencies against a distribution compatibility matrix (#2377).
+ */
+export function evaluateSbomDistributionCompatibility(
+  dependencies: readonly Dependency[],
+  distributionModel: DistributionModel,
+) {
+  return evaluateDependenciesDistributionMatrix(dependencies, distributionModel);
 }

@@ -13,22 +13,25 @@ export function DashboardFooter() {
   return (
     <footer
       data-testid="dashboard-footer"
-      className="border-t border-white/5 py-3 px-4 sm:px-8 text-xs text-muted-foreground flex flex-col sm:flex-row items-center justify-between gap-2 bg-background/50 backdrop-blur-sm"
+      className="border-t border-border/60 py-3 px-4 sm:px-8 text-xs text-muted-foreground flex flex-col sm:flex-row items-center justify-between gap-2 bg-background/50 backdrop-blur-sm"
     >
       <div className="flex items-center gap-2">
         <span className="font-medium text-foreground">{t("brand")}</span>
-        <span className="text-zinc-600">·</span>
-        <span className="font-mono text-zinc-400" data-testid="dashboard-version">
+        <span aria-hidden="true">·</span>
+        <span className="font-mono text-muted-foreground" data-testid="dashboard-version">
           v{version}
         </span>
         {shortCommit && (
-          <span className="font-mono text-zinc-500 text-[11px]" title={`Commit SHA: ${commit}`}>
+          <span
+            className="font-mono text-muted-foreground text-[11px]"
+            title={`Commit SHA: ${commit}`}
+          >
             ({shortCommit})
           </span>
         )}
       </div>
 
-      <div className="flex items-center gap-4 text-xs text-zinc-500">
+      <div className="flex items-center gap-4 text-xs text-muted-foreground">
         <Link
           href="https://secureflow-docs.netlify.app/data-handling"
           target="_blank"

@@ -118,16 +118,16 @@ export default function DashboardClient({
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/20 text-primary text-xs font-bold font-mono tracking-wider uppercase">
-                <GitBranch className="w-3.5 h-3.5" /> {t("actionRequired")}
+                <GitBranch className="w-3.5 h-3.5" aria-hidden="true" /> {t("actionRequired")}
               </div>
               <h2 className="text-xl font-headline font-bold">{t("installAppTitle")}</h2>
               <p className="text-sm text-muted-foreground max-w-2xl">{t("installAppDesc")}</p>
             </div>
             <div className="flex items-center gap-3">
               <Link href={githubAppUrl}>
-                <Button className="bg-primary text-background hover:bg-primary/90 glow-primary font-bold uppercase rounded-sm cursor-pointer h-11 px-6">
+                <Button className="bg-primary text-primary-foreground hover:bg-primary/90 glow-primary font-bold uppercase rounded-sm cursor-pointer h-11 px-6">
                   {t("installAppButton")}
-                  <ArrowRight className="w-4 h-4 ml-2" />
+                  <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
                 </Button>
               </Link>
             </div>
@@ -172,6 +172,7 @@ export default function DashboardClient({
           >
             <RefreshCw
               className={`w-3.5 h-3.5 mr-2 ${isSyncing ? "animate-spin text-primary" : ""}`}
+              aria-hidden="true"
             />
             {isSyncing ? t("syncingRepos") : t("syncRepos")}
           </Button>
@@ -180,7 +181,7 @@ export default function DashboardClient({
 
       {syncStatus && (
         <div className="p-3 rounded-lg bg-primary/10 border border-primary/30 text-xs font-mono text-primary flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 flex-shrink-0" />
+          <ShieldCheck className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
           {syncStatus}
         </div>
       )}
@@ -190,22 +191,34 @@ export default function DashboardClient({
         <StatCard
           title={t("stats.totalScans")}
           value={stats.totalScans}
-          icon={<Zap className="w-5 h-5 text-primary" />}
+          icon={<Zap className="w-5 h-5 text-primary" aria-hidden="true" />}
         />
         <StatCard
           title={t("stats.blockedPrs")}
           value={stats.blockedPRs}
-          icon={<AlertTriangle className="w-5 h-5 text-red-400" />}
+          icon={
+            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" aria-hidden="true" />
+          }
         />
         <StatCard
           title={t("stats.approvedPrs")}
           value={stats.approvedPRs}
-          icon={<CheckCircle className="w-5 h-5 text-green-400" />}
+          icon={
+            <CheckCircle
+              className="w-5 h-5 text-emerald-700 dark:text-green-400"
+              aria-hidden="true"
+            />
+          }
         />
         <StatCard
           title={t("stats.secretsDetected")}
           value={stats.secretsDetected}
-          icon={<ShieldAlert className="w-5 h-5 text-orange-400" />}
+          icon={
+            <ShieldAlert
+              className="w-5 h-5 text-orange-600 dark:text-orange-400"
+              aria-hidden="true"
+            />
+          }
         />
       </div>
 
@@ -213,10 +226,14 @@ export default function DashboardClient({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="p-5 rounded-xl bg-gradient-to-r from-[#5A29E4]/15 via-[#5A29E4]/5 to-transparent border border-[#5A29E4]/30 glass-card relative overflow-hidden flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold font-mono tracking-wider uppercase text-violet-400 flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-[#5A29E4]" /> {t("professorRiskTitle")}
+            <span className="text-xs font-bold font-mono tracking-wider uppercase text-violet-800 dark:text-violet-400 flex items-center gap-2">
+              <ShieldAlert
+                className="w-4 h-4 text-[#5A29E4] dark:text-violet-400"
+                aria-hidden="true"
+              />{" "}
+              {t("professorRiskTitle")}
             </span>
-            <Badge className="bg-[#5A29E4]/20 text-violet-300 border-[#5A29E4]/40 font-mono text-[11px]">
+            <Badge className="bg-[#5A29E4]/20 text-violet-900 dark:text-violet-300 border-[#5A29E4]/40 font-mono text-[11px]">
               {heistRisk.level}
             </Badge>
           </div>
@@ -235,11 +252,14 @@ export default function DashboardClient({
 
         <div className="p-5 rounded-xl bg-gradient-to-r from-[#0A5C3E]/20 via-[#0A5C3E]/5 to-transparent border border-[#0A5C3E]/40 glass-card relative overflow-hidden flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold font-mono tracking-wider uppercase text-emerald-400 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#0A5C3E] dark:text-emerald-400" />{" "}
+            <span className="text-xs font-bold font-mono tracking-wider uppercase text-emerald-800 dark:text-emerald-400 flex items-center gap-2">
+              <ShieldCheck
+                className="w-4 h-4 text-[#0A5C3E] dark:text-emerald-400"
+                aria-hidden="true"
+              />{" "}
               {t("vaultIntegrityTitle")}
             </span>
-            <Badge className="bg-[#0A5C3E] text-emerald-100 border-emerald-500/40 font-mono text-[11px]">
+            <Badge className="bg-[#0A5C3E] text-emerald-50 border-emerald-500/40 font-mono text-[11px]">
               {vaultIntegrity.status}
             </Badge>
           </div>
@@ -278,7 +298,7 @@ export default function DashboardClient({
           <CardContent className="h-[300px]">
             {chartData.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-foreground/10 text-center">
-                <Zap className="mb-4 h-12 w-12 text-primary opacity-60" />
+                <Zap className="mb-4 h-12 w-12 text-primary opacity-60" aria-hidden="true" />
 
                 <h3 className="text-lg font-semibold">{t("noScanActivityTitle")}</h3>
 
@@ -315,6 +335,23 @@ export default function DashboardClient({
                     />
                   </AreaChart>
                 </ResponsiveContainer>
+                <table className="sr-only">
+                  <caption>Daily scan activity over the last 30 days</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col">Scans</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {chartData.map((point, index) => (
+                      <tr key={point.date ?? index}>
+                        <td>{point.date}</td>
+                        <td>{point.scans}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </CardContent>
@@ -328,7 +365,7 @@ export default function DashboardClient({
           <CardContent>
             {totalFindings === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-center">
-                <ShieldAlert className="mb-4 h-12 w-12 text-muted-foreground opacity-50" />
+                <ShieldAlert className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden="true" />
 
                 <h3 className="text-lg font-semibold">{t("noFindingsTitle")}</h3>
 
@@ -378,7 +415,7 @@ export default function DashboardClient({
           <div className="space-y-4">
             {prs.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-foreground/10 py-14 text-center">
-                <GitPullRequest className="mb-4 h-12 w-12 text-muted-foreground opacity-50" />
+                <GitPullRequest className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden="true" />
 
                 <h3 className="text-lg font-semibold">{t("noRecentPrs")}</h3>
 
@@ -394,7 +431,7 @@ export default function DashboardClient({
                   className="group flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-foreground/10 bg-foreground/[0.03] p-4 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:bg-foreground/[0.06] hover:shadow-lg"
                 >
                   <div className="flex items-start sm:items-center gap-3">
-                    <GitPullRequest className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground sm:mt-0" />
+                    <GitPullRequest className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground sm:mt-0" aria-hidden="true" />
 
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-center gap-2 text-sm font-bold">

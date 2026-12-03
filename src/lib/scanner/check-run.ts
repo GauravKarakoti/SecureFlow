@@ -211,7 +211,8 @@ export function buildScanCheckRunOutput(
   p: Omit<ScanCheckParams, "owner" | "repo" | "headSha" | "checkRunId">,
 ): BuiltCheckRunPayload {
   const isZeroScan = p.fileCount === 0 || !!p.emptyReason;
-  const isPartial = p.isPartial === true;
+  const hasUnscanned = Array.isArray(p.unscannedFiles) && p.unscannedFiles.length > 0;
+  const isPartial = p.isPartial === true || hasUnscanned;
   const emptyReason = maskFindingText(p.emptyReason || "no changed files");
   const safeNotice = p.notice ? maskFindingText(p.notice) : undefined;
   const safeOverrideReason = p.overrideReason ? maskFindingText(p.overrideReason) : undefined;
