@@ -539,6 +539,12 @@ Visual regression tests run in CI as an opt-in workflow (`.github/workflows/visu
 
 ### Accessibility & Forced-Colors Testing (Windows High Contrast)
 
+Dashboard UI changes must maintain **WCAG 2.1 AA** compliance across Mission Control (`/dashboard`), Breach Attempts (`/dashboard/findings`), Analytics (`/dashboard/analytics`), Defense Strategy (`/dashboard/policies`), and Vault Logs (`/dashboard/audit`):
+
+- **Contrast & Theme Tokens**: Keep light/dark heist tokens (`--primary`, `--accent`, `--destructive`, `--muted-foreground`) at or above 4.5:1 contrast for normal text and avoid opacity drops or hardcoded white/dark-only classes that fail in the opposite color scheme.
+- **Keyboard & Focus Management**: Preserve the `#main-content` skip-to-content link, visible `:focus-visible` outlines, accessible names on all icon buttons and form controls (matching visible label text per WCAG 2.5.3), and focus trapping + focus restoration in dialogs and the mobile navigation drawer.
+- **Severity & Charts**: Always pair color indicators with visible text labels/icons (`SeverityBadge`), and keep semantic `<table>` summaries alongside Recharts visualizations.
+
 SecureFlow supports `@media (forced-colors: active)` using CSS system colors (`Canvas`, `CanvasText`, `Highlight`, `HighlightText`, `ButtonText`, `GrayText`) so borders, focus indicators, severity/status badges, switches, and charts remain visible without custom colors or background images.
 
 - **Browser DevTools (Manual Check)**:
