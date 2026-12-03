@@ -25,13 +25,16 @@ export interface ParsedScope {
 
 const SCOPE_IMPLICATIONS: Record<string, readonly string[]> = {
   "findings:write": ["findings:read"],
-  "scans:write": ["scans:read"],
+  "scans:write": ["scans:read", "scan:write", "scan:read"],
+  "scan:write": ["scans:write", "scans:read", "scan:read"],
+  "scans:read": ["scan:read"],
+  "scan:read": ["scans:read"],
   "policies:write": ["policies:read"],
   "findings:*": ["findings:write", "findings:read"],
-  "scans:*": ["scans:write", "scans:read"],
+  "scans:*": ["scans:write", "scans:read", "scan:write", "scan:read"],
   "policies:*": ["policies:write", "policies:read"],
   "audit:*": ["audit:read"],
-  "admin:*": [...API_TOKEN_SCOPES],
+  "admin:*": [...API_TOKEN_SCOPES, "scan:write", "scan:read"],
 };
 
 /**

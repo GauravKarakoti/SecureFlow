@@ -61,7 +61,7 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
 
   // Form state
   const [name, setName] = useState("");
-  const [expiryChoice, setExpiryChoice] = useState<"30" | "90" | "custom">("30");
+  const [expiryChoice, setExpiryChoice] = useState<"30" | "90" | "never" | "custom">("30");
   const [customExpiry, setCustomExpiry] = useState("");
   const [selectedScopes, setSelectedScopes] = useState<ApiTokenScope[]>([
     "scans:write",
@@ -94,6 +94,7 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
 
     if (expiryChoice === "30") expiresInDays = 30;
     else if (expiryChoice === "90") expiresInDays = 90;
+    else if (expiryChoice === "never") expiresInDays = null;
     else if (expiryChoice === "custom") {
       if (!customExpiry) {
         toast.error("Please choose a custom expiry date.");
@@ -236,7 +237,7 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
 
                 <div className="space-y-2">
                   <Label>Expiration</Label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <Button
                       type="button"
                       variant={expiryChoice === "30" ? "default" : "outline"}
@@ -252,6 +253,14 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
                       onClick={() => setExpiryChoice("90")}
                     >
                       90 Days
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={expiryChoice === "never" ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setExpiryChoice("never")}
+                    >
+                      No Expiry
                     </Button>
                     <Button
                       type="button"
