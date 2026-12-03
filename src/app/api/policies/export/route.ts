@@ -31,6 +31,8 @@ async function getHandler(req: NextRequest) {
         rules: true,
         complianceTags: true,
         isDefault: true,
+        helpUrl: true,
+        guidance: true,
       },
     }),
     prisma.userPolicyToggle.findMany({
@@ -52,6 +54,8 @@ async function getHandler(req: NextRequest) {
     action: t.action,
     rules: t.rules as any,
     complianceTags: t.complianceTags,
+    ...(t.helpUrl ? { helpUrl: t.helpUrl } : {}),
+    ...(t.guidance ? { guidance: t.guidance } : {}),
   }));
 
   const exportPayload: PolicyExportFile = {

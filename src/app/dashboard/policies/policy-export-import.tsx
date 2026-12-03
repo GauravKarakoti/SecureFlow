@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import type { PolicyImportPreview } from "@/lib/policies/export-import";
+import type { PolicyConflictStrategy, PolicyImportPreview } from "@/lib/policies/export-import";
 
 export function PolicyExportImport() {
   const router = useRouter();
@@ -34,6 +34,7 @@ export function PolicyExportImport() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [filePayload, setFilePayload] = useState<unknown>(null);
   const [preview, setPreview] = useState<PolicyImportPreview | null>(null);
+  const [conflictStrategy, setConflictStrategy] = useState<PolicyConflictStrategy>("overwrite");
 
   const handleExport = async () => {
     setIsExporting(true);
@@ -109,19 +110,26 @@ export function PolicyExportImport() {
 
     setIsApplying(true);
     try {
-      const res = await fetch("/api/policies/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(filePayload),
-      });
+      const res = await fetch(
+        `/api/policies/import?conflictStrategy=${encodeURIComponent(conflictStrategy)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(filePayload),
+        },
+      );
 
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.message || data.error || "Failed to apply policy import");
       }
 
+      const skippedPart =
+        typeof data.skippedCount === "number" && data.skippedCount > 0
+          ? `, ${data.skippedCount} skipped`
+          : "";
       toast.success(
-        `Successfully applied ${data.total} policies (${data.createdCount} created, ${data.updatedCount} updated)`,
+        `Successfully applied ${data.total} policies (${data.createdCount} created, ${data.updatedCount} updated${skippedPart})`,
       );
       setDialogOpen(false);
       router.refresh();
@@ -205,6 +213,26 @@ export function PolicyExportImport() {
                   <div className="text-xl font-bold text-amber-400">{preview.toUpdate}</div>
                   <div className="text-xs text-amber-500/80">To Update</div>
                 </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 p-3">
+                <div>
+                  <div className="text-xs font-semibold text-white">Conflict Resolution</div>
+                  <div className="text-[11px] text-zinc-400">
+                    Choose how to handle imported policies matching an existing name.
+                  </div>
+                </div>
+                <select
+                  aria-label="Conflict handling strategy"
+                  data-testid="import-conflict-strategy"
+                  value={conflictStrategy}
+                  onChange={(e) => setConflictStrategy(e.target.value as PolicyConflictStrategy)}
+                  className="h-8 rounded border border-white/15 bg-zinc-900 px-2.5 text-xs text-white"
+                >
+                  <option value="overwrite">Overwrite existing policies</option>
+                  <option value="skip">Skip conflicting names</option>
+                  <option value="rename">Import copies alongside existing</option>
+                </select>
               </div>
 
               <div className="max-h-60 overflow-y-auto space-y-2 border border-white/10 rounded-lg p-2 bg-black/40">
