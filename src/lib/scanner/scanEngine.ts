@@ -1621,6 +1621,8 @@ export async function processScanJob(
           body += `⚠️ Detected **${enrichedFindings.length}** potential issues matching your code policies.\n\n`;
         } else if (analyzedFilesCount === 0) {
           body += `⚪ Nothing to scan: ${zeroScanReason}.\n\n`;
+        } else if (allSkippedFiles.length > 0) {
+          body += `⚠️ **Partial scan completed:** No vulnerabilities detected in scanned files, but **${allSkippedFiles.length}** file(s) were skipped or truncated.\n\n`;
         } else {
           body += `✅ No security vulnerabilities detected in scanned files.\n\n`;
         }
