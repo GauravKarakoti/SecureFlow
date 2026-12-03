@@ -3,7 +3,11 @@ import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { withRateLimit, TIERS } from "@/lib/middleware/rate-limit";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
-import { MAX_POLICY_FILE_BYTES, validatePolicyImportPayload } from "@/lib/policies/export-import";
+import {
+  MAX_POLICY_FILE_BYTES,
+  parseConflictStrategy,
+  validatePolicyImportPayload,
+} from "@/lib/policies/export-import";
 import { invalidatePolicyCache } from "@/lib/policies/policy-cache";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 
@@ -18,6 +22,14 @@ async function postHandler(req: NextRequest) {
   }
 
   const userId = session.user.id;
+  const conflictStrategyParam = req.nextUrl?.searchParams?.get("conflictStrategy");
+  const conflictStrategy = parseConflictStrategy(conflictStrategyParam);
+  if (!conflictStrategy) {
+    throw new AppError(
+      `Invalid conflictStrategy "${conflictStrategyParam}". Expected overwrite, skip, or rename.`,
+      400,
+    );
+  }
 
   const text = await req.text();
   if (Buffer.byteLength(text, "utf8") > MAX_POLICY_FILE_BYTES) {
@@ -53,28 +65,93 @@ async function postHandler(req: NextRequest) {
 
     let createdCount = 0;
     let updatedCount = 0;
+    let skippedCount = 0;
+
+    const recordImportVersion = async (
+      templateId: string,
+      policyName: string,
+      policy: (typeof incomingPolicies)[number],
+    ) => {
+      if (!tx.policyVersion || typeof tx.policyVersion.create !== "function") return;
+      const latestVersion =
+        typeof tx.policyVersion.findFirst === "function"
+          ? await tx.policyVersion.findFirst({
+              where: { policyTemplateId: templateId },
+              orderBy: { versionNumber: "desc" },
+              select: { versionNumber: true },
+            })
+          : null;
+      const nextVersionNumber = (latestVersion?.versionNumber ?? 0) + 1;
+      await tx.policyVersion.create({
+        data: {
+          policyTemplateId: templateId,
+          userId,
+          versionNumber: nextVersionNumber,
+          name: policyName,
+          description: policy.description,
+          severity: policy.severity as any,
+          action: policy.action ?? "REVIEW REQUIRED",
+          rules: (policy.rules as any) ?? [],
+          ...(policy.helpUrl !== undefined ? { helpUrl: policy.helpUrl } : {}),
+          ...(policy.guidance !== undefined ? { guidance: policy.guidance } : {}),
+          isActive: policy.enabled,
+          changeType: "IMPORT",
+        },
+      });
+    };
 
     for (const policy of incomingPolicies) {
       const existing = existingMap.get(policy.name.trim().toLowerCase());
 
       let templateId: string;
+      let targetName = policy.name;
 
       if (existing) {
-        // Update template details if needed
-        await tx.policyTemplate.update({
-          where: { id: existing.id },
-          data: {
-            description: policy.description,
-            severity: policy.severity,
-            action: policy.action ?? existing.action,
-            rules: (policy.rules as any) ?? existing.rules,
-            complianceTags: policy.complianceTags ?? existing.complianceTags,
-            ...(policy.helpUrl !== undefined ? { helpUrl: policy.helpUrl } : {}),
-            ...(policy.guidance !== undefined ? { guidance: policy.guidance } : {}),
-          },
-        });
-        templateId = existing.id;
-        updatedCount++;
+        if (conflictStrategy === "skip") {
+          skippedCount++;
+          continue;
+        }
+        if (conflictStrategy === "rename") {
+          let copyIdx = 1;
+          let candidate = `${policy.name} (Imported)`;
+          while (existingMap.has(candidate.trim().toLowerCase())) {
+            copyIdx += 1;
+            candidate = `${policy.name} (Imported #${copyIdx})`;
+          }
+          targetName = candidate;
+          const created = await tx.policyTemplate.create({
+            data: {
+              name: targetName,
+              description: policy.description,
+              severity: policy.severity,
+              action: policy.action ?? "REVIEW REQUIRED",
+              rules: (policy.rules as any) ?? [],
+              complianceTags: policy.complianceTags ?? [],
+              isDefault: policy.enabled,
+              helpUrl: policy.helpUrl ?? null,
+              guidance: policy.guidance ?? null,
+            },
+          });
+          existingMap.set(targetName.trim().toLowerCase(), created);
+          templateId = created.id;
+          createdCount++;
+        } else {
+          // Update existing template details (overwrite)
+          await tx.policyTemplate.update({
+            where: { id: existing.id },
+            data: {
+              description: policy.description,
+              severity: policy.severity,
+              action: policy.action ?? existing.action,
+              rules: (policy.rules as any) ?? existing.rules,
+              complianceTags: policy.complianceTags ?? existing.complianceTags,
+              ...(policy.helpUrl !== undefined ? { helpUrl: policy.helpUrl } : {}),
+              ...(policy.guidance !== undefined ? { guidance: policy.guidance } : {}),
+            },
+          });
+          templateId = existing.id;
+          updatedCount++;
+        }
       } else {
         // Create new policy template
         const created = await tx.policyTemplate.create({
@@ -90,9 +167,12 @@ async function postHandler(req: NextRequest) {
             guidance: policy.guidance ?? null,
           },
         });
+        existingMap.set(policy.name.trim().toLowerCase(), created);
         templateId = created.id;
         createdCount++;
       }
+
+      await recordImportVersion(templateId, targetName, policy);
 
       // Upsert the user's specific policy toggle
       await tx.userPolicyToggle.upsert({
@@ -123,12 +203,20 @@ async function postHandler(req: NextRequest) {
             totalPolicies: incomingPolicies.length,
             createdCount,
             updatedCount,
+            skippedCount,
+            conflictStrategy,
           },
         }),
       });
     }
 
-    return { createdCount, updatedCount, total: incomingPolicies.length };
+    return {
+      createdCount,
+      updatedCount,
+      skippedCount,
+      conflictStrategy,
+      total: incomingPolicies.length,
+    };
   });
 
   // Invalidate Redis policy cache for user
