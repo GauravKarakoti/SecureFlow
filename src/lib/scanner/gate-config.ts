@@ -1,174 +1,59 @@
-/**
- * Configuration for the server-side PR policy gate.
- *
- * Maintainers can configure the gate with `.secureflow.json` at the repository root,
- * read from the PR's base branch (never from the head branch).
- *
- * Implements Issue #1491 & #1470.
- */
+export const DEFAULT_SKIP_LABEL = "skip-secureflow";
 
-import { parseSeverity } from "@/lib/severity";
-import { stripJsonComments } from "secureflow-cli/contracts";
-import type { IgnoreConfigClient } from "./ignore-config";
-import { resolveBaseRef } from "./ignore-config";
-import { parsePolicyScopes, type PolicyScopeRule } from "./policy-scopes";
-import {
-  type ConfidenceLevel,
-  parseConfidence,
-  DEFAULT_MIN_COMMENT_CONFIDENCE,
-} from "@/lib/confidence";
-import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
-import { normalizePresetIds } from "@/lib/policies/presets";
-
-export { type PolicyScopeRule, type IacExceptionConfig };
-
-export const SECUREFLOW_CONFIG_FILE = ".secureflow.json";
-
-/** Default scan timeout budget in seconds (#1981). */
-export const DEFAULT_SCAN_TIMEOUT_BUDGET_SECONDS = 120;
-
-/** Default scan request timeout in seconds (#1981). */
-export const DEFAULT_SCAN_REQUEST_TIMEOUT_SECONDS = 60;
-
-/** Default maximum number of verification calls per scan (#2007). */
-export const DEFAULT_MAX_VERIFICATION_CALLS = 5;
-
-/** Hard upper limit on verification calls per scan (#2007). */
-export const MAX_VERIFICATION_CALLS_LIMIT = 20;
-
-/** Resolves whether critical finding verification is enabled (#2007). */
-export function resolveVerifyCritical(configured?: unknown): boolean {
-  if (configured && typeof configured === "object") {
-    const obj = configured as Record<string, unknown>;
-    const val =
-      obj.verifyCritical ??
-      obj.verifyCriticalFindings ??
-      (obj.gate as Record<string, unknown> | undefined)?.verifyCritical ??
-      (obj.gate as Record<string, unknown> | undefined)?.verifyCriticalFindings ??
-      (obj.scanner as Record<string, unknown> | undefined)?.verifyCritical ??
-      (obj.scanner as Record<string, unknown> | undefined)?.verifyCriticalFindings;
-    if (typeof val === "boolean") return val;
-  }
-  return process.env.VERIFY_CRITICAL_FINDINGS === "true";
-}
-
-/** Resolves maximum verification calls allowed per scan (#2007). */
-export function resolveMaxVerificationCalls(configured?: unknown): number {
-  let raw: unknown = configured;
-  if (configured && typeof configured === "object") {
-    const obj = configured as Record<string, unknown>;
-    raw =
-      obj.maxVerificationCalls ??
-      (obj.gate as Record<string, unknown> | undefined)?.maxVerificationCalls ??
-      (obj.scanner as Record<string, unknown> | undefined)?.maxVerificationCalls;
-  }
-  const val = raw ?? process.env.MAX_VERIFICATION_CALLS;
-  if (val === undefined || val === null || val === "") {
-    return DEFAULT_MAX_VERIFICATION_CALLS;
-  }
-  const n = typeof val === "number" ? val : Number(val);
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
-    console.warn(
-      `[GateConfig] Invalid maxVerificationCalls value '${String(val)}'; using default ${DEFAULT_MAX_VERIFICATION_CALLS}.`,
-    );
-    return DEFAULT_MAX_VERIFICATION_CALLS;
-  }
-  return Math.min(n, MAX_VERIFICATION_CALLS_LIMIT);
-}
-
-/** Default number of surrounding context lines around diff hunks (#2006). */
-export const DEFAULT_CONTEXT_LINES = 5;
-
-/** Maximum number of surrounding context lines allowed (#2006). */
-export const MAX_CONTEXT_LINES = 20;
-
-/** Minimum number of surrounding context lines (#2006). */
-export const MIN_CONTEXT_LINES = 0;
+export type PullRequestLabelLike = string | { name?: unknown } | null | undefined;
 
 /**
- * Resolves the number of context lines from configuration or environment (#2006).
- * Validated and capped between 0 and 20 (defaults to 5).
+ * Returns the matched skip label name when label-based PR skipping is enabled
+ * and the PR carries a matching label (defaults to `skip-secureflow`, #2369).
  */
-export function resolveContextLines(
-  configured?:
-    | number
-    | string
-    | {
-        contextLines?: number;
-        scanner?: { contextLines?: number };
-        gate?: { contextLines?: number };
+export function findMatchingSkipLabel(
+  labels: readonly PullRequestLabelLike[] | null | undefined,
+  options?: {
+    enabled?: boolean | null;
+    skipLabels?: readonly string[] | null;
+    repoSkipLabel?: string | null;
+  },
+): string | null {
+  if (options?.enabled === false) {
+    return null;
+  }
+  if (!Array.isArray(labels) || labels.length === 0) {
+    return null;
+  }
+
+  const targets = new Set<string>();
+  const repoLabel = options?.repoSkipLabel?.trim();
+  if (repoLabel) {
+    targets.add(repoLabel.toLowerCase());
+  }
+  if (Array.isArray(options?.skipLabels)) {
+    for (const lbl of options.skipLabels) {
+      if (typeof lbl === "string" && lbl.trim()) {
+        targets.add(lbl.trim().toLowerCase());
       }
-    | null,
-): number {
-  let raw: unknown = configured;
-  if (configured && typeof configured === "object") {
-    raw =
-      configured.contextLines ?? configured.scanner?.contextLines ?? configured.gate?.contextLines;
+    }
   }
-  const val =
-    typeof raw === "number"
-      ? raw
-      : (raw ?? process.env.SCANNER_CONTEXT_LINES ?? process.env.CONTEXT_LINES)?.toString().trim();
-  if (val === undefined || val === null || val === "") {
-    return DEFAULT_CONTEXT_LINES;
+  if (targets.size === 0) {
+    targets.add(DEFAULT_SKIP_LABEL);
   }
-  const n = typeof val === "number" ? val : Number(val);
-  if (!Number.isFinite(n) || !Number.isInteger(n)) {
-    console.warn(
-      `[GateConfig] Invalid contextLines value '${String(val)}' (expected integer between ${MIN_CONTEXT_LINES} and ${MAX_CONTEXT_LINES}); using default ${DEFAULT_CONTEXT_LINES}.`,
-    );
-    return DEFAULT_CONTEXT_LINES;
+
+  for (const label of labels) {
+    const rawName =
+      typeof label === "string"
+        ? label
+        : label && typeof label === "object" && typeof label.name === "string"
+          ? label.name
+          : null;
+    if (!rawName) continue;
+    const normalized = rawName.trim().toLowerCase();
+    if (normalized && targets.has(normalized)) {
+      return rawName.trim();
+    }
   }
-  if (n < MIN_CONTEXT_LINES) {
-    console.warn(
-      `[GateConfig] contextLines value ${n} is below minimum ${MIN_CONTEXT_LINES}; clamping to ${MIN_CONTEXT_LINES}.`,
-    );
-    return MIN_CONTEXT_LINES;
-  }
-  if (n > MAX_CONTEXT_LINES) {
-    console.warn(
-      `[GateConfig] contextLines value ${n} exceeds maximum ${MAX_CONTEXT_LINES}; capping at ${MAX_CONTEXT_LINES}.`,
-    );
-    return MAX_CONTEXT_LINES;
-  }
-  return n;
+
+  return null;
 }
 
-/**
- * Resolves the total scan timeout budget in milliseconds from configuration or environment (#1981).
- * Default is 120 seconds (120,000 ms).
- */
-export function resolveScanTimeoutBudgetMs(
-  configured?:
-    | number
-    | string
-    | {
-        timeoutBudget?: number;
-        timeoutBudgetSeconds?: number;
-        scanner?: { timeoutBudget?: number; timeoutBudgetSeconds?: number };
-      }
-    | null,
-): number {
-  let raw: unknown = configured;
-  if (configured && typeof configured === "object") {
-    raw =
-      configured.timeoutBudget ??
-      configured.timeoutBudgetSeconds ??
-      configured.scanner?.timeoutBudget ??
-      configured.scanner?.timeoutBudgetSeconds;
-  }
-  const val =
-    typeof raw === "number"
-      ? raw
-      : (raw ?? process.env.SCAN_TIMEOUT_BUDGET_SECONDS)?.toString().trim();
-  const n = val ? Number(val) : NaN;
-  return Number.isInteger(n) && n > 0 ? n * 1000 : DEFAULT_SCAN_TIMEOUT_BUDGET_SECONDS * 1000;
-}
-
-/**
- * Resolves the per-request LLM timeout in milliseconds from configuration or environment (#1981).
- * Default is 60 seconds (60,000 ms).
- */
 export function resolveScanRequestTimeoutMs(
   configured?:
     | number
@@ -324,6 +209,13 @@ export interface RulesConfig {
         disabledRules?: string[];
         exceptions?: IacExceptionConfig[];
       };
+  dependencyCve?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   patterns?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
   unicode?:
     | boolean
@@ -385,6 +277,7 @@ export interface SecureFlowConfig {
   rules?: RulesConfig;
   disabledRules?: string[];
   iac?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
+  dependencyCve?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
   patterns?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
   unicode?:
     | boolean
@@ -576,6 +469,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     (typeof gate.suggestions === "object" && !gate.suggestions?.enabled);
   // #2004: IaC rules and disabledRules checks
   const sameIac = gate.iacRulesEnabled === undefined || gate.iacRulesEnabled === true;
+  const sameDepCve = gate.dependencyCveEnabled === undefined || gate.dependencyCveEnabled === true;
   // #2088: pattern rules checks
   const samePatterns = gate.patternRulesEnabled === undefined || gate.patternRulesEnabled === true;
   // #2089: unicode rules checks
@@ -617,6 +511,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameContextLines &&
     sameSuggestions &&
     sameIac &&
+    sameDepCve &&
     samePatterns &&
     sameUnicode &&
     sameSsrf &&
@@ -1271,6 +1166,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawIac as Record<string, unknown>).disabledRules);
   }
 
+  if (typeof rawDepCve === "object" && rawDepCve !== null && !Array.isArray(rawDepCve)) {
+    collectRules((rawDepCve as Record<string, unknown>).disabled);
+    collectRules((rawDepCve as Record<string, unknown>).disabledRules);
+  }
+
   if (typeof rawPatterns === "object" && rawPatterns !== null && !Array.isArray(rawPatterns)) {
     collectRules((rawPatterns as Record<string, unknown>).disabled);
     collectRules((rawPatterns as Record<string, unknown>).disabledRules);
@@ -1327,6 +1227,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       if (
         val === false &&
         key !== "iac" &&
+        key !== "dependencyCve" &&
         key !== "patterns" &&
         key !== "patternRules" &&
         key !== "unicode" &&
@@ -1334,16 +1235,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "ssrf" &&
         key !== "ssrfRules" &&
         key !== "openRedirect" &&
-        key !== "openRedirectRules" &&
-        key !== "corsCookie" &&
-        key !== "corsCookieRules" &&
-        key !== "cors" &&
-        key !== "defaultCredentials" &&
-        key !== "defaultCredentialRules" &&
-        key !== "errorStackDebug" &&
-        key !== "errorStackDebugRules" &&
-        key !== "errorStack" &&
-        key !== "errorExposure"
+        key !== "openRedirectRules"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1557,528 +1449,4 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
     ...(postMerge !== undefined ? { postMerge } : {}),
   };
-}
-
-/**
- * Resolves the active framework preset IDs from `.secureflow.json` and
- * persisted repository settings (#2166).
- *
- * - When `.secureflow.json` sets `presets: ["nextjs", ...]`, that list is authoritative.
- * - When `.secureflow.json` sets `presets: { nextjs: true, django: false }`, each key
- *   independently enables or disables that preset on top of `repoPersistedPresets`.
- * - Otherwise `repoPersistedPresets` applies unchanged.
- */
-export function resolveActivePresetIds(
-  config?: GateConfig | null,
-  repoPersistedPresets?: readonly string[] | null,
-): string[] {
-  const base = normalizePresetIds(repoPersistedPresets);
-  const configured = config?.presets;
-  if (!configured) {
-    return base;
-  }
-
-  if (Array.isArray(configured)) {
-    return normalizePresetIds(configured);
-  }
-
-  const active = new Set<string>(base);
-  for (const [rawId, enabled] of Object.entries(configured)) {
-    const normalized = normalizePresetIds([rawId]);
-    if (normalized.length === 0) continue;
-    if (enabled) {
-      active.add(normalized[0]);
-    } else {
-      active.delete(normalized[0]);
-    }
-  }
-  return normalizePresetIds(Array.from(active));
-}
-
-/**
- * Resolves whether post-merge default-branch push scanning is enabled (#2167).
- * Opt-in by default (returns false unless enabled in `.secureflow.json` or `POST_MERGE_SCAN_ENABLED=true`).
- */
-export function resolvePostMergeScanEnabled(
-  configured?: unknown,
-  envSource: Record<string, string | undefined> = process.env,
-): boolean {
-  if (configured && typeof configured === "object" && !Array.isArray(configured)) {
-    const obj = configured as Record<string, unknown>;
-    const gate =
-      obj.gate && typeof obj.gate === "object" && !Array.isArray(obj.gate)
-        ? (obj.gate as Record<string, unknown>)
-        : undefined;
-    const scanner =
-      obj.scanner && typeof obj.scanner === "object" && !Array.isArray(obj.scanner)
-        ? (obj.scanner as Record<string, unknown>)
-        : undefined;
-
-    const candidates = [
-      obj.postMergeScan,
-      obj.scanOnPush,
-      obj.postMerge,
-      gate?.postMergeScan,
-      gate?.scanOnPush,
-      gate?.postMerge,
-      scanner?.postMergeScan,
-      scanner?.scanOnPush,
-      scanner?.postMerge,
-    ];
-
-    for (const candidate of candidates) {
-      if (typeof candidate === "boolean") {
-        return candidate;
-      }
-      if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
-        const enabled = (candidate as { enabled?: unknown }).enabled;
-        if (typeof enabled === "boolean") {
-          return enabled;
-        }
-      }
-    }
-  }
-
-  return envSource.POST_MERGE_SCAN_ENABLED === "true";
-}
-
-/**
- * Resolves options for IaC security rules from repository gate configuration (#2004, #2160).
- */
-export function resolveIacRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-  exceptions: IacExceptionConfig[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [], exceptions: [] };
-  }
-  return {
-    enabled: config.iacRulesEnabled !== false,
-    disabledRules: config.disabledRules ?? [],
-    exceptions: config.iacExceptions ?? [],
-  };
-}
-
-/**
- * Resolves options for dependency license compliance rules from repository gate configuration (#2093).
- */
-export function resolveLicenseRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-  allowList?: string[] | undefined;
-  denyList?: string[] | undefined;
-  reportUnknown?: boolean | undefined;
-  packageLicenseOverrides?: Record<string, string> | undefined;
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const lic = config.licenses;
-  return {
-    enabled: lic?.enabled !== false,
-    disabledRules: config.disabledRules ?? [],
-    ...(lic?.allowList !== undefined ? { allowList: lic.allowList } : {}),
-    ...(lic?.denyList !== undefined ? { denyList: lic.denyList } : {}),
-    ...(lic?.reportUnknown !== undefined ? { reportUnknown: lic.reportUnknown } : {}),
-    ...(lic?.packageOverrides !== undefined
-      ? { packageLicenseOverrides: lic.packageOverrides }
-      : {}),
-  };
-}
-
-/**
- * Resolves options for deterministic pattern security rules from gate config (#2088).
- */
-export function resolvePatternRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  return {
-    enabled: config.patternRulesEnabled !== false,
-    disabledRules: config.disabledRules ?? [],
-  };
-}
-
-/**
- * Resolves options for deterministic Unicode/Trojan Source security rules from gate config (#2089).
- */
-export function resolveUnicodeRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-  allowPatterns: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [], allowPatterns: [] };
-  }
-  return {
-    enabled: config.unicodeRulesEnabled !== false,
-    disabledRules: config.disabledRules ?? [],
-    allowPatterns: config.unicodeAllowPatterns ?? [],
-  };
-}
-
-/**
- * Resolves options for deterministic SSRF security rules from gate config (#2162).
- */
-export function resolveSsrfRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.ssrfRulesEnabled === false ||
-    disabled.includes("SEC_SSRF") ||
-    disabled.includes("ssrf") ||
-    disabled.includes("ssrfRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic Open Redirect security rules from gate config (#2161).
- */
-export function resolveOpenRedirectRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.openRedirectRulesEnabled === false ||
-    disabled.includes("SEC_OPEN_REDIRECT") ||
-    disabled.includes("open-redirect") ||
-    disabled.includes("openRedirect");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic CORS and cookie security rules from gate config (#2163).
- */
-export function resolveCorsCookieRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.corsCookieRulesEnabled === false ||
-    disabled.includes("cors") ||
-    disabled.includes("cors-cookie") ||
-    disabled.includes("corsCookie") ||
-    disabled.includes("corsCookieRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic default/weak credential rules from gate config (#2165).
- */
-export function resolveDefaultCredentialRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.defaultCredentialRulesEnabled === false ||
-    disabled.includes("default-credentials") ||
-    disabled.includes("defaultCredentials") ||
-    disabled.includes("defaultCredentialRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for deterministic error stack and debug rules from repository gate configuration (#2164).
- */
-export function resolveErrorStackDebugRuleOptions(config?: GateConfig | null): {
-  enabled: boolean;
-  disabledRules: string[];
-} {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.errorStackDebugRulesEnabled === false ||
-    disabled.includes("error-stack") ||
-    disabled.includes("errorStack") ||
-    disabled.includes("error-exposure") ||
-    disabled.includes("errorExposure") ||
-    disabled.includes("errorStackDebug") ||
-    disabled.includes("errorStackDebugRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
-}
-
-/**
- * Resolves options for break-glass emergency override from repository gate configuration (#2094).
- */
-export function resolveBreakglassConfig(config?: GateConfig | null): BreakglassOverrideConfig & {
-  enabled: boolean;
-} {
-  if (!config) {
-    return { enabled: true };
-  }
-  const bg = config.breakglass ?? config.override;
-  return {
-    enabled: bg?.enabled !== false,
-    ...(bg?.label !== undefined ? { label: bg.label } : {}),
-    ...(bg?.labels !== undefined ? { labels: bg.labels } : {}),
-    ...(bg?.allowedRoles !== undefined ? { allowedRoles: bg.allowedRoles } : {}),
-    ...(bg?.allowedUsers !== undefined ? { allowedUsers: bg.allowedUsers } : {}),
-    ...(bg?.expiresInMinutes !== undefined ? { expiresInMinutes: bg.expiresInMinutes } : {}),
-    ...(bg?.revokeOnNewCommits !== undefined ? { revokeOnNewCommits: bg.revokeOnNewCommits } : {}),
-    ...(bg?.requireReason !== undefined ? { requireReason: bg.requireReason } : {}),
-  };
-}
-
-/**
- * Resolves options for pull request review mode from repository gate configuration (#2095).
- */
-export function resolvePullRequestReviewConfig(config?: GateConfig | null): {
-  enabled: boolean;
-  blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
-  dismissOnPass?: boolean;
-  blockedMessage?: string;
-  passedMessage?: string;
-} {
-  if (!config) {
-    return { enabled: false };
-  }
-  const prReview = config.pullRequestReview;
-  return {
-    enabled: prReview?.enabled === true,
-    blockedEvent: prReview?.blockedEvent,
-    dismissOnPass: prReview?.dismissOnPass,
-    blockedMessage: prReview?.blockedMessage,
-    passedMessage: prReview?.passedMessage,
-  };
-}
-
-/**
- * Resolves suggestions configuration from gate config or root config (#2005).
- * Opt-in by default: returns { enabled: false, maxSuggestions: 5 } unless configured.
- */
-export function resolveSuggestionsConfig(
-  config?:
-    | boolean
-    | {
-        enabled?: boolean;
-        maxSuggestions?: number;
-        limit?: number;
-        maxInlineComments?: number;
-        maxComments?: number;
-        suggestions?:
-          | boolean
-          | {
-              enabled?: boolean;
-              maxSuggestions?: number;
-              limit?: number;
-              maxInlineComments?: number;
-              maxComments?: number;
-            };
-        suggestedChanges?:
-          | boolean
-          | {
-              enabled?: boolean;
-              maxSuggestions?: number;
-              limit?: number;
-              maxInlineComments?: number;
-              maxComments?: number;
-            };
-        inlineComments?:
-          | boolean
-          | {
-              enabled?: boolean;
-              maxComments?: number;
-              limit?: number;
-              maxInlineComments?: number;
-            };
-      }
-    | null,
-): SuggestionsConfig {
-  if (config === true) {
-    return {
-      enabled: true,
-      maxSuggestions: DEFAULT_MAX_SUGGESTIONS,
-      maxInlineComments: DEFAULT_MAX_INLINE_COMMENTS,
-    };
-  }
-  if (!config || typeof config !== "object") {
-    return {
-      enabled: false,
-      maxSuggestions: DEFAULT_MAX_SUGGESTIONS,
-      maxInlineComments: DEFAULT_MAX_INLINE_COMMENTS,
-    };
-  }
-
-  const raw = config.inlineComments ?? config.suggestions ?? config.suggestedChanges ?? config;
-
-  const rawMaxInline =
-    config.maxInlineComments ??
-    (typeof raw === "object" && raw !== null
-      ? ((raw as { maxInlineComments?: number; maxComments?: number; limit?: number })
-          .maxInlineComments ??
-        (raw as { maxInlineComments?: number; maxComments?: number; limit?: number }).maxComments ??
-        (raw as { maxInlineComments?: number; maxComments?: number; limit?: number }).limit)
-      : undefined);
-
-  const maxInlineComments =
-    typeof rawMaxInline === "number" && Number.isInteger(rawMaxInline) && rawMaxInline > 0
-      ? rawMaxInline
-      : DEFAULT_MAX_INLINE_COMMENTS;
-
-  if (raw === true) {
-    return {
-      enabled: true,
-      maxSuggestions: DEFAULT_MAX_SUGGESTIONS,
-      maxInlineComments,
-    };
-  }
-  if (typeof raw === "object" && raw !== null) {
-    const rawObj = raw as {
-      enabled?: boolean;
-      maxSuggestions?: number;
-      limit?: number;
-      maxInlineComments?: number;
-      maxComments?: number;
-    };
-    const enabled = rawObj.enabled === true;
-    const rawMax = rawObj.maxSuggestions ?? rawObj.limit;
-    const maxSuggestions =
-      typeof rawMax === "number" && Number.isInteger(rawMax) && rawMax > 0
-        ? rawMax
-        : DEFAULT_MAX_SUGGESTIONS;
-    return { enabled, maxSuggestions, maxInlineComments };
-  }
-
-  return {
-    enabled: false,
-    maxSuggestions: DEFAULT_MAX_SUGGESTIONS,
-    maxInlineComments,
-  };
-}
-
-/**
- * Checks whether an author login matches the configured skipAuthors patterns (#1982).
- * Supports exact case-insensitive login matching and wildcard/glob patterns (e.g. 'dependabot[bot]', '*bot*').
- */
-export function isAuthorSkipped(
-  authorLogin?: string | null,
-  skipAuthors?: string[] | null,
-): boolean {
-  if (!authorLogin || !skipAuthors || !Array.isArray(skipAuthors) || skipAuthors.length === 0) {
-    return false;
-  }
-
-  const cleanAuthor = authorLogin.trim().toLowerCase();
-  if (!cleanAuthor) return false;
-
-  for (const pattern of skipAuthors) {
-    if (typeof pattern !== "string") continue;
-    const cleanPattern = pattern.trim().toLowerCase();
-    if (!cleanPattern) continue;
-
-    if (cleanPattern.includes("*") || cleanPattern.includes("?")) {
-      const regexStr =
-        "^" +
-        cleanPattern
-          .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-          .replace(/\*/g, ".*")
-          .replace(/\?/g, ".") +
-        "$";
-      try {
-        const regex = new RegExp(regexStr, "i");
-        if (regex.test(cleanAuthor)) return true;
-      } catch {
-        if (cleanAuthor === cleanPattern) return true;
-      }
-    } else {
-      if (cleanAuthor === cleanPattern) return true;
-    }
-  }
-
-  return false;
-}
-
-/**
- * Loads the gate configuration from `baseRef`.
- * Missing file (404) quietly resolves to defaults.
- * Any other error logs a warning and safely resolves to defaults.
- */
-export async function loadBaseGateConfig(
-  client: IgnoreConfigClient,
-  args: { owner: string; repo: string; baseRef: string },
-): Promise<GateConfig> {
-  try {
-    const { data } = await client.rest.repos.getContent({
-      owner: args.owner,
-      repo: args.repo,
-      path: SECUREFLOW_CONFIG_FILE,
-      ref: args.baseRef,
-    });
-
-    if (!data || typeof data !== "object" || Array.isArray(data)) {
-      return { ...DEFAULT_GATE_CONFIG };
-    }
-
-    const { content } = data as { content?: unknown };
-    if (typeof content !== "string") {
-      return { ...DEFAULT_GATE_CONFIG };
-    }
-
-    const utf8 = Buffer.from(content, "base64").toString("utf8");
-    return parseSecureFlowConfig(utf8);
-  } catch (error) {
-    if (!isNotFound(error)) {
-      console.warn(
-        `[GateConfig] Could not read ${SECUREFLOW_CONFIG_FILE} from ${args.owner}/${args.repo}@${args.baseRef}; using default gate: ${describeError(error)}`,
-      );
-    }
-    return { ...DEFAULT_GATE_CONFIG };
-  }
-}
-
-/**
- * Loads the trusted gate configuration for this pull request from its base branch.
- */
-export async function loadTrustedGateConfig(
-  client: IgnoreConfigClient,
-  args: { owner: string; repo: string; prNumber: number; baseRef?: string | null },
-): Promise<GateConfig> {
-  const baseRef = args.baseRef || (await resolveBaseRef(client, args));
-
-  if (!baseRef) {
-    console.warn(
-      `[GateConfig] No trusted ref for ${args.owner}/${args.repo}#${args.prNumber}; using default gate.`,
-    );
-    return { ...DEFAULT_GATE_CONFIG };
-  }
-
-  return loadBaseGateConfig(client, { owner: args.owner, repo: args.repo, baseRef });
 }

@@ -6,6 +6,8 @@ import {
   loadTrustedGateConfig,
   loadBaseGateConfig,
   isAuthorSkipped,
+  findMatchingSkipLabel,
+  DEFAULT_SKIP_LABEL,
   DEFAULT_GATE_CONFIG,
   SECUREFLOW_CONFIG_FILE,
   resolveScanTimeoutBudgetMs,
@@ -817,6 +819,36 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
 
     it("supports POST_MERGE_SCAN_ENABLED env fallback when unset in config", () => {
       expect(resolvePostMergeScanEnabled({}, { POST_MERGE_SCAN_ENABLED: "true" })).toBe(true);
+    });
+  });
+
+  describe("Skip label configuration & matching (#2369)", () => {
+    it("parses skipLabelEnabled and skipLabels/skipLabel from .secureflow.json", () => {
+      const cfg = parseSecureFlowConfig(
+        JSON.stringify({
+          skipLabelEnabled: true,
+          skipLabels: ["skip-secureflow", "no-ai-scan"],
+        }),
+      );
+      expect(cfg.skipLabelEnabled).toBe(true);
+      expect(cfg.skipLabels).toEqual(["skip-secureflow", "no-ai-scan"]);
+
+      const single = parseSecureFlowConfig(JSON.stringify({ skipLabel: "bypass-scan" }));
+      expect(single.skipLabels).toEqual(["bypass-scan"]);
+    });
+
+    it("matches default skip-secureflow label case-insensitively and ignores when disabled", () => {
+      expect(DEFAULT_SKIP_LABEL).toBe("skip-secureflow");
+      expect(findMatchingSkipLabel([{ name: "enhancement" }, { name: "Skip-SecureFlow" }])).toBe(
+        "Skip-SecureFlow",
+      );
+      expect(findMatchingSkipLabel([{ name: "skip-secureflow" }], { enabled: false })).toBeNull();
+      expect(
+        findMatchingSkipLabel([{ name: "custom-skip" }], {
+          repoSkipLabel: "custom-skip",
+        }),
+      ).toBe("custom-skip");
+      expect(findMatchingSkipLabel([{ name: "bug" }])).toBeNull();
     });
   });
 });

@@ -19,6 +19,7 @@ import { resolveInstallationConcurrencyLimit } from "./fair-scheduler";
 import { acquireInstallationScanSlot } from "./installation-scan-capacity";
 import { z } from "zod";
 import { redis } from "./redis";
+import { isInlineWebhookWorkerEnabled } from "./inline-worker-flag";
 import { webhookQueue, webhookDLQ, WebhookJobData } from "./webhookQueue";
 import { dlqRetryStateFor } from "./dlq-auto-retry";
 import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/github/throttling";
@@ -32,6 +33,7 @@ import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
   isAuthorSkipped,
+  findMatchingSkipLabel,
   type GateConfig,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
@@ -72,6 +74,7 @@ import {
 import prisma from "@/lib/prisma";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { isSecureFlowCheckRun, isSecureFlowCheckSuite } from "@/lib/github/webhook-verification";
+import { releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
 import { handlePullRequestSynchronize } from "@/lib/sbom/pull-request-manifests";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { encryptFinding } from "@/lib/security/finding-encryption";
@@ -111,6 +114,11 @@ import {
   parsePushEventContext,
   type PostMergeOctokitClient,
 } from "@/lib/scanner/post-merge";
+import {
+  formatBudgetExhaustedNotice,
+  getInstallationTokenBudgetStatus,
+  recordInstallationTokenUsage,
+} from "@/lib/limits/token-budget";
 
 // Sanitize user-controlled strings before logging to prevent log injection
 // (CWE-117). The implementation moved to src/lib/logger.ts so every module gets
@@ -142,6 +150,16 @@ export const payloadSchema = z
         number: z.number(),
         title: z.string().optional(),
         state: z.string().optional(),
+        draft: z.boolean().optional(),
+        labels: z
+          .array(
+            z
+              .object({
+                name: z.string(),
+              })
+              .passthrough(),
+          )
+          .optional(),
         merged: z.boolean().optional(),
         merged_at: z.string().nullable().optional(),
         head: z
@@ -711,19 +729,32 @@ export async function runPullRequestScan({
             })
           : null);
 
+      const dbRepoOverrides = dbRepo
+        ? {
+            skipDrafts: (dbRepo as { skipDrafts?: boolean | null }).skipDrafts ?? null,
+            skipLabelEnabled:
+              (dbRepo as { skipLabelEnabled?: boolean | null }).skipLabelEnabled ?? null,
+            skipLabel: (dbRepo as { skipLabel?: string | null }).skipLabel ?? null,
+          }
+        : null;
+
       if (instRecord) {
-        gateConfig = buildEffectiveGateConfig(gateConfig, {
-          installationId: instRecord.installationId,
-          gateBlockOn: instRecord.gateBlockOn,
-          gateReviewOn: instRecord.gateReviewOn,
-          minCommentConfidence: instRecord.minCommentConfidence,
-          includeDefaults: instRecord.includeDefaults,
-          skipDrafts: instRecord.skipDrafts,
-          skipAuthors: instRecord.skipAuthors,
-          lockedSettings: instRecord.lockedSettings,
-        });
+        gateConfig = buildEffectiveGateConfig(
+          gateConfig,
+          {
+            installationId: instRecord.installationId,
+            gateBlockOn: instRecord.gateBlockOn,
+            gateReviewOn: instRecord.gateReviewOn,
+            minCommentConfidence: instRecord.minCommentConfidence,
+            includeDefaults: instRecord.includeDefaults,
+            skipDrafts: instRecord.skipDrafts,
+            skipAuthors: instRecord.skipAuthors,
+            lockedSettings: instRecord.lockedSettings,
+          },
+          dbRepoOverrides,
+        );
       } else {
-        gateConfig = buildEffectiveGateConfig(gateConfig, null);
+        gateConfig = buildEffectiveGateConfig(gateConfig, null, dbRepoOverrides);
       }
     } catch {
       // Safe fallback if installation settings cannot be loaded
@@ -733,14 +764,23 @@ export async function runPullRequestScan({
     const authorLogin = pullRequest?.user?.login;
     const isDraftSkipped = isDraft && gateConfig.skipDrafts === true;
     const isSkippedAuthor = isAuthorSkipped(authorLogin, gateConfig.skipAuthors);
+    const matchedSkipLabel = findMatchingSkipLabel(pullRequest?.labels, {
+      enabled: gateConfig.skipLabelEnabled,
+      skipLabels: gateConfig.skipLabels,
+      repoSkipLabel: (dbRepo as { skipLabel?: string | null } | null)?.skipLabel ?? null,
+    });
 
-    if (isDraftSkipped || isSkippedAuthor) {
+    if (isDraftSkipped || isSkippedAuthor || matchedSkipLabel) {
       const skipReason = isDraftSkipped
         ? "Pull request is a draft and skipDrafts is enabled in repository configuration."
-        : `Author @${authorLogin} is excluded from security scanning by skipAuthors in repository configuration.`;
+        : matchedSkipLabel
+          ? `Pull request carries the '${matchedSkipLabel}' label; scan skipped per repository configuration.`
+          : `Author @${authorLogin} is excluded from security scanning by skipAuthors in repository configuration.`;
       const reasonCode = isDraftSkipped
         ? WEBHOOK_REASON_CODES.DRAFT_PR
-        : WEBHOOK_REASON_CODES.AUTHOR_SKIPPED;
+        : matchedSkipLabel
+          ? WEBHOOK_REASON_CODES.LABEL_SKIPPED
+          : WEBHOOK_REASON_CODES.AUTHOR_SKIPPED;
 
       log.info(
         `[Worker] PR #${sanitize(pullRequest.number)} on ${sanitize(repository.full_name)} skipped: ${skipReason}`,
@@ -803,6 +843,72 @@ export async function runPullRequestScan({
     }
 
     const userId = dbRepo?.userId;
+
+    // Check per-installation monthly LLM token budget (#2135).
+    const instId = String(installation?.id || "default");
+    let deterministicOnlyMode = false;
+    let budgetNotice: string | null = null;
+    try {
+      const budgetStatus = await getInstallationTokenBudgetStatus(instId);
+      if (budgetStatus.exhausted && budgetStatus.budget !== null) {
+        budgetNotice = formatBudgetExhaustedNotice({
+          mode: budgetStatus.exhaustedAction,
+          usedTokens: budgetStatus.usedTokens,
+          budget: budgetStatus.budget,
+          resetsAt: budgetStatus.resetsAt,
+        });
+
+        if (budgetStatus.exhaustedAction === "PAUSE_SCANS") {
+          log.warn(
+            `[Worker] Pausing scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)}: monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
+          );
+          try {
+            assertExecution();
+            await postScanSkippedCheckRun(octokit as any, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              headSha: pullRequest.head?.sha,
+              reason: budgetNotice,
+              checkRunId: inFlightScan.checkRunId,
+            });
+          } catch (checkErr) {
+            log.warn(`[Worker] Failed to post paused check run:`, checkErr);
+          }
+
+          try {
+            assertExecution();
+            await upsertSecureFlowComment(octokit, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              issueNumber: pullRequest.number,
+              body: `${SECUREFLOW_COMMENT_MARKER}\n### ⏸️ SecureFlow Security Scan Paused\n\n${budgetNotice}`,
+            });
+          } catch (commentErr) {
+            log.warn(`[Worker] Failed to post paused comment:`, commentErr);
+          }
+
+          if (deliveryId) {
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: event || "pull_request",
+              action: action ?? null,
+              repository: repository.full_name,
+              outcome: "ignored",
+              reasonCode: WEBHOOK_REASON_CODES.TOKEN_BUDGET_PAUSED,
+              error: `Monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
+            });
+          }
+
+          return { dbRepoId: dbRepo?.id };
+        }
+
+        deterministicOnlyMode = true;
+      }
+    } catch (budgetErr) {
+      log.warn("[Worker] Non-blocking token budget check failure:", {
+        error: budgetErr instanceof Error ? budgetErr.message : String(budgetErr),
+      });
+    }
 
     // Use Redis-cached policy list to avoid two Prisma queries per scan.
     // Falls back to Prisma transparently when Redis is unavailable.
@@ -1031,7 +1137,8 @@ export async function runPullRequestScan({
           report: false,
           persist: false,
           enrich: false,
-        });
+          deterministicOnly: deterministicOnlyMode,
+        } as any);
 
         span.setAttribute("secureflow.findings_count", res.findings.length);
         span.setAttribute("secureflow.cache_hit", Boolean(res.reusedFromCache));
@@ -1113,43 +1220,58 @@ export async function runPullRequestScan({
     // Enrich and post ONLY the active findings: a finding the user dismissed
     // (FALSE_POSITIVE / IGNORED) must not be re-sent to the AI (wasted Groq
     // spend) nor re-posted as a PR comment on every re-scan.
-    const enrichedFindings = await mapWithConcurrency(
-      activeFindings,
-      AI_EXPLANATION_CONCURRENCY,
-      async (finding: any) => {
-        const aiResponse = await withSpan(
-          "llm.request",
-          async (span) => {
-            span.setAttribute("secureflow.correlation_id", correlationId);
-            span.setAttribute("llm.finding_type", finding.type);
-            span.setAttribute("llm.severity", finding.severity);
-            return await developerReceivesAISecurityExplanations({
-              findingType: finding.type,
-              severity: finding.severity,
-              description: finding.description,
-              fileLocation: finding.fileLocation,
-              codeSnippet: finding.codeSnippet || "",
-            });
-          },
-          { parentContext },
-        );
-        return {
+    // When monthly token budget is exhausted in deterministic-only mode (#2135),
+    // skip AI explanation calls and retain masked deterministic descriptions/guidance.
+    const enrichedFindings = deterministicOnlyMode
+      ? activeFindings.map((finding: any) => ({
           ...finding,
-          // Redacted before anything else touches them. These two fields are
-          // generated after the scanner has finished, so they never passed
-          // through maskSecrets — and they go straight into a pull request
-          // comment and into Postgres. Remediation text is the worst case:
-          // its natural shape is to quote the offending line back at you
-          // ("move DB_PASSWORD=… into an environment variable"), and on a
-          // public repository that comment is world-readable (#591).
-          explanation: maskFindingText(aiResponse.explanation),
-          remediation: maskFindingText(aiResponse.remediationSuggestions),
-          // Layer 4 (UI surfacing): carry the injection flag through to the PR comment
-          // and dashboard so reviewers are warned when the AI narrative may be unreliable.
-          promptInjectionSuspected: aiResponse.promptInjectionSuspected,
-        };
-      },
-    );
+          explanation: maskFindingText(
+            finding.description || "Detected by deterministic security rules.",
+          ),
+          remediation: maskFindingText(
+            finding.remediation ||
+              finding.guidance ||
+              "Review and remediate according to your security policy.",
+          ),
+          promptInjectionSuspected: false,
+        }))
+      : await mapWithConcurrency(
+          activeFindings,
+          AI_EXPLANATION_CONCURRENCY,
+          async (finding: any) => {
+            const aiResponse = await withSpan(
+              "llm.request",
+              async (span) => {
+                span.setAttribute("secureflow.correlation_id", correlationId);
+                span.setAttribute("llm.finding_type", finding.type);
+                span.setAttribute("llm.severity", finding.severity);
+                return await developerReceivesAISecurityExplanations({
+                  findingType: finding.type,
+                  severity: finding.severity,
+                  description: finding.description,
+                  fileLocation: finding.fileLocation,
+                  codeSnippet: finding.codeSnippet || "",
+                });
+              },
+              { parentContext },
+            );
+            return {
+              ...finding,
+              // Redacted before anything else touches them. These two fields are
+              // generated after the scanner has finished, so they never passed
+              // through maskSecrets — and they go straight into a pull request
+              // comment and into Postgres. Remediation text is the worst case:
+              // its natural shape is to quote the offending line back at you
+              // ("move DB_PASSWORD=… into an environment variable"), and on a
+              // public repository that comment is world-readable (#591).
+              explanation: maskFindingText(aiResponse.explanation),
+              remediation: maskFindingText(aiResponse.remediationSuggestions),
+              // Layer 4 (UI surfacing): carry the injection flag through to the PR comment
+              // and dashboard so reviewers are warned when the AI narrative may be unreliable.
+              promptInjectionSuspected: aiResponse.promptInjectionSuspected,
+            };
+          },
+        );
 
     // The full list is still persisted (active + dismissed) so the dashboard
     // can show dismissed items via the triage left-join. Dismissed findings
@@ -1192,7 +1314,8 @@ export async function runPullRequestScan({
     }
 
     const gateSummary = formatGateSummaryLine(gateConfig);
-    const combinedNotice = [gateSummary, coverageNotice].filter(Boolean).join("\n\n") || undefined;
+    const combinedNotice =
+      [gateSummary, budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined;
     const analyzedFilesCount = scanResult.scannedFiles ?? fileChanges.length;
     const zeroReason =
       scanResult.zeroScanReason ||
@@ -1318,7 +1441,7 @@ export async function runPullRequestScan({
         findings,
         totalFindings: enrichedFindings.length,
         inlineCount: inlineComments.length,
-        coverageNotice,
+        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
         rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         previouslyDismissedCount: suppressedFindings.length,
@@ -1429,7 +1552,7 @@ export async function runPullRequestScan({
           scanResult.defaultSkippedCount && scanResult.defaultSkippedCount > 0
             ? `ℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
             : undefined,
-        coverageNotice: coverageNotice || undefined,
+        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
       });
 
       assertExecution();
@@ -1461,7 +1584,7 @@ export async function runPullRequestScan({
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
         coverageNotice:
-          [coverageNotice, cleanPresetsNotice ? cleanPresetsNotice.trim() : null]
+          [budgetNotice, coverageNotice, cleanPresetsNotice ? cleanPresetsNotice.trim() : null]
             .filter(Boolean)
             .join("\n\n") || undefined,
       });
@@ -1544,6 +1667,9 @@ export async function runPullRequestScan({
               pullRequestId: dbPr.id,
               headSha: pullRequest.head?.sha,
               gateConfig: scanGateConfig,
+              ...((scanResult as any).hunkHashes && (scanResult as any).hunkHashes.length > 0
+                ? { hunkHashes: (scanResult as any).hunkHashes }
+                : {}),
               riskScore,
               policyDecision: normalizePolicyDecisionEnum(decision),
               findings: {
@@ -1641,6 +1767,26 @@ export async function runPullRequestScan({
           log.error(`[Worker] Slack notification step failed:`, {
             error: err instanceof Error ? err.message : String(err),
           });
+        }
+
+        if (!deterministicOnlyMode && !scanResult.reusedFromCache) {
+          const tokens = (scanResult as any).tokensUsed;
+          if (tokens && tokens.totalTokens > 0) {
+            await recordInstallationTokenUsage({
+              installationId: instId,
+              repositoryId: dbRepo.id,
+              pullRequestId: dbPr.id,
+              scanResultId: (persistedScanRecord as any)?.id ?? null,
+              promptTokens: tokens.promptTokens,
+              completionTokens: tokens.completionTokens,
+              totalTokens: tokens.totalTokens,
+              source: "pr-scan",
+            }).catch((usageErr) => {
+              log.warn("[Worker] Non-blocking token usage recording failed:", {
+                error: usageErr instanceof Error ? usageErr.message : String(usageErr),
+              });
+            });
+          }
         }
 
         // Dispatch generic outbound webhooks (#1866)
@@ -1742,68 +1888,67 @@ export async function runPullRequestScan({
   return { dbRepoId, dbPrId };
 }
 
-export const worker = new Worker<WebhookJobData>(
-  "github-webhooks",
-  async (job: Job<WebhookJobData>) => {
-    const { payload: rawPayload, event, deliveryId } = job.data;
-    const correlationId = job.data.correlationId || deliveryId || crypto.randomUUID();
-    const log = logger.child({ correlationId, deliveryId: deliveryId ?? undefined, jobId: job.id });
+export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void> {
+  const { payload: rawPayload, event, deliveryId } = job.data;
+  const correlationId = job.data.correlationId || deliveryId || crypto.randomUUID();
+  const log = logger.child({ correlationId, deliveryId: deliveryId ?? undefined, jobId: job.id });
 
-    // Extract OpenTelemetry trace context from the queue job payload
-    const parentContext = extractTraceContext(job.data.traceContext);
+  // Extract OpenTelemetry trace context from the queue job payload
+  const parentContext = extractTraceContext(job.data.traceContext);
 
-    // Record queue wait span if the job was queued
-    if (job.timestamp) {
-      const persistedScanRecord = await withSpan(
-        "queue.wait",
-        async (span) => {
-          span.setAttribute("secureflow.correlation_id", correlationId);
-          span.setAttribute("secureflow.queue", "github-webhooks");
-          if (job.id) span.setAttribute("secureflow.job_id", String(job.id));
-          span.setAttribute("secureflow.wait_ms", Math.max(0, Date.now() - job.timestamp));
-        },
-        { parentContext, startTime: job.timestamp },
-      );
-    }
+  // Record queue wait span if the job was queued
+  if (job.timestamp) {
+    const persistedScanRecord = await withSpan(
+      "queue.wait",
+      async (span) => {
+        span.setAttribute("secureflow.correlation_id", correlationId);
+        span.setAttribute("secureflow.queue", "github-webhooks");
+        if (job.id) span.setAttribute("secureflow.job_id", String(job.id));
+        span.setAttribute("secureflow.wait_ms", Math.max(0, Date.now() - job.timestamp));
+      },
+      { parentContext, startTime: job.timestamp },
+    );
+  }
 
-    // Event Filtering
-    if (
-      ![
-        "pull_request",
-        "push",
-        "merge_group",
-        "installation",
-        "installation_repositories",
-        "branch_protection_rule",
-        "check_run",
-        "check_suite",
-      ].includes(event || "")
-    ) {
-      log.info(`Event not tracked: ${sanitize(event)}`);
+  // Event Filtering
+  if (
+    ![
+      "pull_request",
+      "push",
+      "merge_group",
+      "installation",
+      "installation_repositories",
+      "branch_protection_rule",
+      "check_run",
+      "check_suite",
+    ].includes(event || "")
+  ) {
+    log.info(`Event not tracked: ${sanitize(event)}`);
+    return;
+  }
+
+  // 2. Validate Payload
+  const parsed = payloadSchema.safeParse(rawPayload);
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid payload structure: ${truncateForError(JSON.stringify(parsed.error.format()))}`,
+    );
+  }
+  const payload = parsed.data;
+
+  // 3. Check Idempotency FIRST (Do not block in-flight claims with processedAt === null; only completed deliveries skip)
+  if (deliveryId) {
+    const existingEvent = await prisma.webhookEvent.findUnique({
+      where: { deliveryId },
+    });
+
+    if (existingEvent && (existingEvent as { processedAt?: Date | null }).processedAt !== null) {
+      log.info(`[Worker] Webhook ${sanitize(deliveryId)} already processed. Skipping.`);
       return;
     }
+  }
 
-    // 2. Validate Payload
-    const parsed = payloadSchema.safeParse(rawPayload);
-    if (!parsed.success) {
-      throw new Error(
-        `Invalid payload structure: ${truncateForError(JSON.stringify(parsed.error.format()))}`,
-      );
-    }
-    const payload = parsed.data;
-
-    // 3. Check Idempotency FIRST (Do not write until job completes)
-    if (deliveryId) {
-      const existingEvent = await prisma.webhookEvent.findUnique({
-        where: { deliveryId },
-      });
-
-      if (existingEvent) {
-        log.info(`[Worker] Webhook ${sanitize(deliveryId)} already processed. Skipping.`);
-        return;
-      }
-    }
-
+  try {
     // Destructure validated payload properties for processing
     const { action, pull_request, repository, installation } = payload as any;
 
@@ -2480,18 +2625,61 @@ export const worker = new Worker<WebhookJobData>(
 
     // 4. LOCK: Mark the webhook as processed now that everything succeeded
     if (deliveryId) {
-      await prisma.webhookEvent.create({
-        data: {
-          deliveryId,
-          repositoryId: dbRepoId,
-          pullRequestId: dbPrId,
-        },
-      });
+      const processedAt = new Date();
+      if (typeof (prisma.webhookEvent as any).upsert === "function") {
+        await (prisma.webhookEvent as any).upsert({
+          where: { deliveryId },
+          create: {
+            deliveryId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
+            processedAt,
+          },
+          update: {
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
+            processedAt,
+          },
+        });
+      } else {
+        await prisma.webhookEvent.create({
+          data: {
+            deliveryId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
+            processedAt,
+          },
+        });
+      }
       log.info(`[Worker] Successfully processed and cached webhook ${deliveryId}`);
     }
-  },
-  { connection: redis as any },
-);
+  } catch (err) {
+    if (deliveryId && !(err instanceof DelayedError)) {
+      await releaseWebhookDelivery(deliveryId, { db: prisma as any });
+    }
+    throw err;
+  }
+}
+
+export async function processWebhookJobData(
+  data: WebhookJobData,
+  jobId = `inline-${Date.now()}`,
+): Promise<void> {
+  const job = {
+    id: jobId,
+    data,
+    timestamp: Date.now(),
+    moveToDelayed: async () => {},
+    token: undefined,
+  } as unknown as Job<WebhookJobData>;
+  await executeWebhookJob(job);
+}
+
+export const worker: Worker<WebhookJobData> = isInlineWebhookWorkerEnabled()
+  ? ({ on: () => {}, close: async () => {} } as unknown as Worker<WebhookJobData>)
+  : new Worker<WebhookJobData>("github-webhooks", executeWebhookJob, {
+      connection: redis as any,
+    });
 
 /**
  * Fail-closed: when a pull_request scan fails permanently, post a failing

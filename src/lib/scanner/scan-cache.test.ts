@@ -1,15 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   normalizeDiff,
+  normalizeHunk,
   computeScanCacheHash,
+  computeHunkCacheHash,
   scanCacheKey,
+  hunkCacheKey,
   getScanCacheTtlSeconds,
   getCachedScan,
   setCachedScan,
+  getCachedHunk,
+  setCachedHunk,
   invalidateScanCache,
+  partitionFileChangesByHunkCache,
+  assignFindingsToHunks,
   DEFAULT_SCAN_CACHE_TTL_SECONDS,
   scanDetectionConfig,
 } from "./scan-cache";
+import { splitPatchIntoHunks } from "@/lib/armor/diff";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 
 describe("scan-cache", () => {
@@ -338,6 +346,142 @@ describe("scan-cache", () => {
       await invalidateScanCache(key, { redisClient: mockRedis, db: mockDb });
       const after = await getCachedScan(key, { redisClient: mockRedis, db: mockDb });
       expect(after).toBeNull();
+    });
+
+    it("invalidates hunk cache hashes when scanner prompt version or policy changes (#2368)", () => {
+      const hunk = splitPatchIntoHunks("@@ -1,2 +1,3 @@\n const a = 1;\n+const b = 2;")[0];
+      const baseHash = computeHunkCacheHash({
+        filename: "src/app.ts",
+        hunk,
+        activePolicies: samplePolicies,
+        policyVersion: "1",
+        promptVersion: "v1",
+      });
+      const promptChanged = computeHunkCacheHash({
+        filename: "src/app.ts",
+        hunk,
+        activePolicies: samplePolicies,
+        policyVersion: "1",
+        promptVersion: "v2",
+      });
+      const policyChanged = computeHunkCacheHash({
+        filename: "src/app.ts",
+        hunk,
+        activePolicies: [...samplePolicies, { id: "p2", description: "Flag SSRF" }],
+        policyVersion: "1",
+        promptVersion: "v1",
+      });
+
+      expect(promptChanged).not.toBe(baseHash);
+      expect(policyChanged).not.toBe(baseHash);
+      expect(normalizeHunk("src/app.ts", hunk)).toContain("const b = 2;");
+    });
+
+    it("partitions PR files by cached hunk results including clean empty hunks (#2368)", async () => {
+      const files: FileChange[] = [
+        {
+          filename: "src/unchanged.ts",
+          patch: "@@ -1,2 +1,3 @@\n const clean = 1;\n+const ok = true;",
+        },
+        {
+          filename: "src/modified.ts",
+          patch: [
+            "@@ -1,2 +1,3 @@",
+            " const first = 1;",
+            "+const oldHunk = 2;",
+            "@@ -20,2 +21,3 @@",
+            " const second = 1;",
+            "+const changedHunk = process.env.SECRET;",
+          ].join("\n"),
+        },
+      ];
+
+      // Seed cache for unchanged file (clean empty []) and modified.ts hunk #0 (1 finding)
+      const unchangedHunk = splitPatchIntoHunks(files[0].patch)[0];
+      const modHunk0 = splitPatchIntoHunks(files[1].patch)[0];
+
+      const unchangedHash = computeHunkCacheHash({
+        filename: "src/unchanged.ts",
+        hunk: unchangedHunk,
+        activePolicies: samplePolicies,
+        policyVersion: "1",
+      });
+      const modHunk0Hash = computeHunkCacheHash({
+        filename: "src/modified.ts",
+        hunk: modHunk0,
+        activePolicies: samplePolicies,
+        policyVersion: "1",
+      });
+
+      await setCachedHunk(hunkCacheKey(unchangedHash), [], 3600, {
+        redisClient: mockRedis,
+        db: mockDb,
+      });
+      await setCachedHunk(
+        hunkCacheKey(modHunk0Hash),
+        [
+          {
+            type: "Vulnerability",
+            severity: "HIGH",
+            description: "Existing finding in hunk 0",
+            fileLocation: "src/modified.ts",
+            codeSnippet: "const oldHunk = 2;",
+            lineStart: 2,
+          },
+        ],
+        3600,
+        { redisClient: mockRedis, db: mockDb },
+      );
+
+      const partitioned = await partitionFileChangesByHunkCache(
+        {
+          files,
+          activePolicies: samplePolicies,
+          policyVersion: "1",
+        },
+        { redisClient: mockRedis, db: mockDb },
+      );
+
+      expect(partitioned.totalHunks).toBe(3);
+      expect(partitioned.cachedHunks).toBe(2);
+      expect(partitioned.scannedHunks).toBe(1);
+      expect(partitioned.cachedFiles).toEqual(["src/unchanged.ts"]);
+      expect(partitioned.uncachedFiles).toHaveLength(1);
+      expect(partitioned.uncachedFiles[0].filename).toBe("src/modified.ts");
+      expect(partitioned.uncachedFiles[0].patch).toContain("changedHunk");
+      expect(partitioned.uncachedFiles[0].patch).not.toContain("oldHunk");
+      expect(partitioned.cachedFindings).toHaveLength(1);
+      expect(partitioned.hunkHashes).toHaveLength(3);
+    });
+
+    it("attributes newly scanned findings to their matching uncached hunk (#2368)", () => {
+      const hunks = splitPatchIntoHunks(
+        [
+          "@@ -1,2 +1,3 @@",
+          " const a = 1;",
+          "+const b = 2;",
+          "@@ -50,2 +51,3 @@",
+          " const x = 1;",
+          "+const y = 2;",
+        ].join("\n"),
+      );
+      const attributed = assignFindingsToHunks(
+        [
+          {
+            type: "Secret",
+            severity: "HIGH",
+            description: "Line 52 finding",
+            fileLocation: "a.ts",
+            codeSnippet: "const y = 2;",
+            lineStart: 52,
+          },
+        ],
+        hunks,
+      );
+
+      expect(attributed.get(0)).toEqual([]);
+      expect(attributed.get(1)).toHaveLength(1);
+      expect(attributed.get(1)![0].lineStart).toBe(52);
     });
   });
 });
