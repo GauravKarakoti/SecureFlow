@@ -6,11 +6,17 @@ import {
   detectRepoLanguages,
   generateSecureFlowJson,
   generateSecureFlowIgnore,
+  generateSecureFlowYaml,
   initConfigFiles,
   validateConfigFiles,
   promptConfigQuestions,
 } from "./init-config.js";
-import { validateSecureFlowJson, validateSecureFlowIgnore } from "./contracts/index.js";
+import {
+  validateSecureFlowJson,
+  validateSecureFlowIgnore,
+  validateSecureFlowYaml,
+  parseSecureFlowYaml,
+} from "./contracts/index.js";
 
 describe("init-config", () => {
   let tempDir: string;
@@ -66,10 +72,26 @@ describe("init-config", () => {
       expect(ignoreContent).toContain("[paths]");
       expect(ignoreContent).toContain("[placeholders]");
     });
+
+    it("generated .secureflow.yml passes Zod schema validation", () => {
+      const yamlContent = generateSecureFlowYaml({
+        minSeverity: "MEDIUM",
+        ignorePaths: ["docs/**", "custom-build/**"],
+        languages: ["typescript", "terraform"],
+      });
+      const errors = validateSecureFlowYaml(yamlContent);
+      expect(errors).toHaveLength(0);
+      const parsed = parseSecureFlowYaml(yamlContent);
+      expect(parsed.valid).toBe(true);
+      expect(parsed.config?.minSeverity).toBe("MEDIUM");
+      expect(parsed.config?.ignore).toContain("docs/**");
+      expect(parsed.config?.ignore).toContain("custom-build/**");
+      expect(parsed.config?.policyOverrides["deny-public-cloud-storage"]).toBe(true);
+    });
   });
 
   describe("initConfigFiles non-interactive", () => {
-    it("creates valid .secureflow.json and .secureflowignore files", async () => {
+    it("creates valid .secureflow.json, .secureflow.yml, and .secureflowignore files", async () => {
       const result = await initConfigFiles({
         targetDir: tempDir,
         blockOn: "CRITICAL",
@@ -78,11 +100,14 @@ describe("init-config", () => {
       });
 
       expect(result.jsonCreated).toBe(true);
+      expect(result.yamlCreated).toBe(true);
       expect(result.ignoreCreated).toBe(true);
 
       const jsonPath = path.join(tempDir, ".secureflow.json");
+      const yamlPath = path.join(tempDir, ".secureflow.yml");
       const ignorePath = path.join(tempDir, ".secureflowignore");
       expect(fs.existsSync(jsonPath)).toBe(true);
+      expect(fs.existsSync(yamlPath)).toBe(true);
       expect(fs.existsSync(ignorePath)).toBe(true);
 
       // Verify that validateConfigFiles passes with 0 errors
@@ -240,6 +265,29 @@ describe("init-config", () => {
       const report = validateConfigFiles({ filePath: "nonexistent.json", targetDir: tempDir });
       expect(report.valid).toBe(false);
       expect(report.allErrors[0]?.code).toBe("FILE_NOT_FOUND");
+    });
+
+    it("validates invalid .secureflow.yml with line numbers and clear messages", () => {
+      const yamlPath = path.join(tempDir, ".secureflow.yml");
+      const badYaml = [
+        `version: 1`,
+        `minSeverity: BOGUS`,
+        `unknownOption: true`,
+        `ignore:`,
+        `  - "valid/**"`,
+        `  - "bad[glob"`,
+      ].join("\n");
+      fs.writeFileSync(yamlPath, badYaml);
+
+      const report = validateConfigFiles({ filePath: ".secureflow.yml", targetDir: tempDir });
+      expect(report.valid).toBe(false);
+      expect(report.files[".secureflow.yml"]?.valid).toBe(false);
+      const sevErr = report.allErrors.find((e) => e.code === "INVALID_SEVERITY");
+      expect(sevErr?.line).toBe(2);
+      const unknownErr = report.allErrors.find((e) => e.code === "UNKNOWN_KEY");
+      expect(unknownErr).toBeDefined();
+      const globErr = report.allErrors.find((e) => e.code === "INVALID_GLOB");
+      expect(globErr?.line).toBe(6);
     });
   });
 });

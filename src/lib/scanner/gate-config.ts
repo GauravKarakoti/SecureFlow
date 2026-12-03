@@ -296,6 +296,7 @@ export interface GateConfig {
   skipLabels?: string[];
   disabledRules?: string[];
   iacRulesEnabled?: boolean;
+  dependencyCveEnabled?: boolean;
   patternRulesEnabled?: boolean;
   unicodeRulesEnabled?: boolean;
   unicodeAllowPatterns?: string[];
@@ -337,6 +338,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
         exceptions?: IacExceptionConfig[];
+      };
+  dependencyCve?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   patterns?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
   unicode?:
@@ -429,6 +437,7 @@ export interface SecureFlowConfig {
   rules?: RulesConfig;
   disabledRules?: string[];
   iac?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
+  dependencyCve?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
   patterns?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
   unicode?:
     | boolean
@@ -472,6 +481,36 @@ export interface SecureFlowConfig {
         enabled?: boolean;
         disabled?: string[];
         disabledRules?: string[];
+      };
+  weakCrypto?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  redos?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  pathTraversal?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  jwt?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        maxExpirySeconds?: number;
+        maxExpiry?: string | number;
       };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
@@ -622,6 +661,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     (typeof gate.suggestions === "object" && !gate.suggestions?.enabled);
   // #2004: IaC rules and disabledRules checks
   const sameIac = gate.iacRulesEnabled === undefined || gate.iacRulesEnabled === true;
+  const sameDepCve = gate.dependencyCveEnabled === undefined || gate.dependencyCveEnabled === true;
   // #2088: pattern rules checks
   const samePatterns = gate.patternRulesEnabled === undefined || gate.patternRulesEnabled === true;
   // #2089: unicode rules checks
@@ -676,6 +716,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameContextLines &&
     sameSuggestions &&
     sameIac &&
+    sameDepCve &&
     samePatterns &&
     sameUnicode &&
     sameSsrf &&
@@ -1182,6 +1223,16 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let dependencyCveEnabled: boolean | undefined = undefined;
+  const rawDepCve = root.dependencyCve ?? gateObj.dependencyCve ?? rawRulesObj?.dependencyCve;
+  if (typeof rawDepCve === "boolean") {
+    dependencyCveEnabled = rawDepCve;
+  } else if (typeof rawDepCve === "object" && rawDepCve !== null && !Array.isArray(rawDepCve)) {
+    if (typeof (rawDepCve as Record<string, unknown>).enabled === "boolean") {
+      dependencyCveEnabled = (rawDepCve as Record<string, unknown>).enabled as boolean;
+    }
+  }
+
   let patternRulesEnabled: boolean | undefined = undefined;
   const rawPatterns =
     root.patterns ??
@@ -1447,6 +1498,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawIac as Record<string, unknown>).disabledRules);
   }
 
+  if (typeof rawDepCve === "object" && rawDepCve !== null && !Array.isArray(rawDepCve)) {
+    collectRules((rawDepCve as Record<string, unknown>).disabled);
+    collectRules((rawDepCve as Record<string, unknown>).disabledRules);
+  }
+
   if (typeof rawPatterns === "object" && rawPatterns !== null && !Array.isArray(rawPatterns)) {
     collectRules((rawPatterns as Record<string, unknown>).disabled);
     collectRules((rawPatterns as Record<string, unknown>).disabledRules);
@@ -1531,6 +1587,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       if (
         val === false &&
         key !== "iac" &&
+        key !== "dependencyCve" &&
         key !== "patterns" &&
         key !== "patternRules" &&
         key !== "unicode" &&
@@ -1754,6 +1811,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(suggestions !== undefined ? { suggestions } : {}),
     ...(maxInlineComments !== undefined ? { maxInlineComments } : {}),
     ...(iacRulesEnabled !== undefined ? { iacRulesEnabled } : {}),
+    ...(dependencyCveEnabled !== undefined ? { dependencyCveEnabled } : {}),
     ...(patternRulesEnabled !== undefined ? { patternRulesEnabled } : {}),
     ...(unicodeRulesEnabled !== undefined ? { unicodeRulesEnabled } : {}),
     ...(unicodeAllowPatterns && unicodeAllowPatterns.length > 0 ? { unicodeAllowPatterns } : {}),
@@ -2346,60 +2404,6 @@ export function isAuthorSkipped(
   }
 
   return false;
-}
-
-export type PullRequestLabelLike = string | { name?: unknown } | null | undefined;
-
-/**
- * Returns the matched skip label name when label-based PR skipping is enabled
- * and the PR carries a matching label (defaults to `skip-secureflow`, #2369).
- */
-export function findMatchingSkipLabel(
-  labels: readonly PullRequestLabelLike[] | null | undefined,
-  options?: {
-    enabled?: boolean | null;
-    skipLabels?: readonly string[] | null;
-    repoSkipLabel?: string | null;
-  },
-): string | null {
-  if (options?.enabled === false) {
-    return null;
-  }
-  if (!Array.isArray(labels) || labels.length === 0) {
-    return null;
-  }
-
-  const targets = new Set<string>();
-  const repoLabel = options?.repoSkipLabel?.trim();
-  if (repoLabel) {
-    targets.add(repoLabel.toLowerCase());
-  }
-  if (Array.isArray(options?.skipLabels)) {
-    for (const lbl of options.skipLabels) {
-      if (typeof lbl === "string" && lbl.trim()) {
-        targets.add(lbl.trim().toLowerCase());
-      }
-    }
-  }
-  if (targets.size === 0) {
-    targets.add(DEFAULT_SKIP_LABEL);
-  }
-
-  for (const label of labels) {
-    const rawName =
-      typeof label === "string"
-        ? label
-        : label && typeof label === "object" && typeof label.name === "string"
-          ? label.name
-          : null;
-    if (!rawName) continue;
-    const normalized = rawName.trim().toLowerCase();
-    if (normalized && targets.has(normalized)) {
-      return rawName.trim();
-    }
-  }
-
-  return null;
 }
 
 /**

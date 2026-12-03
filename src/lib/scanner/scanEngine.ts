@@ -43,6 +43,7 @@ import {
 } from "@/lib/armor/ignore-rules";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
+import { runDependencyCveChecks } from "@/lib/rules/dependency-cve-rules";
 import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
 import { runIacSecurityRules } from "@/lib/rules/iac-rules";
 import { runLicenseSecurityRules } from "@/lib/rules/license-rules";
@@ -106,6 +107,14 @@ import {
   type ExpiredIgnoreRule,
 } from "./ignore-config";
 import {
+  loadTrustedYamlConfig,
+  resolveYamlPolicyOverrides,
+  mergeYamlIgnoreGlobs,
+  filterFindingsByMinSeverity,
+  formatYamlConfigErrorSection,
+  type NormalizedSecureFlowYamlConfig,
+} from "./yaml-config";
+import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
   DEFAULT_GATE_CONFIG,
@@ -147,6 +156,7 @@ import {
 import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
+import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { activeSuppressionWhere, handleExpiredDismissals } from "../triage/expiry-server";
 import {
   assignFindingsToHunks,
@@ -203,6 +213,7 @@ export interface ScanJobResult {
   expiredIgnoreRules?: ExpiredIgnoreRule[];
   appliedPolicyScopes?: AppliedScopeSummary[];
   activePresets?: Array<{ id: string; name: string; framework: string }>;
+  yamlConfigErrors?: string[];
   analyzedFiles?: string[];
   zeroScanReason?: ZeroScanReason;
   defaultSkippedCount?: number;
@@ -309,6 +320,8 @@ export async function processScanJob(
     expiredRules: [],
     warnings: [],
   };
+  let repositoryYamlConfig: NormalizedSecureFlowYamlConfig | null = null;
+  let yamlConfigErrors: string[] = [];
   try {
     const { owner, repo } = splitRepositoryFullName(repositoryFullName);
     const client = octokit as unknown as IgnoreConfigClient;
@@ -324,6 +337,23 @@ export async function processScanJob(
       prNumber,
       baseRef,
     });
+    const yamlOutcome = await loadTrustedYamlConfig(client, {
+      owner,
+      repo,
+      prNumber,
+      baseRef,
+    });
+    if (yamlOutcome.valid) {
+      repositoryYamlConfig = yamlOutcome.config;
+    } else {
+      yamlConfigErrors = yamlOutcome.errors;
+      log.warn(
+        `[ScanEngine] Invalid .secureflow.yml for ${repositoryFullName}; falling back to dashboard policies`,
+        {
+          errors: yamlOutcome.errors,
+        },
+      );
+    }
   } catch (err) {
     log.warn(`[ScanEngine] Could not load ignore configuration for ${repositoryFullName}:`, {
       error: err instanceof Error ? err.message : String(err),
@@ -394,12 +424,19 @@ export async function processScanJob(
     name: p.name,
     framework: p.framework,
   }));
+  const yamlPolicyResolution = resolveYamlPolicyOverrides(
+    (activePolicies as any[]) || [],
+    repositoryYamlConfig,
+  );
   const effectiveActivePolicies = [
-    ...((activePolicies as any[]) || []),
+    ...yamlPolicyResolution.activePolicies,
     ...toScannerActivePolicies(activePresetIds),
   ];
 
-  const customIgnores = [...(initialCustomIgnores ?? []), ...repositoryIgnoreConfig.ignoredPaths];
+  const customIgnores = mergeYamlIgnoreGlobs(
+    [...(initialCustomIgnores ?? []), ...repositoryIgnoreConfig.ignoredPaths],
+    repositoryYamlConfig,
+  );
   const customPlaceholders = [
     ...(initialCustomPlaceholders ?? []),
     ...repositoryIgnoreConfig.placeholders,
@@ -601,7 +638,8 @@ export async function processScanJob(
         console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
       });
     } else {
-      const filesToScan = hunkPartition.totalHunks > 0 ? hunkPartition.uncachedFiles : fileChanges;
+      const filesToScan =
+        hunkPartition.totalHunks > 0 ? hunkPartition.uncachedFiles : scannableFileChanges;
 
       if (hunkPartition.cachedHunks > 0) {
         log.info(
@@ -1181,6 +1219,30 @@ export async function processScanJob(
     }
   }
 
+  // Query OSV.dev batch endpoint for newly added/changed manifest and lockfile CVEs (#2355)
+  try {
+    const cveFindings = await runDependencyCveChecks(fileChanges, {
+      repositoryId,
+      activePolicies: effectiveActivePolicies,
+      gateConfig: repositoryGateConfig,
+    });
+    for (const cve of cveFindings) {
+      const alreadyExists = allFindings.some(
+        (f) =>
+          f.fileLocation === cve.fileLocation &&
+          f.lineStart === cve.lineStart &&
+          f.matchedSignatures?.some((s) => cve.matchedSignatures?.includes(s)),
+      );
+      if (!alreadyExists) {
+        allFindings.push(cve);
+      }
+    }
+  } catch (cveErr) {
+    log.warn(`[ScanEngine] OSV dependency CVE check skipped:`, {
+      error: cveErr instanceof Error ? cveErr.message : String(cveErr),
+    });
+  }
+  
   // Ensure deterministic Weak Cryptography & Insecure Randomness rules merge with LLM findings (#2131)
   const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
   const weakCryptoFindings = runWeakCryptoRules(fileChanges, {
@@ -1274,6 +1336,14 @@ export async function processScanJob(
     vulnerabilitiesFound: allFindings.length,
     progress: 90,
   });
+
+  if (repositoryYamlConfig?.minSeverity) {
+    const filteredByMinSeverity = filterFindingsByMinSeverity(
+      allFindings,
+      repositoryYamlConfig.minSeverity,
+    );
+    allFindings.splice(0, allFindings.length, ...filteredByMinSeverity);
+  }
 
   allFindings.forEach((f) => {
     f.fingerprint = computeFingerprint(repositoryId, f.fileLocation, f.type, f.codeSnippet);
@@ -1528,7 +1598,8 @@ export async function processScanJob(
         expiredRules.length > 0 ||
         ruleSuppressedFindings.length > 0 ||
         analyzedFilesCount === 0 ||
-        defaultSkippedCount > 0
+        defaultSkippedCount > 0 ||
+        yamlConfigErrors.length > 0
       ) {
         const scanTime = new Date().toISOString();
         let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
@@ -1539,6 +1610,9 @@ export async function processScanJob(
             body += `Scanned commit: \`${headSha}\`\n`;
           }
           body += `Scan time: \`${scanTime}\`\n\n`;
+        }
+        if (yamlConfigErrors.length > 0) {
+          body += `${formatYamlConfigErrorSection(yamlConfigErrors)}\n\n`;
         }
         if (enrichedFindings.length > 0) {
           if (overrideResult.isOverridden) {
@@ -1860,6 +1934,17 @@ export async function processScanJob(
         findings: enrichedFindings,
         currentScanResultId: createdScanResult?.id,
       });
+
+      // Dispatch multi-channel chat alerts (Slack, Discord, Teams) matching channel minSeverity (#2357)
+      await dispatchScanChatAlerts({
+        scanJobId,
+        deliveryId: data.deliveryId,
+        correlationId,
+        userId,
+        repositoryFullName,
+        prNumber,
+        findings: enrichedFindings,
+      });
     } catch (err) {
       options.assertExecution?.();
       log.error(`[ScanEngine] Slack notification step failed:`, {
@@ -1935,6 +2020,7 @@ export async function processScanJob(
     activePresets: activePresetSummary,
     zeroScanReason,
     defaultSkippedCount,
+    ...(yamlConfigErrors.length > 0 ? { yamlConfigErrors } : {}),
   };
 }
 

@@ -193,6 +193,10 @@ function FindingsClientInner({
     const params = new URLSearchParams(searchParams?.toString() ?? "");
     params.delete("page");
     params.delete("pageSize");
+    params.delete("cursor");
+    params.delete("dir");
+    params.delete("cursorDir");
+    params.delete("limit");
     const query = params.toString();
     return `/api/findings/export${query ? `?${query}` : ""}`;
   }, [searchParams]);
