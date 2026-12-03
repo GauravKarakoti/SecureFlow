@@ -107,6 +107,14 @@ import {
   type ExpiredIgnoreRule,
 } from "./ignore-config";
 import {
+  loadTrustedYamlConfig,
+  resolveYamlPolicyOverrides,
+  mergeYamlIgnoreGlobs,
+  filterFindingsByMinSeverity,
+  formatYamlConfigErrorSection,
+  type NormalizedSecureFlowYamlConfig,
+} from "./yaml-config";
+import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
   DEFAULT_GATE_CONFIG,
@@ -204,6 +212,7 @@ export interface ScanJobResult {
   expiredIgnoreRules?: ExpiredIgnoreRule[];
   appliedPolicyScopes?: AppliedScopeSummary[];
   activePresets?: Array<{ id: string; name: string; framework: string }>;
+  yamlConfigErrors?: string[];
   analyzedFiles?: string[];
   zeroScanReason?: ZeroScanReason;
   defaultSkippedCount?: number;
@@ -310,6 +319,8 @@ export async function processScanJob(
     expiredRules: [],
     warnings: [],
   };
+  let repositoryYamlConfig: NormalizedSecureFlowYamlConfig | null = null;
+  let yamlConfigErrors: string[] = [];
   try {
     const { owner, repo } = splitRepositoryFullName(repositoryFullName);
     const client = octokit as unknown as IgnoreConfigClient;
@@ -325,6 +336,23 @@ export async function processScanJob(
       prNumber,
       baseRef,
     });
+    const yamlOutcome = await loadTrustedYamlConfig(client, {
+      owner,
+      repo,
+      prNumber,
+      baseRef,
+    });
+    if (yamlOutcome.valid) {
+      repositoryYamlConfig = yamlOutcome.config;
+    } else {
+      yamlConfigErrors = yamlOutcome.errors;
+      log.warn(
+        `[ScanEngine] Invalid .secureflow.yml for ${repositoryFullName}; falling back to dashboard policies`,
+        {
+          errors: yamlOutcome.errors,
+        },
+      );
+    }
   } catch (err) {
     log.warn(`[ScanEngine] Could not load ignore configuration for ${repositoryFullName}:`, {
       error: err instanceof Error ? err.message : String(err),
@@ -395,12 +423,19 @@ export async function processScanJob(
     name: p.name,
     framework: p.framework,
   }));
+  const yamlPolicyResolution = resolveYamlPolicyOverrides(
+    (activePolicies as any[]) || [],
+    repositoryYamlConfig,
+  );
   const effectiveActivePolicies = [
-    ...((activePolicies as any[]) || []),
+    ...yamlPolicyResolution.activePolicies,
     ...toScannerActivePolicies(activePresetIds),
   ];
 
-  const customIgnores = [...(initialCustomIgnores ?? []), ...repositoryIgnoreConfig.ignoredPaths];
+  const customIgnores = mergeYamlIgnoreGlobs(
+    [...(initialCustomIgnores ?? []), ...repositoryIgnoreConfig.ignoredPaths],
+    repositoryYamlConfig,
+  );
   const customPlaceholders = [
     ...(initialCustomPlaceholders ?? []),
     ...repositoryIgnoreConfig.placeholders,
@@ -602,7 +637,8 @@ export async function processScanJob(
         console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
       });
     } else {
-      const filesToScan = hunkPartition.totalHunks > 0 ? hunkPartition.uncachedFiles : fileChanges;
+      const filesToScan =
+        hunkPartition.totalHunks > 0 ? hunkPartition.uncachedFiles : scannableFileChanges;
 
       if (hunkPartition.cachedHunks > 0) {
         log.info(
@@ -1300,6 +1336,14 @@ export async function processScanJob(
     progress: 90,
   });
 
+  if (repositoryYamlConfig?.minSeverity) {
+    const filteredByMinSeverity = filterFindingsByMinSeverity(
+      allFindings,
+      repositoryYamlConfig.minSeverity,
+    );
+    allFindings.splice(0, allFindings.length, ...filteredByMinSeverity);
+  }
+
   allFindings.forEach((f) => {
     f.fingerprint = computeFingerprint(repositoryId, f.fileLocation, f.type, f.codeSnippet);
   });
@@ -1553,7 +1597,8 @@ export async function processScanJob(
         expiredRules.length > 0 ||
         ruleSuppressedFindings.length > 0 ||
         analyzedFilesCount === 0 ||
-        defaultSkippedCount > 0
+        defaultSkippedCount > 0 ||
+        yamlConfigErrors.length > 0
       ) {
         const scanTime = new Date().toISOString();
         let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
@@ -1564,6 +1609,9 @@ export async function processScanJob(
             body += `Scanned commit: \`${headSha}\`\n`;
           }
           body += `Scan time: \`${scanTime}\`\n\n`;
+        }
+        if (yamlConfigErrors.length > 0) {
+          body += `${formatYamlConfigErrorSection(yamlConfigErrors)}\n\n`;
         }
         if (enrichedFindings.length > 0) {
           if (overrideResult.isOverridden) {
@@ -1960,6 +2008,7 @@ export async function processScanJob(
     activePresets: activePresetSummary,
     zeroScanReason,
     defaultSkippedCount,
+    ...(yamlConfigErrors.length > 0 ? { yamlConfigErrors } : {}),
   };
 }
 
