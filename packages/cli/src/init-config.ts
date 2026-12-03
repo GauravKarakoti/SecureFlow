@@ -8,6 +8,8 @@ import {
   type ConfigValidationReport,
   validateSecureFlowJson,
   validateSecureFlowIgnore,
+  validateSecureFlowYaml,
+  SECUREFLOW_YAML_FILE,
 } from "./contracts/index.js";
 
 export interface InitConfigOptions {
@@ -25,10 +27,13 @@ export interface InitConfigOptions {
 export interface InitConfigResult {
   jsonCreated: boolean;
   ignoreCreated: boolean;
+  yamlCreated: boolean;
   jsonSkipped: boolean;
   ignoreSkipped: boolean;
+  yamlSkipped: boolean;
   jsonPath: string;
   ignorePath: string;
+  yamlPath: string;
   messages: string[];
 }
 
@@ -191,6 +196,69 @@ export function generateSecureFlowIgnore(options: { ignorePaths?: string[] }): s
     `# Syntax: <token-or-pattern> [reason=...] [expires=YYYY-MM-DD]`,
     `sk_test_mock_token_*: integration test fixture token`,
     `AKIA_FAKE_AWS_KEY_*: documentation and testing placeholder`,
+    "",
+  ].join("\n");
+}
+
+/**
+ * Generates `.secureflow.yml` repository configuration content with comments and sensible defaults (#2356).
+ *
+ * Kept strictly valid against `secureFlowYamlSchema` so `secureflow validate` and the
+ * base-branch PR scanner load it cleanly out of the box.
+ */
+export function generateSecureFlowYaml(options: {
+  minSeverity?: GateLevel;
+  ignorePaths?: string[];
+  languages?: string[];
+}): string {
+  const rawSev = (options.minSeverity ?? "HIGH").toUpperCase();
+  const minSeverity =
+    rawSev === "CRITICAL" || rawSev === "HIGH" || rawSev === "MEDIUM" || rawSev === "LOW"
+      ? rawSev
+      : "LOW";
+
+  const defaultIgnores = ["node_modules/**", "dist/**", "build/**", ".git/**", "coverage/**"];
+  const mergedIgnores = Array.from(
+    new Set([
+      ...defaultIgnores,
+      ...(options.ignorePaths ?? []).map((p) => p.trim()).filter((p) => p.length > 0),
+    ]),
+  );
+
+  const langs = new Set(
+    (options.languages ?? ["typescript", "javascript"]).map((l) => l.trim().toLowerCase()),
+  );
+
+  const policyLines: Array<[string, boolean]> = [
+    ["enforce-parameterized-queries", true],
+    ["flag-known-vulnerable-dependencies", true],
+  ];
+  if (langs.has("terraform")) {
+    policyLines.push(["deny-public-cloud-storage", true]);
+  }
+  if (langs.has("solidity")) {
+    policyLines.push(["enforce-smart-contract-reentrancy-guards", true]);
+  }
+  if (langs.has("python") || langs.has("typescript") || langs.has("javascript")) {
+    policyLines.push(["prevent-pii-logging", false]);
+  }
+
+  return [
+    `# SecureFlow Repository Configuration (.secureflow.yml)`,
+    `# Read exclusively from the PR's base branch by the SecureFlow scanner.`,
+    `# Documentation: https://secureflow-docs.netlify.app/yaml-configuration`,
+    `version: 1`,
+    ``,
+    `# Minimum finding severity to report (CRITICAL, HIGH, MEDIUM, LOW)`,
+    `minSeverity: ${minSeverity}`,
+    ``,
+    `# File path globs excluded from diffs sent to the LLM`,
+    `ignore:`,
+    ...mergedIgnores.map((p) => `  - "${p}"`),
+    ``,
+    `# Per-policy overrides applied on top of dashboard policies (true | false)`,
+    `policies:`,
+    ...policyLines.map(([slug, enabled]) => `  ${slug}: ${enabled}`),
     "",
   ].join("\n");
 }
@@ -364,6 +432,7 @@ export async function initConfigFiles(options: InitConfigOptions = {}): Promise<
   const targetDir = options.targetDir || process.cwd();
   const jsonPath = path.join(targetDir, ".secureflow.json");
   const ignorePath = path.join(targetDir, ".secureflowignore");
+  const yamlPath = path.join(targetDir, SECUREFLOW_YAML_FILE);
   const messages: string[] = [];
 
   const detectedLanguages = detectRepoLanguages(targetDir);
@@ -410,19 +479,36 @@ export async function initConfigFiles(options: InitConfigOptions = {}): Promise<
   });
   messages.push(ignoreRes.message);
 
+  const yamlContent = generateSecureFlowYaml({
+    minSeverity: blockOn,
+    ignorePaths,
+    languages,
+  });
+  const yamlRes = await writeConfigFile(yamlPath, yamlContent, {
+    force: options.force,
+    isInteractive,
+    rl: options.rl,
+    stdin: options.stdin,
+    stdout: options.stdout,
+  });
+  messages.push(yamlRes.message);
+
   return {
     jsonCreated: jsonRes.created,
     ignoreCreated: ignoreRes.created,
+    yamlCreated: yamlRes.created,
     jsonSkipped: jsonRes.skipped,
     ignoreSkipped: ignoreRes.skipped,
+    yamlSkipped: yamlRes.skipped,
     jsonPath,
     ignorePath,
+    yamlPath,
     messages,
   };
 }
 
 /**
- * Validates configuration files (.secureflow.json and .secureflowignore) against schemas.
+ * Validates configuration files (.secureflow.json, .secureflow.yml, and .secureflowignore) against schemas.
  */
 export function validateConfigFiles(options: ValidateConfigOptions = {}): ConfigValidationReport {
   const targetDir = options.targetDir || process.cwd();
@@ -457,6 +543,8 @@ export function validateConfigFiles(options: ValidateConfigOptions = {}): Config
 
     if (basename.endsWith(".json")) {
       fileErrors = validateSecureFlowJson(content, basename);
+    } else if (basename.endsWith(".yml") || basename.endsWith(".yaml")) {
+      fileErrors = validateSecureFlowYaml(content, basename);
     } else {
       fileErrors = validateSecureFlowIgnore(content, basename);
     }
@@ -474,9 +562,11 @@ export function validateConfigFiles(options: ValidateConfigOptions = {}): Config
 
   // Validate standard config files in target directory
   const jsonPath = path.join(targetDir, ".secureflow.json");
+  const yamlPath = path.join(targetDir, SECUREFLOW_YAML_FILE);
   const ignorePath = path.join(targetDir, ".secureflowignore");
 
   let jsonFound = false;
+  let yamlFound = false;
   let ignoreFound = false;
 
   try {
@@ -489,6 +579,21 @@ export function validateConfigFiles(options: ValidateConfigOptions = {}): Config
       exists: true,
       valid: jsonErrors.length === 0,
       errors: jsonErrors,
+    };
+  } catch (err: any) {
+    if (err?.code !== "ENOENT") throw err;
+  }
+
+  try {
+    const content = fs.readFileSync(yamlPath, "utf-8");
+    yamlFound = true;
+    const yamlErrors = validateSecureFlowYaml(content, SECUREFLOW_YAML_FILE);
+    allErrors.push(...yamlErrors);
+    files[SECUREFLOW_YAML_FILE] = {
+      file: SECUREFLOW_YAML_FILE,
+      exists: true,
+      valid: yamlErrors.length === 0,
+      errors: yamlErrors,
     };
   } catch (err: any) {
     if (err?.code !== "ENOENT") throw err;
@@ -509,11 +614,11 @@ export function validateConfigFiles(options: ValidateConfigOptions = {}): Config
     if (err?.code !== "ENOENT") throw err;
   }
 
-  if (!jsonFound && !ignoreFound) {
+  if (!jsonFound && !yamlFound && !ignoreFound) {
     allErrors.push({
-      file: ".secureflow.json / .secureflowignore",
+      file: `.secureflow.json / ${SECUREFLOW_YAML_FILE} / .secureflowignore`,
       line: 1,
-      message: "No SecureFlow configuration files (.secureflow.json or .secureflowignore) found",
+      message: `No SecureFlow configuration files (.secureflow.json, ${SECUREFLOW_YAML_FILE}, or .secureflowignore) found`,
       code: "FILE_NOT_FOUND",
     });
   }

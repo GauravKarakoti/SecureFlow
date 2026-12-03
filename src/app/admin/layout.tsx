@@ -19,6 +19,13 @@ export default async function AdminLayout({ children }: { children: ReactNode })
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-md focus:bg-primary focus:text-primary-foreground focus:font-semibold focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+      >
+        Skip to main content
+      </a>
+
       {/* Desktop sidebar */}
       <aside className="hidden lg:flex w-64 border-r border-border bg-sidebar min-h-screen flex-col gap-6 p-4 sticky top-0 h-screen shrink-0">
         <AdminSidebarNav />
@@ -44,7 +51,13 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         </header>
 
         {/* Children content area */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto pt-20 lg:pt-8">{children}</main>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto pt-20 lg:pt-8 focus:outline-none"
+        >
+          {children}
+        </main>
       </div>
     </div>
   );

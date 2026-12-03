@@ -29,12 +29,17 @@ export default function PermissionAuditBanner({
       return (
         <div
           data-testid="permission-audit-banner"
-          className={`p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 flex items-start gap-3 ${className}`}
+          className={`p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-950 dark:text-amber-200 flex items-start gap-3 ${className}`}
         >
-          <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+          <AlertTriangle
+            className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
           <div className="flex-1 text-sm">
             <span className="font-semibold block mb-0.5">GitHub App Permissions Notice</span>
-            <span className="text-xs text-amber-300/80">{auditResult.error}</span>
+            <span className="text-xs text-amber-900 dark:text-amber-300/80">
+              {auditResult.error}
+            </span>
           </div>
         </div>
       );
@@ -50,28 +55,31 @@ export default function PermissionAuditBanner({
     return (
       <div
         data-testid="permission-audit-banner"
-        className={`p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-200 flex items-center justify-between gap-4 ${className}`}
+        className={`p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-950 dark:text-emerald-200 flex items-center justify-between gap-4 ${className}`}
       >
         <div className="flex items-center gap-3">
-          <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+          <ShieldCheck
+            className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0"
+            aria-hidden="true"
+          />
           <div>
-            <div className="text-sm font-semibold text-emerald-100 flex items-center gap-2">
+            <div className="text-sm font-semibold text-emerald-950 dark:text-emerald-100 flex items-center gap-2">
               GitHub App Permissions Verified
               <Badge
                 variant="outline"
-                className="border-emerald-500/40 text-emerald-300 text-[10px] uppercase"
+                className="border-emerald-600/40 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-300 text-[10px] uppercase"
               >
                 Least Privilege
               </Badge>
             </div>
-            <p className="text-xs text-emerald-300/80 mt-0.5">
+            <p className="text-xs text-emerald-900 dark:text-emerald-300/80 mt-0.5">
               Granted permissions exactly match the minimal set required by active features.
             </p>
           </div>
         </div>
         <Link
           href="/docs/permissions.md"
-          className="text-xs text-emerald-400 hover:text-emerald-300 underline font-medium shrink-0 flex items-center gap-1"
+          className="text-xs text-emerald-800 dark:text-emerald-400 hover:text-emerald-950 dark:hover:text-emerald-300 underline font-medium shrink-0 flex items-center gap-1"
         >
           View Matrix
           <ArrowRight className="w-3.5 h-3.5" />

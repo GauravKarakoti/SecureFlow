@@ -10,18 +10,42 @@ inputs:
     description: "Path or directory to scan"
     required: false
     default: "."
+  paths-ignore:
+    description: "Comma- or newline-separated glob/path patterns to exclude from scanning"
+    required: false
+    default: ""
   severity:
     description: "Minimum severity to report (low, medium, high, critical)"
     required: false
     default: "low"
+  fail-on-severity:
+    description: "Minimum severity to fail the workflow build (critical, high, medium, low, none)"
+    required: false
+    default: ""
+  fail-threshold:
+    description: "Deprecated alias for fail-on-severity (critical, high, medium, low, none)"
+    required: false
+    default: "high"
+  api-url:
+    description: "SecureFlow API base URL for hosted AI scanning (optional)"
+    required: false
+    default: ""
+  api-key:
+    description: "SecureFlow API key (pass via GitHub secrets; never printed in logs)"
+    required: false
+    default: ""
+  cli-version:
+    description: "Pinned secureflow-cli version used when no local workspace CLI build is present"
+    required: false
+    default: "3.23.0"
+  scan-pr-diff:
+    description: "When on pull_request and paths is '.', scan only the PR diff against base ref when available (true/false)"
+    required: false
+    default: "true"
   comment-on-pr:
     description: "Whether to post an automated review summary comment on pull requests (true/false)"
     required: false
     default: "true"
-  fail-threshold:
-    description: "Minimum severity to fail the workflow build (critical, high, medium, low, none)"
-    required: false
-    default: "high"
   github-token:
     description: "GitHub token for posting comments and querying pull requests (defaults to github.token)"
     required: false
@@ -48,8 +72,11 @@ inputs:
     default: "status"
 
 outputs:
-  total-findings:
+  findings-count:
     description: "Total number of security findings detected"
+    value: ${{ steps.scan.outputs.findings-count }}
+  total-findings:
+    description: "Alias for findings-count (total number of security findings detected)"
     value: ${{ steps.scan.outputs.total-findings }}
   highest-severity:
     description: "Highest severity detected among findings (CRITICAL, HIGH, MEDIUM, LOW, or NONE)"
@@ -74,9 +101,15 @@ runs:
         node "${{ github.action_path }}/scripts/action-runner.js"
       env:
         INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_PATHS_IGNORE: ${{ inputs.paths-ignore }}
         INPUT_SEVERITY: ${{ inputs.severity }}
-        INPUT_COMMENT_ON_PR: ${{ inputs.comment-on-pr }}
+        INPUT_FAIL_ON_SEVERITY: ${{ inputs.fail-on-severity }}
         INPUT_FAIL_THRESHOLD: ${{ inputs.fail-threshold }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_CLI_VERSION: ${{ inputs.cli-version }}
+        INPUT_SCAN_PR_DIFF: ${{ inputs.scan-pr-diff }}
+        INPUT_COMMENT_ON_PR: ${{ inputs.comment-on-pr }}
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_FORMAT: ${{ inputs.format }}
         INPUT_OUTPUT: ${{ inputs.output }}

@@ -212,4 +212,79 @@ describe("Git Hook Management (#2020, #2143)", () => {
     expect(text).toContain("secureflow uninstall-hook");
     logSpy.mockRestore();
   });
+
+  it("does not duplicate hook block when installed twice and restores exact backup on uninstall (#2364)", async () => {
+    initGitRepo(tempDir);
+    const hooksDir = getGitHooksDir(tempDir);
+    fs.mkdirSync(hooksDir, { recursive: true });
+    const hookPath = path.join(hooksDir, "pre-commit");
+    const originalHook = "#!/bin/sh\necho 'custom check'\n";
+    fs.writeFileSync(hookPath, originalHook, "utf-8");
+
+    const first = await installHook({ cwd: tempDir });
+    expect(first.success).toBe(true);
+    expect(fs.existsSync(`${hookPath}${BACKUP_SUFFIX}`)).toBe(true);
+
+    // Second install must be idempotent without duplicating fenced block or overwriting backup
+    const second = await installHook({ cwd: tempDir });
+    expect(second.success).toBe(true);
+    const contentAfterSecond = fs.readFileSync(hookPath, "utf-8");
+    expect(contentAfterSecond.split(HOOK_BLOCK_START).length - 1).toBe(1);
+    expect(contentAfterSecond.split(HOOK_BLOCK_END).length - 1).toBe(1);
+
+    // Uninstalling restores exact original hook file byte-for-byte
+    const uninstalled = await uninstallHook({ cwd: tempDir });
+    expect(uninstalled.success).toBe(true);
+    expect(fs.readFileSync(hookPath, "utf-8")).toBe(originalHook);
+    expect(fs.existsSync(`${hookPath}${BACKUP_SUFFIX}`)).toBe(false);
+  });
+
+  it("supports Husky (.husky/pre-commit) and honors --git-hooks override (#2364)", async () => {
+    initGitRepo(tempDir);
+    const huskyDir = path.join(tempDir, ".husky");
+    fs.mkdirSync(path.join(huskyDir, "_"), { recursive: true });
+    const huskyHook = path.join(huskyDir, "pre-commit");
+    const originalHusky = "npm test\n";
+    fs.writeFileSync(huskyHook, originalHusky, "utf-8");
+    execFileSync("git", ["config", "core.hooksPath", ".husky/_"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
+
+    const installRes = await installHook({ cwd: tempDir });
+    expect(installRes.success).toBe(true);
+    expect(installRes.mode).toBe("husky");
+    expect(installRes.hookPath).toBe(huskyHook);
+    const updatedHusky = fs.readFileSync(huskyHook, "utf-8");
+    expect(updatedHusky).toContain("npm test");
+    expect(updatedHusky).toContain(HOOK_BLOCK_START);
+    expect(updatedHusky).toContain("SECUREFLOW_SKIP");
+    expect(updatedHusky).not.toContain("\r\n");
+
+    const uninstallRes = await uninstallHook({ cwd: tempDir });
+    expect(uninstallRes.success).toBe(true);
+    expect(fs.readFileSync(huskyHook, "utf-8")).toBe(originalHusky);
+
+    // Explicit --git-hooks / husky: false writes to .git/hooks or configured git hooks dir
+    const explicitGitRes = await installHook({ cwd: tempDir, husky: false });
+    expect(explicitGitRes.success).toBe(true);
+    expect(explicitGitRes.mode).toBe("git-hooks");
+    expect(explicitGitRes.hookPath).not.toBe(huskyHook);
+  });
+
+  it("generates cross-platform POSIX script supporting Git Bash (.cmd fallback) and SECUREFLOW_SKIP=1 (#2364)", async () => {
+    initGitRepo(tempDir);
+    const res = await installHook({ cwd: tempDir });
+    expect(res.success).toBe(true);
+
+    const hookPath = res.hookPath!;
+    const content = fs.readFileSync(hookPath, "utf-8");
+    expect(content.startsWith("#!/bin/sh\n")).toBe(true);
+    expect(content).not.toContain("\r\n");
+    expect(content).toContain("./node_modules/.bin/secureflow.cmd");
+    expect(content).toContain("SECUREFLOW_SKIP");
+
+    // Verify valid POSIX shell syntax across macOS / Linux / Git Bash
+    execFileSync("sh", ["-n", hookPath]);
+  });
 });
