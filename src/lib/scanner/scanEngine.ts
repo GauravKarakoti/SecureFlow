@@ -1596,9 +1596,61 @@ export async function processScanJob(
           body += `🛡️ **${ruleSuppressedFindings.length}** finding(s) were suppressed by installation suppression rule(s).\n\n`;
         }
 
+        // Post suggested changes as a single batched inline review when enabled (#2005, #2363).
+        // Any finding outside the diff or rejected by review posting remains in the summary comment.
+        const suggestionsConfig = resolveSuggestionsConfig(repositoryGateConfig);
+        let inlineComments: ReturnType<typeof buildInlineReviewComments>["inlineComments"] = [];
+        let findingsForSummary = visibleFindings;
+        let inlinePosted = false;
+
+        if (
+          suggestionsConfig.enabled &&
+          visibleFindings.length > 0 &&
+          fileChanges.length > 0 &&
+          typeof octokit?.rest?.pulls?.createReview === "function"
+        ) {
+          const commentableLinesByFile = new Map<string, Set<number>>();
+          for (const file of fileChanges) {
+            if (file.patch) {
+              commentableLinesByFile.set(
+                file.filename,
+                commentableLineNumbers(parseUnifiedPatch(file.patch)),
+              );
+            }
+          }
+
+          const inlineResult = buildInlineReviewComments(visibleFindings, commentableLinesByFile, {
+            suggestionsConfig,
+          });
+          inlineComments = inlineResult.inlineComments;
+
+          if (inlineComments.length > 0) {
+            options.assertExecution?.();
+            const reviewResult = await postSuggestedChangesReview(octokit, {
+              owner,
+              repo,
+              pullNumber: prNumber,
+              commitId: headSha,
+              comments: inlineComments,
+            });
+            inlinePosted = reviewResult.success;
+            if (inlinePosted) {
+              findingsForSummary = inlineResult.summaryFindings as typeof visibleFindings;
+            }
+          }
+        }
+
+        if (
+          inlinePosted &&
+          inlineComments.length > 0 &&
+          findingsForSummary.length < visibleFindings.length
+        ) {
+          body += `📍 **${inlineComments.length}** finding(s) are annotated inline on the exact changed lines with one-click suggestions.\n\n`;
+        }
+
         const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
 
-        visibleFindings.forEach((f) => {
+        findingsForSummary.forEach((f) => {
           body += `#### ${severityBadge(f.severity)} | **${f.type}** in \`${f.fileLocation}\`\n`;
           const presetName =
             (f as any).presetName ||
@@ -1640,41 +1692,6 @@ export async function processScanJob(
           issueNumber: prNumber,
           body,
         });
-
-        // Post suggested changes as inline review comments when enabled (#2005)
-        const suggestionsConfig = resolveSuggestionsConfig(repositoryGateConfig);
-        if (
-          suggestionsConfig.enabled &&
-          fileChanges.length > 0 &&
-          typeof octokit?.rest?.pulls?.createReview === "function"
-        ) {
-          const commentableLinesByFile = new Map<string, Set<number>>();
-          for (const file of fileChanges) {
-            if (file.patch) {
-              commentableLinesByFile.set(
-                file.filename,
-                commentableLineNumbers(parseUnifiedPatch(file.patch)),
-              );
-            }
-          }
-
-          const { inlineComments } = buildInlineReviewComments(
-            enrichedFindings,
-            commentableLinesByFile,
-            { suggestionsConfig },
-          );
-
-          if (inlineComments.length > 0) {
-            options.assertExecution?.();
-            await postSuggestedChangesReview(octokit, {
-              owner,
-              repo,
-              pullNumber: prNumber,
-              commitId: headSha,
-              comments: inlineComments,
-            });
-          }
-        }
 
         const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig);
         const createReview = octokit?.rest?.pulls?.createReview;
