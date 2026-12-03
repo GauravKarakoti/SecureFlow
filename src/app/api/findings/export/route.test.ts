@@ -338,7 +338,7 @@ describe("GET /api/findings/export", () => {
   it("escapes commas, quotes, and newlines correctly in CSV export", async () => {
     const findingWithSpecialChars = finding(1, {
       fileLocation: 'src/special, "quoted" path/file.ts',
-      remediation: 'Follow instructions: rotate "API_KEY", and notify admin.',
+      remediation: 'Follow instructions:\nrotate "API_KEY", and notify admin.',
     });
     serve([findingWithSpecialChars]);
 
@@ -346,6 +346,33 @@ describe("GET /api/findings/export", () => {
     const csv = await collectCsvStream(res.body!);
 
     expect(csv).toContain('"src/special, ""quoted"" path/file.ts"');
-    expect(csv).toContain('"Follow instructions: rotate ""API_KEY"", and notify admin."');
+    expect(csv).toContain('"Follow instructions:\nrotate ""API_KEY"", and notify admin."');
+  });
+
+  it("neutralises spreadsheet formula injection prefixes (=, +, -, @) in CSV export", async () => {
+    serve([
+      finding(1, {
+        fileLocation: "=cmd|'/c calc'!A1",
+        remediation: "+SUM(A1:A2)",
+        scanResult: {
+          pullRequest: {
+            repositoryId: "repo-1",
+            prNumber: 7,
+            repository: { id: "repo-1", fullName: "@IMPORTXML('https://evil.test')" },
+          },
+        },
+      }),
+      finding(2, {
+        remediation: "-1+1",
+      }),
+    ]);
+
+    const res = await GET(request());
+    const csv = withoutBom(await collectCsvStream(res.body!));
+
+    expect(csv).toContain(",'=cmd|'/c calc'!A1,");
+    expect(csv).toContain(",'+SUM(A1:A2),");
+    expect(csv).toContain(",'@IMPORTXML('https://evil.test'),");
+    expect(csv).toContain(",'-1+1,");
   });
 });
