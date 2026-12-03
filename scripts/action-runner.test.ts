@@ -9,10 +9,16 @@ import {
   parseSarifSummary,
   formatActionCommentBody,
   writeGithubOutputs,
+  writeJobSummary,
+  formatJobSummaryMarkdown,
+  redactSecret,
+  createMergedIgnoreFile,
+  resolvePrDiffBaseRef,
   postOrUpdatePRComment,
   generateActionBadgeSvg,
   writeBadgeFile,
   run,
+  DEFAULT_CLI_VERSION,
   SECUREFLOW_ACTION_MARKER,
   BADGE_COLORS,
 } from "./action-runner.js";
@@ -247,12 +253,19 @@ describe("SecureFlow GitHub Action Runner (action.yml)", () => {
 
     afterEach(() => {
       delete process.env.GITHUB_OUTPUT;
+      delete process.env.GITHUB_STEP_SUMMARY;
+      delete process.env.GITHUB_ACTIONS;
+      delete process.env.GITHUB_EVENT_NAME;
       delete process.env.INPUT_BADGE_FILE;
       delete process.env.INPUT_GENERATE_BADGE;
       delete process.env.INPUT_BADGE_STYLE;
       delete process.env.INPUT_OUTPUT;
       delete process.env.INPUT_FORMAT;
       delete process.env.INPUT_FAIL_THRESHOLD;
+      delete process.env.INPUT_FAIL_ON_SEVERITY;
+      delete process.env.INPUT_API_URL;
+      delete process.env.INPUT_API_KEY;
+      delete process.env.INPUT_PATHS_IGNORE;
       if (fs.existsSync(tempDir)) {
         fs.rmSync(tempDir, { recursive: true, force: true });
       }
@@ -310,6 +323,128 @@ describe("SecureFlow GitHub Action Runner (action.yml)", () => {
       expect(githubOutput).toContain(`badge-file=${badgeFilePath}`);
 
       exitSpy.mockRestore();
+    });
+
+    it("writes job summary, exports findings-count, passes api-url/key in env without logging key, and honors fail-on-severity (#2365)", async () => {
+      const summaryFile = path.join(tempDir, "step-summary.md");
+      const sarifFilePath = path.join(tempDir, "pr.sarif");
+      const secretApiKey = "sft_super_secret_action_key_12345";
+
+      fs.writeFileSync(
+        sarifFilePath,
+        JSON.stringify({
+          version: "2.1.0",
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: "secret-leak",
+                  level: "error",
+                  properties: { severity: "CRITICAL" },
+                  message: { text: "Critical secret" },
+                },
+              ],
+            },
+          ],
+        }),
+      );
+
+      process.env.GITHUB_STEP_SUMMARY = summaryFile;
+      process.env.GITHUB_ACTIONS = "true";
+      process.env.INPUT_OUTPUT = sarifFilePath;
+      process.env.INPUT_FORMAT = "sarif";
+      process.env.INPUT_API_URL = "https://secureflow.internal.example";
+      process.env.INPUT_API_KEY = secretApiKey;
+      process.env.INPUT_FAIL_ON_SEVERITY = "high";
+      process.env.INPUT_PATHS_IGNORE = "tests/,*.md";
+
+      const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {}) as any);
+
+      const execSpy = vi.fn().mockImplementation(() => {
+        throw new Error(`simulated transport warning with ${secretApiKey}`);
+      });
+
+      await run({ executeCommand: execSpy as any });
+
+      // CLI invoked with --ignore-file and API env vars passed securely in env (never in command args)
+      expect(execSpy).toHaveBeenCalledTimes(1);
+      const [cmdStr, execOpts] = execSpy.mock.calls[0];
+      expect(cmdStr).toContain("--ignore-file");
+      expect(cmdStr).not.toContain(secretApiKey);
+      expect(execOpts.env.SECUREFLOW_API_KEY).toBe(secretApiKey);
+      expect(execOpts.env.SECUREFLOW_API_URL).toBe("https://secureflow.internal.example");
+
+      // API key is masked via ::add-mask:: and NEVER printed anywhere in console logs or summary
+      expect(stdoutSpy).toHaveBeenCalledWith(`::add-mask::${secretApiKey}\n`);
+      const consoleLogs = logSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+      const warnOutput = warnSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+      const errOutput = errorSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+      expect(consoleLogs).not.toContain(secretApiKey);
+      expect(warnOutput).not.toContain(secretApiKey);
+      expect(errOutput).not.toContain(secretApiKey);
+
+      stdoutSpy.mockRestore();
+
+      // Failed exit 1 because CRITICAL meets fail-on-severity=high
+      expect(exitSpy).toHaveBeenCalledWith(1);
+
+      // Step outputs and job summary populated
+      const outputs = fs.readFileSync(tempOutput, "utf-8");
+      expect(outputs).toContain("findings-count=1\n");
+      expect(outputs).toContain("highest-severity=CRITICAL\n");
+
+      const summary = fs.readFileSync(summaryFile, "utf-8");
+      expect(summary).toContain("SecureFlow CI Security Scan");
+      expect(summary).toContain("| **Findings Count** | `1` |");
+      expect(summary).toContain("| **Highest Severity** | `CRITICAL` |");
+      expect(summary).toContain("❌ Failed");
+      expect(summary).not.toContain(secretApiKey);
+
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+      exitSpy.mockRestore();
+    });
+
+    it("passes with exit 0 when findings are below fail-on-severity threshold (#2365)", async () => {
+      const sarifFilePath = path.join(tempDir, "medium.sarif");
+      fs.writeFileSync(
+        sarifFilePath,
+        JSON.stringify({
+          version: "2.1.0",
+          runs: [{ results: [{ ruleId: "r-med", level: "warning", message: { text: "med" } }] }],
+        }),
+      );
+
+      process.env.INPUT_OUTPUT = sarifFilePath;
+      process.env.INPUT_FORMAT = "sarif";
+      process.env.INPUT_FAIL_ON_SEVERITY = "critical";
+
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {}) as any);
+      await run({ executeCommand: (() => Buffer.from("")) as any });
+
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      const outputs = fs.readFileSync(tempOutput, "utf-8");
+      expect(outputs).toContain("findings-count=1\n");
+      expect(outputs).toContain("highest-severity=MEDIUM\n");
+      exitSpy.mockRestore();
+    });
+
+    it("merges paths-ignore with existing .secureflowignore and pins DEFAULT_CLI_VERSION (#2365)", () => {
+      expect(DEFAULT_CLI_VERSION).toMatch(/^\d+\.\d+\.\d+/);
+      fs.writeFileSync(path.join(tempDir, ".secureflowignore"), "dist/\n", "utf-8");
+      const merged = createMergedIgnoreFile("coverage/, **/*.snap", tempDir);
+      expect(merged).not.toBeNull();
+      const content = fs.readFileSync(merged!.ignoreFilePath, "utf-8");
+      expect(content).toContain("dist/");
+      expect(content).toContain("coverage/");
+      expect(content).toContain("**/*.snap");
+      merged!.cleanup();
+      expect(fs.existsSync(merged!.ignoreFilePath)).toBe(false);
     });
   });
 
