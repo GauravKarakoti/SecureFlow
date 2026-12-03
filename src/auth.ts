@@ -115,6 +115,7 @@ const nextAuthResult = NextAuth({
         });
 
         token.roles = dbUser?.roles.map((r: any) => r.role.name) || [];
+        token.preferredLocale = (dbUser as any)?.preferredLocale ?? token.preferredLocale ?? "en";
         token.rolesCheckedAt = Date.now();
 
         // Sync codename from database or session payload
@@ -130,7 +131,9 @@ const nextAuthResult = NextAuth({
       // Defer to authConfig jwt callback to handle the GitHub access token refresh
       if (authConfig.callbacks?.jwt) {
         // Pass the updated roles down the chain
-        const finalUser = user ? { ...user, roles: token.roles } : undefined;
+        const finalUser = user
+          ? { ...user, roles: token.roles, preferredLocale: token.preferredLocale }
+          : undefined;
         return authConfig.callbacks.jwt({ ...params, token, user: finalUser });
       }
 

@@ -29,28 +29,31 @@ import { CyberTextReveal } from "@/components/cyber-text-reveal";
 import { CyberAvatarReveal } from "@/components/cyber-avatar-reveal";
 import { getVersionInfo } from "@/lib/version";
 import { NotificationsDropdown } from "@/components/notifications-dropdown";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { useTranslations } from "@/components/i18n-provider";
 
 // Themed Navigation Items
 const NAV_ITEMS = [
-  { name: "Mission Control", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Breach Attempts", href: "/dashboard/findings", icon: ShieldAlert },
-  { name: "Notifications", href: "/dashboard/notifications", icon: Bell },
-  { name: "Incident Intake", href: "/dashboard/incident", icon: Siren },
-  { name: "Repositories", href: "/dashboard/repositories", icon: FolderGit2 },
-  { name: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
-  { name: "Defense Strategy", href: "/dashboard/policies", icon: Lock },
-  { name: "AI Model Health", href: "/dashboard/ai-health", icon: Cpu },
-  { name: "Security Digest", href: "/dashboard/digest", icon: Mail },
-  { name: "Team Members", href: "/dashboard/members", icon: Users },
-  { name: "Vault Logs", href: "/dashboard/audit", icon: History },
-  { name: "System Status", href: "/dashboard/status", icon: Activity },
-  { name: "Settings", href: "/dashboard/settings", icon: Settings },
-];
+  { key: "missionControl", href: "/dashboard", icon: LayoutDashboard },
+  { key: "breachAttempts", href: "/dashboard/findings", icon: ShieldAlert },
+  { key: "notifications", href: "/dashboard/notifications", icon: Bell },
+  { key: "incidentIntake", href: "/dashboard/incident", icon: Siren },
+  { key: "repositories", href: "/dashboard/repositories", icon: FolderGit2 },
+  { key: "analytics", href: "/dashboard/analytics", icon: BarChart3 },
+  { key: "defenseStrategy", href: "/dashboard/policies", icon: Lock },
+  { key: "aiModelHealth", href: "/dashboard/ai-health", icon: Cpu },
+  { key: "securityDigest", href: "/dashboard/digest", icon: Mail },
+  { key: "teamMembers", href: "/dashboard/members", icon: Users },
+  { key: "vaultLogs", href: "/dashboard/audit", icon: History },
+  { key: "systemStatus", href: "/dashboard/status", icon: Activity },
+  { key: "settings", href: "/dashboard/settings", icon: Settings },
+] as const;
 
 // ─── SidebarContent ───────────────────────────────────────────────────────────
 function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
   const pathname = usePathname();
   const { data: session } = useSession();
+  const t = useTranslations("nav");
   const roles = (session?.user as any)?.roles || [];
   const isAdmin = roles.includes("ADMIN");
 
@@ -73,7 +76,7 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
 
       <nav className="flex flex-col gap-1 px-3">
         <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-3 mb-2 font-mono">
-          System Access
+          {t("systemAccess")}
         </p>
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -92,7 +95,7 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
               )}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              {item.name}
+              {t(item.key)}
             </Link>
           );
         })}
@@ -111,7 +114,7 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
               )}
             >
               <ShieldAlert className="w-4 h-4 shrink-0" />
-              Admin Portal
+              {t("adminPortal")}
             </Link>
           </>
         )}
@@ -124,7 +127,7 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
           target="_blank"
           className="text-zinc-500 hover:text-zinc-300 transition-colors"
         >
-          API
+          {t("api")}
         </Link>
       </div>
     </>
@@ -142,6 +145,7 @@ export function DashboardSidebar() {
 
 // ─── Mobile Drawer ────────────────────────────────────────────────────────────
 export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useTranslations("nav");
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
     return () => {
@@ -172,7 +176,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
           <button
             onClick={onClose}
             className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Close menu"
+            aria-label={t("closeMenu")}
           >
             <X className="w-5 h-5" />
           </button>
@@ -197,6 +201,7 @@ export function DashboardHeader({
   };
   onMenuClick?: () => void;
 }) {
+  const t = useTranslations("nav");
   return (
     <header className="h-16 border-b border-white/5 px-4 sm:px-8 flex items-center justify-between glass-card sticky top-0 z-40">
       {/* ── Left: breadcrumb + username ───────────────────────── */}
@@ -205,13 +210,13 @@ export function DashboardHeader({
         <button
           onClick={onMenuClick}
           className="lg:hidden w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Open menu"
+          aria-label={t("openMenu")}
         >
           <Menu className="w-5 h-5" />
         </button>
 
         <div className="text-sm text-muted-foreground flex items-center gap-1 truncate">
-          <span className="text-white font-medium">User</span>
+          <span className="text-white font-medium">{t("userLabel")}</span>
           <span>/</span>
           {/* Username — scrambles into real name on hover (see CyberTextReveal) */}
           <CyberTextReveal codename={user?.codename} realName={user?.name} />
@@ -223,22 +228,25 @@ export function DashboardHeader({
             window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
           }}
           className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground bg-white/5 hover:bg-white/10 border border-white/10 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-[44px]"
-          title="Open Command Palette (Ctrl+K or ⌘K)"
-          aria-label="Open Command Palette (Ctrl+K or ⌘K)"
+          title={t("openCommandPalette")}
+          aria-label={t("openCommandPalette")}
         >
-          <span className="text-[11px] font-mono">Search / Commands</span>
+          <span className="text-[11px] font-mono">{t("searchCommands")}</span>
           <kbd className="text-[10px] font-mono px-1 py-0.5 bg-black/40 border border-white/10 rounded">
             ⌘K
           </kbd>
         </button>
       </div>
 
-      {/* ── Right: theme toggle + avatar + logout ─────────────── */}
-      <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+      {/* ── Right: language switcher + theme toggle + avatar + logout ── */}
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         {/* Notifications Dropdown (#1979) */}
         <NotificationsDropdown />
 
-        {/* ThemeToggle is the leftmost item of this action cluster */}
+        {/* Language Switcher (#2367) */}
+        <LanguageSwitcher compact />
+
+        {/* ThemeToggle is next to avatar */}
         <ThemeToggle />
 
         {/* Avatar — glitch-dissolves between VenetianMask and GitHub avatar (see CyberAvatarReveal) */}
@@ -248,8 +256,8 @@ export function DashboardHeader({
         <button
           onClick={() => signOut({ callbackUrl: "/" })}
           className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title="Log out"
-          aria-label="Log out"
+          title={t("logOut")}
+          aria-label={t("logOut")}
         >
           <LogOut className="w-4 h-4" />
         </button>

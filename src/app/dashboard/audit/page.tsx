@@ -10,6 +10,7 @@ import {
   type CursorDirection,
 } from "@/lib/pagination/cursor";
 import AuditLogTable, { type AuditLogInitialFilters } from "./audit-log-table";
+import { getTranslations } from "@/lib/i18n/server";
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   if (typeof value === "string") return value;
@@ -103,16 +104,19 @@ export default async function AuditPage({
   // eslint-disable-next-line react-hooks/purity -- server component, computing "24h ago" cutoff for a DB query, not a client render value
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-  const [initialResult, filters, activeReposCount, actions24hCount] = await Promise.all([
-    getUserAuditLogs(queryOptions),
-    getUserAuditLogFilters(),
-    prisma.repository.count({ where: { userId, isActive: true } }),
-    prisma.auditLog.count({
-      where: {
-        userId,
-        timestamp: { gte: yesterday },
-      },
-    }),
+  const [t, [initialResult, filters, activeReposCount, actions24hCount]] = await Promise.all([
+    getTranslations("audit"),
+    Promise.all([
+      getUserAuditLogs(queryOptions),
+      getUserAuditLogFilters(),
+      prisma.repository.count({ where: { userId, isActive: true } }),
+      prisma.auditLog.count({
+        where: {
+          userId,
+          timestamp: { gte: yesterday },
+        },
+      }),
+    ]),
   ]);
 
   // Every log returned is already scoped to this user (or is a null-userId
@@ -126,10 +130,8 @@ export default async function AuditPage({
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2">
       <div className="flex justify-between items-end">
         <div>
-          <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">Audit Logs</h1>
-          <p className="text-muted-foreground">
-            Comprehensive trail of all security decisions and system actions.
-          </p>
+          <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">{t("title")}</h1>
+          <p className="text-muted-foreground">{t("description")}</p>
         </div>
       </div>
 
@@ -140,9 +142,9 @@ export default async function AuditPage({
           </div>
           <div>
             <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              Monitored Repos
+              {t("monitoredRepos")}
             </div>
-            <div className="text-lg font-bold">{activeReposCount} Active</div>
+            <div className="text-lg font-bold">{t("activeCount", { count: activeReposCount })}</div>
           </div>
         </div>
 
@@ -152,7 +154,7 @@ export default async function AuditPage({
           </div>
           <div>
             <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              System Actions
+              {t("systemActions")}
             </div>
             <div className="text-lg font-bold">{actions24hCount.toLocaleString()}</div>
           </div>

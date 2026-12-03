@@ -54,6 +54,7 @@ import {
   Cell,
 } from "recharts";
 import { ANALYTICS_RANGES, DEFAULT_ANALYTICS_RANGE } from "@/lib/analytics/range";
+import { useTranslations } from "@/components/i18n-provider";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -272,6 +273,7 @@ export default function AnalyticsClient({
     if (!currentHotspotGroup) return [];
     return currentHotspotGroup.hotspotsByDepth[selectedDepth] || [];
   }, [currentHotspotGroup, selectedDepth]);
+  const t = useTranslations("analytics");
 
   return (
     <div className="space-y-8 w-full animate-in fade-in duration-700">
@@ -279,15 +281,12 @@ export default function AnalyticsClient({
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <span className="text-sm font-medium uppercase tracking-widest text-primary">
-            Security Center
+            {t("eyebrow")}
           </span>
           <h1 className="mt-1 font-headline text-4xl font-extrabold tracking-tight">
-            Analytics & Trends
+            {t("title")}
           </h1>
-          <p className="mt-2 max-w-2xl text-muted-foreground">
-            Deep dive into scan history, finding trends, directory hotspots, and repository security
-            posture over time.
-          </p>
+          <p className="mt-2 max-w-2xl text-muted-foreground">{t("subtitle")}</p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               {TREND_ICONS[summary.trendDirection]}
@@ -330,7 +329,7 @@ export default function AnalyticsClient({
             className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs min-h-[44px]"
           >
             <Download className="w-3.5 h-3.5 mr-2" />
-            {exporting ? "Exporting..." : "Export CSV"}
+            {exporting ? t("exporting") : t("exportCsv")}
           </Button>
           <Button
             variant="outline"
