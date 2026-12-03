@@ -1,87 +1,38 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { HealthReport } from "@/lib/health-check";
+import { describe, expect, it, vi } from "vitest";
 
 const mockAuth = vi.hoisted(() => vi.fn());
-const mockRunHealthCheck = vi.hoisted(() => vi.fn());
+const mockQueryRaw = vi.hoisted(() => vi.fn());
 
 vi.mock("@/auth", () => ({ auth: mockAuth }));
-vi.mock("@/lib/health-check", () => ({ runHealthCheck: mockRunHealthCheck }));
+vi.mock("@/lib/prisma", () => ({
+  default: { $queryRaw: mockQueryRaw },
+}));
 
 import { GET } from "./route";
 
-function report(status: HealthReport["status"]): HealthReport {
-  return {
-    status,
-    timestamp: "2026-09-19T00:00:00.000Z",
-    uptime: 12,
-    components: [
-      {
-        name: "PostgreSQL",
-        status: "down",
-        latencyMs: 4,
-        message: "Can't reach database server at `db.internal-prod.example:5432`",
-      },
-      { name: "Redis", status: "healthy", latencyMs: 2 },
-    ],
-  };
-}
-
-beforeEach(() => {
-  mockAuth.mockReset().mockResolvedValue(null);
-  mockRunHealthCheck.mockReset().mockResolvedValue(report("healthy"));
-});
-
-describe("GET /api/health", () => {
-  it("hides component error messages from anonymous callers", async () => {
-    mockRunHealthCheck.mockResolvedValue(report("down"));
-
+describe("GET /api/health (liveness)", () => {
+  it("returns 200 with minimal JSON without invoking auth or database", async () => {
     const res = await GET();
-    const body = await res.json();
-
-    expect(JSON.stringify(body)).not.toContain("db.internal-prod.example");
-    expect(body.components).toEqual([
-      { name: "PostgreSQL", status: "down", latencyMs: 4 },
-      { name: "Redis", status: "healthy", latencyMs: 2 },
-    ]);
-    expect(body).toMatchObject({ status: "down", uptime: 12 });
-  });
-
-  it("keeps the messages for a signed-in user, for the status page", async () => {
-    mockAuth.mockResolvedValue({ user: { id: "user-1" } });
-
-    const body = await (await GET()).json();
-
-    expect(body).toEqual(report("healthy"));
-  });
-
-  it("treats a session lookup failure as anonymous rather than failing the check", async () => {
-    mockAuth.mockRejectedValue(new Error("JWT decode failed"));
-
-    const res = await GET();
-
     expect(res.status).toBe(200);
-    expect((await res.json()).components[0]).not.toHaveProperty("message");
+    expect(res.headers.get("cache-control")).toBe("no-store, no-cache, must-revalidate");
+
+    const body = await res.json();
+    expect(body).toEqual({ status: "ok" });
+    expect(Object.keys(body)).toEqual(["status"]);
+    expect(mockAuth).not.toHaveBeenCalled();
+    expect(mockQueryRaw).not.toHaveBeenCalled();
   });
 
-  it("mirrors the aggregate in the HTTP status and is never cached", async () => {
-    mockRunHealthCheck.mockResolvedValueOnce(report("down"));
-    const down = await GET();
-    expect(down.status).toBe(503);
-    expect(down.headers.get("cache-control")).toBe("no-store, no-cache, must-revalidate");
+  it("never exposes secrets, version metadata, or connection strings", async () => {
+    process.env.DATABASE_URL = "postgresql://secret:pass@db.internal:5432/secureflow";
+    process.env.AUTH_SECRET = "super-secret-value";
 
-    mockRunHealthCheck.mockResolvedValueOnce(report("degraded"));
-    expect((await GET()).status).toBe(200);
-  });
+    const res = await GET();
+    const raw = JSON.stringify(await res.json());
 
-  it("returns an SSE stream when stream=true is provided (#994)", async () => {
-    const req = {
-      nextUrl: new URL("http://localhost:3000/api/health?stream=true"),
-      headers: new Headers(),
-    } as any;
-
-    const res = await GET(req);
-
-    expect(res.headers.get("Content-Type")).toBe("text/event-stream");
-    expect(res.headers.get("Cache-Control")).toBe("no-cache, no-transform");
+    expect(raw).not.toContain("postgresql://");
+    expect(raw).not.toContain("super-secret-value");
+    expect(raw).not.toContain("version");
+    expect(raw).not.toContain("uptime");
   });
 });
