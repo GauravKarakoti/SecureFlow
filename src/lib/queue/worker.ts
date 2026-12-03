@@ -50,6 +50,7 @@ import {
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
   renderCleanScanComment,
+  renderUnscannedFilesSection,
   SECUREFLOW_COMMENT_MARKER,
   type ScanReportFinding,
 } from "@/lib/github/scan-report";
@@ -1442,6 +1443,7 @@ export async function runPullRequestScan({
         totalFindings: enrichedFindings.length,
         inlineCount: inlineComments.length,
         coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        unscannedFiles: unscannedFilesList,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
         rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         previouslyDismissedCount: suppressedFindings.length,
@@ -1543,6 +1545,11 @@ export async function runPullRequestScan({
           ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
           : "";
 
+      const unscannedSummary =
+        unscannedFilesList && unscannedFilesList.length > 0
+          ? renderUnscannedFilesSection(unscannedFilesList).trimEnd()
+          : null;
+
       const emptyBody = formatZeroScanComment(zeroReason ?? "no changed files", {
         commitSha: pullRequest.head?.sha,
         cleanDismissedNotice,
@@ -1552,7 +1559,9 @@ export async function runPullRequestScan({
           scanResult.defaultSkippedCount && scanResult.defaultSkippedCount > 0
             ? `ℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
             : undefined,
-        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        coverageNotice:
+          [budgetNotice, coverageNotice, unscannedSummary].filter(Boolean).join("\n\n") ||
+          undefined,
       });
 
       assertExecution();
@@ -1581,6 +1590,7 @@ export async function runPullRequestScan({
         ruleSuppressedCount: ruleSuppressedFindings.length,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         defaultSkippedCount: scanResult.defaultSkippedCount,
+        unscannedFiles: unscannedFilesList,
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
         coverageNotice:
