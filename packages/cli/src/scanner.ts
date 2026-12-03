@@ -422,6 +422,92 @@ export interface FileScanResult {
   skipped?: string | undefined;
 }
 
+const HARDCODED_SECRET_PATTERNS: ReadonlyArray<{
+  ruleId: string;
+  label: string;
+  pattern: RegExp;
+}> = [
+  {
+    ruleId: "hardcoded-aws-key",
+    label: "hardcoded AWS access key",
+    pattern: /\bAKIA[0-9A-Z]{16}\b/,
+  },
+  {
+    ruleId: "hardcoded-github-token",
+    label: "hardcoded GitHub token",
+    pattern: /\b(?:(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{30,})\b/,
+  },
+  {
+    ruleId: "hardcoded-stripe-key",
+    label: "hardcoded Stripe secret key",
+    pattern: /\b(?:sk|rk)_live_[A-Za-z0-9]{20,}\b/,
+  },
+  {
+    ruleId: "hardcoded-slack-token",
+    label: "hardcoded Slack token",
+    pattern: /\bxox[baprs]-[0-9A-Za-z-]{20,}\b/,
+  },
+  {
+    ruleId: "hardcoded-groq-key",
+    label: "hardcoded Groq API key",
+    pattern: /\bgsk_[A-Za-z0-9]{32,}\b/,
+  },
+  {
+    ruleId: "hardcoded-private-key",
+    label: "hardcoded private key material",
+    pattern: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/,
+  },
+];
+
+const PLACEHOLDER_VALUE_HINTS =
+  /placeholder|dummy|fake|example|sample|mock|not[-_]?a[-_]?real|your[-_]?(?:api[-_]?key|token|secret)/i;
+
+/**
+ * Detects high-confidence hardcoded secret literals directly in source files
+ * so staged commits containing exposed credentials are blocked offline before history pollution (#2364).
+ */
+export function findHardcodedSecrets(filePath: string, content: string): Violation[] {
+  const lowerPath = filePath.toLowerCase();
+  if (
+    lowerPath.endsWith(".md") ||
+    lowerPath.endsWith(".mdx") ||
+    lowerPath.includes(".env.example") ||
+    lowerPath.includes(".env.sample")
+  ) {
+    return [];
+  }
+
+  const violations: Violation[] = [];
+  const lines = content.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i] ?? "";
+    const trimmed = rawLine.trim();
+    if (!trimmed || PLACEHOLDER_VALUE_HINTS.test(trimmed)) continue;
+
+    for (const spec of HARDCODED_SECRET_PATTERNS) {
+      const match = spec.pattern.exec(trimmed);
+      if (!match) continue;
+      const token = match[0];
+      if (isBenignSecretCandidate(token)) continue;
+
+      const maskedText =
+        token.length > 10 ? trimmed.replace(token, `${token.slice(0, 8)}***`) : trimmed;
+
+      violations.push({
+        line: i + 1,
+        text: maskedText,
+        reason: spec.label,
+        severity: "CRITICAL",
+        ruleId: spec.ruleId,
+      });
+      break;
+    }
+  }
+
+  return violations;
+}
+
 export interface ScanFileOptions extends InlineSuppressionOptions {
   customRules?: CompiledCustomRule[] | undefined;
 }
@@ -451,6 +537,12 @@ export function scanFile(
   }
 
   const rawViolations = findSecretLogging(content);
+  for (const hs of findHardcodedSecrets(path, content)) {
+    const alreadyOnLine = rawViolations.some((v) => v.line === hs.line && v.ruleId === hs.ruleId);
+    if (!alreadyOnLine) {
+      rawViolations.push(hs);
+    }
+  }
   // QNX buildfiles, toolchain scripts and CI jobs (#2212)
   rawViolations.push(...scanQnxBuildFile(path, content));
   // CI workflow security rules (#2002)
