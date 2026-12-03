@@ -1731,7 +1731,6 @@ export interface operations {
   "explainFindingStream": paths["/api/findings/{id}/explain-stream"]["get"];
   "syncRepositories": paths["/api/repositories/sync"]["post"];
   "getLeaderboard": paths["/api/leaderboard"]["get"];
-  "exportAuditLogs": paths["/api/admin/export"]["get"];
   "getWebhookDelivery": paths["/api/admin/webhooks"]["get"];
   "redeliverWebhookDelivery": paths["/api/admin/webhooks/{id}/redeliver"]["post"];
   "ingestGitLabWebhook": paths["/api/webhooks/gitlab"]["post"];
