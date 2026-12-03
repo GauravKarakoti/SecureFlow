@@ -454,7 +454,7 @@ function createMockPrismaClient() {
             codeScanningEnabled: false,
             codeScanningWarning: null,
             createdAt: new Date("2026-01-01T00:00:00.000Z"),
-            pullRequests: [{ status: "OPEN" }],
+            pullRequests: [{ status: "OPEN", scans: [] }],
           },
         ];
       }
@@ -555,6 +555,8 @@ function createMockPrismaClient() {
 
     // Generic fallback responses
     if (method === "count") return 0;
+    if (method === "aggregate")
+      return { _avg: { riskScore: 0 }, _count: 0, _sum: { riskScore: 0 } };
     if (method?.startsWith("findMany") || method === "groupBy") return [];
     if (method === "deleteMany") return { count: 0 };
     return { id: "mock-id" };
@@ -568,7 +570,7 @@ function createMockPrismaClient() {
             ? operation(new Proxy({}, handler))
             : Promise.all(operation);
       }
-      if (prop === "then") return undefined;
+      if (prop === "then" || prop === "$extends") return undefined;
 
       return new Proxy(() => {}, {
         apply(targetApply, thisArg, argumentsList) {
@@ -827,7 +829,7 @@ export function handlePrismaQueryEvent(
  */
 export function withFindingEncryption(client: any): any {
   if (!client || typeof client.$extends !== "function") {
-    return withFindingEncryption(client);
+    return client;
   }
 
   return client.$extends({

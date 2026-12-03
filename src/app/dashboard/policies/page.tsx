@@ -67,9 +67,9 @@ export default async function PoliciesPage() {
           </div>
           <CardDescription>
             Your active rules below are compiled dynamically into this execution guardrail for the
-            agent scope: <strong className="text-white">{userEmail}</strong>.
+            agent scope: <strong className="text-foreground">{userEmail}</strong>.
             {!armoriqConfigured && (
-              <span className="mt-1 block text-xs text-amber-500/80">
+              <span className="mt-1 block text-xs text-amber-800 dark:text-amber-400">
                 ArmorIQ cloud enforcement is inactive — set <code>ARMORIQ_API_KEY</code> (from{" "}
                 <a
                   href="https://dev.armoriq.ai"
@@ -85,7 +85,7 @@ export default async function PoliciesPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <pre className="text-xs p-4 bg-black/50 rounded-lg border border-white/10 text-muted-foreground overflow-x-auto">
+          <pre className="text-xs p-4 bg-muted text-foreground rounded-lg border border-border overflow-x-auto">
             {JSON.stringify(compiledPolicy, null, 2)}
           </pre>
         </CardContent>
