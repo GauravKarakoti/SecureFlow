@@ -166,3 +166,12 @@ export function resolvePolicyDependencyGraph<T extends PolicyGraphNode>(
     missingDependencies,
   };
 }
+
+import { validatePolicyPackGraph, type PolicyPackDescriptor } from "./pack-validator";
+
+/**
+ * Validate policy pack prerequisites, disabled dependencies, and cycles (#2376).
+ */
+export function validatePackActivationPlan(packs: readonly PolicyPackDescriptor[]) {
+  return validatePolicyPackGraph(packs);
+}
