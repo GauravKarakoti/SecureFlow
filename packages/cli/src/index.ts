@@ -216,6 +216,10 @@ Options:
   --concurrency <num>    Number of concurrent file scan workers (default: CPU count)
   --baseline [file]      Path to baseline file to suppress legacy findings (default: .secureflow-baseline.json)
   --staged               Scan only the staged diff (blocks commits on secrets at configured severity)
+  --ai                   Allow hosted AI API scan during --staged hook checks
+  --fail-closed          Block scan/commit if the hosted API is unreachable (default: fail-open)
+  --husky                Install/uninstall hook in .husky/pre-commit
+  --git-hooks            Install/uninstall hook in .git/hooks/pre-commit
   --init                 Initialize SecureFlow (interactive wizard for git hooks, .secureflow.json, and .secureflowignore)
   --validate [file]      Validate configuration files against schema
   --force, -f            Overwrite existing configuration files without confirmation
@@ -316,9 +320,26 @@ function reportAiFinding(finding: AiFinding): void {
   console.error(`  -> ${finding.description}`);
 }
 
-async function runAiScanIfAvailable(stagedForAi: StagedFileForAiScan[]): Promise<AiFinding[]> {
+class ApiUnreachableFailClosedError extends Error {
+  constructor(cause?: unknown) {
+    super("Hosted AI scan API is unreachable and fail-closed mode is enabled.", { cause });
+    this.name = "ApiUnreachableFailClosedError";
+  }
+}
+
+function isEnvFlagEnabled(val: string | undefined): boolean {
+  if (!val) return false;
+  const normalized = val.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
+}
+
+async function runAiScanIfAvailable(
+  stagedForAi: StagedFileForAiScan[],
+  options: { failClosed?: boolean } = {},
+): Promise<AiFinding[]> {
   const isStagedMode = process.argv.includes("--staged");
-  if (isStagedMode) {
+  const stagedAiRequested = process.argv.includes("--ai");
+  if (isStagedMode && !stagedAiRequested) {
     if (VERBOSE) {
       console.log(
         "ℹ️  [SecureFlow] Pre-commit staged mode: running deterministic local scan without network.",
@@ -337,8 +358,13 @@ async function runAiScanIfAvailable(stagedForAi: StagedFileForAiScan[]): Promise
     return await requestAiFileScan(stagedForAi);
   } catch (err) {
     if (err instanceof NetworkUnavailableError) {
-      if (VERBOSE) {
-        console.warn("⚠️  [SecureFlow] AI scan unreachable -- continuing with local scan only.");
+      if (options.failClosed) {
+        throw new ApiUnreachableFailClosedError(err);
+      }
+      if (!QUIET) {
+        console.warn(
+          "⚠️  [SecureFlow] AI scan unreachable (fail-open default) -- continuing with local scan only.",
+        );
       }
       return [];
     }
@@ -485,6 +511,11 @@ async function main(): Promise<number> {
         process.argv.includes("-y") ||
         process.argv.includes("--yes");
       const dryRun = process.argv.includes("--dry-run");
+      const huskyFlag = process.argv.includes("--husky")
+        ? true
+        : process.argv.includes("--git-hooks") || process.argv.includes("--no-husky")
+          ? false
+          : undefined;
       let severity: string | undefined;
       for (let i = 2; i < process.argv.length; i++) {
         const arg = process.argv[i]!;
@@ -505,6 +536,7 @@ async function main(): Promise<number> {
         force,
         dryRun,
         ...(severity !== undefined ? { severity } : {}),
+        ...(huskyFlag !== undefined ? { husky: huskyFlag } : {}),
       });
       if (result.success) {
         console.log(result.message);
@@ -515,7 +547,15 @@ async function main(): Promise<number> {
       }
     } else if (action === "uninstall") {
       const dryRun = process.argv.includes("--dry-run");
-      const result = await uninstallHook({ dryRun });
+      const huskyFlag = process.argv.includes("--husky")
+        ? true
+        : process.argv.includes("--git-hooks") || process.argv.includes("--no-husky")
+          ? false
+          : undefined;
+      const result = await uninstallHook({
+        dryRun,
+        ...(huskyFlag !== undefined ? { husky: huskyFlag } : {}),
+      });
       if (result.success) {
         console.log(result.message);
         return 0;
@@ -841,6 +881,13 @@ Description:
     return 0;
   }
 
+  if (isEnvFlagEnabled(process.env.SECUREFLOW_SKIP)) {
+    console.warn(
+      "⚠️  [SecureFlow] Scan bypassed via SECUREFLOW_SKIP=1. Remove SECUREFLOW_SKIP to re-enable security checks.",
+    );
+    return 0;
+  }
+
   let format: OutputFormat;
   let outputPath: string | null;
   let customIgnorePath: string | undefined;
@@ -1109,15 +1156,64 @@ Description:
     ? filterBySeverity(fileResults, severityFilter)
     : fileResults;
 
+  let configBlockOn: FailOnSeverity | null = null;
+  let configFailClosed = false;
+  const configPath =
+    customConfigPath || (repoRoot ? path.join(repoRoot, ".secureflow.json") : ".secureflow.json");
+  if (fs.existsSync(configPath)) {
+    try {
+      const parsedConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+      if (typeof parsedConfig?.gate?.failClosed === "boolean") {
+        configFailClosed = parsedConfig.gate.failClosed;
+      } else if (typeof parsedConfig?.failClosed === "boolean") {
+        configFailClosed = parsedConfig.failClosed;
+      }
+      const blockOn = parsedConfig?.gate?.blockOn;
+      if (typeof blockOn === "string") {
+        const upper = blockOn.toUpperCase();
+        if (
+          upper === "CRITICAL" ||
+          upper === "HIGH" ||
+          upper === "MEDIUM" ||
+          upper === "LOW" ||
+          upper === "NONE"
+        ) {
+          configBlockOn = upper as FailOnSeverity;
+        }
+      }
+    } catch {
+      // Ignored here
+    }
+  }
+
+  const failClosedMode =
+    process.argv.includes("--fail-closed") ||
+    isEnvFlagEnabled(process.env.SECUREFLOW_FAIL_CLOSED) ||
+    configFailClosed;
+
   const aiSpinner =
     format === "text" && stagedForAi.length > 0 && !QUIET
       ? new TerminalSpinner("Running AI security inspection").start()
       : null;
-  const aiFindings = await runAiScanIfAvailable(stagedForAi);
-  if (aiSpinner) {
-    aiSpinner.succeed(
-      `AI inspection completed (${aiFindings.length} finding${aiFindings.length === 1 ? "" : "s"})`,
-    );
+  let aiFindings: AiFinding[];
+  try {
+    aiFindings = await runAiScanIfAvailable(stagedForAi, { failClosed: failClosedMode });
+    if (aiSpinner) {
+      aiSpinner.succeed(
+        `AI inspection completed (${aiFindings.length} finding${aiFindings.length === 1 ? "" : "s"})`,
+      );
+    }
+  } catch (err) {
+    if (err instanceof ApiUnreachableFailClosedError) {
+      if (aiSpinner) {
+        aiSpinner.fail("Hosted AI scan API unreachable (fail-closed)");
+      }
+      console.error(
+        "❌ [SecureFlow] Hosted AI scan API is unreachable and fail-closed mode is enabled (--fail-closed / SECUREFLOW_FAIL_CLOSED=1). Blocking operation.",
+      );
+      return hasFailOnFlag ? 2 : 1;
+    }
+    throw err;
   }
 
   if (!noCache && newlyAnalyzed.length > 0) {
@@ -1201,30 +1297,7 @@ ${textOutput}`);
     );
   }
 
-  let configBlockOn: FailOnSeverity | null = null;
-  const configPath =
-    customConfigPath || (repoRoot ? path.join(repoRoot, ".secureflow.json") : ".secureflow.json");
-  if (fs.existsSync(configPath)) {
-    try {
-      const parsedConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-      const blockOn = parsedConfig?.gate?.blockOn;
-      if (typeof blockOn === "string") {
-        const upper = blockOn.toUpperCase();
-        if (
-          upper === "CRITICAL" ||
-          upper === "HIGH" ||
-          upper === "MEDIUM" ||
-          upper === "LOW" ||
-          upper === "NONE"
-        ) {
-          configBlockOn = upper as FailOnSeverity;
-        }
-      }
-    } catch {
-      // Ignored here
-    }
-  }
-
+  // configBlockOn already resolved above before AI scan execution
   const activeThreshold = failOnThreshold ?? configBlockOn ?? parseFailOnArg();
   const allLocalViolations = fileResults.flatMap((r) => r.violations);
   const normalizedViolations = allLocalViolations.map((v) =>
