@@ -1501,3 +1501,16 @@ export function isValidExpiryDate(dateStr: string): boolean {
     date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
   );
 }
+
+export {
+  SECUREFLOW_YAML_FILE,
+  secureFlowYamlSchema,
+  parseSecureFlowYaml,
+  validateSecureFlowYaml,
+  type YamlValidationErrorCode,
+  type YamlValidationError,
+  type YamlMinSeverity,
+  type NormalizedSecureFlowYamlConfig,
+  type ParseSecureFlowYamlResult,
+  type SecureFlowYamlInput,
+} from "./yaml-config.js";

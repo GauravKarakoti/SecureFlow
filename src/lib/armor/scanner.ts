@@ -17,6 +17,7 @@ import {
   type RenderDiffOptions,
 } from "./diff";
 import { maskIngressFileContent } from "./secret-masking";
+import { filterNoisySecretFindings } from "./secret-entropy";
 import { runDeterministicPrecheck, mergePrecheckWithLlmFindings } from "./precheck";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
 import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
@@ -1187,3 +1188,12 @@ export {
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
 export const scanner = new ArmorIQScanner();
+
+/**
+ * Filter low-entropy / placeholder secret findings using deterministic entropy heuristics (#2375).
+ */
+export function sanitizeScannerSecretFindings<
+  T extends { type: string; codeSnippet: string; fileLocation: string },
+>(findings: readonly T[], minEntropy?: number) {
+  return filterNoisySecretFindings(findings, { minEntropy });
+}
