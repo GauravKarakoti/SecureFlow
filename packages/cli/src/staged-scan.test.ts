@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { execFileSync } from "child_process";
+import { execFileSync, spawnSync } from "child_process";
 import {
   getStagedDiffLineNumbers,
   getStagedFiles,
@@ -28,26 +28,27 @@ function initGitRepo(dir: string): void {
   runGit(["config", "user.email", "committer@secureflow.io"], dir);
 }
 
-function runCli(args: string[], cwd: string): { status: number; stdout: string; stderr: string } {
-  try {
-    const stdout = execFileSync(process.execPath, [BIN_PATH, ...args], {
-      cwd,
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        CI: "true",
-        NO_COLOR: "1",
-      },
-    });
-    return { status: 0, stdout, stderr: "" };
-  } catch (err: any) {
-    return {
-      status: err.status ?? 1,
-      stdout: err.stdout?.toString() ?? "",
-      stderr: err.stderr?.toString() ?? "",
-    };
-  }
+function runCli(
+  args: string[],
+  cwd: string,
+  extraEnv: Record<string, string | undefined> = {},
+): { status: number; stdout: string; stderr: string } {
+  const res = spawnSync(process.execPath, [BIN_PATH, ...args], {
+    cwd,
+    encoding: "utf-8",
+    stdio: ["pipe", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      CI: "true",
+      NO_COLOR: "1",
+      ...extraEnv,
+    },
+  });
+  return {
+    status: res.status ?? 1,
+    stdout: res.stdout ?? "",
+    stderr: res.stderr ?? "",
+  };
 }
 
 describe("Staged Diff Scanning and Git Hook Integration (#2020)", () => {
@@ -256,6 +257,87 @@ describe("Staged Diff Scanning and Git Hook Integration (#2020)", () => {
       const uninstallRes = await uninstallHook({ cwd: tempDir });
       expect(uninstallRes.success).toBe(true);
       expect(fs.existsSync(hookFile)).toBe(false);
+    });
+
+    it("supports SECUREFLOW_SKIP=1 explicit logged bypass and fails open or closed cleanly when API is unreachable (#2364)", () => {
+      initGitRepo(tempDir);
+      const secretFile = path.join(tempDir, "leak.ts");
+      const fakeStripeKey = ["sk", "live", "51H8abcdef1234567890abcdef12"].join("_");
+      fs.writeFileSync(secretFile, `const stripeKey = '${fakeStripeKey}';\n`);
+      runGit(["add", "leak.ts"], tempDir);
+
+      // Staged hardcoded secret blocks without bypass
+      const blocked = runCli(["scan", "--staged"], tempDir);
+      expect(blocked.status).toBe(1);
+      expect(blocked.stderr).toContain("SecureFlow blocked this commit");
+
+      // SECUREFLOW_SKIP=1 bypasses with an explicit log message
+      const bypassed = runCli(["scan", "--staged"], tempDir, { SECUREFLOW_SKIP: "1" });
+      expect(bypassed.status).toBe(0);
+      expect(bypassed.stderr).toContain("SECUREFLOW_SKIP=1");
+
+      // Clean file with --staged --ai pointing at unreachable API:
+      // fails open by default with a clear warning, or blocks when --fail-closed is enabled.
+      fs.writeFileSync(secretFile, "export const safeValue = 123;\n");
+      runGit(["add", "leak.ts"], tempDir);
+
+      const failOpenRes = runCli(["scan", "--staged", "--ai"], tempDir, {
+        SECUREFLOW_API_URL: "http://127.0.0.1:1",
+      });
+      expect(failOpenRes.status).toBe(0);
+      expect(failOpenRes.stderr).toContain("AI scan unreachable");
+
+      const failClosedRes = runCli(
+        ["scan", "--staged", "--ai", "--fail-closed", "--no-cache"],
+        tempDir,
+        {
+          SECUREFLOW_API_URL: "http://127.0.0.1:1",
+        },
+      );
+      expect(failClosedRes.status).toBe(1);
+      expect(failClosedRes.stderr).toContain("fail-closed");
+    });
+
+    it("executes pre-commit hook via actual git commit to block secrets and allow clean commits (#2364)", async () => {
+      initGitRepo(tempDir);
+      const hooksDir = getGitHooksDir(tempDir);
+      const hookPath = path.join(hooksDir, "pre-commit");
+      fs.mkdirSync(hooksDir, { recursive: true });
+
+      // Write hook via installHook, injecting local node bin in hook env so git commit resolves compiled CLI
+      const installRes = await installHook({ cwd: tempDir });
+      expect(installRes.success).toBe(true);
+      const hookContent = fs.readFileSync(hookPath, "utf-8");
+      const wrappedHook = hookContent
+        .replace("# <<< SecureFlow pre-commit hook", "")
+        .replace(
+          "if command -v secureflow-cli",
+          `if [ -z "\${SECUREFLOW_TEST_NODE:-}" ]; then SECUREFLOW_TEST_NODE="${process.execPath}"; fi\n"${process.execPath}" "${BIN_PATH}" scan --staged || exit $?\nexit 0\n# <<< SecureFlow pre-commit hook\nif false`,
+        );
+      fs.writeFileSync(hookPath, wrappedHook, { mode: 0o755 });
+
+      const secretFile = path.join(tempDir, "creds.ts");
+      fs.writeFileSync(secretFile, "console.log(process.env.AWS_SECRET_ACCESS_KEY);\n");
+      runGit(["add", "creds.ts"], tempDir);
+
+      // Real `git commit` must be blocked by the hook
+      let commitFailed = false;
+      try {
+        execFileSync("git", ["commit", "-m", "leak"], { cwd: tempDir, stdio: "pipe" });
+      } catch {
+        commitFailed = true;
+      }
+      expect(commitFailed).toBe(true);
+
+      // Clean change commits cleanly through the hook
+      fs.writeFileSync(secretFile, "export const clean = true;\n");
+      runGit(["add", "creds.ts"], tempDir);
+      const okOut = execFileSync("git", ["commit", "-m", "clean commit"], {
+        cwd: tempDir,
+        encoding: "utf-8",
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      expect(okOut).toContain("clean commit");
     });
   });
 });
