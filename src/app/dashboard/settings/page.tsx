@@ -14,6 +14,7 @@ import {
   getWeeklyDigestPreference,
   getNotificationPreferences,
 } from "@/lib/actions/settings";
+import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,7 @@ export default async function SettingsPage() {
     initialOutboundWebhooks,
     initialWeeklyDigestEnabled,
     initialNotificationPreferences,
+    initialChatAlertChannels,
   ] = await Promise.all([
     getChatWebhookStatus(),
     getSlackWebhook(),
@@ -49,6 +51,7 @@ export default async function SettingsPage() {
     getOutboundWebhooks(),
     getWeeklyDigestPreference(),
     getNotificationPreferences(),
+    getChatAlertChannels(),
   ]);
 
   return (
@@ -65,6 +68,7 @@ export default async function SettingsPage() {
       canManageWebhooks={canManageWebhooks}
       canEditSettings={canEditSettings}
       canManageTokens={canManageTokens}
+      initialChatAlertChannels={initialChatAlertChannels}
     />
   );
 }

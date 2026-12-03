@@ -19,7 +19,9 @@ This document is a deep dive on selected HTTP routes under `src/app/api/`, inclu
    - [Asynchronous SBOM Scan — `POST /api/sbom/scan`](#6-asynchronous-sbom-scan--apisbomscan)
    - [SBOM Scan Status — `GET /api/sbom/scan/status/[jobId]`](#7-sbom-scan-status--apisbomscanstatusjobid)
    - [Real-Time Voice Alerts Stream — `GET /api/voice-alerts/stream`](#8-real-time-voice-alerts-stream--apivoice-alertsstream)
-   - [System Health Check — `GET /api/health`](#9-system-health-check--apihealth)
+   - [Liveness Probe — `GET /api/health`](#9-liveness-probe--apihealth)
+   - [Readiness Probe — `GET /api/ready`](#10-readiness-probe--apiready)
+   - [Authenticated Component Status — `GET /api/status`](#11-authenticated-component-status--apistatus)
    - [Paginated Findings List — `GET /api/findings`](#10-paginated-findings-list--apifindings)
    - [Paginated Audit Log — `GET /api/audit`](#11-paginated-audit-log--apiaudit)
 6. [Type Reference](#type-reference)
@@ -1077,19 +1079,73 @@ eventSource.onerror = (err) => {
 
 ---
 
-### 9. System Health Check — `GET /api/health`
+### 9. Liveness Probe — `GET /api/health`
 
-Performs readiness and dependency health checks (PostgreSQL connectivity, Redis connection if configured, and Groq LLM availability). Used for container `HEALTHCHECK` and Kubernetes liveness/readiness probes.
+Lightweight liveness probe for Docker (`HEALTHCHECK`), `docker-compose`, and Kubernetes `livenessProbe`. Confirms only that the Node.js/Next.js HTTP server process is responsive, with zero dependency checks.
 
 - **URL**: `/api/health`
 - **Method**: `GET`
-- **Authentication**: None required (public monitoring probe). Signed-in admins receive additional component diagnostics without sensitive secrets.
+- **Authentication**: Excluded (public liveness probe, exempt from rate limiting).
+
+#### Response: Alive (`200 OK`)
+
+```json
+{
+  "status": "ok"
+}
+```
+
+---
+
+### 10. Readiness Probe — `GET /api/ready`
+
+Lightweight readiness probe for Kubernetes `readinessProbe` and Docker Compose. Verifies that required environment variables (`DATABASE_URL` and `AUTH_SECRET`, supporting `*_FILE` mounted secrets) are present and executes a cheap `SELECT 1` database check via Prisma with a 5-second timeout.
+
+- **URL**: `/api/ready`
+- **Method**: `GET`
+- **Authentication**: Excluded (public readiness probe, exempt from rate limiting).
+
+#### Response: Ready (`200 OK`)
+
+```json
+{
+  "status": "ready",
+  "checks": {
+    "env": "ok",
+    "database": "ok"
+  }
+}
+```
+
+#### Response: Not Ready (`503 Service Unavailable`)
+
+Returned when PostgreSQL is unreachable or required environment variables are missing:
+
+```json
+{
+  "status": "not_ready",
+  "checks": {
+    "env": "ok",
+    "database": "error"
+  }
+}
+```
+
+> 🛡️ **Security Safeguard**: Neither `/api/health` nor `/api/ready` ever exposes secrets, environment values, package versions, hostnames, driver stack traces, or database connection strings.
+
+---
+
+### 11. Authenticated Component Status — `GET /api/status`
+
+Performs per-component diagnostics (PostgreSQL connectivity, Redis connection if configured, and Groq LLM availability) for the `/dashboard/status` UI.
+
+- **URL**: `/api/status`
+- **Method**: `GET`
+- **Authentication**: Required (NextAuth session; returns `401 Unauthorized` when unauthenticated).
 - **Query parameters**:
-  - `stream` (optional boolean): When `true` (or when `Accept: text/event-stream` is requested), opens a Server-Sent Events stream emitting health updates every 10 seconds.
+  - `stream` (optional boolean): When `true` (or when `Accept: text/event-stream` is requested), opens a Server-Sent Events stream emitting status updates every 10 seconds.
 
 #### Response: Healthy (`200 OK`)
-
-Returned when all critical infrastructure dependencies are operational:
 
 ```json
 {
@@ -1118,8 +1174,6 @@ Returned when all critical infrastructure dependencies are operational:
 
 #### Response: Unhealthy / Outage (`503 Service Unavailable`)
 
-Returned when any required dependency (such as PostgreSQL) is unreachable or down:
-
 ```json
 {
   "status": "down",
@@ -1144,8 +1198,6 @@ Returned when any required dependency (such as PostgreSQL) is unreachable or dow
   ]
 }
 ```
-
-> 🛡️ **Security Safeguard**: Internal driver error messages and connection strings are stripped from anonymous health responses to prevent information leakage to unauthenticated probes.
 
 ---
 

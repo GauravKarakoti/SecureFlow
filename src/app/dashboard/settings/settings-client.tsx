@@ -53,7 +53,9 @@ import {
 import WebhookConfigCard from "@/components/settings/webhook-config-card";
 import ApiTokensCard from "@/components/settings/api-tokens-card";
 import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
+import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
 import { type OutboundWebhookView } from "@/lib/actions/settings";
+import { type ChatAlertChannelView } from "@/lib/actions/chat-alert-channels";
 
 const subscribeToOrigin = () => () => {};
 const getBrowserOrigin = () => window.location.origin;
@@ -111,6 +113,7 @@ export default function SettingsClient({
   initialRepositories = [],
   initialApiTokens = [],
   initialOutboundWebhooks = [],
+  initialChatAlertChannels = [],
   initialWeeklyDigestEnabled = true,
   initialNotificationPreferences = {
     notifyOnAssignment: true,
@@ -128,6 +131,7 @@ export default function SettingsClient({
   initialRepositories?: RepoBadgeSetting[];
   initialApiTokens?: ApiTokenItem[];
   initialOutboundWebhooks?: OutboundWebhookView[];
+  initialChatAlertChannels?: ChatAlertChannelView[];
   initialWeeklyDigestEnabled?: boolean;
   initialNotificationPreferences?: NotificationPreferencesDto;
   canManageWebhooks?: boolean;
@@ -621,6 +625,9 @@ export default function SettingsClient({
 
       {/* ── Inbound VCS Webhook Configuration (GitLab & Bitbucket) ── */}
       <WebhookConfigCard />
+
+      {/* ── Multi-Channel Chat Alerts (Slack, Discord, Microsoft Teams) (#2357) ── */}
+      <ChatAlertChannelsCard initialChannels={initialChatAlertChannels} />
 
       {/* ── Chat Alerts Integration (Slack & Discord) ── */}
       <Card className="glass-card">

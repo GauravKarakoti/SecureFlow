@@ -15,13 +15,40 @@ export function getScanModelChain(configured?: string): string[] {
 
 export const DEFAULT_DIFF_FILE_MAX_CHARS = 50_000;
 export const DEFAULT_DIFF_CHUNK_MAX_CHARS = 32_000;
+export const DEFAULT_DIFF_CHUNK_MAX_TOKENS = 8_000;
+export const DEFAULT_SCAN_CHUNK_CONCURRENCY = 3;
+export const MAX_SCAN_CHUNK_CONCURRENCY = 10;
+
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number(raw?.trim());
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
 
 export function resolveDiffFileMaxChars(configured?: string): number {
-  const n = Number((configured ?? process.env.DIFF_FILE_MAX_CHARS)?.trim());
-  return Number.isInteger(n) && n > 0 ? n : DEFAULT_DIFF_FILE_MAX_CHARS;
+  return parsePositiveInt(
+    configured ?? process.env.DIFF_FILE_MAX_CHARS,
+    DEFAULT_DIFF_FILE_MAX_CHARS,
+  );
 }
 
 export function resolveDiffChunkMaxChars(configured?: string): number {
-  const n = Number((configured ?? process.env.DIFF_CHUNK_MAX_CHARS)?.trim());
-  return Number.isInteger(n) && n > 0 ? n : DEFAULT_DIFF_CHUNK_MAX_CHARS;
+  return parsePositiveInt(
+    configured ?? process.env.DIFF_CHUNK_MAX_CHARS,
+    DEFAULT_DIFF_CHUNK_MAX_CHARS,
+  );
+}
+
+export function resolveDiffChunkMaxTokens(configured?: string): number {
+  return parsePositiveInt(
+    configured ?? process.env.DIFF_CHUNK_MAX_TOKENS,
+    DEFAULT_DIFF_CHUNK_MAX_TOKENS,
+  );
+}
+
+export function resolveScanChunkConcurrency(configured?: string): number {
+  const parsed = parsePositiveInt(
+    configured ?? process.env.SCAN_CHUNK_CONCURRENCY,
+    DEFAULT_SCAN_CHUNK_CONCURRENCY,
+  );
+  return Math.min(MAX_SCAN_CHUNK_CONCURRENCY, parsed);
 }
