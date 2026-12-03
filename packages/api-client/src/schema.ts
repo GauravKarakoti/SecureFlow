@@ -922,6 +922,36 @@ export interface paths {
       };
     };
   };
+  "/api/audit/export": {
+    "get": {
+      parameters: {
+        query?: {
+          "format"?: "csv" | "json";
+          "action"?: string;
+          "decision"?: string;
+          "q"?: string;
+          "from"?: string;
+          "to"?: string;
+          "armoriq"?: string;
+          "sort"?: "newest" | "oldest";
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "text/csv": string;
+            "application/json": Array<Record<string, unknown>>;
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
   "/api/audit/armoriq": {
     "get": {
       parameters: {
@@ -1716,6 +1746,7 @@ export interface operations {
   "compareScans": paths["/api/scans/compare"]["get"];
   "cliScan": paths["/api/cli/scan"]["post"];
   "listAuditLogs": paths["/api/audit"]["get"];
+  "exportAuditLogs": paths["/api/audit/export"]["get"];
   "getArmorIqAudit": paths["/api/audit/armoriq"]["get"];
   "postArmorIqAudit": paths["/api/audit/armoriq"]["post"];
   "exportCompliance": paths["/api/compliance/export"]["get"];
