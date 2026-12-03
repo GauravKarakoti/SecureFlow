@@ -90,6 +90,7 @@ import { getActivePoliciesForUser } from "@/lib/policies/policy-cache";
 import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
+import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { publishVoiceAlert } from "@/lib/voice-alert-events";
 import {
   dispatchOutboundWebhooksForUser,
@@ -1775,6 +1776,17 @@ export async function runPullRequestScan({
             prNumber: pullRequest.number,
             findings: enrichedFindings,
             currentScanResultId: (persistedScanRecord as any)?.id,
+          });
+
+          // Multi-channel chat alerts (Slack, Discord, Teams) matching channel minSeverity (#2357)
+          await dispatchScanChatAlerts({
+            scanJobId: `webhook-${deliveryId || Date.now()}`,
+            deliveryId,
+            correlationId,
+            userId,
+            repositoryFullName: repository.full_name,
+            prNumber: pullRequest.number,
+            findings: enrichedFindings,
           });
 
           if (decision === "BLOCKED") {

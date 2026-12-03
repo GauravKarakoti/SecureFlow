@@ -156,6 +156,7 @@ import {
 import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
+import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { activeSuppressionWhere, handleExpiredDismissals } from "../triage/expiry-server";
 import {
   assignFindingsToHunks,
@@ -1932,6 +1933,17 @@ export async function processScanJob(
         prNumber,
         findings: enrichedFindings,
         currentScanResultId: createdScanResult?.id,
+      });
+
+      // Dispatch multi-channel chat alerts (Slack, Discord, Teams) matching channel minSeverity (#2357)
+      await dispatchScanChatAlerts({
+        scanJobId,
+        deliveryId: data.deliveryId,
+        correlationId,
+        userId,
+        repositoryFullName,
+        prNumber,
+        findings: enrichedFindings,
       });
     } catch (err) {
       options.assertExecution?.();
