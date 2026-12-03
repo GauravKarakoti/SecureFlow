@@ -19,11 +19,13 @@ import prisma from "@/lib/prisma";
 import { withRateLimit, TIERS } from "@/lib/middleware/rate-limit";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { streamCsv } from "@/lib/utils/csv-stream";
+import { streamJson } from "@/lib/utils/json-stream";
 import { exportResponse } from "@/lib/utils/export-response";
+import { decryptFinding } from "@/lib/security/finding-encryption";
 import {
   buildFindingsWhere,
+  buildFindingsWhereContext,
   fromSearchParams,
-  groupFingerprintsByStatus,
   type FindingSort,
   type FindingStatus,
 } from "@/lib/findings/query";
@@ -167,9 +169,10 @@ export function buildExportPageWhere(
 
 /** One finding (as loaded below) → one export row. */
 export function toFindingsExportRow(
-  finding: any,
+  rawFinding: any,
   byKey: Map<string, TriageEntry>,
 ): Record<(typeof FINDINGS_EXPORT_COLUMNS)[number], unknown> {
+  const finding = decryptFinding(rawFinding);
   const pullRequest = finding.scanResult?.pullRequest;
   const repositoryId = pullRequest?.repositoryId;
   const triage = repositoryId ? byKey.get(triageKey(repositoryId, finding.fingerprint)) : undefined;
@@ -315,97 +318,7 @@ export async function fetchExportBatch(
   };
 }
 
-/**
- * Stream findings rows as a JSON array (`[...]`), preventing memory exhaustion
- * and freezing on large exports.
- */
-export function streamJson<TCursor>(
-  fetchPage: (
-    cursor: TCursor | null,
-    take: number,
-  ) => Promise<{
-    rows: Record<string, unknown>[];
-    nextCursor: TCursor | null;
-  }>,
-  options: {
-    batchSize?: number;
-    maxRows?: number;
-    onComplete?: (rowCount: number) => void;
-  } = {},
-): ReadableStream<Uint8Array> {
-  const {
-    batchSize = FINDINGS_EXPORT_BATCH_SIZE,
-    maxRows = MAX_FINDINGS_EXPORT_ROWS,
-    onComplete,
-  } = options;
-
-  const encoder = new TextEncoder();
-  let cursor: TCursor | null = null;
-  let emitted = 0;
-  let started = false;
-  let done = false;
-
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      if (done) return;
-
-      try {
-        const remaining = maxRows - emitted;
-        if (remaining <= 0) {
-          done = true;
-          if (!started) {
-            controller.enqueue(encoder.encode("[]\n"));
-          } else {
-            controller.enqueue(encoder.encode("\n]\n"));
-          }
-          onComplete?.(emitted);
-          controller.close();
-          return;
-        }
-
-        const take = Math.min(batchSize, remaining);
-        const page = await fetchPage(cursor, take);
-        const rows = page.rows ?? [];
-
-        if (rows.length === 0) {
-          done = true;
-          if (!started) {
-            controller.enqueue(encoder.encode("[]\n"));
-          } else {
-            controller.enqueue(encoder.encode("\n]\n"));
-          }
-          onComplete?.(emitted);
-          controller.close();
-          return;
-        }
-
-        const chunks: string[] = [];
-        for (let i = 0; i < rows.length; i++) {
-          if (!started && i === 0) {
-            chunks.push(`[\n  ${JSON.stringify(rows[i])}`);
-          } else {
-            chunks.push(`,\n  ${JSON.stringify(rows[i])}`);
-          }
-        }
-        started = true;
-        controller.enqueue(encoder.encode(chunks.join("")));
-
-        emitted += rows.length;
-        cursor = page.nextCursor;
-
-        if (page.nextCursor === null || rows.length < take || emitted >= maxRows) {
-          done = true;
-          controller.enqueue(encoder.encode("\n]\n"));
-          onComplete?.(emitted);
-          controller.close();
-        }
-      } catch (error) {
-        done = true;
-        controller.error(error);
-      }
-    },
-  });
-}
+export { streamJson };
 
 async function handler(req: NextRequest) {
   const session = await auth();
@@ -419,15 +332,9 @@ async function handler(req: NextRequest) {
   const query = fromSearchParams(searchRecord);
   const sort = query.sort;
 
-  const { suppressedFingerprints, byKey } = await getUserTriage(userId);
-  const filter = buildFindingsWhere(
-    {
-      userId,
-      dismissedFingerprints: suppressedFingerprints,
-      fingerprintsByStatus: groupFingerprintsByStatus(byKey),
-    },
-    query,
-  );
+  const triage = await getUserTriage(userId);
+  const { byKey } = triage;
+  const filter = buildFindingsWhere(buildFindingsWhereContext(userId, triage), query);
 
   const format = req.nextUrl.searchParams.get("format")?.toLowerCase();
 
