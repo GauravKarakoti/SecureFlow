@@ -10,6 +10,8 @@ import {
 } from "@/lib/policies/export-import";
 import { invalidatePolicyCache } from "@/lib/policies/policy-cache";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 /**
  * POST /api/policies/import
@@ -19,6 +21,11 @@ async function postHandler(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
     throw new AppError("Unauthorized", 401);
+  }
+
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
+    throw new AppError("Forbidden: Insufficient role permissions to import policies", 403);
   }
 
   const userId = session.user.id;

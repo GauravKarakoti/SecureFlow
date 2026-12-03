@@ -46,6 +46,11 @@ const nextAuthResult = NextAuth({
           image: user.image ?? null,
           githubLogin: user.githubLogin ?? null,
           codename: null,
+          organizationMembership: {
+            create: {
+              role: "OWNER",
+            },
+          },
           roles: {
             create: [
               {
@@ -111,10 +116,15 @@ const nextAuthResult = NextAuth({
       ) {
         const dbUser = await prisma.user.findUnique({
           where: { id: userId },
-          include: { roles: { include: { role: true } } },
+          include: {
+            roles: { include: { role: true } },
+            organizationMembership: { select: { role: true } },
+          },
         });
 
         token.roles = dbUser?.roles.map((r: any) => r.role.name) || [];
+        token.preferredLocale = (dbUser as any)?.preferredLocale ?? token.preferredLocale ?? "en";
+        token.organizationRole = dbUser?.organizationMembership?.role ?? null;
         token.rolesCheckedAt = Date.now();
 
         // Sync codename from database or session payload
@@ -130,7 +140,9 @@ const nextAuthResult = NextAuth({
       // Defer to authConfig jwt callback to handle the GitHub access token refresh
       if (authConfig.callbacks?.jwt) {
         // Pass the updated roles down the chain
-        const finalUser = user ? { ...user, roles: token.roles } : undefined;
+        const finalUser = user
+          ? { ...user, roles: token.roles, preferredLocale: token.preferredLocale, organizationRole: token.organizationRole ?? null }
+          : undefined;
         return authConfig.callbacks.jwt({ ...params, token, user: finalUser });
       }
 
@@ -160,6 +172,7 @@ export const auth = async (...args: any[]) => {
           name: "Mock Admin",
           email: "admin@secureflow.test",
           roles: ["ADMIN", "USER"],
+          organizationRole: "OWNER",
           codename: "Professor",
         },
         expires: new Date(Date.now() + 3600 * 1000).toISOString(),
@@ -171,6 +184,7 @@ export const auth = async (...args: any[]) => {
           name: "Mock User",
           email: "user@secureflow.test",
           roles: ["USER"],
+          organizationRole: "OWNER",
           codename: "Rio",
         },
         expires: new Date(Date.now() + 3600 * 1000).toISOString(),

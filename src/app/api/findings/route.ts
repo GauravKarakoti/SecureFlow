@@ -204,8 +204,15 @@ const getHandler = withErrorHandler(
         repositoryFullName: f.scanResult?.pullRequest?.repository?.fullName ?? "",
         pullRequestNumber: f.scanResult?.pullRequest?.prNumber,
         tag: f.tag ?? (f.isBaseline ? "BASELINE" : null),
-        isBaseline: Boolean(f.isBaseline || f.tag === "BASELINE"),
-        isPostMerge: f.tag === "POST_MERGE",
+        source:
+          f.source ??
+          (f.isBaseline || f.tag === "BASELINE"
+            ? "BASELINE"
+            : f.tag === "POST_MERGE"
+              ? "POST_MERGE"
+              : "PR"),
+        isBaseline: Boolean(f.isBaseline || f.tag === "BASELINE" || f.source === "BASELINE"),
+        isPostMerge: f.tag === "POST_MERGE" || f.source === "POST_MERGE",
       };
     });
 

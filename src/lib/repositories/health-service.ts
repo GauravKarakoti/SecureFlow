@@ -20,6 +20,11 @@ import {
 } from "./health-score";
 import { calculateSecurityGrade, type GradeFindingInput } from "./security-grade";
 import {
+  calculateRiskVelocity,
+  type RiskVelocityReport,
+  type VelocityFindingRecord,
+} from "./risk-velocity";
+import {
   invalidateCachedRepoHealth,
   readCachedRepoHealth,
   writeCachedRepoHealth,
@@ -554,4 +559,14 @@ export async function recalculateRepositoryGradeAfterScan(repositoryId: string):
   } catch {
     // Best-effort cache refresh; next dashboard load will compute fresh data on miss
   }
+}
+
+/**
+ * Compute MTTR percentiles and risk burn-down velocity for a repository (#2380).
+ */
+export function computeRepositoryRiskVelocity(
+  records: readonly VelocityFindingRecord[],
+  options: { windowDays?: number; now?: Date } = {},
+): RiskVelocityReport {
+  return calculateRiskVelocity(records, options);
 }
