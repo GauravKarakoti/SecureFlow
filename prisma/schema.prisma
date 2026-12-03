@@ -105,8 +105,9 @@ model User {
    */
   weeklyDigestEnabled Boolean @default(true)
 
-  digests      SecurityDigest[]
-  findingNotes FindingNote[]
+  organizationMembership OrganizationMember?
+  digests                SecurityDigest[]
+  findingNotes           FindingNote[]
 
   /**
    * In-app notification preferences (#1979). Enabled by default.
@@ -586,6 +587,26 @@ model WebhookDelivery {
   @@index([deliveryId])
   @@index([reasonCode])
   @@map("webhook_deliveries")
+}
+
+enum OrganizationMemberRole {
+  OWNER
+  ADMIN
+  VIEWER
+}
+
+model OrganizationMember {
+  id               String                 @id @default(cuid())
+  organizationSlug String                 @default("default")
+  userId           String                 @unique
+  role             OrganizationMemberRole @default(OWNER)
+  user             User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@unique([organizationSlug, userId])
+  @@index([userId])
+  @@index([organizationSlug, role])
 }
 
 model Role {

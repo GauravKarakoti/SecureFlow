@@ -23,6 +23,8 @@ import {
 import { checkRateLimitDetailed } from "@/lib/redis";
 import { evaluatePromptSafety } from "@/ai/flows/heist-prompt-guard";
 import { scanner, type FileChange, type ScannerPolicy } from "@/lib/armor/scanner";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 export const MAX_SNIPPET_LENGTH = 64 * 1024; // 64 KB
 export const MAX_POLICY_DESC_LENGTH = 2000;
@@ -54,11 +56,18 @@ interface TestPolicyBody {
 }
 
 async function handler(req: NextRequest) {
-  // 1. Authentication check
+  // 1. Authentication & permission check
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
+    return NextResponse.json(
+      { error: "Forbidden: Insufficient permissions to test policies" },
+      { status: 403 },
+    );
   }
 
   // 2. User-scoped rate limit

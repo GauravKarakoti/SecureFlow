@@ -5,6 +5,8 @@ import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { ArmorIQService } from "@/lib/armor/iq";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { PolicyCard } from "./policy-card"; // <-- Import the new Client Component
 import { TestPolicyPanel } from "./test-policy-panel";
 import { PolicyExportImport } from "./policy-export-import";
@@ -22,6 +24,9 @@ export default async function PoliciesPage() {
 
   const userId = session.user.id;
   const userEmail = session.user.email;
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  const canTogglePolicies = can(effectiveUser, null, "policies:toggle");
+  const canEditPolicies = can(effectiveUser, null, "policies:edit");
 
   const templates = await prisma.policyTemplate.findMany({
     orderBy: { createdAt: "desc" },
@@ -57,7 +62,7 @@ export default async function PoliciesPage() {
             Toggle automated guardrails used to protect your main branch.
           </p>
         </div>
-        <PolicyExportImport />
+        <PolicyExportImport canImport={canEditPolicies} />
       </div>
 
       <Card className="glass-card bg-primary/5 border-primary/20">
@@ -118,6 +123,7 @@ export default async function PoliciesPage() {
           }));
           return [...dbPolicies, ...builtInExtras];
         })()}
+        canTest={canEditPolicies}
       />
 
       {/* Policy Effectiveness & Dismissal Analytics Report (#2019) */}
@@ -146,6 +152,8 @@ export default async function PoliciesPage() {
               rules={conditions}
               helpUrl={policy.helpUrl}
               guidance={policy.guidance}
+              canToggle={canTogglePolicies}
+              canEdit={canEditPolicies}
               toggleAction={togglePolicy} // <-- Pass the Server Action here
             />
           );

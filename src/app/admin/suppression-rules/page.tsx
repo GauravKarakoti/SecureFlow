@@ -1,6 +1,8 @@
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { getSuppressionRulesWithStats } from "@/lib/suppression-rules/service";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import SuppressionRulesClient from "./suppression-rules-client";
 import { ShieldAlert } from "lucide-react";
 
@@ -10,7 +12,9 @@ export const metadata = {
 };
 
 export default async function AdminSuppressionRulesPage() {
-  await auth();
+  const session = await auth();
+  const effectiveUser = await resolveUserWithOrgRole(session?.user);
+  const canManage = can(effectiveUser, null, "suppression_rules:manage");
 
   const [rules, repositories] = await Promise.all([
     getSuppressionRulesWithStats(),
@@ -37,7 +41,11 @@ export default async function AdminSuppressionRulesPage() {
         </div>
       </header>
 
-      <SuppressionRulesClient initialRules={rules} repositories={repositories} />
+      <SuppressionRulesClient
+        initialRules={rules}
+        repositories={repositories}
+        canManage={canManage}
+      />
     </div>
   );
 }

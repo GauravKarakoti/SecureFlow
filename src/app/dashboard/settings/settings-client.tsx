@@ -120,6 +120,9 @@ export default function SettingsClient({
     notifyOnMention: true,
     notifyOnDismissalExpiry: true,
   },
+  canManageWebhooks = true,
+  canEditSettings = true,
+  canManageTokens = true,
 }: {
   initialChatWebhookStatus?: ChatWebhookStatus;
   initialWebhookUrl: string | null;
@@ -131,6 +134,9 @@ export default function SettingsClient({
   initialChatAlertChannels?: ChatAlertChannelView[];
   initialWeeklyDigestEnabled?: boolean;
   initialNotificationPreferences?: NotificationPreferencesDto;
+  canManageWebhooks?: boolean;
+  canEditSettings?: boolean;
+  canManageTokens?: boolean;
 }) {
   // --- In-app notification preferences state (#1979) ---
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferencesDto>(
@@ -659,6 +665,7 @@ export default function SettingsClient({
               placeholder="https://hooks.slack.com/services/..."
               value={webhookUrl}
               onChange={(e) => setWebhookUrl(e.target.value)}
+              disabled={!canManageWebhooks}
               className="font-mono text-sm"
               autoComplete="off"
             />
@@ -674,14 +681,18 @@ export default function SettingsClient({
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
-            <Button onClick={handleSave} disabled={isPending} className="gap-2">
+            <Button
+              onClick={handleSave}
+              disabled={!canManageWebhooks || isPending}
+              className="gap-2"
+            >
               <Save className="w-4 h-4" />
               {isPending ? "Saving..." : "Save Settings"}
             </Button>
             <Button
               variant="outline"
               onClick={handleTestSlack}
-              disabled={isSlackTesting}
+              disabled={!canManageWebhooks || isSlackTesting}
               className="gap-2"
             >
               <Send className="w-4 h-4" />
@@ -714,6 +725,7 @@ export default function SettingsClient({
               placeholder="https://outlook.office.com/webhook/..."
               value={teamsWebhookUrl}
               onChange={(e) => setTeamsWebhookUrl(e.target.value)}
+              disabled={!canManageWebhooks}
               className="font-mono text-sm"
             />
             <p className="text-xs text-muted-foreground">
@@ -722,14 +734,18 @@ export default function SettingsClient({
           </div>
 
           <div className="flex items-center gap-3">
-            <Button onClick={handleSaveTeams} disabled={isTeamsPending} className="gap-2">
+            <Button
+              onClick={handleSaveTeams}
+              disabled={!canManageWebhooks || isTeamsPending}
+              className="gap-2"
+            >
               <Save className="w-4 h-4" />
               {isTeamsPending ? "Saving..." : "Save Teams Settings"}
             </Button>
             <Button
               variant="outline"
               onClick={handleTestTeams}
-              disabled={isTeamsTesting || !teamsWebhookUrl}
+              disabled={!canManageWebhooks || isTeamsTesting || !teamsWebhookUrl}
               className="gap-2"
             >
               <Send className="w-4 h-4" />
@@ -767,7 +783,7 @@ export default function SettingsClient({
             <Switch
               checked={voiceAlertsEnabled}
               onCheckedChange={handleVoiceToggle}
-              disabled={isVoicePending}
+              disabled={!canEditSettings || isVoicePending}
               aria-label="Enable voice alerts"
             />
           </div>
@@ -775,7 +791,10 @@ export default function SettingsClient({
       </Card>
 
       {/* ── Outbound Webhooks ── */}
-      <OutboundWebhooksCard initialWebhooks={initialOutboundWebhooks} />
+      <OutboundWebhooksCard
+        initialWebhooks={initialOutboundWebhooks}
+        canManage={canManageWebhooks}
+      />
 
       {/* ── Weekly Security Digest ── */}
       <Card className="glass-card">
@@ -805,7 +824,7 @@ export default function SettingsClient({
             <Switch
               checked={weeklyDigestEnabled}
               onCheckedChange={handleDigestToggle}
-              disabled={isDigestPending}
+              disabled={!canEditSettings || isDigestPending}
               aria-label="Enable weekly security digest"
             />
           </div>
@@ -1371,7 +1390,7 @@ export default function SettingsClient({
       </Card>
 
       {/* Personal API Tokens (#1867) */}
-      <ApiTokensCard initialTokens={initialApiTokens} />
+      <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />
     </div>
   );
 }
