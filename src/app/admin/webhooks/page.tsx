@@ -1,4 +1,6 @@
 import { auth } from "@/auth";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { redirect } from "next/navigation";
 import {
   listWebhookDeliveries,
@@ -12,7 +14,8 @@ export const dynamic = "force-dynamic";
 
 export default async function WebhookDeliveriesPage() {
   const session = await auth();
-  if (!session?.user || !session.user.roles?.includes("ADMIN")) {
+  const effectiveUser = await resolveUserWithOrgRole(session?.user);
+  if (!session?.user || !can(effectiveUser, null, "webhooks:manage")) {
     redirect("/");
   }
 
