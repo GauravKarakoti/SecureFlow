@@ -128,7 +128,7 @@ export default function DashboardClient({
             </div>
             <div className="flex items-center gap-3">
               <Link href={githubAppUrl}>
-                <Button className="bg-primary text-background hover:bg-primary/90 glow-primary font-bold uppercase rounded-sm cursor-pointer h-11 px-6">
+                <Button className="bg-primary text-primary-foreground hover:bg-primary/90 glow-primary font-bold uppercase rounded-sm cursor-pointer h-11 px-6">
                   Install GitHub App
                   <ArrowRight className="w-4 h-4 ml-2" />
                 </Button>
@@ -195,22 +195,34 @@ export default function DashboardClient({
         <StatCard
           title="Total Scans"
           value={stats.totalScans}
-          icon={<Zap className="w-5 h-5 text-primary" />}
+          icon={<Zap className="w-5 h-5 text-primary" aria-hidden="true" />}
         />
         <StatCard
           title="Blocked PRs"
           value={stats.blockedPRs}
-          icon={<AlertTriangle className="w-5 h-5 text-red-400" />}
+          icon={
+            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" aria-hidden="true" />
+          }
         />
         <StatCard
           title="Approved PRs"
           value={stats.approvedPRs}
-          icon={<CheckCircle className="w-5 h-5 text-green-400" />}
+          icon={
+            <CheckCircle
+              className="w-5 h-5 text-emerald-700 dark:text-green-400"
+              aria-hidden="true"
+            />
+          }
         />
         <StatCard
           title="Secrets Detected"
           value={stats.secretsDetected}
-          icon={<ShieldAlert className="w-5 h-5 text-orange-400" />}
+          icon={
+            <ShieldAlert
+              className="w-5 h-5 text-orange-600 dark:text-orange-400"
+              aria-hidden="true"
+            />
+          }
         />
       </div>
 
@@ -218,10 +230,14 @@ export default function DashboardClient({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="p-5 rounded-xl bg-gradient-to-r from-[#5A29E4]/15 via-[#5A29E4]/5 to-transparent border border-[#5A29E4]/30 glass-card relative overflow-hidden flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold font-mono tracking-wider uppercase text-violet-400 flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-[#5A29E4]" /> The Professor // Heist Risk Score
+            <span className="text-xs font-bold font-mono tracking-wider uppercase text-violet-800 dark:text-violet-400 flex items-center gap-2">
+              <ShieldAlert
+                className="w-4 h-4 text-[#5A29E4] dark:text-violet-400"
+                aria-hidden="true"
+              />{" "}
+              The Professor // Heist Risk Score
             </span>
-            <Badge className="bg-[#5A29E4]/20 text-violet-300 border-[#5A29E4]/40 font-mono text-[11px]">
+            <Badge className="bg-[#5A29E4]/20 text-violet-900 dark:text-violet-300 border-[#5A29E4]/40 font-mono text-[11px]">
               {heistRisk.level}
             </Badge>
           </div>
@@ -238,11 +254,14 @@ export default function DashboardClient({
 
         <div className="p-5 rounded-xl bg-gradient-to-r from-[#0A5C3E]/20 via-[#0A5C3E]/5 to-transparent border border-[#0A5C3E]/40 glass-card relative overflow-hidden flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold font-mono tracking-wider uppercase text-emerald-400 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#0A5C3E] dark:text-emerald-400" /> Vault
-              Integrity Status
+            <span className="text-xs font-bold font-mono tracking-wider uppercase text-emerald-800 dark:text-emerald-400 flex items-center gap-2">
+              <ShieldCheck
+                className="w-4 h-4 text-[#0A5C3E] dark:text-emerald-400"
+                aria-hidden="true"
+              />{" "}
+              Vault Integrity Status
             </span>
-            <Badge className="bg-[#0A5C3E] text-emerald-100 border-emerald-500/40 font-mono text-[11px]">
+            <Badge className="bg-[#0A5C3E] text-emerald-50 border-emerald-500/40 font-mono text-[11px]">
               {vaultIntegrity.status}
             </Badge>
           </div>
@@ -318,6 +337,23 @@ export default function DashboardClient({
                     />
                   </AreaChart>
                 </ResponsiveContainer>
+                <table className="sr-only">
+                  <caption>Daily scan activity over the last 30 days</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col">Scans</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {chartData.map((point, index) => (
+                      <tr key={point.date ?? index}>
+                        <td>{point.date}</td>
+                        <td>{point.scans}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </CardContent>

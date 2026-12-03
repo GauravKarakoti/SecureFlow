@@ -546,7 +546,10 @@ export default function AuditLogTable({
               resetCursorAndSync({ action: v });
             }}
           >
-            <SelectTrigger className="w-full sm:w-[160px] min-h-[44px]">
+            <SelectTrigger
+              aria-label="Filter audit logs by action"
+              className="w-full sm:w-[160px] min-h-[44px]"
+            >
               <SelectValue placeholder="All Actions" />
             </SelectTrigger>
             <SelectContent>
@@ -566,7 +569,10 @@ export default function AuditLogTable({
               resetCursorAndSync({ decision: v });
             }}
           >
-            <SelectTrigger className="w-full sm:w-[150px] min-h-[44px]">
+            <SelectTrigger
+              aria-label="Filter audit logs by decision"
+              className="w-full sm:w-[150px] min-h-[44px]"
+            >
               <SelectValue placeholder="All Decisions" />
             </SelectTrigger>
             <SelectContent>
@@ -607,7 +613,7 @@ export default function AuditLogTable({
             className={`min-h-[44px] gap-1.5 shrink-0 ${
               armoriqOnly
                 ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-500"
-                : "border-emerald-700/40 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/30"
+                : "border-emerald-700/40 text-emerald-800 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 hover:bg-emerald-500/10"
             }`}
             title="Query enforcement traces directly via /api/audit/armoriq"
           >
@@ -687,10 +693,14 @@ export default function AuditLogTable({
 
         {/* Search sits on its own row below the filters/date/export row. */}
         <div className="relative w-full lg:max-w-sm">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Search
+            className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             type="text"
             placeholder="Search action, resource, or decision..."
+            aria-label="Search audit logs"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -949,8 +959,8 @@ export default function AuditLogTable({
                   {log.decision === "PASS" && (
                     <TableRow className="border-b border-foreground/5 bg-foreground/[0.02]">
                       <TableCell colSpan={5} className="py-3 px-4">
-                        <details className="group rounded-xl border border-red-900/40 bg-black/60 p-4 text-xs shadow-inner">
-                          <summary className="cursor-pointer font-mono font-bold text-red-400 hover:text-red-300 flex items-center justify-between select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded p-1">
+                        <details className="group rounded-xl border border-emerald-800/40 bg-muted/40 dark:bg-black/60 p-4 text-xs shadow-inner">
+                          <summary className="cursor-pointer font-mono font-bold text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 flex items-center justify-between select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded p-1">
                             <span className="flex items-center gap-2 text-sm">
                               <span>🎭 Heist Victory Card Preview</span>
                             </span>
