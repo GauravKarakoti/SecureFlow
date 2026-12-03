@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import AuditLogTable from "./audit-log-table";
+import AuditLogTable, { buildAuditExportHref } from "./audit-log-table";
 import type { UserAuditLogResult } from "@/lib/actions/audit";
 
 // Mock server actions and Next navigation hooks
@@ -147,5 +147,26 @@ describe("AuditLogTable component", () => {
       "/dashboard/audit?q=jwt&sort=oldest&cursor=cur-prev-1&dir=prev",
       { scroll: false },
     );
+  });
+
+  it("builds streaming /api/audit/export links matching active filters for CSV and JSON", () => {
+    const csvUrl = buildAuditExportHref(
+      {
+        search: "jwt secret",
+        action: "POLICY_CHECK",
+        decision: "BLOCK",
+        dateFrom: "2026-09-01",
+        dateTo: "2026-09-15",
+        armoriqOnly: true,
+        sort: "oldest",
+      },
+      "csv",
+    );
+    expect(csvUrl).toBe(
+      "/api/audit/export?q=jwt+secret&action=POLICY_CHECK&decision=BLOCK&from=2026-09-01&to=2026-09-15&armoriq=1&sort=oldest&format=csv",
+    );
+
+    const jsonUrl = buildAuditExportHref({ action: "ALL", decision: "ALL" }, "json");
+    expect(jsonUrl).toBe("/api/audit/export?format=json");
   });
 });
