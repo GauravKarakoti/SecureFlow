@@ -555,7 +555,7 @@ function createMockPrismaClient() {
       if (method === "deleteMany") return { count: 1 };
       if (method === "create") return { id: "ur-1", ...args[0]?.data };
     }
-
+    
     if (model === "organizationMember") {
       if (method === "findUnique") {
         const userId = args[0]?.where?.userId || "mock-admin-id";
@@ -575,6 +575,25 @@ function createMockPrismaClient() {
           { id: "orgm_user-2", userId: "user-2", role: "OWNER" },
         ];
       }
+    }
+
+    if (model === "scanJob") {
+      if (method === "findFirst" || method === "findUnique") return null;
+      if (method === "findMany") return [];
+      if (method === "create") {
+        const data = args[0]?.data || {};
+        return {
+          id: data.id || `scanjob-${Date.now()}`,
+          status: data.status || "PENDING",
+          attempts: data.attempts ?? 0,
+          maxAttempts: data.maxAttempts ?? 3,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        };
+      }
+      if (method === "updateMany") return { count: 1 };
+      if (method === "update") return { id: args[0]?.where?.id || "scanjob-1", ...args[0]?.data };
     }
 
     // Generic fallback responses
