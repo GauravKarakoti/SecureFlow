@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { isGitRepository, getGitHooksDir } from "./git.js";
+import { isGitRepository, getGitHooksDir, getRepoRoot } from "./git.js";
 import { isValidFailOnSeverity } from "./scanner.js";
 
 export const HOOK_MARKER = "secureflow-pre-commit-hook-v1";
@@ -14,14 +14,20 @@ export function buildHookBlock(severity?: string): string {
 
   return [
     HOOK_BLOCK_START,
-    "# Automatically scans staged changes to block secrets before commit (#2143).",
-    "# Bypass in an emergency with: git commit --no-verify",
+    "# Automatically scans staged changes to block secrets before commit (#2143, #2364).",
+    "# Explicit logged bypass: SECUREFLOW_SKIP=1 git commit ... (or git commit --no-verify)",
+    'if [ "${SECUREFLOW_SKIP:-}" = "1" ] || [ "${SECUREFLOW_SKIP:-}" = "true" ]; then',
+    '  echo "⚠️  [SecureFlow] Pre-commit scan bypassed via SECUREFLOW_SKIP=${SECUREFLOW_SKIP}." >&2',
+    "  exit 0",
+    "fi",
     "if command -v secureflow-cli >/dev/null 2>&1; then",
     `  secureflow-cli scan --staged${failOnFlag} "$@" || exit $?`,
     "elif command -v secureflow >/dev/null 2>&1; then",
     `  secureflow scan --staged${failOnFlag} "$@" || exit $?`,
     'elif [ -f "./node_modules/.bin/secureflow" ]; then',
     `  ./node_modules/.bin/secureflow scan --staged${failOnFlag} "$@" || exit $?`,
+    'elif [ -f "./node_modules/.bin/secureflow.cmd" ]; then',
+    `  ./node_modules/.bin/secureflow.cmd scan --staged${failOnFlag} "$@" || exit $?`,
     "else",
     `  npx --no-install secureflow scan --staged${failOnFlag} "$@" || exit $?`,
     "fi",
@@ -36,11 +42,13 @@ export interface HookInstallOptions {
   force?: boolean;
   dryRun?: boolean;
   severity?: string | undefined;
+  husky?: boolean | undefined;
 }
 
 export interface HookUninstallOptions {
   cwd?: string;
   dryRun?: boolean;
+  husky?: boolean | undefined;
 }
 
 export interface HookResult {
@@ -48,6 +56,39 @@ export interface HookResult {
   message: string;
   hookPath?: string | undefined;
   backupPath?: string | undefined;
+  mode?: "husky" | "git-hooks" | undefined;
+}
+
+function resolveTargetHookLocation(
+  cwd: string,
+  husky?: boolean,
+): { hooksDir: string; hookPath: string; mode: "husky" | "git-hooks" } {
+  const repoRoot = getRepoRoot(cwd);
+  const huskyDir = path.join(repoRoot, ".husky");
+  const huskyPreCommit = path.join(huskyDir, "pre-commit");
+  const gitHooksDir = getGitHooksDir(cwd);
+
+  const normalizedGitHooks = path.resolve(gitHooksDir);
+  const normalizedHuskyDir = path.resolve(huskyDir);
+  const hooksDirIsInsideHusky =
+    normalizedGitHooks === normalizedHuskyDir ||
+    normalizedGitHooks.startsWith(`${normalizedHuskyDir}${path.sep}`);
+
+  const useHusky =
+    husky === true ||
+    (husky !== false &&
+      fs.existsSync(huskyDir) &&
+      (fs.existsSync(huskyPreCommit) || hooksDirIsInsideHusky));
+
+  if (useHusky) {
+    return { hooksDir: huskyDir, hookPath: huskyPreCommit, mode: "husky" };
+  }
+
+  return {
+    hooksDir: gitHooksDir,
+    hookPath: path.join(gitHooksDir, "pre-commit"),
+    mode: "git-hooks",
+  };
 }
 
 const FENCED_BLOCK_REGEX = new RegExp(
@@ -109,8 +150,8 @@ export async function installHook(options: HookInstallOptions = {}): Promise<Hoo
     };
   }
 
-  const hooksDir = getGitHooksDir(cwd);
-  const hookPath = path.join(hooksDir, "pre-commit");
+  const { hooksDir, hookPath, mode } = resolveTargetHookLocation(cwd, options.husky);
+  const backupPath = `${hookPath}${BACKUP_SUFFIX}`;
   const hookBlock = buildHookBlock(options.severity);
 
   if (fs.existsSync(hookPath)) {
@@ -120,8 +161,9 @@ export async function installHook(options: HookInstallOptions = {}): Promise<Hoo
       if (!options.force && !options.severity) {
         return {
           success: true,
-          message: `ℹ️  [SecureFlow] Pre-commit hook is already configured at ${hookPath}. Bypass with: git commit --no-verify`,
+          message: `ℹ️  [SecureFlow] Pre-commit hook is already configured at ${hookPath}. Bypass with: SECUREFLOW_SKIP=1 or git commit --no-verify`,
           hookPath,
+          mode,
         };
       }
 
@@ -131,20 +173,37 @@ export async function installHook(options: HookInstallOptions = {}): Promise<Hoo
         const updated = `${remaining}${separator}${hookBlock}\n`;
         if (!options.dryRun) {
           fs.writeFileSync(hookPath, updated, { mode: 0o755 });
+          try {
+            fs.chmodSync(hookPath, 0o755);
+          } catch {
+            // Ignore chmod failures on non-POSIX platforms
+          }
         }
         return {
           success: true,
-          message: `✅ [SecureFlow] Updated pre-commit hook at ${hookPath} (existing hook content preserved). Bypass with: git commit --no-verify`,
+          message: `✅ [SecureFlow] Updated pre-commit hook at ${hookPath} (existing hook content preserved). Bypass with: SECUREFLOW_SKIP=1 or git commit --no-verify`,
           hookPath,
+          mode,
         };
       }
+
+      return {
+        success: true,
+        message: `ℹ️  [SecureFlow] Pre-commit hook is already configured at ${hookPath}. Bypass with: SECUREFLOW_SKIP=1 or git commit --no-verify`,
+        hookPath,
+        mode,
+      };
     }
 
-    // Safely append to existing foreign/custom hook without overwriting it
+    // Backup original foreign hook before appending SecureFlow block (#2364)
+    const shouldCreateBackup = !fs.existsSync(backupPath);
     const separator = existingContent.endsWith("\n") ? "\n" : "\n\n";
     const updatedContent = `${existingContent}${separator}${hookBlock}\n`;
 
     if (!options.dryRun) {
+      if (shouldCreateBackup) {
+        fs.copyFileSync(hookPath, backupPath);
+      }
       fs.writeFileSync(hookPath, updatedContent, { mode: 0o755 });
       try {
         fs.chmodSync(hookPath, 0o755);
@@ -155,8 +214,10 @@ export async function installHook(options: HookInstallOptions = {}): Promise<Hoo
 
     return {
       success: true,
-      message: `✅ [SecureFlow] Safely added pre-commit hook to existing ${hookPath} (existing hook content preserved). Bypass with: git commit --no-verify`,
+      message: `✅ [SecureFlow] Safely added pre-commit hook to existing ${hookPath} (existing hook content preserved). Bypass with: SECUREFLOW_SKIP=1 or git commit --no-verify`,
       hookPath,
+      ...(shouldCreateBackup ? { backupPath } : {}),
+      mode,
     };
   }
 
@@ -172,14 +233,15 @@ export async function installHook(options: HookInstallOptions = {}): Promise<Hoo
 
   return {
     success: true,
-    message: `✅ [SecureFlow] Successfully installed pre-commit hook at ${hookPath}. Bypass with: git commit --no-verify`,
+    message: `✅ [SecureFlow] Successfully installed pre-commit hook at ${hookPath}. Bypass with: SECUREFLOW_SKIP=1 or git commit --no-verify`,
     hookPath,
+    mode,
   };
 }
 
 /**
  * Uninstalls the SecureFlow pre-commit hook while preserving any existing
- * non-SecureFlow hook content (#2143).
+ * non-SecureFlow hook content (#2143, #2364).
  */
 export async function uninstallHook(options: HookUninstallOptions = {}): Promise<HookResult> {
   const cwd = options.cwd ?? process.cwd();
@@ -191,8 +253,7 @@ export async function uninstallHook(options: HookUninstallOptions = {}): Promise
     };
   }
 
-  const hooksDir = getGitHooksDir(cwd);
-  const hookPath = path.join(hooksDir, "pre-commit");
+  const { hookPath, mode } = resolveTargetHookLocation(cwd, options.husky);
   const backupPath = `${hookPath}${BACKUP_SUFFIX}`;
 
   const hasHook = fs.existsSync(hookPath);
@@ -203,6 +264,7 @@ export async function uninstallHook(options: HookUninstallOptions = {}): Promise
       success: true,
       message: `ℹ️  [SecureFlow] No pre-commit hook found at ${hookPath}`,
       hookPath,
+      mode,
     };
   }
 
@@ -218,9 +280,10 @@ export async function uninstallHook(options: HookUninstallOptions = {}): Promise
     }
     return {
       success: true,
-      message: `✅ [SecureFlow] Restored previous pre-commit hook from backup at ${backupPath}`,
+      message: `✅ [SecureFlow] Restored previous pre-commit hook from backup at ${backupPath} (existing hook content preserved)`,
       hookPath,
       backupPath,
+      mode,
     };
   }
 
@@ -289,6 +352,8 @@ Commands:
 
 Options:
   --severity <level>  Minimum blocking severity (CRITICAL, HIGH, MEDIUM, LOW, NONE)
+  --husky             Target .husky/pre-commit (default when .husky exists)
+  --git-hooks         Target .git/hooks/pre-commit (ignore .husky directory)
   --force, -f         Update an existing SecureFlow hook block
   --dry-run           Simulate hook installation or uninstallation without writing files
   -h, --help          Show this help message

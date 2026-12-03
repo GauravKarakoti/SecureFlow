@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { assertCan } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import {
   type InstallationSettingsDto,
@@ -72,12 +73,23 @@ export async function updateInstallationSettings(
 ): Promise<{ ok: boolean; settings?: InstallationSettingsDto; error?: string }> {
   const session = await auth();
   const userId = session?.user?.id;
+  const effectiveUser = await resolveUserWithOrgRole(session?.user);
+  const orgRole = effectiveUser?.organizationRole?.toUpperCase();
+  const hasOwnerOrAdminRole =
+    orgRole === "OWNER" ||
+    orgRole === "ADMIN" ||
+    Boolean(
+      effectiveUser?.roles?.some((r) => {
+        const upper = r.toUpperCase();
+        return upper === "OWNER" || upper === "ADMIN";
+      }),
+    );
 
-  if (!userId || !session.user.roles?.includes("ADMIN")) {
+  if (!userId || !hasOwnerOrAdminRole) {
     throw new Error("Unauthorized: Admin role required to modify installation settings");
   }
 
-  assertCan(session.user, null, "settings:edit");
+  assertCan(effectiveUser, null, "settings:edit");
 
   // Filter and sanitize lockedSettings
   const validLocked = (data.lockedSettings || []).filter((k) =>

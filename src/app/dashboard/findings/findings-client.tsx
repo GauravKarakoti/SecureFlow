@@ -65,6 +65,7 @@ import {
   FindingsTablePreferencesProvider,
   useFindingsTablePreferences,
 } from "./findings-columns-menu";
+import { useTranslations } from "@/components/i18n-provider";
 
 const TRIAGE_LABELS: Record<string, string> = {
   OPEN: "Open",
@@ -193,6 +194,10 @@ function FindingsClientInner({
     const params = new URLSearchParams(searchParams?.toString() ?? "");
     params.delete("page");
     params.delete("pageSize");
+    params.delete("cursor");
+    params.delete("dir");
+    params.delete("cursorDir");
+    params.delete("limit");
     const query = params.toString();
     return `/api/findings/export${query ? `?${query}` : ""}`;
   }, [searchParams]);
@@ -470,24 +475,19 @@ function FindingsClientInner({
     [displayedFindings.length, focusedRowIndex, rowVirtualizer],
   );
 
+  const t = useTranslations("findings");
+
   return (
     <div className="space-y-8 w-full animate-in fade-in duration-700">
       <div>
         <span className="text-sm font-medium uppercase tracking-widest text-primary">
-          Security Center
+          {t("eyebrow")}
         </span>
 
-        <h1 className="mt-1 font-headline text-4xl font-extrabold tracking-tight">
-          Security Findings
-        </h1>
+        <h1 className="mt-1 font-headline text-4xl font-extrabold tracking-tight">{t("title")}</h1>
 
-        <p className="mt-2 max-w-2xl text-muted-foreground">
-          Review detected threats, vulnerabilities, and repository security insights across your
-          organization.
-        </p>
-        <p className="text-muted-foreground">
-          Analysis of all detected issues across your organization.
-        </p>
+        <p className="mt-2 max-w-2xl text-muted-foreground">{t("subtitle")}</p>
+        <p className="text-muted-foreground">{t("subtext")}</p>
       </div>
 
       {/* Four tiles, not three. Every finding lands in exactly one bucket, so a
@@ -498,17 +498,22 @@ function FindingsClientInner({
         <StatBox
           icon={<AlertOctagon />}
           value={stats.criticalSecrets}
-          label="Critical Secrets"
+          label={t("stats.criticalSecrets")}
           color="red"
         />
         <StatBox
           icon={<ShieldAlert />}
           value={stats.vulnerabilities}
-          label="Vulnerabilities"
+          label={t("stats.vulnerabilities")}
           color="orange"
         />
-        <StatBox icon={<Info />} value={stats.misconfigs} label="Misconfigs" color="blue" />
-        <StatBox icon={<Terminal />} value={stats.other} label="Other" color="slate" />
+        <StatBox
+          icon={<Info />}
+          value={stats.misconfigs}
+          label={t("stats.misconfigs")}
+          color="blue"
+        />
+        <StatBox icon={<Terminal />} value={stats.other} label={t("stats.other")} color="slate" />
       </div>
 
       {/* Themed Heist Risk & Vault Integrity Status (#1711) */}
@@ -516,13 +521,13 @@ function FindingsClientInner({
         <div className="p-4 rounded-xl bg-gradient-to-r from-[#5A29E4]/15 via-[#5A29E4]/5 to-transparent border border-[#5A29E4]/30 glass-card flex items-center justify-between">
           <div>
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-violet-400">
-              Heist Risk Score
+              {t("heistRiskScore")}
             </span>
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-2xl font-headline font-bold text-foreground">
                 {heistRisk.score}
               </span>
-              <span className="text-xs font-mono text-muted-foreground">/ 100 Index</span>
+              <span className="text-xs font-mono text-muted-foreground">{t("indexSuffix")}</span>
             </div>
           </div>
           <Badge
@@ -624,7 +629,7 @@ function FindingsClientInner({
           onClick={() => handleTabChange("baseline")}
           className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "baseline"
-              ? "bg-purple-600 text-white font-semibold"
+              ? "bg-purple-700 text-white font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
           }`}
           data-testid="tab-baseline-findings"
@@ -632,7 +637,11 @@ function FindingsClientInner({
           <span>Baseline Findings (Default Branch)</span>
           <Badge
             variant="outline"
-            className="text-[10px] bg-purple-500/20 text-purple-200 border-purple-500/40 py-0 px-1"
+            className={`text-[10px] py-0 px-1 ${
+              currentTab === "baseline"
+                ? "bg-purple-950/60 text-white border-purple-300/40"
+                : "bg-purple-500/15 text-purple-900 dark:text-purple-200 border-purple-500/40"
+            }`}
           >
             BASELINE
           </Badge>
@@ -644,7 +653,7 @@ function FindingsClientInner({
           data-state={currentTab === "post_merge" ? "active" : "inactive"}
           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1.5 ${
             currentTab === "post_merge"
-              ? "bg-amber-600 text-white font-semibold"
+              ? "bg-amber-800 text-white font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
           }`}
           data-testid="tab-post-merge-findings"
@@ -652,7 +661,11 @@ function FindingsClientInner({
           <span>Post-Merge (Default Branch)</span>
           <Badge
             variant="outline"
-            className="text-[10px] bg-amber-500/20 text-amber-200 border-amber-500/40 py-0 px-1"
+            className={`text-[10px] py-0 px-1 ${
+              currentTab === "post_merge"
+                ? "bg-amber-950/60 text-white border-amber-300/40"
+                : "bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-500/40"
+            }`}
           >
             POST_MERGE
           </Badge>
@@ -710,7 +723,7 @@ function FindingsClientInner({
                   asChild
                   variant="outline"
                   size="sm"
-                  className="gap-2 min-h-[44px] border-[#5A29E4]/40 hover:border-[#5A29E4] bg-[#5A29E4]/10 text-violet-300"
+                  className="gap-2 min-h-[44px] border-[#5A29E4]/40 hover:border-[#5A29E4] bg-[#5A29E4]/10 text-[#451AB8] dark:text-violet-300"
                 >
                   <a
                     href={`${exportHref}${exportHref.includes("?") ? "&" : "?"}format=html`}
@@ -737,6 +750,7 @@ function FindingsClientInner({
             <div
               className="space-y-4 py-2"
               data-testid="findings-skeleton-loading"
+              role="status"
               aria-busy="true"
               aria-label="Loading security findings"
             >
@@ -993,7 +1007,7 @@ function FindingsClientInner({
                                         {finding.isBaseline && (
                                           <Badge
                                             variant="outline"
-                                            className="border-purple-500/30 bg-purple-500/10 text-purple-400 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
+                                            className="border-purple-500/30 bg-purple-500/10 text-purple-800 dark:text-purple-400 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
                                             data-testid="finding-baseline-badge"
                                           >
                                             BASELINE
@@ -1002,7 +1016,7 @@ function FindingsClientInner({
                                         {finding.presetName && (
                                           <Badge
                                             variant="outline"
-                                            className="border-cyan-500/30 bg-cyan-500/10 text-cyan-300 font-mono text-[10px] shrink-0 py-0 px-1.5 h-4"
+                                            className="border-cyan-500/30 bg-cyan-500/10 text-cyan-800 dark:text-cyan-300 font-mono text-[10px] shrink-0 py-0 px-1.5 h-4"
                                             data-testid="finding-preset-badge"
                                           >
                                             {finding.presetName}
@@ -1011,7 +1025,7 @@ function FindingsClientInner({
                                         {(finding.isPostMerge || finding.tag === "POST_MERGE") && (
                                           <Badge
                                             variant="outline"
-                                            className="border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
+                                            className="border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-300 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
                                             data-testid="finding-post-merge-badge"
                                           >
                                             POST_MERGE
@@ -1073,8 +1087,8 @@ function FindingsClientInner({
                                         role="status"
                                         className={
                                           finding.triageStatus === "RESOLVED"
-                                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] shrink-0 gap-1"
-                                            : "border-white/15 bg-white/5 text-muted-foreground font-mono text-[10px] shrink-0 gap-1"
+                                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 font-mono text-[10px] shrink-0 gap-1"
+                                            : "border-border bg-muted/40 text-muted-foreground font-mono text-[10px] shrink-0 gap-1"
                                         }
                                         title={
                                           finding.triageStatus === "RESOLVED" &&
@@ -1108,8 +1122,8 @@ function FindingsClientInner({
                                       variant="outline"
                                       className={
                                         isExpired
-                                          ? "border-red-500/20 bg-red-500/10 text-red-400 font-mono text-[10px] shrink-0"
-                                          : "border-amber-500/20 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0"
+                                          ? "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-400 font-mono text-[10px] shrink-0"
+                                          : "border-amber-500/20 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-mono text-[10px] shrink-0"
                                       }
                                       title={`Dismissal expiry: ${expiryDate.toLocaleDateString()}`}
                                     >
@@ -1124,7 +1138,7 @@ function FindingsClientInner({
                                   ) && (
                                     <Badge
                                       variant="outline"
-                                      className="border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono text-[10px] shrink-0"
+                                      className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-mono text-[10px] shrink-0"
                                     >
                                       ⚠️ {finding.triageNote}
                                     </Badge>
@@ -1132,7 +1146,7 @@ function FindingsClientInner({
                                   {/* Overdue badge */}
                                   {finding.isOverdue && (
                                     <Badge
-                                      className="bg-red-600/80 text-white border-red-500/60 font-mono text-[10px] animate-pulse shrink-0"
+                                      className="bg-red-700 dark:bg-red-600/80 text-white border-red-500/60 font-mono text-[10px] animate-pulse shrink-0"
                                       title="This finding has exceeded its target resolution age"
                                     >
                                       <AlertCircle className="w-3 h-3 mr-1" />
@@ -1144,7 +1158,7 @@ function FindingsClientInner({
                                     Boolean(finding.noteCount && finding.noteCount > 0) && (
                                       <Badge
                                         variant="outline"
-                                        className="border-blue-500/30 bg-blue-500/10 text-blue-400 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
+                                        className="border-blue-500/30 bg-blue-500/10 text-blue-800 dark:text-blue-400 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
                                         title={`${finding.noteCount} ${finding.noteCount === 1 ? "reviewer note" : "reviewer notes"}`}
                                         data-testid="finding-note-count"
                                       >
@@ -1155,11 +1169,11 @@ function FindingsClientInner({
                                   {preferences.visibleColumns.issue && finding.issueUrl && (
                                     <Badge
                                       variant="outline"
-                                      className="border-purple-500/30 bg-purple-500/10 text-purple-300 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
+                                      className="border-purple-500/30 bg-purple-500/10 text-purple-800 dark:text-purple-300 font-mono text-[10px] shrink-0 inline-flex items-center gap-1"
                                       title={`GitHub Issue: ${finding.issueUrl}`}
                                       data-testid="finding-table-issue-badge"
                                     >
-                                      <GitPullRequest className="w-3 h-3 text-purple-400" />
+                                      <GitPullRequest className="w-3 h-3 text-purple-700 dark:text-purple-400" />
                                       <span>Issue #{finding.issueUrl.split("/").pop()}</span>
                                     </Badge>
                                   )}
@@ -1207,7 +1221,7 @@ function FindingsClientInner({
                                         </span>
                                       </span>
                                     ) : (
-                                      <span className="text-[10px] text-muted-foreground/60 font-mono">
+                                      <span className="text-[10px] text-muted-foreground font-mono">
                                         Unassigned
                                       </span>
                                     )}
@@ -1284,7 +1298,7 @@ function FindingsClientInner({
                                 />
 
                                 <div>
-                                  <h4 className="text-xs font-bold text-green-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                  <h4 className="text-xs font-bold text-emerald-700 dark:text-green-400 uppercase tracking-widest mb-3 flex items-center gap-2">
                                     <CheckCircle2 className="w-3 h-3" /> Remediation Steps
                                   </h4>
                                   <div className="text-sm text-muted-foreground leading-relaxed p-4 bg-white/5 border border-white/5 rounded-xl">
