@@ -12,6 +12,7 @@ import {
   executeBaselineScan,
   type BaselineFrequency,
 } from "@/lib/baseline/baseline-scanner";
+import { checkAndConsumeBaselineRerunRateLimit } from "@/lib/baseline/rate-limit";
 
 /**
  * Updates baseline scanning configuration for a repository.
@@ -105,6 +106,11 @@ export async function triggerRepositoryBaselineScan(
   const check = canRunBaselineScan(repo, { force: options.force });
   if (!check.allowed) {
     return { ok: false, error: check.reason };
+  }
+
+  const rateLimit = await checkAndConsumeBaselineRerunRateLimit(repo.id);
+  if (!rateLimit.allowed) {
+    return { ok: false, error: rateLimit.reason || "Baseline scan rate limit exceeded" };
   }
 
   try {

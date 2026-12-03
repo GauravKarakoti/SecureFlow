@@ -260,6 +260,46 @@ export function formatInlineCommentBody(
   return body.trimEnd();
 }
 
+export interface AnchorRange {
+  startLine: number;
+  endLine: number;
+}
+
+/**
+ * Resolves a validated single-line or multi-line diff anchor range for a finding,
+ * or null if any line in the range falls outside the commentable PR diff.
+ */
+export function resolveAnchorRange(
+  finding: ScanFinding | EnrichedScanFinding,
+  commentableLines?: Set<number>,
+): AnchorRange | null {
+  if (
+    typeof finding.lineStart !== "number" ||
+    !Number.isInteger(finding.lineStart) ||
+    finding.lineStart <= 0 ||
+    !commentableLines
+  ) {
+    return null;
+  }
+
+  const startLine = finding.lineStart;
+  const rawEnd = finding.lineEnd;
+  const endLine =
+    typeof rawEnd === "number" && Number.isInteger(rawEnd) && rawEnd >= startLine
+      ? rawEnd
+      : startLine;
+
+  // Every line in [startLine, endLine] must be present on the new side of the diff
+  // for GitHub multi-line review suggestions to succeed.
+  for (let line = startLine; line <= endLine; line++) {
+    if (!commentableLines.has(line)) {
+      return null;
+    }
+  }
+
+  return { startLine, endLine };
+}
+
 /**
  * Resolves the diff anchor line for a finding, or null if outside the PR diff.
  */
@@ -267,16 +307,7 @@ export function resolveAnchorLine(
   finding: ScanFinding | EnrichedScanFinding,
   commentableLines?: Set<number>,
 ): number | null {
-  if (typeof finding.lineStart !== "number" || !commentableLines) {
-    return null;
-  }
-
-  // Exact line must exist on the new side of the diff
-  if (commentableLines.has(finding.lineStart)) {
-    return finding.lineStart;
-  }
-
-  return null;
+  return resolveAnchorRange(finding, commentableLines)?.startLine ?? null;
 }
 
 /**
@@ -284,10 +315,13 @@ export function resolveAnchorLine(
  */
 export function isDuplicateInlineComment(
   finding: ScanFinding | EnrichedScanFinding,
-  anchorLine: number,
-  existingComments?: Array<{ path?: string; line?: number; body?: string }>,
+  anchor: number | AnchorRange,
+  existingComments?: Array<{ path?: string; line?: number; start_line?: number; body?: string }>,
 ): boolean {
   if (!existingComments || existingComments.length === 0) return false;
+
+  const startLine = typeof anchor === "number" ? anchor : anchor.startLine;
+  const endLine = typeof anchor === "number" ? anchor : anchor.endLine;
 
   const anyFinding = finding as any;
   const fingerprint =
@@ -302,10 +336,15 @@ export function isDuplicateInlineComment(
       return true;
     }
 
-    // Path and line match with SecureFlow inline marker
+    // Path and line/range match with SecureFlow inline marker
+    const matchesLine =
+      comment.line === endLine ||
+      comment.line === startLine ||
+      (comment.start_line !== undefined && comment.start_line === startLine);
+
     if (
       comment.path === finding.fileLocation &&
-      comment.line === anchorLine &&
+      matchesLine &&
       comment.body.includes(SECUREFLOW_INLINE_COMMENT_MARKER)
     ) {
       if (
@@ -358,24 +397,27 @@ export function buildInlineReviewComments(
   let skippedDuplicatesCount = 0;
 
   for (const f of findings) {
-    // 1. Only CRITICAL and HIGH severity findings produce inline comments; others fall back to summary
+    const candidateFix = config.enabled ? extractSuggestedReplacement(f) : null;
+
+    // 1. CRITICAL and HIGH severity findings always qualify for inline comments; lower
+    // severities qualify when suggestions are enabled and a concrete single-file fix exists.
     const severity = (f.severity || "").toUpperCase();
     const isCriticalOrHigh = severity === "CRITICAL" || severity === "HIGH";
-    if (!isCriticalOrHigh) {
+    if (!isCriticalOrHigh && candidateFix === null) {
       summaryFindings.push(f);
       continue;
     }
 
-    // 2. Findings outside the PR diff never produce inline comments
+    // 2. Findings whose line/range is outside the PR diff fall back to summary comment
     const fileLines = commentableLinesByFile.get(f.fileLocation);
-    const line = resolveAnchorLine(f, fileLines);
-    if (line === null) {
+    const anchor = resolveAnchorRange(f, fileLines);
+    if (anchor === null) {
       summaryFindings.push(f);
       continue;
     }
 
     // 3. Avoid posting duplicates if already present in PR review comments
-    if (isDuplicateInlineComment(f, line, options.existingComments)) {
+    if (isDuplicateInlineComment(f, anchor, options.existingComments)) {
       skippedDuplicatesCount++;
       continue;
     }
@@ -386,20 +428,25 @@ export function buildInlineReviewComments(
       continue;
     }
 
-    // 5. Code suggestion replacement extraction if enabled
+    // 5. Code suggestion replacement extraction if enabled and within per-PR suggestion cap
     let suggestion: string | null = null;
     const canSuggest = config.enabled && suggestionsAppliedCount < effectiveSuggestionLimit;
-    if (canSuggest) {
-      suggestion = extractSuggestedReplacement(f);
-      if (suggestion !== null) {
-        suggestionsAppliedCount++;
-      }
+    if (canSuggest && candidateFix !== null) {
+      suggestion = candidateFix;
+      suggestionsAppliedCount++;
     }
 
     const commentBody = formatInlineCommentBody(f, suggestion);
     inlineComments.push({
       path: f.fileLocation,
-      line,
+      line: anchor.endLine,
+      ...(anchor.endLine > anchor.startLine
+        ? {
+            start_line: anchor.startLine,
+            start_side: "RIGHT" as const,
+            side: "RIGHT" as const,
+          }
+        : {}),
       body: commentBody,
       hasSuggestion: suggestion !== null,
     });
@@ -440,6 +487,13 @@ export async function postSuggestedChangesReview(
     return { success: true, postedCount: 0, skippedDuplicates: 0 };
   }
 
+  if (typeof octokit?.rest?.pulls?.createReview !== "function") {
+    return {
+      success: false,
+      error: "GitHub Pull Requests: write permission (pulls.createReview) is unavailable",
+    };
+  }
+
   try {
     let existingReviewComments = params.existingComments;
     if (
@@ -448,13 +502,23 @@ export async function postSuggestedChangesReview(
       octokit?.rest?.pulls?.listReviewComments
     ) {
       try {
-        const response = await octokit.rest.pulls.listReviewComments({
-          owner: params.owner,
-          repo: params.repo,
-          pull_number: params.pullNumber,
-          per_page: 100,
-        });
-        existingReviewComments = response?.data || [];
+        const collected: Array<{ path?: string; line?: number; body?: string }> = [];
+        const MAX_PAGES = 5;
+        for (let page = 1; page <= MAX_PAGES; page++) {
+          const response = await octokit.rest.pulls.listReviewComments({
+            owner: params.owner,
+            repo: params.repo,
+            pull_number: params.pullNumber,
+            per_page: 100,
+            ...(page > 1 ? { page } : {}),
+          });
+          const batch = Array.isArray(response?.data) ? response.data : [];
+          collected.push(...batch);
+          if (batch.length < 100) {
+            break;
+          }
+        }
+        existingReviewComments = collected;
       } catch (err: any) {
         // If fetching comments fails, proceed with posting
       }
@@ -473,10 +537,13 @@ export async function postSuggestedChangesReview(
           if (markerMatch && existing.body.includes(markerMatch[0])) {
             return true;
           }
-          // Check for path + line + inline marker
+          // Check for path + line/range + inline marker
+          const lineMatches =
+            existing.line === c.line ||
+            (c.start_line !== undefined && existing.line === c.start_line);
           if (
             existing.path === c.path &&
-            existing.line === c.line &&
+            lineMatches &&
             existing.body.includes(SECUREFLOW_INLINE_COMMENT_MARKER)
           ) {
             return true;

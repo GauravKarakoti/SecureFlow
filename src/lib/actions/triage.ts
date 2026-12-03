@@ -19,6 +19,7 @@ import {
   buildFindingDismissedPayload,
 } from "@/lib/webhooks/outbound-dispatcher";
 import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 export type TriageStatus = SharedTriageStatus;
 export type { DismissalReason };
@@ -84,7 +85,8 @@ export async function setFindingStatus(
   const isDismissing =
     status === "DISMISSED" || status === "FALSE_POSITIVE" || status === "IGNORED";
   const requiredAction = isDismissing ? "findings:dismiss" : "findings:restore";
-  if (!can(session.user, repositoryId, requiredAction)) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, repositoryId, requiredAction)) {
     return { ok: false, error: "Permission denied: your role does not allow triaging findings" };
   }
 
@@ -235,7 +237,8 @@ export async function setFindingStatuses(
   const isDismissing =
     input.status === "DISMISSED" || input.status === "FALSE_POSITIVE" || input.status === "IGNORED";
   const requiredAction = isDismissing ? "findings:dismiss" : "findings:restore";
-  if (!can(session.user, null, requiredAction)) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, requiredAction)) {
     return {
       ok: false,
       error: "Permission denied: your role does not allow triaging findings",

@@ -4,6 +4,7 @@ import {
   formatSuggestionBlock,
   formatInlineCommentBody,
   resolveAnchorLine,
+  resolveAnchorRange,
   buildInlineReviewComments,
   postSuggestedChangesReview,
   containsSecretValues,
@@ -605,6 +606,174 @@ describe("GitHub Suggested Changes (#2005)", () => {
 
       expect(result.inlineComments).toHaveLength(0);
       expect(result.skippedDuplicatesCount).toBe(1);
+    });
+
+    it("posts multi-line in-diff fixes with start_line/line and batches into a single Octokit review (#2363)", async () => {
+      const rangeCommentableMap = new Map<string, Set<number>>([
+        ["src/db.ts", new Set([10, 11, 12, 13])],
+        ["src/middleware.ts", new Set([20, 21])],
+      ]);
+
+      const mixedFindings: EnrichedScanFinding[] = [
+        {
+          type: "Vulnerability",
+          severity: "HIGH",
+          title: "Parameterized Query",
+          description: "Unsanitized SQL query",
+          fileLocation: "src/db.ts",
+          lineStart: 10,
+          lineEnd: 12,
+          codeSnippet: "const q = `SELECT * FROM users WHERE id = ${id}`;",
+          remediation:
+            "```ts\nconst q = 'SELECT * FROM users WHERE id = $1';\nconst rows = await db.query(q, [id]);\n```",
+          fingerprint: "fp-range-in-diff",
+        } as any,
+        {
+          type: "Misconfig",
+          severity: "MEDIUM",
+          title: "Missing Helmet Header",
+          description: "Medium severity with concrete single-file fix inside diff",
+          fileLocation: "src/middleware.ts",
+          lineStart: 20,
+          codeSnippet: "app.use(router)",
+          remediation: "```suggestion\napp.use(helmet());\n```",
+          fingerprint: "fp-medium-in-diff",
+        } as any,
+        {
+          type: "Vulnerability",
+          severity: "CRITICAL",
+          title: "Partially Out-Of-Diff Range",
+          description: "Spans lines 13-15 where 14-15 are outside diff",
+          fileLocation: "src/db.ts",
+          lineStart: 13,
+          lineEnd: 15,
+          codeSnippet: "danger()",
+          remediation: "```suggestion\nsafe()\n```",
+          fingerprint: "fp-range-out-diff",
+        } as any,
+      ];
+
+      expect(resolveAnchorRange(mixedFindings[0], rangeCommentableMap.get("src/db.ts"))).toEqual({
+        startLine: 10,
+        endLine: 12,
+      });
+      expect(resolveAnchorRange(mixedFindings[2], rangeCommentableMap.get("src/db.ts"))).toBeNull();
+
+      const built = buildInlineReviewComments(mixedFindings, rangeCommentableMap, {
+        suggestionsConfig: { enabled: true, maxSuggestions: 5, maxInlineComments: 5 },
+      });
+
+      expect(built.suggestionsAppliedCount).toBe(2);
+      expect(built.inlineComments).toHaveLength(2);
+      expect(built.summaryFindings).toHaveLength(1);
+      expect(built.summaryFindings[0]).toMatchObject({ fingerprint: "fp-range-out-diff" });
+
+      const mockCreateReview = vi.fn().mockResolvedValue({ data: { id: 777 } });
+      const mockListReviewComments = vi.fn().mockResolvedValue({ data: [] });
+      const mockOctokit = {
+        rest: {
+          pulls: {
+            createReview: mockCreateReview,
+            listReviewComments: mockListReviewComments,
+          },
+        },
+      };
+
+      const reviewRes = await postSuggestedChangesReview(mockOctokit, {
+        owner: "acme",
+        repo: "app",
+        pullNumber: 42,
+        commitId: "head-sha",
+        comments: built.inlineComments,
+      });
+
+      expect(reviewRes.success).toBe(true);
+      expect(reviewRes.postedCount).toBe(2);
+      // All in-diff comments batched into ONE review call
+      expect(mockCreateReview).toHaveBeenCalledTimes(1);
+      expect(mockCreateReview.mock.calls[0][0].comments).toEqual([
+        expect.objectContaining({
+          path: "src/db.ts",
+          start_line: 10,
+          line: 12,
+          start_side: "RIGHT",
+          side: "RIGHT",
+          body: expect.stringContaining(
+            "```suggestion\nconst q = 'SELECT * FROM users WHERE id = $1';",
+          ),
+        }),
+        expect.objectContaining({
+          path: "src/middleware.ts",
+          line: 20,
+          body: expect.stringContaining("```suggestion\napp.use(helmet());\n```"),
+        }),
+      ]);
+    });
+
+    it("deduplicates across paginated existing review comments on re-scan (#2363)", async () => {
+      const fillerComments = Array.from({ length: 100 }, (_, i) => ({
+        id: i + 1,
+        path: "other.ts",
+        line: i + 1,
+        body: `unrelated comment ${i}`,
+      }));
+      const mockListReviewComments = vi
+        .fn()
+        .mockResolvedValueOnce({ data: fillerComments })
+        .mockResolvedValueOnce({
+          data: [
+            {
+              id: 999,
+              path: "src/db.ts",
+              line: 12,
+              body: `**🟠 HIGH · Sql** \n\n<!-- secureflow-inline-comment -->\n<!-- secureflow-inline-finding: fp-range-in-diff -->`,
+            },
+          ],
+        });
+      const mockCreateReview = vi.fn();
+      const mockOctokit = {
+        rest: {
+          pulls: {
+            createReview: mockCreateReview,
+            listReviewComments: mockListReviewComments,
+          },
+        },
+      };
+
+      const res = await postSuggestedChangesReview(mockOctokit, {
+        owner: "acme",
+        repo: "app",
+        pullNumber: 42,
+        comments: [
+          {
+            path: "src/db.ts",
+            start_line: 10,
+            line: 12,
+            start_side: "RIGHT",
+            side: "RIGHT",
+            body: `<!-- secureflow-inline-comment -->\n<!-- secureflow-inline-finding: fp-range-in-diff -->\n\n\`\`\`suggestion\nsafe()\n\`\`\``,
+          },
+        ],
+      });
+
+      expect(mockListReviewComments).toHaveBeenCalledTimes(2);
+      expect(res.success).toBe(true);
+      expect(res.postedCount).toBe(0);
+      expect(res.skippedDuplicates).toBe(1);
+      expect(mockCreateReview).not.toHaveBeenCalled();
+    });
+
+    it("falls back cleanly when Pull Requests: write permission is unavailable", async () => {
+      const readOnlyOctokit = { rest: { pulls: {} } };
+      const res = await postSuggestedChangesReview(readOnlyOctokit, {
+        owner: "acme",
+        repo: "app",
+        pullNumber: 42,
+        comments: [{ path: "src/app.ts", line: 10, body: "```suggestion\nsafe()\n```" }],
+      });
+
+      expect(res.success).toBe(false);
+      expect(res.error).toContain("Pull Requests: write");
     });
   });
 });

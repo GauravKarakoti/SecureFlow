@@ -17,6 +17,7 @@ import {
   type RenderDiffOptions,
 } from "./diff";
 import { maskIngressFileContent } from "./secret-masking";
+import { filterNoisySecretFindings } from "./secret-entropy";
 import { runDeterministicPrecheck, mergePrecheckWithLlmFindings } from "./precheck";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
 import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
@@ -106,9 +107,20 @@ import {
   getScanModelChain,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
+  DEFAULT_DIFF_CHUNK_MAX_TOKENS,
+  DEFAULT_SCAN_CHUNK_CONCURRENCY,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
+  resolveDiffChunkMaxTokens,
+  resolveScanChunkConcurrency,
 } from "@/lib/scanner/detection-limits";
+import {
+  dedupeScanFindings,
+  estimateTextTokens,
+  packFileBlocksIntoChunks,
+  runWithConcurrency,
+  splitFileIntoBudgetBlocks,
+} from "./diff-chunker";
 export {
   DEFAULT_SCAN_MODEL,
   SCAN_FALLBACK_MODELS,
@@ -116,12 +128,20 @@ export {
   getScanModelChain,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
+  DEFAULT_DIFF_CHUNK_MAX_TOKENS,
+  DEFAULT_SCAN_CHUNK_CONCURRENCY,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
+  resolveDiffChunkMaxTokens,
+  resolveScanChunkConcurrency,
+  dedupeScanFindings,
+  estimateTextTokens,
+  packFileBlocksIntoChunks,
+  splitFileIntoBudgetBlocks,
 };
 export interface SkippedFile {
   filename: string;
-  reason: "oversized" | "deadline" | "binary";
+  reason: "oversized" | "deadline" | "binary" | "truncated" | "error" | string;
 }
 
 const MAX_RETRY_WAIT_MS = 15_000;
@@ -422,6 +442,9 @@ export class ArmorIQScanner {
       requestTimeoutMs?: number;
       contextLines?: number;
       deterministicOnly?: boolean;
+      maxChunkChars?: number;
+      maxChunkTokens?: number;
+      concurrency?: number;
     },
   ): Promise<ScanFinding[]> {
     this.lastTokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
@@ -433,14 +456,20 @@ export class ArmorIQScanner {
     const effectiveContextLines = resolveContextLines(timeoutOptions?.contextLines);
     const deadlineExceeded = () => Date.now() - scanStartedAt > effectiveTotalScanMs;
 
-    let currentBatch = "";
-    let currentBatchFiles: string[] = [];
     const allFindings: ScanFinding[] = [];
     const skippedFiles: SkippedFile[] = [];
     const analyzedFiles: string[] = [];
     const detectedFileMap = new Map<string, { language: string; framework?: string }>();
     const ABSOLUTE_MAX_FILE_SIZE = resolveDiffFileMaxChars();
-    const MAX_COMBINED_LENGTH = resolveDiffChunkMaxChars();
+    const MAX_COMBINED_LENGTH = timeoutOptions?.maxChunkChars ?? resolveDiffChunkMaxChars();
+    const MAX_CHUNK_TOKENS = timeoutOptions?.maxChunkTokens ?? resolveDiffChunkMaxTokens();
+    const chunkConcurrency = timeoutOptions?.concurrency ?? resolveScanChunkConcurrency();
+    const fileBlockEntries: Array<{ filename: string; blocks: string[] }> = [];
+    const addSkippedFile = (filename: string, reason: SkippedFile["reason"]) => {
+      if (!skippedFiles.some((item) => item.filename === filename)) {
+        skippedFiles.push({ filename, reason });
+      }
+    };
 
     let combinedIgnores = [...customIgnores];
     let combinedPlaceholders = [...customPlaceholders];
@@ -619,58 +648,40 @@ export class ArmorIQScanner {
       if (deterministicOnly) {
         continue;
       }
-      const sanitizedLines = sanitizeRecursively(addedLines);
-      const maskedLines = maskIngressFileContent(sanitizedLines);
       const detectedContext = detectFileLanguage(file.filename, file.patch);
       detectedFileMap.set(file.filename, detectedContext);
       const contextHeader = `[File Context: Language=${detectedContext.language}${detectedContext.framework ? `, Framework=${detectedContext.framework}` : ""}]`;
-      const wrapperOverhead =
-        `<file name="${file.filename}" language="${detectedContext.language}"${detectedContext.framework ? ` framework="${detectedContext.framework}"` : ""}${fileContext ? ` context_warning="${fileContext}"` : ""}>\n${contextHeader}\n\n</file>\n\n`
-          .length;
-      const maxContentSize = MAX_COMBINED_LENGTH - wrapperOverhead;
 
-      let fileContent = maskedLines;
-      if (fileContent.length > maxContentSize) {
-        const truncationMsg = "\n\n...[TRUNCATED FOR SIZE]...";
-        const targetLimit = maxContentSize - truncationMsg.length;
-        const lastNewline = fileContent.lastIndexOf("\n", targetLimit);
-        const truncateIndex = lastNewline > 0 ? lastNewline : targetLimit;
-        fileContent = fileContent.substring(0, truncateIndex) + truncationMsg;
+      const splitResult = splitFileIntoBudgetBlocks({
+        filename: file.filename,
+        patch: file.patch,
+        content: file.content,
+        contextLines: effectiveContextLines,
+        language: detectedContext.language,
+        framework: detectedContext.framework,
+        fileContext,
+        contextHeader,
+        maxChunkChars: MAX_COMBINED_LENGTH,
+        maxChunkTokens: MAX_CHUNK_TOKENS,
+        sanitizeAndMask: (rendered) => maskIngressFileContent(sanitizeRecursively(rendered)),
+      });
+
+      if (splitResult.truncated) {
+        addSkippedFile(file.filename, "truncated");
       }
 
-      const fileContentBlock = `<file name="${file.filename}" language="${detectedContext.language}"${detectedContext.framework ? ` framework="${detectedContext.framework}"` : ""}${fileContext ? ` context_warning="${fileContext}"` : ""}>
-${contextHeader}
-${fileContent}
-</file>
-
-`;
-
-      if (
-        currentBatch.length + fileContentBlock.length > MAX_COMBINED_LENGTH &&
-        currentBatch.length > 0
-      ) {
-        try {
-          const batchFindings = await processBatch(currentBatch, currentBatchFiles);
-          allFindings.push(...batchFindings);
-        } catch (error) {
-          console.warn(
-            `⚠️ LLM scan batch failed for [${currentBatchFiles.join(", ")}]. Preserving deterministic findings:`,
-            error,
-          );
-        }
-
-        currentBatch = "";
-        currentBatchFiles = [];
+      if (splitResult.blocks.length > 0) {
+        fileBlockEntries.push({
+          filename: file.filename,
+          blocks: splitResult.blocks,
+        });
       }
-
-      currentBatch += fileContentBlock;
-      currentBatchFiles.push(file.filename);
     }
 
-    async function processBatch(
+    const processBatch = async (
       batchContent: string,
       batchFiles: string[],
-    ): Promise<ScanFinding[]> {
+    ): Promise<ScanFinding[]> => {
       if (!batchContent.trim()) return [];
 
       const prompt = `Analyze the following aggregated code changes from a Pull Request for security vulnerabilities.
@@ -1015,26 +1026,56 @@ CRITICAL RULES:
       }
 
       return findings;
-    }
+    };
 
-    if (currentBatch.length > 0 && !deadlineExceeded()) {
-      try {
-        const batchFindings = await processBatch(currentBatch, currentBatchFiles);
-        allFindings.push(...batchFindings);
-      } catch (error) {
-        console.warn(
-          `⚠️ LLM scan final batch failed for [${currentBatchFiles.join(", ")}]. Preserving deterministic findings:`,
-          error,
-        );
-      }
-    } else if (currentBatch.length > 0) {
-      deadlineHit = true;
-      console.warn(
-        `⏱️ Scan deadline exceeded before the final batch (${currentBatchFiles.join(", ")}) could run — dropped from results.`,
+    const plannedChunks = packFileBlocksIntoChunks(
+      fileBlockEntries,
+      MAX_COMBINED_LENGTH,
+      MAX_CHUNK_TOKENS,
+    );
+
+    if (plannedChunks.length > 0) {
+      const chunkFindingsList = await runWithConcurrency(
+        plannedChunks.map((chunk) => async (): Promise<ScanFinding[]> => {
+          if (deadlineExceeded()) {
+            deadlineHit = true;
+            console.warn(
+              `⏱️ Scan deadline exceeded before chunk (${chunk.files.join(", ")}) could run — dropped from results.`,
+            );
+            for (const fn of chunk.files) {
+              addSkippedFile(fn, "deadline");
+            }
+            return [];
+          }
+
+          try {
+            return await processBatch(chunk.content, chunk.files);
+          } catch (error) {
+            if (error instanceof ScannerTimeoutError || deadlineExceeded()) {
+              deadlineHit = true;
+              console.warn(
+                `⏱️ Scan deadline exceeded for chunk [${chunk.files.join(", ")}]. Preserving partial findings.`,
+              );
+              for (const fn of chunk.files) {
+                addSkippedFile(fn, "deadline");
+              }
+              return [];
+            }
+
+            console.warn(
+              `⚠️ LLM scan batch failed for [${chunk.files.join(", ")}]. Preserving deterministic findings:`,
+              error,
+            );
+            for (const fn of chunk.files) {
+              addSkippedFile(fn, "error");
+            }
+            return [];
+          }
+        }),
+        chunkConcurrency,
       );
-      for (const fn of currentBatchFiles) {
-        skippedFiles.push({ filename: fn, reason: "deadline" });
-      }
+
+      allFindings.push(...dedupeScanFindings(chunkFindingsList.flat()));
     }
 
     if (deadlineHit) {
@@ -1147,3 +1188,12 @@ export {
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
 export const scanner = new ArmorIQScanner();
+
+/**
+ * Filter low-entropy / placeholder secret findings using deterministic entropy heuristics (#2375).
+ */
+export function sanitizeScannerSecretFindings<
+  T extends { type: string; codeSnippet: string; fileLocation: string },
+>(findings: readonly T[], minEntropy?: number) {
+  return filterNoisySecretFindings(findings, { minEntropy });
+}

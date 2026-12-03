@@ -54,6 +54,7 @@ import {
   Cell,
 } from "recharts";
 import { ANALYTICS_RANGES, DEFAULT_ANALYTICS_RANGE } from "@/lib/analytics/range";
+import { useTranslations } from "@/components/i18n-provider";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -272,6 +273,7 @@ export default function AnalyticsClient({
     if (!currentHotspotGroup) return [];
     return currentHotspotGroup.hotspotsByDepth[selectedDepth] || [];
   }, [currentHotspotGroup, selectedDepth]);
+  const t = useTranslations("analytics");
 
   return (
     <div className="space-y-8 w-full animate-in fade-in duration-700">
@@ -279,15 +281,12 @@ export default function AnalyticsClient({
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <span className="text-sm font-medium uppercase tracking-widest text-primary">
-            Security Center
+            {t("eyebrow")}
           </span>
           <h1 className="mt-1 font-headline text-4xl font-extrabold tracking-tight">
-            Analytics & Trends
+            {t("title")}
           </h1>
-          <p className="mt-2 max-w-2xl text-muted-foreground">
-            Deep dive into scan history, finding trends, directory hotspots, and repository security
-            posture over time.
-          </p>
+          <p className="mt-2 max-w-2xl text-muted-foreground">{t("subtitle")}</p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               {TREND_ICONS[summary.trendDirection]}
@@ -309,7 +308,7 @@ export default function AnalyticsClient({
                     aria-current={active ? "page" : undefined}
                     className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded px-3 py-1 font-mono text-xs transition-colors ${
                       active
-                        ? "bg-primary/20 text-primary"
+                        ? "bg-primary text-primary-foreground font-semibold"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -330,7 +329,7 @@ export default function AnalyticsClient({
             className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs min-h-[44px]"
           >
             <Download className="w-3.5 h-3.5 mr-2" />
-            {exporting ? "Exporting..." : "Export CSV"}
+            {exporting ? t("exporting") : t("exportCsv")}
           </Button>
           <Button
             variant="outline"
@@ -346,7 +345,7 @@ export default function AnalyticsClient({
             asChild
             variant="outline"
             size="sm"
-            className="border-[#5A29E4]/40 hover:border-[#5A29E4] bg-[#5A29E4]/10 text-violet-300 cursor-pointer font-mono text-xs min-h-[44px]"
+            className="border-[#5A29E4]/40 hover:border-[#5A29E4] bg-[#5A29E4]/10 text-[#451AB8] dark:text-violet-300 cursor-pointer font-mono text-xs min-h-[44px]"
           >
             <a href="/api/findings/export?format=html" target="_blank" rel="noopener noreferrer">
               Shareable Report
@@ -365,7 +364,7 @@ export default function AnalyticsClient({
           <TabsTrigger
             value="overview"
             onClick={() => setActiveTab("overview")}
-            className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             Overview & Trends
           </TabsTrigger>
@@ -373,7 +372,7 @@ export default function AnalyticsClient({
             value="hotspots"
             onClick={() => setActiveTab("hotspots")}
             data-testid="hotspots-tab-trigger"
-            className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary flex items-center gap-2"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex items-center gap-2"
           >
             <Folder className="w-4 h-4" />
             <span>Hotspots</span>
@@ -436,7 +435,7 @@ export default function AnalyticsClient({
               </div>
               <Link
                 href="/dashboard/findings?status=OPEN"
-                className="text-xs font-mono text-red-300 hover:text-red-100 underline underline-offset-2 shrink-0"
+                className="text-xs font-mono text-red-700 dark:text-red-300 hover:text-red-900 dark:hover:text-red-100 underline underline-offset-2 shrink-0"
               >
                 View findings →
               </Link>
@@ -447,7 +446,7 @@ export default function AnalyticsClient({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="p-4 rounded-xl bg-gradient-to-r from-[#5A29E4]/15 via-[#5A29E4]/5 to-transparent border border-[#5A29E4]/30 glass-card flex items-center justify-between">
               <div>
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-violet-400">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-violet-800 dark:text-violet-400">
                   Heist Risk Score
                 </span>
                 <div className="flex items-baseline gap-2 mt-1">
@@ -459,7 +458,7 @@ export default function AnalyticsClient({
               </div>
               <Badge
                 role="status"
-                className="bg-[#5A29E4]/25 text-violet-300 border-[#5A29E4]/40 font-mono text-xs gap-1.5"
+                className="bg-[#5A29E4]/25 text-violet-900 dark:text-violet-300 border-[#5A29E4]/40 font-mono text-xs gap-1.5"
               >
                 {summary.avgRiskScore >= 80 ? (
                   <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -484,7 +483,7 @@ export default function AnalyticsClient({
 
             <div className="p-4 rounded-xl bg-gradient-to-r from-[#0A5C3E]/20 via-[#0A5C3E]/5 to-transparent border border-[#0A5C3E]/40 glass-card flex items-center justify-between">
               <div>
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-400">
                   Vault Integrity Status
                 </span>
                 <div className="flex items-baseline gap-2 mt-1">
@@ -598,6 +597,25 @@ export default function AnalyticsClient({
                         />
                       </AreaChart>
                     </ResponsiveContainer>
+                    <table className="sr-only">
+                      <caption>Scan activity and findings over the last {rangeDays} days</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Date</th>
+                          <th scope="col">Scans</th>
+                          <th scope="col">Findings</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {dailyMetrics.map((m) => (
+                          <tr key={m.date}>
+                            <td>{m.date}</td>
+                            <td>{m.scans}</td>
+                            <td>{m.findings}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </CardContent>
@@ -653,6 +671,25 @@ export default function AnalyticsClient({
                           />
                         </PieChart>
                       </ResponsiveContainer>
+                      <table className="sr-only">
+                        <caption>Finding types distribution breakdown</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Category</th>
+                            <th scope="col">Count</th>
+                            <th scope="col">Share</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {topFindingTypes.map((ft) => (
+                            <tr key={ft.type}>
+                              <td>Type: {ft.type}</td>
+                              <td>{ft.count}</td>
+                              <td>{ft.percentage}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                     <div className="mt-2 space-y-1.5 max-h-[100px] overflow-y-auto">
                       {topFindingTypes.slice(0, 5).map((ft, i) => (
@@ -740,6 +777,29 @@ export default function AnalyticsClient({
                       <Bar dataKey="low" name="Low" stackId="a" fill={SEVERITY_COLORS.low} />
                     </BarChart>
                   </ResponsiveContainer>
+                  <table className="sr-only">
+                    <caption>Severity trend over time</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Date</th>
+                        <th scope="col">Critical</th>
+                        <th scope="col">High</th>
+                        <th scope="col">Medium</th>
+                        <th scope="col">Low</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {severityTrend.map((row) => (
+                        <tr key={row.date}>
+                          <td>{row.date}</td>
+                          <td>{row.critical}</td>
+                          <td>{row.high}</td>
+                          <td>{row.medium}</td>
+                          <td>{row.low}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </CardContent>
@@ -807,6 +867,23 @@ export default function AnalyticsClient({
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
+                  <table className="sr-only">
+                    <caption>Top finding types by frequency</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Finding type</th>
+                        <th scope="col">Occurrences</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {topFindingTypes.map((ft) => (
+                        <tr key={ft.type}>
+                          <td>{ft.type} finding type</td>
+                          <td>{ft.count}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </CardContent>
@@ -1019,6 +1096,7 @@ export default function AnalyticsClient({
                     >
                       <SelectTrigger
                         data-testid="hotspots-repo-select"
+                        aria-label="Filter hotspots by repository"
                         className="w-[180px] sm:w-[220px] h-9 text-xs"
                       >
                         <SelectValue placeholder="Select repository" />

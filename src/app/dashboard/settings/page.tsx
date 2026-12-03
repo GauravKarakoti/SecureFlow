@@ -1,6 +1,8 @@
 import SettingsClient from "./settings-client";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import {
   getChatWebhookStatus,
   getSlackWebhook,
@@ -12,6 +14,7 @@ import {
   getWeeklyDigestPreference,
   getNotificationPreferences,
 } from "@/lib/actions/settings";
+import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +24,11 @@ export default async function SettingsPage() {
   if (!session?.user?.id) {
     redirect("/api/auth/signin");
   }
+
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  const canManageWebhooks = can(effectiveUser, null, "webhooks:manage");
+  const canEditSettings = can(effectiveUser, null, "settings:edit");
+  const canManageTokens = can(effectiveUser, null, "api_tokens:manage");
 
   const [
     chatWebhookStatus,
@@ -32,6 +40,7 @@ export default async function SettingsPage() {
     initialOutboundWebhooks,
     initialWeeklyDigestEnabled,
     initialNotificationPreferences,
+    initialChatAlertChannels,
   ] = await Promise.all([
     getChatWebhookStatus(),
     getSlackWebhook(),
@@ -42,6 +51,7 @@ export default async function SettingsPage() {
     getOutboundWebhooks(),
     getWeeklyDigestPreference(),
     getNotificationPreferences(),
+    getChatAlertChannels(),
   ]);
 
   return (
@@ -55,6 +65,10 @@ export default async function SettingsPage() {
       initialOutboundWebhooks={initialOutboundWebhooks}
       initialWeeklyDigestEnabled={initialWeeklyDigestEnabled}
       initialNotificationPreferences={initialNotificationPreferences}
+      canManageWebhooks={canManageWebhooks}
+      canEditSettings={canEditSettings}
+      canManageTokens={canManageTokens}
+      initialChatAlertChannels={initialChatAlertChannels}
     />
   );
 }

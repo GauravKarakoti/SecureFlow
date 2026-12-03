@@ -51,9 +51,13 @@ const SCOPE_DESCRIPTIONS: Record<ApiTokenScope, string> = {
 
 interface ApiTokensCardProps {
   initialTokens?: ApiTokenItem[];
+  canManage?: boolean;
 }
 
-export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps) {
+export default function ApiTokensCard({
+  initialTokens = [],
+  canManage = true,
+}: ApiTokensCardProps) {
   const [tokens, setTokens] = useState<ApiTokenItem[]>(initialTokens);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isCreating, startCreateTransition] = useTransition();
@@ -208,129 +212,131 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
             </CardDescription>
           </div>
 
-          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-            <DialogTrigger asChild>
-              <Button size="sm" className="gap-2 shrink-0">
-                <Plus className="w-4 h-4" />
-                Generate New Token
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Generate Personal API Token</DialogTitle>
-                <DialogDescription>
-                  Configure name, expiry, and granular permission scopes for this token.
-                </DialogDescription>
-              </DialogHeader>
+          {canManage && (
+            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm" className="gap-2 shrink-0">
+                  <Plus className="w-4 h-4" />
+                  Generate New Token
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle>Generate Personal API Token</DialogTitle>
+                  <DialogDescription>
+                    Configure name, expiry, and granular permission scopes for this token.
+                  </DialogDescription>
+                </DialogHeader>
 
-              <div className="space-y-4 py-2">
-                <div className="space-y-2">
-                  <Label htmlFor="token-name">Token Name</Label>
-                  <Input
-                    id="token-name"
-                    placeholder="e.g. GitHub Actions CI or CLI Laptop"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    maxLength={100}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label>Expiration</Label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <Button
-                      type="button"
-                      variant={expiryChoice === "30" ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => setExpiryChoice("30")}
-                    >
-                      30 Days
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={expiryChoice === "90" ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => setExpiryChoice("90")}
-                    >
-                      90 Days
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={expiryChoice === "never" ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => setExpiryChoice("never")}
-                    >
-                      No Expiry
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={expiryChoice === "custom" ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => setExpiryChoice("custom")}
-                    >
-                      Custom Date
-                    </Button>
+                <div className="space-y-4 py-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="token-name">Token Name</Label>
+                    <Input
+                      id="token-name"
+                      placeholder="e.g. GitHub Actions CI or CLI Laptop"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      maxLength={100}
+                    />
                   </div>
-                  {expiryChoice === "custom" && (
-                    <div className="pt-2">
-                      <Input
-                        type="date"
-                        value={customExpiry}
-                        onChange={(e) => setCustomExpiry(e.target.value)}
-                        min={new Date().toISOString().split("T")[0]}
-                      />
+
+                  <div className="space-y-2">
+                    <Label>Expiration</Label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <Button
+                        type="button"
+                        variant={expiryChoice === "30" ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => setExpiryChoice("30")}
+                      >
+                        30 Days
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={expiryChoice === "90" ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => setExpiryChoice("90")}
+                      >
+                        90 Days
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={expiryChoice === "never" ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => setExpiryChoice("never")}
+                      >
+                        No Expiry
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={expiryChoice === "custom" ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => setExpiryChoice("custom")}
+                      >
+                        Custom Date
+                      </Button>
                     </div>
-                  )}
-                </div>
+                    {expiryChoice === "custom" && (
+                      <div className="pt-2">
+                        <Input
+                          type="date"
+                          value={customExpiry}
+                          onChange={(e) => setCustomExpiry(e.target.value)}
+                          min={new Date().toISOString().split("T")[0]}
+                        />
+                      </div>
+                    )}
+                  </div>
 
-                <div className="space-y-3 pt-2">
-                  <Label>Select Scopes</Label>
-                  <div className="space-y-2 border rounded-md p-3 max-h-56 overflow-y-auto">
-                    {API_TOKEN_SCOPES.map((scope) => {
-                      const isChecked = selectedScopes.includes(scope);
-                      return (
-                        <div
-                          key={scope}
-                          className="flex items-start gap-3 p-1.5 hover:bg-muted/40 rounded transition-colors"
-                        >
-                          <Checkbox
-                            id={`scope-${scope}`}
-                            checked={isChecked}
-                            onCheckedChange={() => handleScopeToggle(scope)}
-                            className="mt-1"
-                          />
-                          <div className="space-y-0.5">
-                            <label
-                              htmlFor={`scope-${scope}`}
-                              className="text-xs font-mono font-semibold cursor-pointer text-foreground"
-                            >
-                              {scope}
-                            </label>
-                            <p className="text-xs text-muted-foreground">
-                              {SCOPE_DESCRIPTIONS[scope]}
-                            </p>
+                  <div className="space-y-3 pt-2">
+                    <Label>Select Scopes</Label>
+                    <div className="space-y-2 border rounded-md p-3 max-h-56 overflow-y-auto">
+                      {API_TOKEN_SCOPES.map((scope) => {
+                        const isChecked = selectedScopes.includes(scope);
+                        return (
+                          <div
+                            key={scope}
+                            className="flex items-start gap-3 p-1.5 hover:bg-muted/40 rounded transition-colors"
+                          >
+                            <Checkbox
+                              id={`scope-${scope}`}
+                              checked={isChecked}
+                              onCheckedChange={() => handleScopeToggle(scope)}
+                              className="mt-1"
+                            />
+                            <div className="space-y-0.5">
+                              <label
+                                htmlFor={`scope-${scope}`}
+                                className="text-xs font-mono font-semibold cursor-pointer text-foreground"
+                              >
+                                {scope}
+                              </label>
+                              <p className="text-xs text-muted-foreground">
+                                {SCOPE_DESCRIPTIONS[scope]}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => setIsDialogOpen(false)}
-                  disabled={isCreating}
-                >
-                  Cancel
-                </Button>
-                <Button onClick={handleCreate} disabled={isCreating}>
-                  {isCreating ? "Generating..." : "Create Token"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+                <DialogFooter>
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsDialogOpen(false)}
+                    disabled={isCreating}
+                  >
+                    Cancel
+                  </Button>
+                  <Button onClick={handleCreate} disabled={isCreating}>
+                    {isCreating ? "Generating..." : "Create Token"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          )}
         </div>
       </CardHeader>
 
@@ -443,7 +449,7 @@ export default function ApiTokensCard({ initialTokens = [] }: ApiTokensCardProps
                       )}
                     </div>
 
-                    {isActive && (
+                    {isActive && canManage && (
                       <Button
                         variant="ghost"
                         size="sm"
