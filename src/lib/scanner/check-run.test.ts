@@ -571,3 +571,25 @@ describe("postScanSkippedCheckRun (#1982)", () => {
     expect(o.rest.checks.create).not.toHaveBeenCalled();
   });
 });
+
+describe("buildScanCheckRunOutput unscanned/truncated handling (#2359)", () => {
+  it("marks check run neutral and lists skipped/truncated files even with 0 findings", () => {
+    const o = mk();
+    return postScanCheckRun(o, {
+      ...base,
+      decision: "PASS",
+      findingsCount: 0,
+      fileCount: 2,
+      unscannedFiles: [
+        { filename: "src/giant.ts", reason: "oversized" },
+        { filename: "src/minified.js", reason: "truncated" },
+      ],
+    }).then(() => {
+      const payload = o.rest.checks.create.mock.calls[0][0];
+      expect(payload.conclusion).toBe("neutral");
+      expect(payload.output.title).toContain("PARTIAL");
+      expect(payload.output.summary).toContain("`src/giant.ts`: oversized");
+      expect(payload.output.summary).toContain("`src/minified.js`: truncated");
+    });
+  });
+});

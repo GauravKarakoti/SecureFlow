@@ -97,7 +97,7 @@ export function SbomReportCard({ result }: SbomReportCardProps) {
                   {vuln.patchedVersion && (
                     <>
                       <span>→</span>
-                      <span className="text-green-600 dark:text-green-400 font-medium">
+                      <span className="text-green-800 dark:text-green-400 font-medium">
                         Patch: {vuln.patchedVersion}
                       </span>
                     </>

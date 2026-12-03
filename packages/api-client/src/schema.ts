@@ -1058,6 +1058,47 @@ export interface paths {
   };
   "/api/health": {
     "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              status: "ok";
+            };
+          };
+        };
+      };
+    };
+  };
+  "/api/ready": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              status: "ready";
+              checks: {
+                env: "ok" | "error";
+                database: "ok" | "error";
+              };
+            };
+          };
+        };
+        "503": {
+          content: {
+            "application/json": {
+              status: "not_ready";
+              checks: {
+                env: "ok" | "error";
+                database: "ok" | "error";
+              };
+            };
+          };
+        };
+      };
+    };
+  };
+  "/api/status": {
+    "get": {
       parameters: {
         query?: {
           "stream"?: boolean;
@@ -1069,6 +1110,8 @@ export interface paths {
             "application/json": Record<string, unknown>;
             "text/event-stream": string;
           };
+        };
+        "401": {
         };
         "503": {
         };
@@ -1519,6 +1562,56 @@ export interface paths {
       };
     };
   };
+  "/api/tokens": {
+    "get": {
+      responses: {
+        "200": {
+        };
+        "401": {
+        };
+      };
+    };
+    "post": {
+      parameters: {
+        header?: {
+          "Idempotency-Key"?: string;
+        };
+      };
+      responses: {
+        "201": {
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "409": {
+        };
+      };
+    };
+  };
+  "/api/findings/bulk-dismiss": {
+    "post": {
+      parameters: {
+        header?: {
+          "Idempotency-Key"?: string;
+        };
+      };
+      responses: {
+        "200": {
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "409": {
+        };
+      };
+    };
+  };
 }
 
 export interface components {
@@ -1631,6 +1724,8 @@ export interface operations {
   "postAiHealth": paths["/api/admin/ai-health"]["post"];
   "patchAiHealth": paths["/api/admin/ai-health"]["patch"];
   "getHealth": paths["/api/health"]["get"];
+  "getReady": paths["/api/ready"]["get"];
+  "getStatus": paths["/api/status"]["get"];
   "getVersion": paths["/api/version"]["get"];
   "getOpenApiSpec": paths["/api/openapi"]["get"];
   "getLandingMetrics": paths["/api/metrics/landing"]["get"];
@@ -1654,4 +1749,7 @@ export interface operations {
   "getPolicyEffectiveness": paths["/api/policies/effectiveness"]["get"];
   "exportPolicyEffectivenessCSV": paths["/api/policies/effectiveness/export"]["get"];
   "getStatusBadge": paths["/api/badge/{owner}/{repo}"]["get"];
+  "listApiTokens": paths["/api/tokens"]["get"];
+  "createApiToken": paths["/api/tokens"]["post"];
+  "bulkDismissFindings": paths["/api/findings/bulk-dismiss"]["post"];
 }

@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
  */
 export default function AuditLoading() {
   return (
-    <div className="space-y-8" aria-busy="true" aria-label="Loading audit logs">
+    <div className="space-y-8" role="status" aria-busy="true" aria-label="Loading audit logs">
       <div className="space-y-2">
         <Skeleton className="h-9 w-48" />
         <Skeleton className="h-4 w-full max-w-xl" />
