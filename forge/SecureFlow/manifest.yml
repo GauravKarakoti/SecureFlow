@@ -490,6 +490,7 @@ permissions:
     - read:confluence-space.summary
     - read:confluence-props
     - write:confluence-props
+    - search:confluence
     - read:graph:issue:jira
     - read:graph:page:confluence
     - read:graph:goal:atlassian

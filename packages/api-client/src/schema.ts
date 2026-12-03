@@ -922,6 +922,36 @@ export interface paths {
       };
     };
   };
+  "/api/audit/export": {
+    "get": {
+      parameters: {
+        query?: {
+          "format"?: "csv" | "json";
+          "action"?: string;
+          "decision"?: string;
+          "q"?: string;
+          "from"?: string;
+          "to"?: string;
+          "armoriq"?: string;
+          "sort"?: "newest" | "oldest";
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "text/csv": string;
+            "application/json": Array<Record<string, unknown>>;
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
   "/api/audit/armoriq": {
     "get": {
       parameters: {
@@ -1701,7 +1731,6 @@ export interface operations {
   "explainFindingStream": paths["/api/findings/{id}/explain-stream"]["get"];
   "syncRepositories": paths["/api/repositories/sync"]["post"];
   "getLeaderboard": paths["/api/leaderboard"]["get"];
-  "exportAuditLogs": paths["/api/admin/export"]["get"];
   "getWebhookDelivery": paths["/api/admin/webhooks"]["get"];
   "redeliverWebhookDelivery": paths["/api/admin/webhooks/{id}/redeliver"]["post"];
   "ingestGitLabWebhook": paths["/api/webhooks/gitlab"]["post"];
@@ -1716,6 +1745,7 @@ export interface operations {
   "compareScans": paths["/api/scans/compare"]["get"];
   "cliScan": paths["/api/cli/scan"]["post"];
   "listAuditLogs": paths["/api/audit"]["get"];
+  "exportAuditLogs": paths["/api/audit/export"]["get"];
   "getArmorIqAudit": paths["/api/audit/armoriq"]["get"];
   "postArmorIqAudit": paths["/api/audit/armoriq"]["post"];
   "exportCompliance": paths["/api/compliance/export"]["get"];
