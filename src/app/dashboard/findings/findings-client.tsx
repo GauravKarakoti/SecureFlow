@@ -23,6 +23,7 @@ import {
   UserCheck,
   GitPullRequest,
   MinusCircle,
+  RefreshCw,
 } from "lucide-react";
 import CreateIssueDialog from "@/components/findings/create-issue-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -163,6 +164,51 @@ function FindingsClientInner({
     searchParams?.get("path") ||
     searchParams?.get("pathPrefix"),
   );
+
+  const [selectedBaselineRepoId, setSelectedBaselineRepoId] = useState<string>(
+    () => searchParams?.get("repo") || filterOptions.repositories[0]?.id || "",
+  );
+  const [isRerunningBaseline, setIsRerunningBaseline] = useState(false);
+  const [baselineRerunStatus, setBaselineRerunStatus] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const activeBaselineRepoId =
+    searchParams?.get("repo") || selectedBaselineRepoId || filterOptions.repositories[0]?.id || "";
+
+  const handleRerunBaseline = async () => {
+    if (!activeBaselineRepoId || isRerunningBaseline) return;
+    setIsRerunningBaseline(true);
+    setBaselineRerunStatus(null);
+    try {
+      const response = await fetch("/api/baseline/rerun", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repositoryId: activeBaselineRepoId }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setBaselineRerunStatus({
+          type: "error",
+          message: data?.error || "Unable to re-run baseline scan.",
+        });
+      } else {
+        setBaselineRerunStatus({
+          type: "success",
+          message: `Baseline scan completed (${data?.findingsFound ?? 0} findings across ${data?.scannedFiles ?? 0} files).`,
+        });
+        router.refresh();
+      }
+    } catch {
+      setBaselineRerunStatus({
+        type: "error",
+        message: "Failed to trigger baseline scan.",
+      });
+    } finally {
+      setIsRerunningBaseline(false);
+    }
+  };
 
   const rawTab = searchParams?.get("tab")?.toLowerCase().replace(/-/g, "_");
   const rawTag = searchParams?.get("tag")?.toUpperCase();
@@ -671,6 +717,61 @@ function FindingsClientInner({
           </Badge>
         </button>
       </div>
+
+      {currentTab === "baseline" && (
+        <div
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-purple-500/30 bg-purple-500/5 p-3"
+          data-testid="baseline-rerun-banner"
+        >
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold text-purple-200">
+              Default-Branch Baseline Scan Findings
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Tagged with <code className="text-purple-300">BASELINE</code> and excluded from PR
+              blocking checks.
+            </p>
+            {baselineRerunStatus && (
+              <p
+                className={`text-xs ${
+                  baselineRerunStatus.type === "error" ? "text-red-400" : "text-emerald-400"
+                }`}
+                role="status"
+              >
+                {baselineRerunStatus.message}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {filterOptions.repositories.length > 0 && (
+              <select
+                value={activeBaselineRepoId}
+                onChange={(e) => setSelectedBaselineRepoId(e.target.value)}
+                aria-label="Repository for baseline scan"
+                className="h-8 rounded-md border border-border bg-background px-2.5 text-xs"
+              >
+                {filterOptions.repositories.map((repo) => (
+                  <option key={repo.id} value={repo.id}>
+                    {repo.fullName}
+                  </option>
+                ))}
+              </select>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleRerunBaseline}
+              disabled={!activeBaselineRepoId || isRerunningBaseline}
+              data-testid="rerun-baseline-scan-button"
+              className="h-8 gap-1.5 text-xs border-purple-500/40 hover:bg-purple-500/15"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRerunningBaseline ? "animate-spin" : ""}`} />
+              {isRerunningBaseline ? "Scanning..." : "Re-run baseline scan"}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <FindingsToolbar
         options={filterOptions}

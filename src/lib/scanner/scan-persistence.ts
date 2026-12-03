@@ -79,6 +79,8 @@ export interface EnrichedScanFinding extends ScanFinding {
   presetName?: string | null;
   /** Optional classification tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
   tag?: string | null;
+  /** Origin of the finding: PR diff, default-branch BASELINE (#2404), or POST_MERGE. */
+  source?: "PR" | "BASELINE" | "POST_MERGE";
   /** Optional compliance/category tags persisted alongside the finding. */
   complianceTags?: string[];
 }
@@ -187,6 +189,7 @@ export interface FindingCreateInput {
   suppressionStatus: string | null;
   suppressionRuleId: string | null;
   tag?: string | null;
+  source?: "PR" | "BASELINE" | "POST_MERGE";
   isBaseline?: boolean;
   complianceTags?: string[];
   encryptionKeyId?: string | null;
@@ -210,8 +213,14 @@ export interface FindingCreateInput {
  * explicit null says what is meant.
  */
 export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateInput {
-  const isBaseline = Boolean((finding as any).isBaseline || (finding as any).tag === "BASELINE");
+  const isBaseline = Boolean(
+    (finding as any).isBaseline ||
+    (finding as any).tag === "BASELINE" ||
+    finding.source === "BASELINE",
+  );
   const tag = (finding as any).tag || (isBaseline ? "BASELINE" : null);
+  const source: "PR" | "BASELINE" | "POST_MERGE" =
+    finding.source ?? (isBaseline ? "BASELINE" : tag === "POST_MERGE" ? "POST_MERGE" : "PR");
   const resolvedCweId = finding.cwe || resolveCwe(finding) || null;
   const explanation =
     finding.verificationStatus === "UNVERIFIED" && finding.verificationReason
@@ -240,6 +249,7 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
       (finding.verificationStatus === "UNVERIFIED" ? "UNVERIFIED" : null),
     suppressionRuleId: finding.suppressionRuleId || null,
     tag,
+    source,
     isBaseline,
     complianceTags: Array.from(
       new Set([

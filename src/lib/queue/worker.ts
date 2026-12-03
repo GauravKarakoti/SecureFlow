@@ -30,6 +30,11 @@ import {
   resolveLeaseTimeoutMs,
 } from "./webhook-scan-job";
 import { dlqRetryStateFor } from "./dlq-auto-retry";
+import {
+  executeBaselineWebhookEvent,
+  queueBaselineScansForRepositories,
+  type InstallRepositoryRef,
+} from "@/lib/baseline/baseline-install";
 import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/github/throttling";
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
@@ -1976,6 +1981,7 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
       "branch_protection_rule",
       "check_run",
       "check_suite",
+      "baseline_scan",
     ].includes(event || "")
   ) {
     log.info(`Event not tracked: ${sanitize(event)}`);
@@ -2123,6 +2129,13 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         log.info(
           `Successfully installed app and populated ${repoSelection.repositories.length} repositories.`,
         );
+        await queueBaselineScansForRepositories({
+          repositories: repoSelection.repositories as InstallRepositoryRef[],
+          installationId: installation.id,
+          correlationId,
+          deliveryId,
+          log,
+        });
       }
     } else if (
       (event === "installation_repositories" && (action === "added" || action === "removed")) ||
@@ -2165,6 +2178,15 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
             }),
           }),
         ]);
+        if (event === "installation_repositories" && action === "added") {
+          await queueBaselineScansForRepositories({
+            repositories: repoSelection.repositories as InstallRepositoryRef[],
+            installationId: installation.id,
+            correlationId,
+            deliveryId,
+            log,
+          });
+        }
       } else {
         await prisma.$transaction([
           ...repoSelection.repositories.map((repo) =>
@@ -2192,6 +2214,15 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
             }),
           }),
         ]);
+        if (event === "installation_repositories" && action === "added") {
+          await queueBaselineScansForRepositories({
+            repositories: repoSelection.repositories as InstallRepositoryRef[],
+            installationId: installation.id,
+            correlationId,
+            deliveryId,
+            log,
+          });
+        }
       }
     } else if (event === "pull_request") {
       const actionKind = classifyPullRequestAction(action);
@@ -2717,6 +2748,11 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         lockHeartbeat.stop();
         await releaseLock(lockKey, lockToken);
       }
+    } else if (event === "baseline_scan") {
+      await executeBaselineWebhookEvent({
+        payload: payload as any,
+        installationId: installation.id,
+      });
     }
 
     resolvedDbRepoId = dbRepoId;

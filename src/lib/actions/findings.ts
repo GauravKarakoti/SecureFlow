@@ -96,6 +96,8 @@ export interface FindingRow {
   issueUrl?: string | null;
   /** Finding tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
   tag?: string | null;
+  /** Finding origin (`PR`, `BASELINE`, `POST_MERGE`) (#2404). */
+  source?: string | null;
   /** True when finding belongs to a default branch baseline scan (#2011). */
   isBaseline?: boolean;
   /** True when finding belongs to a post-merge default branch push scan (#2167). */
@@ -365,8 +367,17 @@ export async function getUserFindings(
       noteCount: finding._count?.notes ?? 0,
       issueUrl: finding.issueUrl ?? null,
       tag: finding.tag ?? (finding.isBaseline ? "BASELINE" : null),
-      isBaseline: Boolean(finding.isBaseline || finding.tag === "BASELINE"),
-      isPostMerge: finding.tag === "POST_MERGE",
+      source:
+        finding.source ??
+        (finding.isBaseline || finding.tag === "BASELINE"
+          ? "BASELINE"
+          : finding.tag === "POST_MERGE"
+            ? "POST_MERGE"
+            : "PR"),
+      isBaseline: Boolean(
+        finding.isBaseline || finding.tag === "BASELINE" || finding.source === "BASELINE",
+      ),
+      isPostMerge: finding.tag === "POST_MERGE" || finding.source === "POST_MERGE",
       cwe: finding.cwe ?? null,
       complianceTags: Array.isArray(finding.complianceTags) ? finding.complianceTags : [],
       ...(() => {
