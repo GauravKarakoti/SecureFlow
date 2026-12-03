@@ -25,6 +25,7 @@ import { checkRateLimitDetailed } from "@/lib/redis";
 import { isTriageStatus, type TriageStatus } from "@/lib/triage/statuses";
 import type { FindingSeverity } from "@prisma/client";
 import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { decryptFinding } from "@/lib/security/finding-encryption";
 
 export const dynamic = "force-dynamic";
@@ -120,7 +121,8 @@ const getHandler = withErrorHandler(async function GET(
   }
 
   const session = await auth();
-  if (!can(session?.user, null, "findings:delete")) {
+  const effectiveUser = await resolveUserWithOrgRole(session?.user);
+  if (!can(effectiveUser, null, "findings:delete")) {
     throw new AppError("Forbidden: Your role does not allow deleting findings", 403);
   }
 
@@ -228,7 +230,8 @@ const patchHandler = withErrorHandler(async function PATCH(
     const isDismissing = triageStatus === "FALSE_POSITIVE" || triageStatus === "IGNORED";
     const requiredAction = isDismissing ? "findings:dismiss" : "findings:restore";
     const session = await auth();
-    if (!can(session?.user, repositoryId, requiredAction)) {
+    const effectiveUser = await resolveUserWithOrgRole(session?.user);
+    if (!can(effectiveUser, repositoryId, requiredAction)) {
       throw new AppError("Forbidden: Your role does not allow triaging findings", 403);
     }
     const fingerprint = existing.fingerprint;
@@ -306,7 +309,8 @@ const deleteHandler = withErrorHandler(async function DELETE(
   }
 
   const session = await auth();
-  if (!can(session?.user, null, "findings:delete")) {
+  const effectiveUser = await resolveUserWithOrgRole(session?.user);
+  if (!can(effectiveUser, null, "findings:delete")) {
     throw new AppError("Forbidden: Your role does not allow deleting findings", 403);
   }
 

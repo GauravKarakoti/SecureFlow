@@ -5,7 +5,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   LayoutDashboard,
   ShieldAlert,
@@ -50,7 +50,13 @@ const NAV_ITEMS = [
 ] as const;
 
 // ─── SidebarContent ───────────────────────────────────────────────────────────
-function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
+function SidebarContent({
+  onNavClick,
+  navLabel = "Dashboard navigation",
+}: {
+  onNavClick?: () => void;
+  navLabel?: string;
+}) {
   const pathname = usePathname();
   const { data: session } = useSession();
   const t = useTranslations("nav");
@@ -74,7 +80,7 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
         </span>
       </div>
 
-      <nav className="flex flex-col gap-1 px-3">
+      <nav aria-label={navLabel} className="flex flex-col gap-1 px-3">
         <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-3 mb-2 font-mono">
           {t("systemAccess")}
         </p>
@@ -91,17 +97,17 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
                 "flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-bold uppercase tracking-wide transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isActive
                   ? "bg-primary/10 text-primary border-l-2 border-primary"
-                  : "text-muted-foreground hover:bg-white/5 hover:text-white border-l-2 border-transparent forced-colors:border-transparent",
+                  : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground border-l-2 border-transparent forced-colors:border-transparent",
               )}
             >
-              <Icon className="w-4 h-4 shrink-0" />
+              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
               {t(item.key)}
             </Link>
           );
         })}
         {isAdmin && (
           <>
-            <div className="my-4 border-t border-zinc-800/50"></div>
+            <div className="my-4 border-t border-border/60"></div>
             <Link
               href="/admin"
               onClick={onNavClick}
@@ -109,23 +115,23 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
               className={cn(
                 "flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-bold uppercase tracking-wide transition-all mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 pathname?.startsWith("/admin")
-                  ? "bg-red-500/10 text-red-500 border-l-2 border-red-500"
-                  : "text-muted-foreground hover:bg-white/5 hover:text-white border-l-2 border-transparent forced-colors:border-transparent",
+                  ? "bg-red-500/10 text-red-700 dark:text-red-400 border-l-2 border-red-600 dark:border-red-500"
+                  : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground border-l-2 border-transparent forced-colors:border-transparent",
               )}
             >
-              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
               {t("adminPortal")}
             </Link>
           </>
         )}
       </nav>
 
-      <div className="mt-auto px-4 py-3 border-t border-white/5 text-[11px] text-muted-foreground flex items-center justify-between font-mono">
-        <span className="text-zinc-400">v{getVersionInfo().version}</span>
+      <div className="mt-auto px-4 py-3 border-t border-border/50 text-[11px] text-muted-foreground flex items-center justify-between font-mono">
+        <span>v{getVersionInfo().version}</span>
         <Link
           href="/api/version"
           target="_blank"
-          className="text-zinc-500 hover:text-zinc-300 transition-colors"
+          className="text-muted-foreground hover:text-foreground transition-colors"
         >
           {t("api")}
         </Link>
@@ -146,12 +152,65 @@ export function DashboardSidebar() {
 // ─── Mobile Drawer ────────────────────────────────────────────────────────────
 export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useTranslations("nav");
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
+    if (drawerRef.current) {
+      drawerRef.current.inert = !open;
+    }
+
+    if (open) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      wasOpenRef.current = true;
+      const focusTarget = drawerRef.current?.querySelector<HTMLElement>(
+        'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      );
+      focusTarget?.focus();
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      previousFocusRef.current?.focus();
+    }
+
     return () => {
       document.body.style.overflow = "";
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (e.key !== "Tab" || !drawerRef.current) return;
+      const focusables = Array.from(
+        drawerRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
 
   return (
     <>
@@ -167,22 +226,28 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
 
       {/* Drawer Panel */}
       <div
+        ref={drawerRef}
+        role={open ? "dialog" : undefined}
+        aria-modal={open ? true : undefined}
+        aria-label="Mobile navigation menu"
+        aria-hidden={!open}
         className={cn(
-          "fixed top-0 left-0 z-50 h-full w-72 bg-sidebar border-r border-white/5 flex flex-col gap-4 transition-transform duration-300 ease-in-out lg:hidden",
+          "fixed top-0 left-0 z-50 h-full w-72 bg-sidebar border-r border-border flex flex-col gap-4 transition-transform duration-300 ease-in-out lg:hidden",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
         <div className="flex justify-end px-4 pt-4">
           <button
+            type="button"
             onClick={onClose}
-            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={t("closeMenu")}
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
-        <SidebarContent onNavClick={onClose} />
+        <SidebarContent onNavClick={onClose} navLabel="Mobile dashboard navigation" />
       </div>
     </>
   );
@@ -208,15 +273,16 @@ export function DashboardHeader({
       <div className="flex items-center gap-3 min-w-0">
         {/* Hamburger — mobile only */}
         <button
+          type="button"
           onClick={onMenuClick}
-          className="lg:hidden w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="lg:hidden w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={t("openMenu")}
         >
-          <Menu className="w-5 h-5" />
+          <Menu className="w-5 h-5" aria-hidden="true" />
         </button>
 
         <div className="text-sm text-muted-foreground flex items-center gap-1 truncate">
-          <span className="text-white font-medium">{t("userLabel")}</span>
+          <span className="text-foreground font-medium">{t("userLabel")}</span>
           <span>/</span>
           {/* Username — scrambles into real name on hover (see CyberTextReveal) */}
           <CyberTextReveal codename={user?.codename} realName={user?.name} />
@@ -224,15 +290,19 @@ export function DashboardHeader({
 
         {/* Quick Command Palette trigger shortcut button */}
         <button
+          type="button"
           onClick={() => {
             window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
           }}
-          className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground bg-white/5 hover:bg-white/10 border border-white/10 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-[44px]"
+          className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground bg-foreground/5 hover:bg-foreground/10 border border-border rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-[44px]"
           title={t("openCommandPalette")}
           aria-label={t("openCommandPalette")}
         >
           <span className="text-[11px] font-mono">{t("searchCommands")}</span>
-          <kbd className="text-[10px] font-mono px-1 py-0.5 bg-black/40 border border-white/10 rounded">
+          <kbd
+            aria-hidden="true"
+            className="text-[10px] font-mono px-1 py-0.5 bg-muted border border-border rounded"
+          >
             ⌘K
           </kbd>
         </button>
@@ -254,12 +324,13 @@ export function DashboardHeader({
 
         {/* Logout Button */}
         <button
+          type="button"
           onClick={() => signOut({ callbackUrl: "/" })}
-          className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={t("logOut")}
           aria-label={t("logOut")}
         >
-          <LogOut className="w-4 h-4" />
+          <LogOut className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     </header>

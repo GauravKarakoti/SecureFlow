@@ -41,7 +41,7 @@ export function AdminSidebarNav() {
           </div>
           <div className="flex flex-col">
             <span className="font-bold text-sm tracking-tight">Admin Panel</span>
-            <span className="text-[10px] text-red-600 dark:text-red-400 uppercase tracking-widest font-mono">
+            <span className="text-[10px] text-red-700 dark:text-red-400 uppercase tracking-widest font-mono">
               Restricted Access
             </span>
           </div>
@@ -50,7 +50,7 @@ export function AdminSidebarNav() {
 
       <div className="my-2 border-t border-border" />
 
-      <p className="text-[10px] font-bold text-muted-foreground/70 uppercase tracking-widest px-3 mb-1 font-mono">
+      <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-3 mb-1 font-mono">
         Management
       </p>
       {ADMIN_NAV.map((item) => {
@@ -64,7 +64,7 @@ export function AdminSidebarNav() {
             className={cn(
               "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all border-l-2",
               active
-                ? "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500"
+                ? "bg-red-500/10 text-red-700 dark:text-red-400 border-red-600 dark:border-red-500"
                 : "text-muted-foreground hover:text-foreground hover:bg-foreground/5 border-transparent",
             )}
           >
