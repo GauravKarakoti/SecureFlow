@@ -48,6 +48,7 @@ export default {
           userId: user.id,
           codename: (user as any).codename ?? token.codename ?? null,
           roles: (user as any).roles || token.roles || [],
+          preferredLocale: (user as any).preferredLocale ?? token.preferredLocale ?? "en",
           organizationRole: (user as any).organizationRole ?? token.organizationRole ?? null,
         };
       }
@@ -121,6 +122,7 @@ export default {
         session.user.id = token.userId || token.sub || "";
         (session.user as any).codename = token.codename || "";
         (session.user as any).roles = token.roles || [];
+        (session.user as any).preferredLocale = token.preferredLocale ?? "en";
         (session.user as any).organizationRole = token.organizationRole ?? null;
       }
       // The session object is public: `/api/auth/session` serves it to the

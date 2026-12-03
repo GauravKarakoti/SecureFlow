@@ -16,6 +16,7 @@
     "build": "npm run analyze",
     "start": "next start",
     "lint": "eslint .",
+    "lint:i18n": "tsx scripts/check-i18n-keys.ts",
     "typecheck": "tsc --noEmit",
     "test": "cross-env GROQ_API_KEY=test-key npx vitest run -u",
     "test:coverage": "vitest run --coverage",

@@ -29,6 +29,7 @@ import { TimeAgo } from "@/components/time-ago";
 import OnboardingChecklist from "@/components/dashboard/onboarding-checklist";
 import type { OnboardingStatus } from "@/lib/actions/onboarding";
 import { calculateHeistRiskScore, calculateVaultIntegrity } from "@/lib/reports/shareable-report";
+import { useTranslations } from "@/components/i18n-provider";
 
 interface DashboardClientProps {
   stats: { totalScans: number; blockedPRs: number; approvedPRs: number; secretsDetected: number };
@@ -53,6 +54,7 @@ export default function DashboardClient({
 }: DashboardClientProps) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const t = useTranslations("dashboard");
 
   const handleSync = async () => {
     setIsSyncing(true);
@@ -80,14 +82,14 @@ export default function DashboardClient({
           `Successfully synchronized ${res.synced} repositories.${skippedNote}${failedNote}`,
         );
       } else if (!res.hasInstallation) {
-        setSyncStatus("No GitHub App installation found. Please install the GitHub App first.");
+        setSyncStatus(t("syncNoInstall"));
       } else if (skippedNote || failedNote) {
         setSyncStatus(`No new repositories.${skippedNote}${failedNote}`);
       } else {
-        setSyncStatus("Repositories are up to date.");
+        setSyncStatus(t("syncUpToDate"));
       }
     } catch (e: any) {
-      setSyncStatus("Sync failed. Please check GitHub App permissions.");
+      setSyncStatus(t("syncFailed"));
     } finally {
       setIsSyncing(false);
     }
@@ -116,21 +118,16 @@ export default function DashboardClient({
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/20 text-primary text-xs font-bold font-mono tracking-wider uppercase">
-                <GitBranch className="w-3.5 h-3.5" /> Action Required // Connect Repositories
+                <GitBranch className="w-3.5 h-3.5" aria-hidden="true" /> {t("actionRequired")}
               </div>
-              <h2 className="text-xl font-headline font-bold">
-                Install SecureFlow GitHub Application
-              </h2>
-              <p className="text-sm text-muted-foreground max-w-2xl">
-                To begin automated vulnerability defense and real-time pull request auditing,
-                install the SecureFlow GitHub App on your organization or repositories.
-              </p>
+              <h2 className="text-xl font-headline font-bold">{t("installAppTitle")}</h2>
+              <p className="text-sm text-muted-foreground max-w-2xl">{t("installAppDesc")}</p>
             </div>
             <div className="flex items-center gap-3">
               <Link href={githubAppUrl}>
                 <Button className="bg-primary text-primary-foreground hover:bg-primary/90 glow-primary font-bold uppercase rounded-sm cursor-pointer h-11 px-6">
-                  Install GitHub App
-                  <ArrowRight className="w-4 h-4 ml-2" />
+                  {t("installAppButton")}
+                  <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
                 </Button>
               </Link>
             </div>
@@ -141,27 +138,25 @@ export default function DashboardClient({
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <span className="text-sm font-medium uppercase tracking-widest text-primary">
-            Dashboard
+            {t("eyebrow")}
           </span>
 
           <h1 className="mt-1 font-headline text-4xl font-extrabold tracking-tight">
-            Risk Overview
+            {t("title")}
           </h1>
 
-          <p className="mt-2 max-w-xl text-muted-foreground">
-            Monitor repository security, scan activity, and pull request health from one place.
-          </p>
+          <p className="mt-2 max-w-xl text-muted-foreground">{t("subtitle")}</p>
 
           <div className="mt-4 flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
               <div className="h-2 w-2 rounded-full bg-green-400 animate-pulse" />
               <span className="text-xs font-medium text-muted-foreground">
-                SecureFlow monitoring active
+                {t("monitoringActive")}
               </span>
             </div>
             {repoCount > 0 && (
               <span className="text-xs font-mono text-primary font-semibold">
-                • {repoCount} Protected Repositories
+                {t("protectedRepos", { count: repoCount })}
               </span>
             )}
           </div>
@@ -177,15 +172,16 @@ export default function DashboardClient({
           >
             <RefreshCw
               className={`w-3.5 h-3.5 mr-2 ${isSyncing ? "animate-spin text-primary" : ""}`}
+              aria-hidden="true"
             />
-            {isSyncing ? "Syncing Repositories..." : "Sync Repositories"}
+            {isSyncing ? t("syncingRepos") : t("syncRepos")}
           </Button>
         </div>
       </div>
 
       {syncStatus && (
         <div className="p-3 rounded-lg bg-primary/10 border border-primary/30 text-xs font-mono text-primary flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 flex-shrink-0" />
+          <ShieldCheck className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
           {syncStatus}
         </div>
       )}
@@ -193,19 +189,19 @@ export default function DashboardClient({
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard
-          title="Total Scans"
+          title={t("stats.totalScans")}
           value={stats.totalScans}
           icon={<Zap className="w-5 h-5 text-primary" aria-hidden="true" />}
         />
         <StatCard
-          title="Blocked PRs"
+          title={t("stats.blockedPrs")}
           value={stats.blockedPRs}
           icon={
             <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" aria-hidden="true" />
           }
         />
         <StatCard
-          title="Approved PRs"
+          title={t("stats.approvedPrs")}
           value={stats.approvedPRs}
           icon={
             <CheckCircle
@@ -215,7 +211,7 @@ export default function DashboardClient({
           }
         />
         <StatCard
-          title="Secrets Detected"
+          title={t("stats.secretsDetected")}
           value={stats.secretsDetected}
           icon={
             <ShieldAlert
@@ -235,7 +231,7 @@ export default function DashboardClient({
                 className="w-4 h-4 text-[#5A29E4] dark:text-violet-400"
                 aria-hidden="true"
               />{" "}
-              The Professor // Heist Risk Score
+              {t("professorRiskTitle")}
             </span>
             <Badge className="bg-[#5A29E4]/20 text-violet-900 dark:text-violet-300 border-[#5A29E4]/40 font-mono text-[11px]">
               {heistRisk.level}
@@ -246,7 +242,9 @@ export default function DashboardClient({
               <span className="text-4xl font-headline font-extrabold text-foreground tracking-tight">
                 {heistRisk.score}
               </span>
-              <span className="text-sm font-mono text-muted-foreground">/ 100 Risk Index</span>
+              <span className="text-sm font-mono text-muted-foreground">
+                {t("riskIndexSuffix")}
+              </span>
             </div>
             <span className="text-xs font-mono text-muted-foreground">{heistRisk.badge}</span>
           </div>
@@ -259,7 +257,7 @@ export default function DashboardClient({
                 className="w-4 h-4 text-[#0A5C3E] dark:text-emerald-400"
                 aria-hidden="true"
               />{" "}
-              Vault Integrity Status
+              {t("vaultIntegrityTitle")}
             </span>
             <Badge className="bg-[#0A5C3E] text-emerald-50 border-emerald-500/40 font-mono text-[11px]">
               {vaultIntegrity.status}
@@ -271,7 +269,7 @@ export default function DashboardClient({
                 {vaultIntegrity.percentage}%
               </span>
               <span className="text-sm font-mono text-muted-foreground">
-                Perimeter Fortification
+                {t("perimeterFortification")}
               </span>
             </div>
             <Link
@@ -280,7 +278,7 @@ export default function DashboardClient({
               rel="noopener noreferrer"
               className="text-xs font-mono text-primary hover:underline flex items-center gap-1"
             >
-              Shareable Report &rarr;
+              {t("shareableReport")}
             </Link>
           </div>
         </div>
@@ -290,22 +288,22 @@ export default function DashboardClient({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
         <Card className="lg:col-span-2 glass-card">
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-bold">Scan Activity</CardTitle>
+            <CardTitle className="text-sm font-bold">{t("scanActivityTitle")}</CardTitle>
 
             <Badge variant="outline" className="border-primary/20 bg-primary/5 text-primary">
-              Last 30 Days
+              {t("last30Days")}
             </Badge>
           </CardHeader>
 
           <CardContent className="h-[300px]">
             {chartData.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-foreground/10 text-center">
-                <Zap className="mb-4 h-12 w-12 text-primary opacity-60" />
+                <Zap className="mb-4 h-12 w-12 text-primary opacity-60" aria-hidden="true" />
 
-                <h3 className="text-lg font-semibold">No Scan Activity</h3>
+                <h3 className="text-lg font-semibold">{t("noScanActivityTitle")}</h3>
 
                 <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-                  Run your first repository scan to start visualizing scan activity over time.
+                  {t("noScanActivityDesc")}
                 </p>
               </div>
             ) : (
@@ -362,18 +360,16 @@ export default function DashboardClient({
         {/* Dynamic Severity Distribution */}
         <Card className="glass-card">
           <CardHeader>
-            <CardTitle className="text-sm font-bold">Severity Distribution</CardTitle>
+            <CardTitle className="text-sm font-bold">{t("severityDistributionTitle")}</CardTitle>
           </CardHeader>
           <CardContent>
             {totalFindings === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-center">
-                <ShieldAlert className="mb-4 h-12 w-12 text-muted-foreground opacity-50" />
+                <ShieldAlert className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden="true" />
 
-                <h3 className="text-lg font-semibold">No Security Findings</h3>
+                <h3 className="text-lg font-semibold">{t("noFindingsTitle")}</h3>
 
-                <p className="mt-2 max-w-xs text-sm text-muted-foreground">
-                  Severity metrics will appear after your first successful scan.
-                </p>
+                <p className="mt-2 max-w-xs text-sm text-muted-foreground">{t("noFindingsDesc")}</p>
               </div>
             ) : (
               <div className="flex flex-col gap-6">
@@ -413,15 +409,15 @@ export default function DashboardClient({
       {/* Recent PRs Table */}
       <Card className="glass-card">
         <CardHeader className="pb-4">
-          <CardTitle className="text-lg font-bold">Recent Pull Requests</CardTitle>
+          <CardTitle className="text-lg font-bold">{t("recentActivityTitle")}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
             {prs.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-foreground/10 py-14 text-center">
-                <GitPullRequest className="mb-4 h-12 w-12 text-muted-foreground opacity-50" />
+                <GitPullRequest className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden="true" />
 
-                <h3 className="text-lg font-semibold">No Pull Requests Yet</h3>
+                <h3 className="text-lg font-semibold">{t("noRecentPrs")}</h3>
 
                 <p className="mt-2 max-w-sm text-sm text-muted-foreground">
                   Connect a repository and run a scan to view pull requests, security findings, and
@@ -435,7 +431,7 @@ export default function DashboardClient({
                   className="group flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-foreground/10 bg-foreground/[0.03] p-4 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:bg-foreground/[0.06] hover:shadow-lg"
                 >
                   <div className="flex items-start sm:items-center gap-3">
-                    <GitPullRequest className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground sm:mt-0" />
+                    <GitPullRequest className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground sm:mt-0" aria-hidden="true" />
 
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-center gap-2 text-sm font-bold">

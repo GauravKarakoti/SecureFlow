@@ -123,6 +123,7 @@ const nextAuthResult = NextAuth({
         });
 
         token.roles = dbUser?.roles.map((r: any) => r.role.name) || [];
+        token.preferredLocale = (dbUser as any)?.preferredLocale ?? token.preferredLocale ?? "en";
         token.organizationRole = dbUser?.organizationMembership?.role ?? null;
         token.rolesCheckedAt = Date.now();
 
@@ -140,7 +141,7 @@ const nextAuthResult = NextAuth({
       if (authConfig.callbacks?.jwt) {
         // Pass the updated roles down the chain
         const finalUser = user
-          ? { ...user, roles: token.roles, organizationRole: token.organizationRole ?? null }
+          ? { ...user, roles: token.roles, preferredLocale: token.preferredLocale, organizationRole: token.organizationRole ?? null }
           : undefined;
         return authConfig.callbacks.jwt({ ...params, token, user: finalUser });
       }
