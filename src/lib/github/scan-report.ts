@@ -1,7 +1,19 @@
 import { severityBadge } from "@/lib/severity";
-import { SECUREFLOW_COMMENT_MARKER } from "./sticky-comment";
+import { resolvePolicyGuidance } from "@/lib/policies/built-in";
+import { maskFindingText } from "@/lib/armor/secret-masking";
+import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
+import {
+  loadBaseCodeOwners,
+  ownersForPath,
+  type CodeOwnersBase,
+  type CodeOwnersClient,
+} from "./codeowners";
+import { SECUREFLOW_COMMENT_MARKER, formatScanMetadata } from "./sticky-comment";
 
-export { SECUREFLOW_COMMENT_MARKER };
+export { SECUREFLOW_COMMENT_MARKER, formatScanMetadata };
+
+/** Hard byte limit enforced by GitHub PR issue comments (64 KiB). */
+export const MAX_PR_COMMENT_BYTES = 65_536;
 
 /**
  * The summary comment the webhook worker posts on a pull request.
@@ -26,6 +38,20 @@ export interface ScanReportFinding {
   explanation?: string | null;
   remediation?: string | null;
   promptInjectionSuspected?: boolean;
+  verifiedPatch?: boolean;
+  readyFix?: boolean;
+  patchNote?: string;
+  policyName?: string | null;
+  presetName?: string | null;
+  complianceTags?: readonly string[];
+  helpUrl?: string | null;
+  guidance?: string | null;
+}
+
+export interface ActivePresetReport {
+  id: string;
+  name: string;
+  framework: string;
 }
 
 export interface SuppressedFindingReport {
@@ -78,10 +104,136 @@ export interface ScanReportSummaryInput {
   ruleSuppressedCount?: number;
   /** Scanned commit SHA to show in the report. */
   commitSha?: string | null;
+  /** Scan timestamp to show in the report. */
+  scanTime?: string | Date | null;
   /** Ignore rules (.secureflowignore) that have expired. */
   expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[];
   /** Policy scopes applied to changed files (#1868). */
   appliedPolicyScopes?: readonly AppliedPolicyScopeReport[];
+  /** Active framework policy presets evaluated on this scan (#2166). */
+  activePresets?: readonly ActivePresetReport[];
+  /** Number of files skipped by built-in default ignore patterns (#1983). */
+  defaultSkippedCount?: number;
+  /** Optional token budget or low-cost mode notice (#2135). */
+  budgetNotice?: string | null;
+  /** Files omitted from scanning due to size or timeout limits (#2140). */
+  unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
+  /** Break-glass override banner details when a blocked gate is overridden (#2140). */
+  override?: {
+    isOverridden?: boolean;
+    actor?: string | null;
+    reason?: string | null;
+    expiresAt?: string | Date | null;
+  };
+  ownership?: {
+    byPath: ReadonlyMap<string, readonly string[]>;
+    inlinePaths: readonly string[];
+  };
+}
+
+/**
+ * Truncates a UTF-8 Markdown body cleanly at `maxBytes` without splitting
+ * multibyte characters.
+ */
+export function truncateMarkdownToBytes(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) {
+    return text;
+  }
+  const notice = "\n\n> ⚠️ **Output truncated to stay within GitHub size limits.**\n";
+  const target = Math.max(0, maxBytes - Buffer.byteLength(notice, "utf8"));
+  let cut = Buffer.from(text, "utf8").subarray(0, target).toString("utf8");
+  // Drop a potentially split trailing replacement character from multibyte boundary
+  if (cut.endsWith("\uFFFD")) {
+    cut = cut.slice(0, -1);
+  }
+  return cut + notice;
+}
+
+export interface CleanScanCommentOptions {
+  analyzedFilesCount: number;
+  commitSha?: string | null;
+  scanTime?: string | Date | null;
+  previouslyDismissedCount?: number;
+  ruleSuppressedCount?: number;
+  expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[];
+  defaultSkippedCount?: number;
+  coverageNotice?: string | null;
+  unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
+}
+
+/**
+ * Formats the unscanned / skipped / truncated files list cleanly for PR comments (#2359).
+ */
+export function renderUnscannedFilesSection(
+  unscannedFiles: ReadonlyArray<{ filename: string; reason: string } | string>,
+): string {
+  if (!unscannedFiles || unscannedFiles.length === 0) return "";
+
+  let section = `> ⚠️ **${unscannedFiles.length} file(s) were not scanned** (too large or scan deadline exceeded):\n`;
+  for (const item of unscannedFiles.slice(0, 25)) {
+    const filename = typeof item === "string" ? item : item.filename;
+    const reason = typeof item === "string" ? "skipped" : item.reason;
+    section += `> - \`${filename}\` (${reason})\n`;
+  }
+  if (unscannedFiles.length > 25) {
+    section += `> - *...and ${unscannedFiles.length - 25} more unscanned file(s)*\n`;
+  }
+  section += `\n`;
+  return section;
+}
+
+/**
+ * Renders the PR comment body for a clean scan (0 active vulnerabilities) (#2140).
+ */
+export function renderCleanScanComment(options: CleanScanCommentOptions): string {
+  const dismissedNotice =
+    options.previouslyDismissedCount && options.previouslyDismissedCount > 0
+      ? `\n\n🛡️ **${options.previouslyDismissedCount} previously dismissed** finding(s) were suppressed for this repository.`
+      : "";
+
+  const ruleNotice =
+    options.ruleSuppressedCount && options.ruleSuppressedCount > 0
+      ? `\n\n🛡️ **${options.ruleSuppressedCount}** finding(s) were suppressed by installation suppression rule(s).`
+      : "";
+
+  const expiredNotice =
+    options.expiredIgnoreRules && options.expiredIgnoreRules.length > 0
+      ? `\n\n### ⚠️ Expired Ignore Rules (${options.expiredIgnoreRules.length})\n\n` +
+        options.expiredIgnoreRules
+          .map(
+            (r) =>
+              `- ⚠️ ignore rule \`${r.pattern}\` expired on ${r.expires}${
+                r.reason ? ` — reason: ${r.reason}` : ""
+              }`,
+          )
+          .join("\n")
+      : "";
+
+  const defaultSkippedNotice =
+    options.defaultSkippedCount && options.defaultSkippedCount > 0
+      ? `\n\nℹ️ **${options.defaultSkippedCount} file${options.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
+      : "";
+
+  const unscannedSection = options.unscannedFiles?.length
+    ? `\n\n${renderUnscannedFilesSection(options.unscannedFiles).trimEnd()}`
+    : "";
+
+  const summaryLine = options.unscannedFiles?.length
+    ? `⚠️ **Partial scan completed:** No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed file(s), but **${options.unscannedFiles.length}** file(s) were skipped or truncated.`
+    : `✅ Scan completed successfully. No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed files.`;
+
+  const body =
+    `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
+    formatScanMetadata({ commitSha: options.commitSha, scanTime: options.scanTime }) +
+    summaryLine +
+    unscannedSection +
+    dismissedNotice +
+    ruleNotice +
+    expiredNotice +
+    defaultSkippedNotice +
+    (options.coverageNotice ? `\n\n${options.coverageNotice}` : "");
+
+  return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
 }
 
 /** Quote every line of `text`, so a multi-paragraph value stays one blockquote. */
@@ -110,6 +262,39 @@ export function toCodeSpan(value: string): string {
 const INJECTION_WARNING = (severity: unknown) =>
   `> ⚠️ **AI explanation may be unreliable for this finding — verify manually.** The code snippet triggered prompt-injection heuristics or produced a severity-inconsistent response. Trust the ${severityBadge(severity)} badge from the static scanner above the AI narrative.\n\n`;
 
+function formatOwners(owners: readonly string[] | undefined): string {
+  return owners?.length ? owners.map(toCodeSpan).join(", ") : "Unowned";
+}
+
+function renderOwnershipSummary(
+  findings: readonly ScanReportFinding[],
+  { byPath, inlinePaths }: NonNullable<ScanReportSummaryInput["ownership"]>,
+): string {
+  const owners = new Map<string, number>();
+  for (const path of [...findings.map((finding) => finding.fileLocation), ...inlinePaths]) {
+    const assigned = byPath.get(path);
+    for (const owner of assigned?.length ? assigned : ["Unowned"]) {
+      owners.set(owner, (owners.get(owner) ?? 0) + 1);
+    }
+  }
+
+  if (owners.size === 0) return "";
+  const counts = [...owners]
+    .map(([owner, count]) => `${owner === "Unowned" ? owner : toCodeSpan(owner)} (${count})`)
+    .join(", ");
+  let body = `**By owner:** ${counts}\n\n`;
+  if (inlinePaths.length) {
+    const paths = new Map<string, number>();
+    for (const path of inlinePaths) paths.set(path, (paths.get(path) ?? 0) + 1);
+    body += "#### Owners of findings posted inline\n\n";
+    for (const [path, count] of paths) {
+      body += `- ${toCodeSpan(path)} (${count}) — ${formatOwners(byPath.get(path))}\n`;
+    }
+    body += "\n";
+  }
+  return body;
+}
+
 export function renderScanReportSummary({
   findings,
   totalFindings,
@@ -120,17 +305,41 @@ export function renderScanReportSummary({
   previouslyDismissedCount = 0,
   ruleSuppressedCount = 0,
   commitSha,
+  scanTime,
   expiredIgnoreRules = [],
   appliedPolicyScopes = [],
+  activePresets = [],
+  defaultSkippedCount = 0,
+  budgetNotice,
+  unscannedFiles = [],
+  override,
+  ownership,
 }: ScanReportSummaryInput): string {
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
   let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
 
-  if (commitSha) {
-    body += `Scanned commit: \`${commitSha}\`\n\n`;
+  body += formatScanMetadata({ commitSha, scanTime });
+
+  if (budgetNotice) {
+    body += `${budgetNotice}\n\n`;
+  }
+
+  if (override?.isOverridden) {
+    const expiry =
+      override.expiresAt instanceof Date
+        ? override.expiresAt.toISOString()
+        : override.expiresAt || "in 2 hours";
+    const reason = maskFindingText(override.reason || "Emergency release override");
+    body += `> ⚠️ **SECURITY GATE OVERRIDDEN** by @${override.actor || "authorized-user"}\n> **Reason:** ${reason}\n> **Expires:** ${expiry}\n\n`;
   }
 
   body += `⚠️ Detected **${totalFindings}** potential issues matching your code policies. Please review them before merging.\n\n`;
+
+  body += renderUnscannedFilesSection(unscannedFiles);
+
+  if (defaultSkippedCount > 0) {
+    body += `ℹ️ **${defaultSkippedCount} file${defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.\n\n`;
+  }
 
   if (appliedPolicyScopes && appliedPolicyScopes.length > 0) {
     body += `### 📁 Policy Scopes Applied (${appliedPolicyScopes.length})\n\n`;
@@ -146,6 +355,14 @@ export function renderScanReportSummary({
         parts.push(`Disabled **${scope.disable.join("**, **")}**`);
       }
       body += `- ${pathGlobs}: ${parts.join("; ")}${countText}\n`;
+    }
+    body += `\n`;
+  }
+
+  if (activePresets && activePresets.length > 0) {
+    body += `### 🧩 Active Framework Presets (${activePresets.length})\n\n`;
+    for (const preset of activePresets) {
+      body += `- **${preset.name}** (\`${preset.id}\` — ${preset.framework})\n`;
     }
     body += `\n`;
   }
@@ -166,6 +383,8 @@ export function renderScanReportSummary({
     body += `📍 **${inlineCount}** finding(s) are annotated inline on the exact changed lines below.\n\n`;
   }
 
+  if (ownership) body += renderOwnershipSummary(findings, ownership);
+
   if (suppressedFindings.length > 0) {
     body += `🔕 **${suppressedFindings.length}** finding(s) suppressed via inline directives.\n\n`;
   }
@@ -174,48 +393,101 @@ export function renderScanReportSummary({
     body += `⚠️ **${rejectedSuppressions.length}** inline suppression directive(s) rejected or ignored.\n\n`;
   }
 
-  for (const f of findings) {
-    body += `#### ${severityBadge(f.severity)} | **${f.type}** in ${toCodeSpan(f.fileLocation)}\n`;
-    if (f.id) {
-      body += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${f.id})\n\n`;
-    }
-    if (f.promptInjectionSuspected) {
-      body += INJECTION_WARNING(f.severity);
-    }
-    body += `${toBlockquote(f.explanation ?? "")}\n\n`;
-    body += `<details>\n<summary><b>🛠️ View Remediation Suggestions</b></summary>\n\n`;
-    body += `${f.remediation ?? ""}\n\n`;
-    body += `</details>\n\n`;
-    body += `---\n\n`;
-  }
-
+  let footer = "";
   if (suppressedFindings.length > 0) {
-    body += `### 🔕 Suppressed Findings (${suppressedFindings.length})\n\n`;
+    footer += `### 🔕 Suppressed Findings (${suppressedFindings.length})\n\n`;
     for (const s of suppressedFindings) {
       const loc = s.line ? `${s.fileLocation}:${s.line}` : s.fileLocation;
       const expiryText = s.expires ? ` (expires ${s.expires})` : "";
-      body += `- ${severityBadge(s.severity)} | **${s.type}** in ${toCodeSpan(loc)} — reason: ${s.reason}${expiryText}\n`;
+      footer += `- ${severityBadge(s.severity)} | **${s.type}** in ${toCodeSpan(loc)} — reason: ${maskFindingText(s.reason)}${expiryText}\n`;
     }
-    body += `\n`;
+    footer += `\n`;
   }
 
   if (rejectedSuppressions.length > 0) {
-    body += `### ⚠️ Rejected / Ignored Suppressions (${rejectedSuppressions.length})\n\n`;
+    footer += `### ⚠️ Rejected / Ignored Suppressions (${rejectedSuppressions.length})\n\n`;
     for (const r of rejectedSuppressions) {
       const loc = r.line ? `${r.fileLocation}:${r.line}` : r.fileLocation;
-      body += `- Directive in ${toCodeSpan(loc)}: ${r.reason}\n`;
+      footer += `- Directive in ${toCodeSpan(loc)}: ${maskFindingText(r.reason)}\n`;
     }
-    body += `\n`;
+    footer += `\n`;
   }
 
   if (expiredIgnoreRules.length > 0) {
-    body += `### ⚠️ Expired Ignore Rules (${expiredIgnoreRules.length})\n\n`;
+    footer += `### ⚠️ Expired Ignore Rules (${expiredIgnoreRules.length})\n\n`;
     for (const rule of expiredIgnoreRules) {
       const reasonText = rule.reason ? ` — reason: ${rule.reason}` : "";
-      body += `- ⚠️ ignore rule \`${rule.pattern}\` expired on ${rule.expires}${reasonText}\n`;
+      footer += `- ⚠️ ignore rule \`${rule.pattern}\` expired on ${rule.expires}${reasonText}\n`;
     }
-    body += `\n`;
+    footer += `\n`;
   }
 
-  return body;
+  const truncationReserveBytes = 320;
+  const maxBodyBeforeFindings =
+    MAX_PR_COMMENT_BYTES - Buffer.byteLength(footer, "utf8") - truncationReserveBytes;
+
+  let omittedCount = 0;
+  for (let i = 0; i < findings.length; i++) {
+    const f = findings[i];
+    let block = `#### ${severityBadge(f.severity)} | **${f.type}** in ${toCodeSpan(f.fileLocation)}\n`;
+    const presetName =
+      f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
+    if (presetName) {
+      block += `**Preset:** ${presetName}${f.policyName ? ` — \`${f.policyName}\`` : ""}\n\n`;
+    }
+    if (ownership) block += `**Owners:** ${formatOwners(ownership.byPath.get(f.fileLocation))}\n\n`;
+    if (f.id) {
+      block += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${f.id})\n\n`;
+    }
+    const policyInfo = resolvePolicyGuidance(f);
+    const helpUrl = f.helpUrl || policyInfo.helpUrl;
+    const guidance = f.guidance || policyInfo.guidance;
+    if (helpUrl) {
+      block += `📖 [How to fix](${helpUrl})${guidance ? ` — ${guidance}` : ""}\n\n`;
+    }
+    if (f.promptInjectionSuspected) {
+      block += INJECTION_WARNING(f.severity);
+    }
+    const safeExplanation = maskFindingText(f.explanation ?? "");
+    const safeRemediation = maskFindingText(f.remediation ?? "");
+    block += `${toBlockquote(safeExplanation)}\n\n`;
+    const patchBadge = f.verifiedPatch ? " (Verified Ready Fix)" : "";
+    block += `<details>\n<summary><b>🛠️ View Remediation Suggestions${patchBadge}</b></summary>\n\n`;
+    block += `${safeRemediation}\n\n`;
+    if (f.patchNote) {
+      block += `> ℹ️ ${maskFindingText(f.patchNote)}\n\n`;
+    }
+    block += `</details>\n\n`;
+    block += `---\n\n`;
+
+    if (findings.length > 1 && Buffer.byteLength(body + block, "utf8") > maxBodyBeforeFindings) {
+      omittedCount = findings.length - i;
+      break;
+    }
+    body += block;
+  }
+
+  if (omittedCount > 0) {
+    body += `> ⚠️ **Report truncated to stay within GitHub's 65,536-byte comment limit.** (${omittedCount} additional finding(s) omitted — inspect all findings in the SecureFlow dashboard.)\n\n`;
+  }
+
+  body += footer;
+
+  return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
+}
+
+export async function renderScanReportWithBaseOwners(
+  client: CodeOwnersClient,
+  base: CodeOwnersBase,
+  input: ScanReportSummaryInput,
+  inlinePaths: readonly string[],
+): Promise<string> {
+  const rules = await loadBaseCodeOwners(client, base);
+  if (!rules) return renderScanReportSummary(input);
+
+  const paths = new Set([...input.findings.map((finding) => finding.fileLocation), ...inlinePaths]);
+  const byPath = new Map([...paths].map((path) => [path, ownersForPath(rules, path)]));
+  const annotated = renderScanReportSummary({ ...input, ownership: { byPath, inlinePaths } });
+  // Keep the existing report usable if the optional labels exceed the GitHub body limit.
+  return Buffer.byteLength(annotated) <= 65_536 ? annotated : renderScanReportSummary(input);
 }

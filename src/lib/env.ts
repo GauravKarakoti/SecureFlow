@@ -79,6 +79,37 @@ const envSchema = z
     GITHUB_WEBHOOK_MAX_BYTES: z.string().optional(),
     WEBHOOK_MAX_BYTES: z.string().optional(),
     WEBHOOK_ALLOW_UNBOUND_LEGACY_SIGNATURES: z.string().optional(),
+    GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED: z.string().optional(),
+    GITHUB_WEBHOOK_META_URL: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (!val || val.trim() === "") return true;
+          try {
+            const parsed = new URL(val.trim());
+            return parsed.protocol === "http:" || parsed.protocol === "https:";
+          } catch {
+            return false;
+          }
+        },
+        {
+          message: "GITHUB_WEBHOOK_META_URL must be a valid HTTP or HTTPS URL",
+        },
+      ),
+    GITHUB_WEBHOOK_IP_REFRESH_INTERVAL_SECONDS: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const num = Number(val.trim());
+          return Number.isInteger(num) && num >= 60;
+        },
+        {
+          message: "GITHUB_WEBHOOK_IP_REFRESH_INTERVAL_SECONDS must be an integer >= 60",
+        },
+      ),
     GITHUB_APP_URL: z.string().url().optional(),
     ARMORIQ_API_KEY: z.string().optional(),
     USER_ID: z.string().optional(),
@@ -203,8 +234,32 @@ const envSchema = z
     BREVO_API_KEY_FILE: z.string().optional(),
     SMTP_PASS_FILE: z.string().optional(),
     REDIS_URL_FILE: z.string().optional(),
+
+    // Finding Encryption at Rest (#2016)
+    ENCRYPTION_ENABLED: z.string().optional(),
+    FINDINGS_ENCRYPTION_ENABLED: z.string().optional(),
+    ENCRYPTION_KEY: z.string().optional(),
+    ENCRYPTION_KEY_ID: z.string().optional(),
+    ENCRYPTION_KEY_FILE: z.string().optional(),
+    ENCRYPTION_KEYS: z.string().optional(),
+    ENCRYPTION_KEYS_FILE: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    const encryptionEnabled =
+      data.ENCRYPTION_ENABLED === "true" ||
+      data.ENCRYPTION_ENABLED === "1" ||
+      data.FINDINGS_ENCRYPTION_ENABLED === "true" ||
+      data.FINDINGS_ENCRYPTION_ENABLED === "1";
+
+    if (encryptionEnabled && (!data.ENCRYPTION_KEY || data.ENCRYPTION_KEY.trim() === "")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ENCRYPTION_KEY"],
+        message:
+          "ENCRYPTION_KEY is required when encryption is enabled (ENCRYPTION_ENABLED=true). Specify ENCRYPTION_KEY or ENCRYPTION_KEY_FILE.",
+      });
+    }
+
     const isProduction = (data.NODE_ENV ?? process.env.NODE_ENV) === "production";
     if (isProduction) {
       if (data.GITHUB_API_URL) {

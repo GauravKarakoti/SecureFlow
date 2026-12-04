@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { resolvePolicyDependencyGraph } from "./dependency-graph";
 
 /**
  * Maximum permitted size for policy export/import files (1 MB).
@@ -50,6 +51,17 @@ export const policyBundleItemSchema = z
       .optional()
       .default([]),
     complianceTags: z.array(z.string().trim().max(64)).max(20).optional().default([]),
+    dependsOn: z.array(z.string().trim().max(128)).max(20).optional().default([]),
+    helpUrl: z
+      .string()
+      .trim()
+      .max(512)
+      .optional()
+      .nullable()
+      .refine((url) => !url || url === "" || url.startsWith("https://"), {
+        message: "Policy helpUrl must use https:// protocol",
+      }),
+    guidance: z.string().trim().max(1024).optional().nullable(),
   })
   .strict();
 
@@ -75,6 +87,20 @@ export const policyExportFileSchema = z
 
 export type PolicyExportFile = z.infer<typeof policyExportFileSchema>;
 
+export const POLICY_CONFLICT_STRATEGIES = ["overwrite", "skip", "rename"] as const;
+export type PolicyConflictStrategy = (typeof POLICY_CONFLICT_STRATEGIES)[number];
+
+export function parseConflictStrategy(
+  value: string | null | undefined,
+): PolicyConflictStrategy | null {
+  if (value === null || value === undefined || value.trim() === "") return "overwrite";
+  const normalized = value.trim().toLowerCase();
+  if ((POLICY_CONFLICT_STRATEGIES as readonly string[]).includes(normalized)) {
+    return normalized as PolicyConflictStrategy;
+  }
+  return null;
+}
+
 /**
  * Parse and validate an unknown payload against the policy bundle schema.
  */
@@ -93,9 +119,41 @@ export function validatePolicyImportPayload(data: unknown): {
       error: `Invalid policy import file: ${issues}`,
     };
   }
+
+  // Reject duplicate policy names inside the same import bundle
+  const seenNames = new Set<string>();
+  for (const policy of parsed.data.policies) {
+    const normalizedName = policy.name.trim().toLowerCase();
+    if (seenNames.has(normalizedName)) {
+      return {
+        success: false,
+        error: `Invalid policy import file: Duplicate policy name "${policy.name}" inside bundle`,
+      };
+    }
+    seenNames.add(normalizedName);
+  }
+
+  // Validate DAG acyclicity across policy dependencies
+  const dagResult = resolvePolicyDependencyGraph(
+    parsed.data.policies.map((p) => ({
+      id: p.name,
+      dependsOn: p.dependsOn,
+      policy: p,
+    })),
+  );
+  if (!dagResult.valid) {
+    return {
+      success: false,
+      error: dagResult.error || "Invalid policy dependency graph",
+    };
+  }
+
   return {
     success: true,
-    data: parsed.data,
+    data: {
+      ...parsed.data,
+      policies: dagResult.ordered.map((node) => node.policy),
+    },
   };
 }
 

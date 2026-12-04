@@ -17,7 +17,7 @@ updates:
 
   # CLI package dependencies
   - package-ecosystem: "npm"
-    directory: "/cli"
+    directory: "/packages/cli"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
@@ -25,6 +25,9 @@ updates:
       - dependency-name: "typescript"
         versions:
           - ">= 6.0.3"
+      - dependency-name: "@opentelemetry/api"
+        versions:
+          - ">= 1.9.0"
     groups:
       dependencies:
         patterns:

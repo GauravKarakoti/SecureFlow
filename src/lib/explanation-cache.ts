@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import { redis } from "@/lib/redis";
+import { AISecurityExplanationOutputSchema } from "@/ai/flows/security-explanation-schemas";
 
 /**
  * Bump this whenever SYSTEM_PROMPT or buildPrompt() changes, so cached
@@ -92,7 +93,26 @@ export async function getCachedExplanation(key: string): Promise<CachedExplanati
 
     if (!cached) return null;
 
-    return JSON.parse(cached) as CachedExplanation;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cached);
+    } catch {
+      return null;
+    }
+
+    // A valid JSON value is not necessarily a valid explanation. Validate at
+    // the cache boundary so callers can regenerate instead of failing a scan.
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      !("remediationSuggestions" in parsed) ||
+      typeof parsed.remediationSuggestions !== "string"
+    ) {
+      return null;
+    }
+    const result = AISecurityExplanationOutputSchema.safeParse(parsed);
+    return result.success ? result.data : null;
   } catch (error) {
     console.warn("[AI_CACHE] Failed to read cache:", error);
     return null;

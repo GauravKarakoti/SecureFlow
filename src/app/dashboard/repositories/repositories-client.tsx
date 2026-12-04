@@ -18,13 +18,15 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Plus,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { TrendSparkline } from "@/components/repositories/trend-sparkline";
-import { RepositoryScanTrendChart } from "@/components/repositories/repository-scan-trend-chart";
+import { SecurityGradeBadge } from "@/components/repositories/security-grade-badge";
+import { ConnectRepositoryWizard } from "@/components/repositories/connect-repository-wizard";
 import { HEALTH_SCORE_FORMULA_DOCS } from "@/lib/repositories/health-score";
 import type { RepositoryHealthItem, RepositoriesOverviewData } from "@/lib/repositories/types";
 
@@ -44,6 +46,18 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
   const [showFormulaDocs, setShowFormulaDocs] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [connectWizardOpen, setConnectWizardOpen] = useState(false);
+
+  // Auto-open wizard if ?connect=true query param is present
+  React.useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("connect") === "true" || params.get("connect") === "1") {
+        // Read after mount (the server cannot see it), deferred out of the effect body.
+        queueMicrotask(() => setConnectWizardOpen(true));
+      }
+    }
+  }, []);
 
   // Filter repositories
   const filteredRepos = useMemo(() => {
@@ -181,20 +195,33 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setShowFormulaDocs(!showFormulaDocs)}
-          className="border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800 text-xs font-mono gap-1.5 self-start sm:self-auto"
-        >
-          <Info className="w-3.5 h-3.5 text-primary" />
-          {showFormulaDocs ? "Hide Formula" : "Scoring Formula"}
-          {showFormulaDocs ? (
-            <ChevronUp className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" />
-          )}
-        </Button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <Button
+            variant="default"
+            size="sm"
+            onClick={() => setConnectWizardOpen(true)}
+            className="text-xs font-mono gap-1.5"
+            data-testid="connect-repo-btn"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Connect Repository
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowFormulaDocs(!showFormulaDocs)}
+            className="border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800 text-xs font-mono gap-1.5"
+          >
+            <Info className="w-3.5 h-3.5 text-primary" />
+            {showFormulaDocs ? "Hide Formula" : "Scoring Formula"}
+            {showFormulaDocs ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </Button>
+        </div>
       </div>
 
       {/* ─── Formula Documentation Collapsible ──────────────────────────── */}
@@ -322,13 +349,13 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
             placeholder="Search repositories by name or owner..."
             value={searchTerm}
             onChange={(e) => handleSearchChange(e.target.value)}
-            className="pl-9 bg-zinc-900/60 border-zinc-800 text-sm font-mono"
+            className="pl-9 bg-zinc-900/60 border-zinc-800 text-sm font-mono min-h-[44px]"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Score Tier Filter */}
-          <div className="flex items-center gap-1.5 bg-zinc-900/60 border border-zinc-800 rounded-md px-2.5 py-1 text-xs font-mono">
+          <div className="flex items-center gap-1.5 bg-zinc-900/60 border border-zinc-800 rounded-md px-3 py-1.5 text-xs font-mono min-h-[44px]">
             <Filter className="w-3.5 h-3.5 text-muted-foreground" />
             <span className="text-muted-foreground">Tier:</span>
             <select
@@ -359,7 +386,7 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
           </div>
 
           {/* Sort By Dropdown */}
-          <div className="flex items-center gap-1.5 bg-zinc-900/60 border border-zinc-800 rounded-md px-2.5 py-1 text-xs font-mono">
+          <div className="flex items-center gap-1.5 bg-zinc-900/60 border border-zinc-800 rounded-md px-3 py-1.5 text-xs font-mono min-h-[44px]">
             <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground" />
             <span className="text-muted-foreground">Sort:</span>
             <select
@@ -401,9 +428,19 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
             Install the SecureFlow GitHub App or synchronize your repositories to view security
             health rankings.
           </p>
-          <div className="mt-5">
+          <div className="mt-5 flex items-center justify-center gap-3">
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() => setConnectWizardOpen(true)}
+              className="font-mono text-xs gap-1.5"
+              data-testid="empty-connect-repo-btn"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Connect Repository Wizard
+            </Button>
             <Link href="/dashboard/settings">
-              <Button size="sm" variant="default" className="font-mono text-xs">
+              <Button size="sm" variant="outline" className="font-mono text-xs border-zinc-700">
                 Go to Settings
               </Button>
             </Link>
@@ -428,183 +465,207 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
           </Button>
         </Card>
       ) : (
-        <div className="rounded-md border border-white/5 bg-card/60 overflow-hidden shadow">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-white/5 bg-zinc-950/80 text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
-                  <th className="py-3 px-4 font-semibold">Repository</th>
-                  <th className="py-3 px-4 font-semibold">Health Score</th>
-                  <th className="py-3 px-4 font-semibold">8-Week Trend</th>
-                  <th className="py-3 px-4 font-semibold">Open Findings</th>
-                  <th className="py-3 px-4 font-semibold">Blocked PRs (30d)</th>
-                  <th className="py-3 px-4 font-semibold">Median Resolve</th>
-                  <th className="py-3 px-4 font-semibold text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5 font-mono text-xs">
-                {paginatedRepos.map((repo) => (
-                  <tr key={repo.id} className="hover:bg-white/[0.02] transition-colors group">
-                    {/* Repository Name & Link */}
-                    <td className="py-3.5 px-4 font-medium">
-                      <Link
-                        href={`/dashboard/findings?repo=${repo.id}`}
-                        className="flex items-center gap-2 text-foreground group-hover:text-primary transition-colors font-semibold"
-                        title={`View findings for ${repo.fullName}`}
-                      >
-                        <FolderGit2 className="w-4 h-4 text-zinc-400 group-hover:text-primary shrink-0" />
-                        <span>{repo.fullName}</span>
-                      </Link>
-                      <span className="text-[10px] text-zinc-500 block pl-6">
-                        {repo.hasScans && repo.lastScanAt
-                          ? `Last scanned ${new Date(repo.lastScanAt).toLocaleDateString()}`
-                          : "No scans recorded"}
-                      </span>
-                    </td>
-
-                    {/* Health Score */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">{getTierBadge(repo)}</td>
-
-                    {/* 8-Week Sparkline Trend */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <TrendSparkline data={repo.trend} width={110} height={28} />
-                    </td>
-
-                    {/* Open Findings Breakdown */}
-                    <td className="py-3.5 px-4">
-                      {repo.hasScans ? (
-                        <Link
-                          href={`/dashboard/findings?repo=${repo.id}`}
-                          className="flex flex-wrap items-center gap-1.5 hover:opacity-80 transition-opacity"
-                          title="Click to view open findings"
-                        >
-                          {repo.openFindings.critical > 0 && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
-                              {repo.openFindings.critical} crit
-                            </span>
-                          )}
-                          {repo.openFindings.high > 0 && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">
-                              {repo.openFindings.high} high
-                            </span>
-                          )}
-                          {repo.openFindings.medium > 0 && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-yellow-500/20 text-yellow-400 border border-yellow-500/30">
-                              {repo.openFindings.medium} med
-                            </span>
-                          )}
-                          {repo.openFindings.low > 0 && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400 border border-blue-500/30">
-                              {repo.openFindings.low} low
-                            </span>
-                          )}
-                          {repo.openFindings.total === 0 && (
-                            <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-semibold">
-                              <ShieldCheck className="w-3.5 h-3.5" /> 0 open
-                            </span>
-                          )}
-                        </Link>
-                      ) : (
-                        <span className="text-zinc-500">—</span>
-                      )}
-                    </td>
-
-                    {/* Blocked PRs in last 30d */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      {repo.blockedPrsLast30Days > 0 ? (
-                        <span className="text-amber-400 font-bold flex items-center gap-1">
-                          <Ban className="w-3.5 h-3.5 shrink-0" />
-                          {repo.blockedPrsLast30Days}
-                        </span>
-                      ) : (
-                        <span className="text-zinc-500">0</span>
-                      )}
-                    </td>
-
-                    {/* Median Time to Resolve */}
-                    <td className="py-3.5 px-4 whitespace-nowrap text-zinc-300">
-                      {repo.medianResolveTimeFormatted !== "—" ? (
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                          {repo.medianResolveTimeFormatted}
-                        </span>
-                      ) : (
-                        <span className="text-zinc-500">—</span>
-                      )}
-                    </td>
-
-                    {/* Action Link */}
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <Link href={`/dashboard/findings?repo=${repo.id}`}>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 px-2.5 text-xs font-mono text-primary hover:text-primary hover:bg-primary/10 gap-1"
-                        >
-                          Findings
-                          <ExternalLink className="w-3 h-3" />
-                        </Button>
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="space-y-2">
+          <div className="flex items-center justify-end gap-1.5 text-[11px] font-mono text-muted-foreground sm:hidden px-1 pb-1">
+            <span>Scroll table horizontally</span>
+            <span aria-hidden="true">&rarr;</span>
           </div>
+          <div className="rounded-md border border-white/5 bg-card/60 overflow-hidden shadow">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm min-w-[640px]">
+                <thead className="sticky top-0 bg-zinc-950/95 backdrop-blur z-10 border-b border-white/5">
+                  <tr className="border-b border-white/5 bg-zinc-950/80 text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                    <th className="py-3 px-4 font-semibold">Repository</th>
+                    <th className="py-3 px-4 font-semibold">Grade</th>
+                    <th className="py-3 px-4 font-semibold">Health Score</th>
+                    <th className="py-3 px-4 font-semibold">8-Week Trend</th>
+                    <th className="py-3 px-4 font-semibold">Open Findings</th>
+                    <th className="py-3 px-4 font-semibold">Blocked PRs (30d)</th>
+                    <th className="py-3 px-4 font-semibold">Median Resolve</th>
+                    <th className="py-3 px-4 font-semibold text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5 font-mono text-xs">
+                  {paginatedRepos.map((repo) => (
+                    <tr key={repo.id} className="hover:bg-white/[0.02] transition-colors group">
+                      {/* Repository Name & Link */}
+                      <td className="py-3.5 px-4 font-medium">
+                        <Link
+                          href={`/dashboard/repositories/${repo.id}`}
+                          className="flex items-center gap-2 text-foreground group-hover:text-primary transition-colors font-semibold"
+                          title={`View repository security details for ${repo.fullName}`}
+                        >
+                          <FolderGit2 className="w-4 h-4 text-zinc-400 group-hover:text-primary shrink-0" />
+                          <span>{repo.fullName}</span>
+                        </Link>
+                        <span className="text-[10px] text-zinc-500 block pl-6">
+                          {repo.hasScans && repo.lastScanAt
+                            ? `Last scanned ${new Date(repo.lastScanAt).toLocaleDateString()}`
+                            : "No scans recorded"}
+                        </span>
+                      </td>
 
-          {/* ─── Pagination Footer ────────────────────────────────────────── */}
-          <div className="p-3 border-t border-white/5 bg-zinc-950/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono text-muted-foreground">
-            <div className="flex items-center gap-2">
-              <span>
-                Showing {Math.min((currentPage - 1) * pageSize + 1, sortedRepos.length)}–
-                {Math.min(currentPage * pageSize, sortedRepos.length)} of {sortedRepos.length}{" "}
-                repositories
-              </span>
+                      {/* Security Grade (A-F or N/A) with Breakdown Tooltip */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <SecurityGradeBadge
+                          grade={repo.securityGrade ?? (repo.hasScans ? "A" : "N/A")}
+                          breakdown={repo.gradeBreakdown}
+                        />
+                      </td>
 
-              <div className="flex items-center gap-1 ml-3 border-l border-white/10 pl-3">
-                <span>Per page:</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="bg-zinc-900 border border-zinc-800 text-foreground rounded px-1.5 py-0.5 text-xs focus:outline-none cursor-pointer"
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                </select>
-              </div>
+                      {/* Health Score */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">{getTierBadge(repo)}</td>
+
+                      {/* 8-Week Sparkline Trend */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <TrendSparkline data={repo.trend} width={110} height={28} />
+                      </td>
+
+                      {/* Open Findings Breakdown */}
+                      <td className="py-3.5 px-4">
+                        {repo.hasScans ? (
+                          <Link
+                            href={`/dashboard/findings?repo=${repo.id}`}
+                            className="flex flex-wrap items-center gap-1.5 hover:opacity-80 transition-opacity"
+                            title="Click to view open findings"
+                          >
+                            {repo.openFindings.critical > 0 && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
+                                {repo.openFindings.critical} crit
+                              </span>
+                            )}
+                            {repo.openFindings.high > 0 && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">
+                                {repo.openFindings.high} high
+                              </span>
+                            )}
+                            {repo.openFindings.medium > 0 && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] bg-yellow-500/20 text-yellow-400 border border-yellow-500/30">
+                                {repo.openFindings.medium} med
+                              </span>
+                            )}
+                            {repo.openFindings.low > 0 && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400 border border-blue-500/30">
+                                {repo.openFindings.low} low
+                              </span>
+                            )}
+                            {repo.openFindings.total === 0 && (
+                              <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-semibold">
+                                <ShieldCheck className="w-3.5 h-3.5" /> 0 open
+                              </span>
+                            )}
+                          </Link>
+                        ) : (
+                          <span className="text-zinc-500">—</span>
+                        )}
+                      </td>
+
+                      {/* Blocked PRs in last 30d */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        {repo.blockedPrsLast30Days > 0 ? (
+                          <span className="text-amber-400 font-bold flex items-center gap-1">
+                            <Ban className="w-3.5 h-3.5 shrink-0" />
+                            {repo.blockedPrsLast30Days}
+                          </span>
+                        ) : (
+                          <span className="text-zinc-500">0</span>
+                        )}
+                      </td>
+
+                      {/* Median Time to Resolve */}
+                      <td className="py-3.5 px-4 whitespace-nowrap text-zinc-300">
+                        {repo.medianResolveTimeFormatted !== "—" ? (
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            {repo.medianResolveTimeFormatted}
+                          </span>
+                        ) : (
+                          <span className="text-zinc-500">—</span>
+                        )}
+                      </td>
+
+                      {/* Action Link */}
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <Link href={`/dashboard/findings?repo=${repo.id}`}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2.5 text-xs font-mono text-primary hover:text-primary hover:bg-primary/10 gap-1"
+                          >
+                            Findings
+                            <ExternalLink className="w-3 h-3" />
+                          </Button>
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
 
-            <div className="flex items-center gap-1">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={currentPage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="h-7 px-2 border-zinc-800 bg-zinc-900/50 hover:bg-zinc-800 text-xs"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </Button>
-              <span className="px-2">
-                Page {currentPage} of {totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={currentPage >= totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="h-7 px-2 border-zinc-800 bg-zinc-900/50 hover:bg-zinc-800 text-xs"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Button>
+            {/* ─── Pagination Footer ────────────────────────────────────────── */}
+            <div className="p-3 border-t border-white/5 bg-zinc-950/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <span>
+                  Showing {Math.min((currentPage - 1) * pageSize + 1, sortedRepos.length)}–
+                  {Math.min(currentPage * pageSize, sortedRepos.length)} of {sortedRepos.length}{" "}
+                  repositories
+                </span>
+
+                <div className="flex items-center gap-1 ml-3 border-l border-white/10 pl-3">
+                  <span>Per page:</span>
+                  <select
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setCurrentPage(1);
+                    }}
+                    className="bg-zinc-900 border border-zinc-800 text-foreground rounded px-1.5 py-0.5 text-xs focus:outline-none cursor-pointer"
+                  >
+                    <option value={10}>10</option>
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="min-h-[44px] min-w-[44px] px-3 border-zinc-800 bg-zinc-900/50 hover:bg-zinc-800 text-xs inline-flex items-center justify-center"
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </Button>
+                <span className="px-2">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="min-h-[44px] min-w-[44px] px-3 border-zinc-800 bg-zinc-900/50 hover:bg-zinc-800 text-xs inline-flex items-center justify-center"
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Button>
+              </div>
             </div>
           </div>
         </div>
       )}
+
+      {/* ─── Connect Repository Step-by-Step Wizard (#2230) ─────────────── */}
+      <ConnectRepositoryWizard
+        open={connectWizardOpen}
+        onOpenChange={setConnectWizardOpen}
+        initialRepositories={initialData.repositories}
+      />
     </div>
   );
 }

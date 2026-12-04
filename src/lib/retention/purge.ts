@@ -17,6 +17,11 @@
  */
 
 import { resolveRetentionPolicy, type PurgeTarget, type ResolvedRetention } from "./policy";
+import {
+  partitionRetentionCandidates,
+  type LegalHoldPolicyContext,
+  type PurgeCandidateRecord,
+} from "./legal-hold";
 
 /** Rows touched per statement. Small enough to keep locks short. */
 export const DEFAULT_BATCH_SIZE = 500;
@@ -50,6 +55,8 @@ export interface PurgeOptions {
   env?: Record<string, string | undefined>;
   /** Global override for retention window in days across targets. */
   days?: number;
+  /** Optional legal-hold and regulatory compliance-floor context (#2323). */
+  legalHold?: LegalHoldPolicyContext;
 }
 
 export interface TargetOutcome {
@@ -85,6 +92,11 @@ export interface PurgeClient {
     create: (args: unknown) => Promise<unknown>;
   };
   webhookEvent: {
+    count: (args: unknown) => Promise<number>;
+    deleteMany: (args: unknown) => Promise<{ count: number }>;
+    findMany: (args: unknown) => Promise<Array<{ id: string }>>;
+  };
+  webhookDelivery?: {
     count: (args: unknown) => Promise<number>;
     deleteMany: (args: unknown) => Promise<{ count: number }>;
     findMany: (args: unknown) => Promise<Array<{ id: string }>>;
@@ -202,6 +214,28 @@ async function purgeWebhookEvents(
   );
 }
 
+async function purgeWebhookDeliveries(
+  db: PurgeClient,
+  rule: ResolvedRetention,
+  batchSize: number,
+  dryRun: boolean,
+) {
+  if (!db.webhookDelivery) {
+    return { affected: 0, batches: 0, truncated: false };
+  }
+  return runBatched(
+    (take) =>
+      db.webhookDelivery!.findMany({
+        where: { createdAt: { lt: rule.cutoff } },
+        select: { id: true },
+        take,
+      }),
+    (ids) => db.webhookDelivery!.deleteMany({ where: { id: { in: ids } } }),
+    batchSize,
+    dryRun,
+  );
+}
+
 async function purgeScanResults(
   db: PurgeClient,
   rule: ResolvedRetention,
@@ -295,6 +329,9 @@ export async function runRetention(
           break;
         case "webhookEvent":
           outcome = await purgeWebhookEvents(db, rule, batchSize, dryRun);
+          break;
+        case "webhookDelivery":
+          outcome = await purgeWebhookDeliveries(db, rule, batchSize, dryRun);
           break;
         case "scanResult":
           outcome = await purgeScanResults(db, rule, batchSize, dryRun);
@@ -391,4 +428,15 @@ export function formatReport(report: PurgeReport): string {
   if (report.hadErrors) lines.push("One or more targets failed — see above.");
 
   return lines.join("\n");
+}
+
+/**
+ * Filter purge candidate records through legal-hold, open-incident, and regulatory floor checks (#2323).
+ */
+export function filterPurgeCandidatesWithLegalHold<T extends PurgeCandidateRecord>(
+  candidates: readonly T[],
+  cutoffDate: Date,
+  context?: LegalHoldPolicyContext,
+) {
+  return partitionRetentionCandidates(candidates, cutoffDate, context);
 }

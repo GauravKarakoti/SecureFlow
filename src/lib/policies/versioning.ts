@@ -8,9 +8,49 @@ export const editPolicySchema = z.object({
   description: z.string().trim().min(1, "Policy description cannot be empty").max(4096),
   severity: z.enum(STORED_SEVERITIES as unknown as [string, ...string[]]),
   action: z.string().trim().min(1).max(64).optional(),
+  helpUrl: z
+    .string()
+    .trim()
+    .max(512)
+    .optional()
+    .nullable()
+    .refine((url) => !url || url === "" || url.startsWith("https://"), {
+      message: "Policy helpUrl must use https:// protocol",
+    }),
+  guidance: z.string().trim().max(1024).optional().nullable(),
 });
 
 export type EditPolicyInput = z.infer<typeof editPolicySchema>;
+
+export const createPolicySchema = z
+  .object({
+    name: z.string().trim().min(1, "Policy name cannot be empty").max(128),
+    description: z.string().trim().min(1, "Policy description cannot be empty").max(4096),
+    severity: z.enum(STORED_SEVERITIES as unknown as [string, ...string[]]),
+    action: z.string().trim().min(1).max(64).optional().default("REVIEW REQUIRED"),
+    rules: z
+      .union([
+        z.array(z.string().trim().max(256)).max(50),
+        z.object({ conditions: z.array(z.string().trim().max(256)).max(50) }),
+      ])
+      .optional()
+      .default([]),
+    enabled: z.boolean().optional().default(true),
+    complianceTags: z.array(z.string().trim().max(64)).max(20).optional().default([]),
+    helpUrl: z
+      .string()
+      .trim()
+      .max(512)
+      .optional()
+      .nullable()
+      .refine((url) => !url || url === "" || url.startsWith("https://"), {
+        message: "Policy helpUrl must use https:// protocol",
+      }),
+    guidance: z.string().trim().max(1024).optional().nullable(),
+  })
+  .strict();
+
+export type CreatePolicyInput = z.infer<typeof createPolicySchema>;
 
 export const rollbackPolicySchema = z.object({
   templateId: z.string().trim().min(1, "Missing policy template ID").max(64),
@@ -28,6 +68,10 @@ export interface PolicyVersionDto {
   severity: string;
   action: string;
   rules: unknown;
+  helpUrl?: string | null;
+  guidance?: string | null;
+  isActive?: boolean | null;
+  changeType?: string | null;
   createdAt: string;
   editor: {
     id: string;

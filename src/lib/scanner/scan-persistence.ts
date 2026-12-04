@@ -32,6 +32,9 @@
 import type { ScanFinding } from "@/lib/armor/scanner";
 import { normalizeFindingTypeEnum, normalizePolicyDecisionEnum } from "@/lib/finding-taxonomy";
 import { toStoredSeverity, totalRiskScore } from "@/lib/severity";
+import { resolveCwe } from "@/lib/cwe";
+import { encryptFinding } from "@/lib/security/finding-encryption";
+import { importSarifFindings, type SarifLogDocument } from "./sarif-importer";
 
 /** The `PolicyDecision` members, mirroring `prisma/schema.prisma`. */
 export type StoredPolicyDecision = "PASS" | "REVIEW" | "BLOCK";
@@ -70,6 +73,16 @@ export interface EnrichedScanFinding extends ScanFinding {
   suppressionStatus?: string;
   /** ID of the matching SuppressionRule if suppressed by an installation rule. */
   suppressionRuleId?: string;
+  /** Framework policy preset identifier if detected by a framework preset (#2166). */
+  presetId?: string | null;
+  /** Human-readable framework policy preset name if detected by a framework preset (#2166). */
+  presetName?: string | null;
+  /** Optional classification tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
+  tag?: string | null;
+  /** Origin of the finding: PR diff, default-branch BASELINE (#2404), or POST_MERGE. */
+  source?: "PR" | "BASELINE" | "POST_MERGE";
+  /** Optional compliance/category tags persisted alongside the finding. */
+  complianceTags?: string[];
 }
 
 /**
@@ -172,8 +185,14 @@ export interface FindingCreateInput {
   remediation: string | null;
   promptInjectionSuspected: boolean;
   fingerprint: string;
+  cwe: string | null;
   suppressionStatus: string | null;
   suppressionRuleId: string | null;
+  tag?: string | null;
+  source?: "PR" | "BASELINE" | "POST_MERGE";
+  isBaseline?: boolean;
+  complianceTags?: string[];
+  encryptionKeyId?: string | null;
 }
 
 /**
@@ -194,19 +213,51 @@ export interface FindingCreateInput {
  * explicit null says what is meant.
  */
 export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateInput {
+  const isBaseline = Boolean(
+    (finding as any).isBaseline ||
+    (finding as any).tag === "BASELINE" ||
+    finding.source === "BASELINE",
+  );
+  const tag = (finding as any).tag || (isBaseline ? "BASELINE" : null);
+  const source: "PR" | "BASELINE" | "POST_MERGE" =
+    finding.source ?? (isBaseline ? "BASELINE" : tag === "POST_MERGE" ? "POST_MERGE" : "PR");
+  const resolvedCweId = finding.cwe || resolveCwe(finding) || null;
+  const explanation =
+    finding.verificationStatus === "UNVERIFIED" && finding.verificationReason
+      ? `[UNVERIFIED: ${finding.verificationReason}]\n\n${finding.explanation || ""}`.trim()
+      : finding.explanation || null;
+
+  const encrypted = encryptFinding({
+    codeSnippet: finding.codeSnippet || null,
+    explanation,
+  });
+
   return {
     type: normalizeFindingTypeEnum(finding.type),
     severity: toStoredSeverity(finding.severity),
     fileLocation: finding.fileLocation,
     lineStart: typeof finding.lineStart === "number" ? finding.lineStart : null,
     lineEnd: typeof finding.lineEnd === "number" ? finding.lineEnd : null,
-    codeSnippet: finding.codeSnippet || null,
-    explanation: finding.explanation || null,
+    codeSnippet: encrypted.codeSnippet || null,
+    explanation: encrypted.explanation || null,
     remediation: finding.remediation || null,
     promptInjectionSuspected: Boolean(finding.promptInjectionSuspected),
     fingerprint: finding.fingerprint || "",
-    suppressionStatus: finding.suppressionStatus || null,
+    cwe: resolvedCweId,
+    suppressionStatus:
+      finding.suppressionStatus ||
+      (finding.verificationStatus === "UNVERIFIED" ? "UNVERIFIED" : null),
     suppressionRuleId: finding.suppressionRuleId || null,
+    tag,
+    source,
+    isBaseline,
+    complianceTags: Array.from(
+      new Set([
+        ...(isBaseline ? ["BASELINE"] : []),
+        ...(Array.isArray(finding.complianceTags) ? finding.complianceTags : []),
+      ]),
+    ),
+    encryptionKeyId: encrypted.encryptionKeyId || null,
   };
 }
 
@@ -226,8 +277,10 @@ export interface ScanResultCreateData {
   pullRequestId: string;
   headSha?: string;
   gateConfig?: object;
+  hunkHashes?: unknown;
   riskScore: number;
   policyDecision: StoredPolicyDecision;
+  scanType?: string;
   findings: { create: FindingCreateInput[] };
 }
 
@@ -245,16 +298,20 @@ export function scanResultCreateData(args: {
   pullRequestId: string;
   headSha?: string;
   gateConfig?: object;
+  hunkHashes?: unknown;
   decision: unknown;
   scoredFindings: readonly EnrichedScanFinding[];
   findingsToPersist: readonly EnrichedScanFinding[];
+  scanType?: string;
 }): ScanResultCreateData {
   return {
     pullRequestId: args.pullRequestId,
     ...(args.headSha ? { headSha: args.headSha } : {}),
     ...(args.gateConfig ? { gateConfig: args.gateConfig } : {}),
+    ...(args.hunkHashes !== undefined ? { hunkHashes: args.hunkHashes } : {}),
     riskScore: storedRiskScore(args.scoredFindings),
     policyDecision: storedPolicyDecision(args.decision),
+    ...(args.scanType ? { scanType: args.scanType } : {}),
     findings: { create: args.findingsToPersist.map(findingCreateInput) },
   };
 }
@@ -313,4 +370,25 @@ export function progressPercent(scannedFiles: number, totalFiles: number): numbe
   }
 
   return Math.min(100, Math.max(0, Math.round((scannedFiles / totalFiles) * 100)));
+}
+
+/**
+ * Ingest a SARIF 2.1.0 document and map normalized findings to `EnrichedScanFinding[]`
+ * compatible with SecureFlow's scan persistence pipeline.
+ */
+export function convertSarifLogToScanFindings(
+  input: string | SarifLogDocument,
+): EnrichedScanFinding[] {
+  return importSarifFindings(input).map((item) => ({
+    type: item.type,
+    severity: item.severity === "INFO" ? "LOW" : item.severity,
+    description: `[${item.toolName}:${item.ruleId}] ${item.description}`,
+    fileLocation: item.fileLocation,
+    lineStart: item.lineStart,
+    lineEnd: item.lineEnd,
+    fingerprint: item.fingerprint,
+    matchedSignatures: [item.ruleId, ...item.cweTags],
+    explanation: item.description,
+    remediation: item.helpUri ? `See guidance: ${item.helpUri}` : undefined,
+  }));
 }

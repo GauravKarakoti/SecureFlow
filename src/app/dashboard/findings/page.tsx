@@ -53,10 +53,15 @@ export default async function FindingsPage({
       page={result.page}
       pageSize={result.pageSize}
       total={result.total}
+      totalIsApproximate={result.totalIsApproximate}
       totalPages={result.totalPages}
       nextCursor={result.nextCursor}
+      prevCursor={result.prevCursor}
+      hasNextPage={result.hasNextPage}
+      hasPreviousPage={result.hasPreviousPage}
       sbomReport={sbomReport}
       savedViews={savedViews}
+      userId={session.user.id}
     />
   );
 }

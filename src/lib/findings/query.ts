@@ -85,6 +85,7 @@ export interface FindingsQuery {
   page?: number | null;
   pageSize?: number | null;
   cursor?: string | null;
+  cursorDir?: "next" | "prev" | null;
   limit?: number | null;
   severity?: string[] | null;
   type?: string[] | null;
@@ -95,6 +96,23 @@ export interface FindingsQuery {
   from?: string | null;
   to?: string | null;
   expiring?: string | null;
+  assignee?: string | null;
+  tab?: string | null;
+  tag?: string | null;
+  source?: string | null;
+  pathPrefix?: string | null;
+  path?: string | null;
+}
+
+export type AssigneeFilter = "me" | "unassigned" | null;
+
+/** Keep only recognised assignee filters. */
+export function parseAssigneeFilter(value: unknown): AssigneeFilter {
+  if (typeof value !== "string") return null;
+  const lower = value.trim().toLowerCase();
+  if (lower === "me" || lower === "assigned_to_me") return "me";
+  if (lower === "unassigned") return "unassigned";
+  return null;
 }
 
 /** A query with every field resolved to a safe, in-range value. */
@@ -102,6 +120,7 @@ export interface NormalizedFindingsQuery {
   page: number;
   pageSize: number;
   cursor?: string | null;
+  cursorDir?: "next" | "prev";
   limit?: number | null;
   severity: StoredSeverity[];
   type: ValidFindingType[];
@@ -112,6 +131,11 @@ export interface NormalizedFindingsQuery {
   from: string | null;
   to: string | null;
   expiring: string | null;
+  assignee: AssigneeFilter;
+  tab: string | null;
+  tag: string | null;
+  source: string | null;
+  pathPrefix: string | null;
 }
 
 /** Longest search string worth sending to Postgres as an ILIKE pattern. */
@@ -317,11 +341,30 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
         query.expiring.trim().toLowerCase() === "true")
         ? "14d"
         : null,
+    assignee: parseAssigneeFilter(query.assignee),
+    tab:
+      typeof query.tab === "string" && query.tab.trim()
+        ? query.tab.trim().toLowerCase().replace(/-/g, "_")
+        : null,
+    tag: typeof query.tag === "string" && query.tag.trim() ? query.tag.trim().toUpperCase() : null,
+    source:
+      typeof query.source === "string" && query.source.trim()
+        ? query.source.trim().toLowerCase().replace(/-/g, "_")
+        : null,
+    pathPrefix:
+      typeof query.pathPrefix === "string" && query.pathPrefix.trim()
+        ? query.pathPrefix.trim()
+        : typeof query.path === "string" && query.path.trim()
+          ? query.path.trim()
+          : null,
   };
 
   if (query.cursor !== undefined) {
     result.cursor =
       typeof query.cursor === "string" && query.cursor.trim() ? query.cursor.trim() : null;
+  }
+  if (query.cursorDir !== undefined && query.cursorDir !== null) {
+    result.cursorDir = query.cursorDir === "prev" ? "prev" : "next";
   }
   if (query.limit !== undefined) {
     result.limit = query.limit !== null ? clampPageSize(query.limit) : null;
@@ -441,6 +484,10 @@ export interface FindingsWhereContext {
   fingerprintsByStatus?: Partial<Record<FindingStatus, readonly string[]>>;
   /** Fingerprints whose triage expiry falls within the next 14 days. */
   expiringFingerprints?: readonly string[];
+  /** Fingerprints assigned to the current user. */
+  assignedToMeFingerprints?: readonly string[];
+  /** All assigned fingerprints (for unassigned filter). */
+  assignedFingerprints?: readonly string[];
 }
 
 /**
@@ -463,6 +510,52 @@ export function groupFingerprintsByStatus(
   }
 
   return grouped;
+}
+
+/**
+ * Derive all fingerprint filter buckets from `getUserTriage`'s map in one pass,
+ * shared by `getUserFindings` and `/api/findings/export`.
+ */
+export function buildFindingsWhereContext(
+  userId: string,
+  triage: {
+    suppressedFingerprints: readonly string[];
+    byKey: ReadonlyMap<
+      string,
+      { status: string; expiresAt?: Date | string | null; assigneeId?: string | null }
+    >;
+  },
+  nowMs: number = Date.now(),
+): FindingsWhereContext {
+  const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+  const expiringFingerprints: string[] = [];
+  const assignedToMeFingerprints: string[] = [];
+  const assignedFingerprints: string[] = [];
+
+  for (const [key, entry] of triage.byKey) {
+    const fingerprint = key.slice(key.indexOf(":") + 1);
+    if (entry.expiresAt) {
+      const expTime = new Date(entry.expiresAt).getTime();
+      if (expTime > nowMs && expTime <= nowMs + fourteenDaysMs) {
+        expiringFingerprints.push(fingerprint);
+      }
+    }
+    if (entry.assigneeId) {
+      assignedFingerprints.push(fingerprint);
+      if (entry.assigneeId === userId) {
+        assignedToMeFingerprints.push(fingerprint);
+      }
+    }
+  }
+
+  return {
+    userId,
+    dismissedFingerprints: triage.suppressedFingerprints,
+    fingerprintsByStatus: groupFingerprintsByStatus(triage.byKey),
+    expiringFingerprints,
+    assignedToMeFingerprints,
+    assignedFingerprints,
+  };
 }
 
 /**
@@ -508,6 +601,22 @@ export function buildFindingsWhere(
 
   if (query.type.length > 0) {
     where.type = { in: query.type };
+  }
+
+  // Tag / Source filter (#2011, #2167)
+  if (query.tag) {
+    where.tag = query.tag;
+  } else if (query.tab === "baseline" || query.source === "baseline") {
+    where.tag = "BASELINE";
+  } else if (query.tab === "post_merge" || query.source === "post_merge") {
+    where.tag = "POST_MERGE";
+  } else if (
+    query.tab === "prs" ||
+    query.tab === "pr" ||
+    query.source === "pr" ||
+    query.source === "prs"
+  ) {
+    where.OR = [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }];
   }
 
   if (query.from || query.to) {
@@ -595,9 +704,33 @@ export function buildFindingsWhere(
     });
   }
 
+  if (query.pathPrefix) {
+    const prefix = query.pathPrefix.trim();
+    if (prefix === "(root)" || prefix === "root" || prefix === "/") {
+      where.fileLocation = {
+        not: { contains: "/" },
+      };
+    } else {
+      const normalizedPrefix = prefix.endsWith("/") ? prefix : `${prefix}/`;
+      where.fileLocation = {
+        OR: [{ startsWith: normalizedPrefix }, { equals: prefix.replace(/\/+$/, "") }],
+      };
+    }
+  }
+
   if (query.expiring === "14d") {
     const targetFingerprints = context.expiringFingerprints ?? [];
     andClauses.push({ fingerprint: { in: [...new Set(targetFingerprints)] } });
+  }
+
+  if (query.assignee === "me") {
+    const targetFingerprints = context.assignedToMeFingerprints ?? [];
+    andClauses.push({ fingerprint: { in: [...new Set(targetFingerprints)] } });
+  } else if (query.assignee === "unassigned") {
+    const anyAssigned = context.assignedFingerprints ?? [];
+    if (anyAssigned.length > 0) {
+      andClauses.push({ fingerprint: { notIn: [...new Set(anyAssigned)] } });
+    }
   }
 
   if (andClauses.length > 0) {
@@ -633,7 +766,11 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
     query.search !== null ||
     query.from !== null ||
     query.to !== null ||
-    query.expiring !== null
+    query.expiring !== null ||
+    query.tab !== null ||
+    query.tag !== null ||
+    query.source !== null ||
+    query.pathPrefix !== null
   );
 }
 
@@ -641,15 +778,23 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
 export function toSearchParams(query: NormalizedFindingsQuery): string {
   const params = new URLSearchParams();
 
-  if (query.page > 1) params.set("page", String(query.page));
+  if (query.cursor) {
+    params.set("cursor", query.cursor);
+    if (query.cursorDir === "prev") params.set("dir", "prev");
+  } else if (query.page > 1) {
+    params.set("page", String(query.page));
+  }
   if (query.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(query.pageSize));
-  if (query.cursor) params.set("cursor", query.cursor);
   if (query.sort !== DEFAULT_SORT) params.set("sort", query.sort);
   if (query.repositoryId) params.set("repo", query.repositoryId);
   if (query.search) params.set("q", query.search);
   if (query.from) params.set("from", query.from);
   if (query.to) params.set("to", query.to);
   if (query.expiring) params.set("expiring", query.expiring);
+  if (query.tab) params.set("tab", query.tab);
+  if (query.tag) params.set("tag", query.tag);
+  if (query.source) params.set("source", query.source);
+  if (query.pathPrefix) params.set("path", query.pathPrefix);
   for (const severity of query.severity) params.append("severity", severity);
   for (const type of query.type) params.append("type", type);
   for (const status of query.status) params.append("status", status);
@@ -668,10 +813,13 @@ export function fromSearchParams(
   const single = (value: string | string[] | undefined): string | undefined =>
     Array.isArray(value) ? value[0] : value;
 
+  const rawDir = single(params.dir) ?? single(params.cursorDir);
+
   return normalizeFindingsQuery({
     page: Number(single(params.page) ?? 1),
     pageSize: Number(single(params.pageSize) ?? single(params.limit) ?? DEFAULT_PAGE_SIZE),
     cursor: single(params.cursor),
+    ...(rawDir ? { cursorDir: rawDir === "prev" ? "prev" : "next" } : {}),
     limit: params.limit !== undefined ? Number(single(params.limit)) : undefined,
     severity: parseListParam(params.severity),
     type: parseListParam(params.type),
@@ -682,6 +830,11 @@ export function fromSearchParams(
     from: single(params.from),
     to: single(params.to),
     expiring: single(params.expiring),
+    assignee: single(params.assignee),
+    tab: single(params.tab),
+    tag: single(params.tag),
+    source: single(params.source),
+    pathPrefix: single(params.path) ?? single(params.pathPrefix),
   });
 }
 

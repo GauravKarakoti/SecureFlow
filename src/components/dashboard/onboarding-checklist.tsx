@@ -207,8 +207,8 @@ export default function OnboardingChecklist({
       description:
         "Confirm GitHub webhooks are reaching your SecureFlow deployment and HMAC signatures match.",
       isComplete: isWebhookReceived,
-      fixHref: "/docs/runbook.md#1-webhook-deliveries-failing",
-      fixLabel: "Webhook runbook",
+      fixHref: "/admin/webhooks",
+      fixLabel: "Webhook Deliveries",
       action: (
         <div className="flex items-center gap-2">
           <Button
@@ -221,6 +221,12 @@ export default function OnboardingChecklist({
             <Send className={`w-3.5 h-3.5 ${isSendingTest ? "animate-spin" : ""}`} />
             {isSendingTest ? "Testing..." : "Send Test Event"}
           </Button>
+          <Link
+            href="/admin/webhooks"
+            className="text-xs text-muted-foreground hover:text-white underline font-medium"
+          >
+            Deliveries
+          </Link>
           {!isWebhookReceived && (
             <Link
               href="/docs/runbook.md#1-webhook-deliveries-failing"
@@ -313,33 +319,102 @@ export default function OnboardingChecklist({
             variant="ghost"
             onClick={handleDismiss}
             aria-label="Dismiss checklist"
-            className="h-8 w-8 text-muted-foreground hover:text-white"
+            className="h-8 w-8 text-muted-foreground hover:text-foreground"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </Button>
         </div>
 
         {/* Progress Bar */}
         <div className="pt-2">
-          <Progress value={progressPercent} className="h-1.5 bg-primary/20" />
+          <Progress
+            value={progressPercent}
+            aria-label={`Onboarding setup progress: ${completedCount} of ${checklistItems.length} complete`}
+            className="h-1.5 bg-primary/20"
+          />
         </div>
       </CardHeader>
 
       <CardContent className="space-y-4 pt-1">
+        {/* Permissions warning banner (#2101) */}
+        {(status.permissionsValid === false ||
+          (status.extraPermissions && status.extraPermissions.length > 0)) && (
+          <div
+            className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 transition-all ${
+              status.permissionsValid === false
+                ? "bg-rose-500/10 border-rose-500/30 text-rose-900 dark:text-rose-200"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200"
+            }`}
+            data-testid="checklist-permissions-warning"
+          >
+            <AlertCircle
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                status.permissionsValid === false
+                  ? "text-rose-700 dark:text-rose-400"
+                  : "text-amber-700 dark:text-amber-400"
+              }`}
+              aria-hidden="true"
+            />
+            <div className="space-y-1 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <p
+                  className={`font-semibold ${
+                    status.permissionsValid === false
+                      ? "text-rose-950 dark:text-rose-200"
+                      : "text-amber-950 dark:text-amber-200"
+                  }`}
+                >
+                  {status.permissionsValid === false
+                    ? "GitHub App Permissions Incomplete"
+                    : "GitHub App Excess Permissions Detected"}
+                </p>
+                <Link
+                  href="/admin"
+                  className="text-[11px] underline text-primary hover:text-primary/80 font-medium"
+                >
+                  Admin Settings
+                </Link>
+              </div>
+              {status.missingPermissions && status.missingPermissions.length > 0 && (
+                <p
+                  className="text-[11px] leading-relaxed text-rose-800 dark:text-rose-300"
+                  data-testid="missing-permissions-text"
+                >
+                  Missing: {status.missingPermissions.join(", ")}
+                </p>
+              )}
+              {status.extraPermissions && status.extraPermissions.length > 0 && (
+                <p
+                  className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300"
+                  data-testid="extra-permissions-text"
+                >
+                  Excess granted: {status.extraPermissions.join(", ")}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Test event result banner */}
         {testResult && (
           <div
             className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 transition-all ${
               testResult.success
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                : "bg-red-500/10 border-red-500/30 text-red-300"
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200"
+                : "bg-red-500/10 border-red-500/30 text-red-900 dark:text-red-200"
             }`}
             data-testid="test-event-result"
           >
             {testResult.success ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+              <CheckCircle2
+                className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700 dark:text-emerald-400"
+                aria-hidden="true"
+              />
             ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+              <AlertCircle
+                className="w-4 h-4 shrink-0 mt-0.5 text-red-700 dark:text-red-400"
+                aria-hidden="true"
+              />
             )}
             <div className="space-y-1 flex-1">
               <p className="font-semibold">

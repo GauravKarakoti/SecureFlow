@@ -1,15 +1,35 @@
 "use client";
 
 import { useState, useOptimistic, useTransition } from "react";
+import { useSession } from "next-auth/react";
+import { can } from "@/lib/auth/permissions";
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Lock, AlertCircle, ShieldCheck, FileKey2, ScanLine, History, Edit3 } from "lucide-react";
+import {
+  Lock,
+  AlertOctagon,
+  AlertTriangle,
+  AlertCircle,
+  Info,
+  ShieldCheck,
+  ShieldAlert,
+  Eye,
+  FileKey2,
+  ScanLine,
+  History,
+  Edit3,
+  ExternalLink,
+  CheckCircle2,
+  PauseCircle,
+} from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
+import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { PolicyHistoryModal } from "./policy-history-modal";
 import { PolicyEditModal } from "./policy-edit-modal";
+import { useTranslations } from "@/components/i18n-provider";
 
 export function PolicyCard({
   id,
@@ -19,15 +39,36 @@ export function PolicyCard({
   severity,
   action,
   rules,
+  helpUrl,
+  guidance,
+  canToggle: canToggleProp,
+  canEdit: canEditProp,
   toggleAction,
 }: any) {
+  const policyGuidance = resolvePolicyGuidance({ name: title, helpUrl, guidance });
+  const effectiveHelpUrl = helpUrl || policyGuidance.helpUrl;
+  const effectiveGuidance = guidance || policyGuidance.guidance;
   // Initialize optimistic state using the real state from the database
   const [optimisticActive, addOptimisticActive] = useOptimistic(
     isActive,
     (currentState: boolean, optimisticValue: boolean) => optimisticValue,
   );
   const [isPending, startTransition] = useTransition();
+  const { data: session } = useSession();
+  const canToggle =
+    canToggleProp !== undefined
+      ? Boolean(canToggleProp)
+      : session?.user
+        ? can(session.user, null, "policies:toggle")
+        : true;
+  const canEdit =
+    canEditProp !== undefined
+      ? Boolean(canEditProp)
+      : session?.user
+        ? can(session.user, null, "policies:edit")
+        : true;
   const { toast } = useToast();
+  const t = useTranslations("policies");
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
 
@@ -46,6 +87,7 @@ export function PolicyCard({
    * own when the action settles; the toast is what tells the user why.
    */
   const handleToggle = (checked: boolean) => {
+    if (!canToggle) return;
     startTransition(async () => {
       addOptimisticActive(checked);
 
@@ -63,21 +105,24 @@ export function PolicyCard({
 
   return (
     <Card
-      className={`glass-card group relative overflow-hidden flex flex-col rounded-sm transition-all duration-300 ${optimisticActive ? "border-primary/40 shadow-[0_0_24px_hsl(var(--primary)/0.12)]" : "opacity-60 border-foreground/10"}`}
+      className={`glass-card group relative overflow-hidden flex flex-col rounded-sm transition-all duration-300 ${optimisticActive ? "border-primary/40 shadow-[0_0_24px_hsl(var(--primary)/0.12)]" : "border-border bg-card/80"}`}
     >
-      <div className="absolute inset-x-0 top-0 h-1 bg-primary/80" aria-hidden="true" />
       <div
-        className="absolute inset-0 opacity-[0.06] [background-image:linear-gradient(hsl(var(--foreground)/0.45)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--foreground)/0.45)_1px,transparent_1px)] [background-size:18px_18px] pointer-events-none"
+        className="forced-colors-decorative absolute inset-x-0 top-0 h-1 bg-primary/80"
         aria-hidden="true"
       />
       <div
-        className="absolute -right-12 -top-12 h-28 w-28 rotate-45 border border-primary/20 bg-primary/5"
+        className="forced-colors-decorative absolute inset-0 opacity-[0.06] [background-image:linear-gradient(hsl(var(--foreground)/0.45)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--foreground)/0.45)_1px,transparent_1px)] [background-size:18px_18px] pointer-events-none"
         aria-hidden="true"
       />
-      <div className="absolute top-5 right-5 z-10">
+      <div
+        className="forced-colors-decorative absolute -right-12 -top-12 h-28 w-28 rotate-45 border border-primary/20 bg-primary/5"
+        aria-hidden="true"
+      />
+      <div className="absolute top-3 right-3 z-10 min-h-[44px] min-w-[44px] flex items-center justify-center">
         <Switch
           checked={optimisticActive}
-          disabled={isPending}
+          disabled={isPending || !canToggle}
           onCheckedChange={handleToggle}
           aria-label={`${optimisticActive ? "Disable" : "Enable"} rule: ${title}`}
           className="focus-visible:ring-2 focus-visible:ring-primary"
@@ -87,14 +132,14 @@ export function PolicyCard({
       <CardHeader className="relative z-[1] pt-7 pb-4">
         <div className="flex items-center justify-between gap-3 mb-5 pr-12 text-[9px] font-mono uppercase tracking-[0.24em] text-muted-foreground">
           <span className="flex items-center gap-1.5">
-            <FileKey2 className="w-3 h-3 text-primary" /> The Rules
+            <FileKey2 className="w-3 h-3 text-primary" aria-hidden="true" /> The Rules
           </span>
           <span className="flex items-center gap-1">
-            <ScanLine className="w-3 h-3" /> Active file
+            <ScanLine className="w-3 h-3" aria-hidden="true" /> Active file
           </span>
         </div>
 
-        <div className="flex items-start gap-3 mb-3">
+        <div className="flex items-start flex-wrap gap-2 mb-3">
           <div
             className={`p-2.5 rounded-sm border ${optimisticActive ? "bg-primary/10 border-primary/30 text-primary" : "bg-muted border-border text-muted-foreground"}`}
           >
@@ -102,9 +147,28 @@ export function PolicyCard({
           </div>
           <Badge
             variant="outline"
-            className={`mt-0.5 text-[10px] tracking-widest rounded-sm ${optimisticActive ? "border-primary/50 text-primary" : ""}`}
+            role="status"
+            className={`mt-0.5 text-[10px] tracking-widest rounded-sm gap-1 ${optimisticActive ? "border-emerald-600/50 text-emerald-700 dark:text-emerald-400" : "border-border text-muted-foreground"}`}
           >
-            {action}
+            {optimisticActive ? (
+              <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <PauseCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>{optimisticActive ? "Active" : "Inactive"}</span>
+          </Badge>
+          <Badge
+            variant="outline"
+            className={`mt-0.5 text-[10px] tracking-widest rounded-sm gap-1 ${optimisticActive ? "border-primary/50 text-primary" : ""}`}
+          >
+            {action === "BLOCK" || action === "DENY" ? (
+              <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : action === "REVIEW REQUIRED" ? (
+              <Eye className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <Info className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>{action}</span>
           </Badge>
         </div>
 
@@ -130,7 +194,7 @@ export function PolicyCard({
 
       <CardContent className="relative z-[1] space-y-4 flex-1 pt-0">
         <div className="mb-3 border-l-2 border-primary/50 pl-3 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-          Rule conditions
+          {t("ruleConditions")}
         </div>
         <div className="space-y-2">
           {rules.length > 0 ? (
@@ -146,9 +210,7 @@ export function PolicyCard({
               </div>
             ))
           ) : (
-            <div className="text-xs text-muted-foreground italic p-2">
-              Standard rule set enforced.
-            </div>
+            <div className="text-xs text-muted-foreground italic p-2">{t("standardRuleSet")}</div>
           )}
           {rules.length > 3 && (
             <div className="text-[10px] text-muted-foreground pl-2 italic">
@@ -156,36 +218,73 @@ export function PolicyCard({
             </div>
           )}
         </div>
+
+        {effectiveHelpUrl && (
+          <div className="pt-2 border-t border-foreground/5 space-y-1">
+            <a
+              href={effectiveHelpUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline font-medium"
+              data-testid={`policy-how-to-fix-${id}`}
+            >
+              <span>{t("howToFix")}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+            {effectiveGuidance && (
+              <p className="text-[11px] text-muted-foreground leading-normal">
+                {effectiveGuidance}
+              </p>
+            )}
+          </div>
+        )}
       </CardContent>
 
       <CardFooter className="relative z-[1] pt-3 pb-3 flex items-center justify-between border-t border-foreground/10 text-[10px] font-bold uppercase tracking-wider text-muted-foreground mt-auto bg-background/30">
         <div className="flex items-center gap-1.5">
-          <AlertCircle
-            className={`w-3 h-3 ${severity === "CRITICAL" && optimisticActive ? "text-red-400" : ""}`}
-            aria-hidden="true"
-          />
-          {severity}
+          {severity === "CRITICAL" ? (
+            <AlertOctagon
+              className={`w-3.5 h-3.5 ${optimisticActive ? "text-red-700 dark:text-red-400" : ""}`}
+              aria-hidden="true"
+            />
+          ) : severity === "HIGH" ? (
+            <AlertTriangle
+              className={`w-3.5 h-3.5 ${optimisticActive ? "text-orange-700 dark:text-orange-400" : ""}`}
+              aria-hidden="true"
+            />
+          ) : severity === "MEDIUM" ? (
+            <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+          ) : (
+            <Info className="w-3.5 h-3.5" aria-hidden="true" />
+          )}
+          <span>{severity}</span>
         </div>
         <div className="flex items-center gap-1.5">
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 px-2 text-[10px] uppercase font-mono tracking-wider hover:bg-primary/10 hover:text-primary"
-            onClick={() => setIsEditOpen(true)}
+            className="h-10 min-h-[44px] min-w-[44px] px-3 text-[11px] uppercase font-mono tracking-wider hover:bg-primary/10 hover:text-primary"
+            onClick={() => {
+              if (!canEdit) return;
+              setIsEditOpen(true);
+            }}
+            disabled={!canEdit}
             aria-label={`Edit ${title}`}
+            data-testid={`edit-policy-${id}`}
           >
-            <Edit3 className="w-3 h-3 mr-1" />
-            Edit
+            <Edit3 className="w-3.5 h-3.5 mr-1" />
+            {t("edit")}
           </Button>
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 px-2 text-[10px] uppercase font-mono tracking-wider hover:bg-primary/10 hover:text-primary"
+            className="h-10 min-h-[44px] min-w-[44px] px-3 text-[11px] uppercase font-mono tracking-wider hover:bg-primary/10 hover:text-primary"
             onClick={() => setIsHistoryOpen(true)}
             aria-label={`History for ${title}`}
+            data-testid={`history-policy-${id}`}
           >
-            <History className="w-3 h-3 mr-1" />
-            History
+            <History className="w-3.5 h-3.5 mr-1" />
+            {t("history")}
           </Button>
         </div>
       </CardFooter>
@@ -195,6 +294,8 @@ export function PolicyCard({
         policyName={title}
         currentDescription={description}
         currentSeverity={severity}
+        currentHelpUrl={effectiveHelpUrl}
+        currentGuidance={effectiveGuidance}
         isOpen={isEditOpen}
         onClose={() => setIsEditOpen(false)}
       />

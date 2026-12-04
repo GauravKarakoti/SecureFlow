@@ -4,6 +4,9 @@ info:
   description: |
     SecureFlow is a GitHub App that provides automated security scanning for pull requests.
     This API enables programmatic access to findings, repositories, SBOM scanning, and more.
+
+    For versioning and breaking change lifecycle rules, consult our [API Versioning and Deprecation Policy](https://secureflow-docs.netlify.app/api-versioning).
+    Deprecated routes emit RFC 8594 `Deprecation` and `Sunset` headers alongside `Link: <...>; rel="successor-version"`.
   version: 1.0.0
   contact:
     name: SecureFlow Team
@@ -540,6 +543,138 @@ paths:
                   explanation:
                     type: string
                     description: AI-generated explanation of the fix
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Finding not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Patch generation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/findings/{id}/issue:
+    get:
+      operationId: getFindingIssue
+      summary: Get finding issue
+      description: >
+        Returns issue from a finding
+      tags:
+        - Findings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Unique identifier of the finding
+      responses:
+        "200":
+          description: Issue from Finding
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  type:
+                    type: string
+                  severity:
+                    type: string
+                    enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO]
+                  fileLocation:
+                    type: string
+                  lineStart:
+                    type: integer
+                    nullable: true
+                  lineEnd:
+                    type: integer
+                    nullable: true
+                  codeSnippet:
+                    type: string
+                    nullable: true
+                  explanation:
+                    type: string
+                    nullable: true
+                  remediation:
+                    type: string
+                    nullable: true
+                  promptInjectionSuspected:
+                    type: boolean
+                  fingerprint:
+                    type: string
+                  complianceTags:
+                    type: array
+                    items:
+                      type: string
+                  createdAt:
+                    type: string
+                    format: date-time
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Finding not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    post:
+      summary: Generate issue from finding
+      description: |
+        Creates Github Issue from finding
+      operationId: createIssueForFinding
+      security:
+        - sessionAuth: []
+      tags:
+        - Findings
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Finding ID (CUID)
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Issue generated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - patch
+                  - explanation
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  explanation:
+                    type: string
+                    description: Issue from Finding
         "401":
           description: Unauthorized
           content:
@@ -1158,6 +1293,114 @@ paths:
                     type: string
                     example: Internal Server Error
 
+  /api/admin/webhooks:
+    get:
+      summary: Gets webhooks information
+      description: |
+        Admin-only endpoint that gets webhooks information for admin.
+        Requires ADMIN role in addition to authentication.
+      operationId: getWebhookDelivery
+      security:
+        - sessionAuth: []
+      tags:
+        - Admin
+      responses:
+        "200":
+          description: Webhooks Information
+          headers:
+            Content-Type:
+              schema:
+                type: string
+                default: text
+            Content-Disposition:
+              schema:
+                type: string
+                default: text
+          content:
+            text:
+              schema:
+                type: string
+                description: |
+                  Webhooks Information
+        "401":
+          description: Unauthorized - no session
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Unauthorized access
+        "403":
+          description: Forbidden - requires ADMIN role
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Unauthorized access
+        "404":
+          description: No webhooks exist
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: No data available
+        "500":
+          description: Webhooks retrieval failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Internal Server Error
+
+  /api/admin/webhooks/{id}/redeliver:
+    post:
+      summary: Redeliver a webhook delivery
+      description: |
+        Admin-only endpoint to manually trigger redelivery of a specific recorded outbound webhook delivery.
+      operationId: redeliverWebhookDelivery
+      tags:
+        - Admin
+        - Webhooks
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Unique identifier of the webhook delivery to redeliver
+      responses:
+        "200":
+          description: Redelivery completed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  deliveryId:
+                    type: string
+                  message:
+                    type: string
+                  statusCode:
+                    type: integer
+        "400":
+          description: Delivery ID is required
+        "403":
+          description: Unauthorized - requires ADMIN role
+        "500":
+          description: Redelivery failed
+
   /api/webhooks/gitlab:
     post:
       operationId: ingestGitLabWebhook
@@ -1558,6 +1801,24 @@ paths:
         "404":
           description: Job not found
 
+  /api/scans/compare:
+    get:
+      summary: Compares scan
+      description: |
+        Compares scans
+      operationId: compareScans
+      tags:
+        - Scan
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: Scan Result
+        "401":
+          description: Not signed in
+        "404":
+          description: Scan not found
+
   /api/cli/scan:
     post:
       summary: AI scan for the SecureFlow CLI
@@ -1649,6 +1910,81 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+
+  /api/audit/export:
+    get:
+      summary: Stream audit logs as CSV or JSON
+      description: |
+        Streams every audit log entry belonging to the authenticated user matching
+        the active `/dashboard/audit` filters in CSV (with RFC 4180 quoting and
+        formula-injection neutralisation) or JSON format.
+      operationId: exportAuditLogs
+      tags:
+        - Audit
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv, json]
+            default: csv
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: decision
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: armoriq
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [newest, oldest]
+      responses:
+        "200":
+          description: Exported audit logs stream
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+        "400":
+          description: Invalid filter or export format
+        "401":
+          description: Unauthorized
+        "403":
+          description: API token lacks audit:read scope
 
   /api/audit/armoriq:
     get:
@@ -1915,24 +2251,131 @@ paths:
 
   /api/health:
     get:
-      summary: Health report
+      summary: Liveness probe
       description: |
-        Structured health report with a status per component, for monitoring tools
-        (UptimeRobot, Datadog, Kubernetes probes). Can also stream as Server-Sent Events.
+        Lightweight container and Kubernetes liveness probe confirming the Next.js server process is up.
+        Does not touch external dependencies (database, Redis, or LLM providers) and is excluded
+        from authentication and rate limiting. Never exposes secrets, versions, or connection strings.
       operationId: getHealth
       tags:
         - System
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+                    example: ok
+
+  /api/ready:
+    get:
+      summary: Readiness probe
+      description: |
+        Lightweight Kubernetes and Docker Compose readiness probe verifying that required environment
+        variables are present and PostgreSQL responds to a cheap `SELECT 1` query. Excluded from
+        authentication and rate limiting. Never exposes secrets, versions, or connection strings.
+      operationId: getReady
+      tags:
+        - System
+      responses:
+        "200":
+          description: Application is ready to serve traffic
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - checks
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ready
+                    example: ready
+                  checks:
+                    type: object
+                    required:
+                      - env
+                      - database
+                    properties:
+                      env:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: ok
+                      database:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: ok
+        "503":
+          description: Database unreachable or required environment configuration missing
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - checks
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - not_ready
+                    example: not_ready
+                  checks:
+                    type: object
+                    required:
+                      - env
+                      - database
+                    properties:
+                      env:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: ok
+                      database:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: error
+
+  /api/status:
+    get:
+      summary: Authenticated component health status
+      description: |
+        Returns per-component infrastructure status (PostgreSQL, Redis, Groq LLM), latency metrics,
+        and uptime for the authenticated `/dashboard/status` view. Supports Server-Sent Events via
+        `?stream=true` or `Accept: text/event-stream`.
+      operationId: getStatus
+      tags:
+        - System
+      security:
+        - sessionAuth: []
       parameters:
         - name: stream
           in: query
           required: false
-          description: "Stream the report as Server-Sent Events (also via `Accept: text/event-stream`)"
+          description: "Stream the status report as Server-Sent Events (also via `Accept: text/event-stream`)"
           schema:
             type: boolean
             default: false
       responses:
         "200":
-          description: Healthy or degraded
+          description: Healthy or degraded component report
           content:
             application/json:
               schema:
@@ -1940,8 +2383,10 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        "401":
+          description: Unauthorized
         "503":
-          description: Down
+          description: Essential infrastructure dependency down
 
   /api/version:
     get:
@@ -2002,6 +2447,204 @@ paths:
                 type: object
         "500":
           description: Metrics could not be loaded
+
+  /api/emergency-intake:
+    post:
+      summary: Multimodal emergency intake
+      description: |
+        Accepts unstructured, chaotic emergency inputs — garbled traffic/weather
+        logs (text), voice notes (audio), and photos of incident reports (image) —
+        and returns a strict, structured LifeSavingAction JSON payload. Prompts Groq
+        to parse the inputs, verifies context against the Threat Intelligence MCP
+        Server, and validates the output against a strict Zod schema.
+      operationId: postEmergencyIntake
+      tags:
+        - Emergency
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  description: Garbled traffic/weather logs or incident description
+                  maxLength: 10000
+                audio:
+                  type: string
+                  format: binary
+                  description: Voice note (wav/mp3/m4a/ogg/webm)
+                image:
+                  type: string
+                  format: binary
+                  description: Photo of incident report (jpeg/png/webp/gif)
+      responses:
+        "200":
+          description: Validated LifeSavingAction
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - action
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  action:
+                    type: object
+                    required:
+                      - action
+                      - target
+                      - confidence
+                    properties:
+                      action:
+                        type: string
+                        enum:
+                          [
+                            LOCKDOWN,
+                            EVACUATE,
+                            ISOLATE,
+                            CREDENTIAL_REVOCATION,
+                            NETWORK_ISOLATION,
+                            POLICY_ENFORCEMENT,
+                            MONITOR,
+                            ALERT,
+                          ]
+                        example: LOCKDOWN
+                      target:
+                        type: string
+                        example: Hospital_DB
+                      confidence:
+                        type: number
+                        minimum: 0
+                        maximum: 1
+                        example: 0.99
+                      rationale:
+                        type: string
+                        maxLength: 1000
+                      sourceInputs:
+                        type: array
+                        items:
+                          type: string
+                          enum: [text, audio, image]
+                      metadata:
+                        type: object
+        "400":
+          description: Bad Request — missing or invalid input
+        "401":
+          description: Not signed in
+        "413":
+          description: Payload too large
+        "415":
+          description: Unsupported media type
+        "429":
+          description: Rate limit exceeded
+        "502":
+          description: Emergency intake pipeline failed
+
+  /api/emergency-intake/voice:
+    post:
+      summary: Multimodal emergency intake (voice output)
+      description: |
+        Accepts unstructured, chaotic emergency inputs — garbled traffic/weather
+        logs (text), voice notes (audio), and photos of incident reports (image) —
+        returns a strict, structured LifeSavingAction JSON payload and read it out aloud. Prompts Groq
+        to parse the inputs, verifies context against the Threat Intelligence MCP
+        Server, and validates the output against a strict Zod schema.
+      operationId: describeLifeSavingAction
+      tags:
+        - Emergency
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  description: Garbled traffic/weather logs or incident description
+                  maxLength: 10000
+                audio:
+                  type: string
+                  format: binary
+                  description: Voice note (wav/mp3/m4a/ogg/webm)
+                image:
+                  type: string
+                  format: binary
+                  description: Photo of incident report (jpeg/png/webp/gif)
+      responses:
+        "200":
+          description: Validated LifeSavingAction (read out aloud)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - action
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  action:
+                    type: object
+                    required:
+                      - action
+                      - target
+                      - confidence
+                    properties:
+                      action:
+                        type: string
+                        enum:
+                          [
+                            LOCKDOWN,
+                            EVACUATE,
+                            ISOLATE,
+                            CREDENTIAL_REVOCATION,
+                            NETWORK_ISOLATION,
+                            POLICY_ENFORCEMENT,
+                            MONITOR,
+                            ALERT,
+                          ]
+                        example: LOCKDOWN
+                      target:
+                        type: string
+                        example: Hospital_DB
+                      confidence:
+                        type: number
+                        minimum: 0
+                        maximum: 1
+                        example: 0.99
+                      rationale:
+                        type: string
+                        maxLength: 1000
+                      sourceInputs:
+                        type: array
+                        items:
+                          type: string
+                          enum: [text, audio, image]
+                      metadata:
+                        type: object
+        "400":
+          description: Bad Request — missing or invalid input
+        "401":
+          description: Not signed in
+        "413":
+          description: Payload too large
+        "415":
+          description: Unsupported media type
+        "429":
+          description: Rate limit exceeded
+        "502":
+          description: Emergency intake pipeline failed
 
   /api/heist-transmission:
     get:
@@ -2121,10 +2764,13 @@ paths:
 
   /api/webhooks:
     post:
-      summary: Generic inbound webhook
+      deprecated: true
+      summary: Generic inbound webhook (Deprecated)
       description: |
         Accepts inbound webhooks from any sender, verified with an HMAC-SHA256 signature.
         The event type is read from the `x-webhook-event` or `x-event-type` header.
+
+        Deprecated: Prefer `/api/webhooks/generic` with dedicated webhook secrets. Emits standard RFC 8594 `Deprecation` and `Sunset` headers.
       operationId: receiveGenericWebhook
       tags:
         - Webhooks
@@ -2162,6 +2808,173 @@ paths:
           description: Missing or invalid signature
         "429":
           description: Rate limit exceeded
+
+  /api/webhooks/dlq:
+    get:
+      summary: List quarantined webhook DLQ entries
+      description: |
+        Retrieves dead-letter queue (DLQ) entries for failed outbound webhook deliveries.
+        Supports filtering by webhookId, status (quarantined, replaying, replayed, purged),
+        and circuitBroken flag. Requires ADMIN role.
+      operationId: listWebhookDlqEntries
+      tags:
+        - Webhooks
+        - Admin
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: query
+          name: webhookId
+          schema:
+            type: string
+          description: Filter by target webhook endpoint ID
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [quarantined, replaying, replayed, purged]
+          description: Filter by delivery status
+        - in: query
+          name: circuitBroken
+          schema:
+            type: boolean
+          description: Filter for entries quarantined due to an open circuit breaker
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 50
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: Quarantined DLQ entries retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  entries:
+                    type: array
+                    items:
+                      type: object
+        "403":
+          description: Unauthorized - requires ADMIN role
+    delete:
+      summary: Purge webhook DLQ entries
+      description: |
+        Purges a single quarantined entry by ID, or purges all quarantined DLQ entries
+        if no ID parameter is supplied. Requires ADMIN role.
+      operationId: purgeWebhookDlqEntries
+      tags:
+        - Webhooks
+        - Admin
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: query
+          name: id
+          required: false
+          schema:
+            type: string
+          description: Specific DLQ entry ID to purge (omitting purges all entries)
+      responses:
+        "200":
+          description: DLQ entries purged successfully
+          content:
+            application/json:
+              schema:
+                type: object
+        "403":
+          description: Unauthorized - requires ADMIN role
+        "404":
+          description: DLQ entry not found
+
+  /api/webhooks/dlq/replay:
+    post:
+      summary: Batch replay quarantined DLQ entries
+      description: |
+        Replays multiple or all quarantined webhook delivery attempts. If a list of
+        IDs is provided in the request body, only those entries are replayed; otherwise,
+        all quarantined entries are replayed. Respects circuit breaker status. Requires ADMIN role.
+      operationId: batchReplayWebhookDlq
+      tags:
+        - Webhooks
+        - Admin
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Batch replay completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  replayed:
+                    type: integer
+                  succeeded:
+                    type: integer
+                  failed:
+                    type: integer
+                  circuitBroken:
+                    type: integer
+        "403":
+          description: Unauthorized - requires ADMIN role
+
+  /api/webhooks/dlq/{id}/replay:
+    post:
+      summary: Replay a single quarantined DLQ entry
+      description: |
+        Manually triggers a redelivery attempt for a specific quarantined DLQ entry by ID.
+        If the downstream circuit breaker is OPEN, the replay is rejected immediately to protect
+        both caller and endpoint. Requires ADMIN role.
+      operationId: replayWebhookDlqEntry
+      tags:
+        - Webhooks
+        - Admin
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Unique identifier of the DLQ entry to replay
+      responses:
+        "200":
+          description: DLQ entry successfully replayed and delivered
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Missing or invalid DLQ entry ID
+        "403":
+          description: Unauthorized - requires ADMIN role
+        "404":
+          description: DLQ entry not found
+        "502":
+          description: Downstream endpoint failed delivery or circuit breaker is open
 
   /api/policies/export:
     get:
@@ -2278,6 +3091,62 @@ paths:
         "429":
           description: Rate limit exceeded
 
+  /api/policies/effectiveness:
+    get:
+      summary: Retrieve policy effectiveness metrics
+      description: |
+        Retrieves policy effectiveness data and metrics across security rules.
+      operationId: getPolicyEffectiveness
+      tags:
+        - Policies
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: days
+          schema:
+            type: integer
+            default: 30
+          description: Number of days in the evaluation window
+      responses:
+        "200":
+          description: Policy effectiveness summary metrics
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          description: Unauthorized
+
+  /api/policies/effectiveness/export:
+    get:
+      summary: Export policy effectiveness report as CSV
+      description: |
+        Exports policy effectiveness metrics as a sanitized CSV spreadsheet.
+      operationId: exportPolicyEffectivenessCSV
+      tags:
+        - Policies
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: days
+          schema:
+            type: integer
+            default: 30
+          description: Number of days in the evaluation window
+      responses:
+        "200":
+          description: CSV file download
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          description: Unauthorized
+
   /api/badge/{owner}/{repo}:
     parameters:
       - name: owner
@@ -2317,6 +3186,77 @@ paths:
         "429":
           description: Rate limit exceeded
 
+  /api/tokens:
+    get:
+      summary: List personal API tokens
+      description: Returns personal API tokens belonging to the authenticated user.
+      operationId: listApiTokens
+      tags:
+        - System
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: List of API tokens
+        "401":
+          description: Unauthorized
+    post:
+      summary: Create personal API token
+      description: Creates a new scoped personal API token. Supports optional `Idempotency-Key` header for safe retries.
+      operationId: createApiToken
+      tags:
+        - System
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
+      responses:
+        "201":
+          description: API token created
+        "400":
+          description: Invalid token request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Permission denied
+        "409":
+          description: Idempotency-Key reused with a different payload
+
+  /api/findings/bulk-dismiss:
+    post:
+      summary: Bulk dismiss or triage findings
+      description: Applies a dismissal or triage status across multiple findings. Supports optional `Idempotency-Key` header for safe retries.
+      operationId: bulkDismissFindings
+      tags:
+        - Findings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
+      responses:
+        "200":
+          description: Findings updated
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Permission denied
+        "409":
+          description: Idempotency-Key reused with a different payload
+
 tags:
   - name: SBOM
     description: Software Bill of Materials scanning
@@ -2342,3 +3282,5 @@ tags:
     description: Public metrics
   - name: System
     description: Health and API metadata
+  - name: Policies
+    description: Security policy configuration and effectiveness analysis

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Search,
   X,
@@ -10,7 +11,6 @@ import {
   Download,
   ShieldCheck,
   Lock,
-  ShieldAlert,
 } from "lucide-react";
 import {
   Table,
@@ -38,6 +38,11 @@ import {
 } from "@/lib/actions/audit";
 import type { UserAuditLogRow } from "@/lib/audit/export-limits";
 import {
+  CURSOR_PAGE_SIZE_OPTIONS,
+  DEFAULT_CURSOR_PAGE_SIZE,
+  type CursorDirection,
+} from "@/lib/pagination/cursor";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -46,32 +51,87 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { downloadCSV, downloadJSON, downloadCompliancePDF } from "@/lib/utils/exportCsv";
 
-const PAGE_SIZE = 10;
 const ALL = "ALL";
+
+export interface AuditLogInitialFilters {
+  search?: string;
+  action?: string;
+  decision?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  armoriqOnly?: boolean;
+  sort?: "newest" | "oldest";
+  pageSize?: number;
+  cursor?: string;
+  cursorDir?: CursorDirection;
+}
+
+export function buildAuditExportHref(
+  filters: {
+    search?: string;
+    action?: string;
+    decision?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    armoriqOnly?: boolean;
+    sort?: "newest" | "oldest";
+  },
+  format: "csv" | "json" = "csv",
+): string {
+  const params = new URLSearchParams();
+  const trimmedSearch = filters.search?.trim();
+  if (trimmedSearch) params.set("q", trimmedSearch);
+  if (filters.action && filters.action !== ALL) params.set("action", filters.action);
+  if (filters.decision && filters.decision !== ALL) params.set("decision", filters.decision);
+  if (filters.dateFrom) params.set("from", filters.dateFrom);
+  if (filters.dateTo) params.set("to", filters.dateTo);
+  if (filters.armoriqOnly) params.set("armoriq", "1");
+  if (filters.sort === "oldest") params.set("sort", "oldest");
+  params.set("format", format);
+  return `/api/audit/export?${params.toString()}`;
+}
 
 export default function AuditLogTable({
   initialResult,
   actions,
   decisions,
   ownName,
+  initialFilters,
 }: {
   initialResult: UserAuditLogResult;
   actions: string[];
   decisions: string[];
   ownName: string;
+  initialFilters?: AuditLogInitialFilters;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const urlSearchParams = useSearchParams();
   const { toast } = useToast();
-  const [search, setSearch] = useState("");
-  const [actionFilter, setActionFilter] = useState(ALL);
-  const [decisionFilter, setDecisionFilter] = useState(ALL);
+
+  const defaultPageSize =
+    initialFilters?.pageSize ??
+    ((CURSOR_PAGE_SIZE_OPTIONS as readonly number[]).includes(initialResult.pageSize)
+      ? initialResult.pageSize
+      : DEFAULT_CURSOR_PAGE_SIZE);
+
+  const [search, setSearch] = useState(initialFilters?.search ?? "");
+  const [actionFilter, setActionFilter] = useState(initialFilters?.action ?? ALL);
+  const [decisionFilter, setDecisionFilter] = useState(initialFilters?.decision ?? ALL);
+  const [dateFrom, setDateFrom] = useState(initialFilters?.dateFrom ?? "");
+  const [dateTo, setDateTo] = useState(initialFilters?.dateTo ?? "");
+  const [armoriqOnly, setArmoriqOnly] = useState(initialFilters?.armoriqOnly ?? false);
+  const [sort, setSort] = useState<"newest" | "oldest">(initialFilters?.sort ?? "newest");
+  const [pageSize, setPageSize] = useState<number>(defaultPageSize);
+  const [cursor, setCursor] = useState<string | undefined>(initialFilters?.cursor);
+  const [cursorDir, setCursorDir] = useState<CursorDirection | undefined>(
+    initialFilters?.cursorDir,
+  );
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<UserAuditLogResult>(initialResult);
   const [isLoading, setIsLoading] = useState(false);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
   const [isExporting, setIsExporting] = useState(false);
-  const [armoriqOnly, setArmoriqOnly] = useState(false);
+  const hasMountedRef = useRef(false);
 
   const hasFilters =
     search.trim() !== "" ||
@@ -79,12 +139,67 @@ export default function AuditLogTable({
     decisionFilter !== ALL ||
     dateFrom !== "" ||
     dateTo !== "" ||
-    armoriqOnly;
+    armoriqOnly ||
+    sort !== "newest";
 
   // Reconstructed here from the plain `ownName` string prop — every log is
   // already scoped to this user (or is a null-userId "System" event), so
   // there's no need to look up multiple users, just this one check.
   const displayUser = (log: UserAuditLogRow) => (log.userId ? ownName : "System");
+
+  const syncUrl = (overrides: {
+    search?: string;
+    action?: string;
+    decision?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    armoriqOnly?: boolean;
+    sort?: "newest" | "oldest";
+    pageSize?: number;
+    cursor?: string;
+    cursorDir?: CursorDirection;
+  }) => {
+    const nextSearch = overrides.search !== undefined ? overrides.search : search;
+    const nextAction = overrides.action !== undefined ? overrides.action : actionFilter;
+    const nextDecision = overrides.decision !== undefined ? overrides.decision : decisionFilter;
+    const nextFrom = overrides.dateFrom !== undefined ? overrides.dateFrom : dateFrom;
+    const nextTo = overrides.dateTo !== undefined ? overrides.dateTo : dateTo;
+    const nextArmoriq = overrides.armoriqOnly !== undefined ? overrides.armoriqOnly : armoriqOnly;
+    const nextSort = overrides.sort !== undefined ? overrides.sort : sort;
+    const nextPageSize = overrides.pageSize !== undefined ? overrides.pageSize : pageSize;
+    const nextCursor = "cursor" in overrides ? overrides.cursor : cursor;
+    const nextDir = "cursorDir" in overrides ? overrides.cursorDir : cursorDir;
+
+    const params = new URLSearchParams(urlSearchParams?.toString() ?? "");
+    const setOrDelete = (key: string, value: string | undefined) => {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    };
+
+    setOrDelete("q", nextSearch.trim() || undefined);
+    setOrDelete("action", nextAction !== ALL ? nextAction : undefined);
+    setOrDelete("decision", nextDecision !== ALL ? nextDecision : undefined);
+    setOrDelete("from", nextFrom || undefined);
+    setOrDelete("to", nextTo || undefined);
+    setOrDelete("armoriq", nextArmoriq ? "1" : undefined);
+    setOrDelete("sort", nextSort !== "newest" ? nextSort : undefined);
+    setOrDelete(
+      "pageSize",
+      nextPageSize !== DEFAULT_CURSOR_PAGE_SIZE ? String(nextPageSize) : undefined,
+    );
+    setOrDelete("cursor", nextCursor);
+    setOrDelete("dir", nextCursor && nextDir === "prev" ? "prev" : undefined);
+
+    const qs = params.toString();
+    router?.replace?.(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+
+  const resetCursorAndSync = (overrides: Parameters<typeof syncUrl>[0]) => {
+    setCursor(undefined);
+    setCursorDir(undefined);
+    setPage(1);
+    syncUrl({ ...overrides, cursor: undefined, cursorDir: undefined });
+  };
 
   const clearFilters = () => {
     setSearch("");
@@ -93,15 +208,61 @@ export default function AuditLogTable({
     setDateFrom("");
     setDateTo("");
     setArmoriqOnly(false);
+    setSort("newest");
+    setCursor(undefined);
+    setCursorDir(undefined);
     setPage(1);
+    syncUrl({
+      search: "",
+      action: ALL,
+      decision: ALL,
+      dateFrom: "",
+      dateTo: "",
+      armoriqOnly: false,
+      sort: "newest",
+      cursor: undefined,
+      cursorDir: undefined,
+    });
   };
 
-  // Exports every log matching the current filters — including the date
-  // range, action, decision, and search — not just the current page. The
-  // table above is paginated for readability, but an export should cover
-  // everything the user has filtered down to, not just the 10 rows shown.
+  const csvExportHref = useMemo(
+    () =>
+      buildAuditExportHref(
+        {
+          search,
+          action: actionFilter,
+          decision: decisionFilter,
+          dateFrom,
+          dateTo,
+          armoriqOnly,
+          sort,
+        },
+        "csv",
+      ),
+    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, sort],
+  );
+
+  const jsonExportHref = useMemo(
+    () =>
+      buildAuditExportHref(
+        {
+          search,
+          action: actionFilter,
+          decision: decisionFilter,
+          dateFrom,
+          dateTo,
+          armoriqOnly,
+          sort,
+        },
+        "json",
+      ),
+    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, sort],
+  );
+
+  // Exports compliance reports matching the current filters. CSV and JSON exports
+  // stream directly from `/api/audit/export` so large audit logs stay out of RAM.
   const exportLogs = async (
-    exportFormat: "csv" | "json" | "soc2-pdf" | "soc2-json" | "iso-pdf" | "iso-csv" = "csv",
+    exportFormat: "soc2-pdf" | "soc2-json" | "iso-pdf" | "iso-csv" = "soc2-pdf",
   ) => {
     setIsExporting(true);
     try {
@@ -275,26 +436,6 @@ export default function AuditLogTable({
                 };
               });
         downloadCSV(isoCsvRows, `iso27001-compliance-${dateStamp}.csv`);
-      } else if (exportFormat === "json") {
-        const jsonRows = result.rows.map((log) => ({
-          id: log.id,
-          action: log.action,
-          user: displayUser(log),
-          resource: log.resource,
-          decision: log.decision || "INFO",
-          timestamp: new Date(log.timestamp).toISOString(),
-          metadata: log.metadata ?? null,
-        }));
-        downloadJSON(jsonRows, `audit-logs-${dateStamp}.json`);
-      } else {
-        const rows = result.rows.map((log) => ({
-          action: log.action,
-          user: displayUser(log),
-          resource: log.resource,
-          decision: log.decision || "INFO",
-          timestamp: new Date(log.timestamp).toISOString(),
-        }));
-        downloadCSV(rows, `audit-logs-${dateStamp}.csv`);
       }
 
       // The export is capped, and a capped file that looks complete is the
@@ -317,75 +458,24 @@ export default function AuditLogTable({
     }
   };
 
-  const handleLoadMore = async () => {
-    if (!result.nextCursor || isLoadingMore) return;
-    setIsLoadingMore(true);
-    try {
-      if (armoriqOnly) {
-        const params = new URLSearchParams();
-        if (decisionFilter !== ALL) params.set("decision", decisionFilter);
-        params.set("limit", String(PAGE_SIZE));
-        params.set("cursor", result.nextCursor);
-        const apiRes = await fetch(`/api/audit/armoriq?${params.toString()}`);
-        if (apiRes.ok) {
-          const data = await apiRes.json();
-          const armoriqRows: UserAuditLogRow[] = (data.traces || []).map((t: any) => ({
-            id: t.id,
-            action: `ARMORIQ_TOOL_${t.decision}`,
-            resource: t.toolName,
-            decision: t.decision,
-            timestamp: new Date(t.timestamp),
-            userId: null,
-            metadata: {
-              isArmorIQ: true,
-              armorIQLogId: t.id,
-              agentId: t.agentId,
-              toolName: t.toolName,
-              rule: t.ruleMatched,
-              reason: t.justification,
-              proofHash: t.proofHash,
-              signature: t.signature,
-              intentId: t.intentId,
-              complianceFrameworks: t.frameworks,
-              privacyLevel: t.privacyLevel,
-              scanJobId: t.scanJobId,
-              findingId: t.findingId,
-            },
-          }));
-          setResult((prev) => ({
-            ...prev,
-            logs: [...prev.logs, ...armoriqRows],
-            nextCursor: data.nextCursor ?? null,
-          }));
-          return;
-        }
-      }
-
-      const res = await getUserAuditLogs({
-        action: actionFilter === ALL ? undefined : actionFilter,
-        decision: decisionFilter === ALL ? undefined : decisionFilter,
-        search: search.trim() ? search.trim() : undefined,
-        startDate: dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined,
-        endDate: dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined,
-        cursor: result.nextCursor,
-        limit: PAGE_SIZE,
-      });
-      setResult((prev) => ({
-        ...prev,
-        logs: [...prev.logs, ...res.logs],
-        nextCursor: res.nextCursor,
-      }));
-    } finally {
-      setIsLoadingMore(false);
-    }
-  };
+  const syncUrlRef = useRef(syncUrl);
+  useEffect(() => {
+    syncUrlRef.current = syncUrl;
+  });
 
   // Debounced so typing in the search box doesn't fire a server call per
-  // keystroke; filter dropdown/date changes and page changes are already
-  // immediate, so this only smooths out the free-text search.
+  // keystroke; skip the initial mount fetch when SSR already provided data.
   useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      if (!armoriqOnly) {
+        return;
+      }
+    }
+
     let cancelled = false;
     const timer = setTimeout(async () => {
+      syncUrlRef.current({});
       setIsLoading(true);
       try {
         // When ArmorIQ filter is enabled, query /api/audit/armoriq directly
@@ -393,8 +483,8 @@ export default function AuditLogTable({
         if (armoriqOnly) {
           const params = new URLSearchParams();
           if (decisionFilter !== ALL) params.set("decision", decisionFilter);
-          params.set("limit", String(PAGE_SIZE));
-          params.set("offset", String((page - 1) * PAGE_SIZE));
+          params.set("limit", String(pageSize));
+          params.set("offset", String((page - 1) * pageSize));
           const apiRes = await fetch(`/api/audit/armoriq?${params.toString()}`);
           if (apiRes.ok) {
             const data = await apiRes.json();
@@ -422,12 +512,18 @@ export default function AuditLogTable({
               },
             }));
             if (!cancelled) {
+              const totalCount = data.total ?? armoriqRows.length;
               setResult({
                 logs: armoriqRows,
-                total: data.total ?? armoriqRows.length,
-                totalPages: Math.max(1, Math.ceil((data.total ?? armoriqRows.length) / PAGE_SIZE)),
+                total: totalCount,
+                totalIsApproximate: false,
+                totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
                 page,
-                pageSize: PAGE_SIZE,
+                pageSize,
+                nextCursor: null,
+                prevCursor: null,
+                hasNextPage: page * pageSize < totalCount,
+                hasPreviousPage: page > 1,
               });
             }
             return;
@@ -440,24 +536,40 @@ export default function AuditLogTable({
           search: search.trim() ? search.trim() : undefined,
           startDate: dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined,
           endDate: dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined,
-          page,
-          pageSize: PAGE_SIZE,
+          sort,
+          cursor,
+          cursorDir,
+          limit: pageSize,
+          pageSize,
         });
         if (!cancelled) setResult(res);
       } finally {
         if (!cancelled) setIsLoading(false);
       }
-    }, 250);
+    }, 200);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [search, actionFilter, decisionFilter, dateFrom, dateTo, page, armoriqOnly]);
+  }, [
+    search,
+    actionFilter,
+    decisionFilter,
+    dateFrom,
+    dateTo,
+    armoriqOnly,
+    sort,
+    pageSize,
+    cursor,
+    cursorDir,
+    page,
+  ]);
 
-  const { logs, total, totalPages } = result;
+  const { logs, total, totalIsApproximate, totalPages } = result;
   const safePage = Math.min(page, totalPages);
-  const start = (safePage - 1) * PAGE_SIZE;
+  const previousDisabled = isLoading || (armoriqOnly ? safePage === 1 : !result.hasPreviousPage);
+  const nextDisabled = isLoading || (armoriqOnly ? safePage >= totalPages : !result.hasNextPage);
 
   return (
     <div className="space-y-4">
@@ -468,10 +580,13 @@ export default function AuditLogTable({
             value={actionFilter}
             onValueChange={(v) => {
               setActionFilter(v);
-              setPage(1);
+              resetCursorAndSync({ action: v });
             }}
           >
-            <SelectTrigger className="w-[160px]">
+            <SelectTrigger
+              aria-label="Filter audit logs by action"
+              className="w-full sm:w-[160px] min-h-[44px]"
+            >
               <SelectValue placeholder="All Actions" />
             </SelectTrigger>
             <SelectContent>
@@ -488,10 +603,13 @@ export default function AuditLogTable({
             value={decisionFilter}
             onValueChange={(v) => {
               setDecisionFilter(v);
-              setPage(1);
+              resetCursorAndSync({ decision: v });
             }}
           >
-            <SelectTrigger className="w-[150px]">
+            <SelectTrigger
+              aria-label="Filter audit logs by decision"
+              className="w-full sm:w-[150px] min-h-[44px]"
+            >
               <SelectValue placeholder="All Decisions" />
             </SelectTrigger>
             <SelectContent>
@@ -504,17 +622,35 @@ export default function AuditLogTable({
             </SelectContent>
           </Select>
 
+          <Select
+            value={sort}
+            onValueChange={(v) => {
+              const nextSort = v === "oldest" ? "oldest" : "newest";
+              setSort(nextSort);
+              resetCursorAndSync({ sort: nextSort });
+            }}
+          >
+            <SelectTrigger aria-label="Sort order" className="w-full sm:w-[140px] min-h-[44px]">
+              <SelectValue placeholder="Sort order" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="newest">Newest first</SelectItem>
+              <SelectItem value="oldest">Oldest first</SelectItem>
+            </SelectContent>
+          </Select>
+
           <Button
             variant={armoriqOnly ? "default" : "outline"}
             size="sm"
             onClick={() => {
-              setArmoriqOnly((prev) => !prev);
-              setPage(1);
+              const next = !armoriqOnly;
+              setArmoriqOnly(next);
+              resetCursorAndSync({ armoriqOnly: next });
             }}
-            className={`h-9 gap-1.5 shrink-0 ${
+            className={`min-h-[44px] gap-1.5 shrink-0 ${
               armoriqOnly
                 ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-500"
-                : "border-emerald-700/40 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/30"
+                : "border-emerald-700/40 text-emerald-800 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 hover:bg-emerald-500/10"
             }`}
             title="Query enforcement traces directly via /api/audit/armoriq"
           >
@@ -522,20 +658,19 @@ export default function AuditLogTable({
             {armoriqOnly ? "ArmorIQ Active" : "ArmorIQ Traces"}
           </Button>
 
-          {/* Date range + "to" + Export CSV are kept as one non-wrapping
-              unit, so Export CSV always sits directly beside the date
-              inputs instead of breaking onto a separate line. */}
-          <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+          {/* Date range + "to" + Export */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 w-full sm:w-auto shrink-0">
             <Input
               type="date"
               aria-label="Filter from date"
               value={dateFrom}
               onChange={(e) => {
-                setDateFrom(e.target.value);
-                setPage(1);
+                const next = e.target.value;
+                setDateFrom(next);
+                resetCursorAndSync({ dateFrom: next });
               }}
               max={dateTo || undefined}
-              className="w-[140px] h-9 text-xs"
+              className="w-full sm:w-[140px] min-h-[44px] text-xs"
             />
             <span className="text-xs text-muted-foreground">to</span>
             <Input
@@ -543,11 +678,12 @@ export default function AuditLogTable({
               aria-label="Filter to date"
               value={dateTo}
               onChange={(e) => {
-                setDateTo(e.target.value);
-                setPage(1);
+                const next = e.target.value;
+                setDateTo(next);
+                resetCursorAndSync({ dateTo: next });
               }}
               min={dateFrom || undefined}
-              className="w-[140px] h-9 text-xs"
+              className="w-full sm:w-[140px] min-h-[44px] text-xs"
             />
           </div>
 
@@ -557,15 +693,23 @@ export default function AuditLogTable({
                 disabled={isExporting}
                 variant="outline"
                 size="sm"
-                className="h-9 gap-1.5 shrink-0"
+                className="min-h-[44px] gap-1.5 shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 {isExporting ? "Exporting..." : "Export"}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => exportLogs("csv")}>Export as CSV</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => exportLogs("json")}>Export as JSON</DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href={csvExportHref} download>
+                  Export as CSV
+                </a>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href={jsonExportHref} download>
+                  Export as JSON
+                </a>
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => exportLogs("soc2-pdf")}>
                 🛡️ SOC 2 Evidence (PDF)
               </DropdownMenuItem>
@@ -585,7 +729,7 @@ export default function AuditLogTable({
             <button
               onClick={clearFilters}
               aria-label="Clear all active filters"
-              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground bg-foreground/5 rounded-lg hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex items-center gap-1 px-3 py-2 min-h-[44px] text-xs font-medium text-muted-foreground hover:text-foreground bg-foreground/5 rounded-lg hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="w-3.5 h-3.5" /> Clear
             </button>
@@ -594,23 +738,29 @@ export default function AuditLogTable({
 
         {/* Search sits on its own row below the filters/date/export row. */}
         <div className="relative w-full lg:max-w-sm">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Search
+            className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             type="text"
             placeholder="Search action, resource, or decision..."
+            aria-label="Search audit logs"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
+              setCursor(undefined);
+              setCursorDir(undefined);
               setPage(1);
             }}
-            className="pl-9"
+            className="pl-9 min-h-[44px]"
           />
         </div>
       </div>
 
-      {/* Table */}
+      {/* Desktop Table (md and above) */}
       <div
-        className={`rounded-xl border border-foreground/10 overflow-hidden transition-opacity ${
+        className={`hidden md:block rounded-xl border border-foreground/10 overflow-hidden transition-opacity ${
           isLoading ? "opacity-60" : "opacity-100"
         }`}
       >
@@ -854,8 +1004,8 @@ export default function AuditLogTable({
                   {log.decision === "PASS" && (
                     <TableRow className="border-b border-foreground/5 bg-foreground/[0.02]">
                       <TableCell colSpan={5} className="py-3 px-4">
-                        <details className="group rounded-xl border border-red-900/40 bg-black/60 p-4 text-xs shadow-inner">
-                          <summary className="cursor-pointer font-mono font-bold text-red-400 hover:text-red-300 flex items-center justify-between select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded p-1">
+                        <details className="group rounded-xl border border-emerald-800/40 bg-muted/40 dark:bg-black/60 p-4 text-xs shadow-inner">
+                          <summary className="cursor-pointer font-mono font-bold text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 flex items-center justify-between select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded p-1">
                             <span className="flex items-center gap-2 text-sm">
                               <span>🎭 Heist Victory Card Preview</span>
                             </span>
@@ -942,41 +1092,184 @@ export default function AuditLogTable({
         </Table>
       </div>
 
+      {/* Mobile Stacked Cards (below md) */}
+      <div
+        className={`md:hidden space-y-3 transition-opacity ${isLoading ? "opacity-60" : "opacity-100"}`}
+        data-testid="audit-log-cards"
+      >
+        {logs.length === 0 ? (
+          <div className="rounded-xl border border-foreground/10 p-8 text-center text-muted-foreground bg-foreground/[0.02]">
+            <History className="w-8 h-8 mx-auto mb-2 opacity-40" />
+            No audit logs match your filters.
+          </div>
+        ) : (
+          logs.map((log) => {
+            const meta = (log.metadata as any) || {};
+            const isArmorIQ = meta.isArmorIQ || log.action.startsWith("ARMORIQ_");
+            return (
+              <div
+                key={log.id}
+                data-testid="audit-log-card"
+                className="rounded-xl border border-foreground/10 p-4 bg-foreground/[0.02] space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {isArmorIQ && (
+                      <span title="ArmorIQ Cryptographically Enforced Intent">
+                        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                      </span>
+                    )}
+                    <span className="font-bold text-sm leading-tight">{log.action}</span>
+                    {(meta.reusedFromCache ||
+                      meta.cacheHit ||
+                      meta.cacheStatus === "reused from cache" ||
+                      (typeof log.action === "string" &&
+                        log.action.includes("reused from cache"))) && (
+                      <Badge
+                        variant="outline"
+                        className="text-[9px] text-cyan-400 border-cyan-800/60 font-mono tracking-tight shrink-0"
+                      >
+                        reused from cache
+                      </Badge>
+                    )}
+                  </div>
+                  <Badge
+                    variant={
+                      log.decision === "BLOCK"
+                        ? "destructive"
+                        : log.decision === "PASS" || log.decision === "ALLOW"
+                          ? "default"
+                          : "secondary"
+                    }
+                    className="text-[10px] tracking-widest px-1.5 shrink-0"
+                  >
+                    {log.decision || "INFO"}
+                  </Badge>
+                </div>
+
+                <div className="text-xs font-mono text-muted-foreground break-all">
+                  <span className="text-[10px] uppercase text-muted-foreground/80 block font-sans font-semibold mb-0.5">
+                    Resource
+                  </span>
+                  {log.resource}
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-muted-foreground font-mono pt-2 border-t border-foreground/5">
+                  <span>
+                    User: <strong className="text-foreground">{displayUser(log)}</strong>
+                  </span>
+                  <TimeAgo date={log.timestamp} />
+                </div>
+
+                {isArmorIQ && (
+                  <details className="group rounded-lg border border-emerald-800/40 bg-black/60 p-3 text-xs">
+                    <summary className="cursor-pointer font-mono font-bold text-emerald-400 hover:text-emerald-300 flex items-center justify-between select-none py-1">
+                      <span className="flex items-center gap-1.5 text-xs">
+                        <Lock className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>ArmorIQ Evidence</span>
+                      </span>
+                      <span className="text-xs text-muted-foreground group-open:rotate-180 transition-transform">
+                        ▼
+                      </span>
+                    </summary>
+                    <div className="mt-2 space-y-2 font-mono text-[11px] pt-2 border-t border-emerald-900/40">
+                      <p className="text-emerald-300 break-all">
+                        <span className="text-muted-foreground">Proof: </span>
+                        {meta.proofHash || "N/A"}
+                      </p>
+                      {meta.rule && (
+                        <p className="text-amber-400">
+                          <span className="text-muted-foreground">Rule: </span>
+                          {meta.rule}
+                        </p>
+                      )}
+                      {(meta.reason || meta.justification) && (
+                        <p className="text-foreground text-xs font-sans">
+                          {meta.reason || meta.justification}
+                        </p>
+                      )}
+                    </div>
+                  </details>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
       {/* Pagination */}
-      <div className="flex flex-col sm:flex-row gap-2 sm:justify-between sm:items-center text-sm">
-        <span className="text-muted-foreground">
-          {total === 0
-            ? "Showing 0 results"
-            : `Showing ${start + 1} to ${Math.min(start + PAGE_SIZE, total)} of ${total} logs`}
-        </span>
+      <div className="flex flex-col sm:flex-row gap-3 sm:justify-between sm:items-center text-sm">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-muted-foreground">
+            {total === 0
+              ? "Showing 0 results"
+              : `Showing ${logs.length.toLocaleString()} of ${
+                  totalIsApproximate ? `~${total.toLocaleString()}+` : total.toLocaleString()
+                } logs`}
+          </span>
+
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="audit-page-size" className="text-xs text-muted-foreground">
+              Rows per page:
+            </label>
+            <select
+              id="audit-page-size"
+              aria-label="Rows per page"
+              value={pageSize}
+              disabled={isLoading}
+              onChange={(e) => {
+                const nextSize = Number(e.target.value);
+                setPageSize(nextSize);
+                resetCursorAndSync({ pageSize: nextSize });
+              }}
+              className="h-8 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 cursor-pointer"
+            >
+              {CURSOR_PAGE_SIZE_OPTIONS.map((size) => (
+                <option key={size} value={size} className="bg-background text-foreground">
+                  {size}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
 
         <div className="flex items-center gap-2">
-          {result.nextCursor && (
-            <button
-              onClick={handleLoadMore}
-              disabled={isLoadingMore}
-              className="px-3 py-1 bg-foreground/5 rounded hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 font-medium text-xs"
-              aria-label="Load more logs"
-            >
-              {isLoadingMore ? "Loading..." : "Load more"}
-            </button>
-          )}
           <button
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={safePage === 1}
+            onClick={() => {
+              if (armoriqOnly) {
+                setPage((p) => Math.max(1, p - 1));
+              } else if (result.prevCursor) {
+                setCursor(result.prevCursor);
+                setCursorDir("prev");
+                syncUrl({ cursor: result.prevCursor, cursorDir: "prev" });
+              }
+            }}
+            disabled={previousDisabled}
             aria-label="Previous page"
-            className="px-3 py-1 bg-foreground/5 rounded hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1"
+            className="px-3.5 py-2 min-h-[44px] min-w-[44px] bg-foreground/5 rounded hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1"
           >
             <ChevronLeft className="w-4 h-4" /> Previous
           </button>
           <span className="text-muted-foreground font-mono text-xs px-2">
-            {safePage} / {totalPages}
+            {armoriqOnly
+              ? `${safePage} / ${totalPages}`
+              : cursor
+                ? "Cursor navigation"
+                : `1 / ${totalPages}`}
           </span>
           <button
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            disabled={safePage === totalPages}
+            onClick={() => {
+              if (armoriqOnly) {
+                setPage((p) => Math.min(totalPages, p + 1));
+              } else if (result.nextCursor) {
+                setCursor(result.nextCursor);
+                setCursorDir("next");
+                syncUrl({ cursor: result.nextCursor, cursorDir: "next" });
+              }
+            }}
+            disabled={nextDisabled}
             aria-label="Next page"
-            className="px-3 py-1 bg-foreground/5 rounded hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1"
+            className="px-3.5 py-2 min-h-[44px] min-w-[44px] bg-foreground/5 rounded hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1"
           >
             Next <ChevronRight className="w-4 h-4" />
           </button>

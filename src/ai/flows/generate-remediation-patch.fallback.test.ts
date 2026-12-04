@@ -8,7 +8,7 @@ vi.mock("@/ai/genkit", () => ({
 }));
 
 // Keep the live threat-intel lookup out of the test.
-vi.mock("../../../cli/src/mcp", () => ({
+vi.mock("../../../packages/cli/src/mcp", () => ({
   queryLiveThreatIntelligence: vi.fn(async () => ""),
 }));
 
@@ -24,8 +24,11 @@ const input = {
 };
 
 const goodOutput = {
-  patchDiff: "--- a/src/db.ts\n+++ b/src/db.ts\n@@\n-db.query(...)\n+db.query(sql, [id])",
+  patchDiff:
+    '--- a/src/db.ts\n+++ b/src/db.ts\n@@ -1 +1 @@\n-db.query("SELECT * FROM u WHERE id=" + id)\n+db.query(sql, [id])',
   explanation: "Use a parameterised query.",
+  verified: true,
+  readyFix: true,
 };
 
 describe("generateRemediationPatch - provider fallback (#1525, #1768)", () => {

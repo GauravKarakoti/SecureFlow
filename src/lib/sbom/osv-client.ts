@@ -14,14 +14,23 @@ import { severityFromCvssEntries } from "./cvss";
 import { compareVersions } from "./version-compare";
 
 const OSV_QUERY_URL = "https://api.osv.dev/v1/query";
+export const OSV_QUERYBATCH_URL = "https://api.osv.dev/v1/querybatch";
 const OSV_VULN_URL = "https://api.osv.dev/v1/vulns";
 const OSV_TIMEOUT_MS = 15_000;
+const OSV_BATCH_MAX_SIZE = 1000;
+const DEFAULT_OSV_CACHE_TTL_MS = 3600 * 1000; // 1 hour
+
+export function osvVulnerabilityUrl(id: string): string {
+  return `https://osv.dev/vulnerability/${encodeURIComponent(id)}`;
+}
 
 const ECOSYSTEM_MAP: Record<string, string> = {
   npm: "npm",
   pypi: "PyPI",
   maven: "Maven",
   gem: "RubyGems",
+  cargo: "crates.io",
+  go: "Go",
 };
 
 // ── OSV response types ─────────────────────────────────────────────────
@@ -280,4 +289,169 @@ export async function fetchOsvVulnerabilityById(
     );
     return null;
   }
+}
+
+// ── Batch query & in-memory cache (#2355) ──────────────────────────────
+
+interface OsvCacheEntry {
+  vulns: OsvVulnerability[];
+  expiresAt: number;
+}
+
+const osvBatchCache = new Map<string, OsvCacheEntry>();
+
+export function osvCacheKey(ecosystem: string, name: string, version: string): string {
+  return `${ecosystem}:${name.toLowerCase()}@${version}`;
+}
+
+export function clearOsvBatchCache(): void {
+  osvBatchCache.clear();
+}
+
+export interface OsvBatchDependencyInput {
+  ecosystem: string;
+  name: string;
+  version: string;
+}
+
+export interface QueryOsvBatchOptions {
+  fetchFn?: typeof fetch;
+  cacheTtlMs?: number;
+  hydrateStubs?: boolean;
+  timeoutMs?: number;
+}
+
+interface OsvQueryBatchResponse {
+  results?: Array<{
+    vulns?: OsvVulnerability[];
+  }>;
+}
+
+function hasDetailedAdvisoryMetadata(vuln: OsvVulnerability): boolean {
+  return Boolean(
+    vuln.summary ||
+    vuln.details ||
+    (Array.isArray(vuln.severity) && vuln.severity.length > 0) ||
+    (Array.isArray(vuln.affected) && vuln.affected.length > 0) ||
+    vuln.database_specific,
+  );
+}
+
+/**
+ * Queries the OSV.dev batch endpoint (`POST /v1/querybatch`) for multiple dependencies
+ * with in-memory TTL caching and graceful failure handling (#2355).
+ *
+ * Returns a Map keyed by `osvCacheKey(ecosystem, name, version)`. On any network
+ * or HTTP failure, logs a warning and degrades gracefully without throwing.
+ */
+export async function queryOsvBatch(
+  dependencies: readonly OsvBatchDependencyInput[],
+  options: QueryOsvBatchOptions = {},
+): Promise<Map<string, OsvVulnerability[]>> {
+  const resultsByKey = new Map<string, OsvVulnerability[]>();
+  const ttlMs = options.cacheTtlMs ?? DEFAULT_OSV_CACHE_TTL_MS;
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? OSV_TIMEOUT_MS;
+  const hydrateStubs = options.hydrateStubs !== false;
+  const now = Date.now();
+
+  const pendingByKey = new Map<string, { ecosystem: string; name: string; version: string }>();
+
+  for (const dep of dependencies) {
+    const ecosystem = mapEcosystem(dep.ecosystem) ?? dep.ecosystem;
+    const version = dep.version?.trim();
+    const name = dep.name?.trim();
+    if (!ecosystem || !name || !version || version === "unknown") continue;
+
+    const key = osvCacheKey(ecosystem, name, version);
+    const cached = osvBatchCache.get(key);
+    if (cached && cached.expiresAt > now) {
+      resultsByKey.set(key, cached.vulns);
+      continue;
+    }
+
+    if (!pendingByKey.has(key)) {
+      pendingByKey.set(key, { ecosystem, name, version });
+    }
+  }
+
+  const pendingEntries = Array.from(pendingByKey.entries());
+  if (pendingEntries.length === 0) {
+    return resultsByKey;
+  }
+
+  const hydrationCache = new Map<string, OsvVulnerability>();
+
+  for (let i = 0; i < pendingEntries.length; i += OSV_BATCH_MAX_SIZE) {
+    const chunk = pendingEntries.slice(i, i + OSV_BATCH_MAX_SIZE);
+    try {
+      const res = await fetchFn(OSV_QUERYBATCH_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          queries: chunk.map(([, item]) => ({
+            package: { name: item.name, ecosystem: item.ecosystem },
+            version: item.version,
+          })),
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (!res.ok) {
+        console.warn(`[OSV] querybatch returned ${res.status} ${res.statusText}; skipping check.`);
+        continue;
+      }
+
+      const data: OsvQueryBatchResponse = await res.json();
+      const rawResults = Array.isArray(data?.results) ? data.results : [];
+
+      for (let idx = 0; idx < chunk.length; idx++) {
+        const [key] = chunk[idx]!;
+        const entryVulns = Array.isArray(rawResults[idx]?.vulns) ? rawResults[idx]!.vulns! : [];
+
+        const resolvedVulns: OsvVulnerability[] = [];
+        for (const v of entryVulns) {
+          if (!v || !v.id) continue;
+          if (hasDetailedAdvisoryMetadata(v) || !hydrateStubs) {
+            resolvedVulns.push(v);
+            continue;
+          }
+          if (hydrationCache.has(v.id)) {
+            resolvedVulns.push(hydrationCache.get(v.id)!);
+            continue;
+          }
+          // Hydrate `/v1/querybatch` stub `{ id, modified }` using `/v1/vulns/{id}`.
+          let hydrated: OsvVulnerability | null = null;
+          try {
+            const detailRes = await fetchFn(`${OSV_VULN_URL}/${encodeURIComponent(v.id)}`, {
+              method: "GET",
+              headers: { Accept: "application/json" },
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (detailRes.ok) {
+              const detailJson = (await detailRes.json()) as OsvVulnerability;
+              if (detailJson && detailJson.id) hydrated = detailJson;
+            }
+          } catch {
+            // Keep minimal stub cleanly if hydration fails
+          }
+          const finalVuln = hydrated ?? v;
+          hydrationCache.set(v.id, finalVuln);
+          resolvedVulns.push(finalVuln);
+        }
+
+        if (ttlMs > 0) {
+          osvBatchCache.set(key, {
+            vulns: resolvedVulns,
+            expiresAt: Date.now() + ttlMs,
+          });
+        }
+        resultsByKey.set(key, resolvedVulns);
+      }
+    } catch (err) {
+      console.warn(`[OSV] querybatch failed gracefully:`, err instanceof Error ? err.message : err);
+    }
+  }
+
+  return resultsByKey;
 }

@@ -1,5 +1,7 @@
 import { Queue } from "bullmq";
 import { redis } from "./redis";
+import { isInlineWebhookWorkerEnabled } from "./inline-worker-flag";
+import { acquireLock, releaseLock } from "./lock";
 
 export interface WebhookJobData {
   payload?: Record<string, unknown>;
@@ -10,6 +12,8 @@ export interface WebhookJobData {
    * Defaults to deliveryId or a generated UUID if omitted.
    */
   correlationId?: string;
+  /** Durable ScanJob ID persisted in Postgres before returning 202 (#2402). */
+  scanJobId?: string;
   /** OpenTelemetry W3C trace context carrier for distributed trace propagation (#1897). */
   traceContext?: Record<string, string>;
   /**
@@ -41,22 +45,26 @@ export interface WebhookJobData {
 export const WEBHOOK_JOB_COMPLETED_RETENTION_SECONDS = 86_400; // 24 hours
 export const WEBHOOK_JOB_FAILED_RETENTION_SECONDS = 172_800; // 48 hours
 
-export const webhookQueue = new Queue<WebhookJobData>("github-webhooks", {
-  connection: redis as any,
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: {
-      type: "exponential",
-      delay: 5000,
-    },
-    removeOnComplete: { age: WEBHOOK_JOB_COMPLETED_RETENTION_SECONDS },
-    removeOnFail: { age: WEBHOOK_JOB_FAILED_RETENTION_SECONDS },
-  },
-});
+export const webhookQueue: Queue<WebhookJobData> = isInlineWebhookWorkerEnabled()
+  ? ({} as Queue<WebhookJobData>)
+  : new Queue<WebhookJobData>("github-webhooks", {
+      connection: redis as any,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: {
+          type: "exponential",
+          delay: 5000,
+        },
+        removeOnComplete: { age: WEBHOOK_JOB_COMPLETED_RETENTION_SECONDS },
+        removeOnFail: { age: WEBHOOK_JOB_FAILED_RETENTION_SECONDS },
+      },
+    });
 
-export const webhookDLQ = new Queue("github-webhooks-dlq", {
-  connection: redis as any,
-});
+export const webhookDLQ: Queue = isInlineWebhookWorkerEnabled()
+  ? ({} as Queue)
+  : new Queue("github-webhooks-dlq", {
+      connection: redis as any,
+    });
 
 export interface AddWebhookJobOptions {
   /**
@@ -97,10 +105,34 @@ export async function addWebhookJob(payload: WebhookJobData, options: AddWebhook
       data: payload,
     };
   }
+  if (isInlineWebhookWorkerEnabled()) {
+    const { processWebhookJobData } = await import("./worker");
+    const jobId = options.jobId ?? `inline-${Date.now()}`;
+    await processWebhookJobData(payload, jobId);
+    return {
+      id: jobId,
+      name: "process-webhook",
+      data: payload,
+    };
+  }
   if (options.jobId && options.replaceFailed) {
-    const existing = await webhookQueue.getJob(options.jobId);
-    if (existing && (await existing.getState()) === "failed") {
-      await existing.remove();
+    const key = `webhook-recovery:${options.jobId}`;
+    const token = await acquireLock(key, 30_000);
+    if (!token) throw new Error("Webhook recovery already in progress; retry this request");
+    try {
+      const existing = await webhookQueue.getJob(options.jobId);
+      if (existing) {
+        if ((await existing.getState()) === "failed") {
+          // Retry atomically moves the retained job from failed to waiting.
+          // Keeping the job avoids a remove/add gap and protects live copies.
+          await existing.updateData({ ...existing.data, ...payload });
+          await existing.retry("failed", { resetAttemptsMade: true, resetAttemptsStarted: true });
+        }
+        return existing;
+      }
+      return await webhookQueue.add("process-webhook", payload, { jobId: options.jobId });
+    } finally {
+      await releaseLock(key, token);
     }
   }
   return await webhookQueue.add("process-webhook", payload, {

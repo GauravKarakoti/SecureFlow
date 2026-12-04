@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeCursor } from "@/lib/pagination/cursor";
 
 /**
  * Server actions behind /dashboard/findings (#561).
@@ -103,6 +104,7 @@ describe("getUserFindings", () => {
       type: "SECRET",
       severity: "HIGH",
       fileLocation: "src/app.ts",
+      language: "typescript",
       lineStart: 3,
       lineEnd: null,
       codeSnippet: "const key = ...",
@@ -118,12 +120,32 @@ describe("getUserFindings", () => {
       triageNote: "on it",
       triageReason: null,
       triageExpiresAt: null,
+      assigneeId: null,
+      assignee: null,
       resolvedAt: null,
       resolvedCommitSha: null,
-      ageDays: 81,
+      ageDays: expect.any(Number),
       isOverdue: true,
+      noteCount: 0,
+      issueUrl: null,
+      tag: null,
+      isBaseline: false,
+      cwe: null,
     });
-    expect(result.findings[1]).toMatchObject({ triageStatus: "OPEN", triageNote: null });
+    expect(result.findings[1]).toMatchObject({
+      triageStatus: "OPEN",
+      triageNote: null,
+      noteCount: 0,
+    });
+  });
+
+  it("counts notes per finding and exposes noteCount (#1920)", async () => {
+    mockGetUserTriage.mockResolvedValue(triage());
+    stubCounts(1);
+    prismaMock.finding.findMany.mockResolvedValue([row("with-notes", { _count: { notes: 4 } })]);
+
+    const result = await getUserFindings();
+    expect(result.findings[0].noteCount).toBe(4);
   });
 
   it("returns the tiles, the page and the page count", async () => {
@@ -286,5 +308,59 @@ describe("getUserFindingFilters", () => {
     expect(prismaMock.repository.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: "user-1" } }),
     );
+  });
+});
+
+describe("getUserFindings bidirectional cursor and sort support (#2371)", () => {
+  beforeEach(() => {
+    session = { user: { id: "user-1" } };
+  });
+
+  it("navigates backwards with cursorDir=prev on newest sort and preserves order", async () => {
+    const cursor = encodeCursor({
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      id: "f-2",
+    });
+
+    prismaMock.finding.count.mockResolvedValue(12);
+    prismaMock.finding.findMany.mockResolvedValue([
+      {
+        id: "f-3",
+        createdAt: new Date("2026-01-02T00:00:00.000Z"),
+        severity: "HIGH",
+        scanResult: { pullRequest: { repository: { name: "api" } } },
+      },
+      {
+        id: "f-4",
+        createdAt: new Date("2026-01-03T00:00:00.000Z"),
+        severity: "CRITICAL",
+        scanResult: { pullRequest: { repository: { name: "api" } } },
+      },
+      {
+        id: "f-5",
+        createdAt: new Date("2026-01-04T00:00:00.000Z"),
+        severity: "LOW",
+        scanResult: { pullRequest: { repository: { name: "api" } } },
+      },
+    ]);
+
+    const result = await getUserFindings({
+      sort: "newest",
+      cursor,
+      cursorDir: "prev",
+      limit: 2,
+      pageSize: 2,
+    });
+
+    expect(prismaMock.finding.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 3,
+      }),
+    );
+    expect(result.findings.map((f: any) => f.id)).toEqual(["f-4", "f-3"]);
+    expect(result.hasNextPage).toBe(true);
+    expect(result.hasPreviousPage).toBe(true);
+    expect(result.totalIsApproximate).toBe(false);
   });
 });

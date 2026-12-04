@@ -8,6 +8,7 @@
  */
 
 import { App, Octokit } from "octokit";
+import { ThrottledOctokit, createThrottleConfig } from "./throttling";
 
 /**
  * A problem with the deployment itself rather than with the delivery.
@@ -47,7 +48,12 @@ export function getGitHubApiUrl(
 
   const isProduction = (env.NODE_ENV ?? process.env.NODE_ENV) === "production";
   if (isProduction && parsed.protocol !== "https:") {
-    throw new WebhookConfigurationError("GITHUB_API_URL must use HTTPS in production.");
+    const isLoopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(
+      parsed.hostname.toLowerCase(),
+    );
+    if (!(isLoopback && env.ALLOW_INSECURE_LOCAL_GITHUB_API === "true")) {
+      throw new WebhookConfigurationError("GITHUB_API_URL must use HTTPS in production.");
+    }
   }
 
   return rawApiUrl.replace(/\/+$/, "");
@@ -180,10 +186,13 @@ export function createGitHubAppClient(
   const privateKey = options.privateKey ?? defaultPrivateKey!;
   const apiUrl = options.baseUrl ?? options.apiUrl ?? defaultApiUrl!;
 
-  const baseOctokitClass = options.Octokit ?? Octokit;
+  const baseOctokitClass =
+    options.Octokit ??
+    (typeof ThrottledOctokit?.plugin === "function" ? ThrottledOctokit : Octokit);
+  const throttleConfig = createThrottleConfig();
   const customOctokit =
     typeof baseOctokitClass?.defaults === "function"
-      ? baseOctokitClass.defaults({ baseUrl: apiUrl })
+      ? baseOctokitClass.defaults({ baseUrl: apiUrl, throttle: throttleConfig })
       : baseOctokitClass;
 
   return new App({

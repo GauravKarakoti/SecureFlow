@@ -168,3 +168,19 @@ describe("startLockHeartbeat", () => {
     expect(() => heartbeat.stop()).not.toThrow();
   });
 });
+
+it("fails closed after lease expiry during a Redis outage", async () => {
+  vi.useFakeTimers();
+  try {
+    evalScript.mockRejectedValue(new Error("offline"));
+    const heartbeat = startLockHeartbeat("expired", "token", 300, 100);
+    await vi.advanceTimersByTimeAsync(301);
+    expect(heartbeat.lost).toBe(true);
+    evalScript.mockResolvedValue(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(heartbeat.lost).toBe(true);
+    heartbeat.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});

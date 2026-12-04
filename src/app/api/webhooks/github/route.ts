@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import * as nextServer from "next/server";
 import { addWebhookJob } from "@/lib/queue/webhookQueue";
+import { enqueueWebhookScanJob } from "@/lib/queue/webhook-scan-job";
 import { logger } from "@/lib/logger";
 
 export const maxDuration = 60; // optionally increase timeout if not already set
@@ -21,10 +23,13 @@ import {
   resolveWebhookSecrets,
   webhookJobId,
 } from "@/lib/github/webhook-verification";
-import { isDuplicateDelivery } from "@/lib/github/webhook-dedup";
+import { claimPersistentWebhookDelivery, releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
 import { env } from "@/lib/env";
 import prisma from "@/lib/prisma";
 import { withSpan, injectTraceContext } from "@/lib/tracing";
+import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
+import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
 
 /**
  * GitHub webhook ingest (#562, #1534).
@@ -94,6 +99,29 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     span.setAttribute("secureflow.event", eventHeader);
     if (deliveryId) span.setAttribute("secureflow.delivery_id", deliveryId);
 
+    // 1.5 Opt-in GitHub source IP allowlist before reading body or checking secrets (#2136).
+    const ipCheck = await verifyGithubWebhookSourceIp(req);
+    if (!ipCheck.allowed) {
+      const errorDetail =
+        ipCheck.clientIp === UNKNOWN_CLIENT_IP || !ipCheck.clientIp
+          ? "Client IP could not be verified against trusted proxy configuration"
+          : `Source IP ${ipCheck.clientIp} is not in the GitHub webhook IP allowlist`;
+      log.warn(`[SECURITY_WARNING] GitHub webhook rejected by IP allowlist: ${errorDetail}`, {
+        reasonCode: WEBHOOK_REASON_CODES.IP_NOT_ALLOWED,
+        clientIp: ipCheck.clientIp,
+        checkReason: ipCheck.reason,
+        allowlistSource: ipCheck.source,
+      });
+      await recordWebhookDelivery({
+        deliveryId: deliveryId || "unknown",
+        eventType: eventHeader,
+        outcome: "rejected",
+        reasonCode: WEBHOOK_REASON_CODES.IP_NOT_ALLOWED,
+        error: errorDetail,
+      });
+      throw new AppError("Webhook request rejected: source IP is not allowed", 403);
+    }
+
     // 2. Validate environment configuration
     const secret = process.env.GITHUB_WEBHOOK_SECRET?.trim();
     if (!secret) {
@@ -111,11 +139,25 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     // holding a valid signature.
     if (isPayloadTooLarge(req.headers.get("content-length"), maxBytes)) {
       log.warn("Webhook payload exceeds the configured size limit");
+      await recordWebhookDelivery({
+        deliveryId: deliveryId || "unknown",
+        eventType: eventHeader,
+        outcome: "rejected",
+        reasonCode: WEBHOOK_REASON_CODES.PAYLOAD_TOO_LARGE,
+        error: "Webhook payload exceeds the configured size limit",
+      });
       throw new AppError("Webhook payload exceeds the configured size limit", 413);
     }
     const webhookSecret = env.GITHUB_WEBHOOK_SECRET ?? process.env.GITHUB_WEBHOOK_SECRET;
     if (!webhookSecret || !webhookSecret.trim()) {
       log.error("GITHUB_WEBHOOK_SECRET is not set");
+      await recordWebhookDelivery({
+        deliveryId: deliveryId || "unknown",
+        eventType: eventHeader,
+        outcome: "rejected",
+        reasonCode: WEBHOOK_REASON_CODES.INTERNAL_ERROR,
+        error: "GITHUB_WEBHOOK_SECRET is not set",
+      });
       throw new AppError("GITHUB_WEBHOOK_SECRET is not set", 500);
     }
 
@@ -127,6 +169,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     // completion record was fully re-processed on every retry.
     if (!deliveryId) {
       log.warn("Missing or invalid x-github-delivery header");
+      await recordWebhookDelivery({
+        deliveryId: rawDeliveryId || "missing",
+        eventType: eventHeader,
+        outcome: "rejected",
+        reasonCode: WEBHOOK_REASON_CODES.MISSING_DELIVERY_ID,
+        error: "Missing or invalid x-github-delivery header",
+      });
       throw new AppError("Missing or invalid x-github-delivery header", 400);
     }
 
@@ -137,6 +186,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       const msg = `[SECURITY_WARNING] GitHub webhook rejected: Missing or invalid x-hub-signature-256 header (delivery: ${deliveryId})`;
       console.warn(msg);
       log.warn(msg);
+      await recordWebhookDelivery({
+        deliveryId,
+        eventType: eventHeader,
+        outcome: "rejected",
+        reasonCode: WEBHOOK_REASON_CODES.MISSING_SIGNATURE,
+        error: "Missing or invalid x-hub-signature-256 header",
+      });
       throw new AppError("Missing or invalid x-hub-signature-256 header", 401);
     }
 
@@ -156,6 +212,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
         if (totalBytes > maxBytes) {
           reader.releaseLock();
           log.warn("Webhook payload exceeds the configured size limit during stream");
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: eventHeader,
+            outcome: "rejected",
+            reasonCode: WEBHOOK_REASON_CODES.PAYLOAD_TOO_LARGE,
+            error: "Webhook payload exceeds the configured size limit during stream",
+          });
           throw new AppError("Webhook payload exceeds the configured size limit", 413);
         }
         rawPayloadText += decoder.decode(value, { stream: true });
@@ -168,6 +231,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       // cannot be the only one.
       if (isPayloadTooLarge(payloadByteLength(rawPayloadText), maxBytes)) {
         log.warn("Webhook payload exceeds the configured size limit after read");
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: eventHeader,
+          outcome: "rejected",
+          reasonCode: WEBHOOK_REASON_CODES.PAYLOAD_TOO_LARGE,
+          error: "Webhook payload exceeds the configured size limit after read",
+        });
         throw new AppError("Webhook payload exceeds the configured size limit", 413);
       }
     }
@@ -189,6 +259,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       const msg = `[SECURITY_WARNING] GitHub webhook rejected: Invalid signature for delivery ${deliveryId}`;
       console.warn(msg);
       log.warn(msg);
+      await recordWebhookDelivery({
+        deliveryId,
+        eventType: eventHeader,
+        outcome: "rejected",
+        reasonCode: WEBHOOK_REASON_CODES.BAD_SIGNATURE,
+        error: "Invalid GitHub webhook signature",
+      });
       throw new AppError("Invalid GitHub webhook signature", 401);
     }
 
@@ -201,11 +278,18 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     // them from app settings. Deduplicate using an atomic set-if-absent in Redis
     // with a 24-hour TTL after signature verification so unauthenticated requests
     // cannot poison keys. Repeat deliveries return 200 without enqueuing a scan (#1534).
-    const isDuplicate = await isDuplicateDelivery(deliveryId);
-    if (isDuplicate) {
+    const dedup = await claimPersistentWebhookDelivery(deliveryId, { db: prisma as any });
+    if (dedup.isDuplicate) {
       console.warn(`[WEBHOOK_DEDUPE] Duplicate GitHub webhook delivery ignored: ${deliveryId}`);
+      await recordWebhookDelivery({
+        deliveryId,
+        eventType: eventHeader,
+        outcome: "ignored",
+        reasonCode: WEBHOOK_REASON_CODES.DUPLICATE,
+        error: "Duplicate webhook delivery ignored",
+      });
       return NextResponse.json(
-        { message: "Duplicate webhook delivery ignored", deliveryId },
+        { status: "duplicate", message: "Duplicate webhook delivery ignored", deliveryId },
         { status: 200 },
       );
     }
@@ -219,6 +303,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     const parsed = parseWebhookPayload(rawPayloadText);
     if (!parsed.ok) {
       log.warn(`Webhook payload parse failed: ${parsed.reason}`);
+      await recordWebhookDelivery({
+        deliveryId,
+        eventType: eventHeader,
+        outcome: "rejected",
+        reasonCode: WEBHOOK_REASON_CODES.INVALID_PAYLOAD,
+        error: parsed.reason,
+      });
       throw new AppError(parsed.reason, 400);
     }
 
@@ -229,6 +320,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       // Answered only after verification, so a successful ping is real evidence
       // that the configured secret matches ours.
       log.info("Received ping event; signature verified");
+      await recordWebhookDelivery({
+        deliveryId,
+        eventType: "ping",
+        repository: (parsed.payload as any)?.repository?.full_name ?? null,
+        outcome: "ignored",
+        reasonCode: WEBHOOK_REASON_CODES.PING,
+      });
       return NextResponse.json(
         { status: "pong", deliveryId, correlationId, message: "Webhook signature verified" },
         { status: 200 },
@@ -237,14 +335,89 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
 
     if (!isTrackedEvent(event)) {
       log.info(`Event not tracked: ${event}`);
+      await recordWebhookDelivery({
+        deliveryId,
+        eventType: event || "unknown",
+        repository: (parsed.payload as any)?.repository?.full_name ?? null,
+        outcome: "ignored",
+        reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_EVENT,
+        error: `Event not tracked: ${event}`,
+      });
       return NextResponse.json(
         { message: "Event not tracked", deliveryId, correlationId },
         { status: 200 },
       );
     }
 
+    if (event === "push") {
+      const pushPayload = parsed.payload as Record<string, unknown>;
+      const pushRepo = pushPayload.repository as
+        { full_name?: string; default_branch?: string } | undefined;
+      const isDeleted =
+        pushPayload.deleted === true ||
+        pushPayload.after === "0000000000000000000000000000000000000000";
+      if (isDeleted) {
+        log.info("Push branch deletion event ignored");
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "push",
+          repository: pushRepo?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.BRANCH_DELETED,
+        });
+        return NextResponse.json(
+          { message: "Branch deletion push ignored", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
+
+      const pushRef = typeof pushPayload.ref === "string" ? pushPayload.ref : null;
+      const defaultBranch =
+        typeof pushRepo?.default_branch === "string" && pushRepo.default_branch.trim()
+          ? pushRepo.default_branch.trim()
+          : null;
+
+      if (pushRef && !pushRef.startsWith("refs/heads/")) {
+        log.info(`Non-branch push ref ignored: ${pushRef}`);
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "push",
+          repository: pushRepo?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.NON_DEFAULT_BRANCH,
+        });
+        return NextResponse.json(
+          { message: "Non-branch push ignored", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
+
+      if (pushRef && defaultBranch && pushRef !== `refs/heads/${defaultBranch}`) {
+        log.info(`Push to non-default branch ignored: ${pushRef} (default: ${defaultBranch})`);
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "push",
+          repository: pushRepo?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.NON_DEFAULT_BRANCH,
+        });
+        return NextResponse.json(
+          { message: "Push to non-default branch ignored", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
+    }
+
     if (event === "merge_group" && parsed.payload.action !== "checks_requested") {
       log.info(`Action not tracked for merge_group: ${parsed.payload.action}`);
+      await recordWebhookDelivery({
+        deliveryId,
+        eventType: "merge_group",
+        action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
+        repository: (parsed.payload as any)?.repository?.full_name ?? null,
+        outcome: "ignored",
+        reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
+      });
       return NextResponse.json(
         { message: "Action not tracked", deliveryId, correlationId },
         { status: 200 },
@@ -255,6 +428,14 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     if (event === "check_run") {
       if (parsed.payload.action !== "rerequested") {
         log.info(`check_run action not tracked: ${parsed.payload.action}`);
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "check_run",
+          action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
+          repository: (parsed.payload as any)?.repository?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
+        });
         return NextResponse.json(
           { message: "Action not tracked", deliveryId, correlationId },
           { status: 200 },
@@ -263,6 +444,15 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       const configuredAppId = env.GITHUB_APP_ID ?? process.env.GITHUB_APP_ID;
       if (!isSecureFlowCheckRun(parsed.payload.check_run, configuredAppId)) {
         log.info("Check run not created by SecureFlow ignored");
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "check_run",
+          action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
+          repository: (parsed.payload as any)?.repository?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
+          error: "Check run not created by SecureFlow ignored",
+        });
         return NextResponse.json(
           { message: "Check run not created by SecureFlow ignored", deliveryId, correlationId },
           { status: 200 },
@@ -273,6 +463,14 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     if (event === "check_suite") {
       if (parsed.payload.action !== "rerequested") {
         log.info(`check_suite action not tracked: ${parsed.payload.action}`);
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "check_suite",
+          action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
+          repository: (parsed.payload as any)?.repository?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
+        });
         return NextResponse.json(
           { message: "Action not tracked", deliveryId, correlationId },
           { status: 200 },
@@ -281,6 +479,15 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       const configuredAppId = env.GITHUB_APP_ID ?? process.env.GITHUB_APP_ID;
       if (!isSecureFlowCheckSuite(parsed.payload.check_suite, configuredAppId)) {
         log.info("Check suite not created by SecureFlow ignored");
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "check_suite",
+          action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
+          repository: (parsed.payload as any)?.repository?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
+          error: "Check suite not created by SecureFlow ignored",
+        });
         return NextResponse.json(
           { message: "Check suite not created by SecureFlow ignored", deliveryId, correlationId },
           { status: 200 },
@@ -321,22 +528,78 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
 
     const traceContext = injectTraceContext({}, span);
 
-    try {
-      await addWebhookJob(
-        {
-          payload: parsed.payload,
+    let scanJobId: string | undefined;
+    if (typeof (prisma as any)?.scanJob?.create === "function") {
+      try {
+        const enqueueResult = await enqueueWebhookScanJob({
           deliveryId,
-          event,
           correlationId,
-          traceContext,
-        },
-        { jobId: webhookJobId(deliveryId), replaceFailed: true },
-      );
+          event,
+          payload: parsed.payload as Record<string, unknown>,
+          db: prisma as any,
+        });
+        scanJobId = enqueueResult.scanJob.id;
+
+        if (enqueueResult.commitDeduplicated) {
+          log.info(
+            `Deduplicated concurrent webhook delivery ${deliveryId} against ScanJob ${scanJobId}`,
+          );
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: event || "unknown",
+            action: (parsed.payload as any)?.action ?? null,
+            repository: (parsed.payload as any)?.repository?.full_name ?? null,
+            outcome: "queued",
+            reasonCode: WEBHOOK_REASON_CODES.QUEUED,
+          });
+          return NextResponse.json(
+            { status: "queued", deliveryId, correlationId, scanJobId, deduplicated: true },
+            { status: 202 },
+          );
+        }
+      } catch (scanJobErr: any) {
+        log.warn("Failed to persist durable ScanJob row; falling back to queue-only dispatch", {
+          error: scanJobErr?.message,
+          deliveryId,
+        });
+      }
+    }
+
+    const jobData = {
+      payload: parsed.payload,
+      deliveryId,
+      event,
+      correlationId,
+      ...(scanJobId ? { scanJobId } : {}),
+      traceContext,
+    };
+
+    try {
+      await addWebhookJob(jobData, { jobId: webhookJobId(deliveryId), replaceFailed: true });
       log.info(`Successfully enqueued webhook job for delivery ${deliveryId}`);
     } catch (error: any) {
       const errMsg = `[DLQ_FALLBACK] BullMQ enqueue failed for delivery ${deliveryId}. Routing to Dead Letter Queue...`;
       console.error(errMsg, error);
       log.error(errMsg, { error: error?.message });
+
+      if (process.env.WEBHOOK_USE_AFTER_HOOK === "true") {
+        const nextAfter = (nextServer as { after?: (cb: () => Promise<void> | void) => void })
+          .after;
+        if (typeof nextAfter === "function") {
+          try {
+            nextAfter(async () => {
+              const { processWebhookJobData } = await import("@/lib/queue/worker");
+              await processWebhookJobData(jobData, webhookJobId(deliveryId));
+            });
+          } catch (afterErr: any) {
+            log.warn("Failed to schedule Next.js after() fallback scan", {
+              error: afterErr?.message,
+              deliveryId,
+            });
+          }
+        }
+      }
+
       try {
         // Dead-Letter Queue (DLQ) Fallback: Store failed webhook deliveries in the database
         // to ensure no repository scans or push events are skipped during Redis downtime.
@@ -355,10 +618,23 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
         const dbErrMsg = `[DLQ_FALLBACK] CRITICAL: Failed to save to Database DLQ for delivery ${deliveryId}`;
         console.error(dbErrMsg, dbError);
         log.error(dbErrMsg, { error: dbError?.message });
+        await releaseWebhookDelivery(deliveryId, { db: prisma as any });
       }
     }
 
-    return NextResponse.json({ status: "queued", deliveryId, correlationId }, { status: 202 });
+    await recordWebhookDelivery({
+      deliveryId,
+      eventType: event || "unknown",
+      action: (parsed.payload as any)?.action ?? null,
+      repository: (parsed.payload as any)?.repository?.full_name ?? null,
+      outcome: "queued",
+      reasonCode: WEBHOOK_REASON_CODES.QUEUED,
+    });
+
+    return NextResponse.json(
+      { status: "queued", deliveryId, correlationId, ...(scanJobId ? { scanJobId } : {}) },
+      { status: 202 },
+    );
   });
 });
 

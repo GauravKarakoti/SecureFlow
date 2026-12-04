@@ -11,30 +11,51 @@ import {
   History,
   Clock,
   FileCode,
+  GitPullRequest,
+  ExternalLink,
 } from "lucide-react";
+import CreateIssueDialog from "@/components/findings/create-issue-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSeverityTheme } from "@/lib/severity-theme";
 import { SeverityBadge } from "@/components/ui/severity-badge";
+import { CweBadge } from "@/components/ui/cwe-badge";
 import FindingAudioPlayer from "@/components/findings/finding-audio-player";
 import StreamingExplanation from "@/components/streaming-explanation";
 import CodeContextViewer from "@/components/findings/code-context-viewer";
 import RemediationGuidanceCard from "@/components/findings/remediation-guidance-card";
 import ShareFindingButton from "@/components/findings/share-finding-button";
 import FindingActions from "./finding-actions";
+import FindingNotesThread from "../finding-notes-thread";
+import FindingAssigneeSelect from "../finding-assignee-select";
 import type { TriageStatus } from "@/lib/triage/statuses";
 import { TimeAgo } from "@/components/time-ago";
+import { detectFileLanguage } from "@/lib/scanner/language-detector";
+import { resolvePolicyGuidance } from "@/lib/policies/built-in";
+import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 
 export const dynamic = "force-dynamic";
 
-export default async function FindingDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function FindingDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await auth();
   if (!session?.user?.id) {
     redirect("/api/auth/signin");
   }
 
   const { id } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const rawReturnTo = resolvedSearchParams?.returnTo;
+  const returnTo =
+    typeof rawReturnTo === "string" && rawReturnTo.startsWith("/dashboard/findings")
+      ? rawReturnTo
+      : "/dashboard/findings";
 
   const finding = await prisma.finding.findFirst({
     where: {
@@ -70,6 +91,17 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
         fingerprint: finding.fingerprint,
       },
     },
+    include: {
+      assignee: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          codename: true,
+          image: true,
+        },
+      },
+    },
   });
 
   // Fetch status history / audit trail for this finding
@@ -91,6 +123,25 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
     take: 20,
   });
 
+  // Fetch reviewer discussion notes
+  const notes = await prisma.findingNote.findMany({
+    where: { findingId: finding.id },
+    orderBy: { createdAt: "asc" },
+    include: {
+      author: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          codename: true,
+          image: true,
+        },
+      },
+    },
+  });
+
+  const isAdmin = session.user.roles?.includes("ADMIN") ?? false;
+
   const theme = getSeverityTheme(finding.severity);
   const repoName = repo.fullName;
   const prNumber = finding.scanResult.pullRequest.prNumber;
@@ -104,19 +155,36 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
         ? `Line ${finding.lineStart}`
         : null;
 
+  const detectedLang = detectFileLanguage(finding.fileLocation);
+  const policyGuidance = resolvePolicyGuidance({
+    type: finding.type,
+    policyName: finding.scanResult.policyDecision,
+  });
+
   return (
     <div className="container mx-auto py-8 px-4 max-w-5xl space-y-6">
       {/* Navigation header */}
       <div className="flex items-center justify-between">
         <Link
-          href="/dashboard/findings"
+          href={returnTo}
           className="inline-flex items-center text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="w-4 h-4 mr-2" />
           Back to Findings
         </Link>
         <div className="flex items-center gap-2">
+          <CreateIssueDialog
+            findingId={finding.id}
+            existingIssueUrl={finding.issueUrl}
+            variant="detail"
+          />
           <ShareFindingButton findingId={finding.id} />
+          <Link href={`/dashboard/pull-requests/${finding.scanResult.pullRequestId}`}>
+            <Button size="sm" variant="outline" className="gap-2">
+              <History className="w-3.5 h-3.5" />
+              Compare Scans
+            </Button>
+          </Link>
           <Link href={`/dashboard/findings/${finding.id}/remediation`}>
             <Button size="sm" className="gap-2">
               <Wrench className="w-3.5 h-3.5" />
@@ -136,6 +204,21 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
                   {finding.type} Detected
                 </CardTitle>
                 <SeverityBadge severity={finding.severity} />
+                <CweBadge cwe={finding.cwe} />
+                {(() => {
+                  const preset = extractPresetFromComplianceTags(
+                    (finding as { complianceTags?: string[] }).complianceTags,
+                  );
+                  return preset ? (
+                    <Badge
+                      variant="outline"
+                      className="text-xs border-cyan-500/30 bg-cyan-500/10 text-cyan-300 gap-1"
+                      data-testid="finding-preset-badge"
+                    >
+                      Preset: {preset.presetName}
+                    </Badge>
+                  ) : null;
+                })()}
                 {policyDecision && (
                   <Badge variant="outline" className="text-xs border-white/20 gap-1">
                     <Shield className="w-3 h-3" />
@@ -156,18 +239,71 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
                       : "Resolved"}
                   </Badge>
                 )}
+                {finding.issueUrl && (
+                  <a
+                    href={finding.issueUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="border border-purple-500/30 bg-purple-500/10 text-purple-300 font-mono text-xs gap-1 inline-flex items-center px-2.5 py-0.5 rounded-full hover:bg-purple-500/20 transition-colors"
+                    title={`GitHub Issue: ${finding.issueUrl}`}
+                    data-testid="finding-detail-issue-badge"
+                  >
+                    <GitPullRequest className="w-3.5 h-3.5 text-purple-400" />
+                    <span>Issue #{finding.issueUrl.split("/").pop()}</span>
+                    <ExternalLink className="w-3 h-3 ml-0.5 opacity-70" />
+                  </a>
+                )}
+                {policyGuidance.helpUrl && (
+                  <a
+                    href={policyGuidance.helpUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-mono text-xs gap-1 inline-flex items-center px-2.5 py-0.5 rounded-full hover:bg-emerald-500/20 transition-colors"
+                    title={policyGuidance.guidance || "How to fix guidance"}
+                    data-testid="finding-detail-how-to-fix"
+                  >
+                    <span>How to fix</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+                  </a>
+                )}
               </div>
-              <p className="text-xs font-mono text-muted-foreground flex flex-wrap items-center gap-2">
+              <div className="text-xs font-mono text-muted-foreground flex flex-wrap items-center gap-2">
                 <span>{repoName}</span>
                 <span>•</span>
-                <span>PR #{prNumber}</span>
+                <Link
+                  href={`/dashboard/pull-requests/${finding.scanResult.pullRequestId}`}
+                  className="hover:text-primary transition-colors hover:underline"
+                >
+                  {prNumber === -1
+                    ? "Default Branch (Post-Merge)"
+                    : prNumber === 0
+                      ? "Default Branch (Baseline)"
+                      : `PR #${prNumber}`}
+                </Link>
                 <span>•</span>
                 <span className="flex items-center gap-1">
                   <FileCode className="w-3 h-3" />
                   {finding.fileLocation}
                   {lineInfo && <span className="text-primary font-semibold">({lineInfo})</span>}
                 </span>
-              </p>
+                <span>•</span>
+                <Badge
+                  variant="outline"
+                  className="border-white/20 text-xs font-mono capitalize"
+                  data-testid="finding-language"
+                >
+                  {detectedLang.language}
+                </Badge>
+                {detectedLang.framework && (
+                  <Badge
+                    variant="outline"
+                    className="border-white/20 text-xs font-mono capitalize bg-white/5"
+                    data-testid="finding-framework"
+                  >
+                    {detectedLang.framework}
+                  </Badge>
+                )}
+              </div>
             </div>
           </div>
         </CardHeader>
@@ -193,6 +329,24 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
             initialTriageStatus={(triage?.status as TriageStatus) ?? "OPEN"}
             initialNote={triage?.note ?? ""}
           />
+
+          {/* Finding Assignee Card / Action (#1921) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-white/10 bg-white/[0.02] gap-3">
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-1">
+                Assignee
+              </h4>
+              <p className="text-xs text-muted-foreground">
+                Assign this finding to a team member with repository access.
+              </p>
+            </div>
+            <FindingAssigneeSelect
+              repositoryId={repo.id}
+              fingerprint={finding.fingerprint}
+              currentAssignee={triage?.assignee}
+              variant="detail"
+            />
+          </div>
 
           {/* Side-by-Side Vulnerable Code & Remediation Review */}
           <div className="space-y-4">
@@ -232,6 +386,14 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
               </div>
             </div>
           </div>
+
+          {/* Reviewer Discussion & Notes Thread (#1920) */}
+          <FindingNotesThread
+            findingId={finding.id}
+            initialNotes={notes}
+            currentUserId={session.user.id}
+            isAdmin={isAdmin}
+          />
 
           {/* Status History & Audit Trail */}
           <div className="pt-6 border-t border-white/5 space-y-4">

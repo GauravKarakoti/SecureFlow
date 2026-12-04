@@ -38,6 +38,8 @@ import {
   DEFAULT_PAGE_LIMIT,
   MAX_PAGE_LIMIT,
 } from "@/lib/pagination/cursor";
+import { decryptFindings } from "@/lib/security/finding-encryption";
+import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 
 /** Never cached: a POST result, and a per-user job handle. */
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -118,8 +120,24 @@ const getHandler = withErrorHandler(
     const severity = searchParams.get("severity") || undefined;
     const type = searchParams.get("type") || undefined;
     const repositoryId = searchParams.get("repositoryId") || undefined;
+    const rawTag = searchParams.get("tag")?.trim().toUpperCase() || undefined;
+    const rawTab = (searchParams.get("tab") || searchParams.get("source"))
+      ?.trim()
+      .toLowerCase()
+      .replace(/-/g, "_");
 
     const decodedCursor = decodeCursor(cursor);
+
+    const tagWhere: Record<string, unknown> = {};
+    if (rawTag) {
+      tagWhere.tag = rawTag;
+    } else if (rawTab === "baseline") {
+      tagWhere.tag = "BASELINE";
+    } else if (rawTab === "post_merge") {
+      tagWhere.tag = "POST_MERGE";
+    } else if (rawTab === "prs" || rawTab === "pr") {
+      tagWhere.OR = [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }];
+    }
 
     const baseWhere: any = {
       scanResult: {
@@ -132,6 +150,7 @@ const getHandler = withErrorHandler(
       },
       ...(severity ? { severity } : {}),
       ...(type ? { type } : {}),
+      ...tagWhere,
     };
 
     const where: any = {
@@ -163,23 +182,39 @@ const getHandler = withErrorHandler(
     const items = hasMore ? rawItems.slice(0, limit) : rawItems;
     const nextCursor = hasMore && items.length > 0 ? encodeCursor(items[items.length - 1]) : null;
 
-    const findings = items.map((f: any) => ({
-      id: f.id,
-      type: f.type,
-      severity: f.severity,
-      fileLocation: f.fileLocation,
-      lineStart: f.lineStart ?? null,
-      lineEnd: f.lineEnd ?? null,
-      codeSnippet: f.codeSnippet ?? null,
-      explanation: f.explanation ?? null,
-      remediation: f.remediation ?? null,
-      promptInjectionSuspected: Boolean(f.promptInjectionSuspected),
-      fingerprint: f.fingerprint,
-      createdAt: f.createdAt,
-      repositoryId: f.scanResult?.pullRequest?.repositoryId,
-      repositoryFullName: f.scanResult?.pullRequest?.repository?.fullName ?? "",
-      pullRequestNumber: f.scanResult?.pullRequest?.prNumber,
-    }));
+    const findings = decryptFindings(items).map((f: any) => {
+      const preset = extractPresetFromComplianceTags(f.complianceTags);
+      return {
+        id: f.id,
+        type: f.type,
+        severity: f.severity,
+        fileLocation: f.fileLocation,
+        lineStart: f.lineStart ?? null,
+        lineEnd: f.lineEnd ?? null,
+        codeSnippet: f.codeSnippet ?? null,
+        explanation: f.explanation ?? null,
+        remediation: f.remediation ?? null,
+        promptInjectionSuspected: Boolean(f.promptInjectionSuspected),
+        fingerprint: f.fingerprint,
+        complianceTags: Array.isArray(f.complianceTags) ? f.complianceTags : [],
+        presetId: preset?.presetId ?? null,
+        presetName: preset?.presetName ?? null,
+        createdAt: f.createdAt,
+        repositoryId: f.scanResult?.pullRequest?.repositoryId,
+        repositoryFullName: f.scanResult?.pullRequest?.repository?.fullName ?? "",
+        pullRequestNumber: f.scanResult?.pullRequest?.prNumber,
+        tag: f.tag ?? (f.isBaseline ? "BASELINE" : null),
+        source:
+          f.source ??
+          (f.isBaseline || f.tag === "BASELINE"
+            ? "BASELINE"
+            : f.tag === "POST_MERGE"
+              ? "POST_MERGE"
+              : "PR"),
+        isBaseline: Boolean(f.isBaseline || f.tag === "BASELINE" || f.source === "BASELINE"),
+        isPostMerge: f.tag === "POST_MERGE" || f.source === "POST_MERGE",
+      };
+    });
 
     return NextResponse.json({
       findings,

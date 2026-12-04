@@ -6,6 +6,10 @@ import {
   extractSeverity,
   extractFixedVersion,
   queryOsvForDependency,
+  queryOsvBatch,
+  clearOsvBatchCache,
+  osvCacheKey,
+  OSV_QUERYBATCH_URL,
   fetchOsvVulnerabilityById,
   mapOsvVulns,
   type OsvVulnerability,
@@ -18,12 +22,14 @@ describe("osv-client", () => {
       ["pypi", "PyPI"],
       ["maven", "Maven"],
       ["gem", "RubyGems"],
+      ["cargo", "crates.io"],
+      ["go", "Go"],
     ])("maps %s → %s", (input, expected) => {
       expect(mapEcosystem(input)).toBe(expected);
     });
 
     it("returns null for unknown ecosystems", () => {
-      expect(mapEcosystem("cargo")).toBeNull();
+      expect(mapEcosystem("unknown-eco")).toBeNull();
       expect(mapEcosystem("")).toBeNull();
     });
   });
@@ -402,10 +408,10 @@ describe("osv-client", () => {
 
     it("returns empty array for unsupported ecosystem", async () => {
       const dep = {
-        name: "serde",
+        name: "unknown-pkg",
         version: "1.0.0",
-        manifestFile: "Cargo.toml",
-        ecosystem: "cargo",
+        manifestFile: "unknown.lock",
+        ecosystem: "unknown-eco",
       } as unknown as Dependency;
 
       const result = await queryOsvForDependency(dep);
@@ -596,6 +602,73 @@ describe("osv-client", () => {
 
       const result = await fetchOsvVulnerabilityById("CVE-2024-1234");
       expect(result).toBeNull();
+      expect(warnSpy).toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+  });
+
+  describe("queryOsvBatch (#2355)", () => {
+    beforeEach(() => {
+      clearOsvBatchCache();
+    });
+
+    it("batches dependencies to /v1/querybatch, hydrates stubs, and caches subsequent lookups", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            results: [
+              { vulns: [{ id: "GHSA-35jh-r3h4-6jhm", modified: "2024-01-01T00:00:00Z" }] },
+              { vulns: [] },
+            ],
+          }),
+        } as unknown as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            id: "GHSA-35jh-r3h4-6jhm",
+            aliases: ["CVE-2021-23337"],
+            summary: "Command injection in lodash",
+            database_specific: { severity: "HIGH" },
+            affected: [
+              {
+                package: { name: "lodash", ecosystem: "npm" },
+                ranges: [{ type: "SEMVER", events: [{ introduced: "0" }, { fixed: "4.17.21" }] }],
+              },
+            ],
+          }),
+        } as unknown as Response);
+
+      const deps = [
+        { ecosystem: "npm", name: "lodash", version: "4.17.20" },
+        { ecosystem: "PyPI", name: "requests", version: "2.32.3" },
+      ];
+
+      const first = await queryOsvBatch(deps, { fetchFn: fetchMock as typeof fetch });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[0]![0]).toBe(OSV_QUERYBATCH_URL);
+      expect(first.get(osvCacheKey("npm", "lodash", "4.17.20"))).toHaveLength(1);
+      expect(first.get(osvCacheKey("PyPI", "requests", "2.32.3"))).toEqual([]);
+
+      // Second lookup hits in-memory cache with zero additional network requests
+      const second = await queryOsvBatch(deps, { fetchFn: fetchMock as typeof fetch });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(second.get(osvCacheKey("npm", "lodash", "4.17.20"))?.[0]?.id).toBe(
+        "GHSA-35jh-r3h4-6jhm",
+      );
+    });
+
+    it("degrades gracefully when OSV batch endpoint is unreachable", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchMock = vi.fn().mockRejectedValue(new Error("ECONNREFUSED"));
+
+      const result = await queryOsvBatch(
+        [{ ecosystem: "npm", name: "lodash", version: "4.17.20" }],
+        { fetchFn: fetchMock as typeof fetch },
+      );
+
+      expect(result.size).toBe(0);
       expect(warnSpy).toHaveBeenCalled();
       warnSpy.mockRestore();
     });

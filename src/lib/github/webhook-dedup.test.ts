@@ -23,6 +23,8 @@ vi.mock("@/lib/redis", () => ({
 import {
   recordWebhookDelivery,
   isDuplicateDelivery,
+  claimPersistentWebhookDelivery,
+  releaseWebhookDelivery,
   webhookDeliveryKey,
   WEBHOOK_DELIVERY_TTL_SECONDS,
   WEBHOOK_DELIVERY_KEY_PREFIX,
@@ -252,6 +254,103 @@ describe("webhook-dedup", () => {
       const isDup = await isDuplicateDelivery("", mockClient);
       expect(isDup).toBe(false);
       expect(mockClient.set).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("claimPersistentWebhookDelivery & releaseWebhookDelivery (#2354)", () => {
+    it("inserts an in-flight DB claim on first delivery and detects P2002 duplicates even when Redis misses", async () => {
+      const dbClaimed = new Map<string, { deliveryId: string; processedAt: Date | null }>();
+      const db = {
+        webhookEvent: {
+          create: vi.fn(
+            async ({ data }: { data: { deliveryId: string; processedAt?: Date | null } }) => {
+              if (dbClaimed.has(data.deliveryId)) {
+                throw Object.assign(
+                  new Error("Unique constraint failed on the fields: (`deliveryId`)"),
+                  {
+                    code: "P2002",
+                  },
+                );
+              }
+              const row = { deliveryId: data.deliveryId, processedAt: data.processedAt ?? null };
+              dbClaimed.set(data.deliveryId, row);
+              return row;
+            },
+          ),
+          deleteMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+            const existing = dbClaimed.get(String(where.deliveryId));
+            if (existing && existing.processedAt === null) {
+              dbClaimed.delete(String(where.deliveryId));
+              return { count: 1 };
+            }
+            return { count: 0 };
+          }),
+        },
+      };
+
+      // Redis down -> falls back to DB unique constraint
+      const first = await claimPersistentWebhookDelivery("del-db-1", { redisClient: null, db });
+      expect(first).toEqual({ isDuplicate: false, recorded: true, source: "database" });
+
+      const duplicate = await claimPersistentWebhookDelivery("del-db-1", { redisClient: null, db });
+      expect(duplicate).toEqual({ isDuplicate: true, recorded: false, source: "database" });
+    });
+
+    it("releases unprocessed claim on failure so legitimate retries are not blocked (#2354)", async () => {
+      const redisKeys = new Set<string>();
+      const redisClient = {
+        set: vi.fn(async (...args: unknown[]) => {
+          const [key] = args as [string];
+          if (redisKeys.has(key)) return null;
+          redisKeys.add(key);
+          return "OK";
+        }),
+        del: vi.fn(async (...args: unknown[]) => {
+          const [key] = args as [string];
+          redisKeys.delete(key);
+          return 1;
+        }),
+      };
+      const dbClaimed = new Map<string, { deliveryId: string; processedAt: Date | null }>();
+      const db = {
+        webhookEvent: {
+          create: vi.fn(
+            async ({ data }: { data: { deliveryId: string; processedAt?: Date | null } }) => {
+              if (dbClaimed.has(data.deliveryId)) {
+                throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+              }
+              const row = { deliveryId: data.deliveryId, processedAt: data.processedAt ?? null };
+              dbClaimed.set(data.deliveryId, row);
+              return row;
+            },
+          ),
+          deleteMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+            const row = dbClaimed.get(String(where.deliveryId));
+            if (row && row.processedAt === null) {
+              dbClaimed.delete(String(where.deliveryId));
+              return { count: 1 };
+            }
+            return { count: 0 };
+          }),
+        },
+      };
+
+      const first = await claimPersistentWebhookDelivery("del-mid-fail", { redisClient, db });
+      expect(first.isDuplicate).toBe(false);
+
+      // Simulate mid-scan failure releasing the claim
+      await releaseWebhookDelivery("del-mid-fail", { redisClient, db });
+      expect(redisClient.del).toHaveBeenCalledWith("webhook:delivery:del-mid-fail");
+      expect(dbClaimed.has("del-mid-fail")).toBe(false);
+
+      // Legitimate redelivery with same delivery ID succeeds cleanly
+      const retry = await claimPersistentWebhookDelivery("del-mid-fail", { redisClient, db });
+      expect(retry).toEqual({ isDuplicate: false, recorded: true, source: "redis+database" });
+
+      // Once completed (processedAt set), releaseWebhookDelivery must NOT delete the completed row
+      dbClaimed.set("del-done", { deliveryId: "del-done", processedAt: new Date() });
+      await releaseWebhookDelivery("del-done", { redisClient: null, db });
+      expect(dbClaimed.has("del-done")).toBe(true);
     });
   });
 });

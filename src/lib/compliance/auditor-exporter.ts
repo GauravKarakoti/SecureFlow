@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
 import { HashChain } from "@/lib/audit/hashChain";
+import { buildMerkleTree } from "@/lib/audit/merkle-checkpoint";
 import {
   COMPLIANCE_CRITERIA,
   getFrameworkFromTag,
@@ -7,6 +8,11 @@ import {
 } from "@/lib/compliance/taxonomy";
 import { enrichFindingsWithComplianceTags } from "@/lib/policies/compliance-engine";
 import { calculateHeistRiskScore, calculateVaultIntegrity } from "@/lib/reports/shareable-report";
+import {
+  buildOpenVexFromDossier,
+  type OpenVexDocument,
+  type OpenVexDocumentOptions,
+} from "@/lib/compliance/vex-exporter";
 /**
  * Compliance Auditor Export Engine
  *
@@ -69,6 +75,7 @@ export interface AuditorComplianceDossier {
     totalLedgerEvents: number;
     genesisVerified: boolean;
     latestBlockSeq: number;
+    merkleRoot: string | null;
     recentAuditRecords: CryptographicProofRecord[];
   };
   topViolatedControls: Array<{
@@ -83,6 +90,7 @@ export interface AuditorComplianceDossier {
     severity: string;
     fileLocation: string;
     complianceTags: string[];
+    cwe?: string;
     createdAt: string;
   }>;
 }
@@ -232,6 +240,7 @@ export async function generateAuditorComplianceDossier(
         explanation: true,
         remediation: true,
         complianceTags: true,
+        cwe: true,
         createdAt: true,
       },
       take: filters.limit || 500,
@@ -374,6 +383,7 @@ export async function generateAuditorComplianceDossier(
       totalLedgerEvents: ledgerProof.totalEvents,
       genesisVerified: ledgerProof.genesisVerified,
       latestBlockSeq: ledgerProof.latestSeq,
+      merkleRoot: buildMerkleTree(ledgerProof.records.map((r) => r.entryHash)).root,
       recentAuditRecords: ledgerProof.records,
     },
     topViolatedControls,
@@ -383,6 +393,7 @@ export async function generateAuditorComplianceDossier(
       severity: String(f.severity),
       fileLocation: f.fileLocation || "unknown",
       complianceTags: f.complianceTags,
+      cwe: f.cwe ? (Array.isArray(f.cwe) ? f.cwe[0] : f.cwe) : undefined,
       createdAt: f.createdAt ? new Date(f.createdAt).toISOString() : new Date().toISOString(),
     })),
   };
@@ -553,4 +564,14 @@ export function generateAuditorPdfHtml(dossier: AuditorComplianceDossier): strin
 </body>
 </html>
   `.trim();
+}
+
+/**
+ * Exports an AuditorComplianceDossier's findings as an OpenVEX v0.2.0 exploitability document.
+ */
+export function exportComplianceDossierAsOpenVex(
+  dossier: AuditorComplianceDossier,
+  options?: OpenVexDocumentOptions & { productPurlPrefix?: string },
+): OpenVexDocument {
+  return buildOpenVexFromDossier(dossier, options);
 }

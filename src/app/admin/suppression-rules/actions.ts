@@ -5,20 +5,28 @@ import { revalidatePath } from "next/cache";
 import {
   createSuppressionRule,
   updateSuppressionRule,
+  renewSuppressionRule,
   deleteSuppressionRule,
   getSuppressionRulesWithStats,
   type CreateSuppressionRuleInput,
   type UpdateSuppressionRuleInput,
 } from "@/lib/suppression-rules/service";
+import { getUserRole } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 /**
- * Asserts that the current session belongs to an authenticated user with ADMIN role.
- * Non-admin users are rejected with an error.
+ * Asserts that the current session belongs to an authenticated OWNER or ADMIN.
+ * Viewers, triagers, legacy USERs, and unauthenticated callers are rejected.
  */
 async function requireAdminSession() {
   const session = await auth();
+  if (!session?.user) {
+    throw new Error("Forbidden: Admin role required to manage suppression rules.");
+  }
 
-  if (!session?.user || !session.user.roles?.includes("ADMIN")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  const role = getUserRole(effectiveUser);
+  if (role !== "OWNER" && role !== "ADMIN") {
     throw new Error("Forbidden: Admin role required to manage suppression rules.");
   }
 
@@ -48,14 +56,43 @@ export async function createSuppressionRuleAction(input: CreateSuppressionRuleIn
   return result;
 }
 
-export async function updateSuppressionRuleAction(id: string, input: UpdateSuppressionRuleInput) {
+export async function updateSuppressionRuleAction(
+  id: string,
+  input: UpdateSuppressionRuleInput,
+  previousExpiresAt?: Date | null,
+) {
   const adminUser = await requireAdminSession();
 
   if (!id) {
     throw new Error("Rule ID is required.");
   }
 
-  const result = await updateSuppressionRule(id, input, adminUser.id);
+  const result = await updateSuppressionRule(id, input, adminUser.id, previousExpiresAt);
+  if (!result)
+    return { error: "This rule expired or changed. Refresh the list before editing it." };
+  revalidatePath("/admin/suppression-rules");
+  return result;
+}
+
+export async function renewSuppressionRuleAction(id: string, expiryDate: string) {
+  const adminUser = await requireAdminSession();
+  if (!id) throw new Error("Rule ID is required.");
+
+  const now = new Date();
+  if (typeof expiryDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+    return { error: "Choose a future expiry date (UTC)." };
+  }
+  const expiresAt = new Date(expiryDate);
+  if (
+    !Number.isFinite(expiresAt.getTime()) ||
+    expiresAt.toISOString().slice(0, 10) !== expiryDate ||
+    expiresAt <= now
+  ) {
+    return { error: "Choose a future expiry date (UTC)." };
+  }
+
+  const result = await renewSuppressionRule(id, expiresAt, now, adminUser.id);
+  if (!result) return { error: "This rule is no longer expired. Refresh the list and try again." };
   revalidatePath("/admin/suppression-rules");
   return result;
 }

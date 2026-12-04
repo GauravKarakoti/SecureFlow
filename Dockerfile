@@ -11,7 +11,8 @@
 #   1. deps       — install npm dependencies with build caching
 #   2. builder    — prisma generate & next build with DOCKER_BUILD=true
 #   3. prisma-cli — isolated Prisma CLI installation for startup migrations
-#   4. runner     — minimal non-root execution container
+#   4. migrator   — one-shot job that applies DB migrations
+#   5. runner     — minimal non-root execution container
 # ============================================================================
 
 
@@ -25,10 +26,11 @@ WORKDIR /app
 # Copy lockfile + package.json first for maximum layer caching.
 COPY package.json package-lock.json* ./
 
-# Copy the prisma schema so the `postinstall: prisma generate` hook can run.
-# Without the schema, `prisma generate` is a no-op and the build stage would
-# have to regenerate the client, slowing iteration.
-COPY prisma ./prisma
+# The root `postinstall` generates the Prisma client and the API client, and this stage
+# does not copy the files it needs. Remove only that hook from this stage's package.json
+# (not `--ignore-scripts`), so dependencies still run their own install scripts.
+# The builder stage runs `prisma generate` after `COPY . .`.
+RUN npm pkg delete scripts.postinstall
 
 # `npm ci` respects the lockfile exactly. Mount build cache to speed up dependency installs.
 RUN --mount=type=cache,target=/root/.npm npm ci --legacy-peer-deps
@@ -77,6 +79,8 @@ ENV DOCKER_BUILD=true
 # With DOCKER_BUILD=true set above, `next build` produces `.next/standalone`.
 RUN --mount=type=cache,target=/root/.npm npx prisma generate && npx next build
 
+RUN node scripts/bundle-runtime-scripts.mjs
+
 
 # ----------------------------------------------------------------------------
 # 3. prisma-cli — isolated, independently-cacheable Prisma CLI layer
@@ -91,7 +95,7 @@ RUN apk update && apk upgrade --no-cache
 WORKDIR /opt/prisma-cli
 RUN --mount=type=cache,target=/root/.npm npm init -y \
  && npm install --omit=dev --ignore-scripts --no-audit --no-fund \
-      dotenv@16.6.1 prisma@7.10.0
+      dotenv@16.6.1 prisma@7.10.1
 
 # 4. migrator: one-shot job that applies DB migrations (not shipped in runner)
 FROM prisma-cli AS migrator
@@ -108,7 +112,7 @@ CMD ["node", "/opt/prisma-cli/node_modules/prisma/build/index.js", "migrate", "d
 
 
 # ----------------------------------------------------------------------------
-# 4. runner — minimal runtime image
+# 5. runner — minimal runtime image
 # ----------------------------------------------------------------------------
 FROM node:22-alpine@sha256:d2166de198f26e17e5a442f537754dd616ab069c47cc57b889310a717e0abbf9 AS runner
 RUN apk update && apk upgrade --no-cache
@@ -151,6 +155,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@prisma/client ./node_modules/@prisma/client
 
+COPY --from=builder --chown=nextjs:nodejs /app/build/scripts ./scripts
+
 # --- Startup script (runs migrations then starts the server) ---------------
 COPY --chown=nextjs:nodejs entrypoint.sh ./entrypoint.sh
 RUN chmod +x ./entrypoint.sh
@@ -159,9 +165,9 @@ USER nextjs
 
 EXPOSE 9002
 
-# Liveness probe — Next.js responds with component health at `/api/health`
+# Liveness probe — Next.js responds 200 OK when the server process is up at `/api/health`
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD wget -q --spider http://127.0.0.1:9002/api/health || exit 1
 
-# entrypoint.sh runs `prisma migrate deploy` then `exec node server.js`.
+# entrypoint.sh resolves secrets and executes node server.js.
 ENTRYPOINT ["./entrypoint.sh"]

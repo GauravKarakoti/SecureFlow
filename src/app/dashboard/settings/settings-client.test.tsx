@@ -14,6 +14,7 @@ const {
   testTeamsWebhookMock,
   updateRepositoryPublicBadgeMock,
   updateWeeklyDigestPreferenceMock,
+  updateRepositoryScanSkipSettingsMock,
 } = vi.hoisted(() => ({
   toastSuccessMock: vi.fn(),
   toastErrorMock: vi.fn(),
@@ -23,6 +24,7 @@ const {
   testTeamsWebhookMock: vi.fn(),
   updateRepositoryPublicBadgeMock: vi.fn(),
   updateWeeklyDigestPreferenceMock: vi.fn(),
+  updateRepositoryScanSkipSettingsMock: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -40,6 +42,14 @@ vi.mock("@/lib/actions/settings", () => ({
   updateVoiceAlerts: vi.fn(),
   updateRepositoryPublicBadge: updateRepositoryPublicBadgeMock,
   updateWeeklyDigestPreference: updateWeeklyDigestPreferenceMock,
+  updateRepositoryCodeScanning: vi.fn(),
+  updateRepositoryPresets: vi.fn(),
+  updateRepositoryScanSkipSettings: updateRepositoryScanSkipSettingsMock,
+}));
+
+vi.mock("@/lib/actions/baseline", () => ({
+  updateRepositoryBaselineConfig: vi.fn().mockResolvedValue({ ok: true }),
+  triggerRepositoryBaselineScan: vi.fn().mockResolvedValue({ ok: true, scanResultId: "scan-1" }),
 }));
 
 describe("SettingsClient component (#1333)", () => {
@@ -315,5 +325,144 @@ describe("SettingsClient component (#1333)", () => {
       expect(updateWeeklyDigestPreferenceMock).toHaveBeenCalledWith(false);
       expect(toastErrorMock).toHaveBeenCalledWith("Network error");
     });
+  });
+
+  it("allows toggling baseline scans for a repository (#2011)", async () => {
+    const { updateRepositoryBaselineConfig } = await import("@/lib/actions/baseline");
+    render(
+      <SettingsClient
+        initialWebhookUrl=""
+        initialVoiceAlertsEnabled={false}
+        initialRepositories={[
+          {
+            id: "repo-baseline-1",
+            fullName: "acme/baseline-repo",
+            owner: "acme",
+            publicBadgeEnabled: false,
+            codeScanningEnabled: false,
+            baselineScanEnabled: false,
+            baselineFrequency: "weekly",
+            baselineFileLimit: 50,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Scheduled Baseline Security Scans")).toBeDefined();
+    const toggle = screen.getByLabelText("Toggle baseline scans for acme/baseline-repo");
+    fireEvent.click(toggle);
+
+    await waitFor(() => {
+      expect(updateRepositoryBaselineConfig).toHaveBeenCalledWith("repo-baseline-1", {
+        enabled: true,
+      });
+      expect(toastSuccessMock).toHaveBeenCalledWith("Scheduled baseline scanning enabled.");
+    });
+  });
+
+  it("renders Pull Request Scan Filters and updates draft skip, label skip, and custom label", async () => {
+    updateRepositoryScanSkipSettingsMock
+      .mockResolvedValueOnce({ success: true, skipDrafts: true })
+      .mockResolvedValueOnce({ success: true, skipLabel: "no-sec-scan" })
+      .mockResolvedValueOnce({ success: true, skipLabelEnabled: false });
+
+    render(
+      <SettingsClient
+        initialWebhookUrl=""
+        initialVoiceAlertsEnabled={false}
+        initialRepositories={[
+          {
+            id: "repo-skip",
+            fullName: "acme/skip-repo",
+            owner: "acme",
+            publicBadgeEnabled: false,
+            codeScanningEnabled: false,
+            skipDrafts: false,
+            skipLabelEnabled: true,
+            skipLabel: "skip-secureflow",
+            effectiveSettings: {
+              gateBlockOn: { value: "CRITICAL", source: "built-in", isLocked: false },
+              gateReviewOn: { value: "HIGH", source: "built-in", isLocked: false },
+              minCommentConfidence: { value: "MEDIUM", source: "built-in", isLocked: false },
+              includeDefaults: { value: true, source: "built-in", isLocked: false },
+              skipDrafts: { value: false, source: "built-in", isLocked: false },
+              skipAuthors: { value: [], source: "built-in", isLocked: false },
+            },
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Pull Request Scan Filters")).toBeDefined();
+
+    const skipDraftsToggle = screen.getByLabelText("Skip draft pull requests for acme/skip-repo");
+    fireEvent.click(skipDraftsToggle);
+
+    await waitFor(() => {
+      expect(updateRepositoryScanSkipSettingsMock).toHaveBeenCalledWith("repo-skip", {
+        skipDrafts: true,
+      });
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Draft pull requests will be skipped until ready for review.",
+      );
+    });
+
+    const labelInput = screen.getByLabelText(
+      "Skip label name for acme/skip-repo",
+    ) as HTMLInputElement;
+    fireEvent.change(labelInput, { target: { value: "no-sec-scan" } });
+    fireEvent.click(screen.getByTestId("skip-label-save-repo-skip"));
+
+    await waitFor(() => {
+      expect(updateRepositoryScanSkipSettingsMock).toHaveBeenCalledWith("repo-skip", {
+        skipLabel: "no-sec-scan",
+      });
+      expect(toastSuccessMock).toHaveBeenCalledWith("Skip label updated to 'no-sec-scan'.");
+    });
+
+    const skipLabelToggle = screen.getByLabelText("Skip labeled pull requests for acme/skip-repo");
+    fireEvent.click(skipLabelToggle);
+
+    await waitFor(() => {
+      expect(updateRepositoryScanSkipSettingsMock).toHaveBeenCalledWith("repo-skip", {
+        skipLabelEnabled: false,
+      });
+      expect(toastSuccessMock).toHaveBeenCalledWith("Label-based PR skipping disabled.");
+    });
+  });
+
+  it("disables draft PR skip switch when locked by administrator baseline settings", () => {
+    render(
+      <SettingsClient
+        initialWebhookUrl=""
+        initialVoiceAlertsEnabled={false}
+        initialRepositories={[
+          {
+            id: "repo-locked",
+            fullName: "acme/locked-repo",
+            owner: "acme",
+            publicBadgeEnabled: false,
+            codeScanningEnabled: false,
+            skipDrafts: null,
+            skipLabelEnabled: true,
+            skipLabel: "skip-secureflow",
+            effectiveSettings: {
+              gateBlockOn: { value: "CRITICAL", source: "built-in", isLocked: false },
+              gateReviewOn: { value: "HIGH", source: "built-in", isLocked: false },
+              minCommentConfidence: { value: "MEDIUM", source: "built-in", isLocked: false },
+              includeDefaults: { value: true, source: "built-in", isLocked: false },
+              skipDrafts: { value: true, source: "installation", isLocked: true },
+              skipAuthors: { value: [], source: "built-in", isLocked: false },
+            },
+          },
+        ]}
+      />,
+    );
+
+    const toggle = screen.getByLabelText(
+      "Skip draft pull requests for acme/locked-repo",
+    ) as HTMLButtonElement;
+    expect(toggle.disabled).toBe(true);
+    expect(screen.getByText("Locked")).toBeDefined();
   });
 });

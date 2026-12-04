@@ -3,9 +3,11 @@ import prisma from "@/lib/prisma";
 import { validateOutboundWebhookUrl } from "./outbound-security";
 import {
   computeOutboundWebhookSignature,
+  computeStableDeliveryId,
   OUTBOUND_SIGNATURE_HEADER,
   OUTBOUND_EVENT_HEADER,
   OUTBOUND_EVENT_ID_HEADER,
+  OUTBOUND_DELIVERY_ID_HEADER,
   OUTBOUND_TIMESTAMP_HEADER,
 } from "./outbound-signature";
 import {
@@ -15,6 +17,8 @@ import {
   type OutboundEventEnvelope,
   type MinimalFindingSummary,
 } from "./outbound-types";
+import { getCircuitBreaker, type CircuitBreakerOptions } from "./circuit-breaker";
+import { enqueueToDlq } from "./dlq";
 
 export {
   type OutboundEventType,
@@ -162,16 +166,23 @@ export interface DeliveryOptions {
   fetchFn?: typeof fetch;
   dnsLookup?: (host: string) => Promise<string[]>;
   persistLog?: boolean;
+  skipDlq?: boolean;
+  disableJitter?: boolean;
+  circuitBreakerOptions?: CircuitBreakerOptions;
+  /** Optional explicit stable delivery ID across retries/replays (#2138). */
+  deliveryId?: string;
 }
 
 export interface DeliveryResult {
   success: boolean;
   webhookId: string;
   eventId: string;
+  deliveryId: string;
   event: OutboundEventType;
   statusCode?: number | null;
   error?: string | null;
   attempts: number;
+  circuitBroken?: boolean;
 }
 
 /**
@@ -188,6 +199,7 @@ export async function deliverOutboundWebhook(
   const initialBackoffMs = options.initialBackoffMs ?? 500;
   const fetchFn = options.fetchFn ?? fetch;
   const shouldPersist = options.persistLog !== false;
+  const deliveryId = options.deliveryId || computeStableDeliveryId(webhook.id, envelope.id);
 
   // 1. SSRF pre-flight validation (re-verify URL and DNS right before dispatch)
   const ssrfCheck = await validateOutboundWebhookUrl(webhook.url, {
@@ -218,6 +230,7 @@ export async function deliverOutboundWebhook(
       success: false,
       webhookId: webhook.id,
       eventId: envelope.id,
+      deliveryId,
       event: envelope.event,
       statusCode: null,
       error: errorMsg,
@@ -234,9 +247,60 @@ export async function deliverOutboundWebhook(
     [OUTBOUND_SIGNATURE_HEADER]: signature,
     [OUTBOUND_EVENT_HEADER]: envelope.event,
     [OUTBOUND_EVENT_ID_HEADER]: envelope.id,
+    [OUTBOUND_DELIVERY_ID_HEADER]: deliveryId,
     [OUTBOUND_TIMESTAMP_HEADER]: envelope.timestamp,
     "User-Agent": "SecureFlow-Webhook/1.0",
   };
+
+  // 1b. Circuit Breaker pre-flight health check (#2061)
+  const breaker = getCircuitBreaker(webhook.url, options.circuitBreakerOptions);
+  let permit = breaker.tryAcquire();
+  if (!permit) {
+    const errorMsg = `Delivery quenched: Circuit breaker is OPEN for ${breaker.host}`;
+    if (shouldPersist && prisma?.outboundWebhookDelivery?.create) {
+      try {
+        await prisma.outboundWebhookDelivery.create({
+          data: {
+            webhookId: webhook.id,
+            eventId: envelope.id,
+            event: envelope.event,
+            statusCode: null,
+            error: errorMsg,
+            attempts: 0,
+            deliveredAt: null,
+          },
+        });
+      } catch (dbErr) {
+        console.error("[OutboundWebhook] Failed to persist circuit breaker log:", dbErr);
+      }
+    }
+
+    if (!options.skipDlq) {
+      enqueueToDlq({
+        webhookId: webhook.id,
+        url: webhook.url,
+        secret: webhook.secret,
+        event: envelope.event,
+        envelope,
+        failureReason: errorMsg,
+        statusCode: null,
+        attempts: 0,
+        circuitBroken: true,
+      });
+    }
+
+    return {
+      success: false,
+      webhookId: webhook.id,
+      eventId: envelope.id,
+      deliveryId,
+      event: envelope.event,
+      statusCode: null,
+      error: errorMsg,
+      attempts: 0,
+      circuitBroken: true,
+    };
+  }
 
   let attempts = 0;
   let lastStatusCode: number | null = null;
@@ -244,11 +308,14 @@ export async function deliverOutboundWebhook(
   let delivered = false;
 
   while (attempts < maxAttempts) {
+    if (attempts > 0) {
+      permit = breaker.tryAcquire();
+      if (!permit) break;
+    }
     attempts++;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
       const response = await fetchFn(webhook.url, {
         method: "POST",
         headers,
@@ -262,20 +329,27 @@ export async function deliverOutboundWebhook(
       if (response.ok) {
         delivered = true;
         lastError = null;
+        permit.complete(true);
         break;
       }
 
+      permit.complete(false);
       lastError = `Endpoint answered HTTP ${response.status} ${response.statusText || ""}`.trim();
     } catch (err: any) {
+      permit.complete(false);
       lastError =
         err?.name === "AbortError"
           ? `Request timed out after ${timeoutMs}ms`
           : err?.message || "Network error";
+    } finally {
+      clearTimeout(timer);
     }
 
-    // Wait with exponential backoff before retrying
+    // Wait with exponential backoff with jitter before retrying (#2061)
     if (attempts < maxAttempts && initialBackoffMs > 0) {
-      const delay = initialBackoffMs * Math.pow(2, attempts - 1);
+      const baseDelay = initialBackoffMs * Math.pow(2, attempts - 1);
+      const jitter = options.disableJitter ? 0 : Math.random() * (baseDelay * 0.5);
+      const delay = baseDelay + jitter;
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
@@ -299,14 +373,31 @@ export async function deliverOutboundWebhook(
     }
   }
 
+  // 4. Dead-Letter Queue quarantine on exhausted retry attempts (#2061)
+  if (!delivered && !options.skipDlq) {
+    enqueueToDlq({
+      webhookId: webhook.id,
+      url: webhook.url,
+      secret: webhook.secret,
+      event: envelope.event,
+      envelope,
+      failureReason: lastError || "Exhausted retry attempts",
+      statusCode: lastStatusCode,
+      attempts,
+      circuitBroken: false,
+    });
+  }
+
   return {
     success: delivered,
     webhookId: webhook.id,
     eventId: envelope.id,
+    deliveryId,
     event: envelope.event,
     statusCode: lastStatusCode,
     error: delivered ? null : lastError,
     attempts,
+    circuitBroken: false,
   };
 }
 
@@ -358,6 +449,7 @@ export async function dispatchOutboundWebhooksForUser(
       success: false,
       webhookId: matchingWebhooks[idx].id,
       eventId: "unknown",
+      deliveryId: "unknown",
       event,
       statusCode: null,
       error: r.reason instanceof Error ? r.reason.message : String(r.reason),

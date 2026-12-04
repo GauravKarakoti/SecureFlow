@@ -35,6 +35,14 @@
 
 import { createHmac, timingSafeEqual } from "crypto";
 import { logger } from "@/lib/logger";
+import { isGraceWindowActive, type RotatingSecretConfig } from "@/lib/webhooks/secret-rotation";
+import {
+  consumeWebhookNonce,
+  defaultWebhookReplayStore,
+  deriveWebhookReplayKey,
+  type WebhookReplayStore,
+} from "./webhook-replay-store";
+import { verifyApiKeyWithScope } from "./api-key-scope";
 
 /** Header name used for HMAC-SHA256 signatures. */
 export const SIGNATURE_HEADER = "X-SecureFlow-Signature";
@@ -339,7 +347,13 @@ export function admitWebhookRequest(
   signatureHeader: string | null | undefined,
   timestampHeader: string | null | undefined,
   replayWindowSeconds: number = DEFAULT_REPLAY_WINDOW_SECONDS,
-  options: { allowUnboundLegacySignatures?: boolean } = {},
+  options: {
+    allowUnboundLegacySignatures?: boolean;
+    deliveryId?: string | null;
+    enforceReplayCheck?: boolean;
+    replayStore?: WebhookReplayStore;
+    now?: number;
+  } = {},
 ): { ok: true; scheme: "v1" | "legacy" } | { ok: false; status: number; message: string } {
   // 1. Signature required
   if (!signatureHeader) {
@@ -409,5 +423,86 @@ export function admitWebhookRequest(
     );
   }
 
+  if (options.deliveryId || options.enforceReplayCheck) {
+    const replayKey = deriveWebhookReplayKey(signatureHeader, timestampHeader, options.deliveryId);
+    const replayCheck = consumeWebhookNonce(
+      replayKey,
+      replayWindowSeconds,
+      options.now ?? Date.now(),
+      options.replayStore ?? defaultWebhookReplayStore,
+    );
+    if (!replayCheck.accepted) {
+      return {
+        ok: false,
+        status: 409,
+        message: replayCheck.reason || "Replay detected: duplicate webhook delivery",
+      };
+    }
+  }
+
   return { ok: true, scheme: parsed.scheme };
+}
+
+/**
+ * Dual-key rotation-aware wrapper around {@link admitWebhookRequest}.
+ * Verifies against `primarySecret` first, falling back to `previousSecret`
+ * only while the configured `rotationGraceUntil` window is active.
+ */
+export function admitWebhookRequestWithRotation(
+  payload: SignedPayload,
+  config: RotatingSecretConfig,
+  signatureHeader: string | null | undefined,
+  timestampHeader: string | null | undefined,
+  replayWindowSeconds: number = DEFAULT_REPLAY_WINDOW_SECONDS,
+  options: { allowUnboundLegacySignatures?: boolean; now?: number } = {},
+): ({ ok: true; scheme: "v1" | "legacy" } | { ok: false; status: number; message: string }) & {
+  matchedKey?: "primary" | "previous";
+} {
+  const primaryResult = admitWebhookRequest(
+    payload,
+    config.primarySecret,
+    signatureHeader,
+    timestampHeader,
+    replayWindowSeconds,
+    options,
+  );
+  if (primaryResult.ok) {
+    return { ...primaryResult, matchedKey: "primary" };
+  }
+
+  const now = options.now ?? Date.now();
+  if (config.previousSecret && isGraceWindowActive(config, now)) {
+    const previousResult = admitWebhookRequest(
+      payload,
+      config.previousSecret,
+      signatureHeader,
+      timestampHeader,
+      replayWindowSeconds,
+      options,
+    );
+    if (previousResult.ok) {
+      return { ...previousResult, matchedKey: "previous" };
+    }
+  }
+
+  return primaryResult;
+}
+
+/**
+ * Authorize an inbound API key against a stored SHA-256 digest and required RBAC scope (#2379).
+ */
+export function authorizeApiKeyAccess(
+  rawKey: string,
+  expectedDigestHex: string,
+  grantedScopes: readonly string[],
+  requiredScope: string,
+  expiresAt?: Date | string | null,
+) {
+  return verifyApiKeyWithScope({
+    rawKey,
+    expectedDigestHex,
+    grantedScopes,
+    requiredScope,
+    expiresAt,
+  });
 }

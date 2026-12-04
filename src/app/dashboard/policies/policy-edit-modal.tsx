@@ -1,17 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Edit3,
-  Loader2,
-  Sparkles,
-  AlertCircle,
-  CheckCircle2,
-  AlertTriangle,
-  Minus,
-  TrendingDown,
-  TrendingUp,
-} from "lucide-react";
+import { Edit3, Loader2, Sparkles, AlertCircle, TrendingDown, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,15 +13,17 @@ import {
 } from "@/components/ui/dialog";
 import { editPolicy } from "./actions";
 import { useToast } from "@/hooks/use-toast";
-import { POLICY_SEVERITIES } from "@/lib/policies/versioning";
 import type { PolicyPreviewImpactResult } from "@/lib/policies/preview-impact";
-import { PREVIEW_SEVERITIES } from "@/lib/policies/preview-impact";
+
+const SEVERITY_ROWS = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] as const;
 
 interface PolicyEditModalProps {
   policyId: string;
   policyName: string;
   currentDescription: string;
   currentSeverity: string;
+  currentHelpUrl?: string | null;
+  currentGuidance?: string | null;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -41,16 +33,19 @@ export function PolicyEditModal({
   policyName,
   currentDescription,
   currentSeverity,
+  currentHelpUrl,
+  currentGuidance,
   isOpen,
   onClose,
 }: PolicyEditModalProps) {
   const { toast } = useToast();
   const [description, setDescription] = useState(currentDescription);
   const [severity, setSeverity] = useState(currentSeverity);
+  const [helpUrl, setHelpUrl] = useState(currentHelpUrl ?? "");
+  const [guidance, setGuidance] = useState(currentGuidance ?? "");
   const [isSaving, setIsSaving] = useState(false);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
-  const [previewResult, setPreviewResult] =
-    useState<PolicyPreviewImpactResult | null>(null);
+  const [previewResult, setPreviewResult] = useState<PolicyPreviewImpactResult | null>(null);
 
   const handlePreview = async () => {
     if (!description.trim()) {
@@ -105,12 +100,23 @@ export function PolicyEditModal({
       return;
     }
 
+    if (helpUrl.trim() && !helpUrl.trim().startsWith("https://")) {
+      toast({
+        variant: "destructive",
+        title: "Validation error",
+        description: "Policy help URL must use https:// protocol",
+      });
+      return;
+    }
+
     setIsSaving(true);
     try {
       const res = await editPolicy({
         templateId: policyId,
         description: description.trim(),
         severity,
+        helpUrl: helpUrl.trim() || undefined,
+        guidance: guidance.trim() || undefined,
       });
 
       if (!res.ok) {
@@ -173,7 +179,7 @@ export function PolicyEditModal({
                 onClick={handlePreview}
                 disabled={isPreviewLoading || isSaving || !description.trim()}
                 data-testid="preview-impact-button"
-                className="h-7 text-xs gap-1.5 border-primary/30 hover:border-primary/50 text-primary hover:text-primary hover:bg-primary/10"
+                className="min-h-[44px] text-xs gap-1.5 border-primary/30 hover:border-primary/50 text-primary hover:text-primary hover:bg-primary/10 px-3 py-2"
               >
                 {isPreviewLoading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -190,6 +196,32 @@ export function PolicyEditModal({
               placeholder="Enter policy description..."
               className="w-full bg-zinc-900 border border-white/10 rounded-md p-3 text-sm text-white focus:outline-none focus:ring-1 focus:ring-primary resize-y"
               data-testid="edit-policy-description-input"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-zinc-300">
+              Help URL (How to fix link - must use https://)
+            </label>
+            <input
+              type="url"
+              value={helpUrl}
+              onChange={(e) => setHelpUrl(e.target.value)}
+              placeholder="https://..."
+              className="w-full bg-zinc-900 border border-white/10 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:ring-1 focus:ring-primary"
+              data-testid="edit-policy-help-url-input"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-zinc-300">Short Guidance Text</label>
+            <input
+              type="text"
+              value={guidance}
+              onChange={(e) => setGuidance(e.target.value)}
+              placeholder="Explain how developers should fix violations..."
+              className="w-full bg-zinc-900 border border-white/10 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:ring-1 focus:ring-primary"
+              data-testid="edit-policy-guidance-input"
             />
           </div>
 
@@ -216,7 +248,9 @@ export function PolicyEditModal({
                 >
                   <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-medium">Too little history exists for a meaningful preview</p>
+                    <p className="font-medium">
+                      Too little history exists for a meaningful preview
+                    </p>
                     <p className="text-xs text-zinc-400 mt-1">
                       {previewResult.message ||
                         "No historical scan inputs were found for your repositories. Scans must be completed before an impact preview can be generated."}
@@ -235,7 +269,8 @@ export function PolicyEditModal({
                         </span>
                       </h4>
                       <p className="text-xs text-zinc-400 mt-0.5">
-                        ~{previewResult.totalTokens.toLocaleString()} tokens simulated • Zero database writes • No check runs posted
+                        ~{previewResult.totalTokens.toLocaleString()} tokens simulated • Zero
+                        database writes • No check runs posted
                       </p>
                     </div>
                   </div>
@@ -245,15 +280,15 @@ export function PolicyEditModal({
                     <div className="rounded border border-red-500/20 bg-red-500/5 p-2.5">
                       <div className="text-xs text-zinc-400">New Findings</div>
                       <div className="text-lg font-bold text-red-400 flex items-center gap-1">
-                        <TrendingUp className="w-4 h-4" />
-                        +{previewResult.severityComparison.TOTAL.newCount}
+                        <TrendingUp className="w-4 h-4" />+
+                        {previewResult.severityComparison.TOTAL.newCount}
                       </div>
                     </div>
                     <div className="rounded border border-green-500/20 bg-green-500/5 p-2.5">
                       <div className="text-xs text-zinc-400">Removed</div>
                       <div className="text-lg font-bold text-green-400 flex items-center gap-1">
-                        <TrendingDown className="w-4 h-4" />
-                        -{previewResult.severityComparison.TOTAL.removedCount}
+                        <TrendingDown className="w-4 h-4" />-
+                        {previewResult.severityComparison.TOTAL.removedCount}
                       </div>
                     </div>
                     <div className="rounded border border-white/10 bg-white/5 p-2.5">
@@ -269,8 +304,8 @@ export function PolicyEditModal({
                           previewResult.severityComparison.TOTAL.netChange > 0
                             ? "text-red-400"
                             : previewResult.severityComparison.TOTAL.netChange < 0
-                            ? "text-green-400"
-                            : "text-zinc-300"
+                              ? "text-green-400"
+                              : "text-zinc-300"
                         }`}
                       >
                         {previewResult.severityComparison.TOTAL.netChange > 0
@@ -282,15 +317,18 @@ export function PolicyEditModal({
 
                   {/* Comparison Table */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300">
-                      Severity Comparison
-                    </label>
+                    <div className="flex items-center justify-between text-xs font-semibold text-zinc-300">
+                      <span>Severity Comparison</span>
+                      <span className="sm:hidden text-[10px] font-mono text-zinc-400">
+                        Scroll horizontally &rarr;
+                      </span>
+                    </div>
                     <div className="overflow-x-auto rounded border border-white/10">
                       <table
                         data-testid="severity-comparison-table"
-                        className="w-full text-xs text-left"
+                        className="w-full text-xs text-left min-w-[480px]"
                       >
-                        <thead className="bg-zinc-900 border-b border-white/10 text-zinc-400">
+                        <thead className="sticky top-0 bg-zinc-900 border-b border-white/10 text-zinc-400 z-10">
                           <tr>
                             <th className="py-2 px-3">Severity</th>
                             <th className="py-2 px-3 text-center">Unchanged</th>
@@ -300,7 +338,7 @@ export function PolicyEditModal({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/5 font-mono">
-                          {PREVIEW_SEVERITIES.map((sev) => {
+                          {SEVERITY_ROWS.map((sev) => {
                             const row = previewResult.severityComparison[sev];
                             if (
                               row.unchanged === 0 &&
@@ -322,9 +360,7 @@ export function PolicyEditModal({
                                   {row.removedCount > 0 ? `-${row.removedCount}` : "0"}
                                 </td>
                                 <td className="py-1.5 px-3 text-center font-bold">
-                                  {row.netChange > 0
-                                    ? `+${row.netChange}`
-                                    : row.netChange}
+                                  {row.netChange > 0 ? `+${row.netChange}` : row.netChange}
                                 </td>
                               </tr>
                             );
@@ -411,7 +447,7 @@ export function PolicyEditModal({
               variant="ghost"
               onClick={onClose}
               disabled={isSaving}
-              className="hover:bg-white/10 text-zinc-400 hover:text-white"
+              className="hover:bg-white/10 text-zinc-400 hover:text-white min-h-[44px]"
             >
               Cancel
             </Button>
@@ -419,7 +455,7 @@ export function PolicyEditModal({
               type="submit"
               disabled={isSaving}
               data-testid="save-policy-edit-button"
-              className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground"
+              className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground min-h-[44px]"
             >
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
               Save Changes

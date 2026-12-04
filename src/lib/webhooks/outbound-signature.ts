@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { verifyWithRotationGrace } from "./secret-rotation";
 
 /**
  * Outbound Webhook HMAC-SHA256 Signature & Replay Protection (#1866).
@@ -16,7 +17,21 @@ import crypto from "node:crypto";
 export const OUTBOUND_SIGNATURE_HEADER = "X-SecureFlow-Signature";
 export const OUTBOUND_EVENT_HEADER = "X-SecureFlow-Event";
 export const OUTBOUND_EVENT_ID_HEADER = "X-SecureFlow-Event-Id";
+export const OUTBOUND_DELIVERY_ID_HEADER = "X-SecureFlow-Delivery";
 export const OUTBOUND_TIMESTAMP_HEADER = "X-SecureFlow-Timestamp";
+
+/**
+ * Derives a deterministic, stable delivery identifier for a webhook subscription
+ * and event pair so receivers can deduplicate retried webhook deliveries (#2138).
+ */
+export function computeStableDeliveryId(webhookId: string, eventId: string): string {
+  const digest = crypto
+    .createHash("sha256")
+    .update(`${webhookId}\0${eventId}`)
+    .digest("hex")
+    .slice(0, 32);
+  return `dlv_${digest}`;
+}
 
 /**
  * Generate a cryptographically secure endpoint secret.
@@ -38,21 +53,29 @@ export interface VerifySignatureOptions {
   payload: string;
   signature: string;
   secret: string;
+  previousSecret?: string | null;
+  rotationGraceUntil?: Date | number | string | null;
   timestamp?: string | number | null;
   toleranceSeconds?: number;
 }
 
 /**
  * Verify an incoming webhook signature using constant-time comparison,
- * with optional replay protection check on timestamp.
+ * with optional replay protection check on timestamp and dual-key rotation grace window.
  */
 export function verifyOutboundWebhookSignature({
   payload,
   signature,
   secret,
+  previousSecret,
+  rotationGraceUntil,
   timestamp,
   toleranceSeconds = 300, // 5 minutes default replay window
-}: VerifySignatureOptions): { valid: boolean; reason?: string } {
+}: VerifySignatureOptions): {
+  valid: boolean;
+  reason?: string;
+  matchedKey?: "primary" | "previous" | "none";
+} {
   if (!signature || typeof signature !== "string") {
     return { valid: false, reason: "Missing or invalid signature header." };
   }
@@ -71,6 +94,19 @@ export function verifyOutboundWebhookSignature({
         reason: `Timestamp outside tolerance window (${ageSeconds.toFixed(1)}s > ${toleranceSeconds}s).`,
       };
     }
+  }
+
+  if (previousSecret !== undefined) {
+    const rotationResult = verifyWithRotationGrace(payload, signature, {
+      primarySecret: secret,
+      previousSecret,
+      rotationGraceUntil,
+    });
+    return {
+      valid: rotationResult.valid,
+      matchedKey: rotationResult.matchedKey,
+      reason: rotationResult.reason,
+    };
   }
 
   const expectedSignature = computeOutboundWebhookSignature(payload, secret);
