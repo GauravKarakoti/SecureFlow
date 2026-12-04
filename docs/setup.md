@@ -1,6 +1,6 @@
 # Local Development Setup Guide
 
-This guide walks you through acquiring every credential required to run SecureFlow locally, and maps out the secrets/environment matrix for running specialized CI workflows offline (see [Section 9](#9-specialized-ci-workflows--environment-secrets--local-offline-matrix)).
+Start with [Getting Started](../README.md#-joining-the-resistance-getting-started) to install dependencies and choose between the mock dashboard and a live PR review. This guide explains where to obtain credentials for the features you enable; the specialized CI workflows below are not local setup requirements.
 
 ---
 
@@ -28,10 +28,9 @@ This guide walks you through acquiring every credential required to run SecureFl
    - **Pooled URL** → `DATABASE_POOL_URL`
 3. Set `DB_POOL_MAX=10` (or adjust based on your plan's connection limit).
 
-After setting the URLs, run:
+For local development, set both URLs to the same database. The [Prisma CLI configuration](../prisma.config.ts) prefers `DATABASE_POOL_URL` over `DATABASE_URL`; verify the target before running migrations. After installing dependencies and starting PostgreSQL, run:
 
 ```bash
-npm run db:gen
 npm run db:migrate
 npm run db:seed
 ```
@@ -161,7 +160,7 @@ AUTH_URL="http://localhost:9002"
 
 ## 5. Redis (`REDIS_URL`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`)
 
-Redis is optional for local development. Leave all three blank if you don't need caching/rate-limiting locally.
+The mock dashboard does not need a queue worker. For a live queued PR scan, set `REDIS_URL` to a Redis endpoint reachable by both the web server and the worker, then run `npm run worker` in a second terminal. The Upstash REST credentials are not a substitute for the BullMQ connection. Omit unused Redis URL variables rather than assigning empty strings.
 
 **For production or if your feature branch requires it:**
 
