@@ -78,10 +78,31 @@ export function NotificationsDropdown() {
   };
 
   useEffect(() => {
-    queueMicrotask(loadNotifications);
-    // Poll every 30 seconds for background refresh
-    const interval = setInterval(loadNotifications, 30_000);
-    return () => clearInterval(interval);
+    let lastFetchedAt = 0;
+    const POLL_INTERVAL_MS = 120_000;
+    const MIN_REFETCH_GAP_MS = 30_000;
+
+    const fetchIfVisible = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      lastFetchedAt = Date.now();
+      void loadNotifications();
+    };
+
+    queueMicrotask(fetchIfVisible);
+    // Poll every 2 minutes while the tab is visible
+    const interval = setInterval(fetchIfVisible, POLL_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden && Date.now() - lastFetchedAt >= MIN_REFETCH_GAP_MS) {
+        fetchIfVisible();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, []);
 
   const handleOpenChange = (open: boolean) => {

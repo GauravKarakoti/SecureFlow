@@ -558,7 +558,9 @@ export async function verifyGithubWebhookSourceIp(
     };
   }
 
-  if (!schedulerTimer) {
+  // In serverless environments (e.g. Vercel), getWebhookIpAllowlist refreshes on-demand
+  // when stale; avoid spinning up a background setInterval timer per instance.
+  if (!schedulerTimer && process.env.VERCEL !== "1") {
     startWebhookIpAllowlistScheduler({ ...options, eagerRefresh: false });
   }
 
