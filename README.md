@@ -64,7 +64,7 @@ Featured in Nexus Spring of Code
 
 ---
 
-SecureFlow integrates directly with GitHub via a GitHub App and webhooks. Every time a Pull Request is opened or updated, **The Professor** — SecureFlow's AI mastermind — extracts the code diff, runs it through Groq's LLM (GPT-OSS-20B), and returns actionable security findings with AI-written explanations and remediation steps, all visible on a centralized Mission Control dashboard.
+SecureFlow reviews changes to GitHub pull requests before merge. Its GitHub App receives webhook events, runs deterministic security checks and AI-assisted analysis, and reports findings on the pull request and in the Mission Control dashboard. See the [architecture guide](./docs/architecture.md) for the scan pipeline.
 
 Think of every Pull Request as a member of the crew trying to get into **The Vault** (your codebase). The Professor checks their credentials at the door — no leaked keys, no sloppy code, no breaches on his watch.
 
@@ -87,7 +87,7 @@ With the SecureFlow GitHub App installed on the club's repository, the review wo
 
 ### 🤖 AI-Powered Detection
 
-Uses Groq's GPT-OSS-20B to detect hardcoded secrets, vulnerabilities, and misconfigurations in your code.
+Pattern-based checks flag known secret formats and risky configuration. Model-assisted analysis adds findings, explanations, and suggested fixes for reviewers to evaluate; Groq is the default hosted provider.
 
 ### ⚡ Real-time Scanning
 
@@ -403,9 +403,9 @@ SecureFlow/
 
 Make sure you have the following installed depending on which components you want to run:
 
-- **[Node.js v20+](https://nodejs.org/)** (includes `npm`; monorepo workspaces use a single root `package-lock.json`)
+- **[Node.js 22 (latest 22.x patch)](https://nodejs.org/)** (matches `.nvmrc` and CI; includes `npm`; monorepo workspaces use a single root `package-lock.json`)
 - **Database** (choose one):
-  - **Quickstart UI / Test Mode**: No database needed (`ALLOW_MOCK_AUTH=true` / Vitest mocks / offline Playwright flags)
+  - **Quickstart UI / Test Mode**: No database needed (use the mock database and login flags in Option A)
   - **Local Docker Stack**: [Docker Desktop](https://www.docker.com/) (provisions PostgreSQL 16 and Redis 7 automatically)
   - **Managed or Native PostgreSQL**: Local [PostgreSQL](https://www.postgresql.org/) or cloud DB ([Neon](https://neon.tech) / [Supabase](https://supabase.com))
 - **[Groq API Key](https://console.groq.com/)** _(free tier available — optional when testing offline or using local Ollama/vLLM via `AI_PROVIDER=ollama`)_
@@ -423,10 +423,10 @@ Fork the repository on GitHub first (or clone upstream directly), then install a
 ```bash
 git clone https://github.com/YOUR_USERNAME/SecureFlow.git
 cd SecureFlow
-npm install
+npm ci --legacy-peer-deps
 ```
 
-> `npm install` installs packages across all npm workspaces (`packages/cli`, `packages/api-client`, `forge/SecureFlow`) and runs `postinstall` (`npm run db:gen && npm run client:generate`) automatically so Prisma Client and `@secureflow/api-client` are ready immediately.
+> The CI install command uses the checked-in lockfile, installs packages across all npm workspaces (`packages/cli`, `packages/api-client`, `forge/SecureFlow`) and runs `postinstall` (`npm run db:gen && npm run client:generate`) automatically so Prisma Client and `@secureflow/api-client` are ready immediately.
 
 ---
 
@@ -437,6 +437,8 @@ Copy the sample environment file:
 ```bash
 cp .env.example .env
 ```
+
+For GitHub.com, remove the example enterprise overrides (`GITHUB_API_URL` and `GITHUB_WEB_URL`). Remove unused empty `REDIS_URL=` and `UPSTASH_REDIS_REST_URL=` lines: the environment validator expects valid URLs when these variables are present.
 
 Generate a random NextAuth session secret and paste it into `AUTH_SECRET` in `.env`:
 
@@ -463,11 +465,14 @@ AUTH_URL="http://localhost:9002"
 NEXT_PUBLIC_APP_URL="http://localhost:9002"
 NEXT_PUBLIC_MOCK_AUTH=true
 ALLOW_MOCK_AUTH=true
+NEXT_PUBLIC_MOCK_DB=true
 ```
+
+The login flags supply a test session; the database flag selects in-memory fixtures. Keep these flags local. Skip Steps 3 and 4 and the worker: run `npm run dev`, open [the login page](http://localhost:9002/login), use mock login, and inspect a sample finding at `/dashboard/findings`. This does not scan a real PR.
 
 #### Option B — Full Live Setup (Real GitHub App, DB & LLM Scans)
 
-Replace the placeholders above with real credentials by following Steps 3–4 below and setting `NEXT_PUBLIC_MOCK_AUTH=false` and `ALLOW_MOCK_AUTH=false`. See [Environment Variables Reference](#-environment-variables-reference) and [Local Development Setup Guide](./docs/setup.md) for every variable.
+Replace the placeholders above with real credentials by following Steps 3–4 below and turning off all three mock flags. For the default AI provider, create a key in the [Groq console](https://console.groq.com/) and set `GROQ_API_KEY`. For alternative inference backends see [local inference](./docs/local-inference.md); the current server validator still requires a nonempty `GROQ_API_KEY` field. See [Environment Variables Reference](#-environment-variables-reference) and [Local Development Setup Guide](./docs/setup.md) for every variable.
 
 ---
 
@@ -497,13 +502,14 @@ Required only when connecting real GitHub repositories and live PR webhook scann
 
 ### 4. Database & Redis Setup
 
-**Option A — Docker Compose Postgres + Redis (Recommended for Local Dev):**
+**Option A — PostgreSQL and Redis with Docker (Recommended for Local Dev):**
 
 ```bash
-docker compose up -d db redis
+docker compose up -d db
+docker run --rm -d --name secureflow-dev-redis -p 127.0.0.1:6379:6379 redis:7-alpine
 ```
 
-Match `.env` with the Compose services:
+Compose publishes PostgreSQL on port 5432 but does not publish Redis to the host. The second command runs Redis on loopback for the host-run app and worker; skip it if you already have a reachable Redis instance. Match your local `.env` to those services:
 
 ```env
 DATABASE_URL="postgresql://secureflow:secureflow@localhost:5432/secureflow"
@@ -523,25 +529,12 @@ DATABASE_URL="postgresql://postgres:yourpassword@localhost:5432/secureflow"
 DATABASE_POOL_URL="postgresql://postgres:yourpassword@localhost:5432/secureflow"
 ```
 
-**Option C — Production Serverless with Connection Pooling (Neon / PgBouncer):**
-
-```env
-# Direct connection string (used by Prisma CLI migrations & fallback)
-DATABASE_URL="postgresql://neondb_owner:pass@ep-direct.c-9.us-east-1.aws.neon.tech/neondb?sslmode=verify-full"
-
-# Pooled query string (recommended for serverless Next.js routes)
-DATABASE_POOL_URL="postgresql://neondb_owner:pass@ep-pooler.c-9.us-east-1.aws.neon.tech/neondb?sslmode=verify-full"
-
-DB_POOL_MAX=10
-```
-
-> 💡 **Why two database URLs?** SecureFlow uses `DATABASE_POOL_URL` for application runtime queries via `@prisma/adapter-pg` while Prisma CLI migrations use the direct `DATABASE_URL`.
+For native PostgreSQL, also set `REDIS_URL` to a reachable Redis instance for queued scans. For hosted databases, see the [setup guide](./docs/setup.md); for production, see [deployment](./docs/deployment.md). Set both database URLs to the same local development database: [Prisma CLI configuration](./prisma.config.ts) prefers `DATABASE_POOL_URL` when set.
 
 **Apply database schema and seed default security policies:**
 
 ```bash
-npm run db:gen      # Generate Prisma Client
-npm run db:migrate  # Apply Prisma migrations to DATABASE_URL
+npm run db:migrate  # Apply migrations to the local development database
 npm run db:seed     # Seed default security policy templates
 ```
 
@@ -565,7 +558,7 @@ Open **[http://localhost:9002](http://localhost:9002)** in your browser:
 
 1. Verify backend health at **[http://localhost:9002/api/health](http://localhost:9002/api/health)**.
 2. Sign in on `/login` (with **GitHub OAuth**, or one-click **Mock Login** when Mock Mode is enabled).
-3. Complete the onboarding checklist on `/dashboard` / `/setup`: connect your GitHub App installation, verify a signed test webhook ping, enable policies under `/dashboard/policies`, and open a Pull Request to trigger an automated scan.
+3. Complete the onboarding checklist on `/dashboard` / `/setup`: connect your GitHub App installation, verify a signed test webhook ping, enable policies under `/dashboard/policies`, and open or update a pull request in the installed repository. Read the SecureFlow check and PR comment on GitHub, then inspect the result under `/dashboard/findings`.
 
 **Optional — Genkit AI dev inspector** (for debugging AI explanation flows):
 
@@ -785,7 +778,7 @@ See [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`docs/setup.md`](./docs/setup.md
 | Variable                  | Required | Description                                                                                               |
 | ------------------------- | -------- | --------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`            | ✅       | PostgreSQL connection string (Direct/Standard)                                                            |
-| `DATABASE_POOL_URL`       | ⬜       | Recommended for production serverless connection pooler (PgBouncer/Neon Pooler)                           |
+| `DATABASE_POOL_URL`       | ✅       | Set to the same URL as `DATABASE_URL` for local PostgreSQL.                                               |
 | `DB_POOL_MAX`             | ⬜       | Max connections per serverless function instance (default: 10)                                            |
 | `GROQ_API_KEY`            | ✅       | API key from [console.groq.com](https://console.groq.com)                                                 |
 | `AI_PROVIDER`             | ⬜       | AI provider for remediation & explanations: `groq` (default), `ollama`, `vllm`, `openai`, `custom`        |
