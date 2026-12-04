@@ -1136,7 +1136,6 @@ export {
   OBFUSCATION_RULE_IDS,
   MIN_BLOB_LENGTH,
   LOCKFILE_NAMES,
-  isLockfile,
 } from "@/lib/rules/obfuscation-rules";
 export {
   runOutboundSecurityRules,

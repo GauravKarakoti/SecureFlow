@@ -431,7 +431,10 @@ describe("Integration: Scan Resilience & Failure Injection (#2103)", () => {
         };
       });
 
-      const { result } = await executeWithFallbackAndRetry(mockOperation, {
+      const { result } = await executeWithFallbackAndRetry<{
+        explanation: string;
+        remediation: string;
+      }>(mockOperation, {
         primaryModel,
         fallbackModels: [secondaryModel],
         retryConfig: { maxRetriesPerModel: 1, initialDelayMs: 5, jitter: false, timeoutMs: 100 },

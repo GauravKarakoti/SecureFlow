@@ -65,14 +65,13 @@ describe("Prototype Pollution & Unsafe Merge Rules (CWE-1321)", () => {
 
     const directDiffFindings = scanChangedFileForPrototypePollution({
       filename: "src/merge.ts",
-      status: "modified",
       patch,
     });
     expect(directDiffFindings).toHaveLength(1);
     expect(directDiffFindings[0].matchedSignatures).toContain("CWE-1321");
 
     const viaPatternRules = runPatternSecurityRules([
-      { filename: "src/merge.ts", status: "modified", patch },
+      { filename: "src/merge.ts", patch },
     ]);
     expect(viaPatternRules.some((f) => f.type === "Prototype Pollution")).toBe(true);
   });

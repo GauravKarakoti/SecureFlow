@@ -572,7 +572,7 @@ describe("Streaming Flows & Resilience Red-Team Regression Suite (#1949)", () =>
     const safeOutcome = await executeWithFallbackAndRetry(
       async (model) => {
         if (model === "mock-primary-model") {
-          throw new CircuitBreakerError("mock-primary-model", new Date(Date.now() + 60_000));
+          throw new CircuitBreakerError("mock-primary-model");
         }
         return `handled-by:${model}`;
       },

@@ -8,10 +8,6 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  updateChatWebhook,
-  getChatWebhookStatus,
-  testChatWebhook,
-  type ChatWebhookStatus,
   updateSlackWebhook,
   updateTeamsWebhook,
   updateVoiceAlerts,
@@ -21,11 +17,7 @@ import {
   updateRepositoryCodeScanning,
   updateRepositoryPresets,
   updateRepositoryScanSkipSettings,
-  updateWeeklyDigestPreference,
-  updateNotificationPreferences,
-  type RepoBadgeSetting,
-  type ApiTokenItem,
-  type NotificationPreferencesDto,
+  updateWeeklyDigestPreference
 } from "@/lib/actions/settings";
 import { FRAMEWORK_PRESETS } from "@/lib/policies/presets";
 import {
@@ -34,13 +26,11 @@ import {
   Volume2,
   Send,
   Shield,
-  ShieldAlert,
   AlertTriangle,
   Copy,
   Mail,
   Bell,
   Play,
-  RotateCw,
   Calendar,
   Lock,
   Sliders,
@@ -56,8 +46,15 @@ import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useTranslations } from "@/components/i18n-provider";
 import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
-import { type OutboundWebhookView } from "@/lib/actions/settings";
+import type { 
+  OutboundWebhookView,
+  RepoBadgeSetting,
+  ApiTokenItem,
+  ChatWebhookStatus
+} from "@/lib/actions/settings-types";
 import { type ChatAlertChannelView } from "@/lib/actions/chat-alert-channels";
+import { updateNotificationPreferences } from "@/lib/actions/notifications";
+import { NotificationPreferencesDto } from "@/lib/notifications/format";
 
 const subscribeToOrigin = () => () => {};
 const getBrowserOrigin = () => window.location.origin;
@@ -148,7 +145,7 @@ export default function SettingsClient({
   const [isNotifPending, startNotifTransition] = useTransition();
 
   const handleNotifPrefToggle = (key: keyof NotificationPreferencesDto, checked: boolean) => {
-    setNotifPrefs((prev) => ({ ...prev, [key]: checked }));
+    setNotifPrefs((prev: any) => ({ ...prev, [key]: checked }));
     startNotifTransition(async () => {
       try {
         const res = await updateNotificationPreferences({ [key]: checked });
@@ -156,7 +153,7 @@ export default function SettingsClient({
           toast.success("Notification preferences updated.");
         } else {
           toast.error(res.error || "Failed to update notification preferences.");
-          setNotifPrefs((prev) => ({ ...prev, [key]: !checked }));
+          setNotifPrefs((prev: any) => ({ ...prev, [key]: !checked }));
         }
       } catch (e: any) {
         toast.error(e.message || "Failed to update notification preferences.");

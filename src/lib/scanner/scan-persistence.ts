@@ -33,8 +33,7 @@ import type { ScanFinding } from "@/lib/armor/scanner";
 import { normalizeFindingTypeEnum, normalizePolicyDecisionEnum } from "@/lib/finding-taxonomy";
 import { toStoredSeverity, totalRiskScore } from "@/lib/severity";
 import { resolveCwe } from "@/lib/cwe";
-import { encryptFinding } from "@/lib/security/finding-encryption";
-import { importSarifFindings, type SarifLogDocument } from "./sarif-importer";
+import { encryptText, getActiveKeyId, isFindingEncryptionEnabled } from "@/lib/security/finding-encryption";
 
 /** The `PolicyDecision` members, mirroring `prisma/schema.prisma`. */
 export type StoredPolicyDecision = "PASS" | "REVIEW" | "BLOCK";
@@ -372,23 +371,39 @@ export function progressPercent(scannedFiles: number, totalFiles: number): numbe
   return Math.min(100, Math.max(0, Math.round((scannedFiles / totalFiles) * 100)));
 }
 
-/**
- * Ingest a SARIF 2.1.0 document and map normalized findings to `EnrichedScanFinding[]`
- * compatible with SecureFlow's scan persistence pipeline.
- */
-export function convertSarifLogToScanFindings(
-  input: string | SarifLogDocument,
-): EnrichedScanFinding[] {
-  return importSarifFindings(input).map((item) => ({
-    type: item.type,
-    severity: item.severity === "INFO" ? "LOW" : item.severity,
-    description: `[${item.toolName}:${item.ruleId}] ${item.description}`,
-    fileLocation: item.fileLocation,
-    lineStart: item.lineStart,
-    lineEnd: item.lineEnd,
-    fingerprint: item.fingerprint,
-    matchedSignatures: [item.ruleId, ...item.cweTags],
-    explanation: item.description,
-    remediation: item.helpUri ? `See guidance: ${item.helpUri}` : undefined,
-  }));
+export function encryptFinding<
+  T extends {
+    codeSnippet?: string | null;
+    explanation?: string | null;
+    encryptionKeyId?: string | null;
+    [key: string]: unknown;
+  },
+>(
+  finding: T,
+  options?: { keyId?: string; force?: boolean },
+): T & { encryptionKeyId: string | null } {
+  if (!finding) {
+    return { ...(finding as T), encryptionKeyId: null };
+  }
+
+  const shouldEncrypt = options?.force || isFindingEncryptionEnabled();
+  if (!shouldEncrypt) {
+    return {
+      ...finding,
+      encryptionKeyId: finding.encryptionKeyId ?? null,
+    };
+  }
+
+  const keyId = options?.keyId ?? getActiveKeyId();
+  const encryptedSnippet =
+    finding.codeSnippet !== undefined ? encryptText(finding.codeSnippet, { keyId }) : undefined;
+  const encryptedExplanation =
+    finding.explanation !== undefined ? encryptText(finding.explanation, { keyId }) : undefined;
+
+  return {
+    ...finding,
+    ...(encryptedSnippet !== undefined ? { codeSnippet: encryptedSnippet } : {}),
+    ...(encryptedExplanation !== undefined ? { explanation: encryptedExplanation } : {}),
+    encryptionKeyId: keyId,
+  };
 }
