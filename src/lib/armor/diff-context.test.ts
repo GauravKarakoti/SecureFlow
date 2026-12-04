@@ -1,14 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   parseUnifiedPatch,
-  renderNumberedLines,
   renderDiffWithContext,
-  renderNumberedLinesWithContext,
   changedLineNumbers,
-  estimateDiffTokens,
-  DEFAULT_CONTEXT_LINES,
-  MAX_CONTEXT_LINES,
-  MIN_CONTEXT_LINES,
+  estimateDiffTokens
 } from "./diff";
 
 const patch = (...lines: string[]) => lines.join("\n");

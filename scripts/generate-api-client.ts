@@ -85,7 +85,8 @@ export function generateTypeScriptFromOpenApi(yamlContent: string): string {
   lines.push("export interface paths {");
   for (const [pathStr, pathItem] of Object.entries(paths) as [string, any][]) {
     lines.push(`  "${pathStr}": {`);
-    for (const [method, op] of Object.entries(pathItem)) {
+    for (const [method, rawOp] of Object.entries(pathItem)) {
+      const op = rawOp as Record<string, any>;
       if (
         !["get", "post", "put", "patch", "delete", "options", "head"].includes(method.toLowerCase())
       ) {
@@ -175,12 +176,13 @@ export function generateTypeScriptFromOpenApi(yamlContent: string): string {
   // 3. Operations map
   lines.push("export interface operations {");
   for (const [pathStr, pathItem] of Object.entries(paths) as [string, any][]) {
-    for (const [method, op] of Object.entries(pathItem)) {
+    for (const [method, rawOp] of Object.entries(pathItem)) {
+      const op = rawOp as Record<string, any>;
       if (
         ["get", "post", "put", "patch", "delete", "options", "head"].includes(
           method.toLowerCase(),
         ) &&
-        op.operationId
+        op?.operationId
       ) {
         lines.push(`  "${op.operationId}": paths["${pathStr}"]["${method.toLowerCase()}"];`);
       }

@@ -225,7 +225,7 @@ async function fetchAuditExportBatch(
 
   const last = rows[rows.length - 1];
   return {
-    rows: rows.map((row) => toAuditExportRow(row)),
+    rows: rows.map((row: any) => toAuditExportRow(row)),
     nextCursor: last ? { timestamp: new Date(last.timestamp), id: last.id } : null,
   };
 }

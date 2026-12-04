@@ -3,7 +3,7 @@ import { createHmac } from "crypto";
 
 const { mockAddWebhookJob, mockAfter, mockScanJobs, mockWebhookEvents, mockWebhookDlq } =
   vi.hoisted(() => ({
-    mockAddWebhookJob: vi.fn(async () => {}),
+    mockAddWebhookJob: vi.fn<(...args: any[]) => Promise<void>>(async () => {}),
     mockAfter: vi.fn(),
     mockScanJobs: [] as any[],
     mockWebhookEvents: new Set<string>(),

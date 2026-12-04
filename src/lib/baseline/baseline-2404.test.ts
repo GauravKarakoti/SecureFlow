@@ -252,7 +252,7 @@ describe("Baseline Repository Scanning (#2404)", () => {
       expect(res.findingsFound).toBeGreaterThanOrEqual(1);
       expect(res.findings[0].source).toBe("BASELINE");
       expect(res.findings[0].tag).toBe("BASELINE");
-      expect(res.findings[0].isBaseline).toBe(true);
+      expect((res.findings[0] as { isBaseline?: boolean }).isBaseline).toBe(true);
       const createCall = mockDb.scanResult.create.mock.calls[0][0];
       expect(createCall.data.scanType).toBe("BASELINE");
       expect(createCall.data.findings.create[0].source).toBe("BASELINE");

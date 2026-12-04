@@ -243,6 +243,7 @@ export async function batchReplayDlq(
           success: false,
           webhookId: "unknown",
           eventId: "unknown",
+          deliveryId: `dlq_replay_${id}`,
           event: "scan.completed",
           error: err?.message || String(err),
           attempts: 0,
