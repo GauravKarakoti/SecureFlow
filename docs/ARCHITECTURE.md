@@ -8,6 +8,7 @@ Every module, class, function, and database table name documented here matches t
 
 ## Table of Contents
 
+- [MVP: Review one GitHub pull request](#mvp-review-one-github-pull-request)
 - [1. System Topology & Component Responsibilities](#1-system-topology--component-responsibilities)
   - [1.1 SecureFlow CLI (`packages/cli/`)](#11-secureflow-cli-packagescli)
   - [1.2 GitHub Actions CI Integration](#12-github-actions-ci-integration)
@@ -29,6 +30,35 @@ Every module, class, function, and database table name documented here matches t
 - [8. Key Source File Directory](#8-key-source-file-directory)
 
 ---
+
+## MVP: Review one GitHub pull request
+
+The MVP described here is a **subset of the existing product**: a maintainer can review a security finding on a pull request and check the author's revision before merging. Local CLI scans, the standalone GitHub Action, non-GitHub integrations, and organization-wide reporting are outside this scope, not missing features.
+
+1. **Connect.** The maintainer signs in with GitHub through [Auth.js](../src/auth.config.ts) and gives the SecureFlow GitHub App access to the repository. Sign-in identifies the dashboard user; the app installation authorizes repository operations.
+2. **Scan.** Opening or updating a pull request triggers a signed webhook. The Next.js handler verifies the delivery and normally enqueues it in BullMQ (Redis). A [background worker](../src/lib/queue/worker.ts) processes the scan outside the webhook request, so GitHub need not wait for analysis.
+3. **Review.** The scanner checks the diff for secrets and other findings, masks detected secrets before model analysis, and evaluates the policy gate. The AI layer uses [Genkit and a configurable provider](../src/ai/genkit.ts), such as Groq. The service records results through Prisma in PostgreSQL and reports back through GitHub's check runs and PR comments.
+4. **Verify.** The maintainer checks the finding, requests a correction, and reviews the check for the new commit after the author pushes it. In the Next.js/React dashboard, `/dashboard/repositories` lists repositories, `/dashboard/pull-requests/[id]` shows an individual PR, and `/dashboard/findings` lists findings for review.
+
+```mermaid
+flowchart LR
+    GH[GitHub PR] -->|Signed webhook| API[Next.js handler]
+    API --> Q[BullMQ / Redis] --> W[Scan worker]
+    W <-->|Masked input and analysis| AI[AI provider]
+    W -->|Check and comment| GH
+    W -->|Prisma| DB[(PostgreSQL)]
+    DB --> UI[Next.js dashboard]
+```
+
+**Core data.** In the [Prisma schema](../prisma/schema.prisma), a user's `Repository` has many `PullRequest` records. Each PR can have multiple `ScanResult` records, so a rescan need not overwrite the previous verdict. Each result stores a policy decision, an optional head commit SHA, and zero or more `Finding` records with severity and file location. A `ScanJob` tracks processing status separately from the security verdict.
+
+**Core HTTP entry points:**
+
+- [`POST /api/repositories/sync`](../src/app/api/repositories/sync/route.ts) synchronizes repository information for the signed-in user; it does not install the GitHub App.
+- [`POST /api/webhooks/github`](../src/app/api/webhooks/github/route.ts) accepts signed GitHub events and dispatches eligible PRs for scanning.
+- [`GET /api/findings`](../src/app/api/findings/route.ts) returns a paginated list scoped to the caller's repositories, with filters such as severity and repository ID.
+
+**Sponsor tools and credits.** None of the candidates listed in [issue #2220](https://github.com/GauravKarakoti/SecureFlow/issues/2220) is a documented dependency or planned integration for this workflow. The existing provider and library acknowledgments are in the [project credits](../README.md#-ai-assistance--third-party-credits).
 
 ## 1. System Topology & Component Responsibilities
 
