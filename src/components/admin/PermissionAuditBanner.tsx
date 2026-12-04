@@ -78,7 +78,7 @@ export default function PermissionAuditBanner({
           </div>
         </div>
         <Link
-          href="/docs/permissions.md"
+          href="https://secureflow-docs.netlify.app/permissions"
           className="text-xs text-emerald-800 dark:text-emerald-400 hover:text-emerald-950 dark:hover:text-emerald-300 underline font-medium shrink-0 flex items-center gap-1"
         >
           View Matrix
@@ -118,7 +118,7 @@ export default function PermissionAuditBanner({
           </div>
         </div>
         <Link
-          href="/docs/permissions.md"
+          href="https://secureflow-docs.netlify.app/permissions"
           className="text-xs underline font-medium hover:opacity-80 shrink-0 flex items-center gap-1"
         >
           Permissions Matrix
