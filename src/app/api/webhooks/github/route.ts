@@ -312,6 +312,10 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     }
 
     const event = req.headers.get("x-github-event");
+    const parsedInstallationId =
+      (parsed.payload as any)?.installation?.id != null
+        ? String((parsed.payload as any).installation.id)
+        : null;
 
     // 7. Dispatch — now that the delivery is known to be genuine and new.
     if (event === "ping") {
@@ -322,6 +326,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
         deliveryId,
         eventType: "ping",
         repository: (parsed.payload as any)?.repository?.full_name ?? null,
+        installationId: parsedInstallationId,
         outcome: "ignored",
         reasonCode: WEBHOOK_REASON_CODES.PING,
       });
@@ -569,6 +574,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       eventType: event || "unknown",
       action: (parsed.payload as any)?.action ?? null,
       repository: (parsed.payload as any)?.repository?.full_name ?? null,
+      installationId: parsedInstallationId,
       outcome: "queued",
       reasonCode: WEBHOOK_REASON_CODES.QUEUED,
     });
