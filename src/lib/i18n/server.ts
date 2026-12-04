@@ -18,7 +18,7 @@ import { createTranslator } from "./messages";
  * Safely handles unit-test or static-build contexts where `next/headers` or
  * `prisma.user` mocks are absent.
  */
-export async function getRequestLocale(): Promise<Locale> {
+export async function getRequestLocale(existingSession?: any): Promise<Locale> {
   try {
     const { cookies } = await import("next/headers");
     const cookieStore = await cookies();
@@ -31,7 +31,7 @@ export async function getRequestLocale(): Promise<Locale> {
   }
 
   try {
-    const session = await auth();
+    const session = existingSession !== undefined ? existingSession : await auth();
     const sessionLocale = (session?.user as { preferredLocale?: string | null } | undefined)
       ?.preferredLocale;
     if (sessionLocale && isSupportedLocale(sessionLocale)) {

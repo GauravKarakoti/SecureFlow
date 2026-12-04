@@ -18,12 +18,18 @@ import {
 import Image from "next/image";
 import { LoginButton } from "@/components/ui/login-button";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { unstable_cache } from "next/cache";
 import InteractiveDemo from "@/components/landing/InteractiveDemo";
 import { getLandingStats } from "@/lib/metrics/landing-stats";
 import { ScrollToTop } from "@/components/scroll-to-top/ScrollToTop";
 import { Footer } from "@/components/footer";
 
 export const dynamic = "force-dynamic";
+
+const getCachedLandingStats = unstable_cache(() => getLandingStats(), ["landing-stats"], {
+  revalidate: 60,
+  tags: ["landing-stats"],
+});
 
 // Published packages linked from the navbar (#2170). Labels are icon-only below xl,
 // so each link carries its own accessible name.
@@ -45,7 +51,7 @@ const packageLinks = [
 ];
 
 export default async function LandingPage() {
-  const stats = await getLandingStats();
+  const stats = await getCachedLandingStats();
   const { prsCount, secretsCount, reposCount, scanAverage } = stats;
 
   return (

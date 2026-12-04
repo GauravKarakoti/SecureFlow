@@ -59,7 +59,7 @@ export async function GET(req?: NextRequest) {
           teardown();
           return;
         }
-        intervalId = setInterval(sendReport, 10_000);
+        intervalId = setInterval(sendReport, 30_000);
       },
       cancel() {
         closed = true;

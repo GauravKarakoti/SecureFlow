@@ -30,7 +30,7 @@ const LOAD_FAILURE_MESSAGE = "Failed to load leaderboard data";
  * with a shorter read timeout; a comment line keeps it warm without being
  * delivered to the client as a message.
  */
-const HEARTBEAT_INTERVAL_MS = 15_000;
+const HEARTBEAT_INTERVAL_MS = 45_000;
 
 /**
  * GET /api/leaderboard

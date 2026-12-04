@@ -30,8 +30,9 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Fetch the session on the server to prevent client-side loading flickers
-  const [session, locale] = await Promise.all([auth(), getRequestLocale()]);
+  // Fetch the session once on the server and reuse it for locale resolution
+  const session = await auth();
+  const locale = await getRequestLocale(session);
 
   return (
     <html lang={locale} suppressHydrationWarning>
@@ -51,7 +52,7 @@ export default async function RootLayout({
       </head>
       <body className="font-body antialiased selection:bg-primary/30 selection:text-primary">
         {/* 4. Wrap your app in the SessionProvider and I18nProvider */}
-        <SessionProvider session={session}>
+        <SessionProvider session={session} refetchOnWindowFocus={false}>
           <I18nProvider initialLocale={locale}>
             <ThemeProvider>{children}</ThemeProvider>
             <Toaster />
