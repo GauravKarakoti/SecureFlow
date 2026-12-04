@@ -31,6 +31,7 @@ Featured in Nexus Spring of Code
 <details>
 <summary><b>Click to expand</b></summary>
 
+- [Security review for a student coding club](#security-review-for-a-student-coding-club)
 - [🌟 The Crew's Abilities (Features)](#-the-crews-abilities-features)
 - [⚡ GitHub Action (CI/CD Integration)](#-github-action-cicd-integration)
 - [🧠 The Blueprint (How It Works)](#-the-blueprint-how-it-works)
@@ -68,6 +69,19 @@ SecureFlow integrates directly with GitHub via a GitHub App and webhooks. Every 
 Think of every Pull Request as a member of the crew trying to get into **The Vault** (your codebase). The Professor checks their credentials at the door — no leaked keys, no sloppy code, no breaches on his watch.
 
 [Forge Site - Expires 25 Feb, 2027](https://one-atlas-kizk.atlassian.net)
+
+## Security review for a student coding club
+
+**Who it's for:** Consider Maya, a student maintainer who reviews classmates' pull requests for a college coding club's website. She knows the codebase but isn't a security specialist. When she requests a change, she wants to point the author to the risky line and explain why it matters.
+
+**Core problem:** A contribution that makes the website work as intended can still introduce a hardcoded API key. Maya needs to catch that mistake before merging and verify that the author's revision no longer includes the key.
+
+With the SecureFlow GitHub App installed on the club's repository, the review works as follows:
+
+1. A club member opens a pull request. SecureFlow scans the changes and posts its report on the pull request.
+2. Maya reads the finding, checks the flagged line against the diff, and asks the author to remove the hardcoded key. If the key is real, the club also revokes or rotates it; removing it from the diff does not make it safe to reuse.
+3. The author updates the pull request. SecureFlow scans the revised changes and reports a check result for the new commit.
+4. Maya checks the updated diff and scan result before deciding whether to merge.
 
 ## 🌟 The Crew's Abilities (Features)
 
