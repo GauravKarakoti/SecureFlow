@@ -304,6 +304,12 @@ export default function OnboardingChecklist({
               <Badge variant="outline" className="text-xs font-mono">
                 {completedCount} of {checklistItems.length} Complete
               </Badge>
+              <Link
+                href="/setup"
+                className="text-xs text-primary hover:underline font-medium inline-flex items-center gap-1"
+              >
+                Check setup
+              </Link>
             </div>
             <CardTitle className="text-xl font-headline font-bold">
               Get Started with SecureFlow

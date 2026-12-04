@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -141,18 +142,29 @@ export default function StatusClient({ status, timestamp, uptime, components }: 
             Real-time infrastructure health and status indicators via Server-Sent Events.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={refresh}
-          disabled={refreshing}
-          className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs"
-        >
-          <RefreshCw
-            className={`w-3.5 h-3.5 mr-2 ${refreshing ? "animate-spin text-primary" : ""}`}
-          />
-          {refreshing ? "Checking..." : "Refresh"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Link href="/setup">
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs"
+            >
+              Setup Check
+            </Button>
+          </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={refresh}
+            disabled={refreshing}
+            className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 mr-2 ${refreshing ? "animate-spin text-primary" : ""}`}
+            />
+            {refreshing ? "Checking..." : "Refresh"}
+          </Button>
+        </div>
       </div>
 
       {/* Overall Status Banner */}
