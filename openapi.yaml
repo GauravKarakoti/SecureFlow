@@ -1231,7 +1231,7 @@ paths:
       description: |
         Admin-only endpoint that exports all audit log entries as a CSV file.
         Requires ADMIN role in addition to authentication.
-      operationId: exportAuditLogs
+      operationId: exportAdminAuditLogs
       security:
         - sessionAuth: []
       tags:
