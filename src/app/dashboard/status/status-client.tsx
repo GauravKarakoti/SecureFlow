@@ -85,33 +85,58 @@ export default function StatusClient({ status, timestamp, uptime, components }: 
       return;
     }
 
-    const es = new EventSource("/api/status?stream=true");
-    eventSourceRef.current = es;
+    const connect = () => {
+      if (eventSourceRef.current || (typeof document !== "undefined" && document.hidden)) {
+        return;
+      }
 
-    es.onopen = () => {
-      setIsLive(true);
+      const es = new EventSource("/api/status?stream=true");
+      eventSourceRef.current = es;
+
+      es.onopen = () => {
+        setIsLive(true);
+      };
+
+      es.onmessage = (event) => {
+        try {
+          const report = JSON.parse(event.data);
+          if (report && report.status) {
+            setData(report);
+          }
+        } catch {
+          // Ignore unparseable frames
+        }
+      };
+
+      es.onerror = () => {
+        setIsLive(false);
+        es.close();
+        eventSourceRef.current = null;
+      };
     };
 
-    es.onmessage = (event) => {
-      try {
-        const report = JSON.parse(event.data);
-        if (report && report.status) {
-          setData(report);
-        }
-      } catch {
-        // Ignore unparseable frames
+    const disconnect = () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+      setIsLive(false);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        disconnect();
+      } else {
+        connect();
       }
     };
 
-    es.onerror = () => {
-      setIsLive(false);
-      es.close();
-      eventSourceRef.current = null;
-    };
+    connect();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
-      es.close();
-      eventSourceRef.current = null;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      disconnect();
     };
   }, []);
 

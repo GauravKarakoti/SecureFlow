@@ -69,11 +69,24 @@ export default function AiHealthClient({ initialData, isAdmin }: AiHealthClientP
     }
   }, []);
 
-  // Polling hook
+  // Polling hook (paused when tab is hidden)
   useEffect(() => {
     if (autoRefreshInterval <= 0) return;
-    const interval = setInterval(refreshTelemetry, autoRefreshInterval);
-    return () => clearInterval(interval);
+    const pollIfVisible = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void refreshTelemetry();
+    };
+    const interval = setInterval(pollIfVisible, autoRefreshInterval);
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        void refreshTelemetry();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, [autoRefreshInterval, refreshTelemetry]);
 
   // Admin action handler (Trip / Reset / Clear)
