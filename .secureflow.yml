@@ -1,0 +1,21 @@
+# SecureFlow Repository Configuration (.secureflow.yml)
+# Read exclusively from the PR's base branch by the SecureFlow scanner.
+# Documentation: https://secureflow-docs.netlify.app/yaml-configuration
+version: 1
+
+# Minimum finding severity to report (CRITICAL, HIGH, MEDIUM, LOW)
+minSeverity: HIGH
+
+# File path globs excluded from diffs sent to the LLM
+ignore:
+  - "node_modules/**"
+  - "dist/**"
+  - "build/**"
+  - ".git/**"
+  - "coverage/**"
+
+# Per-policy overrides applied on top of dashboard policies (true | false)
+policies:
+  enforce-parameterized-queries: true
+  flag-known-vulnerable-dependencies: true
+  prevent-pii-logging: false

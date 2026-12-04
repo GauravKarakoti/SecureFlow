@@ -35,7 +35,6 @@ import {
   type ScanBudgetAllocation,
   type ScanDegradationDecision,
 } from "./budget-planner";
-export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
 import {
   compileIgnorePatterns,
   ignoreReasonFor,
@@ -131,7 +130,6 @@ import { syncPullRequestReview } from "@/lib/github/pull-request-review";
 import {
   evaluateBreakglassOverride,
   recordOverrideAuditLog,
-  type BreakglassConfig,
   type OverrideEvaluationResult,
 } from "./breakglass-override";
 import { buildEffectiveGateConfig } from "./installation-settings";

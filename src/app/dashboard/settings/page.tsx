@@ -11,10 +11,10 @@ import {
   getUserRepositoriesWithBadgeStatus,
   getApiTokens,
   getOutboundWebhooks,
-  getWeeklyDigestPreference,
-  getNotificationPreferences,
+  getWeeklyDigestPreference
 } from "@/lib/actions/settings";
 import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
+import { getNotificationPreferences } from "@/lib/actions/notifications";
 
 export const dynamic = "force-dynamic";
 

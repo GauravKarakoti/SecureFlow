@@ -61,7 +61,7 @@ const m = vi.hoisted(() => ({
   parseVerboseArg: vi.fn(),
   parseConcurrencyArg: vi.fn(() => 4),
   parseHistoryArg: vi.fn(() => false),
-  parseMaxCommitsArg: vi.fn(() => undefined),
+  parseMaxCommitsArg: vi.fn<(_argv?: readonly string[]) => number | undefined>(() => undefined),
   scanGitHistory: vi.fn(),
   formatHistoryReport: vi.fn(),
   discoverWorkspaceFiles: vi.fn(),

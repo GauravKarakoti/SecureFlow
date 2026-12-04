@@ -17,6 +17,7 @@ describe("Policy Export/Import Schema Validation", () => {
     action: "REVIEW REQUIRED",
     rules: ["db/raw_query/*"],
     complianceTags: ["SOC 2", "OWASP Top 10"],
+    dependsOn: [],
   };
 
   it("accepts a valid version 1.0 policy file", () => {
@@ -151,6 +152,7 @@ describe("computeImportPreview", () => {
         action: "REVIEW REQUIRED",
         rules: [],
         complianceTags: [],
+        dependsOn: []
       },
       // 2. Unchanged: matches existing tpl-2 perfectly (tpl-2 is isActive: false)
       {
@@ -161,6 +163,7 @@ describe("computeImportPreview", () => {
         action: "DENY",
         rules: [],
         complianceTags: [],
+        dependsOn: []
       },
       // 3. Create: completely new policy
       {
@@ -171,6 +174,7 @@ describe("computeImportPreview", () => {
         action: "REVIEW REQUIRED",
         rules: [],
         complianceTags: [],
+        dependsOn: []
       },
     ];
 
@@ -208,6 +212,7 @@ describe("computeImportPreview", () => {
         action: "REVIEW REQUIRED",
         rules: [],
         complianceTags: [],
+        dependsOn: []
       },
     ];
 

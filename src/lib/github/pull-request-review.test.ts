@@ -7,9 +7,13 @@ import {
 
 describe("Pull Request Review Mode (#2095)", () => {
   let mockClient: ReviewClient;
-  let createReviewMock: ReturnType<typeof vi.fn>;
-  let listReviewsMock: ReturnType<typeof vi.fn>;
-  let dismissReviewMock: ReturnType<typeof vi.fn>;
+  let createReviewMock: ReturnType<typeof vi.fn<ReviewClient["rest"]["pulls"]["createReview"]>>;
+  let listReviewsMock: ReturnType<
+    typeof vi.fn<NonNullable<ReviewClient["rest"]["pulls"]["listReviews"]>>
+  >;
+  let dismissReviewMock: ReturnType<
+    typeof vi.fn<NonNullable<ReviewClient["rest"]["pulls"]["dismissReview"]>>
+  >;
 
   beforeEach(() => {
     createReviewMock = vi.fn().mockResolvedValue({ id: 101 });
