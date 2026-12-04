@@ -24,11 +24,10 @@ import {
 import {
   getLatestNotifications,
   markNotificationAsRead,
-  markAllNotificationsAsRead,
-  type NotificationDto,
-  type NotificationType,
+  markAllNotificationsAsRead
 } from "@/lib/actions/notifications";
 import { cn } from "@/lib/utils";
+import type { NotificationDto, NotificationType } from "@/lib/notifications/format";
 
 function getNotificationIcon(type: NotificationType) {
   switch (type) {

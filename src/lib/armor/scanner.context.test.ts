@@ -6,7 +6,6 @@ import {
   type FileChange,
   type ScanFinding,
 } from "./scanner";
-import { patch } from "../../../tests/helpers"; // or construct patch string
 
 const makePatch = (...lines: string[]) => lines.join("\n");
 

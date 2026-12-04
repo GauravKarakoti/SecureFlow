@@ -48,7 +48,6 @@ import {
   formatGateSummaryLine,
   isAuthorSkipped,
   findMatchingSkipLabel,
-  type GateConfig,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";

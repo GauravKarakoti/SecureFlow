@@ -302,12 +302,12 @@ describe("Policy Export/Import, Conflict Handling, Versioning & Restore (#2407)"
 
     const versionsBeforeRestore = await getPolicyVersions(templateId);
     expect(versionsBeforeRestore).toHaveLength(3);
-    expect(versionsBeforeRestore.map((v) => v.versionNumber)).toEqual([3, 2, 1]);
+    expect(versionsBeforeRestore.map((v: any) => v.versionNumber)).toEqual([3, 2, 1]);
     expect(versionsBeforeRestore[1].changeType).toBe("TOGGLE");
     expect(versionsBeforeRestore[1].isActive).toBe(false);
 
     // Restore back to v1 (enabled: true, description: "V1 safe rule")
-    const v1 = versionsBeforeRestore.find((v) => v.versionNumber === 1)!;
+    const v1 = versionsBeforeRestore.find((v: any) => v.versionNumber === 1)!;
     const restored = await rollbackPolicy({ templateId, versionId: v1.id });
     expect(restored.ok).toBe(true);
     expect(restored.versionNumber).toBe(4);

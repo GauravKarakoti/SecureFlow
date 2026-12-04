@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseSecureFlowYaml, validateSecureFlowYaml } from "./yaml-config.js";
+import { parseSecureFlowYaml, validateSecureFlowYaml } from "./index.js";
 
 describe("yaml-config contract parser & Zod validator (#2356)", () => {
   it("parses valid .secureflow.yml with ignore globs, policy overrides (map style), and minSeverity", () => {

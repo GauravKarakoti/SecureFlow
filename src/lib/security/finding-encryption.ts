@@ -358,12 +358,6 @@ export function decryptText(
   }
 }
 
-/**
- * Transparently encrypts a finding's sensitive fields (`codeSnippet` and `explanation`)
- * and attaches the active `encryptionKeyId`.
- *
- * If encryption is disabled and `force` is false, returns finding as-is.
- */
 export function encryptFinding<
   T extends {
     codeSnippet?: string | null;
@@ -371,12 +365,20 @@ export function encryptFinding<
     encryptionKeyId?: string | null;
     [key: string]: unknown;
   },
->(finding: T, options?: { keyId?: string; force?: boolean }): T {
-  if (!finding) return finding;
+>(
+  finding: T,
+  options?: { keyId?: string; force?: boolean },
+): T & { encryptionKeyId: string | null } {
+  if (!finding) {
+    return { ...(finding as T), encryptionKeyId: null };
+  }
 
   const shouldEncrypt = options?.force || isFindingEncryptionEnabled();
   if (!shouldEncrypt) {
-    return finding;
+    return {
+      ...finding,
+      encryptionKeyId: finding.encryptionKeyId ?? null,
+    };
   }
 
   const keyId = options?.keyId ?? getActiveKeyId();
