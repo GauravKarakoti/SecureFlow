@@ -8,10 +8,9 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { TimeAgo } from "@/components/time-ago";
 import {
   addFindingNote,
-  deleteFindingNote,
-  MAX_NOTE_LENGTH,
-  type FindingNoteDto,
+  deleteFindingNote
 } from "@/lib/actions/notes";
+import { type FindingNoteDto, MAX_NOTE_LENGTH } from "@/lib/actions/notes-constants";
 
 interface FindingNotesThreadProps {
   findingId: string;

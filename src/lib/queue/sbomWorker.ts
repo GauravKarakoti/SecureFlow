@@ -437,7 +437,9 @@ export async function processSbomJob(job: Job<SbomJobData>): Promise<SbomScanRes
     const result: SbomScanResult = {
       scanId: scanJobId,
       timestamp: new Date(),
-      totalDependencies: normalizedBom.components.length,
+      totalDependencies: Array.isArray((normalizedBom as { components?: unknown[] }).components)
+        ? (normalizedBom as { components: unknown[] }).components.length
+        : dependencies.length,
       vulnerabilities,
       status: vulnerabilities.length > 0 ? "VULNERABLE" : "CLEAN",
     };
@@ -713,6 +715,6 @@ export function generateSbomExportForManifest(
 ) {
   const dependencies = parseManifestFile(content, fileName);
   return format === "spdx"
-    ? exportSpdxDocument(dependencies, { documentName: fileName })
+    ? exportSpdxDocument(dependencies, { projectName: fileName })
     : exportCycloneDxBom(dependencies, { projectName: fileName });
 }

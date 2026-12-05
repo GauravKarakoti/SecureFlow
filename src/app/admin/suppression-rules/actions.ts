@@ -11,15 +11,22 @@ import {
   type CreateSuppressionRuleInput,
   type UpdateSuppressionRuleInput,
 } from "@/lib/suppression-rules/service";
+import { getUserRole } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 /**
- * Asserts that the current session belongs to an authenticated user with ADMIN role.
- * Non-admin users are rejected with an error.
+ * Asserts that the current session belongs to an authenticated OWNER or ADMIN.
+ * Viewers, triagers, legacy USERs, and unauthenticated callers are rejected.
  */
 async function requireAdminSession() {
   const session = await auth();
+  if (!session?.user) {
+    throw new Error("Forbidden: Admin role required to manage suppression rules.");
+  }
 
-  if (!session?.user || !session.user.roles?.includes("ADMIN")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  const role = getUserRole(effectiveUser);
+  if (role !== "OWNER" && role !== "ADMIN") {
     throw new Error("Forbidden: Admin role required to manage suppression rules.");
   }
 

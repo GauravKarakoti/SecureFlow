@@ -5,26 +5,7 @@ import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { notifyMentionedUsers } from "@/lib/actions/notifications";
-
-export interface FindingNoteAuthor {
-  id: string;
-  name: string | null;
-  email: string | null;
-  codename: string | null;
-  image: string | null;
-}
-
-export interface FindingNoteDto {
-  id: string;
-  findingId: string;
-  authorId: string;
-  text: string;
-  createdAt: Date;
-  updatedAt: Date;
-  author: FindingNoteAuthor;
-}
-
-export const MAX_NOTE_LENGTH = 1000;
+import { type FindingNoteDto, MAX_NOTE_LENGTH } from "./notes-constants";
 
 interface AuthUser {
   id: string;

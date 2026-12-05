@@ -60,7 +60,7 @@ services:
       # The queues need Redis in production; use the bundled one unless .env names another.
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9002/api/health || exit 1"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9002/api/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3

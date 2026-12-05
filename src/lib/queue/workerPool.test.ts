@@ -89,6 +89,7 @@ function job(overrides: Record<string, unknown> = {}) {
     opts: { attempts: 2 },
     data: { scanJobId: "scan-1", repositoryFullName: "org/api", prNumber: 7 },
     updateProgress: vi.fn(async () => {}),
+    moveToDelayed: vi.fn(async () => {}),
     ...overrides,
   };
 }

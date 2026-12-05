@@ -304,6 +304,12 @@ export default function OnboardingChecklist({
               <Badge variant="outline" className="text-xs font-mono">
                 {completedCount} of {checklistItems.length} Complete
               </Badge>
+              <Link
+                href="/setup"
+                className="text-xs text-primary hover:underline font-medium inline-flex items-center gap-1"
+              >
+                Check setup
+              </Link>
             </div>
             <CardTitle className="text-xl font-headline font-bold">
               Get Started with SecureFlow
@@ -319,15 +325,19 @@ export default function OnboardingChecklist({
             variant="ghost"
             onClick={handleDismiss}
             aria-label="Dismiss checklist"
-            className="h-8 w-8 text-muted-foreground hover:text-white"
+            className="h-8 w-8 text-muted-foreground hover:text-foreground"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </Button>
         </div>
 
         {/* Progress Bar */}
         <div className="pt-2">
-          <Progress value={progressPercent} className="h-1.5 bg-primary/20" />
+          <Progress
+            value={progressPercent}
+            aria-label={`Onboarding setup progress: ${completedCount} of ${checklistItems.length} complete`}
+            className="h-1.5 bg-primary/20"
+          />
         </div>
       </CardHeader>
 
@@ -338,21 +348,26 @@ export default function OnboardingChecklist({
           <div
             className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 transition-all ${
               status.permissionsValid === false
-                ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
-                : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                ? "bg-rose-500/10 border-rose-500/30 text-rose-900 dark:text-rose-200"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200"
             }`}
             data-testid="checklist-permissions-warning"
           >
             <AlertCircle
               className={`w-4 h-4 shrink-0 mt-0.5 ${
-                status.permissionsValid === false ? "text-rose-400" : "text-amber-400"
+                status.permissionsValid === false
+                  ? "text-rose-700 dark:text-rose-400"
+                  : "text-amber-700 dark:text-amber-400"
               }`}
+              aria-hidden="true"
             />
             <div className="space-y-1 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <p
                   className={`font-semibold ${
-                    status.permissionsValid === false ? "text-rose-200" : "text-amber-200"
+                    status.permissionsValid === false
+                      ? "text-rose-950 dark:text-rose-200"
+                      : "text-amber-950 dark:text-amber-200"
                   }`}
                 >
                   {status.permissionsValid === false
@@ -368,7 +383,7 @@ export default function OnboardingChecklist({
               </div>
               {status.missingPermissions && status.missingPermissions.length > 0 && (
                 <p
-                  className="text-[11px] leading-relaxed text-rose-300/90"
+                  className="text-[11px] leading-relaxed text-rose-800 dark:text-rose-300"
                   data-testid="missing-permissions-text"
                 >
                   Missing: {status.missingPermissions.join(", ")}
@@ -376,7 +391,7 @@ export default function OnboardingChecklist({
               )}
               {status.extraPermissions && status.extraPermissions.length > 0 && (
                 <p
-                  className="text-[11px] leading-relaxed text-amber-300/90"
+                  className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300"
                   data-testid="extra-permissions-text"
                 >
                   Excess granted: {status.extraPermissions.join(", ")}
@@ -391,15 +406,21 @@ export default function OnboardingChecklist({
           <div
             className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 transition-all ${
               testResult.success
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                : "bg-red-500/10 border-red-500/30 text-red-300"
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200"
+                : "bg-red-500/10 border-red-500/30 text-red-900 dark:text-red-200"
             }`}
             data-testid="test-event-result"
           >
             {testResult.success ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+              <CheckCircle2
+                className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700 dark:text-emerald-400"
+                aria-hidden="true"
+              />
             ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+              <AlertCircle
+                className="w-4 h-4 shrink-0 mt-0.5 text-red-700 dark:text-red-400"
+                aria-hidden="true"
+              />
             )}
             <div className="space-y-1 flex-1">
               <p className="font-semibold">

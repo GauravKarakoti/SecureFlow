@@ -32,7 +32,7 @@ export interface LeaderboardBroadcasterOptions {
   now?: () => number;
 }
 
-export const DEFAULT_LEADERBOARD_INTERVAL_MS = 15_000;
+export const DEFAULT_LEADERBOARD_INTERVAL_MS = 60_000;
 export const DEFAULT_LEADERBOARD_LIMIT = 50;
 
 export class LeaderboardBroadcaster {
