@@ -61,10 +61,6 @@ export default function DashboardClient({
     setSyncStatus(null);
     try {
       const res = await triggerRepositorySync();
-      // Repositories the installation exposes but another SecureFlow user
-      // already owns are now skipped rather than taken from them (#657), so
-      // the count needs saying out loud — otherwise a repository the user can
-      // see on GitHub is simply missing here with no explanation.
       const skippedNote =
         res.skipped && res.skipped > 0
           ? ` ${res.skipped} already tracked by another user${
@@ -162,13 +158,14 @@ export default function DashboardClient({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 w-full md:w-auto">
           <Button
             variant="outline"
             size="sm"
             onClick={handleSync}
             disabled={isSyncing}
-            className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs"
+            data-testid="sync-repositories-button"
+            className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs min-h-[44px] px-4 w-full sm:w-auto"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 mr-2 ${isSyncing ? "animate-spin text-primary" : ""}`}
@@ -224,20 +221,20 @@ export default function DashboardClient({
 
       {/* Themed Mission Defense & Vault Status Metrics (#1711) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="p-5 rounded-xl bg-gradient-to-r from-[#5A29E4]/15 via-[#5A29E4]/5 to-transparent border border-[#5A29E4]/30 glass-card relative overflow-hidden flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-3">
+        <div className="p-5 rounded-xl bg-gradient-to-r from-[#5A29E4]/15 via-[#5A29E4]/5 to-transparent border border-[#5A29E4]/30 glass-card relative overflow-hidden flex flex-col justify-between min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <span className="text-xs font-bold font-mono tracking-wider uppercase text-violet-800 dark:text-violet-400 flex items-center gap-2">
               <ShieldAlert
-                className="w-4 h-4 text-[#5A29E4] dark:text-violet-400"
+                className="w-4 h-4 shrink-0 text-[#5A29E4] dark:text-violet-400"
                 aria-hidden="true"
               />{" "}
               {t("professorRiskTitle")}
             </span>
-            <Badge className="bg-[#5A29E4]/20 text-violet-900 dark:text-violet-300 border-[#5A29E4]/40 font-mono text-[11px]">
+            <Badge className="bg-[#5A29E4]/20 text-violet-900 dark:text-violet-300 border-[#5A29E4]/40 font-mono text-[11px] shrink-0">
               {heistRisk.level}
             </Badge>
           </div>
-          <div className="flex items-baseline justify-between mt-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mt-1">
             <div className="flex items-baseline gap-2">
               <span className="text-4xl font-headline font-extrabold text-foreground tracking-tight">
                 {heistRisk.score}
@@ -250,20 +247,20 @@ export default function DashboardClient({
           </div>
         </div>
 
-        <div className="p-5 rounded-xl bg-gradient-to-r from-[#0A5C3E]/20 via-[#0A5C3E]/5 to-transparent border border-[#0A5C3E]/40 glass-card relative overflow-hidden flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-3">
+        <div className="p-5 rounded-xl bg-gradient-to-r from-[#0A5C3E]/20 via-[#0A5C3E]/5 to-transparent border border-[#0A5C3E]/40 glass-card relative overflow-hidden flex flex-col justify-between min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <span className="text-xs font-bold font-mono tracking-wider uppercase text-emerald-800 dark:text-emerald-400 flex items-center gap-2">
               <ShieldCheck
-                className="w-4 h-4 text-[#0A5C3E] dark:text-emerald-400"
+                className="w-4 h-4 shrink-0 text-[#0A5C3E] dark:text-emerald-400"
                 aria-hidden="true"
               />{" "}
               {t("vaultIntegrityTitle")}
             </span>
-            <Badge className="bg-[#0A5C3E] text-emerald-50 border-emerald-500/40 font-mono text-[11px]">
+            <Badge className="bg-[#0A5C3E] text-emerald-50 border-emerald-500/40 font-mono text-[11px] shrink-0">
               {vaultIntegrity.status}
             </Badge>
           </div>
-          <div className="flex items-baseline justify-between mt-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mt-1">
             <div className="flex items-baseline gap-2">
               <span className="text-4xl font-headline font-extrabold text-foreground tracking-tight">
                 {vaultIntegrity.percentage}%
@@ -276,7 +273,7 @@ export default function DashboardClient({
               href="/api/findings/export?format=html"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs font-mono text-primary hover:underline flex items-center gap-1"
+              className="text-xs font-mono text-primary hover:underline inline-flex items-center gap-1 min-h-[44px]"
             >
               {t("shareableReport")}
             </Link>
@@ -365,7 +362,10 @@ export default function DashboardClient({
           <CardContent>
             {totalFindings === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-center">
-                <ShieldAlert className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden="true" />
+                <ShieldAlert
+                  className="mb-4 h-12 w-12 text-muted-foreground opacity-50"
+                  aria-hidden="true"
+                />
 
                 <h3 className="text-lg font-semibold">{t("noFindingsTitle")}</h3>
 
@@ -415,7 +415,10 @@ export default function DashboardClient({
           <div className="space-y-4">
             {prs.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-foreground/10 py-14 text-center">
-                <GitPullRequest className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden="true" />
+                <GitPullRequest
+                  className="mb-4 h-12 w-12 text-muted-foreground opacity-50"
+                  aria-hidden="true"
+                />
 
                 <h3 className="text-lg font-semibold">{t("noRecentPrs")}</h3>
 
@@ -431,7 +434,10 @@ export default function DashboardClient({
                   className="group flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-foreground/10 bg-foreground/[0.03] p-4 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:bg-foreground/[0.06] hover:shadow-lg"
                 >
                   <div className="flex items-start sm:items-center gap-3">
-                    <GitPullRequest className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground sm:mt-0" aria-hidden="true" />
+                    <GitPullRequest
+                      className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground sm:mt-0"
+                      aria-hidden="true"
+                    />
 
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-center gap-2 text-sm font-bold">
@@ -457,7 +463,7 @@ export default function DashboardClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 pl-8 sm:pl-0">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 pl-8 sm:pl-0">
                     <span
                       role="status"
                       aria-label={`PR status: ${pr.status}`}
@@ -483,7 +489,7 @@ export default function DashboardClient({
 
                     <Link
                       href={`/dashboard/pull-requests/${pr.id}`}
-                      className="text-xs font-medium text-primary hover:underline shrink-0 hidden sm:inline"
+                      className="text-xs font-medium text-primary hover:underline shrink-0 inline-flex items-center min-h-[44px]"
                     >
                       Compare scans →
                     </Link>
@@ -580,7 +586,7 @@ function DistributionRow({
       </div>
       <div className="flex items-center gap-2">
         <div
-          className="h-1.5 w-32 bg-foreground/10 rounded-full overflow-hidden"
+          className="h-1.5 w-24 sm:w-32 bg-foreground/10 rounded-full overflow-hidden"
           aria-hidden="true"
         >
           <div className={`h-full ${color}`} style={{ width: `${percentage}%` }} />

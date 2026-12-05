@@ -64,14 +64,15 @@ export default async function PoliciesPage() {
         <PolicyExportImport canImport={canEditPolicies} />
       </div>
 
-      <Card className="glass-card bg-primary/5 border-primary/20">
+      <Card className="glass-card bg-primary/5 border-primary/20 min-w-0 overflow-hidden">
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
-            <Terminal className="w-5 h-5 text-primary" />
+            <Terminal className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
             <CardTitle className="text-lg">{t("programmaticTitle")}</CardTitle>
           </div>
           <CardDescription>
-            {t("programmaticDesc")} <strong className="text-foreground">{userEmail}</strong>.
+            {t("programmaticDesc")}{" "}
+            <strong className="text-foreground break-all">{userEmail}</strong>.
             {!armoriqConfigured && (
               <span className="mt-1 block text-xs text-amber-800 dark:text-amber-400">
                 ArmorIQ cloud enforcement is inactive — set <code>ARMORIQ_API_KEY</code> (from{" "}
