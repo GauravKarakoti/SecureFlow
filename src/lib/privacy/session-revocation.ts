@@ -1,4 +1,4 @@
-import { getRedisClient } from "@/lib/redis";
+import { redis } from "@/lib/redis";
 
 const REVOKED_USER_KEY_PREFIX = "secureflow:revoked-user:";
 const REVOKED_USER_TTL_SECONDS = 365 * 24 * 60 * 60; // Matches 1-year JWT maxAge
@@ -19,7 +19,6 @@ export async function markUserSessionRevoked(userId: string): Promise<void> {
   if (!userId) return;
   localRevokedUsers.add(userId);
   try {
-    const redis = getRedisClient();
     if (redis) {
       await redis.set(`${REVOKED_USER_KEY_PREFIX}${userId}`, "1", "EX", REVOKED_USER_TTL_SECONDS);
     }
@@ -37,7 +36,6 @@ export async function isUserSessionRevoked(userId: string): Promise<boolean> {
     return true;
   }
   try {
-    const redis = getRedisClient();
     if (redis) {
       const value = await redis.get(`${REVOKED_USER_KEY_PREFIX}${userId}`);
       if (value === "1") {
