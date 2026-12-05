@@ -342,6 +342,33 @@ export default function DocumentationPage() {
                   question="What happens when the scanner is busy?"
                   answer="The webhook is acknowledged and the scan is placed on a queue, so GitHub does not have to wait for the full analysis."
                 />
+                <Faq
+                  question="What data does SecureFlow store and how long is it retained?"
+                  answer={
+                    <>
+                      Full repository codebases are never persisted—only repository metadata, masked
+                      finding snippets, scan verdicts, policy history, and audit entries. You can
+                      export a JSON copy or delete your account under{" "}
+                      <Link href="/dashboard/settings" className="text-primary underline">
+                        Settings → Privacy
+                      </Link>
+                      , and review all retention windows and erasure rules in our{" "}
+                      <Link href="/privacy#retention" className="text-primary underline">
+                        Privacy &amp; Retention Policy
+                      </Link>{" "}
+                      and{" "}
+                      <a
+                        href="https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/data-retention.md"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary underline"
+                      >
+                        docs/data-retention.md
+                      </a>
+                      .
+                    </>
+                  }
+                />
               </div>
             </DocSection>
           </div>
@@ -439,7 +466,7 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Faq({ question, answer }: { question: string; answer: string }) {
+function Faq({ question, answer }: { question: string; answer: React.ReactNode }) {
   return (
     <details className="group p-5">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold text-foreground [&::-webkit-details-marker]:hidden">

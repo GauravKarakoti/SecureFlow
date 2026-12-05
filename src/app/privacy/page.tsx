@@ -44,12 +44,42 @@ export default function PrivacyPolicyPage() {
           </p>
         </section>
 
-        <section>
-          <h2 className="font-headline text-lg font-semibold text-foreground">Retention</h2>
+        <section id="retention">
+          <h2 className="font-headline text-lg font-semibold text-foreground">
+            Retention &amp; Self-Service Controls
+          </h2>
           <p className="mt-2 leading-relaxed">
-            Retention windows for findings, webhook events, scan results and audit logs are
-            configurable per deployment. Because SecureFlow is open source and self-hostable, the
-            operator of a given instance controls where data lives and how long it is kept.
+            Retention windows for findings (default 180 days; code snippets redacted after 90 days),
+            webhook events (30 days), scan diagnostics (7 days), and audit logs (365 days) are
+            configurable per deployment. Signed-in users can view and export a JSON archive of their
+            stored records (<strong>Download my data</strong>) or permanently erase their account
+            and anonymize retained audit entries (<strong>Delete my account</strong>) at any time
+            under{" "}
+            <Link
+              href="/dashboard/settings"
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              Dashboard → Settings → Privacy
+            </Link>
+            . Full storage, masking, and retention details are documented in{" "}
+            <Link
+              href="https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/data-handling.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              docs/data-handling.md
+            </Link>{" "}
+            and{" "}
+            <Link
+              href="https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/data-retention.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              docs/data-retention.md
+            </Link>
+            .
           </p>
         </section>
 
