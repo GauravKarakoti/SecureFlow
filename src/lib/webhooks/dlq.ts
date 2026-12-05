@@ -13,6 +13,7 @@ import {
   type DeliveryOptions,
   type DeliveryResult,
 } from "./outbound-dispatcher";
+import { classifyDlqEntry, partitionDlqBatch } from "./dlq-classifier";
 
 export type DlqStatus = "quarantined" | "replaying" | "replayed" | "purged";
 
@@ -242,6 +243,7 @@ export async function batchReplayDlq(
           success: false,
           webhookId: "unknown",
           eventId: "unknown",
+          deliveryId: `dlq_replay_${id}`,
           event: "scan.completed",
           error: err?.message || String(err),
           attempts: 0,
@@ -263,4 +265,15 @@ export async function batchReplayDlq(
  */
 export function clearDlqStore(): void {
   dlqStore.clear();
+}
+
+/**
+ * Evaluate DLQ entries for safe replay vs poison-pill quarantine (#2378).
+ */
+export function evaluateDlqReplayEligibility(maxReplayAttempts = 5) {
+  const entries = Array.from(dlqStore.values());
+  return {
+    ...partitionDlqBatch(entries, { maxReplayAttempts }),
+    decisions: entries.map((entry) => classifyDlqEntry(entry, { maxReplayAttempts })),
+  };
 }

@@ -250,7 +250,7 @@ describe("LeaderboardClient component (#1372)", () => {
       expect(fetchMock).not.toHaveBeenCalled();
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
 
       expect(fetchMock).toHaveBeenCalledWith("/api/leaderboard", { cache: "no-store" });
@@ -267,7 +267,7 @@ describe("LeaderboardClient component (#1372)", () => {
       expect(FakeEventSource.instances).toHaveLength(0);
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);

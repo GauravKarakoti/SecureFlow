@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { Users, ShieldCheck, UserCheck, Eye } from "lucide-react";
 import { getInstallationMembers } from "@/lib/actions/members";
 import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import MembersClient from "./members-client";
+import { getTranslations } from "@/lib/i18n/server";
 
 export const metadata = {
   title: "Team Members | SecureFlow",
@@ -18,23 +20,25 @@ export default async function MembersPage() {
     return null;
   }
 
-  const members = await getInstallationMembers();
-  const canManage = can(session.user, null, "members:manage");
+  const [members, t, effectiveActor] = await Promise.all([
+    getInstallationMembers(),
+    getTranslations("members"),
+    resolveUserWithOrgRole(session.user),
+  ]);
+  const canManage = can(effectiveActor, null, "members:manage");
   const currentUserId = session.user.id;
 
   const totalMembers = members.length;
+  const ownerCount = members.filter((m) => m.role === "OWNER").length;
   const adminCount = members.filter((m) => m.role === "ADMIN").length;
-  const triagerCount = members.filter((m) => m.role === "TRIAGER").length;
   const viewerCount = members.filter((m) => m.role === "VIEWER").length;
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
-          <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">Team Members</h1>
-          <p className="text-muted-foreground text-sm">
-            Manage organization members and assign installation-wide roles (Viewer, Triager, Admin).
-          </p>
+          <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">{t("title")}</h1>
+          <p className="text-muted-foreground text-sm">{t("subtitle")}</p>
         </div>
       </div>
 
@@ -45,7 +49,7 @@ export default async function MembersPage() {
           </div>
           <div>
             <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              Total Members
+              {t("totalMembers")}
             </div>
             <div className="text-xl font-bold">{totalMembers}</div>
           </div>
@@ -57,9 +61,9 @@ export default async function MembersPage() {
           </div>
           <div>
             <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              Admins
+              Owners
             </div>
-            <div className="text-xl font-bold">{adminCount}</div>
+            <div className="text-xl font-bold">{ownerCount}</div>
           </div>
         </div>
 
@@ -69,9 +73,9 @@ export default async function MembersPage() {
           </div>
           <div>
             <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              Triagers
+              Admins
             </div>
-            <div className="text-xl font-bold">{triagerCount}</div>
+            <div className="text-xl font-bold">{adminCount}</div>
           </div>
         </div>
 
@@ -81,7 +85,7 @@ export default async function MembersPage() {
           </div>
           <div>
             <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              Viewers
+              {t("viewers")}
             </div>
             <div className="text-xl font-bold">{viewerCount}</div>
           </div>

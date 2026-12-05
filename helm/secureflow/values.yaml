@@ -56,7 +56,7 @@ app:
 
   readinessProbe:
     httpGet:
-      path: /api/health
+      path: /api/ready
       port: 9002
     initialDelaySeconds: 10
     periodSeconds: 10

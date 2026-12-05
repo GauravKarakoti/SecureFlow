@@ -28,15 +28,20 @@ _"In this heist, we're not stealing — we're protecting." SecureFlow casts ever
 
 Use these terms consistently across UI copy, docs, and marketing surfaces so the theme stays coherent app-wide:
 
-| Theme Term       | Refers To                                                            |
-| ---------------- | -------------------------------------------------------------------- |
-| The Professor    | The AI security reasoner/persona behind explanations and remediation |
-| The Vault        | The codebase / protected repository                                  |
-| Mission Control  | Main dashboard overview (`/dashboard`)                               |
-| Breach Attempts  | Security findings page (`/dashboard/findings`)                       |
-| Defense Strategy | Policy management page (`/dashboard/policies`)                       |
-| Vault Logs       | Audit log page (`/dashboard/audit`)                                  |
-| The Resistance   | SecureFlow's users/community defending their codebases               |
-| Bella Ciao       | Tagline motif used for "all clear" / passed-audit moments            |
+| Term / Concept   | English (`en`)   | Spanish (`es`)         | Hindi (`hi`) | Refers To                                                            |
+| ---------------- | ---------------- | ---------------------- | ------------ | -------------------------------------------------------------------- |
+| The Professor    | The Professor    | El Profesor            | द प्रोफेसर     | The AI security reasoner/persona behind explanations and remediation |
+| The Vault        | The Vault        | La Bóveda              | वॉल्ट         | The codebase / protected repository                                  |
+| Mission Control  | Mission Control  | Control de Misión      | मिशन कंट्रोल   | Main dashboard overview (`/dashboard`)                               |
+| Breach Attempts  | Breach Attempts  | Intentos de Brecha     | सेंध के प्रयास   | Security findings page (`/dashboard/findings`)                       |
+| Defense Strategy | Defense Strategy | Estrategia de Defensa  | रक्षा रणनीति  | Policy management page (`/dashboard/policies`)                       |
+| Vault Logs       | Vault Logs       | Registros de la Bóveda | वॉल्ट लॉग्स    | Audit log page (`/dashboard/audit`)                                  |
+| The Resistance   | The Resistance   | La Resistencia         | रेसिस्टेंस       | SecureFlow's users/community defending their codebases               |
+| Bella Ciao       | Bella Ciao       | Bella Ciao             | Bella Ciao   | Tagline motif used for "all clear" / passed-audit moments            |
+
+Localization rules:
+
+- Always translate surrounding UI chrome and narrative labels cleanly while preserving the heist tone above.
+- Keep canonical technical identifiers untranslated across locales: severity enum values (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`), policy IDs/actions, API endpoint paths, and brand names (`SecureFlow`, `ArmorIQ`, `GitHub`).
 
 Keep the tone confident and cinematic, never juvenile — SecureFlow is a serious security tool wearing a fun theme, not the other way around.

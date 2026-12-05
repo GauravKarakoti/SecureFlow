@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
  */
 export default function AdminLoading() {
   return (
-    <div className="space-y-10" aria-busy="true" aria-label="Loading admin overview">
+    <div className="space-y-10" role="status" aria-busy="true" aria-label="Loading admin overview">
       <div className="space-y-2">
         <Skeleton className="h-4 w-28" />
         <Skeleton className="h-10 w-72 max-w-full" />

@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import FindingNotesThread, { SafeNoteText } from "./finding-notes-thread";
 import * as notesActions from "@/lib/actions/notes";
+import { type FindingNoteDto } from "@/lib/actions/notes-constants";
 
 vi.mock("@/lib/actions/notes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/actions/notes")>();
@@ -54,7 +55,7 @@ describe("SafeNoteText component", () => {
 });
 
 describe("FindingNotesThread component (#1920)", () => {
-  const mockNotes: notesActions.FindingNoteDto[] = [
+  const mockNotes: FindingNoteDto[] = [
     {
       id: "note-1",
       findingId: "f-1",

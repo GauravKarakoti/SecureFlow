@@ -513,6 +513,52 @@ export function groupFingerprintsByStatus(
 }
 
 /**
+ * Derive all fingerprint filter buckets from `getUserTriage`'s map in one pass,
+ * shared by `getUserFindings` and `/api/findings/export`.
+ */
+export function buildFindingsWhereContext(
+  userId: string,
+  triage: {
+    suppressedFingerprints: readonly string[];
+    byKey: ReadonlyMap<
+      string,
+      { status: string; expiresAt?: Date | string | null; assigneeId?: string | null }
+    >;
+  },
+  nowMs: number = Date.now(),
+): FindingsWhereContext {
+  const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+  const expiringFingerprints: string[] = [];
+  const assignedToMeFingerprints: string[] = [];
+  const assignedFingerprints: string[] = [];
+
+  for (const [key, entry] of triage.byKey) {
+    const fingerprint = key.slice(key.indexOf(":") + 1);
+    if (entry.expiresAt) {
+      const expTime = new Date(entry.expiresAt).getTime();
+      if (expTime > nowMs && expTime <= nowMs + fourteenDaysMs) {
+        expiringFingerprints.push(fingerprint);
+      }
+    }
+    if (entry.assigneeId) {
+      assignedFingerprints.push(fingerprint);
+      if (entry.assigneeId === userId) {
+        assignedToMeFingerprints.push(fingerprint);
+      }
+    }
+  }
+
+  return {
+    userId,
+    dismissedFingerprints: triage.suppressedFingerprints,
+    fingerprintsByStatus: groupFingerprintsByStatus(triage.byKey),
+    expiringFingerprints,
+    assignedToMeFingerprints,
+    assignedFingerprints,
+  };
+}
+
+/**
  * Build the Prisma `where` clause.
  *
  * Used by **both** the list query and every count, which is the point: the two

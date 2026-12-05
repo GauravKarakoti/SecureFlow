@@ -80,7 +80,9 @@ describe("Inline Pragma Suppression Parser & Evaluator", () => {
     expect(result.suppressedFindings).toHaveLength(2);
     expect(result.activeFindings).toHaveLength(1);
     expect(result.activeFindings[0].type).toBe("SQL_INJECTION");
-    expect(result.suppressedFindings[0].suppressionStatus).toBe("SUPPRESSED_BY_PRAGMA");
+    expect(
+      (result.suppressedFindings[0] as { suppressionStatus?: string }).suppressionStatus,
+    ).toBe("SUPPRESSED_BY_PRAGMA");
     expect(result.auditRecords).toHaveLength(2);
   });
 

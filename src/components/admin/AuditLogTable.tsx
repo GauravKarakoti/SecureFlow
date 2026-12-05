@@ -36,21 +36,29 @@ export default function AuditLogTable({ logs }: { logs: any[] }) {
 
   return (
     <div className="w-full glass-card rounded-xl border border-white/10 overflow-hidden">
-      <div className="p-4 border-b border-white/5">
+      <div className="p-4 border-b border-border">
         <input
           type="text"
           placeholder="Filter logs by action or resource..."
+          aria-label="Filter logs by action or resource"
           value={search}
           onChange={handleSearch}
           className="bg-background border border-border text-foreground text-sm rounded-sm px-4 py-2 w-full max-w-sm focus:outline-none focus:ring-2 focus:ring-primary placeholder:text-muted-foreground"
         />
       </div>
       <table className="w-full text-left text-sm text-muted-foreground">
-        <thead className="bg-black/20 text-muted-foreground text-xs uppercase tracking-wider border-b border-white/5">
+        <caption className="sr-only">Recent administrative audit activity</caption>
+        <thead className="bg-muted/60 text-muted-foreground text-xs uppercase tracking-wider border-b border-border">
           <tr>
-            <th className="px-6 py-4">Action</th>
-            <th className="px-6 py-4">Resource</th>
-            <th className="px-6 py-4">Timestamp</th>
+            <th scope="col" className="px-6 py-4">
+              Action
+            </th>
+            <th scope="col" className="px-6 py-4">
+              Resource
+            </th>
+            <th scope="col" className="px-6 py-4">
+              Timestamp
+            </th>
           </tr>
         </thead>
         <tbody>

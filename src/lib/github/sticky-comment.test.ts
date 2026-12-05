@@ -956,7 +956,7 @@ describe("upsertSecureFlowComment", () => {
         scanTime: "2026-11-25T10:00:00Z",
       });
       expect(res1.action).toBe("created");
-      expect(currentComment?.body).toContain("Scanned commit: `sha111`");
+      expect(currentComment!.body).toContain("Scanned commit: `sha111`");
 
       // Push 2
       const res2 = await upsertSecureFlowComment(octokit, {
@@ -968,8 +968,8 @@ describe("upsertSecureFlowComment", () => {
         scanTime: "2026-11-25T11:00:00Z",
       });
       expect(res2.action).toBe("updated");
-      expect(currentComment?.body).toContain("Scanned commit: `sha222`");
-      expect(currentComment?.body).not.toContain("sha111");
+      expect(currentComment!.body).toContain("Scanned commit: `sha222`");
+      expect(currentComment!.body).not.toContain("sha111");
 
       // Push 3
       const res3 = await upsertSecureFlowComment(octokit, {
@@ -981,7 +981,7 @@ describe("upsertSecureFlowComment", () => {
         scanTime: "2026-11-25T12:00:00Z",
       });
       expect(res3.action).toBe("updated");
-      expect(currentComment?.body).toContain("Scanned commit: `sha333`");
+      expect(currentComment!.body).toContain("Scanned commit: `sha333`");
       expect(createComment).toHaveBeenCalledTimes(1);
       expect(updateComment).toHaveBeenCalledTimes(2);
     });

@@ -31,7 +31,7 @@ const { privateKey: TEST_RSA_PRIVATE_KEY } = crypto.generateKeyPairSync("rsa", {
   publicKeyEncoding: { type: "spki", format: "pem" },
 });
 
-function fullValidEnv(): NodeJS.ProcessEnv {
+function fullValidEnv(): Partial<NodeJS.ProcessEnv> {
   return {
     DATABASE_URL: "postgresql://postgres:super_secret_db_pw@db.example.com:5432/secureflow",
     AUTH_SECRET: "auth_super_secret_token_value_123456",
@@ -44,7 +44,7 @@ function fullValidEnv(): NodeJS.ProcessEnv {
   };
 }
 
-function createPassingDeps(envOverrides: NodeJS.ProcessEnv = {}): DoctorDependencies {
+function createPassingDeps(envOverrides: Partial<NodeJS.ProcessEnv> = {}): DoctorDependencies {
   const env = { ...fullValidEnv(), ...envOverrides };
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -75,7 +75,7 @@ function createPassingDeps(envOverrides: NodeJS.ProcessEnv = {}): DoctorDependen
   }) as unknown as typeof fetch;
 
   return {
-    env,
+    env: env as NodeJS.ProcessEnv,
     cwd: process.cwd(),
     checkDatabase: vi.fn(async () => ({ ok: true, detail: "Reachable at db.example.com:5432" })),
     checkMigrations: vi.fn(async () => ({
@@ -391,7 +391,7 @@ describe("secureflow doctor (#2100)", () => {
     const env = fullValidEnv();
     const deps: DoctorDependencies = {
       ...createPassingDeps(),
-      env,
+      env: env as NodeJS.ProcessEnv,
       checkDatabase: vi.fn(async () => {
         throw new Error(`Connection refused for ${env.DATABASE_URL} with key ${env.GROQ_API_KEY}`);
       }),

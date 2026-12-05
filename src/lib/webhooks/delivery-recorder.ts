@@ -56,6 +56,7 @@ export interface RecordDeliveryInput {
   eventType: string;
   action?: string | null;
   repository?: string | null;
+  installationId?: string | number | null;
   outcome: WebhookOutcome;
   reasonCode: WebhookReasonCode;
   error?: string | null;
@@ -190,6 +191,13 @@ export function sanitizeRepository(repo?: string | null): string | null {
   return trimmed || null;
 }
 
+export function sanitizeInstallationId(installationId?: string | number | null): string | null {
+  if (installationId === null || installationId === undefined) return null;
+  const normalized = String(installationId).trim();
+  if (!normalized || normalized.length > 64) return null;
+  return normalized;
+}
+
 /**
  * Persist a compact record of a webhook delivery attempt or update an existing in-flight delivery.
  * Rate-limits writes to protect the database against denial-of-service floods.
@@ -201,6 +209,7 @@ export async function recordWebhookDelivery(input: RecordDeliveryInput): Promise
     eventType,
     action = null,
     repository = null,
+    installationId = null,
     outcome,
     reasonCode,
     error = null,
@@ -229,6 +238,7 @@ export async function recordWebhookDelivery(input: RecordDeliveryInput): Promise
 
   const cleanError = sanitizeDeliveryError(error);
   const cleanRepo = sanitizeRepository(repository);
+  const cleanInstallationId = sanitizeInstallationId(installationId);
 
   try {
     // If the delivery was already recorded as "queued" and is now completing ("scanned" or "ignored" or "rejected"),
@@ -247,6 +257,9 @@ export async function recordWebhookDelivery(input: RecordDeliveryInput): Promise
             reasonCode,
             action: action || existing.action,
             repository: cleanRepo || existing.repository,
+            ...(cleanInstallationId && !existing.installationId
+              ? { installationId: cleanInstallationId }
+              : {}),
             error: cleanError || existing.error,
           },
         });
@@ -261,6 +274,7 @@ export async function recordWebhookDelivery(input: RecordDeliveryInput): Promise
           eventType,
           action: action || null,
           repository: cleanRepo,
+          ...(cleanInstallationId ? { installationId: cleanInstallationId } : {}),
           outcome,
           reasonCode,
           error: cleanError,

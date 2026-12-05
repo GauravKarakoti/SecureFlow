@@ -1,9 +1,17 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
-import { App } from "octokit";
-import { env } from "@/lib/env";
-import { createGitHubAppClient } from "@/lib/github/app-auth";
+import { createGitHubAppClient, getGitHubWebUrl } from "@/lib/github/app-auth";
+import { getLastWebhookForInstallation, verifySetupEnvironment } from "@/lib/github/setup-check";
+import SetupDiagnosticsClient from "@/components/setup/setup-diagnostics";
+
+export const dynamic = "force-dynamic";
+
+export const metadata = {
+  title: "GitHub App Setup & Diagnostics · SecureFlow",
+  description:
+    "Verify GitHub App permissions, webhook event subscriptions, environment configuration, and webhook deliveries.",
+};
 
 export default async function GitHubSetupPage({
   searchParams,
@@ -12,64 +20,102 @@ export default async function GitHubSetupPage({
 }) {
   const { installation_id } = await searchParams;
 
-  if (!installation_id) {
-    redirect("/dashboard");
-  }
-
   const session = await auth();
-
-  // 1. Extract the ID to a variable
   const userId = session?.user?.id;
 
-  // 2. Check the variable. If it doesn't exist, redirect.
   if (!userId) {
-    const callback = encodeURIComponent(`/setup?installation_id=${installation_id}`);
+    const callback = installation_id
+      ? encodeURIComponent(`/setup?installation_id=${installation_id}`)
+      : encodeURIComponent("/setup");
     redirect(`/login?callbackUrl=${callback}`);
   }
 
-  if (process.env.NEXT_PUBLIC_MOCK_DB === "true") {
-    await prisma.repository.upsert({
-      where: { githubId: BigInt(123456) },
-      update: {
-        isActive: true,
-        userId: userId,
+  // Post-install callback from GitHub App: register repos and redirect to dashboard
+  if (installation_id) {
+    if (process.env.NEXT_PUBLIC_MOCK_DB === "true") {
+      await prisma.repository.upsert({
+        where: { githubId: BigInt(123456) },
+        update: {
+          isActive: true,
+          userId: userId,
+        },
+        create: {
+          githubId: BigInt(123456),
+          fullName: "mock-owner/mock-repo",
+          owner: "mock-owner",
+          userId: userId,
+        },
+      });
+      redirect("/dashboard");
+    }
+
+    const appClient = createGitHubAppClient();
+    const octokit = await appClient.getInstallationOctokit(Number(installation_id));
+
+    const repositories = await octokit.paginate(
+      octokit.rest.apps.listReposAccessibleToInstallation,
+      {
+        per_page: 100,
       },
-      create: {
-        githubId: BigInt(123456),
-        fullName: "mock-owner/mock-repo",
-        owner: "mock-owner",
-        userId: userId,
-      },
+    );
+
+    const repoPromises = repositories.map((repo: any) => {
+      return prisma.repository.upsert({
+        where: { githubId: repo.id },
+        update: {
+          isActive: true,
+          userId: userId,
+        },
+        create: {
+          githubId: repo.id,
+          fullName: repo.full_name,
+          owner: repo.owner.login,
+          userId: userId,
+        },
+      });
     });
+
+    await Promise.all(repoPromises);
     redirect("/dashboard");
   }
 
-  const appClient = createGitHubAppClient();
-  const octokit = await appClient.getInstallationOctokit(Number(installation_id));
+  // Interactive Setup & Diagnostics panel (/setup)
+  const initialEnvVars = verifySetupEnvironment();
 
-  const repositories = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, {
-    per_page: 100, // Fetch up to 100 per request to speed up the process
+  let repoFullNames: string[] = [];
+  try {
+    if (prisma.repository?.findMany) {
+      const repos = await prisma.repository.findMany({
+        where: { userId, isActive: true },
+        select: { fullName: true },
+      });
+      if (Array.isArray(repos)) {
+        repoFullNames = repos.map((r: { fullName: string }) => r.fullName).filter(Boolean);
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  const initialLastWebhook = await getLastWebhookForInstallation({
+    userId,
+    repoFullNames,
   });
 
-  // 5. Save the repositories to Prisma, linked to the guaranteed logged-in user
-  // Note: octokit.paginate returns the array of repositories directly!
-  const repoPromises = repositories.map((repo: any) => {
-    return prisma.repository.upsert({
-      where: { githubId: repo.id },
-      update: {
-        isActive: true,
-        userId: userId, // 3. Use the strictly-typed variable here
-      },
-      create: {
-        githubId: repo.id,
-        fullName: repo.full_name,
-        owner: repo.owner.login,
-        userId: userId, // 4. And use it here
-      },
-    });
-  });
+  let webUrl = "https://github.com";
+  try {
+    webUrl = getGitHubWebUrl();
+  } catch {
+    // Fallback to default GitHub web URL if env value is invalid
+  }
 
-  await Promise.all(repoPromises);
-
-  redirect("/dashboard");
+  return (
+    <SetupDiagnosticsClient
+      initialEnvVars={initialEnvVars}
+      initialLastWebhook={initialLastWebhook}
+      githubAppUrl={process.env.GITHUB_APP_URL || null}
+      defaultAppSettingsUrl={`${webUrl}/settings/apps`}
+      defaultInstallationSettingsUrl={`${webUrl}/settings/installations`}
+    />
+  );
 }

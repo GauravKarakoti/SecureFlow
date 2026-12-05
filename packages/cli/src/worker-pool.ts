@@ -458,17 +458,21 @@ export async function scanFilesInPool(
       }
       const rawResult = await pool.runTask(task);
 
+      const elapsedMs = performance.now() - startFileTime;
+      let effectiveResult = rawResult;
+
       if (isStagedMode && getStagedDiffLineNumbers) {
         const diffLines = getStagedDiffLineNumbers(filePath, repoRoot);
         if (diffLines && diffLines.size > 0) {
-          rawResult.violations = rawResult.violations.filter((v) => diffLines.has(v.line));
+          effectiveResult = {
+            ...effectiveResult,
+            violations: effectiveResult.violations.filter((v) => diffLines.has(v.line)),
+          };
         }
       }
 
-      const elapsedMs = performance.now() - startFileTime;
-      let effectiveResult = rawResult;
       if (loadedBaseline) {
-        const filtered = filterResultsWithBaseline([rawResult], loadedBaseline);
+        const filtered = filterResultsWithBaseline([effectiveResult], loadedBaseline);
         effectiveResult = filtered.results[0]!;
         baselineSuppressed = filtered.suppressedCount;
       }

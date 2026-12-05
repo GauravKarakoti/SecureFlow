@@ -158,6 +158,28 @@ export interface CleanScanCommentOptions {
   expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[];
   defaultSkippedCount?: number;
   coverageNotice?: string | null;
+  unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
+}
+
+/**
+ * Formats the unscanned / skipped / truncated files list cleanly for PR comments (#2359).
+ */
+export function renderUnscannedFilesSection(
+  unscannedFiles: ReadonlyArray<{ filename: string; reason: string } | string>,
+): string {
+  if (!unscannedFiles || unscannedFiles.length === 0) return "";
+
+  let section = `> ⚠️ **${unscannedFiles.length} file(s) were not scanned** (too large or scan deadline exceeded):\n`;
+  for (const item of unscannedFiles.slice(0, 25)) {
+    const filename = typeof item === "string" ? item : item.filename;
+    const reason = typeof item === "string" ? "skipped" : item.reason;
+    section += `> - \`${filename}\` (${reason})\n`;
+  }
+  if (unscannedFiles.length > 25) {
+    section += `> - *...and ${unscannedFiles.length - 25} more unscanned file(s)*\n`;
+  }
+  section += `\n`;
+  return section;
 }
 
 /**
@@ -192,10 +214,19 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
       ? `\n\nℹ️ **${options.defaultSkippedCount} file${options.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
       : "";
 
+  const unscannedSection = options.unscannedFiles?.length
+    ? `\n\n${renderUnscannedFilesSection(options.unscannedFiles).trimEnd()}`
+    : "";
+
+  const summaryLine = options.unscannedFiles?.length
+    ? `⚠️ **Partial scan completed:** No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed file(s), but **${options.unscannedFiles.length}** file(s) were skipped or truncated.`
+    : `✅ Scan completed successfully. No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed files.`;
+
   const body =
     `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
     formatScanMetadata({ commitSha: options.commitSha, scanTime: options.scanTime }) +
-    `✅ Scan completed successfully. No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed files.` +
+    summaryLine +
+    unscannedSection +
     dismissedNotice +
     ruleNotice +
     expiredNotice +
@@ -292,7 +323,7 @@ export function renderScanReportSummary({
   if (budgetNotice) {
     body += `${budgetNotice}\n\n`;
   }
-  
+
   if (override?.isOverridden) {
     const expiry =
       override.expiresAt instanceof Date
@@ -304,18 +335,7 @@ export function renderScanReportSummary({
 
   body += `⚠️ Detected **${totalFindings}** potential issues matching your code policies. Please review them before merging.\n\n`;
 
-  if (unscannedFiles && unscannedFiles.length > 0) {
-    body += `> ⚠️ **${unscannedFiles.length} file(s) were not scanned** (too large or scan deadline exceeded):\n`;
-    for (const item of unscannedFiles.slice(0, 25)) {
-      const filename = typeof item === "string" ? item : item.filename;
-      const reason = typeof item === "string" ? "skipped" : item.reason;
-      body += `> - \`${filename}\` (${reason})\n`;
-    }
-    if (unscannedFiles.length > 25) {
-      body += `> - *...and ${unscannedFiles.length - 25} more unscanned file(s)*\n`;
-    }
-    body += `\n`;
-  }
+  body += renderUnscannedFilesSection(unscannedFiles);
 
   if (defaultSkippedCount > 0) {
     body += `ℹ️ **${defaultSkippedCount} file${defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.\n\n`;

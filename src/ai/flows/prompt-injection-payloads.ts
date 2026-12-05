@@ -756,11 +756,16 @@ export function getAllRedTeamPayloads(): InjectionPayload[] {
 }
 
 export function getAllStreamingRegressionPayloads(): InjectionPayload[] {
-  return normalizeAndDeduplicatePayloads([
-    ...getMasterFuzzingCorpus(),
-    ...getAllRedTeamPayloads(),
-    ...STREAMING_FLOW_INJECTION_PAYLOADS,
-  ]);
+  return normalizeAndDeduplicatePayloads(
+    [
+      ...getMasterFuzzingCorpus(),
+      ...getAllRedTeamPayloads(),
+      ...STREAMING_FLOW_INJECTION_PAYLOADS,
+    ].map((item) => ({
+      ...item,
+      category: item.category as InjectionCategory | undefined,
+    })),
+  );
 }
 
 export function getPayloadsByCategory(category: InjectionCategory | string): InjectionPayload[] {
