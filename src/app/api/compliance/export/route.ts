@@ -9,6 +9,7 @@ import {
   type ComplianceExportFilters,
 } from "@/lib/compliance/auditor-exporter";
 import { buildComplianceSarifDocument } from "@/lib/compliance/sarif-exporter";
+import { buildComplianceEvidenceBundle } from "@/lib/compliance/control-mapper";
 import { enrichFindingsWithComplianceTags } from "@/lib/policies/compliance-engine";
 import { exportResponse, parseDateParam } from "@/lib/utils/export-response";
 
@@ -94,8 +95,26 @@ async function handler(req: NextRequest): Promise<NextResponse> {
   }
 
   // ── JSON Compliance Dossier (Default) ───────────────────────────────────────
-  return NextResponse.json(dossier, {
-    status: 200,
+  const dossierFindings = Array.isArray((dossier as { findings?: unknown[] }).findings)
+    ? ((dossier as { findings: Array<{ id?: string; cwe?: string | null; severity?: string; status?: string; fingerprint?: string | null }> }).findings)
+    : [];
+  const controlBundle = buildComplianceEvidenceBundle(
+    dossierFindings.map((f, idx) => ({
+      id: f.id ?? `finding-${idx}`,
+      cwe: f.cwe ?? null,
+      severity: f.severity ?? "MEDIUM",
+      status: f.status,
+      fingerprint: f.fingerprint ?? null,
+    })),
+  );
+
+  return NextResponse.json(
+    {
+      ...dossier,
+      controlBundle,
+    },
+    {
+      status: 200,
     headers: {
       "Cache-Control": "no-store",
       "X-Compliance-Report-Id": dossier.reportId,
