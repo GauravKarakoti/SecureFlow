@@ -138,7 +138,7 @@ export default function SavedViewsControl({
         variant="outline"
         size="sm"
         onClick={() => setDropdownOpen((prev) => !prev)}
-        className="gap-1.5 font-mono text-xs border-white/10 hover:border-primary/40 bg-white/5"
+        className="gap-1.5 font-mono text-xs border-white/10 hover:border-primary/40 bg-white/5 min-h-[44px]"
         aria-label="Saved views"
         aria-expanded={dropdownOpen}
       >
@@ -163,7 +163,7 @@ export default function SavedViewsControl({
           setViewName("");
           setDialogOpen(true);
         }}
-        className="gap-1.5 font-mono text-xs border-white/10 hover:border-primary/40 bg-white/5"
+        className="gap-1.5 font-mono text-xs border-white/10 hover:border-primary/40 bg-white/5 min-h-[44px]"
         aria-label="Save current view"
       >
         <Plus className="h-3.5 w-3.5 text-primary" />
@@ -172,7 +172,7 @@ export default function SavedViewsControl({
 
       {/* Dropdown Menu */}
       {dropdownOpen && (
-        <div className="absolute right-0 top-full mt-2 w-[280px] z-50 rounded-xl border border-white/15 bg-black/90 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in-50 zoom-in-95">
+        <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-[min(280px,calc(100vw-2rem))] z-50 rounded-xl border border-white/15 bg-black/90 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in-50 zoom-in-95">
           <div className="px-2 py-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Saved Filter Views
           </div>

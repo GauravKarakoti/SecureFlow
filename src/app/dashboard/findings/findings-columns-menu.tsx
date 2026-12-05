@@ -257,7 +257,7 @@ export function FindingsColumnsMenu({
         <Button
           variant={triggerVariant}
           size={triggerSize}
-          className={`gap-2 min-h-[36px] ${className || ""}`}
+          className={`gap-2 min-h-[44px] ${className || ""}`}
           aria-label="Customize columns and density"
           data-testid="findings-columns-menu-trigger"
         >

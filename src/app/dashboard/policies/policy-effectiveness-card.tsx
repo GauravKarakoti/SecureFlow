@@ -75,7 +75,7 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
   });
 
   return (
-    <Card className="glass-card border-white/10 bg-black/40">
+    <Card className="glass-card border-white/10 bg-black/40 min-w-0 overflow-hidden">
       <CardHeader className="pb-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
@@ -103,7 +103,7 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                   aria-pressed={period === d}
                   data-active={period === d}
                   onClick={() => setPeriod(d)}
-                  className={`px-3 py-1 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  className={`px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     period === d
                       ? "bg-primary text-primary-foreground shadow"
                       : "text-muted-foreground hover:text-white"
@@ -120,7 +120,7 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
               variant="outline"
               size="sm"
               asChild
-              className="border-white/10 hover:bg-white/10 gap-1.5"
+              className="border-white/10 hover:bg-white/10 gap-1.5 min-h-[44px]"
             >
               <a
                 href={`/api/policies/effectiveness/export?days=${period}`}
@@ -198,12 +198,12 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
               placeholder="Filter policies by name or keyword..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-black/30 border-white/10 text-sm"
+              className="bg-black/30 border-white/10 text-sm min-h-[44px]"
               data-testid="policy-search-input"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 self-end sm:self-auto">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Filter className="w-4 h-4 text-muted-foreground" />
             <span className="text-xs text-muted-foreground mr-1">Status:</span>
             {(["ALL", "noisy", "inactive", "healthy"] as const).map((status) => (
@@ -214,7 +214,7 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                 aria-pressed={statusFilter === status}
                 data-active={statusFilter === status}
                 onClick={() => setStatusFilter(status)}
-                className="h-7 text-xs px-2.5"
+                className="min-h-[44px] min-w-[44px] text-xs px-3"
                 data-testid={`filter-status-${status}`}
               >
                 {status === "ALL" ? "All" : status.charAt(0).toUpperCase() + status.slice(1)}
@@ -239,9 +239,12 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
           </div>
         )}
 
-        {/* Table content */}
+        {/* Table content — horizontally scrollable on narrow viewports */}
         {!loading && !error && (
-          <div className="rounded-lg border border-white/10 overflow-hidden">
+          <div
+            className="rounded-lg border border-white/10 overflow-x-auto"
+            data-testid="policy-effectiveness-table"
+          >
             <Table>
               <TableHeader className="bg-white/[0.02]">
                 <TableRow className="border-white/10 hover:bg-transparent">

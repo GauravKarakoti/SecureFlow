@@ -59,15 +59,15 @@ export default async function PoliciesPage() {
         <PolicyExportImport />
       </div>
 
-      <Card className="glass-card bg-primary/5 border-primary/20">
+      <Card className="glass-card bg-primary/5 border-primary/20 min-w-0 overflow-hidden">
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
-            <Terminal className="w-5 h-5 text-primary" />
+            <Terminal className="w-5 h-5 text-primary shrink-0" />
             <CardTitle className="text-lg">Programmatic Rule Set</CardTitle>
           </div>
           <CardDescription>
             Your active rules below are compiled dynamically into this execution guardrail for the
-            agent scope: <strong className="text-white">{userEmail}</strong>.
+            agent scope: <strong className="text-white break-all">{userEmail}</strong>.
             {!armoriqConfigured && (
               <span className="mt-1 block text-xs text-amber-500/80">
                 ArmorIQ cloud enforcement is inactive — set <code>ARMORIQ_API_KEY</code> (from{" "}
