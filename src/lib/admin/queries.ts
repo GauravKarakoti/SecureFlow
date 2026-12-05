@@ -16,6 +16,11 @@
 
 /** Rows per page when the caller does not say. */
 export const DEFAULT_PAGE_SIZE = 25;
+import {
+  verifyAuditBatchWithCheckpoint,
+  type AuditChainRecord,
+  type AuditChainVerificationResult,
+} from "./audit-chain";
 
 /** Largest page a caller may request. */
 export const MAX_PAGE_SIZE = 200;
@@ -171,4 +176,10 @@ export function actionsFromGroups(groups: Array<{ action?: string | null }>): st
     .filter((action): action is string => typeof action === "string" && action.length > 0);
 
   return [...new Set(actions)].sort((a, b) => a.localeCompare(b));
+}
+
+export function summarizeAuditChainCheckpoint(
+  entries: readonly AuditChainRecord[],
+): AuditChainVerificationResult {
+  return verifyAuditBatchWithCheckpoint(entries);
 }
