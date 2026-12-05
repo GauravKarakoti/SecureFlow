@@ -10,7 +10,7 @@ This Forge application (`forge/SecureFlow`) connects **Atlassian Rovo**, Jira, C
   - [`skills/remediation-handoff/SKILL.md`](./skills/remediation-handoff/SKILL.md)
 - **Jira Issue Panel (`jira:issuePanel`, UI Kit `@forge/react`)**: Displays context-aware release/triage readiness verdicts, related Jira issues/blockers, Confluence decision documents, recent deployments/PR artifacts, organizational goals, contributors, and live SecureFlow findings directly inside Jira issues.
 - **Confluence Byline Panel (`confluence:contentBylineItem`, UI Kit `@forge/react`)**: Surfaces connected Jira work items, space teams, deployment risks, and matching SecureFlow security findings directly alongside Confluence decision and architecture pages.
-- **MCP Server (`rovo:mcp`, `webtrigger`)**: Managed Atlassian MCP exposure plus self-hosted HTTP JSON-RPC 2.0 endpoint (`handleMcpRequest`) across all 7 registered actions.
+- **MCP Server (`rovo:mcp`, `webtrigger`)**: Managed Atlassian MCP exposure plus self-hosted HTTP JSON-RPC 2.0 endpoint (`handleMcpRequest`) across all 7 registered actions. External agents connect via the endpoint and steps in [`skill.md`](./skill.md).
 
 ### Registered Rovo Actions
 
