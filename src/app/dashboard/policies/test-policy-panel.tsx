@@ -160,7 +160,7 @@ export function TestPolicyPanel({
             </label>
             <select
               id={selectId}
-              className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              className="w-full min-h-[44px] bg-background border border-border rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               value={selectedPolicyId}
               onChange={(e) => handlePolicyChange(e.target.value)}
               aria-label="Select policy to test"
@@ -215,6 +215,7 @@ export function TestPolicyPanel({
             value={customDescription}
             onChange={(e) => setCustomDescription(e.target.value)}
             disabled={isLoading}
+            className="min-h-[44px]"
             aria-label="Policy rule description"
             aria-invalid={descriptionOverLimit}
           />
@@ -254,7 +255,7 @@ export function TestPolicyPanel({
               value={filename}
               onChange={(e) => setFilename(e.target.value)}
               disabled={isLoading}
-              className="font-mono text-xs"
+              className="font-mono text-xs min-h-[44px]"
               aria-label="Target filename"
             />
             <p className="text-xs text-muted-foreground">
@@ -268,7 +269,7 @@ export function TestPolicyPanel({
           <Button
             onClick={handleRunTest}
             disabled={!canTest || isLoading || !customDescription.trim() || !snippet.trim()}
-            className="gap-2"
+            className="gap-2 min-h-[44px]"
           >
             <Play className="w-4 h-4" aria-hidden="true" />
             {isLoading ? "Running Test Scanner..." : "Test Policy"}

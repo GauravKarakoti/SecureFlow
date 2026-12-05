@@ -159,10 +159,10 @@ export default function OnboardingChecklist({
           <Button
             size="sm"
             variant="default"
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             Install App
-            <ExternalLink className="w-3.5 h-3.5" />
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           </Button>
         </Link>
       ) : null,
@@ -182,9 +182,9 @@ export default function OnboardingChecklist({
             variant="outline"
             onClick={onSyncRepositories}
             disabled={isSyncing}
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
             {isSyncing ? "Syncing..." : "Sync Repositories"}
           </Button>
         ) : (
@@ -192,10 +192,10 @@ export default function OnboardingChecklist({
             <Button
               size="sm"
               variant="outline"
-              className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+              className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
             >
               Select Repositories
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </Button>
           </Link>
         )
@@ -210,27 +210,27 @@ export default function OnboardingChecklist({
       fixHref: "/admin/webhooks",
       fixLabel: "Webhook Deliveries",
       action: (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant={isWebhookReceived ? "ghost" : "outline"}
             onClick={handleSendTestEvent}
             disabled={isSendingTest}
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
-            <Send className={`w-3.5 h-3.5 ${isSendingTest ? "animate-spin" : ""}`} />
+            <Send className={`w-3.5 h-3.5 ${isSendingTest ? "animate-spin" : ""}`} aria-hidden="true" />
             {isSendingTest ? "Testing..." : "Send Test Event"}
           </Button>
           <Link
             href="/admin/webhooks"
-            className="text-xs text-muted-foreground hover:text-white underline font-medium"
+            className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
           >
             Deliveries
           </Link>
           {!isWebhookReceived && (
             <Link
               href="/docs/runbook.md#1-webhook-deliveries-failing"
-              className="text-xs text-muted-foreground hover:text-white underline font-medium"
+              className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
             >
               Docs
             </Link>
@@ -251,10 +251,10 @@ export default function OnboardingChecklist({
           <Button
             size="sm"
             variant="outline"
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             Configure Policies
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Button>
         </Link>
       ) : null,
@@ -272,10 +272,10 @@ export default function OnboardingChecklist({
           <Button
             size="sm"
             variant="outline"
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             View Scans
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Button>
         </Link>
       ) : null,
@@ -299,7 +299,7 @@ export default function OnboardingChecklist({
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/20 text-primary text-[11px] font-bold font-mono tracking-wider uppercase">
-                <Sparkles className="w-3 h-3" /> Quick Setup
+                <Sparkles className="w-3 h-3" aria-hidden="true" /> Quick Setup
               </span>
               <Badge variant="outline" className="text-xs font-mono">
                 {completedCount} of {checklistItems.length} Complete
@@ -325,7 +325,7 @@ export default function OnboardingChecklist({
             variant="ghost"
             onClick={handleDismiss}
             aria-label="Dismiss checklist"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+            className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </Button>
@@ -459,7 +459,7 @@ export default function OnboardingChecklist({
                   <div className="flex items-center gap-2">
                     <p
                       className={`text-sm font-semibold ${
-                        item.isComplete ? "text-foreground line-through opacity-75" : "text-white"
+                        item.isComplete ? "text-foreground line-through opacity-75" : "text-foreground"
                       }`}
                     >
                       {item.title}
@@ -483,7 +483,7 @@ export default function OnboardingChecklist({
                 {item.isComplete && (
                   <Link
                     href={item.fixHref}
-                    className="text-xs text-muted-foreground hover:text-white underline font-medium"
+                    className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
                   >
                     View
                   </Link>

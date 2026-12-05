@@ -201,7 +201,7 @@ export default function FindingsPagination({
             value={pageSize}
             disabled={isPending}
             onChange={(e) => changePageSize(Number(e.target.value))}
-            className="h-8 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 cursor-pointer"
+            className="min-h-[44px] rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 cursor-pointer"
           >
             {(supportsCursor ? CURSOR_PAGE_SIZE_OPTIONS : PAGE_SIZE_OPTIONS).map((size) => (
               <option key={size} value={size} className="bg-background text-foreground">
@@ -217,7 +217,7 @@ export default function FindingsPagination({
           <Button
             variant="outline"
             size="sm"
-            className={DISABLED_BUTTON_CLASSES}
+            className={`min-h-[44px] min-w-[44px] ${DISABLED_BUTTON_CLASSES}`}
             disabled={previousDisabled}
             onClick={() => (isCursorActive ? navigateCursor("prev") : goTo(page - 1))}
             aria-label="Previous page"
@@ -237,7 +237,7 @@ export default function FindingsPagination({
           <Button
             variant="outline"
             size="sm"
-            className={DISABLED_BUTTON_CLASSES}
+            className={`min-h-[44px] min-w-[44px] ${DISABLED_BUTTON_CLASSES}`}
             disabled={nextDisabled}
             onClick={() => (isCursorActive ? navigateCursor("next") : goTo(page + 1))}
             aria-label="Next page"

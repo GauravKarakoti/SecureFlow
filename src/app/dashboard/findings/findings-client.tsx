@@ -593,7 +593,7 @@ function FindingsClientInner({
           </Badge>
         </div>
 
-        <div className="p-4 rounded-xl bg-gradient-to-r from-[#0A5C3E]/20 via-[#0A5C3E]/5 to-transparent border border-[#0A5C3E]/40 glass-card flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-gradient-to-r from-[#0A5C3E]/20 via-[#0A5C3E]/5 to-transparent border border-[#0A5C3E]/40 glass-card flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">
               Vault Integrity Status
@@ -633,7 +633,7 @@ function FindingsClientInner({
 
       {/* Findings Source Tabs (#2011) */}
       <div
-        className="flex items-center gap-2 border-b border-border/40 pb-2"
+        className="flex flex-wrap items-center gap-2 border-b border-border/40 pb-2"
         role="tablist"
         aria-label="Findings source"
       >
@@ -643,7 +643,7 @@ function FindingsClientInner({
           aria-selected={currentTab === "all"}
           data-state={currentTab === "all" ? "active" : "inactive"}
           onClick={() => handleTabChange("all")}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          className={`px-3 py-2 min-h-[44px] text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "all"
               ? "bg-primary text-primary-foreground font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -658,7 +658,7 @@ function FindingsClientInner({
           aria-selected={currentTab === "prs"}
           data-state={currentTab === "prs" ? "active" : "inactive"}
           onClick={() => handleTabChange("prs")}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          className={`px-3 py-2 min-h-[44px] text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "prs"
               ? "bg-primary text-primary-foreground font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -673,7 +673,7 @@ function FindingsClientInner({
           aria-selected={currentTab === "baseline"}
           data-state={currentTab === "baseline" ? "active" : "inactive"}
           onClick={() => handleTabChange("baseline")}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md border border-transparent transition-colors flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          className={`px-3 py-2 min-h-[44px] text-xs font-medium rounded-md border border-transparent transition-colors flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             currentTab === "baseline"
               ? "bg-purple-700 text-white font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -697,7 +697,7 @@ function FindingsClientInner({
           role="tab"
           aria-selected={currentTab === "post_merge"}
           data-state={currentTab === "post_merge" ? "active" : "inactive"}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1.5 ${
+          className={`px-3 py-2 min-h-[44px] text-xs font-medium rounded-md transition-colors border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1.5 ${
             currentTab === "post_merge"
               ? "bg-amber-800 text-white font-semibold"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -895,7 +895,7 @@ function FindingsClientInner({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="mt-4 gap-2"
+                  className="mt-4 gap-2 min-h-[44px]"
                   onClick={() => {
                     const params = new URLSearchParams(searchParams?.toString() ?? "");
                     for (const key of [
@@ -1339,7 +1339,7 @@ function FindingsClientInner({
                             </AccordionTrigger>
                             <Link
                               href={findingDetailHref(finding.id)}
-                              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground font-mono transition-colors px-2 py-1 rounded-md hover:bg-white/5 border border-transparent hover:border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px] shrink-0"
+                              className="inline-flex items-center justify-center gap-1 text-xs text-muted-foreground hover:text-foreground font-mono transition-colors px-2 py-1 rounded-md hover:bg-white/5 border border-transparent hover:border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px] min-w-[44px] shrink-0"
                               title="View finding permalink"
                               aria-label={`View finding ${finding.id} details`}
                             >

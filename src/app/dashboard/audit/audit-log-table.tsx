@@ -142,9 +142,6 @@ export default function AuditLogTable({
     armoriqOnly ||
     sort !== "newest";
 
-  // Reconstructed here from the plain `ownName` string prop — every log is
-  // already scoped to this user (or is a null-userId "System" event), so
-  // there's no need to look up multiple users, just this one check.
   const displayUser = (log: UserAuditLogRow) => (log.userId ? ownName : "System");
 
   const syncUrl = (overrides: {
@@ -259,8 +256,6 @@ export default function AuditLogTable({
     [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, sort],
   );
 
-  // Exports compliance reports matching the current filters. CSV and JSON exports
-  // stream directly from `/api/audit/export` so large audit logs stay out of RAM.
   const exportLogs = async (
     exportFormat: "soc2-pdf" | "soc2-json" | "iso-pdf" | "iso-csv" = "soc2-pdf",
   ) => {
@@ -270,8 +265,6 @@ export default function AuditLogTable({
         action: actionFilter === ALL ? undefined : actionFilter,
         decision: decisionFilter === ALL ? undefined : decisionFilter,
         search: search.trim() ? search.trim() : undefined,
-        // Date inputs are "YYYY-MM-DD"; expand "to" to the end of that day
-        // so the selected end date is fully included, not cut off at midnight.
         startDate: dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined,
         endDate: dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined,
       });
@@ -286,8 +279,6 @@ export default function AuditLogTable({
 
       const dateStamp = new Date().toISOString().slice(0, 10);
 
-      // Directly leverage /api/audit/armoriq compliance evidence endpoint
-      // for verified SOC 2 and ISO 27001 export traceability
       let complianceEvidence: any[] = [];
       if (
         exportFormat === "soc2-pdf" ||
@@ -438,9 +429,6 @@ export default function AuditLogTable({
         downloadCSV(isoCsvRows, `iso27001-compliance-${dateStamp}.csv`);
       }
 
-      // The export is capped, and a capped file that looks complete is the
-      // worst outcome for an audit trail — this is the artefact someone hands
-      // to a reviewer. Say so, and say what to do about it (#659).
       if (result.truncated) {
         toast({
           variant: "destructive",
@@ -463,8 +451,6 @@ export default function AuditLogTable({
     syncUrlRef.current = syncUrl;
   });
 
-  // Debounced so typing in the search box doesn't fire a server call per
-  // keystroke; skip the initial mount fetch when SSR already provided data.
   useEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
@@ -478,8 +464,6 @@ export default function AuditLogTable({
       syncUrlRef.current({});
       setIsLoading(true);
       try {
-        // When ArmorIQ filter is enabled, query /api/audit/armoriq directly
-        // to render real-time enforcement traces and cryptographic proofs.
         if (armoriqOnly) {
           const params = new URLSearchParams();
           if (decisionFilter !== ALL) params.set("decision", decisionFilter);
@@ -654,7 +638,7 @@ export default function AuditLogTable({
             }`}
             title="Query enforcement traces directly via /api/audit/armoriq"
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             {armoriqOnly ? "ArmorIQ Active" : "ArmorIQ Traces"}
           </Button>
 
@@ -695,7 +679,7 @@ export default function AuditLogTable({
                 size="sm"
                 className="min-h-[44px] gap-1.5 shrink-0"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 {isExporting ? "Exporting..." : "Export"}
               </Button>
             </DropdownMenuTrigger>
@@ -731,7 +715,7 @@ export default function AuditLogTable({
               aria-label="Clear all active filters"
               className="inline-flex items-center gap-1 px-3 py-2 min-h-[44px] text-xs font-medium text-muted-foreground hover:text-foreground bg-foreground/5 rounded-lg hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <X className="w-3.5 h-3.5" /> Clear
+              <X className="w-3.5 h-3.5" aria-hidden="true" /> Clear
             </button>
           )}
         </div>
@@ -760,7 +744,7 @@ export default function AuditLogTable({
 
       {/* Desktop Table (md and above) */}
       <div
-        className={`hidden md:block rounded-xl border border-foreground/10 overflow-hidden transition-opacity ${
+        className={`hidden md:block rounded-xl border border-foreground/10 overflow-x-auto transition-opacity ${
           isLoading ? "opacity-60" : "opacity-100"
         }`}
       >
@@ -788,7 +772,7 @@ export default function AuditLogTable({
             {logs.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="py-12 text-center text-muted-foreground">
-                  <History className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                  <History className="w-8 h-8 mx-auto mb-2 opacity-40" aria-hidden="true" />
                   No audit logs match your filters.
                 </TableCell>
               </TableRow>
@@ -805,7 +789,10 @@ export default function AuditLogTable({
                             <div className="flex items-center gap-2">
                               {isArmorIQ && (
                                 <span title="ArmorIQ Cryptographically Enforced Intent">
-                                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                                  <ShieldCheck
+                                    className="w-4 h-4 text-emerald-400 shrink-0"
+                                    aria-hidden="true"
+                                  />
                                 </span>
                               )}
                               <span className="font-bold text-sm">{log.action}</span>
@@ -859,9 +846,9 @@ export default function AuditLogTable({
                           <TableRow className="border-b border-foreground/5 bg-emerald-950/[0.08]">
                             <TableCell colSpan={5} className="py-3 px-4">
                               <details className="group rounded-xl border border-emerald-800/40 bg-black/60 p-4 text-xs shadow-inner">
-                                <summary className="cursor-pointer font-mono font-bold text-emerald-400 hover:text-emerald-300 flex items-center justify-between select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded p-1">
+                                <summary className="cursor-pointer font-mono font-bold text-emerald-400 hover:text-emerald-300 flex items-center justify-between select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded px-2 py-2 min-h-[44px]">
                                   <span className="flex items-center gap-2 text-sm">
-                                    <Lock className="w-3.5 h-3.5 text-emerald-400" />
+                                    <Lock className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
                                     <span>
                                       🛡️ ArmorIQ Cryptographic Intent & Compliance Evidence
                                     </span>
@@ -1005,7 +992,7 @@ export default function AuditLogTable({
                     <TableRow className="border-b border-foreground/5 bg-foreground/[0.02]">
                       <TableCell colSpan={5} className="py-3 px-4">
                         <details className="group rounded-xl border border-emerald-800/40 bg-muted/40 dark:bg-black/60 p-4 text-xs shadow-inner">
-                          <summary className="cursor-pointer font-mono font-bold text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 flex items-center justify-between select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded p-1">
+                          <summary className="cursor-pointer font-mono font-bold text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 flex items-center justify-between select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded px-2 py-2 min-h-[44px]">
                             <span className="flex items-center gap-2 text-sm">
                               <span>🎭 Heist Victory Card Preview</span>
                             </span>
@@ -1058,7 +1045,7 @@ export default function AuditLogTable({
                                       variant: "success",
                                     });
                                   }}
-                                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs transition-colors shadow-md shadow-red-950/50"
+                                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs transition-colors shadow-md shadow-red-950/50"
                                 >
                                   Broadcast to the Resistance 📢
                                 </a>
@@ -1074,7 +1061,7 @@ export default function AuditLogTable({
                                       variant: "success",
                                     });
                                   }}
-                                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-foreground/10 hover:bg-foreground/5 text-muted-foreground hover:text-foreground font-medium text-xs transition-colors text-center"
+                                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-foreground/10 hover:bg-foreground/5 text-muted-foreground hover:text-foreground font-medium text-xs transition-colors text-center"
                                 >
                                   View Public Transmission 🔗
                                 </a>
@@ -1099,7 +1086,7 @@ export default function AuditLogTable({
       >
         {logs.length === 0 ? (
           <div className="rounded-xl border border-foreground/10 p-8 text-center text-muted-foreground bg-foreground/[0.02]">
-            <History className="w-8 h-8 mx-auto mb-2 opacity-40" />
+            <History className="w-8 h-8 mx-auto mb-2 opacity-40" aria-hidden="true" />
             No audit logs match your filters.
           </div>
         ) : (
@@ -1112,14 +1099,16 @@ export default function AuditLogTable({
                 data-testid="audit-log-card"
                 className="rounded-xl border border-foreground/10 p-4 bg-foreground/[0.02] space-y-3"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     {isArmorIQ && (
                       <span title="ArmorIQ Cryptographically Enforced Intent">
-                        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
                       </span>
                     )}
-                    <span className="font-bold text-sm leading-tight">{log.action}</span>
+                    <span className="font-bold text-sm leading-tight break-words">
+                      {log.action}
+                    </span>
                     {(meta.reusedFromCache ||
                       meta.cacheHit ||
                       meta.cacheStatus === "reused from cache" ||
@@ -1163,9 +1152,9 @@ export default function AuditLogTable({
 
                 {isArmorIQ && (
                   <details className="group rounded-lg border border-emerald-800/40 bg-black/60 p-3 text-xs">
-                    <summary className="cursor-pointer font-mono font-bold text-emerald-400 hover:text-emerald-300 flex items-center justify-between select-none py-1">
+                    <summary className="cursor-pointer font-mono font-bold text-emerald-400 hover:text-emerald-300 flex items-center justify-between select-none py-2 min-h-[44px]">
                       <span className="flex items-center gap-1.5 text-xs">
-                        <Lock className="w-3.5 h-3.5 text-emerald-400" />
+                        <Lock className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
                         <span>ArmorIQ Evidence</span>
                       </span>
                       <span className="text-xs text-muted-foreground group-open:rotate-180 transition-transform">
@@ -1222,7 +1211,7 @@ export default function AuditLogTable({
                 setPageSize(nextSize);
                 resetCursorAndSync({ pageSize: nextSize });
               }}
-              className="h-8 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 cursor-pointer"
+              className="min-h-[44px] rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 cursor-pointer"
             >
               {CURSOR_PAGE_SIZE_OPTIONS.map((size) => (
                 <option key={size} value={size} className="bg-background text-foreground">
@@ -1248,7 +1237,7 @@ export default function AuditLogTable({
             aria-label="Previous page"
             className="px-3.5 py-2 min-h-[44px] min-w-[44px] bg-foreground/5 rounded hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1"
           >
-            <ChevronLeft className="w-4 h-4" /> Previous
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" /> Previous
           </button>
           <span className="text-muted-foreground font-mono text-xs px-2">
             {armoriqOnly
@@ -1271,7 +1260,7 @@ export default function AuditLogTable({
             aria-label="Next page"
             className="px-3.5 py-2 min-h-[44px] min-w-[44px] bg-foreground/5 rounded hover:bg-foreground/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1"
           >
-            Next <ChevronRight className="w-4 h-4" />
+            Next <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
