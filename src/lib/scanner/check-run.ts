@@ -1,5 +1,5 @@
 import { checkRunConclusion } from "./scan-persistence";
-import { parseSeverity } from "@/lib/severity";
+import { parseSeverity, storedSeverityRank } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 
 /** Branch protection matches on this exact name. Do not rename. */
@@ -37,6 +37,9 @@ export type ChecksClient = {
   };
 };
 
+export type DiffLinesByFile =
+  ReadonlyMap<string, ReadonlySet<number>> | Readonly<Record<string, ReadonlySet<number>>>;
+
 export interface ScanCheckParams {
   owner: string;
   repo: string;
@@ -46,6 +49,7 @@ export interface ScanCheckParams {
   fileCount: number;
   notice?: string;
   findings?: readonly unknown[] | null;
+  commentableLinesByFile?: DiffLinesByFile;
   checkRunId?: number;
   emptyReason?: string;
   isPartial?: boolean;
@@ -96,12 +100,41 @@ function normalizePath(raw: unknown): string | null {
   return cleaned.length > 0 ? cleaned : null;
 }
 
+function lookupDiffLines(
+  filePath: string,
+  diffLinesByFile?: DiffLinesByFile,
+): ReadonlySet<number> | undefined | null {
+  if (!diffLinesByFile) return undefined;
+
+  if (diffLinesByFile instanceof Map) {
+    const direct = diffLinesByFile.get(filePath);
+    if (direct) return direct;
+    for (const [k, v] of diffLinesByFile.entries()) {
+      if (normalizePath(k) === filePath) return v;
+    }
+    return null;
+  }
+
+  const record = diffLinesByFile as Readonly<Record<string, ReadonlySet<number>>>;
+  if (Object.prototype.hasOwnProperty.call(record, filePath)) {
+    return record[filePath];
+  }
+  for (const [k, v] of Object.entries(record)) {
+    if (normalizePath(k) === filePath) return v;
+  }
+  return null;
+}
+
 /**
  * Maps a single scanner finding to a GitHub Check Run annotation.
- * Returns null if the finding lacks a valid file or line information.
+ * Returns null if the finding lacks valid file/line info or falls outside
+ * `diffLinesByFile` when diff line bounds are provided.
  * Any secrets in the description or code snippet are masked.
  */
-export function findingToAnnotation(finding: unknown): CheckAnnotation | null {
+export function findingToAnnotation(
+  finding: unknown,
+  diffLinesByFile?: DiffLinesByFile,
+): CheckAnnotation | null {
   if (!finding || typeof finding !== "object") return null;
 
   const f = finding as Record<string, unknown>;
@@ -115,7 +148,25 @@ export function findingToAnnotation(finding: unknown): CheckAnnotation | null {
 
   const rawEnd = f.lineEnd ?? f.endLine ?? f.end_line;
   const parsedEnd = parsePositiveInteger(rawEnd);
-  const endLine = parsedEnd !== null && parsedEnd >= startLine ? parsedEnd : startLine;
+  let endLine = parsedEnd !== null && parsedEnd >= startLine ? parsedEnd : startLine;
+
+  const diffLines = lookupDiffLines(path, diffLinesByFile);
+  if (diffLines !== undefined) {
+    if (!diffLines || !diffLines.has(startLine)) {
+      return null;
+    }
+    if (endLine > startLine && !diffLines.has(endLine)) {
+      // Clamp multi-line range end inside the diff hunk so every annotated line is diff-backed.
+      let clampedEnd = startLine;
+      for (let line = endLine; line >= startLine; line--) {
+        if (diffLines.has(line)) {
+          clampedEnd = line;
+          break;
+        }
+      }
+      endLine = clampedEnd;
+    }
+  }
 
   const level = mapSeverityToAnnotationLevel(f.severity);
 
@@ -163,17 +214,32 @@ export function findingToAnnotation(finding: unknown): CheckAnnotation | null {
   return annotation;
 }
 
-export function buildCheckAnnotations(findings?: readonly unknown[] | null): CheckAnnotation[] {
+export interface BuildCheckAnnotationsOptions {
+  commentableLinesByFile?: DiffLinesByFile;
+}
+
+/**
+ * Converts findings to Check Run annotations filtered by optional diff line bounds
+ * and ordered highest severity first (CRITICAL -> HIGH -> MEDIUM -> LOW -> INFO/NONE).
+ */
+export function buildCheckAnnotations(
+  findings?: readonly unknown[] | null,
+  options?: BuildCheckAnnotationsOptions,
+): CheckAnnotation[] {
   if (!Array.isArray(findings)) return [];
 
-  const annotations: CheckAnnotation[] = [];
-  for (const finding of findings) {
-    const annotation = findingToAnnotation(finding);
+  const entries: Array<{ annotation: CheckAnnotation; rank: number; index: number }> = [];
+  for (let i = 0; i < findings.length; i++) {
+    const finding = findings[i];
+    const annotation = findingToAnnotation(finding, options?.commentableLinesByFile);
     if (annotation) {
-      annotations.push(annotation);
+      const rank = storedSeverityRank((finding as Record<string, unknown> | null)?.severity);
+      entries.push({ annotation, rank, index: i });
     }
   }
-  return annotations;
+
+  entries.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  return entries.map((e) => e.annotation);
 }
 
 export function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
@@ -200,6 +266,7 @@ export interface BuiltCheckRunPayload {
   title: string;
   summary: string;
   annotationBatches: CheckAnnotation[][];
+  unannotatedCount: number;
 }
 
 /**
@@ -217,13 +284,21 @@ export function buildScanCheckRunOutput(
   const safeNotice = p.notice ? maskFindingText(p.notice) : undefined;
   const safeOverrideReason = p.overrideReason ? maskFindingText(p.overrideReason) : undefined;
 
-  const annotations = buildCheckAnnotations(p.findings);
+  const totalFindingsInput = Array.isArray(p.findings) ? p.findings.length : 0;
+  const annotations = buildCheckAnnotations(p.findings, {
+    commentableLinesByFile: p.commentableLinesByFile,
+  });
+  const unannotatedCount = Math.max(0, totalFindingsInput - annotations.length);
   const annotationBatches = chunkArray(annotations, ANNOTATION_BATCH_SIZE);
 
   let summary = isZeroScan
     ? `Nothing to scan: ${emptyReason}.` + (safeNotice ? `\n\n${safeNotice}` : "")
     : `SecureFlow detected ${p.findingsCount} potential security issues across ${p.fileCount} analyzed file(s).` +
       (safeNotice ? `\n\n${safeNotice}` : "");
+
+  if (unannotatedCount > 0) {
+    summary += `\n\nℹ️ ${unannotatedCount} finding(s) could not be annotated inline (missing file/line information or outside the PR diff).`;
+  }
 
   if (isPartial && p.unscannedFiles && p.unscannedFiles.length > 0) {
     summary += `\n\n### ⚠️ Partial Scan — Unscanned Files (${p.unscannedFiles.length})\n`;
@@ -265,6 +340,7 @@ export function buildScanCheckRunOutput(
     title: truncateCheckText(rawTitle, MAX_CHECK_RUN_TITLE_CHARS, "…"),
     summary: truncateCheckText(summary, MAX_CHECK_RUN_SUMMARY_CHARS),
     annotationBatches,
+    unannotatedCount,
   };
 }
 
@@ -367,14 +443,13 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
   }
 
   if (checkRunId && typeof octokit.rest.checks.update === "function") {
-    const isZeroScan = p.fileCount === 0 || !!p.emptyReason;
     for (let i = 1; i < built.annotationBatches.length; i++) {
       await octokit.rest.checks.update({
         owner: p.owner,
         repo: p.repo,
         check_run_id: checkRunId,
         output: {
-          title: isZeroScan ? "Nothing to scan" : `Policy Decision: ${String(p.decision)}`,
+          title: built.title,
           summary: built.summary,
           annotations: built.annotationBatches[i],
         },
