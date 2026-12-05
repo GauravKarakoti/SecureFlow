@@ -34,6 +34,7 @@ import { normalizeFindingTypeEnum, normalizePolicyDecisionEnum } from "@/lib/fin
 import { toStoredSeverity, totalRiskScore } from "@/lib/severity";
 import { resolveCwe } from "@/lib/cwe";
 import { encryptText, getActiveKeyId, isFindingEncryptionEnabled } from "@/lib/security/finding-encryption";
+import { deduplicateFindings } from "./finding-dedup";
 
 /** The `PolicyDecision` members, mirroring `prisma/schema.prisma`. */
 export type StoredPolicyDecision = "PASS" | "REVIEW" | "BLOCK";
@@ -293,6 +294,13 @@ export interface ScanResultCreateData {
  * risk trend. Passing them separately makes that explicit instead of leaving it
  * to whichever array the caller happened to have in scope.
  */
+export function deduplicateFindingsForPersistence<T extends EnrichedScanFinding>(
+  findings: readonly T[],
+  repositoryId?: string,
+) {
+  return deduplicateFindings(findings, { repositoryId });
+}
+
 export function scanResultCreateData(args: {
   pullRequestId: string;
   headSha?: string;
