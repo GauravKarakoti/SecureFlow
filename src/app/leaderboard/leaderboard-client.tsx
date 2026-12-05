@@ -6,7 +6,7 @@ import { Swords } from "lucide-react";
 import { CyberTextReveal } from "@/components/cyber-text-reveal";
 import { formatBounty, type Badge, type FormResult, type SeverityCounts } from "./scoring";
 
-const POLL_INTERVAL_MS = 30_000;
+const POLL_INTERVAL_MS = 60_000;
 
 function useLiveLeaderboard(initial: ContributorRow[]) {
   const [entries, setEntries] = useState<ContributorRow[]>(initial);
@@ -17,6 +17,7 @@ function useLiveLeaderboard(initial: ContributorRow[]) {
 
   useEffect(() => {
     function startSSE() {
+      if (esRef.current || (typeof document !== "undefined" && document.hidden)) return;
       const es = new EventSource("/api/leaderboard?stream=true");
       esRef.current = es;
 
@@ -43,6 +44,7 @@ function useLiveLeaderboard(initial: ContributorRow[]) {
     function startPolling() {
       if (pollRef.current) return;
       pollRef.current = setInterval(async () => {
+        if (typeof document !== "undefined" && document.hidden) return;
         try {
           const res = await fetch("/api/leaderboard", { cache: "no-store" });
           if (res.ok) {
@@ -56,13 +58,7 @@ function useLiveLeaderboard(initial: ContributorRow[]) {
       }, POLL_INTERVAL_MS);
     }
 
-    if (typeof EventSource !== "undefined") {
-      startSSE();
-    } else {
-      startPolling();
-    }
-
-    return () => {
+    function stopAll() {
       esRef.current?.close();
       esRef.current = null;
       if (pollRef.current) {
@@ -70,6 +66,30 @@ function useLiveLeaderboard(initial: ContributorRow[]) {
         pollRef.current = null;
       }
       setIsLive(false);
+    }
+
+    function connect() {
+      if (typeof EventSource !== "undefined") {
+        startSSE();
+      } else {
+        startPolling();
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopAll();
+      } else {
+        connect();
+      }
+    };
+
+    connect();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      stopAll();
     };
   }, []);
 

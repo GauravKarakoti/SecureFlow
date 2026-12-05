@@ -922,6 +922,36 @@ export interface paths {
       };
     };
   };
+  "/api/audit/export": {
+    "get": {
+      parameters: {
+        query?: {
+          "format"?: "csv" | "json";
+          "action"?: string;
+          "decision"?: string;
+          "q"?: string;
+          "from"?: string;
+          "to"?: string;
+          "armoriq"?: string;
+          "sort"?: "newest" | "oldest";
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "text/csv": string;
+            "application/json": Array<Record<string, unknown>>;
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
   "/api/audit/armoriq": {
     "get": {
       parameters: {
@@ -1058,6 +1088,47 @@ export interface paths {
   };
   "/api/health": {
     "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              status: "ok";
+            };
+          };
+        };
+      };
+    };
+  };
+  "/api/ready": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              status: "ready";
+              checks: {
+                env: "ok" | "error";
+                database: "ok" | "error";
+              };
+            };
+          };
+        };
+        "503": {
+          content: {
+            "application/json": {
+              status: "not_ready";
+              checks: {
+                env: "ok" | "error";
+                database: "ok" | "error";
+              };
+            };
+          };
+        };
+      };
+    };
+  };
+  "/api/status": {
+    "get": {
       parameters: {
         query?: {
           "stream"?: boolean;
@@ -1069,6 +1140,8 @@ export interface paths {
             "application/json": Record<string, unknown>;
             "text/event-stream": string;
           };
+        };
+        "401": {
         };
         "503": {
         };
@@ -1519,6 +1592,56 @@ export interface paths {
       };
     };
   };
+  "/api/tokens": {
+    "get": {
+      responses: {
+        "200": {
+        };
+        "401": {
+        };
+      };
+    };
+    "post": {
+      parameters: {
+        header?: {
+          "Idempotency-Key"?: string;
+        };
+      };
+      responses: {
+        "201": {
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "409": {
+        };
+      };
+    };
+  };
+  "/api/findings/bulk-dismiss": {
+    "post": {
+      parameters: {
+        header?: {
+          "Idempotency-Key"?: string;
+        };
+      };
+      responses: {
+        "200": {
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "409": {
+        };
+      };
+    };
+  };
 }
 
 export interface components {
@@ -1608,7 +1731,7 @@ export interface operations {
   "explainFindingStream": paths["/api/findings/{id}/explain-stream"]["get"];
   "syncRepositories": paths["/api/repositories/sync"]["post"];
   "getLeaderboard": paths["/api/leaderboard"]["get"];
-  "exportAuditLogs": paths["/api/admin/export"]["get"];
+  "exportAdminAuditLogs": paths["/api/admin/export"]["get"];
   "getWebhookDelivery": paths["/api/admin/webhooks"]["get"];
   "redeliverWebhookDelivery": paths["/api/admin/webhooks/{id}/redeliver"]["post"];
   "ingestGitLabWebhook": paths["/api/webhooks/gitlab"]["post"];
@@ -1623,6 +1746,7 @@ export interface operations {
   "compareScans": paths["/api/scans/compare"]["get"];
   "cliScan": paths["/api/cli/scan"]["post"];
   "listAuditLogs": paths["/api/audit"]["get"];
+  "exportAuditLogs": paths["/api/audit/export"]["get"];
   "getArmorIqAudit": paths["/api/audit/armoriq"]["get"];
   "postArmorIqAudit": paths["/api/audit/armoriq"]["post"];
   "exportCompliance": paths["/api/compliance/export"]["get"];
@@ -1631,6 +1755,8 @@ export interface operations {
   "postAiHealth": paths["/api/admin/ai-health"]["post"];
   "patchAiHealth": paths["/api/admin/ai-health"]["patch"];
   "getHealth": paths["/api/health"]["get"];
+  "getReady": paths["/api/ready"]["get"];
+  "getStatus": paths["/api/status"]["get"];
   "getVersion": paths["/api/version"]["get"];
   "getOpenApiSpec": paths["/api/openapi"]["get"];
   "getLandingMetrics": paths["/api/metrics/landing"]["get"];
@@ -1654,4 +1780,7 @@ export interface operations {
   "getPolicyEffectiveness": paths["/api/policies/effectiveness"]["get"];
   "exportPolicyEffectivenessCSV": paths["/api/policies/effectiveness/export"]["get"];
   "getStatusBadge": paths["/api/badge/{owner}/{repo}"]["get"];
+  "listApiTokens": paths["/api/tokens"]["get"];
+  "createApiToken": paths["/api/tokens"]["post"];
+  "bulkDismissFindings": paths["/api/findings/bulk-dismiss"]["post"];
 }

@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic";
  * 30-60 seconds. Voice alerts can be hours apart, so the stream needs a frame
  * on a shorter interval than the shortest typical idle timeout.
  */
-export const VOICE_ALERT_HEARTBEAT_MS = 15_000;
+export const VOICE_ALERT_HEARTBEAT_MS = 45_000;
 
 export async function GET(request: NextRequest) {
   // 1. Authenticate

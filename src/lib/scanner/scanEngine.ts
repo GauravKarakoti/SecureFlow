@@ -35,7 +35,6 @@ import {
   type ScanBudgetAllocation,
   type ScanDegradationDecision,
 } from "./budget-planner";
-export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
 import {
   compileIgnorePatterns,
   ignoreReasonFor,
@@ -131,7 +130,6 @@ import { syncPullRequestReview } from "@/lib/github/pull-request-review";
 import {
   evaluateBreakglassOverride,
   recordOverrideAuditLog,
-  type BreakglassConfig,
   type OverrideEvaluationResult,
 } from "./breakglass-override";
 import { buildEffectiveGateConfig } from "./installation-settings";
@@ -156,6 +154,7 @@ import {
 import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
+import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { activeSuppressionWhere, handleExpiredDismissals } from "../triage/expiry-server";
 import {
   assignFindingsToHunks,
@@ -1620,6 +1619,8 @@ export async function processScanJob(
           body += `⚠️ Detected **${enrichedFindings.length}** potential issues matching your code policies.\n\n`;
         } else if (analyzedFilesCount === 0) {
           body += `⚪ Nothing to scan: ${zeroScanReason}.\n\n`;
+        } else if (allSkippedFiles.length > 0) {
+          body += `⚠️ **Partial scan completed:** No vulnerabilities detected in scanned files, but **${allSkippedFiles.length}** file(s) were skipped or truncated.\n\n`;
         } else {
           body += `✅ No security vulnerabilities detected in scanned files.\n\n`;
         }
@@ -1669,9 +1670,61 @@ export async function processScanJob(
           body += `🛡️ **${ruleSuppressedFindings.length}** finding(s) were suppressed by installation suppression rule(s).\n\n`;
         }
 
+        // Post suggested changes as a single batched inline review when enabled (#2005, #2363).
+        // Any finding outside the diff or rejected by review posting remains in the summary comment.
+        const suggestionsConfig = resolveSuggestionsConfig(repositoryGateConfig);
+        let inlineComments: ReturnType<typeof buildInlineReviewComments>["inlineComments"] = [];
+        let findingsForSummary = visibleFindings;
+        let inlinePosted = false;
+
+        if (
+          suggestionsConfig.enabled &&
+          visibleFindings.length > 0 &&
+          fileChanges.length > 0 &&
+          typeof octokit?.rest?.pulls?.createReview === "function"
+        ) {
+          const commentableLinesByFile = new Map<string, Set<number>>();
+          for (const file of fileChanges) {
+            if (file.patch) {
+              commentableLinesByFile.set(
+                file.filename,
+                commentableLineNumbers(parseUnifiedPatch(file.patch)),
+              );
+            }
+          }
+
+          const inlineResult = buildInlineReviewComments(visibleFindings, commentableLinesByFile, {
+            suggestionsConfig,
+          });
+          inlineComments = inlineResult.inlineComments;
+
+          if (inlineComments.length > 0) {
+            options.assertExecution?.();
+            const reviewResult = await postSuggestedChangesReview(octokit, {
+              owner,
+              repo,
+              pullNumber: prNumber,
+              commitId: headSha,
+              comments: inlineComments,
+            });
+            inlinePosted = reviewResult.success;
+            if (inlinePosted) {
+              findingsForSummary = inlineResult.summaryFindings as typeof visibleFindings;
+            }
+          }
+        }
+
+        if (
+          inlinePosted &&
+          inlineComments.length > 0 &&
+          findingsForSummary.length < visibleFindings.length
+        ) {
+          body += `📍 **${inlineComments.length}** finding(s) are annotated inline on the exact changed lines with one-click suggestions.\n\n`;
+        }
+
         const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
 
-        visibleFindings.forEach((f) => {
+        findingsForSummary.forEach((f) => {
           body += `#### ${severityBadge(f.severity)} | **${f.type}** in \`${f.fileLocation}\`\n`;
           const presetName =
             (f as any).presetName ||
@@ -1713,41 +1766,6 @@ export async function processScanJob(
           issueNumber: prNumber,
           body,
         });
-
-        // Post suggested changes as inline review comments when enabled (#2005)
-        const suggestionsConfig = resolveSuggestionsConfig(repositoryGateConfig);
-        if (
-          suggestionsConfig.enabled &&
-          fileChanges.length > 0 &&
-          typeof octokit?.rest?.pulls?.createReview === "function"
-        ) {
-          const commentableLinesByFile = new Map<string, Set<number>>();
-          for (const file of fileChanges) {
-            if (file.patch) {
-              commentableLinesByFile.set(
-                file.filename,
-                commentableLineNumbers(parseUnifiedPatch(file.patch)),
-              );
-            }
-          }
-
-          const { inlineComments } = buildInlineReviewComments(
-            enrichedFindings,
-            commentableLinesByFile,
-            { suggestionsConfig },
-          );
-
-          if (inlineComments.length > 0) {
-            options.assertExecution?.();
-            await postSuggestedChangesReview(octokit, {
-              owner,
-              repo,
-              pullNumber: prNumber,
-              commitId: headSha,
-              comments: inlineComments,
-            });
-          }
-        }
 
         const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig);
         const createReview = octokit?.rest?.pulls?.createReview;
@@ -1932,6 +1950,17 @@ export async function processScanJob(
         prNumber,
         findings: enrichedFindings,
         currentScanResultId: createdScanResult?.id,
+      });
+
+      // Dispatch multi-channel chat alerts (Slack, Discord, Teams) matching channel minSeverity (#2357)
+      await dispatchScanChatAlerts({
+        scanJobId,
+        deliveryId: data.deliveryId,
+        correlationId,
+        userId,
+        repositoryFullName,
+        prNumber,
+        findings: enrichedFindings,
       });
     } catch (err) {
       options.assertExecution?.();

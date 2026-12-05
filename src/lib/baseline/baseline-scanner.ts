@@ -13,8 +13,10 @@ import { computeFingerprint } from "@/lib/armor/fingerprint";
 import {
   compileIgnorePatterns,
   ignoreReasonFor,
+  parseSecureFlowIgnore,
   resolveDefaultSkippedFiles,
 } from "@/lib/armor/ignore-rules";
+import { SECUREFLOW_IGNORE_FILE } from "@/lib/scanner/ignore-config";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
@@ -31,8 +33,111 @@ import {
 export const DEFAULT_BASELINE_FILE_LIMIT = 50;
 export const MIN_BASELINE_FILE_LIMIT = 1;
 export const MAX_BASELINE_FILE_LIMIT = 200;
+export const DEFAULT_BASELINE_MAX_FILE_BYTES = 100 * 1024; // 100 KB per file
+export const MAX_BASELINE_FILE_BYTES = 512 * 1024; // 512 KB hard ceiling per file
+export const DEFAULT_BASELINE_MAX_TOTAL_BYTES = 1024 * 1024; // 1 MB total scan budget
+export const MAX_BASELINE_TOTAL_BYTES = 5 * 1024 * 1024; // 5 MB hard ceiling total budget
 export const BASELINE_PR_NUMBER = 0;
 export const BASELINE_TAG = "BASELINE";
+
+const BINARY_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".ico",
+  ".bmp",
+  ".tiff",
+  ".pdf",
+  ".zip",
+  ".tar",
+  ".gz",
+  ".bz2",
+  ".xz",
+  ".7z",
+  ".rar",
+  ".jar",
+  ".war",
+  ".ear",
+  ".exe",
+  ".dll",
+  ".so",
+  ".dylib",
+  ".bin",
+  ".wasm",
+  ".woff",
+  ".woff2",
+  ".ttf",
+  ".otf",
+  ".eot",
+  ".mp3",
+  ".mp4",
+  ".mov",
+  ".avi",
+  ".mkv",
+  ".wav",
+  ".flac",
+  ".ogg",
+  ".sqlite",
+  ".db",
+  ".pyc",
+  ".pyo",
+  ".class",
+  ".o",
+  ".a",
+  ".lib",
+  ".node",
+]);
+
+export function clampBaselineFileBytes(
+  limit: number | null | undefined,
+  fallback = DEFAULT_BASELINE_MAX_FILE_BYTES,
+): number {
+  if (typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) {
+    return fallback;
+  }
+  return Math.min(MAX_BASELINE_FILE_BYTES, Math.max(1024, Math.floor(limit)));
+}
+
+export function clampBaselineTotalBytes(
+  limit: number | null | undefined,
+  fallback = DEFAULT_BASELINE_MAX_TOTAL_BYTES,
+): number {
+  if (typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) {
+    return fallback;
+  }
+  return Math.min(MAX_BASELINE_TOTAL_BYTES, Math.max(1024, Math.floor(limit)));
+}
+
+export function hasBinaryExtension(filename: string): boolean {
+  const lower = filename.trim().toLowerCase();
+  const lastDot = lower.lastIndexOf(".");
+  if (lastDot < 0) return false;
+  return BINARY_EXTENSIONS.has(lower.slice(lastDot));
+}
+
+/**
+ * Returns true only for printable text content (skips known binary extensions,
+ * NUL bytes, and payloads dominated by non-text control characters).
+ */
+export function isTextFileContent(filename: string, content: string): boolean {
+  if (hasBinaryExtension(filename)) return false;
+  if (content.includes("\u0000")) return false;
+  const sampleLen = Math.min(content.length, 2048);
+  if (sampleLen === 0) return true;
+
+  let controlChars = 0;
+  for (let i = 0; i < sampleLen; i++) {
+    const code = content.charCodeAt(i);
+    const allowedControl =
+      code === 9 || code === 10 || code === 11 || code === 12 || code === 13 || code === 8;
+    if (code < 32 && !allowedControl) {
+      controlChars += 1;
+    }
+  }
+  return controlChars / sampleLen <= 0.1;
+}
 
 export type BaselineFrequency = "daily" | "weekly" | "monthly";
 
@@ -139,6 +244,8 @@ export interface BaselineScanExecutionOptions {
   installationId?: number | string;
   defaultBranch?: string;
   fileLimit?: number;
+  maxFileBytes?: number;
+  maxTotalBytes?: number;
   files?: BaselineFileItem[];
   client?: any; // Octokit client
   db?: any; // Prisma client
@@ -153,14 +260,89 @@ export interface BaselineScanResult {
   scanResultId: string;
   status: "COMPLETED" | "PARTIAL";
   scannedFiles: number;
+  totalBytesScanned?: number;
+  skippedBinaryFiles?: number;
+  skippedOversizedFiles?: number;
+  skippedBudgetFiles?: number;
   findingsFound: number;
   policyDecision: string;
   riskScore: number;
   findings: EnrichedScanFinding[];
 }
 
+export interface FilteredBaselineFilesResult {
+  files: BaselineFileItem[];
+  totalBytesScanned: number;
+  skippedBinaryFiles: number;
+  skippedIgnoredFiles: number;
+  skippedOversizedFiles: number;
+  skippedBudgetFiles: number;
+  truncated: boolean;
+}
+
 /**
- * Fetches default branch files via Octokit git tree API, bounded by limit and ignore filters.
+ * Filter candidate baseline files by text-only check, ignore rules, per-file byte limit,
+ * file count limit, and cumulative byte budget.
+ */
+export function filterBaselineFilesWithinBudget(
+  candidates: BaselineFileItem[],
+  options: {
+    fileLimit?: number;
+    maxFileBytes?: number;
+    maxTotalBytes?: number;
+    customIgnores?: string[];
+  } = {},
+): FilteredBaselineFilesResult {
+  const fileLimit = clampBaselineFileLimit(options.fileLimit);
+  const maxFileBytes = clampBaselineFileBytes(options.maxFileBytes);
+  const maxTotalBytes = clampBaselineTotalBytes(options.maxTotalBytes);
+  const compiledIgnores = compileIgnorePatterns(options.customIgnores ?? []);
+
+  const accepted: BaselineFileItem[] = [];
+  let totalBytesScanned = 0;
+  let skippedBinaryFiles = 0;
+  let skippedIgnoredFiles = 0;
+  let skippedOversizedFiles = 0;
+  let skippedBudgetFiles = 0;
+  let truncated = false;
+
+  for (const item of candidates) {
+    if (!isTextFileContent(item.filename, item.content)) {
+      skippedBinaryFiles += 1;
+      continue;
+    }
+    if (ignoreReasonFor(item.filename, compiledIgnores)) {
+      skippedIgnoredFiles += 1;
+      continue;
+    }
+    const byteLength = Buffer.byteLength(item.content, "utf8");
+    if (byteLength > maxFileBytes) {
+      skippedOversizedFiles += 1;
+      continue;
+    }
+    if (accepted.length >= fileLimit || totalBytesScanned + byteLength > maxTotalBytes) {
+      skippedBudgetFiles += 1;
+      truncated = true;
+      continue;
+    }
+    accepted.push(item);
+    totalBytesScanned += byteLength;
+  }
+
+  return {
+    files: accepted,
+    totalBytesScanned,
+    skippedBinaryFiles,
+    skippedIgnoredFiles,
+    skippedOversizedFiles,
+    skippedBudgetFiles,
+    truncated,
+  };
+}
+
+/**
+ * Fetches default branch files via Octokit git tree API, bounded by file limit,
+ * per-file/total size budget, text-only filter, and ignore rules.
  */
 export async function fetchDefaultBranchFiles(
   client: any,
@@ -169,11 +351,15 @@ export async function fetchDefaultBranchFiles(
     repo: string;
     defaultBranch: string;
     fileLimit: number;
+    maxFileBytes?: number;
+    maxTotalBytes?: number;
     customIgnores?: string[];
   },
 ): Promise<BaselineFileItem[]> {
   const { owner, repo, defaultBranch, fileLimit, customIgnores = [] } = options;
   const successfulFileLimit = clampBaselineFileLimit(fileLimit);
+  const maxFileBytes = clampBaselineFileBytes(options.maxFileBytes);
+  const maxTotalBytes = clampBaselineTotalBytes(options.maxTotalBytes);
 
   if (!client) {
     return [];
@@ -189,20 +375,51 @@ export async function fetchDefaultBranchFiles(
     });
 
     const tree = treeRes?.data?.tree || [];
-    const compiledIgnores = compileIgnorePatterns(customIgnores);
 
-    // 2. Filter candidate blobs
+    // Load repo-level .secureflowignore only if present in tree so minimal mocks keep exact call counts
+    let mergedIgnores = [...customIgnores];
+    const hasIgnoreFile = tree.some(
+      (node: any) => node.type === "blob" && node.path === SECUREFLOW_IGNORE_FILE,
+    );
+    if (hasIgnoreFile) {
+      try {
+        const ignoreRes = await client.rest.repos.getContent({
+          owner,
+          repo,
+          path: SECUREFLOW_IGNORE_FILE,
+          ref: defaultBranch,
+        });
+        const rawIgnore = ignoreRes?.data;
+        if (rawIgnore && typeof rawIgnore.content === "string") {
+          const enc = rawIgnore.encoding === "base64" ? "base64" : "utf-8";
+          const parsedIgnore = parseSecureFlowIgnore(
+            Buffer.from(rawIgnore.content, enc).toString("utf-8"),
+          );
+          mergedIgnores = Array.from(new Set([...mergedIgnores, ...parsedIgnore.ignoredPaths]));
+        }
+      } catch {
+        // Ignore config lookup failure falls open (scan more, not fewer)
+      }
+    }
+
+    const compiledIgnores = compileIgnorePatterns(mergedIgnores);
+
+    // 2. Filter candidate blobs (path exclusions, non-binary extensions, and tree size pre-check)
     const candidateFiles = tree.filter((node: any) => {
       if (node.type !== "blob" || typeof node.path !== "string") return false;
+      if (node.path === SECUREFLOW_IGNORE_FILE) return false;
+      if (hasBinaryExtension(node.path)) return false;
+      if (typeof node.size === "number" && node.size > maxFileBytes) return false;
       if (ignoreReasonFor(node.path, compiledIgnores)) return false;
       return true;
     });
 
-    // 3. Retrieve content for each file
+    // 3. Retrieve content for each file within total byte & file count budget
     const results: BaselineFileItem[] = [];
+    let totalBytes = 0;
     for (const item of candidateFiles) {
       // A failed or non-file response must not use one of the successful-file slots.
-      if (results.length >= successfulFileLimit) break;
+      if (results.length >= successfulFileLimit || totalBytes >= maxTotalBytes) break;
       try {
         const contentRes = await client.rest.repos.getContent({
           owner,
@@ -215,6 +432,11 @@ export async function fetchDefaultBranchFiles(
         if (data && typeof data.content === "string") {
           const encoding = data.encoding === "base64" ? "base64" : "utf-8";
           const text = Buffer.from(data.content, encoding).toString("utf-8");
+          if (!isTextFileContent(item.path, text)) continue;
+          const fileBytes = Buffer.byteLength(text, "utf8");
+          if (fileBytes > maxFileBytes) continue;
+          if (totalBytes + fileBytes > maxTotalBytes) break;
+          totalBytes += fileBytes;
           results.push({ filename: item.path, content: text });
         }
       } catch {
@@ -255,21 +477,31 @@ export async function executeBaselineScan(
   }
 
   const fileLimit = clampBaselineFileLimit(options.fileLimit ?? repo.baselineFileLimit);
+  const maxFileBytes = clampBaselineFileBytes(options.maxFileBytes);
+  const maxTotalBytes = clampBaselineTotalBytes(options.maxTotalBytes);
 
-  // 2. Resolve files to scan
-  let filesToScan: BaselineFileItem[] = options.files ?? [];
-  if (filesToScan.length === 0 && options.client) {
+  // 2. Resolve files to scan within exclusions, text-only filter, and size budget
+  let rawFiles: BaselineFileItem[] = options.files ?? [];
+  if (rawFiles.length === 0 && options.client) {
     const [owner, repoName] = repositoryFullName.split("/");
-    filesToScan = await fetchDefaultBranchFiles(options.client, {
+    rawFiles = await fetchDefaultBranchFiles(options.client, {
       owner,
       repo: repoName,
       defaultBranch,
       fileLimit,
+      maxFileBytes,
+      maxTotalBytes,
       customIgnores: options.customIgnores,
     });
   }
 
-  filesToScan = filesToScan.slice(0, fileLimit);
+  const budgeted = filterBaselineFilesWithinBudget(rawFiles, {
+    fileLimit,
+    maxFileBytes,
+    maxTotalBytes,
+    customIgnores: options.customIgnores,
+  });
+  const filesToScan = budgeted.files;
 
   // Convert files into FileChange structures formatted as whole-file additions
   const fileChanges: FileChange[] = filesToScan.map((f) => ({
@@ -316,7 +548,7 @@ export async function executeBaselineScan(
     }
   }
 
-  // 4. Enrich and tag all findings as BASELINE
+  // 4. Enrich and tag all findings as source: BASELINE
   const taggedFindings: EnrichedScanFinding[] = allFindings.map((finding) => {
     const fp =
       finding.fingerprint ||
@@ -325,6 +557,7 @@ export async function executeBaselineScan(
       ...finding,
       fingerprint: fp,
       tag: BASELINE_TAG,
+      source: "BASELINE",
       isBaseline: true,
       complianceTags: [BASELINE_TAG, ...(finding.matchedSignatures ?? [])],
     };
@@ -386,6 +619,10 @@ export async function executeBaselineScan(
     scanResultId: scanResult.id,
     status: scannerFailed ? "PARTIAL" : "COMPLETED",
     scannedFiles: fileChanges.length,
+    totalBytesScanned: budgeted.totalBytesScanned,
+    skippedBinaryFiles: budgeted.skippedBinaryFiles,
+    skippedOversizedFiles: budgeted.skippedOversizedFiles,
+    skippedBudgetFiles: budgeted.skippedBudgetFiles,
     findingsFound: taggedFindings.length,
     policyDecision: scanResult.policyDecision,
     riskScore: scanResult.riskScore,

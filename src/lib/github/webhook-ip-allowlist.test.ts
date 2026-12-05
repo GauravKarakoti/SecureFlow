@@ -94,7 +94,7 @@ describe("GitHub webhook IP allowlist (#2136)", () => {
     });
 
     it("parses compressed/full IPv6 CIDRs and matches IPv6 and IPv4-mapped addresses", () => {
-      expect(parseIpv6ToBigInt("::1")).toBe(1n);
+      expect(parseIpv6ToBigInt("::1")).toBe(BigInt(1));
       expect(parseIpv6ToBigInt("2a0a:a440::1")).not.toBeNull();
       expect(parseIpv6ToBigInt("2001:db8::1::2")).toBeNull();
 

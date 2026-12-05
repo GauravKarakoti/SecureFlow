@@ -440,7 +440,7 @@ describe("Streaming Flows & Resilience Prompt-Injection Regression Suite (#1949)
       async (model) => {
         seenPrompts.push(`${model}:${sanitizedPayload}`);
         if (model === "mock-primary-model") {
-          throw new CircuitBreakerError("mock-primary-model", new Date(Date.now() + 60_000));
+          throw new CircuitBreakerError("mock-primary-model");
         }
         return sanitizedPayload;
       },

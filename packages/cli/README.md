@@ -95,19 +95,31 @@ npx secureflow --help
 
 ---
 
-## 🪝 Git Hook Setup (Husky)
+## 🪝 Git Hook Setup (`install-hook` & `uninstall-hook`)
 
-Prevent sensitive data from ever entering your git history by configuring SecureFlow in your pre-commit hook:
+Prevent leaked secrets or risky code from ever entering your git history with the built-in pre-commit hook manager (works across **macOS**, **Linux**, and **Windows (Git Bash)**, with both **Husky** `.husky/pre-commit` and plain `.git/hooks/pre-commit`):
 
 ```bash
-# Initialize husky in your project
-npx husky init
+# Install the pre-commit hook (auto-detects .husky/ or .git/hooks/)
+npx secureflow install-hook
 
-# Add secureflow to your pre-commit hook
-echo "npx secureflow --fail-on high" > .husky/pre-commit
+# Optional: configure minimum blocking severity (default: HIGH)
+npx secureflow install-hook --severity CRITICAL
+
+# Force targeting Husky (.husky/pre-commit) or plain .git/hooks/pre-commit
+npx secureflow install-hook --husky
+npx secureflow install-hook --git-hooks
+
+# Remove the hook cleanly (restores the previous hook file if backed up)
+npx secureflow uninstall-hook
 ```
 
-Now, every `git commit` automatically triggers a security check on staged files. If a high or critical finding is detected, the commit is safely blocked.
+### How It Works
+
+- **Staged-diff only**: Runs `secureflow scan --staged`, checking only lines staged in the Git index (never unstaged working tree changes).
+- **Idempotent & non-destructive**: Running `install-hook` twice never duplicates the hook block. If an existing pre-commit hook is present, SecureFlow backs it up to `<hook>.secureflow.bak` and appends a fenced block so your existing checks continue to run; `uninstall-hook` restores the original hook file.
+- **Explicit bypass**: Bypass with `SECUREFLOW_SKIP=1 git commit ...` (logs an explicit bypass notice to stderr) or `git commit --no-verify`.
+- **Hosted API unreachability**: Staged pre-commit scans run deterministically offline by default. When hosted AI scanning is used (e.g., `secureflow scan --staged --ai` or `secureflow scan`), SecureFlow **fails open by default** with a clear warning if the API is unreachable, or blocks when `--fail-closed`, `SECUREFLOW_FAIL_CLOSED=1`, or `.secureflow.json` `gate.failClosed: true` is configured.
 
 ---
 
@@ -116,6 +128,10 @@ Now, every `git commit` automatically triggers a security check on staged files.
 ```text
 Usage:
   secureflow [options]
+  secureflow scan [path] [options]
+  secureflow scan --staged [options]
+  secureflow install-hook [options]
+  secureflow uninstall-hook [options]
   secureflow doctor [options]
   secureflow watch [path] [options]
   secureflow validate [file] [options]
@@ -124,6 +140,8 @@ Usage:
   secureflow explain --web3 [options]
 
 Commands:
+  install-hook           Install pre-commit hook (.husky/pre-commit or .git/hooks/pre-commit)
+  uninstall-hook         Remove SecureFlow pre-commit hook and restore any previous hook backup
   doctor                 Run pre-scan diagnostics on Node version, git, config, and AI endpoint reachability
   watch [path]           Watch workspace for file changes and rescan continuously in real time
   validate [file]        Validate .secureflow.json and .secureflowignore against schema with line-numbered reports
@@ -136,14 +154,18 @@ Commands:
 
 | Flag                   | Shorthand | Default             | Description                                                                                                                 |
 | :--------------------- | :-------- | :------------------ | :-------------------------------------------------------------------------------------------------------------------------- |
+| `--staged`             |           | `false`             | Scan only the staged Git diff (`git diff --cached`) before commit                                                           |
+| `--ai`                 |           | `false`             | Opt in to hosted AI API scanning during `--staged` runs                                                                     |
+| `--fail-closed`        |           | `false`             | Exit non-zero if the hosted API is unreachable (can also set `SECUREFLOW_FAIL_CLOSED=1` or `gate.failClosed`)               |
 | `--init`               |           |                     | Initialize SecureFlow (wizard for git hooks, `.secureflow.json`, and `.secureflowignore`)                                   |
 | `--watch`              | `-w`      | `false`             | Watch workspace for file changes and rescan modified files in real time                                                     |
 | `--validate [file]`    |           |                     | Validate `.secureflow.json` and `.secureflowignore` against shared schemas with line-numbered errors                        |
-| `--force`              | `-f`      | `false`             | Overwrite existing `.secureflow.json` and `.secureflowignore` without confirmation prompt                                   |
-| `--severity <level>`   |           | `HIGH`              | Minimum blocking severity threshold for `init` (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `NONE`)                                |
+| `--force`              | `-f`      | `false`             | Overwrite existing `.secureflow.json` / `.secureflowignore` or update an existing hook block                                |
+| `--severity <level>`   |           | `HIGH`              | Minimum blocking severity threshold for `init` or `install-hook` (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `NONE`)              |
 | `--ignore <paths>`     |           |                     | Comma-separated paths/globs to ignore for `init`                                                                            |
 | `--languages <langs>`  |           |                     | Comma-separated repository languages for `init` (e.g. `typescript,terraform,python`)                                        |
-| `--husky`              |           |                     | Initialize pre-commit hook using Husky (`.husky/pre-commit`)                                                                |
+| `--husky`              |           |                     | Target `.husky/pre-commit` for `init` or `install-hook`/`uninstall-hook`                                                    |
+| `--git-hooks`          |           |                     | Target `.git/hooks/pre-commit` for `install-hook`/`uninstall-hook` (ignore `.husky`)                                        |
 | `--blank`              |           |                     | Initialize pre-commit hook using `package.json` prepare script                                                              |
 | `--fail-on <level>`    |           | `HIGH`              | Threshold to fail scan (`critical`, `high`, `medium`, `low`, `none`). Exits 0 below threshold, 1 when met, 2 on scan errors |
 | `--format <format>`    |           | `text`              | Output report format: `text`, `json`, `sarif`, `csv`, `html`, `markdown`                                                    |

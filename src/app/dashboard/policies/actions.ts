@@ -11,6 +11,12 @@ import {
 } from "@/lib/policies/toggle";
 import { invalidatePolicyCache } from "@/lib/policies/policy-cache";
 import { can } from "@/lib/auth/permissions";
+import {
+  createPolicySchema,
+  editPolicySchema,
+  rollbackPolicySchema,
+} from "@/lib/policies/versioning";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 /**
  * Enable or disable one policy rule for the signed-in user.
@@ -38,7 +44,8 @@ export async function togglePolicy(input: unknown): Promise<TogglePolicyResult> 
   if (!session?.user?.id) {
     return { ok: false, error: TOGGLE_ERRORS.unauthenticated };
   }
-  if (!can(session.user, null, "policies:toggle")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:toggle")) {
     return {
       ok: false,
       error: "Permission denied: You do not have permission to modify policies.",
@@ -58,7 +65,16 @@ export async function togglePolicy(input: unknown): Promise<TogglePolicyResult> 
   // for the audit entry anyway, so this costs nothing extra.
   const template = await prisma.policyTemplate.findUnique({
     where: { id: templateId },
-    select: { id: true, name: true, severity: true },
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      severity: true,
+      action: true,
+      rules: true,
+      helpUrl: true,
+      guidance: true,
+    },
   });
 
   if (!template) {
@@ -98,6 +114,34 @@ export async function togglePolicy(input: unknown): Promise<TogglePolicyResult> 
           },
         }),
       });
+
+      if (tx.policyVersion && typeof tx.policyVersion.create === "function") {
+        const latestVersion =
+          typeof tx.policyVersion.findFirst === "function"
+            ? await tx.policyVersion.findFirst({
+                where: { policyTemplateId: templateId },
+                orderBy: { versionNumber: "desc" },
+                select: { versionNumber: true },
+              })
+            : null;
+        const nextVersionNumber = (latestVersion?.versionNumber ?? 0) + 1;
+        await tx.policyVersion.create({
+          data: {
+            policyTemplateId: templateId,
+            userId,
+            versionNumber: nextVersionNumber,
+            name: template.name,
+            description: template.description ?? "",
+            severity: template.severity as any,
+            action: template.action ?? "REVIEW REQUIRED",
+            rules: template.rules ?? [],
+            ...(template.helpUrl !== undefined ? { helpUrl: template.helpUrl } : {}),
+            ...(template.guidance !== undefined ? { guidance: template.guidance } : {}),
+            isActive,
+            changeType: "TOGGLE",
+          },
+        });
+      }
     });
   } catch (err) {
     console.error("[Policies] Failed to toggle rule:", (err as Error)?.message);
@@ -112,6 +156,134 @@ export async function togglePolicy(input: unknown): Promise<TogglePolicyResult> 
   await invalidatePolicyCache(userId);
 
   return { ok: true, isActive };
+}
+
+export interface CreatePolicyResult {
+  ok: boolean;
+  error?: string;
+  templateId?: string;
+  versionNumber?: number;
+}
+
+/**
+ * Create a custom policy template along with the caller's initial toggle,
+ * version 1 PolicyVersion snapshot, and audit log entry (#2407).
+ */
+export async function createPolicy(input: unknown): Promise<CreatePolicyResult> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { ok: false, error: "Your session has expired. Sign in again to create policies." };
+  }
+  if (!can(session.user, null, "policies:edit")) {
+    return {
+      ok: false,
+      error: "Permission denied: You do not have permission to create policies.",
+    };
+  }
+  const userId = session.user.id;
+
+  const parsed = createPolicySchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message || "Invalid policy data." };
+  }
+
+  const { name, description, severity, action, rules, enabled, complianceTags, helpUrl, guidance } =
+    parsed.data;
+
+  try {
+    const created = await prisma.$transaction(async (tx: any) => {
+      const existing =
+        typeof tx.policyTemplate.findFirst === "function"
+          ? await tx.policyTemplate.findFirst({
+              where: { name: { equals: name, mode: "insensitive" } },
+              select: { id: true },
+            })
+          : null;
+      if (existing) {
+        throw new Error("POLICY_ALREADY_EXISTS");
+      }
+
+      const template = await tx.policyTemplate.create({
+        data: {
+          name,
+          description,
+          severity: severity as any,
+          action,
+          rules: rules as any,
+          complianceTags,
+          isDefault: enabled,
+          helpUrl: helpUrl ?? null,
+          guidance: guidance ?? null,
+        },
+      });
+
+      await tx.userPolicyToggle.upsert({
+        where: {
+          userId_policyTemplateId: {
+            userId,
+            policyTemplateId: template.id,
+          },
+        },
+        update: { isActive: enabled },
+        create: {
+          userId,
+          policyTemplateId: template.id,
+          isActive: enabled,
+        },
+      });
+
+      if (tx.policyVersion && typeof tx.policyVersion.create === "function") {
+        await tx.policyVersion.create({
+          data: {
+            policyTemplateId: template.id,
+            userId,
+            versionNumber: 1,
+            name: template.name,
+            description: template.description,
+            severity: template.severity as any,
+            action: template.action,
+            rules: template.rules,
+            ...(template.helpUrl !== undefined ? { helpUrl: template.helpUrl } : {}),
+            ...(template.guidance !== undefined ? { guidance: template.guidance } : {}),
+            isActive: enabled,
+            changeType: "CREATE",
+          },
+        });
+      }
+
+      if (tx.auditLog && typeof tx.auditLog.create === "function") {
+        await tx.auditLog.create({
+          data: sanitizeAuditLogInput({
+            userId,
+            action: "POLICY_CREATE",
+            resource: `policy:${template.name}`,
+            decision: "CREATED",
+            metadata: {
+              policyTemplateId: template.id,
+              policyName: template.name,
+              severity: template.severity,
+              enabled,
+              versionNumber: 1,
+            },
+          }),
+        });
+      }
+
+      return { templateId: template.id, versionNumber: 1 };
+    });
+
+    revalidatePath("/dashboard/policies");
+    revalidatePath("/dashboard/audit");
+    await invalidatePolicyCache(userId);
+
+    return { ok: true, ...created };
+  } catch (err: any) {
+    if (err?.message === "POLICY_ALREADY_EXISTS") {
+      return { ok: false, error: `A policy named "${name}" already exists.` };
+    }
+    console.error("[Policies] Failed to create policy:", err?.message || err);
+    return { ok: false, error: "Failed to create policy. Please try again." };
+  }
 }
 
 export interface EditPolicyResult {
@@ -130,12 +302,13 @@ export async function editPolicy(input: unknown): Promise<EditPolicyResult> {
   if (!session?.user?.id) {
     return { ok: false, error: "Your session has expired. Sign in again to edit policies." };
   }
-  if (!can(session.user, null, "policies:edit")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
     return { ok: false, error: "Permission denied: You do not have permission to edit policies." };
   }
   const userId = session.user.id;
 
-  const parsed = (await import("@/lib/policies/versioning")).editPolicySchema.safeParse(input);
+  const parsed = editPolicySchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message || "Invalid policy edit data." };
   }
@@ -241,7 +414,8 @@ export async function rollbackPolicy(input: unknown): Promise<RollbackPolicyResu
   if (!session?.user?.id) {
     return { ok: false, error: "Your session has expired. Sign in again to rollback policies." };
   }
-  if (!can(session.user, null, "policies:edit")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
     return {
       ok: false,
       error: "Permission denied: You do not have permission to rollback policies.",
@@ -249,7 +423,7 @@ export async function rollbackPolicy(input: unknown): Promise<RollbackPolicyResu
   }
   const userId = session.user.id;
 
-  const parsed = (await import("@/lib/policies/versioning")).rollbackPolicySchema.safeParse(input);
+  const parsed = rollbackPolicySchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: "Invalid rollback request." };
   }
@@ -323,10 +497,34 @@ export async function rollbackPolicy(input: unknown): Promise<RollbackPolicyResu
           severity: targetVersion.severity,
           action: targetVersion.action,
           rules: targetVersion.rules,
-          helpUrl: targetVersion.helpUrl,
-          guidance: targetVersion.guidance,
+          ...(targetVersion.helpUrl !== undefined ? { helpUrl: targetVersion.helpUrl } : {}),
+          ...(targetVersion.guidance !== undefined ? { guidance: targetVersion.guidance } : {}),
+          ...(typeof targetVersion.isActive === "boolean"
+            ? { isActive: targetVersion.isActive, changeType: "RESTORE" }
+            : {}),
         },
       });
+
+      if (
+        typeof targetVersion.isActive === "boolean" &&
+        tx.userPolicyToggle &&
+        typeof tx.userPolicyToggle.upsert === "function"
+      ) {
+        await tx.userPolicyToggle.upsert({
+          where: {
+            userId_policyTemplateId: {
+              userId,
+              policyTemplateId: templateId,
+            },
+          },
+          update: { isActive: targetVersion.isActive },
+          create: {
+            userId,
+            policyTemplateId: templateId,
+            isActive: targetVersion.isActive,
+          },
+        });
+      }
 
       // Audit log entry
       if (tx.auditLog && typeof tx.auditLog.create === "function") {
@@ -425,6 +623,10 @@ export async function getPolicyVersions(templateId: string) {
     severity: v.severity,
     action: v.action,
     rules: v.rules,
+    helpUrl: v.helpUrl ?? null,
+    guidance: v.guidance ?? null,
+    isActive: v.isActive ?? null,
+    changeType: v.changeType ?? null,
     createdAt: v.createdAt.toISOString(),
     editor: v.editor,
   }));

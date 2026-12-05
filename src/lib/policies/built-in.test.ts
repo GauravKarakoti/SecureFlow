@@ -203,6 +203,7 @@ describe("PR Comment 'How to fix' Rendering (#2098)", () => {
     const report = renderScanReportSummary({
       findings,
       totalFindings: 1,
+      inlineCount: 0,
     });
 
     // Check for 'How to fix' link and guidance
@@ -227,6 +228,7 @@ describe("PR Comment 'How to fix' Rendering (#2098)", () => {
     const report = renderScanReportSummary({
       findings,
       totalFindings: 1,
+      inlineCount: 0,
     });
 
     expect(report).toContain("[How to fix](https://security.company.com/how-to-fix-auth)");

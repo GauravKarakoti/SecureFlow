@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   SECUREFLOW_COMMENT_MARKER,
+  renderCleanScanComment,
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
   toBlockquote,
@@ -394,5 +395,20 @@ describe("renderScanReportSummary", () => {
     });
 
     expect(body).toContain("Monthly LLM Token Budget Exhausted — Deterministic Rules Only");
+  });
+
+  it("warns about skipped or truncated files instead of claiming a clean scan (#2359)", () => {
+    const body = renderCleanScanComment({
+      analyzedFilesCount: 3,
+      unscannedFiles: [
+        { filename: "src/huge.ts", reason: "oversized" },
+        { filename: "src/partial.ts", reason: "truncated" },
+      ],
+    });
+
+    expect(body).not.toContain("Scan completed successfully");
+    expect(body).toContain("Partial scan completed");
+    expect(body).toContain("`src/huge.ts` (oversized)");
+    expect(body).toContain("`src/partial.ts` (truncated)");
   });
 });

@@ -29,6 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { PolicyHistoryModal } from "./policy-history-modal";
 import { PolicyEditModal } from "./policy-edit-modal";
+import { useTranslations } from "@/components/i18n-provider";
 
 export function PolicyCard({
   id,
@@ -40,6 +41,8 @@ export function PolicyCard({
   rules,
   helpUrl,
   guidance,
+  canToggle: canToggleProp,
+  canEdit: canEditProp,
   toggleAction,
 }: any) {
   const policyGuidance = resolvePolicyGuidance({ name: title, helpUrl, guidance });
@@ -52,9 +55,20 @@ export function PolicyCard({
   );
   const [isPending, startTransition] = useTransition();
   const { data: session } = useSession();
-  const canToggle = session?.user ? can(session.user, null, "policies:toggle") : true;
-  const canEdit = session?.user ? can(session.user, null, "policies:edit") : true;
+  const canToggle =
+    canToggleProp !== undefined
+      ? Boolean(canToggleProp)
+      : session?.user
+        ? can(session.user, null, "policies:toggle")
+        : true;
+  const canEdit =
+    canEditProp !== undefined
+      ? Boolean(canEditProp)
+      : session?.user
+        ? can(session.user, null, "policies:edit")
+        : true;
   const { toast } = useToast();
+  const t = useTranslations("policies");
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
 
@@ -73,6 +87,7 @@ export function PolicyCard({
    * own when the action settles; the toast is what tells the user why.
    */
   const handleToggle = (checked: boolean) => {
+    if (!canToggle) return;
     startTransition(async () => {
       addOptimisticActive(checked);
 
@@ -90,7 +105,7 @@ export function PolicyCard({
 
   return (
     <Card
-      className={`glass-card group relative overflow-hidden flex flex-col rounded-sm transition-all duration-300 ${optimisticActive ? "border-primary/40 shadow-[0_0_24px_hsl(var(--primary)/0.12)]" : "opacity-60 forced-colors:opacity-100 border-foreground/10"}`}
+      className={`glass-card group relative overflow-hidden flex flex-col rounded-sm transition-all duration-300 ${optimisticActive ? "border-primary/40 shadow-[0_0_24px_hsl(var(--primary)/0.12)]" : "border-border bg-card/80"}`}
     >
       <div
         className="forced-colors-decorative absolute inset-x-0 top-0 h-1 bg-primary/80"
@@ -133,7 +148,7 @@ export function PolicyCard({
           <Badge
             variant="outline"
             role="status"
-            className={`mt-0.5 text-[10px] tracking-widest rounded-sm gap-1 ${optimisticActive ? "border-emerald-500/50 text-emerald-400" : "border-border text-muted-foreground"}`}
+            className={`mt-0.5 text-[10px] tracking-widest rounded-sm gap-1 ${optimisticActive ? "border-emerald-600/50 text-emerald-700 dark:text-emerald-400" : "border-border text-muted-foreground"}`}
           >
             {optimisticActive ? (
               <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -179,7 +194,7 @@ export function PolicyCard({
 
       <CardContent className="relative z-[1] space-y-4 flex-1 pt-0">
         <div className="mb-3 border-l-2 border-primary/50 pl-3 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-          Rule conditions
+          {t("ruleConditions")}
         </div>
         <div className="space-y-2">
           {rules.length > 0 ? (
@@ -195,9 +210,7 @@ export function PolicyCard({
               </div>
             ))
           ) : (
-            <div className="text-xs text-muted-foreground italic p-2">
-              Standard rule set enforced.
-            </div>
+            <div className="text-xs text-muted-foreground italic p-2">{t("standardRuleSet")}</div>
           )}
           {rules.length > 3 && (
             <div className="text-[10px] text-muted-foreground pl-2 italic">
@@ -215,7 +228,7 @@ export function PolicyCard({
               className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline font-medium"
               data-testid={`policy-how-to-fix-${id}`}
             >
-              <span>How to fix</span>
+              <span>{t("howToFix")}</span>
               <ExternalLink className="w-3 h-3" />
             </a>
             {effectiveGuidance && (
@@ -231,12 +244,12 @@ export function PolicyCard({
         <div className="flex items-center gap-1.5">
           {severity === "CRITICAL" ? (
             <AlertOctagon
-              className={`w-3.5 h-3.5 ${optimisticActive ? "text-red-400" : ""}`}
+              className={`w-3.5 h-3.5 ${optimisticActive ? "text-red-700 dark:text-red-400" : ""}`}
               aria-hidden="true"
             />
           ) : severity === "HIGH" ? (
             <AlertTriangle
-              className={`w-3.5 h-3.5 ${optimisticActive ? "text-orange-400" : ""}`}
+              className={`w-3.5 h-3.5 ${optimisticActive ? "text-orange-700 dark:text-orange-400" : ""}`}
               aria-hidden="true"
             />
           ) : severity === "MEDIUM" ? (
@@ -251,13 +264,16 @@ export function PolicyCard({
             variant="ghost"
             size="sm"
             className="h-10 min-h-[44px] min-w-[44px] px-3 text-[11px] uppercase font-mono tracking-wider hover:bg-primary/10 hover:text-primary"
-            onClick={() => setIsEditOpen(true)}
+            onClick={() => {
+              if (!canEdit) return;
+              setIsEditOpen(true);
+            }}
             disabled={!canEdit}
             aria-label={`Edit ${title}`}
             data-testid={`edit-policy-${id}`}
           >
             <Edit3 className="w-3.5 h-3.5 mr-1" />
-            Edit
+            {t("edit")}
           </Button>
           <Button
             variant="ghost"
@@ -268,7 +284,7 @@ export function PolicyCard({
             data-testid={`history-policy-${id}`}
           >
             <History className="w-3.5 h-3.5 mr-1" />
-            History
+            {t("history")}
           </Button>
         </div>
       </CardFooter>

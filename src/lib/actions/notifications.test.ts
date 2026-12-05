@@ -57,7 +57,6 @@ vi.mock("@/lib/actions/assignee", () => ({
 
 import {
   createNotification,
-  extractMentions,
   notifyMentionedUsers,
   notifyFindingAssignment,
   notifyExpiringDismissals,
@@ -68,9 +67,9 @@ import {
   markAllNotificationsAsRead,
   deleteNotification,
   getNotificationPreferences,
-  updateNotificationPreferences,
-  sanitizeNotificationMessage,
+  updateNotificationPreferences
 } from "./notifications";
+import { extractMentions, sanitizeNotificationMessage } from "../notifications/format";
 
 describe("Notifications System (#1979)", () => {
   beforeEach(() => {

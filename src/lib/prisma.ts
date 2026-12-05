@@ -156,6 +156,7 @@ function createMockPrismaClient() {
             codename: "Professor",
             image: null,
             roles: [{ role: { name: "ADMIN" } }],
+            organizationMembership: { role: "OWNER" },
             _count: { repositories: 2 },
             createdAt: new Date(),
           },
@@ -166,6 +167,7 @@ function createMockPrismaClient() {
             codename: "Rio",
             image: null,
             roles: [{ role: { name: "USER" } }],
+            organizationMembership: { role: "OWNER" },
             _count: { repositories: 1 },
             createdAt: new Date(Date.now() - 1000 * 3600 * 24),
           },
@@ -180,6 +182,7 @@ function createMockPrismaClient() {
           email: isAdmin ? "admin@secureflow.test" : "rio@secureflow.test",
           codename: isAdmin ? "Professor" : "Rio",
           roles: [{ role: { name: isAdmin ? "ADMIN" : "USER" } }],
+          organizationMembership: { role: "OWNER" },
         };
       }
       if (method === "delete") {
@@ -454,7 +457,7 @@ function createMockPrismaClient() {
             codeScanningEnabled: false,
             codeScanningWarning: null,
             createdAt: new Date("2026-01-01T00:00:00.000Z"),
-            pullRequests: [{ status: "OPEN" }],
+            pullRequests: [{ status: "OPEN", scans: [] }],
           },
         ];
       }
@@ -552,9 +555,51 @@ function createMockPrismaClient() {
       if (method === "deleteMany") return { count: 1 };
       if (method === "create") return { id: "ur-1", ...args[0]?.data };
     }
+    
+    if (model === "organizationMember") {
+      if (method === "findUnique") {
+        const userId = args[0]?.where?.userId || "mock-admin-id";
+        return { id: `orgm_${userId}`, userId, organizationSlug: "default", role: "OWNER" };
+      }
+      if (method === "count") return 2;
+      if (method === "upsert") {
+        return {
+          id: `orgm_${args[0]?.where?.userId || "mock"}`,
+          organizationSlug: "default",
+          ...(args[0]?.create || args[0]?.update || {}),
+        };
+      }
+      if (method === "findMany") {
+        return [
+          { id: "orgm_mock-admin-id", userId: "mock-admin-id", role: "OWNER" },
+          { id: "orgm_user-2", userId: "user-2", role: "OWNER" },
+        ];
+      }
+    }
+
+    if (model === "scanJob") {
+      if (method === "findFirst" || method === "findUnique") return null;
+      if (method === "findMany") return [];
+      if (method === "create") {
+        const data = args[0]?.data || {};
+        return {
+          id: data.id || `scanjob-${Date.now()}`,
+          status: data.status || "PENDING",
+          attempts: data.attempts ?? 0,
+          maxAttempts: data.maxAttempts ?? 3,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        };
+      }
+      if (method === "updateMany") return { count: 1 };
+      if (method === "update") return { id: args[0]?.where?.id || "scanjob-1", ...args[0]?.data };
+    }
 
     // Generic fallback responses
     if (method === "count") return 0;
+    if (method === "aggregate")
+      return { _avg: { riskScore: 0 }, _count: 0, _sum: { riskScore: 0 } };
     if (method?.startsWith("findMany") || method === "groupBy") return [];
     if (method === "deleteMany") return { count: 0 };
     return { id: "mock-id" };
@@ -568,7 +613,7 @@ function createMockPrismaClient() {
             ? operation(new Proxy({}, handler))
             : Promise.all(operation);
       }
-      if (prop === "then") return undefined;
+      if (prop === "then" || prop === "$extends") return undefined;
 
       return new Proxy(() => {}, {
         apply(targetApply, thisArg, argumentsList) {
@@ -827,7 +872,7 @@ export function handlePrismaQueryEvent(
  */
 export function withFindingEncryption(client: any): any {
   if (!client || typeof client.$extends !== "function") {
-    return withFindingEncryption(client);
+    return client;
   }
 
   return client.$extends({

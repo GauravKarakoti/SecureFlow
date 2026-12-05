@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,7 +70,7 @@ export default function StatusClient({ status, timestamp, uptime, components }: 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetch("/api/health", { cache: "no-store" });
+      const res = await fetch("/api/status", { cache: "no-store" });
       const report = await res.json();
       setData(report);
     } catch {
@@ -84,33 +85,58 @@ export default function StatusClient({ status, timestamp, uptime, components }: 
       return;
     }
 
-    const es = new EventSource("/api/health?stream=true");
-    eventSourceRef.current = es;
+    const connect = () => {
+      if (eventSourceRef.current || (typeof document !== "undefined" && document.hidden)) {
+        return;
+      }
 
-    es.onopen = () => {
-      setIsLive(true);
+      const es = new EventSource("/api/status?stream=true");
+      eventSourceRef.current = es;
+
+      es.onopen = () => {
+        setIsLive(true);
+      };
+
+      es.onmessage = (event) => {
+        try {
+          const report = JSON.parse(event.data);
+          if (report && report.status) {
+            setData(report);
+          }
+        } catch {
+          // Ignore unparseable frames
+        }
+      };
+
+      es.onerror = () => {
+        setIsLive(false);
+        es.close();
+        eventSourceRef.current = null;
+      };
     };
 
-    es.onmessage = (event) => {
-      try {
-        const report = JSON.parse(event.data);
-        if (report && report.status) {
-          setData(report);
-        }
-      } catch {
-        // Ignore unparseable frames
+    const disconnect = () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+      setIsLive(false);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        disconnect();
+      } else {
+        connect();
       }
     };
 
-    es.onerror = () => {
-      setIsLive(false);
-      es.close();
-      eventSourceRef.current = null;
-    };
+    connect();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
-      es.close();
-      eventSourceRef.current = null;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      disconnect();
     };
   }, []);
 
@@ -141,18 +167,29 @@ export default function StatusClient({ status, timestamp, uptime, components }: 
             Real-time infrastructure health and status indicators via Server-Sent Events.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={refresh}
-          disabled={refreshing}
-          className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs"
-        >
-          <RefreshCw
-            className={`w-3.5 h-3.5 mr-2 ${refreshing ? "animate-spin text-primary" : ""}`}
-          />
-          {refreshing ? "Checking..." : "Refresh"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Link href="/setup">
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs"
+            >
+              Setup Check
+            </Button>
+          </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={refresh}
+            disabled={refreshing}
+            className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 mr-2 ${refreshing ? "animate-spin text-primary" : ""}`}
+            />
+            {refreshing ? "Checking..." : "Refresh"}
+          </Button>
+        </div>
       </div>
 
       {/* Overall Status Banner */}

@@ -1231,7 +1231,7 @@ paths:
       description: |
         Admin-only endpoint that exports all audit log entries as a CSV file.
         Requires ADMIN role in addition to authentication.
-      operationId: exportAuditLogs
+      operationId: exportAdminAuditLogs
       security:
         - sessionAuth: []
       tags:
@@ -1911,6 +1911,81 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/audit/export:
+    get:
+      summary: Stream audit logs as CSV or JSON
+      description: |
+        Streams every audit log entry belonging to the authenticated user matching
+        the active `/dashboard/audit` filters in CSV (with RFC 4180 quoting and
+        formula-injection neutralisation) or JSON format.
+      operationId: exportAuditLogs
+      tags:
+        - Audit
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv, json]
+            default: csv
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: decision
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: armoriq
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [newest, oldest]
+      responses:
+        "200":
+          description: Exported audit logs stream
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+        "400":
+          description: Invalid filter or export format
+        "401":
+          description: Unauthorized
+        "403":
+          description: API token lacks audit:read scope
+
   /api/audit/armoriq:
     get:
       summary: Get ArmorIQ enforcement decisions
@@ -2176,24 +2251,131 @@ paths:
 
   /api/health:
     get:
-      summary: Health report
+      summary: Liveness probe
       description: |
-        Structured health report with a status per component, for monitoring tools
-        (UptimeRobot, Datadog, Kubernetes probes). Can also stream as Server-Sent Events.
+        Lightweight container and Kubernetes liveness probe confirming the Next.js server process is up.
+        Does not touch external dependencies (database, Redis, or LLM providers) and is excluded
+        from authentication and rate limiting. Never exposes secrets, versions, or connection strings.
       operationId: getHealth
       tags:
         - System
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+                    example: ok
+
+  /api/ready:
+    get:
+      summary: Readiness probe
+      description: |
+        Lightweight Kubernetes and Docker Compose readiness probe verifying that required environment
+        variables are present and PostgreSQL responds to a cheap `SELECT 1` query. Excluded from
+        authentication and rate limiting. Never exposes secrets, versions, or connection strings.
+      operationId: getReady
+      tags:
+        - System
+      responses:
+        "200":
+          description: Application is ready to serve traffic
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - checks
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ready
+                    example: ready
+                  checks:
+                    type: object
+                    required:
+                      - env
+                      - database
+                    properties:
+                      env:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: ok
+                      database:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: ok
+        "503":
+          description: Database unreachable or required environment configuration missing
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - checks
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - not_ready
+                    example: not_ready
+                  checks:
+                    type: object
+                    required:
+                      - env
+                      - database
+                    properties:
+                      env:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: ok
+                      database:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: error
+
+  /api/status:
+    get:
+      summary: Authenticated component health status
+      description: |
+        Returns per-component infrastructure status (PostgreSQL, Redis, Groq LLM), latency metrics,
+        and uptime for the authenticated `/dashboard/status` view. Supports Server-Sent Events via
+        `?stream=true` or `Accept: text/event-stream`.
+      operationId: getStatus
+      tags:
+        - System
+      security:
+        - sessionAuth: []
       parameters:
         - name: stream
           in: query
           required: false
-          description: "Stream the report as Server-Sent Events (also via `Accept: text/event-stream`)"
+          description: "Stream the status report as Server-Sent Events (also via `Accept: text/event-stream`)"
           schema:
             type: boolean
             default: false
       responses:
         "200":
-          description: Healthy or degraded
+          description: Healthy or degraded component report
           content:
             application/json:
               schema:
@@ -2201,8 +2383,10 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        "401":
+          description: Unauthorized
         "503":
-          description: Down
+          description: Essential infrastructure dependency down
 
   /api/version:
     get:

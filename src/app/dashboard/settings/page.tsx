@@ -2,6 +2,8 @@ import SettingsClient from "./settings-client";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { getExpectedAccountConfirmationName } from "@/lib/privacy/account-privacy";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import {
   getChatWebhookStatus,
   getSlackWebhook,
@@ -10,9 +12,10 @@ import {
   getUserRepositoriesWithBadgeStatus,
   getApiTokens,
   getOutboundWebhooks,
-  getWeeklyDigestPreference,
-  getNotificationPreferences,
+  getWeeklyDigestPreference
 } from "@/lib/actions/settings";
+import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
+import { getNotificationPreferences } from "@/lib/actions/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +25,11 @@ export default async function SettingsPage() {
   if (!session?.user?.id) {
     redirect("/api/auth/signin");
   }
+
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  const canManageWebhooks = can(effectiveUser, null, "webhooks:manage");
+  const canEditSettings = can(effectiveUser, null, "settings:edit");
+  const canManageTokens = can(effectiveUser, null, "api_tokens:manage");
 
   const [
     chatWebhookStatus,
@@ -33,6 +41,7 @@ export default async function SettingsPage() {
     initialOutboundWebhooks,
     initialWeeklyDigestEnabled,
     initialNotificationPreferences,
+    initialChatAlertChannels,
   ] = await Promise.all([
     getChatWebhookStatus(),
     getSlackWebhook(),
@@ -43,6 +52,7 @@ export default async function SettingsPage() {
     getOutboundWebhooks(),
     getWeeklyDigestPreference(),
     getNotificationPreferences(),
+    getChatAlertChannels(),
   ]);
 
   const accountName = getExpectedAccountConfirmationName({
@@ -65,6 +75,10 @@ export default async function SettingsPage() {
       initialWeeklyDigestEnabled={initialWeeklyDigestEnabled}
       initialNotificationPreferences={initialNotificationPreferences}
       accountName={accountName}
+      canManageWebhooks={canManageWebhooks}
+      canEditSettings={canEditSettings}
+      canManageTokens={canManageTokens}
+      initialChatAlertChannels={initialChatAlertChannels}
     />
   );
 }

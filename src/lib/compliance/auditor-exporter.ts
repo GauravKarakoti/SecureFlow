@@ -383,7 +383,7 @@ export async function generateAuditorComplianceDossier(
       totalLedgerEvents: ledgerProof.totalEvents,
       genesisVerified: ledgerProof.genesisVerified,
       latestBlockSeq: ledgerProof.latestSeq,
-      merkleRoot: buildMerkleTree(ledgerProof.records.map((r) => r.entryHash)).root,
+      merkleRoot: buildMerkleTree(ledgerProof.records.map((r) => r.currentHash)).root,
       recentAuditRecords: ledgerProof.records,
     },
     topViolatedControls,

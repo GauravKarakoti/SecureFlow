@@ -5,10 +5,16 @@ import { POST as batchReplayPost } from "./replay/route";
 import { POST as singleReplayPost } from "./[id]/replay/route";
 import { enqueueToDlq, clearDlqStore, getDlqEntry } from "@/lib/webhooks/dlq";
 
-let mockSessionUser: { id: string; name?: string; roles?: string[] } | null = {
-  id: "admin-1",
-  name: "Admin User",
-  roles: ["ADMIN"],
+let mockSessionUser: {
+  id: string;
+  name?: string;
+  roles?: string[];
+  organizationRole?: string;
+} | null = {
+  id: "owner-1",
+  name: "Owner User",
+  roles: ["OWNER"],
+  organizationRole: "OWNER",
 };
 
 vi.mock("@/auth", () => ({
@@ -19,17 +25,24 @@ describe("DLQ API Routes (#2061)", () => {
   beforeEach(() => {
     clearDlqStore();
     mockSessionUser = {
-      id: "admin-1",
-      name: "Admin User",
-      roles: ["ADMIN"],
+      id: "owner-1",
+      name: "Owner User",
+      roles: ["OWNER"],
+      organizationRole: "OWNER",
     };
   });
 
-  it("blocks non-admin users with 403 on GET /api/webhooks/dlq", async () => {
+  it("blocks non-owner users (VIEWER, ADMIN, MEMBER) with 403 on GET /api/webhooks/dlq", async () => {
     mockSessionUser = { id: "user-1", roles: ["MEMBER"] };
     const req = new NextRequest("http://localhost/api/webhooks/dlq");
     const res = await GET(req);
     expect(res.status).toBe(403);
+
+    mockSessionUser = { id: "viewer-1", organizationRole: "VIEWER", roles: ["VIEWER"] };
+    expect((await GET(req)).status).toBe(403);
+
+    mockSessionUser = { id: "admin-1", organizationRole: "ADMIN", roles: ["ADMIN"] };
+    expect((await GET(req)).status).toBe(403);
   });
 
   it("returns quarantined DLQ entries on GET /api/webhooks/dlq", async () => {

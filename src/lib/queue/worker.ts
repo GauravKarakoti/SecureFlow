@@ -21,7 +21,20 @@ import { z } from "zod";
 import { redis } from "./redis";
 import { isInlineWebhookWorkerEnabled } from "./inline-worker-flag";
 import { webhookQueue, webhookDLQ, WebhookJobData } from "./webhookQueue";
+import {
+  claimWebhookScanJob,
+  completeWebhookScanJob,
+  failWebhookScanJob,
+  renewWebhookScanJobLease,
+  DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS,
+  resolveLeaseTimeoutMs,
+} from "./webhook-scan-job";
 import { dlqRetryStateFor } from "./dlq-auto-retry";
+import {
+  executeBaselineWebhookEvent,
+  queueBaselineScansForRepositories,
+  type InstallRepositoryRef,
+} from "@/lib/baseline/baseline-install";
 import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/github/throttling";
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
@@ -35,7 +48,6 @@ import {
   formatGateSummaryLine,
   isAuthorSkipped,
   findMatchingSkipLabel,
-  type GateConfig,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
@@ -51,6 +63,7 @@ import {
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
   renderCleanScanComment,
+  renderUnscannedFilesSection,
   SECUREFLOW_COMMENT_MARKER,
   type ScanReportFinding,
 } from "@/lib/github/scan-report";
@@ -90,6 +103,7 @@ import { getActivePoliciesForUser } from "@/lib/policies/policy-cache";
 import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
+import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { publishVoiceAlert } from "@/lib/voice-alert-events";
 import {
   dispatchOutboundWebhooksForUser,
@@ -1443,6 +1457,7 @@ export async function runPullRequestScan({
         totalFindings: enrichedFindings.length,
         inlineCount: inlineComments.length,
         coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        unscannedFiles: unscannedFilesList,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
         rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         previouslyDismissedCount: suppressedFindings.length,
@@ -1552,6 +1567,11 @@ export async function runPullRequestScan({
           ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
           : "";
 
+      const unscannedSummary =
+        unscannedFilesList && unscannedFilesList.length > 0
+          ? renderUnscannedFilesSection(unscannedFilesList).trimEnd()
+          : null;
+      
       const yamlConfigErrorNotice =
         scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
           ? formatYamlConfigErrorSection(scanResult.yamlConfigErrors)
@@ -1567,7 +1587,7 @@ export async function runPullRequestScan({
             ? `ℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
             : undefined,
         coverageNotice:
-          [budgetNotice, coverageNotice, yamlConfigErrorNotice || null]
+          [budgetNotice, coverageNotice, unscannedSummary, yamlConfigErrorNotice || null]
             .filter(Boolean)
             .join("\n\n") || undefined,
       });
@@ -1603,6 +1623,7 @@ export async function runPullRequestScan({
         ruleSuppressedCount: ruleSuppressedFindings.length,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         defaultSkippedCount: scanResult.defaultSkippedCount,
+        unscannedFiles: unscannedFilesList,
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
         coverageNotice:
@@ -1777,6 +1798,17 @@ export async function runPullRequestScan({
             currentScanResultId: (persistedScanRecord as any)?.id,
           });
 
+          // Multi-channel chat alerts (Slack, Discord, Teams) matching channel minSeverity (#2357)
+          await dispatchScanChatAlerts({
+            scanJobId: `webhook-${deliveryId || Date.now()}`,
+            deliveryId,
+            correlationId,
+            userId,
+            repositoryFullName: repository.full_name,
+            prNumber: pullRequest.number,
+            findings: enrichedFindings,
+          });
+
           if (decision === "BLOCKED") {
             await notifyBlockedScan({
               scanJobId: `webhook-${deliveryId || Date.now()}`,
@@ -1916,7 +1948,7 @@ export async function runPullRequestScan({
 }
 
 export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void> {
-  const { payload: rawPayload, event, deliveryId } = job.data;
+  const { payload: rawPayload, event, deliveryId, scanJobId } = job.data;
   const correlationId = job.data.correlationId || deliveryId || crypto.randomUUID();
   const log = logger.child({ correlationId, deliveryId: deliveryId ?? undefined, jobId: job.id });
 
@@ -1948,6 +1980,7 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
       "branch_protection_rule",
       "check_run",
       "check_suite",
+      "baseline_scan",
     ].includes(event || "")
   ) {
     log.info(`Event not tracked: ${sanitize(event)}`);
@@ -1974,6 +2007,47 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
       return;
     }
   }
+
+  let claimToken: string | undefined;
+  let claimAttempts = 0;
+  let leaseHeartbeatTimer: ReturnType<typeof setInterval> | undefined;
+
+  if (scanJobId && typeof (prisma as any)?.scanJob?.updateMany === "function") {
+    const claimResult = await claimWebhookScanJob(scanJobId, {
+      db: prisma as any,
+      allowRerunOfDone: event === "check_run" || event === "check_suite",
+    });
+
+    if (!claimResult.claimed) {
+      if (claimResult.reason === "retry_deferred") {
+        const retryAtMs = claimResult.scanJob?.nextRetryAt
+          ? new Date(claimResult.scanJob.nextRetryAt).getTime()
+          : Date.now() + 5_000;
+        if (typeof job.moveToDelayed === "function") {
+          await job.moveToDelayed(retryAtMs, job.token);
+        }
+        throw new DelayedError();
+      }
+      log.info(`[Worker] Skipping webhook ScanJob ${sanitize(scanJobId)}: ${claimResult.reason}`);
+      return;
+    }
+
+    claimToken = claimResult.processingToken;
+    claimAttempts = claimResult.scanJob.attempts;
+    const leaseTimeoutMs = resolveLeaseTimeoutMs(DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS);
+    const renewEveryMs = Math.max(10_000, Math.floor(leaseTimeoutMs / 3));
+    leaseHeartbeatTimer = setInterval(() => {
+      void renewWebhookScanJobLease(scanJobId, claimToken!, {
+        db: prisma as any,
+        leaseTimeoutMs,
+      }).catch(() => {});
+    }, renewEveryMs);
+    leaseHeartbeatTimer.unref?.();
+  }
+
+  let executionFailed = false;
+  let resolvedDbRepoId: string | undefined;
+  let resolvedDbPrId: string | undefined;
 
   try {
     // Destructure validated payload properties for processing
@@ -2054,6 +2128,13 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         log.info(
           `Successfully installed app and populated ${repoSelection.repositories.length} repositories.`,
         );
+        await queueBaselineScansForRepositories({
+          repositories: repoSelection.repositories as InstallRepositoryRef[],
+          installationId: installation.id,
+          correlationId,
+          deliveryId,
+          log,
+        });
       }
     } else if (
       (event === "installation_repositories" && (action === "added" || action === "removed")) ||
@@ -2096,6 +2177,15 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
             }),
           }),
         ]);
+        if (event === "installation_repositories" && action === "added") {
+          await queueBaselineScansForRepositories({
+            repositories: repoSelection.repositories as InstallRepositoryRef[],
+            installationId: installation.id,
+            correlationId,
+            deliveryId,
+            log,
+          });
+        }
       } else {
         await prisma.$transaction([
           ...repoSelection.repositories.map((repo) =>
@@ -2123,6 +2213,15 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
             }),
           }),
         ]);
+        if (event === "installation_repositories" && action === "added") {
+          await queueBaselineScansForRepositories({
+            repositories: repoSelection.repositories as InstallRepositoryRef[],
+            installationId: installation.id,
+            correlationId,
+            deliveryId,
+            log,
+          });
+        }
       }
     } else if (event === "pull_request") {
       const actionKind = classifyPullRequestAction(action);
@@ -2648,7 +2747,15 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         lockHeartbeat.stop();
         await releaseLock(lockKey, lockToken);
       }
+    } else if (event === "baseline_scan") {
+      await executeBaselineWebhookEvent({
+        payload: payload as any,
+        installationId: installation.id,
+      });
     }
+
+    resolvedDbRepoId = dbRepoId;
+    resolvedDbPrId = dbPrId;
 
     // 4. LOCK: Mark the webhook as processed now that everything succeeded
     if (deliveryId) {
@@ -2681,11 +2788,71 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
       log.info(`[Worker] Successfully processed and cached webhook ${deliveryId}`);
     }
   } catch (err) {
+    executionFailed = true;
+    if (scanJobId && claimToken && typeof (prisma as any)?.scanJob?.updateMany === "function") {
+      if (err instanceof DelayedError) {
+        await (prisma as any).scanJob.updateMany({
+          where: {
+            id: scanJobId,
+            status: "RUNNING",
+            processingToken: claimToken,
+          },
+          data: {
+            status: "PENDING",
+            processingToken: null,
+            leaseExpiresAt: null,
+            attempts: Math.max(0, claimAttempts - 1),
+          },
+        });
+      } else {
+        await failWebhookScanJob(scanJobId, err, claimToken, { db: prisma as any });
+      }
+    }
     if (deliveryId && !(err instanceof DelayedError)) {
       await releaseWebhookDelivery(deliveryId, { db: prisma as any });
     }
     throw err;
+  } finally {
+    if (leaseHeartbeatTimer) {
+      clearInterval(leaseHeartbeatTimer);
+    }
+    if (
+      !executionFailed &&
+      scanJobId &&
+      claimToken &&
+      typeof (prisma as any)?.scanJob?.updateMany === "function"
+    ) {
+      await completeWebhookScanJob(scanJobId, claimToken, {
+        db: prisma as any,
+        repositoryId: resolvedDbRepoId ?? null,
+        pullRequestId: resolvedDbPrId ?? null,
+      });
+    }
   }
+}
+
+export async function processPendingWebhookScanJob(scanJobId: string): Promise<boolean> {
+  const scanJob = await (prisma as any).scanJob?.findUnique?.({ where: { id: scanJobId } });
+  if (!scanJob || !scanJob.payload) {
+    return false;
+  }
+  const stored = scanJob.payload as {
+    event?: string | null;
+    deliveryId?: string | null;
+    correlationId?: string | null;
+    payload?: Record<string, unknown>;
+  };
+  await processWebhookJobData(
+    {
+      scanJobId: scanJob.id,
+      event: stored.event ?? undefined,
+      deliveryId: stored.deliveryId ?? scanJob.deliveryId ?? undefined,
+      correlationId: stored.correlationId ?? scanJob.correlationId ?? undefined,
+      payload: stored.payload,
+    },
+    `scanjob-${scanJob.id}`,
+  );
+  return true;
 }
 
 export async function processWebhookJobData(
