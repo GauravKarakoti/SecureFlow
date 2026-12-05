@@ -9,6 +9,9 @@ import {
   OUTBOUND_EVENT_ID_HEADER,
   OUTBOUND_DELIVERY_ID_HEADER,
   OUTBOUND_TIMESTAMP_HEADER,
+  OUTBOUND_SIGNATURE_V2_HEADER,
+  OUTBOUND_NONCE_HEADER,
+  signVersionedWebhookPayload,
 } from "./outbound-signature";
 import {
   type OutboundEventType,
@@ -241,10 +244,17 @@ export async function deliverOutboundWebhook(
   // 2. Prepare payload & cryptographic signature
   const body = JSON.stringify(envelope);
   const signature = computeOutboundWebhookSignature(body, webhook.secret);
+  const v2Signature = signVersionedWebhookPayload({
+    payload: body,
+    secret: webhook.secret,
+    eventId: envelope.id,
+  });
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     [OUTBOUND_SIGNATURE_HEADER]: signature,
+    [OUTBOUND_SIGNATURE_V2_HEADER]: v2Signature.header,
+    [OUTBOUND_NONCE_HEADER]: v2Signature.nonce,
     [OUTBOUND_EVENT_HEADER]: envelope.event,
     [OUTBOUND_EVENT_ID_HEADER]: envelope.id,
     [OUTBOUND_DELIVERY_ID_HEADER]: deliveryId,
