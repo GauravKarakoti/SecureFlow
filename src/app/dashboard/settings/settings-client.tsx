@@ -43,6 +43,7 @@ import {
 import WebhookConfigCard from "@/components/settings/webhook-config-card";
 import ApiTokensCard from "@/components/settings/api-tokens-card";
 import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
+import PrivacyCard from "@/components/settings/privacy-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useTranslations } from "@/components/i18n-provider";
 import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
@@ -119,6 +120,7 @@ export default function SettingsClient({
     notifyOnMention: true,
     notifyOnDismissalExpiry: true,
   },
+  accountName = "",
   canManageWebhooks = true,
   canEditSettings = true,
   canManageTokens = true,
@@ -133,6 +135,7 @@ export default function SettingsClient({
   initialChatAlertChannels?: ChatAlertChannelView[];
   initialWeeklyDigestEnabled?: boolean;
   initialNotificationPreferences?: NotificationPreferencesDto;
+  accountName?: string;
   canManageWebhooks?: boolean;
   canEditSettings?: boolean;
   canManageTokens?: boolean;
@@ -1398,6 +1401,9 @@ export default function SettingsClient({
 
       {/* Personal API Tokens (#1867) */}
       <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />
+
+      {/* Privacy & Self-Service Account Export / Deletion (#2409) */}
+      <PrivacyCard accountName={accountName} />
     </div>
   );
 }
