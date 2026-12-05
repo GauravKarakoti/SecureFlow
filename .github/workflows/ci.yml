@@ -65,6 +65,9 @@ jobs:
       - name: Run Linter
         run: npm run lint
 
+      - name: Verify i18n Localization Key Alignment
+        run: npm run lint:i18n
+
       - name: Run Typechecker
         run: npm run typecheck
 
