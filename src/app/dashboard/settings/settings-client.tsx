@@ -53,6 +53,7 @@ import {
 import WebhookConfigCard from "@/components/settings/webhook-config-card";
 import ApiTokensCard from "@/components/settings/api-tokens-card";
 import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
+import PrivacyCard from "@/components/settings/privacy-card";
 import { type OutboundWebhookView } from "@/lib/actions/settings";
 
 const subscribeToOrigin = () => () => {};
@@ -117,6 +118,7 @@ export default function SettingsClient({
     notifyOnMention: true,
     notifyOnDismissalExpiry: true,
   },
+  accountName = "",
 }: {
   initialChatWebhookStatus?: ChatWebhookStatus;
   initialWebhookUrl: string | null;
@@ -127,6 +129,7 @@ export default function SettingsClient({
   initialOutboundWebhooks?: OutboundWebhookView[];
   initialWeeklyDigestEnabled?: boolean;
   initialNotificationPreferences?: NotificationPreferencesDto;
+  accountName?: string;
 }) {
   // --- In-app notification preferences state (#1979) ---
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferencesDto>(
@@ -1365,6 +1368,9 @@ export default function SettingsClient({
 
       {/* Personal API Tokens (#1867) */}
       <ApiTokensCard initialTokens={initialApiTokens} />
+
+      {/* Privacy & Self-Service Account Export / Deletion (#2409) */}
+      <PrivacyCard accountName={accountName} />
     </div>
   );
 }
