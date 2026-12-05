@@ -159,7 +159,7 @@ export default function OnboardingChecklist({
           <Button
             size="sm"
             variant="default"
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             Install App
             <ExternalLink className="w-3.5 h-3.5" />
@@ -182,7 +182,7 @@ export default function OnboardingChecklist({
             variant="outline"
             onClick={onSyncRepositories}
             disabled={isSyncing}
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
             {isSyncing ? "Syncing..." : "Sync Repositories"}
@@ -192,7 +192,7 @@ export default function OnboardingChecklist({
             <Button
               size="sm"
               variant="outline"
-              className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+              className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
             >
               Select Repositories
               <ExternalLink className="w-3.5 h-3.5" />
@@ -210,13 +210,13 @@ export default function OnboardingChecklist({
       fixHref: "/admin/webhooks",
       fixLabel: "Webhook Deliveries",
       action: (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant={isWebhookReceived ? "ghost" : "outline"}
             onClick={handleSendTestEvent}
             disabled={isSendingTest}
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             <Send className={`w-3.5 h-3.5 ${isSendingTest ? "animate-spin" : ""}`} />
             {isSendingTest ? "Testing..." : "Send Test Event"}
@@ -251,7 +251,7 @@ export default function OnboardingChecklist({
           <Button
             size="sm"
             variant="outline"
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             Configure Policies
             <ArrowRight className="w-3.5 h-3.5" />
@@ -272,7 +272,7 @@ export default function OnboardingChecklist({
           <Button
             size="sm"
             variant="outline"
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             View Scans
             <ArrowRight className="w-3.5 h-3.5" />
@@ -319,7 +319,7 @@ export default function OnboardingChecklist({
             variant="ghost"
             onClick={handleDismiss}
             aria-label="Dismiss checklist"
-            className="h-8 w-8 text-muted-foreground hover:text-white"
+            className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-white shrink-0"
           >
             <X className="w-4 h-4" />
           </Button>

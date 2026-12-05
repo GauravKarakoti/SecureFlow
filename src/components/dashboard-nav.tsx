@@ -85,7 +85,7 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
               onClick={onNavClick}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-bold uppercase tracking-wide transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-sm text-sm font-bold uppercase tracking-wide transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isActive
                   ? "bg-primary/10 text-primary border-l-2 border-primary"
                   : "text-muted-foreground hover:bg-white/5 hover:text-white border-l-2 border-transparent forced-colors:border-transparent",
@@ -104,7 +104,7 @@ function SidebarContent({ onNavClick }: { onNavClick?: () => void }) {
               onClick={onNavClick}
               aria-current={pathname?.startsWith("/admin") ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-bold uppercase tracking-wide transition-all mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-sm text-sm font-bold uppercase tracking-wide transition-all mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 pathname?.startsWith("/admin")
                   ? "bg-red-500/10 text-red-500 border-l-2 border-red-500"
                   : "text-muted-foreground hover:bg-white/5 hover:text-white border-l-2 border-transparent forced-colors:border-transparent",
@@ -163,14 +163,20 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
 
       {/* Drawer Panel */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Navigation menu"
+        aria-hidden={!open}
+        data-testid="mobile-drawer"
         className={cn(
-          "fixed top-0 left-0 z-50 h-full w-72 bg-sidebar border-r border-white/5 flex flex-col gap-4 transition-transform duration-300 ease-in-out lg:hidden",
-          open ? "translate-x-0" : "-translate-x-full",
+          "fixed top-0 left-0 z-50 h-full w-72 max-w-[85vw] bg-sidebar border-r border-white/5 flex flex-col gap-4 overflow-y-auto overscroll-contain transition-transform duration-300 ease-in-out lg:hidden",
+          open ? "translate-x-0 pointer-events-auto" : "-translate-x-full pointer-events-none",
         )}
       >
         <div className="flex justify-end px-4 pt-4">
           <button
             onClick={onClose}
+            tabIndex={open ? 0 : -1}
             className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Close menu"
           >
@@ -187,6 +193,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
 // ─── Header ───────────────────────────────────────────────────────────────────
 export function DashboardHeader({
   user,
+  menuOpen = false,
   onMenuClick,
 }: {
   user?: {
@@ -195,24 +202,27 @@ export function DashboardHeader({
     image?: string | null;
     codename?: string | null;
   };
+  menuOpen?: boolean;
   onMenuClick?: () => void;
 }) {
   return (
-    <header className="h-16 border-b border-white/5 px-4 sm:px-8 flex items-center justify-between glass-card sticky top-0 z-40">
+    <header className="h-16 border-b border-white/5 px-3 sm:px-8 flex items-center justify-between gap-2 glass-card sticky top-0 z-40">
       {/* ── Left: breadcrumb + username ───────────────────────── */}
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         {/* Hamburger — mobile only */}
         <button
           onClick={onMenuClick}
-          className="lg:hidden w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          data-testid="mobile-menu-button"
+          aria-expanded={menuOpen}
+          className="lg:hidden shrink-0 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="Open menu"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="text-sm text-muted-foreground flex items-center gap-1 truncate">
-          <span className="text-white font-medium">User</span>
-          <span>/</span>
+        <div className="text-sm text-muted-foreground flex items-center gap-1 min-w-0 truncate">
+          <span className="text-white font-medium hidden xs:inline sm:inline">User</span>
+          <span className="hidden xs:inline sm:inline">/</span>
           {/* Username — scrambles into real name on hover (see CyberTextReveal) */}
           <CyberTextReveal codename={user?.codename} realName={user?.name} />
         </div>
@@ -234,7 +244,7 @@ export function DashboardHeader({
       </div>
 
       {/* ── Right: theme toggle + avatar + logout ─────────────── */}
-      <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+      <div className="flex items-center gap-1 sm:gap-4 shrink-0">
         {/* Notifications Dropdown (#1979) */}
         <NotificationsDropdown />
 

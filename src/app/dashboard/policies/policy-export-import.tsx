@@ -134,7 +134,7 @@ export function PolicyExportImport() {
 
   return (
     <>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         <input
           type="file"
           ref={fileInputRef}
@@ -150,7 +150,7 @@ export function PolicyExportImport() {
           onClick={handleExport}
           disabled={isExporting}
           data-testid="export-policies-button"
-          className="gap-2 border-white/10 hover:bg-white/5"
+          className="gap-2 border-white/10 hover:bg-white/5 min-h-[44px] min-w-[44px]"
         >
           {isExporting ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -166,7 +166,7 @@ export function PolicyExportImport() {
           onClick={() => fileInputRef.current?.click()}
           disabled={isUploading}
           data-testid="import-policies-button"
-          className="gap-2 border-white/10 hover:bg-white/5"
+          className="gap-2 border-white/10 hover:bg-white/5 min-h-[44px] min-w-[44px]"
         >
           {isUploading ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -178,7 +178,7 @@ export function PolicyExportImport() {
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-2xl bg-zinc-950 border border-white/10 text-white">
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-2xl bg-zinc-950 border border-white/10 text-white">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg">
               <FileJson className="w-5 h-5 text-primary" />

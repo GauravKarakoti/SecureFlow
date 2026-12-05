@@ -112,7 +112,7 @@ export function TestPolicyPanel({ policies = [] }: { policies?: PolicyOption[] }
           <div className="space-y-2">
             <label className="text-sm font-medium">Select Policy or Template</label>
             <select
-              className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              className="w-full min-h-[44px] bg-background border border-border rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               value={selectedPolicyId}
               onChange={(e) => handlePolicyChange(e.target.value)}
               aria-label="Select policy to test"
@@ -134,6 +134,7 @@ export function TestPolicyPanel({ policies = [] }: { policies?: PolicyOption[] }
             value={customDescription}
             onChange={(e) => setCustomDescription(e.target.value)}
             disabled={isLoading}
+            className="min-h-[44px]"
             aria-label="Policy rule description"
           />
         </div>
@@ -158,7 +159,7 @@ export function TestPolicyPanel({ policies = [] }: { policies?: PolicyOption[] }
               value={filename}
               onChange={(e) => setFilename(e.target.value)}
               disabled={isLoading}
-              className="font-mono text-xs"
+              className="font-mono text-xs min-h-[44px]"
               aria-label="Target filename"
             />
             <p className="text-xs text-muted-foreground">
@@ -168,11 +169,11 @@ export function TestPolicyPanel({ policies = [] }: { policies?: PolicyOption[] }
           </div>
         </div>
 
-        <div className="flex justify-between items-center pt-2">
+        <div className="flex flex-wrap justify-between items-center gap-3 pt-2">
           <Button
             onClick={handleRunTest}
             disabled={isLoading || !customDescription.trim() || !snippet.trim()}
-            className="gap-2"
+            className="gap-2 min-h-[44px]"
           >
             <Play className="w-4 h-4" />
             {isLoading ? "Running Test Scanner..." : "Test Policy"}

@@ -173,17 +173,23 @@ describe("DashboardClientLayout component (#1446)", () => {
     const openMenuBtn = screen.getByLabelText("Open menu");
     const closeMenuBtn = screen.getByLabelText("Close menu");
 
-    // Drawer panel initially has translated offscreen class
+    // Drawer panel initially has translated offscreen class and overflow-y-auto for narrow viewports
     const drawerPanel = closeMenuBtn.closest(".fixed");
-    expect(drawerPanel).toHaveClass("-translate-x-full");
+    expect(drawerPanel).toHaveClass("-translate-x-full", "overflow-y-auto");
+    expect(drawerPanel).toHaveAttribute("aria-hidden", "true");
 
     // Click hamburger menu to open drawer
     fireEvent.click(openMenuBtn);
     expect(drawerPanel).toHaveClass("translate-x-0");
+    expect(drawerPanel).toHaveAttribute("aria-hidden", "false");
 
     // Click close button to close drawer
     fireEvent.click(closeMenuBtn);
     expect(drawerPanel).toHaveClass("-translate-x-full");
+    expect(drawerPanel).toHaveAttribute("aria-hidden", "true");
+
+    // Main content prevents horizontal page overflow
+    expect(screen.getByText("Body").closest("main")).toHaveClass("overflow-x-clip", "min-w-0");
   });
 
   it("renders cleanly when session is unauthenticated/null", () => {
