@@ -17,6 +17,7 @@ import {
   type RenderDiffOptions,
 } from "./diff";
 import { maskIngressFileContent } from "./secret-masking";
+import { sanitizeDiffPromptInput } from "./prompt-injection-guard";
 import { filterNoisySecretFindings } from "./secret-entropy";
 import { runDeterministicPrecheck, mergePrecheckWithLlmFindings } from "./precheck";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
@@ -663,7 +664,8 @@ export class ArmorIQScanner {
         contextHeader,
         maxChunkChars: MAX_COMBINED_LENGTH,
         maxChunkTokens: MAX_CHUNK_TOKENS,
-        sanitizeAndMask: (rendered) => maskIngressFileContent(sanitizeRecursively(rendered)),
+        sanitizeAndMask: (rendered) =>
+          sanitizeDiffPromptInput(maskIngressFileContent(sanitizeRecursively(rendered))).sanitized,
       });
 
       if (splitResult.truncated) {
