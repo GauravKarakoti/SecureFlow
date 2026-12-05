@@ -22,6 +22,7 @@ import {
 import { checkRateLimitDetailed } from "@/lib/redis";
 import { evaluatePromptSafety } from "@/ai/flows/heist-prompt-guard";
 import { previewPolicyImpact } from "@/lib/policies/preview-impact";
+import { detectAndResolvePolicyConflicts } from "@/lib/policies/conflict-resolver";
 
 export const MAX_POLICY_DESC_LENGTH = 2000;
 
@@ -123,9 +124,19 @@ async function handler(req: NextRequest) {
       return NextResponse.json({ error: result.error }, { status: 404 });
     }
 
+    const conflictReport = detectAndResolvePolicyConflicts([
+      {
+        id: templateId.trim(),
+        name: templateId.trim(),
+        action: "REVIEW",
+        severity: draftSeverity ?? "MEDIUM",
+      },
+    ]);
+
     return NextResponse.json({
       success: true,
       ...result,
+      conflictReport,
     });
   } catch (err: unknown) {
     console.error("[PolicyPreviewImpact] Error:", err);
