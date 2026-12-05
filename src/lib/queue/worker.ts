@@ -1383,6 +1383,7 @@ export async function runPullRequestScan({
           emptyReason: analyzedFilesCount === 0 ? zeroReason : undefined,
           notice: combinedNotice,
           findings: enrichedFindings,
+          commentableLinesByFile: commentableLines,
           checkRunId,
           isPartial: isPartialScan,
           unscannedFiles: unscannedFilesList,
@@ -1571,7 +1572,7 @@ export async function runPullRequestScan({
         unscannedFilesList && unscannedFilesList.length > 0
           ? renderUnscannedFilesSection(unscannedFilesList).trimEnd()
           : null;
-      
+
       const yamlConfigErrorNotice =
         scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
           ? formatYamlConfigErrorSection(scanResult.yamlConfigErrors)
@@ -2668,6 +2669,11 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
             .filter(Boolean)
             .join("\n\n") || undefined;
 
+        const mergeGroupCommentableLines = new Map<string, Set<number>>();
+        for (const file of mergeGroupFiles) {
+          mergeGroupCommentableLines.set(file.filename, getCommentableLines(file.patch));
+        }
+
         await postScanCheckRun(octokit as any, {
           owner: repoOwner,
           repo: repoName,
@@ -2677,6 +2683,7 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
           fileCount: mergeGroupFiles.length,
           notice,
           findings: findingsToReport,
+          commentableLinesByFile: mergeGroupCommentableLines,
         });
 
         if (userId) {

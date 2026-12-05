@@ -1240,7 +1240,7 @@ export async function processScanJob(
       error: cveErr instanceof Error ? cveErr.message : String(cveErr),
     });
   }
-  
+
   // Ensure deterministic Weak Cryptography & Insecure Randomness rules merge with LLM findings (#2131)
   const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
   const weakCryptoFindings = runWeakCryptoRules(fileChanges, {
@@ -1562,6 +1562,16 @@ export async function processScanJob(
 
       const isPartialScan = budgetExceeded || allSkippedFiles.length > 0;
 
+      const commentableLinesByFile = new Map<string, Set<number>>();
+      for (const file of fileChanges) {
+        if (file.patch) {
+          commentableLinesByFile.set(
+            file.filename,
+            commentableLineNumbers(parseUnifiedPatch(file.patch)),
+          );
+        }
+      }
+
       options.assertExecution?.();
       await postScanCheckRun(octokit as any, {
         owner,
@@ -1573,6 +1583,7 @@ export async function processScanJob(
         emptyReason: analyzedFilesCount === 0 ? zeroScanReason : undefined,
         notice: checkNotice,
         findings: enrichedFindings,
+        commentableLinesByFile,
         isPartial: isPartialScan,
         unscannedFiles: allSkippedFiles,
         conclusion: overrideResult.isOverridden ? "success" : isPartialScan ? "neutral" : undefined,
@@ -1683,16 +1694,6 @@ export async function processScanJob(
           fileChanges.length > 0 &&
           typeof octokit?.rest?.pulls?.createReview === "function"
         ) {
-          const commentableLinesByFile = new Map<string, Set<number>>();
-          for (const file of fileChanges) {
-            if (file.patch) {
-              commentableLinesByFile.set(
-                file.filename,
-                commentableLineNumbers(parseUnifiedPatch(file.patch)),
-              );
-            }
-          }
-
           const inlineResult = buildInlineReviewComments(visibleFindings, commentableLinesByFile, {
             suggestionsConfig,
           });
