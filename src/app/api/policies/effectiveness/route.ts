@@ -3,6 +3,7 @@ import { authenticateUserOrToken } from "@/lib/auth/api-token";
 import { withRateLimit, TIERS } from "@/lib/middleware/rate-limit";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { fetchPolicyEffectivenessData } from "@/lib/policies/effectiveness";
+import { scoreRulePrecision, type TriageVerdictRecord } from "@/lib/triage/precision-scorer";
 
 /**
  * GET: Retrieve policy effectiveness metrics for the signed-in user/token.
@@ -26,8 +27,37 @@ async function getHandler(req: NextRequest) {
   }
 
   const summary = await fetchPolicyEffectivenessData(authRes.userId, days);
+  const verdictRecords: TriageVerdictRecord[] = Array.isArray(
+    (summary as { policies?: Array<{ policyId?: string; policyName?: string; falsePositives?: number; truePositives?: number }> }).policies,
+  )
+    ? (
+        summary as {
+          policies: Array<{
+            policyId?: string;
+            policyName?: string;
+            falsePositives?: number;
+            truePositives?: number;
+          }>;
+        }
+      ).policies.flatMap((p) => {
+        const ruleId = p.policyId ?? p.policyName ?? "unknown";
+        const tp = Math.max(0, Math.min(50, Number(p.truePositives ?? 0)));
+        const fp = Math.max(0, Math.min(50, Number(p.falsePositives ?? 0)));
+        return [
+          ...Array.from({ length: tp }, () => ({ ruleId, ruleName: p.policyName, status: "FIXED" })),
+          ...Array.from({ length: fp }, () => ({
+            ruleId,
+            ruleName: p.policyName,
+            status: "FALSE_POSITIVE",
+          })),
+        ];
+      })
+    : [];
 
-  return NextResponse.json(summary);
+  return NextResponse.json({
+    ...summary,
+    precisionDiagnostics: scoreRulePrecision(verdictRecords),
+  });
 }
 
 export const GET = withRateLimit(
