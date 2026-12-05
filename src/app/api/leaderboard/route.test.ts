@@ -79,6 +79,13 @@ describe("GET /api/leaderboard", () => {
     expect(data.timestamp).toBeDefined();
   });
 
+  it("lets the CDN cache the JSON response (#2427)", async () => {
+    const req = new NextRequest("http://localhost:9002/api/leaderboard");
+    const res = await GET(req);
+
+    expect(res.headers.get("Cache-Control")).toBe("public, s-maxage=30, stale-while-revalidate=60");
+  });
+
   it("returns SSE stream when stream=true is provided", async () => {
     const req = new NextRequest("http://localhost:9002/api/leaderboard?stream=true");
     const res = await GET(req);

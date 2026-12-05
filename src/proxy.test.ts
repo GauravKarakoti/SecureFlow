@@ -26,7 +26,7 @@ vi.mock("@/lib/client-ip", () => ({
   getClientIp: () => "127.0.0.1",
 }));
 
-import rawMiddleware from "./proxy";
+import rawMiddleware, { config } from "./proxy";
 const middleware = rawMiddleware as unknown as (
   req: MockAuthRequest,
   ctx?: unknown,
@@ -336,6 +336,34 @@ describe("Next.js RBAC Middleware Guarding", () => {
 
       expect(res).toBeDefined();
       expect(res?.status).toBe(200);
+    });
+  });
+
+  describe("matcher (#2427)", () => {
+    const pattern = new RegExp(`^${config.matcher[0]}$`);
+
+    it.each([
+      "/api/health",
+      "/api/ready",
+      "/api/webhooks/github",
+      "/api/webhooks/gitlab",
+      "/api/webhooks/bitbucket",
+      "/api/webhooks/generic",
+    ])("skips %s", (path) => {
+      expect(pattern.test(path)).toBe(false);
+    });
+
+    it.each([
+      "/",
+      "/dashboard",
+      "/admin/users",
+      "/api/findings",
+      "/api/auth/session",
+      "/api/webhooks",
+      "/api/webhooks/dlq",
+      "/api/health/extra",
+    ])("still runs for %s", (path) => {
+      expect(pattern.test(path)).toBe(true);
     });
   });
 });
