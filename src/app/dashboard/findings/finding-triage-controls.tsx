@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { can } from "@/lib/auth/permissions";
@@ -28,12 +28,17 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import {
   setFindingStatus,
-  setFindingStatuses,
   type FindingTriageTarget,
   type TriageStatus,
   type DismissalReason,
 } from "@/lib/actions/triage";
+import { CheckCircle2, CircleDot, MinusCircle } from "lucide-react";
 import { computeExpiryDate } from "@/lib/triage/expiry";
+import {
+  IDEMPOTENCY_HEADER,
+  resolveClientIdempotencyKey,
+  type PendingIdempotencyState,
+} from "@/lib/idempotency/client-key";
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -193,8 +198,15 @@ function SingleTriageControls({
               {isLapsed ? "expired" : `expires on ${currentExpiryDate.toLocaleDateString()}`}
             </Badge>
           )}
-          <Badge variant="outline" className={STATUS_BADGE[currentStatus]}>
-            {statusLabel(currentStatus)}
+          <Badge variant="outline" role="status" className={`gap-1 ${STATUS_BADGE[currentStatus]}`}>
+            {currentStatus === "RESOLVED" ? (
+              <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : currentStatus === "OPEN" ? (
+              <CircleDot className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <MinusCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>{statusLabel(currentStatus)}</span>
           </Badge>
         </div>
       </div>
@@ -216,7 +228,11 @@ function SingleTriageControls({
         }}
         disabled={!canTriage || isPending}
       >
-        <SelectTrigger className="min-h-[44px] text-sm" data-testid="triage-status-select">
+        <SelectTrigger
+          className="min-h-[44px] text-sm"
+          aria-label="Triage status"
+          data-testid="triage-status-select"
+        >
           <SelectValue placeholder="Set status" />
         </SelectTrigger>
         <SelectContent>
@@ -236,7 +252,11 @@ function SingleTriageControls({
             onValueChange={(v) => setReason(v as DismissalReason)}
             disabled={!canTriage || isPending}
           >
-            <SelectTrigger className="min-h-[44px] text-sm" data-testid="triage-reason-select">
+            <SelectTrigger
+              className="min-h-[44px] text-sm"
+              aria-label="Dismissal reason"
+              data-testid="triage-reason-select"
+            >
               <SelectValue placeholder="Select reason" />
             </SelectTrigger>
             <SelectContent>
@@ -258,7 +278,11 @@ function SingleTriageControls({
             onValueChange={setExpirySelection}
             disabled={!canTriage || isPending}
           >
-            <SelectTrigger className="min-h-[44px] text-sm" data-testid="triage-expiry-select">
+            <SelectTrigger
+              className="min-h-[44px] text-sm"
+              aria-label="Dismissal expiry"
+              data-testid="triage-expiry-select"
+            >
               <SelectValue placeholder="Select expiry period" />
             </SelectTrigger>
             <SelectContent>
@@ -340,6 +364,7 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
   const [pendingStatus, setPendingStatus] = useState<TriageStatus | null>(null);
   const [expiryDays, setExpiryDays] = useState<string>("none");
   const [customExpiryDate, setCustomExpiryDate] = useState<string>("");
+  const idempotencyRef = useRef<PendingIdempotencyState | null>(null);
 
   const count = targets.length;
 
@@ -356,14 +381,34 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
           applyStatus === "IGNORED";
         const computedExpiry = isDismissal ? computeExpiryDate(expiryDays, customExpiryDate) : null;
 
-        const result = await setFindingStatuses({
+        const payload = {
           items: targets,
           status: applyStatus,
-          reason: applyStatus === "DISMISSED" ? reason : undefined,
+          ...(applyStatus === "DISMISSED" ? { reason } : {}),
           note,
           expiresAt: computedExpiry,
+        };
+        const serializedBody = JSON.stringify(payload);
+        const idempotencyKey = resolveClientIdempotencyKey(idempotencyRef, serializedBody);
+
+        const response = await fetch("/api/findings/bulk-dismiss", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            [IDEMPOTENCY_HEADER]: idempotencyKey,
+          },
+          body: serializedBody,
         });
-        if (result.ok) {
+        const result = (await response.json()) as {
+          ok?: boolean;
+          updatedCount?: number;
+          skippedCount?: number;
+          warning?: string;
+          error?: string;
+        };
+
+        if (response.ok && result.ok) {
+          idempotencyRef.current = null;
           toast({
             variant: result.skippedCount && result.skippedCount > 0 ? "default" : "success",
             title:
@@ -415,7 +460,7 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
       </div>
 
       {!canTriage && (
-        <div className="rounded border border-amber-500/20 bg-amber-500/10 p-2 text-xs text-amber-300">
+        <div className="rounded border border-amber-500/20 bg-amber-500/10 p-2 text-xs text-amber-900 dark:text-amber-300">
           Read-only view: You need Triager or Admin permissions to perform bulk triage.
         </div>
       )}
@@ -423,7 +468,11 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
       <div className="space-y-1.5">
         <label className="text-xs font-medium text-muted-foreground">Dismissal Expiry</label>
         <Select value={expiryDays} onValueChange={setExpiryDays} disabled={!canTriage || isPending}>
-          <SelectTrigger className="h-9 text-sm" data-testid="bulk-triage-expiry-select">
+          <SelectTrigger
+            className="h-9 text-sm"
+            aria-label="Bulk triage dismissal expiry"
+            data-testid="bulk-triage-expiry-select"
+          >
             <SelectValue placeholder="Select expiry period" />
           </SelectTrigger>
           <SelectContent>

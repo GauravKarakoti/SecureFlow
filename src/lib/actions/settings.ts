@@ -25,10 +25,13 @@ import {
   type OutboundEventType,
 } from "@/lib/webhooks/outbound-dispatcher";
 import { can, assertCan } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
+import { DEFAULT_SKIP_LABEL } from "@/lib/scanner/gate-config";
 import {
   resolveEffectiveSettings,
   type EffectiveResolvedSettings,
 } from "@/lib/scanner/installation-settings";
+import { normalizePresetIds } from "@/lib/policies/presets";
 import { getInstallationSettings } from "@/lib/actions/installation-settings";
 
 export interface ChatWebhookStatus {
@@ -46,7 +49,8 @@ export async function updateChatWebhook(
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  assertCan(session?.user, null, "settings:edit");
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   if (!url || url.trim() === "") {
     await prisma.user.update({
@@ -115,6 +119,8 @@ export async function testChatWebhook(
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   try {
     let urlToTest = rawUrl?.trim();
@@ -154,7 +160,8 @@ export async function updateSlackWebhook(url: string | null) {
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  assertCan(session?.user, null, "settings:edit");
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   if (url !== null && url.trim() !== "") {
     assertSlackWebhookUrl(url);
@@ -192,7 +199,8 @@ export async function updateTeamsWebhook(url: string | null) {
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  assertCan(session?.user, null, "settings:edit");
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   if (url !== null && url.trim() !== "") {
     assertTeamsWebhookUrl(url);
@@ -230,6 +238,8 @@ export async function testSlackWebhook(
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   try {
     let targetUrl = url?.trim();
@@ -283,6 +293,8 @@ export async function testTeamsWebhook(url: string): Promise<{ success: boolean;
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   try {
     assertTeamsWebhookUrl(url);
@@ -311,6 +323,8 @@ export async function updateVoiceAlerts(enabled: boolean): Promise<{ success: bo
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
 
   await prisma.user.update({
     where: { id: userId },
@@ -348,6 +362,10 @@ export interface RepoBadgeSetting {
   baselineFileLimit?: number;
   lastBaselineScanAt?: Date | null;
   lastBaselineScanStatus?: string | null;
+  enabledPresets?: string[];
+  skipDrafts?: boolean | null;
+  skipLabelEnabled?: boolean;
+  skipLabel?: string;
   effectiveSettings?: EffectiveResolvedSettings;
 }
 
@@ -371,6 +389,10 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
         baselineFileLimit: true,
         lastBaselineScanAt: true,
         lastBaselineScanStatus: true,
+        enabledPresets: true,
+        skipDrafts: true,
+        skipLabelEnabled: true,
+        skipLabel: true,
         pullRequests: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -402,6 +424,10 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       baselineFileLimit?: number;
       lastBaselineScanAt?: Date | null;
       lastBaselineScanStatus?: string | null;
+      enabledPresets?: string[];
+      skipDrafts?: boolean | null;
+      skipLabelEnabled?: boolean;
+      skipLabel?: string;
       pullRequests: Array<{
         status: string;
         scanResults?: Array<{ gateConfig?: any }>;
@@ -409,7 +435,11 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
     }>
   ).map((repo) => {
     const latestGateConfig = repo.pullRequests[0]?.scanResults?.[0]?.gateConfig ?? null;
-    const effectiveSettings = resolveEffectiveSettings(latestGateConfig, installationSettings);
+    const effectiveSettings = resolveEffectiveSettings(latestGateConfig, installationSettings, {
+      skipDrafts: repo.skipDrafts ?? null,
+      skipLabelEnabled: repo.skipLabelEnabled ?? true,
+      skipLabel: repo.skipLabel ?? DEFAULT_SKIP_LABEL,
+    });
 
     return {
       id: repo.id,
@@ -424,6 +454,10 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       baselineFileLimit: repo.baselineFileLimit ?? 50,
       lastBaselineScanAt: repo.lastBaselineScanAt ?? null,
       lastBaselineScanStatus: repo.lastBaselineScanStatus ?? null,
+      enabledPresets: normalizePresetIds(repo.enabledPresets),
+      skipDrafts: repo.skipDrafts ?? null,
+      skipLabelEnabled: repo.skipLabelEnabled ?? true,
+      skipLabel: repo.skipLabel || DEFAULT_SKIP_LABEL,
       effectiveSettings,
     };
   });
@@ -438,6 +472,8 @@ export async function updateRepositoryPublicBadge(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
 
   const repo = await prisma.repository.findFirst({
     where: { id: repositoryId, userId },
@@ -465,6 +501,8 @@ export async function updateRepositoryCodeScanning(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
 
   const repo = await prisma.repository.findFirst({
     where: { id: repositoryId, userId },
@@ -484,6 +522,170 @@ export async function updateRepositoryCodeScanning(
 
   revalidatePath("/dashboard/settings");
   return { success: true };
+}
+
+/**
+ * Enable or disable framework policy presets for a specific repository (#2166).
+ */
+export async function updateRepositoryPresets(
+  repositoryId: string,
+  enabledPresets: string[],
+): Promise<{ success: boolean; enabledPresets?: string[]; error?: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "policies:edit");
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: { id: true, fullName: true },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const normalized = normalizePresetIds(enabledPresets);
+
+  await prisma.repository.update({
+    where: { id: repositoryId },
+    data: { enabledPresets: normalized },
+  });
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_PRESETS_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: { repositoryId, enabledPresets: normalized },
+      }),
+    });
+  } catch (err) {
+    console.warn("[Settings] Audit log recording failed for preset update:", err);
+  }
+
+  revalidatePath("/dashboard/settings");
+  return { success: true, enabledPresets: normalized };
+}
+
+/**
+ * Updates per-repository PR skip settings (draft PR skipping and label-based skipping, #2369).
+ */
+export async function updateRepositoryScanSkipSettings(
+  repositoryId: string,
+  input: {
+    skipDrafts?: boolean | null;
+    skipLabelEnabled?: boolean;
+    skipLabel?: string;
+  },
+): Promise<{
+  success: boolean;
+  skipDrafts?: boolean | null;
+  skipLabelEnabled?: boolean;
+  skipLabel?: string;
+  error?: string;
+}> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: {
+      id: true,
+      fullName: true,
+      skipDrafts: true,
+      skipLabelEnabled: true,
+      skipLabel: true,
+    },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const updateData: {
+    skipDrafts?: boolean | null;
+    skipLabelEnabled?: boolean;
+    skipLabel?: string;
+  } = {};
+
+  if (input.skipDrafts !== undefined) {
+    const installationSettings = await getInstallationSettings("default");
+    if (
+      installationSettings?.lockedSettings?.includes("skipDrafts") &&
+      typeof installationSettings.skipDrafts === "boolean"
+    ) {
+      return {
+        success: false,
+        error: "Draft PR skipping is locked by administrator baseline settings.",
+      };
+    }
+    updateData.skipDrafts = input.skipDrafts === null ? null : Boolean(input.skipDrafts);
+  }
+
+  if (input.skipLabelEnabled !== undefined) {
+    updateData.skipLabelEnabled = Boolean(input.skipLabelEnabled);
+  }
+
+  if (input.skipLabel !== undefined) {
+    const trimmed = input.skipLabel.trim();
+    if (!trimmed || trimmed.length > 50) {
+      return {
+        success: false,
+        error: "Skip label must be between 1 and 50 characters.",
+      };
+    }
+    updateData.skipLabel = trimmed;
+  }
+
+  const updated = (await prisma.repository.update({
+    where: { id: repositoryId },
+    data: updateData,
+    select: {
+      skipDrafts: true,
+      skipLabelEnabled: true,
+      skipLabel: true,
+    },
+  })) as {
+    skipDrafts: boolean | null;
+    skipLabelEnabled: boolean;
+    skipLabel: string;
+  };
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_SKIP_SETTINGS_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: {
+          repositoryId,
+          skipDrafts: updated.skipDrafts,
+          skipLabelEnabled: updated.skipLabelEnabled,
+          skipLabel: updated.skipLabel,
+        },
+      }),
+    });
+  } catch (err) {
+    console.warn("[Settings] Audit log recording failed for skip settings update:", err);
+  }
+
+  revalidatePath("/dashboard/settings");
+  return {
+    success: true,
+    skipDrafts: updated.skipDrafts,
+    skipLabelEnabled: updated.skipLabelEnabled,
+    skipLabel: updated.skipLabel,
+  };
 }
 
 export async function getWeeklyDigestPreference(): Promise<boolean> {
@@ -507,6 +709,8 @@ export async function updateWeeklyDigestPreference(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
 
   const updated = await prisma.user.update({
     where: { id: userId },
@@ -604,7 +808,8 @@ export async function createApiToken(input: CreateApiTokenInput): Promise<Create
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  if (!can(session?.user, null, "api_tokens:manage")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "api_tokens:manage")) {
     return {
       success: false,
       error: "Permission denied: Only administrators can create API tokens.",
@@ -702,7 +907,8 @@ export async function revokeApiToken(tokenId: string): Promise<RevokeApiTokenRes
   if (!userId) {
     throw new Error("Unauthorized");
   }
-  if (!can(session?.user, null, "api_tokens:manage")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "api_tokens:manage")) {
     return {
       success: false,
       error: "Permission denied: Only administrators can revoke API tokens.",
@@ -843,6 +1049,8 @@ export async function createOutboundWebhook(input: {
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   if (!Array.isArray(input.events) || input.events.length === 0) {
     return { success: false, error: "Please select at least one event." };
@@ -896,6 +1104,8 @@ export async function deleteOutboundWebhook(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   const webhook = await prisma.outboundWebhook.findFirst({
     where: { id: webhookId, userId },
@@ -922,6 +1132,8 @@ export async function toggleOutboundWebhook(
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   const webhook = await prisma.outboundWebhook.findFirst({
     where: { id: webhookId, userId },
@@ -984,6 +1196,8 @@ export async function testOutboundWebhook(webhookId: string): Promise<{
   if (!userId) {
     throw new Error("Unauthorized");
   }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "webhooks:manage");
 
   const webhook = await prisma.outboundWebhook.findFirst({
     where: { id: webhookId, userId },
@@ -1017,9 +1231,3 @@ export async function testOutboundWebhook(webhookId: string): Promise<{
   revalidatePath("/dashboard/settings");
   return outcome;
 }
-
-export {
-  getNotificationPreferences,
-  updateNotificationPreferences,
-  type NotificationPreferencesDto,
-} from "@/lib/actions/notifications";

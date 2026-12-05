@@ -346,27 +346,28 @@ npm run worker
 
 We prioritize deterministic, fast, and comprehensive testing. Always ensure relevant suites pass before opening a PR:
 
-| Command                       | Scope                | Description                                                                  |
-| :---------------------------- | :------------------- | :--------------------------------------------------------------------------- |
-| `npm test`                    | Unit & Integration   | Runs all root and workspace unit tests via Vitest                            |
-| `npm run cli:test`            | CLI Workspace        | Runs all 700+ CLI parser, argument, and diff integration tests               |
-| `npm run typecheck`           | TypeScript           | Verifies root and dashboard types with `tsc --noEmit`                        |
-| `npm run cli:typecheck`       | TypeScript           | Verifies CLI types against `packages/cli/tsconfig.json`                      |
-| `npm run lint`                | ESLint               | Lints TypeScript and React source code                                       |
-| `npm run format:check`        | Prettier             | Checks code formatting adheres to repository standards                       |
-| `npm run format`              | Prettier             | Automatically formats all files with Prettier                                |
-| `npm run test:a11y`           | Accessibility (a11y) | Runs Playwright `@axe-core/playwright` accessibility audit                   |
-| `npm run test:e2e`            | End-to-End           | Runs Playwright browser end-to-end tests                                     |
-| `npm run test:visual`         | Visual Regression    | Runs Playwright visual regression snapshot tests for key pages               |
-| `npm run test:visual:update`  | Visual Regression    | Updates baseline visual snapshots in `e2e/__screenshots__/`                  |
-| `npm run db:check-drift`      | Prisma               | Verifies that Prisma schema and migrations are in sync                       |
-| `npm run lint:openapi`        | OpenAPI              | Validates `openapi.yaml` with Spectral linter                                |
-| `npm run verify:openapi`      | OpenAPI              | Checks that all public API routes are documented in `openapi.yaml`           |
-| `npm run analyze`             | Bundle Analysis      | Generates `@next/bundle-analyzer` HTML reports for client & server           |
-| `npm run check:bundle-budget` | Performance Budgets  | Compares per-route JS sizes against budgets in `bundle-budget.json`          |
-| `npm run lhci:audit`          | Lighthouse CI        | Audits login & dashboard against `lighthouse-budget.json`                    |
-| `npm run test:helm`           | Helm Chart           | Runs `helm-unittest` test suites under `helm/secureflow/tests/`              |
-| `npm run test:helm:all`       | Helm Chart           | Runs full lint, rendering, and contract suite (`scripts/test-helm-chart.sh`) |
+| Command                         | Scope                | Description                                                                     |
+| :------------------------------ | :------------------- | :------------------------------------------------------------------------------ |
+| `npm test`                      | Unit & Integration   | Runs all root and workspace unit tests via Vitest                               |
+| `npm run cli:test`              | CLI Workspace        | Runs all 700+ CLI parser, argument, and diff integration tests                  |
+| `npm run typecheck`             | TypeScript           | Verifies root and dashboard types with `tsc --noEmit`                           |
+| `npm run cli:typecheck`         | TypeScript           | Verifies CLI types against `packages/cli/tsconfig.json`                         |
+| `npm run lint`                  | ESLint               | Lints TypeScript and React source code                                          |
+| `npm run format:check`          | Prettier             | Checks code formatting adheres to repository standards                          |
+| `npm run format`                | Prettier             | Automatically formats all files with Prettier                                   |
+| `npm run test:a11y`             | Accessibility (a11y) | Runs Playwright `@axe-core/playwright` accessibility audit                      |
+| `npm run test:e2e`              | End-to-End           | Runs Playwright browser end-to-end tests                                        |
+| `npm run test:e2e:webhook-flow` | Full Postgres E2E    | Runs signed webhook → scan → DB findings → PR comment/check run → dashboard E2E |
+| `npm run test:visual`           | Visual Regression    | Runs Playwright visual regression snapshot tests for key pages                  |
+| `npm run test:visual:update`    | Visual Regression    | Updates baseline visual snapshots in `e2e/__screenshots__/`                     |
+| `npm run db:check-drift`        | Prisma               | Verifies that Prisma schema and migrations are in sync                          |
+| `npm run lint:openapi`          | OpenAPI              | Validates `openapi.yaml` with Spectral linter                                   |
+| `npm run verify:openapi`        | OpenAPI              | Checks that all public API routes are documented in `openapi.yaml`              |
+| `npm run analyze`               | Bundle Analysis      | Generates `@next/bundle-analyzer` HTML reports for client & server              |
+| `npm run check:bundle-budget`   | Performance Budgets  | Compares per-route JS sizes against budgets in `bundle-budget.json`             |
+| `npm run lhci:audit`            | Lighthouse CI        | Audits login & dashboard against `lighthouse-budget.json`                       |
+| `npm run test:helm`             | Helm Chart           | Runs `helm-unittest` test suites under `helm/secureflow/tests/`                 |
+| `npm run test:helm:all`         | Helm Chart           | Runs full lint, rendering, and contract suite (`scripts/test-helm-chart.sh`)    |
 
 ### Running Specific Tests
 
@@ -495,12 +496,107 @@ npm run test:visual:update
 
 Always inspect the updated images in `git diff` before committing to ensure only intended visual changes are included.
 
+### Property-Based Testing (`fast-check`)
+
+Core parsers and matchers that process untrusted repository input (`diff.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
+
+- **Kept fast for CI**: Properties use bounded generator sizes (`{ numRuns: 100 }`) so the entire suite completes in well under a second in CI.
+- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }`. Add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
+
+```bash
+# Run property-based tests locally
+npx vitest run src/lib/armor/property-based.test.ts
+```
+
+### PR Comment & Check-Run Text Snapshots
+
+PR summary comments and GitHub Check Run payloads are snapshot-tested across key workflow states (`clean scan`, all severities, `blocked`, `partial` with unscanned files, `skipped` by rule, `overridden`, and error/cancelled states) in [pr-comment-check-run.snapshots.test.ts](./src/lib/github/pr-comment-check-run.snapshots.test.ts), with reviewed snapshot files stored under `src/lib/github/__snapshots__/pr-comment-check-run/`.
+
+#### Reviewing Snapshot Diffs
+
+1. Whenever a snapshot assertion fails, inspect the line-by-line diff carefully before regenerating anything:
+   - Verify required safety notices (override banner, partial-coverage warning, expired ignore rules, injection warnings) remain intact.
+   - Confirm no raw secret values or unmasked code snippets appear in PR comments or check-run outputs.
+   - Confirm output truncation guards keep payloads within GitHub's 65,536-byte comment limit and 65,535-character Check Run summary limit.
+2. Only update snapshots for intentional formatting or copy changes:
+
+```bash
+# Run snapshot tests without updating (CI behavior)
+npx vitest run src/lib/github/pr-comment-check-run.snapshots.test.ts
+
+# Regenerate reviewed snapshot files after an intentional template change
+npx vitest run -u src/lib/github/pr-comment-check-run.snapshots.test.ts
+```
+
+Review the resulting `git diff src/lib/github/__snapshots__/` before committing.
+
 #### Opt-In CI Workflow & Diff Artifacts
 
 Visual regression tests run in CI as an opt-in workflow (`.github/workflows/visual-regression.yml`):
 
 - **Triggers**: Manually via `workflow_dispatch`, or automatically on pull requests labeled `visual-regression` or titled with `[visual]`.
 - **Failure Artifacts**: When differences exceed `maxDiffPixelRatio: 0.02`, the workflow automatically uploads diff images and Playwright reports as workflow artifacts (`visual-regression-diffs`) for quick triage.
+
+### Accessibility & Forced-Colors Testing (Windows High Contrast)
+
+Dashboard UI changes must maintain **WCAG 2.1 AA** compliance across Mission Control (`/dashboard`), Breach Attempts (`/dashboard/findings`), Analytics (`/dashboard/analytics`), Defense Strategy (`/dashboard/policies`), and Vault Logs (`/dashboard/audit`):
+
+- **Contrast & Theme Tokens**: Keep light/dark heist tokens (`--primary`, `--accent`, `--destructive`, `--muted-foreground`) at or above 4.5:1 contrast for normal text and avoid opacity drops or hardcoded white/dark-only classes that fail in the opposite color scheme.
+- **Keyboard & Focus Management**: Preserve the `#main-content` skip-to-content link, visible `:focus-visible` outlines, accessible names on all icon buttons and form controls (matching visible label text per WCAG 2.5.3), and focus trapping + focus restoration in dialogs and the mobile navigation drawer.
+- **Severity & Charts**: Always pair color indicators with visible text labels/icons (`SeverityBadge`), and keep semantic `<table>` summaries alongside Recharts visualizations.
+
+SecureFlow supports `@media (forced-colors: active)` using CSS system colors (`Canvas`, `CanvasText`, `Highlight`, `HighlightText`, `ButtonText`, `GrayText`) so borders, focus indicators, severity/status badges, switches, and charts remain visible without custom colors or background images.
+
+- **Browser DevTools (Manual Check)**:
+  1. Start the dashboard locally (`npm run dev`).
+  2. Open Chrome/Edge DevTools (`F12` or `Ctrl+Shift+I`) → **More tools** → **Rendering**.
+  3. Set **Emulate CSS media feature `forced-colors`** to **`forced-colors: active`**.
+  4. Verify Findings (`/dashboard/findings`), Policies (`/dashboard/policies`), Analytics (`/dashboard/analytics`), and Settings (`/dashboard/settings`) — confirm active tabs/links, switches, severity/status icons, chart axes/legends, and keyboard `Tab` focus outlines are all clearly visible.
+- **Automated Playwright & Vitest Checks**:
+
+```bash
+# Run dashboard accessibility & forced-colors checks via Playwright
+npm run test:a11y
+
+# Run component/CSS forced-colors unit tests
+npx vitest run src/components/ui/forced-colors.test.tsx
+```
+
+### 🔁 Running the Full Webhook-to-Dashboard E2E Test Locally
+
+SecureFlow includes a full-stack Playwright end-to-end suite ([e2e/webhook-pr-pipeline.spec.ts](e2e/webhook-pr-pipeline.spec.ts)) backed by a real PostgreSQL test database and a deterministic local HTTP mock server for GitHub (Octokit) and Groq API calls. It tests:
+
+- Rejection of `pull_request` webhooks with an invalid `X-Hub-Signature-256` signature (`401`).
+- Ignoring unsupported webhook events (`200 Event not tracked`) with zero side effects.
+- Full signed `pull_request` ingestion → scan execution → PostgreSQL persistence → sticky PR comment + GitHub Check Run creation → visibility on `/dashboard/findings`.
+
+1. **Start a disposable PostgreSQL instance** (port `5432` with user `ci`, password `ci`, database `secureflow_e2e`):
+
+```bash
+docker run -d \
+  --name secureflow-e2e-pg \
+  -e POSTGRES_USER=ci \
+  -e POSTGRES_PASSWORD=ci \
+  -e POSTGRES_DB=secureflow_e2e \
+  -p 5432:5432 \
+  postgres:16-alpine
+```
+
+2. **Apply Prisma migrations to the test database**:
+
+```bash
+export DATABASE_URL="postgresql://ci:ci@localhost:5432/secureflow_e2e"
+npx prisma generate
+npx prisma migrate deploy
+```
+
+3. **Run the Playwright webhook pipeline E2E suite**:
+
+```bash
+npm run test:e2e:webhook-flow
+```
+
+All Octokit and Groq traffic is routed automatically to the local mock server started by the suite (`playwright.postgres.config.ts`), so no external network calls or live API keys are required. When finished, remove the container with `docker rm -f secureflow-e2e-pg`.
 
 ---
 
@@ -681,6 +777,7 @@ Closes #
 - [ ] Commits follow Conventional Commits format
 - [ ] Added a changeset via `npx changeset` (if changing runtime or CLI behavior)
 - [ ] Run `npm run db:check-drift` to verify Prisma schema and migration alignment
+- [ ] Updated the Mermaid sequence, component, or ER diagrams in `docs/architecture.md` if modifying the webhook/scan pipeline or `prisma/schema.prisma`
 ```
 
 ---
@@ -691,6 +788,7 @@ Closes #
 - [ ] **Zero Regressions**: Existing tests continue to pass without unexpected failures.
 - [ ] **No Secrets Committed**: Never commit real API keys, tokens, or passwords to git.
 - [ ] **Documentation Updated**: Relevant sections in `README.md`, `docs/`, or JSDocs are updated.
+- [ ] **Architecture Diagrams Updated**: Update the Mermaid sequence, component, or ER diagrams in [`docs/architecture.md`](./docs/architecture.md) whenever modifying the scan/webhook pipeline or `prisma/schema.prisma`.
 - [ ] **Changeset Created**: Changeset file exists in `.changeset/` for runtime changes.
 
 ---
@@ -737,6 +835,25 @@ export async function generateRemediation(options: any) {
 - Include code examples, expected output, and CLI flags for complex features.
 - Update `README.md` and related documents in `docs/` whenever introducing new flags, configuration options, or commands.
 - Ensure all markdown links are valid and point to existing files or anchors.
+
+---
+
+## 🌐 Adding a New Language (i18n)
+
+SecureFlow stores localized UI copy in JSON catalogs under `messages/` (`messages/en.json`, `messages/hi.json`, `messages/es.json`), powered by our App Router i18n helpers (`src/lib/i18n/` and `src/components/i18n-provider.tsx`).
+
+1. **Create a new catalog**: Copy `messages/en.json` to `messages/<locale>.json` (for example `messages/fr.json`) and translate every string value.
+2. **Preserve placeholders, severity names, and policy IDs**: Keep `{placeholder}` variable names identical to `en.json`, and do not translate severity identifiers (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`) or policy template IDs/slugs.
+3. **Register the locale**:
+   - Add the locale code to `SUPPORTED_LOCALES` and its native display label to `LOCALE_LABELS` in `src/lib/i18n/config.ts`.
+   - Import and register the JSON catalog in `MESSAGES` inside `src/lib/i18n/messages.ts`.
+   - Keep the heist terminology consistent with `docs/blueprint.md`.
+4. **Verify translation parity**:
+   ```bash
+   npm run lint:i18n
+   npx vitest run src/lib/i18n/messages.test.ts
+   ```
+   Both checks fail if any translation catalog is missing keys or placeholders present in `messages/en.json`. Missing keys at runtime fall back to English (`en`).
 
 ---
 

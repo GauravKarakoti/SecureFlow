@@ -209,12 +209,7 @@ export class WorkerPool {
       cleanup();
       idle.busy = false;
       try {
-        const res = scanFile(
-          task.path,
-          task.content,
-          task.customIgnores,
-          task.options,
-        );
+        const res = scanFile(task.path, task.content, task.customIgnores, task.options);
         resolve(res);
       } catch {
         reject(err);
@@ -258,7 +253,8 @@ export interface ScanFilesInPoolOptions {
   customCacheDir?: string | undefined;
   loadedBaseline?: BaselineFile | null | undefined;
   readStagedContent?: ((filePath: string) => string | null) | undefined;
-  getStagedDiffLineNumbers?: ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined;
+  getStagedDiffLineNumbers?:
+    ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined;
   onProgress?: ((current: number, total: number, filePath: string) => void) | undefined;
   onNotice?: ((message: string) => void) | undefined;
   onError?: ((filePath: string, error: Error) => void) | undefined;
@@ -412,9 +408,7 @@ export async function scanFilesInPool(
     }
 
     // 2. Cache lookup
-    const cached = !noCache
-      ? getCacheEntry({ filePath, content, cacheDir: customCacheDir })
-      : null;
+    const cached = !noCache ? getCacheEntry({ filePath, content, cacheDir: customCacheDir }) : null;
 
     if (cached) {
       const elapsedMs = performance.now() - startFileTime;
@@ -464,17 +458,21 @@ export async function scanFilesInPool(
       }
       const rawResult = await pool.runTask(task);
 
+      const elapsedMs = performance.now() - startFileTime;
+      let effectiveResult = rawResult;
+
       if (isStagedMode && getStagedDiffLineNumbers) {
         const diffLines = getStagedDiffLineNumbers(filePath, repoRoot);
         if (diffLines && diffLines.size > 0) {
-          rawResult.violations = rawResult.violations.filter((v) => diffLines.has(v.line));
+          effectiveResult = {
+            ...effectiveResult,
+            violations: effectiveResult.violations.filter((v) => diffLines.has(v.line)),
+          };
         }
       }
 
-      const elapsedMs = performance.now() - startFileTime;
-      let effectiveResult = rawResult;
       if (loadedBaseline) {
-        const filtered = filterResultsWithBaseline([rawResult], loadedBaseline);
+        const filtered = filterResultsWithBaseline([effectiveResult], loadedBaseline);
         effectiveResult = filtered.results[0]!;
         baselineSuppressed = filtered.suppressedCount;
       }

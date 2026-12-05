@@ -10,6 +10,12 @@ import {
 } from "../src/lib/queue/scan-worker-bootstrap";
 import { createDlqAutoRetryWorker } from "../src/lib/queue/dlq-auto-retry";
 import { createRemediationDlqWorker } from "../src/lib/queue/remediationDlq";
+import { addWebhookJob } from "../src/lib/queue/webhookQueue";
+import { recoverStuckRunningScanJobs } from "../src/lib/queue/webhook-scan-job";
+import {
+  isWebhookIpAllowlistEnabled,
+  startWebhookIpAllowlistScheduler,
+} from "../src/lib/github/webhook-ip-allowlist";
 import express, { type Express } from "express";
 import type { Server } from "http";
 
@@ -78,6 +84,55 @@ export function startWorkerServer(options: StartWorkerOptions = {}): StartWorker
   remediationDlqWorker.start();
   console.log("🔁 Remediation DLQ Auto-Replay Worker started");
 
+  const stopIpAllowlistScheduler = isWebhookIpAllowlistEnabled()
+    ? startWebhookIpAllowlistScheduler()
+    : null;
+  if (stopIpAllowlistScheduler) {
+    console.log("🛡️  GitHub Webhook IP Allowlist Refresh Scheduler started");
+  }
+
+  const recoveryIntervalMs = (() => {
+    const raw = Number(process.env.SCAN_JOB_RECOVERY_INTERVAL_MS);
+    return Number.isFinite(raw) && raw > 0 ? raw : 60_000;
+  })();
+
+  const runRecoverySweep = async () => {
+    try {
+      await recoverStuckRunningScanJobs({
+        onRequeue: async (scanJob) => {
+          const stored = (scanJob.payload ?? {}) as {
+            event?: string | null;
+            deliveryId?: string | null;
+            correlationId?: string | null;
+            payload?: Record<string, unknown>;
+          };
+          if (!stored.payload) return;
+          await addWebhookJob(
+            {
+              scanJobId: scanJob.id,
+              event: stored.event ?? undefined,
+              deliveryId: stored.deliveryId ?? scanJob.deliveryId ?? undefined,
+              correlationId: stored.correlationId ?? scanJob.correlationId ?? undefined,
+              payload: stored.payload,
+            },
+            {
+              jobId: `webhook-${scanJob.deliveryId || scanJob.id}-retry-${scanJob.attempts}`,
+              replaceFailed: true,
+            },
+          );
+        },
+      });
+    } catch (err) {
+      console.error("[Worker] Stuck ScanJob recovery sweep failed:", err);
+    }
+  };
+
+  void runRecoverySweep();
+  const recoveryTimer = setInterval(() => {
+    void runRecoverySweep();
+  }, recoveryIntervalMs);
+  recoveryTimer.unref?.();
+
   // Platforms like Render inject PORT; the keep-alive workflow pings the
   // worker's health endpoint, so binding the wrong port fails health checks.
   const envPort = Number(process.env.PORT);
@@ -95,6 +150,10 @@ export function startWorkerServer(options: StartWorkerOptions = {}): StartWorker
     ...(plan.scanWorkerEnabled ? [() => scanWorkerPool.stop()] : []),
     () => dlqAutoRetryWorker.stop(),
     () => remediationDlqWorker.stop(),
+    () => {
+      clearInterval(recoveryTimer);
+    },
+    ...(stopIpAllowlistScheduler ? [() => stopIpAllowlistScheduler()] : []),
   ];
 
   if (options.setupSignals !== false) {

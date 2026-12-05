@@ -1,6 +1,7 @@
 import express, { Request, Response } from "express";
 import axios from "axios";
 import http from "http";
+import { isPrivateIPv4 } from "@/lib/queue/outbound-dispatch";
 
 const app = express();
 
@@ -48,7 +49,7 @@ app.post("/webhook", async (req: Request, res: Response) => {
 // Safe 5: Validated with private IP check helper
 app.get("/proxy", async (req: Request, res: Response) => {
   const target = req.query.url as string;
-  if (target && !isPrivateIP(target)) {
+  if (target && !isPrivateIPv4(target)) {
     const response = await axios.get(target);
     res.send(response.data);
   } else {

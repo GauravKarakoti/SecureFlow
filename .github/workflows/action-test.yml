@@ -1,0 +1,112 @@
+name: GitHub Action Integration Test
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "action.yml"
+      - "scripts/action-runner.js"
+      - "scripts/action-runner.test.ts"
+      - "packages/cli/**"
+      - ".github/workflows/action-test.yml"
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "action.yml"
+      - "scripts/action-runner.js"
+      - "scripts/action-runner.test.ts"
+      - "packages/cli/**"
+      - ".github/workflows/action-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  action-e2e:
+    name: Exercise Composite Action (action.yml)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies & build CLI
+        run: |
+          npm ci --legacy-peer-deps
+          npm --prefix packages/cli run build
+
+      - name: Run Action runner unit tests
+        run: npx vitest run scripts/action-runner.test.ts
+
+      - name: Verify clean workspace scan passes with action outputs
+        id: clean_scan
+        uses: ./
+        with:
+          paths: "scripts/action-runner.js"
+          fail-on-severity: "high"
+          paths-ignore: "node_modules/,dist/,*.test.ts"
+          comment-on-pr: "false"
+          format: "sarif"
+          output: "/tmp/action-clean.sarif"
+
+      - name: Assert clean scan outputs
+        env:
+          FINDINGS_COUNT: ${{ steps.clean_scan.outputs.findings-count }}
+          HIGHEST_SEVERITY: ${{ steps.clean_scan.outputs.highest-severity }}
+        run: |
+          if [ "$FINDINGS_COUNT" != "0" ] || [ "$HIGHEST_SEVERITY" != "NONE" ]; then
+            echo "Expected clean scan (0 / NONE), got findings=$FINDINGS_COUNT severity=$HIGHEST_SEVERITY"
+            exit 1
+          fi
+
+      - name: Prepare synthetic vulnerable fixture for gate test
+        run: |
+          mkdir -p /tmp/sf-action-fixture
+          printf 'console.log(process.env.AWS_SECRET_ACCESS_KEY);\n' > /tmp/sf-action-fixture/leak.js
+
+      - name: Verify fail-on-severity blocks workflow when findings meet threshold
+        id: blocking_scan
+        continue-on-error: true
+        uses: ./
+        with:
+          paths: "/tmp/sf-action-fixture"
+          api-url: "https://secureflow.example.invalid"
+          api-key: "ci-dummy-api-key-never-logged"
+          fail-on-severity: "high"
+          comment-on-pr: "false"
+          format: "sarif"
+          output: "/tmp/action-blocking.sarif"
+
+      - name: Assert blocking scan failed and exported non-zero outputs
+        env:
+          STEP_OUTCOME: ${{ steps.blocking_scan.outcome }}
+          FINDINGS_COUNT: ${{ steps.blocking_scan.outputs.findings-count }}
+          HIGHEST_SEVERITY: ${{ steps.blocking_scan.outputs.highest-severity }}
+        run: |
+          if [ "$STEP_OUTCOME" != "failure" ]; then
+            echo "Expected blocking scan outcome=failure, got $STEP_OUTCOME"
+            exit 1
+          fi
+          if [ "$FINDINGS_COUNT" = "0" ] || [ -z "$FINDINGS_COUNT" ]; then
+            echo "Expected findings-count > 0, got '$FINDINGS_COUNT'"
+            exit 1
+          fi
+          if [ "$HIGHEST_SEVERITY" != "HIGH" ] && [ "$HIGHEST_SEVERITY" != "CRITICAL" ]; then
+            echo "Expected HIGH or CRITICAL highest-severity, got '$HIGHEST_SEVERITY'"
+            exit 1
+          fi

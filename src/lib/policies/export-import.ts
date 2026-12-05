@@ -87,6 +87,20 @@ export const policyExportFileSchema = z
 
 export type PolicyExportFile = z.infer<typeof policyExportFileSchema>;
 
+export const POLICY_CONFLICT_STRATEGIES = ["overwrite", "skip", "rename"] as const;
+export type PolicyConflictStrategy = (typeof POLICY_CONFLICT_STRATEGIES)[number];
+
+export function parseConflictStrategy(
+  value: string | null | undefined,
+): PolicyConflictStrategy | null {
+  if (value === null || value === undefined || value.trim() === "") return "overwrite";
+  const normalized = value.trim().toLowerCase();
+  if ((POLICY_CONFLICT_STRATEGIES as readonly string[]).includes(normalized)) {
+    return normalized as PolicyConflictStrategy;
+  }
+  return null;
+}
+
 /**
  * Parse and validate an unknown payload against the policy bundle schema.
  */
@@ -104,6 +118,19 @@ export function validatePolicyImportPayload(data: unknown): {
       success: false,
       error: `Invalid policy import file: ${issues}`,
     };
+  }
+
+  // Reject duplicate policy names inside the same import bundle
+  const seenNames = new Set<string>();
+  for (const policy of parsed.data.policies) {
+    const normalizedName = policy.name.trim().toLowerCase();
+    if (seenNames.has(normalizedName)) {
+      return {
+        success: false,
+        error: `Invalid policy import file: Duplicate policy name "${policy.name}" inside bundle`,
+      };
+    }
+    seenNames.add(normalizedName);
   }
 
   // Validate DAG acyclicity across policy dependencies

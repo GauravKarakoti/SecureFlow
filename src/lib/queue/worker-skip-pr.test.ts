@@ -1,3 +1,4 @@
+vi.mock("@/lib/github/throttling", () => ({ ThrottledOctokit: class {} }));
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Hoisted mock functions
@@ -44,6 +45,7 @@ vi.mock("@/lib/webhooks/delivery-recorder", () => ({
   recordWebhookDelivery: mockRecordWebhookDelivery,
   WEBHOOK_REASON_CODES: {
     DRAFT_PR: "DRAFT_PR",
+    LABEL_SKIPPED: "LABEL_SKIPPED",
     AUTHOR_SKIPPED: "AUTHOR_SKIPPED",
     REPO_DISABLED: "REPO_DISABLED",
     SCANNED: "SCANNED",
@@ -125,6 +127,7 @@ vi.mock("@/lib/github/sticky-comment", async (importOriginal) => {
 
 import { runPullRequestScan } from "./worker";
 import { classifyPullRequestAction } from "@/lib/github/pull-request-facts";
+import prisma from "@/lib/prisma";
 
 describe("Draft PR and Bot Author skipping (#1982)", () => {
   const defaultJob: any = { id: "job-1", token: "tok-1" };
@@ -376,6 +379,175 @@ describe("Draft PR and Bot Author skipping (#1982)", () => {
         action: "opened",
         deliveryId: "del-human-1",
         correlationId: "corr-human-1",
+        log: defaultLog,
+      });
+
+      expect(mockPostScanSkippedCheckRun).not.toHaveBeenCalled();
+      expect(mockFetchPullRequestFiles).toHaveBeenCalled();
+    });
+  });
+
+  describe("Label Skipping & Dashboard Per-Repo Overrides (#2369)", () => {
+    it("skips PR carrying skip-secureflow label with a neutral check run and zero LLM/file fetch", async () => {
+      mockLoadTrustedGateConfig.mockResolvedValueOnce({
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+      });
+
+      const pullRequest = {
+        id: 301,
+        number: 301,
+        draft: false,
+        labels: [{ name: "documentation" }, { name: "skip-secureflow" }],
+        head: { sha: "head301" },
+        base: { ref: "main" },
+        user: { login: "alice-engineer" },
+      };
+
+      const result = await runPullRequestScan({
+        job: defaultJob,
+        payload: { action: "opened", pull_request: pullRequest },
+        pullRequest,
+        repository: defaultRepo,
+        installation: defaultInstallation,
+        event: "pull_request",
+        action: "opened",
+        deliveryId: "del-label-1",
+        correlationId: "corr-label-1",
+        log: defaultLog,
+      });
+
+      expect(mockPostScanSkippedCheckRun).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          owner: "owner",
+          repo: "repo",
+          headSha: "head301",
+          reason: expect.stringContaining("skip-secureflow"),
+        }),
+      );
+      expect(mockRecordWebhookDelivery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deliveryId: "del-label-1",
+          outcome: "ignored",
+          reasonCode: "LABEL_SKIPPED",
+        }),
+      );
+      expect(mockFetchPullRequestFiles).not.toHaveBeenCalled();
+      expect(result).toEqual({ dbRepoId: "repo-1" });
+    });
+
+    it("triggers a scan when the skip-secureflow label is removed and a commit is pushed (synchronize)", async () => {
+      mockLoadTrustedGateConfig.mockResolvedValueOnce({
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+      });
+
+      const pullRequest = {
+        id: 302,
+        number: 302,
+        draft: false,
+        labels: [{ name: "enhancement" }],
+        head: { sha: "head302" },
+        base: { ref: "main" },
+        user: { login: "alice-engineer" },
+      };
+
+      await runPullRequestScan({
+        job: defaultJob,
+        payload: { action: "synchronize", pull_request: pullRequest },
+        pullRequest,
+        repository: defaultRepo,
+        installation: defaultInstallation,
+        event: "pull_request",
+        action: "synchronize",
+        deliveryId: "del-label-removed",
+        correlationId: "corr-label-removed",
+        log: defaultLog,
+      });
+
+      expect(mockPostScanSkippedCheckRun).not.toHaveBeenCalled();
+      expect(mockFetchPullRequestFiles).toHaveBeenCalled();
+    });
+
+    it("honours dashboard per-repository skipDrafts and skipLabelEnabled overrides", async () => {
+      vi.mocked(prisma.repository.findUnique).mockResolvedValueOnce({
+        id: "repo-1",
+        fullName: "owner/repo",
+        owner: "owner",
+        isActive: true,
+        skipDrafts: true,
+        skipLabelEnabled: true,
+        skipLabel: "skip-secureflow",
+      } as never);
+      mockLoadTrustedGateConfig.mockResolvedValueOnce({
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+      });
+
+      const draftPr = {
+        id: 303,
+        number: 303,
+        draft: true,
+        head: { sha: "head303" },
+        base: { ref: "main" },
+        user: { login: "alice-engineer" },
+      };
+
+      await runPullRequestScan({
+        job: defaultJob,
+        payload: { action: "opened", pull_request: draftPr },
+        pullRequest: draftPr,
+        repository: defaultRepo,
+        installation: defaultInstallation,
+        event: "pull_request",
+        action: "opened",
+        deliveryId: "del-repo-draft",
+        correlationId: "corr-repo-draft",
+        log: defaultLog,
+      });
+
+      expect(mockPostScanSkippedCheckRun).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ reason: expect.stringContaining("draft") }),
+      );
+      expect(mockFetchPullRequestFiles).not.toHaveBeenCalled();
+
+      vi.clearAllMocks();
+      vi.mocked(prisma.repository.findUnique).mockResolvedValueOnce({
+        id: "repo-1",
+        fullName: "owner/repo",
+        owner: "owner",
+        isActive: true,
+        skipDrafts: false,
+        skipLabelEnabled: false,
+        skipLabel: "skip-secureflow",
+      } as never);
+      mockLoadTrustedGateConfig.mockResolvedValueOnce({
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+      });
+
+      const labeledPr = {
+        id: 304,
+        number: 304,
+        draft: false,
+        labels: [{ name: "skip-secureflow" }],
+        head: { sha: "head304" },
+        base: { ref: "main" },
+        user: { login: "alice-engineer" },
+      };
+
+      await runPullRequestScan({
+        job: defaultJob,
+        payload: { action: "opened", pull_request: labeledPr },
+        pullRequest: labeledPr,
+        repository: defaultRepo,
+        installation: defaultInstallation,
+        event: "pull_request",
+        action: "opened",
+        deliveryId: "del-repo-label-disabled",
+        correlationId: "corr-repo-label-disabled",
         log: defaultLog,
       });
 

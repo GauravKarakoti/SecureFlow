@@ -4,59 +4,14 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { checkUserRepoAccess } from "@/lib/actions/assignee";
-import { isExpiringSoon } from "@/lib/triage/expiry";
 import { SUPPRESSED_STATUSES } from "@/lib/triage/statuses";
-
-export type NotificationType = "FINDING_ASSIGNED" | "MENTION" | "DISMISSAL_EXPIRING";
-
-export interface NotificationDto {
-  id: string;
-  userId: string;
-  type: NotificationType;
-  title: string;
-  message: string;
-  link: string | null;
-  findingId: string | null;
-  scanId: string | null;
-  readAt: Date | null;
-  createdAt: Date;
-}
-
-export interface NotificationPreferencesDto {
-  notifyOnAssignment: boolean;
-  notifyOnMention: boolean;
-  notifyOnDismissalExpiry: boolean;
-}
-
-export interface CreateNotificationInput {
-  userId: string;
-  type: NotificationType;
-  title: string;
-  message: string;
-  link?: string | null;
-  findingId?: string | null;
-  scanId?: string | null;
-}
-
-/**
- * Sanitizes notification message to ensure no code snippets, diffs, or secrets
- * are leaked in the notification text.
- */
-export function sanitizeNotificationMessage(text: string): string {
-  if (!text) return "";
-  // Strip code blocks: ```code```
-  let sanitized = text.replace(/```[\s\S]*?```/g, "[code snippet omitted]");
-  // Strip inline code: `code`
-  sanitized = sanitized.replace(/`[^`]+`/g, "[code omitted]");
-  // Redact potential secret-like tokens
-  sanitized = sanitized.replace(
-    /(ghp_[A-Za-z0-9_]{36}|github_pat_[A-Za-z0-9_]{82})/g,
-    "[REDACTED_SECRET]",
-  );
-  sanitized = sanitized.replace(/(AKIA[0-9A-Z]{16})/g, "[REDACTED_AWS_KEY]");
-  sanitized = sanitized.replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]");
-  return sanitized.trim();
-}
+import {
+  sanitizeNotificationMessage,
+  extractMentions,
+  type NotificationDto,
+  type NotificationPreferencesDto,
+  type CreateNotificationInput,
+} from "@/lib/notifications/format";
 
 /**
  * Create a single in-app notification.
@@ -68,7 +23,6 @@ export async function createNotification(
   const { userId, type, title, message, link, findingId, scanId } = input;
   if (!userId || !type || !title) return null;
 
-  // Check recipient opt-out preferences
   const recipient = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -111,17 +65,6 @@ export async function createNotification(
 }
 
 /**
- * Parses @mentions in note text and returns a list of unique mentioned user identifiers.
- * e.g., "@alice check this with @bob" -> ["alice", "bob"]
- */
-export function extractMentions(text: string): string[] {
-  if (!text) return [];
-  const regex = /@([a-zA-Z0-9_\-\.]+)/g;
-  const matches = Array.from(text.matchAll(regex)).map((m) => m[1]);
-  return Array.from(new Set(matches.map((m) => m.toLowerCase())));
-}
-
-/**
  * Notifies repository members who were @mentioned in a finding note.
  * Only users who have repository access will receive a notification.
  */
@@ -140,7 +83,6 @@ export async function notifyMentionedUsers(params: {
   let notifiedCount = 0;
 
   for (const mention of mentions) {
-    // Find candidate user by codename, name, or email
     const candidate = await prisma.user.findFirst({
       where: {
         OR: [
@@ -158,11 +100,8 @@ export async function notifyMentionedUsers(params: {
     });
 
     if (!candidate) continue;
-
-    // Do not notify author if they mention themselves
     if (candidate.id === authorId) continue;
 
-    // Verify target user has repository access
     const hasAccess = await checkUserRepoAccess(candidate.id, repositoryId);
     if (!hasAccess) {
       continue;
@@ -252,7 +191,6 @@ export async function notifyExpiringDismissals(
   for (const triage of expiringTriages) {
     if (!triage.dismissedById || !triage.expiresAt) continue;
 
-    // Check if an unread notification for this dismissal already exists
     const existing = await prisma.notification.findFirst({
       where: {
         userId: triage.dismissedById,

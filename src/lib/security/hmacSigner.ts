@@ -42,6 +42,7 @@ import {
   deriveWebhookReplayKey,
   type WebhookReplayStore,
 } from "./webhook-replay-store";
+import { verifyApiKeyWithScope } from "./api-key-scope";
 
 /** Header name used for HMAC-SHA256 signatures. */
 export const SIGNATURE_HEADER = "X-SecureFlow-Signature";
@@ -485,4 +486,23 @@ export function admitWebhookRequestWithRotation(
   }
 
   return primaryResult;
+}
+
+/**
+ * Authorize an inbound API key against a stored SHA-256 digest and required RBAC scope (#2379).
+ */
+export function authorizeApiKeyAccess(
+  rawKey: string,
+  expectedDigestHex: string,
+  grantedScopes: readonly string[],
+  requiredScope: string,
+  expiresAt?: Date | string | null,
+) {
+  return verifyApiKeyWithScope({
+    rawKey,
+    expectedDigestHex,
+    grantedScopes,
+    requiredScope,
+    expiresAt,
+  });
 }

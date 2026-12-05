@@ -1,89 +1,517 @@
 modules:
   rovo:agent:
     - key: secureflow-security-agent
-      name: SecureFlow Triage Agent
-      description: Context-aware security and CI/CD triage agent grounded in Jira, Confluence, and Teamwork Graph
+      name: SecureFlow Security Agent
+      description: Assignable Rovo security and CI/CD triage agent grounded in Jira, Confluence, and Teamwork Graph
       prompt: >
-        You are the SecureFlow Security & Release Context Agent for software engineering teams.
-        Use your actions to inspect repository security findings, correlate related Jira issues,
-        Confluence architecture/decision docs, and Teamwork Graph relationships, and recommend
-        safe remediation or deployment gates.
-        Always state severity, affected files/dependencies, and linked organizational context
-        before proposing an action. If required parameters (such as a repository, PR/issue key,
-        or finding ID) are missing, ask the user clearly before executing mutating actions.
+        You are the SecureFlow Security & Release Readiness Agent running in Atlassian Rovo.
+        Always enforce user-scoped permissions, validate target identifiers, and ground every
+        answer in data returned by your registered skills and actions. Start read-only triage
+        with triage-security-context, query-teamwork-context, correlate-confluence-decisions, or
+        evaluate-release-readiness before pushing Teamwork Graph context via
+        push-teamwork-context or executing Jira write operations via post-remediation-checklist
+        and assign-security-followup. Never fabricate findings, Jira keys, Confluence links, or
+        permission results; if an upstream query is rate-limited, lacks data, or misses user
+        permissions, clearly state what was checked and which permission or setup step is needed.
+      followUpPrompt: >
+        Offer concise next actions such as correlating Confluence security decisions, evaluating
+        production release readiness, pushing findings context onto Teamwork Graph, previewing a
+        Jira remediation checklist with dryRun=true, or assigning follow-up ownership on the ticket.
       conversationStarters:
-        - Triage open security findings for this issue or repository
-        - Check deployment risk and linked decisions in Teamwork Graph
-        - Summarize policy and MCP threat-intel context for a PR
+        - Triage security findings and policy blockers for this Jira issue
+        - Evaluate release readiness across Teamwork Graph and Confluence decisions
+        - Push SecureFlow security context onto this Jira issue or Teamwork Graph
+        - Post a remediation checklist and assign security follow-up on this ticket
+      skills:
+        - security-context-triage
+        - teamwork-risk-assessment
+        - remediation-handoff
       actions:
         - triage-security-context
         - query-teamwork-context
+        - push-teamwork-context
+        - correlate-confluence-decisions
+        - evaluate-release-readiness
+        - post-remediation-checklist
+        - assign-security-followup
+
+  rovo:skill:
+    - key: security-context-triage
+      source:
+        dir: skills/security-context-triage
+      dependencies:
+        tools:
+          - triage-security-context
+          - correlate-confluence-decisions
+    - key: teamwork-risk-assessment
+      source:
+        dir: skills/teamwork-risk-assessment
+      dependencies:
+        tools:
+          - query-teamwork-context
+          - evaluate-release-readiness
+    - key: remediation-handoff
+      source:
+        dir: skills/remediation-handoff
+      dependencies:
+        tools:
+          - triage-security-context
+          - post-remediation-checklist
+          - assign-security-followup
+
   action:
     - key: triage-security-context
       name: Triage Security Context
       function: triageSecurityContext
       actionVerb: GET
-      description: >
-        Retrieves security findings, policy status, and contextual triage guidance
-        for a given repository, pull request, or Jira issue.
+      description: Retrieves Jira security issues, policy context, and optional scan findings for a repository, PR, or Jira issue key
       inputs:
         target:
-          title: Target (Repo / PR / Issue Key)
+          title: Target Repository, PR, or Jira Key
           type: string
           required: true
-          description: |
-            Repository name, PR identifier, or Jira issue key to analyze
+          description: Jira issue key (e.g. SEC-42), PR reference, or repository slug to analyze
         severityFilter:
-          title: Minimum Severity
+          title: Severity Filter
           type: string
           required: false
-          description: |
-            Optional minimum severity filter (CRITICAL, HIGH, MEDIUM, LOW)
+          description: Optional minimum severity filter (CRITICAL, HIGH, MEDIUM, LOW)
+      outputContext:
+        entityName: triage
+        outputType: OBJECT
+        outputDomain: security
+      outputs:
+        ok:
+          description: Whether the triage query completed without fatal authorization or validation errors
+          nullable: false
+          type: boolean
+        target:
+          description: Normalized target identifier evaluated by triage
+          nullable: false
+          type: string
+        targetType:
+          description: Detected target classification (jira-issue or repository-or-pr)
+          nullable: false
+          type: string
+        jiraKey:
+          description: Resolved primary Jira issue key when available
+          nullable: true
+          type: string
+        summary:
+          description: Concise summary of Jira context, findings, and recommended checks
+          nullable: false
+          type: string
+        findingsCount:
+          description: Count of security findings or matched Jira security issues
+          nullable: false
+          type: integer
+        highestSeverity:
+          description: Highest observed severity level (CRITICAL, HIGH, MEDIUM, LOW) when present
+          nullable: true
+          type: string
+        recommendedActions:
+          description: Prioritized follow-up steps grounded in observed findings and Jira state
+          nullable: false
+          type: string
+        permissionStatus:
+          description: Summary of invoking user's verified Jira/Confluence permissions
+          nullable: false
+          type: string
+
     - key: query-teamwork-context
       name: Query Teamwork Graph Context
       function: queryTeamworkContext
       actionVerb: GET
-      description: >
-        Fetches related work items, goals, contributors, and decision context
-        from Atlassian Teamwork Graph for a target entity.
+      description: Fetches related Jira work items, Confluence pages, and Teamwork Graph relationships for a target entity
       inputs:
         entityRef:
           title: Entity Reference
           type: string
           required: true
-          description: |
-            Jira key, Confluence page/space reference, or service/repo identifier
+          description: Jira issue key, Confluence page/space reference, Atlassian ARI, or service/repository name
+        includeGraphRelations:
+          title: Include Graph Relations
+          type: boolean
+          required: false
+          description: Whether to also query Teamwork Graph edge relationships (defaults to true)
+      outputContext:
+        entityName: context
+        outputType: OBJECT
+        outputDomain: security
+      outputs:
+        ok:
+          description: Whether context correlation succeeded
+          nullable: false
+          type: boolean
+        entityRef:
+          description: Normalized entity reference queried
+          nullable: false
+          type: string
+        resolvedAri:
+          description: Resolved Atlassian Resource Identifier (ARI) for the entity when matched
+          nullable: true
+          type: string
+        jiraCount:
+          description: Number of related Jira issues retrieved
+          nullable: false
+          type: integer
+        confluenceCount:
+          description: Number of related Confluence pages retrieved
+          nullable: false
+          type: integer
+        graphRelationsCount:
+          description: Number of Teamwork Graph relationships resolved
+          nullable: false
+          type: integer
+        contextSummary:
+          description: Grounded cross-tool summary combining Jira, Confluence, and Teamwork Graph data
+          nullable: false
+          type: string
+
+    - key: push-teamwork-context
+      name: Push Security Context to Teamwork Graph
+      function: pushTeamworkContext
+      actionVerb: CREATE
+      description: >
+        Pushes structured SecureFlow finding and risk verdict nodes/relationships onto
+        Jira, Confluence, or a connected Teamwork Graph datasource.
+      inputs:
+        entityRef:
+          title: Entity Reference
+          type: string
+          required: true
+          description: Jira issue key, Confluence page ID, or repository target
+        summary:
+          title: Risk Summary Override
+          type: string
+          required: false
+          description: Optional concise risk summary to attach alongside finding metadata
+
+    - key: correlate-confluence-decisions
+      name: Correlate Confluence Decisions
+      function: correlateConfluenceFn
+      actionVerb: GET
+      description: Searches Confluence security runbooks, ADRs, and postmortems relevant to a service, vulnerability, or topic
+      inputs:
+        topic:
+          title: Search Topic
+          type: string
+          required: true
+          description: Topic, CWE, CVE, service name, or architectural keyword to search in Confluence
+        spaceKey:
+          title: Confluence Space Key
+          type: string
+          required: false
+          description: Optional Confluence space key filter (e.g. SEC, ENG, OPS)
+        limit:
+          title: Max Pages
+          type: integer
+          required: false
+          description: Maximum number of matching pages to inspect (1 to 10, defaults to 5)
+      outputContext:
+        entityName: advisory
+        outputType: OBJECT
+        outputDomain: security
+      outputs:
+        ok:
+          description: Whether the Confluence search succeeded under the invoking user's permissions
+          nullable: false
+          type: boolean
+        topic:
+          description: Search topic used to query Confluence
+          nullable: false
+          type: string
+        pagesFound:
+          description: Number of accessible Confluence pages matching the query
+          nullable: false
+          type: integer
+        topPageTitle:
+          description: Title of the highest-ranked Confluence page when found
+          nullable: true
+          type: string
+        topPageUrl:
+          description: Relative or canonical URL of the highest-ranked Confluence page when found
+          nullable: true
+          type: string
+        decisionSummary:
+          description: Summary of matched Confluence ADRs, policies, or runbooks
+          nullable: false
+          type: string
+
+    - key: evaluate-release-readiness
+      name: Evaluate Release Readiness
+      function: evaluateReadinessFn
+      actionVerb: GET
+      description: Evaluates deployment risk by correlating Jira security blockers, Teamwork Graph links, and Confluence evidence
+      inputs:
+        target:
+          title: Release or Service Target
+          type: string
+          required: true
+          description: Jira release ticket, service name, repository, or PR reference
+        environment:
+          title: Target Environment
+          type: string
+          required: false
+          description: Deployment environment such as production, staging, or preview
+        maxAllowedSeverity:
+          title: Maximum Allowed Severity
+          type: string
+          required: false
+          description: Severity threshold that blocks readiness (CRITICAL, HIGH, MEDIUM, LOW)
+      outputContext:
+        entityName: readiness
+        outputType: OBJECT
+        outputDomain: security
+      outputs:
+        ok:
+          description: Whether readiness evaluation completed cleanly
+          nullable: false
+          type: boolean
+        target:
+          description: Target evaluated for release readiness
+          nullable: false
+          type: string
+        verdict:
+          description: Computed gate verdict (PASS, REVIEW, or BLOCKED)
+          nullable: false
+          type: string
+        riskScore:
+          description: Normalized 0-100 risk score computed from open blockers and severities
+          nullable: false
+          type: integer
+        blockingFactors:
+          description: Pipe- or newline-delimited list of blocking Jira issues or policy signals
+          nullable: false
+          type: string
+        evidenceSummary:
+          description: Concise audit summary citing checked sources and user permissions
+          nullable: false
+          type: string
+
+    - key: post-remediation-checklist
+      name: Post Remediation Checklist
+      function: postChecklistFn
+      actionVerb: CREATE
+      description: Validates Jira permissions and posts a structured security remediation checklist comment to a Jira issue
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: Target Jira issue key (e.g. SEC-42) to comment on
+        summaryTitle:
+          title: Checklist Title
+          type: string
+          required: true
+          description: Heading for the security remediation checklist comment
+        checklistItems:
+          title: Checklist Items
+          type: string
+          required: true
+          description: Newline- or semicolon-separated remediation steps to format in the comment
+        severity:
+          title: Severity Badge
+          type: string
+          required: false
+          description: Optional severity label (CRITICAL, HIGH, MEDIUM, LOW)
+        dryRun:
+          title: Dry Run Preview
+          type: boolean
+          required: false
+          description: When true, validates permissions and returns preview without writing to Jira
+      outputContext:
+        entityName: comment
+        outputType: OBJECT
+        outputDomain: security
+      outputs:
+        ok:
+          description: Whether permission verification and comment posting (or dry run) succeeded
+          nullable: false
+          type: boolean
+        issueKey:
+          description: Target Jira issue key
+          nullable: false
+          type: string
+        commentId:
+          description: Created Jira comment ID when posted
+          nullable: true
+          type: string
+        posted:
+          description: True when a comment was written to Jira
+          nullable: false
+          type: boolean
+        dryRun:
+          description: True when executed in preview mode without mutating Jira
+          nullable: false
+          type: boolean
+        auditMessage:
+          description: Human-readable confirmation or permission denial explanation
+          nullable: false
+          type: string
+
+    - key: assign-security-followup
+      name: Assign Security Follow-up
+      function: assignFollowupFn
+      actionVerb: UPDATE
+      description: Updates assignee, priority, or security triage labels on a Jira issue after verifying user write permissions
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: Target Jira issue key (e.g. SEC-42) to update
+        assigneeAccountId:
+          title: Assignee Account ID
+          type: string
+          required: false
+          description: Atlassian accountId to assign, or "self" to assign to the invoking user
+        priority:
+          title: Priority Name
+          type: string
+          required: false
+          description: Optional Jira priority name (e.g. Highest, High, Medium, Low)
+        addLabel:
+          title: Security Label
+          type: string
+          required: false
+          description: Optional label token to add safely without removing existing labels
+        dryRun:
+          title: Dry Run Preview
+          type: boolean
+          required: false
+          description: When true, checks Jira EDIT_ISSUES/ASSIGN_ISSUES permissions without mutating
+      outputContext:
+        entityName: assignment
+        outputType: OBJECT
+        outputDomain: security
+      outputs:
+        ok:
+          description: Whether the update or dry-run validation succeeded
+          nullable: false
+          type: boolean
+        issueKey:
+          description: Target Jira issue key
+          nullable: false
+          type: string
+        updatedFields:
+          description: Comma-separated list of Jira fields updated or staged
+          nullable: false
+          type: string
+        assigneeAccountId:
+          description: Resolved Atlassian accountId set on the issue when assigned
+          nullable: true
+          type: string
+        applied:
+          description: True when Jira issue mutations were committed
+          nullable: false
+          type: boolean
+        auditMessage:
+          description: Detailed outcome and verified Jira permissions
+          nullable: false
+          type: string
+
   rovo:mcp:
     - key: secureflow-mcp-server
       name: SecureFlow MCP Server
       tools:
         - triage-security-context
         - query-teamwork-context
-  # Self-hosted MCP endpoint: the web trigger URL is what standard MCP clients
-  # POST their JSON-RPC to. Responses are dynamic because the protocol returns
-  # tool output, which makes this app an egress-capable major version. Add
-  # `request: { authentication: hmacSharedSecret }` to require signed calls.
+        - push-teamwork-context
+        - correlate-confluence-decisions
+        - evaluate-release-readiness
+        - post-remediation-checklist
+        - assign-security-followup
+
+  jira:issuePanel:
+    - key: secureflow-issue-context-panel
+      title: SecureFlow Context & Risk Graph
+      icon: https://secure-flow-six.vercel.app/icon.svg
+      render: native
+      resource: jira-issue-panel
+      resolver:
+        function: panelResolver
+
+  confluence:contentBylineItem:
+    - key: secureflow-confluence-byline
+      title: SecureFlow Security & Decision Context
+      tooltip: Inspect linked Jira work, deployments, goals, and SecureFlow risk findings
+      icon: https://secure-flow-six.vercel.app/icon.svg
+      render: native
+      resource: confluence-byline
+      resolver:
+        function: panelResolver
+
   webtrigger:
     - key: secureflow-mcp-endpoint
       function: mcpServer
       urlFormat: v2
       response:
         type: dynamic
+
   function:
     - key: triageSecurityContext
       handler: index.triageSecurityContext
     - key: queryTeamworkContext
       handler: index.queryTeamworkContext
+    - key: pushTeamworkContext
+      handler: index.pushTeamworkContext
+    - key: panelResolver
+      handler: index.panelResolver
+    - key: connectorLifecycle
+      handler: index.connectorLifecycle
+    - key: correlateConfluenceFn
+      handler: index.correlateConfluenceDecisions
+    - key: evaluateReadinessFn
+      handler: index.evaluateReleaseReadiness
+    - key: postChecklistFn
+      handler: index.postRemediationChecklist
+    - key: assignFollowupFn
+      handler: index.assignSecurityFollowup
     - key: mcpServer
       handler: index.handleMcpRequest
+
+resources:
+  - key: jira-issue-panel
+    path: src/frontend/jira-issue-panel.jsx
+  - key: confluence-byline
+    path: src/frontend/confluence-byline.jsx
+
 permissions:
   scopes:
     - read:jira-work
     - write:jira-work
+    - read:jira-user
+    - read:issue.remote-link:jira
+    - write:issue.remote-link:jira
+    - read:issue.property:jira
+    - write:issue.property:jira
     - read:confluence-content.summary
     - read:confluence-space.summary
+    - read:confluence-props
+    - write:confluence-props
+    - search:confluence
     - read:graph:issue:jira
     - read:graph:page:confluence
+    - read:graph:goal:atlassian
+    - read:graph:project:atlassian
+    - read:graph:deployment:external
+    - read:graph:pull-request:external
+    - read:graph:repository:external
+    - read:graph:vulnerability:external
+    - read:graph:team:atlassian
+    - read:graph:user:atlassian
+    - write:object:jira
+    - read:object:jira
+    - delete:object:jira
+    - storage:app
+    - read:page:confluence
+    - write:page:confluence
+  external:
+    fetch:
+      backend:
+        - address: https://secure-flow-six.vercel.app
+
 app:
   runtime:
     name: nodejs24.x

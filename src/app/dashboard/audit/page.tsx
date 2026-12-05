@@ -4,9 +4,31 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { getUserAuditLogs, getUserAuditLogFilters } from "@/lib/actions/audit";
-import AuditLogTable from "./audit-log-table";
+import {
+  CURSOR_PAGE_SIZE_OPTIONS,
+  parseCursorDirection,
+  type CursorDirection,
+} from "@/lib/pagination/cursor";
+import AuditLogTable, { type AuditLogInitialFilters } from "./audit-log-table";
+import { getTranslations } from "@/lib/i18n/server";
 
-export default async function AuditPage() {
+function firstParam(value: string | string[] | undefined): string | undefined {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && value.length > 0) return value[0];
+  return undefined;
+}
+
+function parseValidDate(raw: string | undefined, endOfDay: boolean): Date | undefined {
+  if (!raw) return undefined;
+  const parsed = new Date(endOfDay ? `${raw}T23:59:59.999` : `${raw}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
+export default async function AuditPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+} = {}) {
   const session = await auth();
 
   if (!session?.user?.id) {
@@ -14,20 +36,87 @@ export default async function AuditPage() {
   }
 
   const userId = session.user.id;
+  const resolvedParams = searchParams ? await searchParams : undefined;
+
+  let queryOptions: {
+    action?: string;
+    decision?: string;
+    search?: string;
+    startDate?: Date;
+    endDate?: Date;
+    sort?: "newest" | "oldest";
+    cursor?: string;
+    cursorDir?: CursorDirection;
+    limit?: number;
+    page?: number;
+    pageSize?: number;
+  };
+  let initialFilters: AuditLogInitialFilters | undefined;
+
+  if (!resolvedParams) {
+    queryOptions = { page: 1, pageSize: 10 };
+  } else {
+    const q = firstParam(resolvedParams.q)?.trim() ?? "";
+    const action = firstParam(resolvedParams.action)?.trim() ?? "";
+    const decision = firstParam(resolvedParams.decision)?.trim() ?? "";
+    const from = firstParam(resolvedParams.from)?.trim() ?? "";
+    const to = firstParam(resolvedParams.to)?.trim() ?? "";
+    const armoriqRaw = firstParam(resolvedParams.armoriq);
+    const armoriqOnly = armoriqRaw === "1" || armoriqRaw === "true";
+    const sort: "newest" | "oldest" =
+      firstParam(resolvedParams.sort) === "oldest" ? "oldest" : "newest";
+    const rawPageSize = Number(
+      firstParam(resolvedParams.pageSize) ?? firstParam(resolvedParams.limit),
+    );
+    const pageSize = (CURSOR_PAGE_SIZE_OPTIONS as readonly number[]).includes(rawPageSize)
+      ? rawPageSize
+      : 25;
+    const cursor = firstParam(resolvedParams.cursor)?.trim() || undefined;
+    const cursorDir = cursor ? parseCursorDirection(firstParam(resolvedParams.dir)) : undefined;
+
+    queryOptions = {
+      action: action || undefined,
+      decision: decision || undefined,
+      search: q || undefined,
+      startDate: parseValidDate(from || undefined, false),
+      endDate: parseValidDate(to || undefined, true),
+      sort,
+      cursor,
+      cursorDir,
+      limit: pageSize,
+      pageSize,
+    };
+
+    initialFilters = {
+      search: q,
+      action: action || "ALL",
+      decision: decision || "ALL",
+      dateFrom: from,
+      dateTo: to,
+      armoriqOnly,
+      sort,
+      pageSize,
+      cursor,
+      cursorDir,
+    };
+  }
 
   // eslint-disable-next-line react-hooks/purity -- server component, computing "24h ago" cutoff for a DB query, not a client render value
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-  const [initialResult, filters, activeReposCount, actions24hCount] = await Promise.all([
-    getUserAuditLogs({ page: 1, pageSize: 10 }),
-    getUserAuditLogFilters(),
-    prisma.repository.count({ where: { userId, isActive: true } }),
-    prisma.auditLog.count({
-      where: {
-        userId,
-        timestamp: { gte: yesterday },
-      },
-    }),
+  const [t, [initialResult, filters, activeReposCount, actions24hCount]] = await Promise.all([
+    getTranslations("audit"),
+    Promise.all([
+      getUserAuditLogs(queryOptions),
+      getUserAuditLogFilters(),
+      prisma.repository.count({ where: { userId, isActive: true } }),
+      prisma.auditLog.count({
+        where: {
+          userId,
+          timestamp: { gte: yesterday },
+        },
+      }),
+    ]),
   ]);
 
   // Every log returned is already scoped to this user (or is a null-userId
@@ -41,10 +130,8 @@ export default async function AuditPage() {
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2">
       <div className="flex justify-between items-end">
         <div>
-          <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">Audit Logs</h1>
-          <p className="text-muted-foreground">
-            Comprehensive trail of all security decisions and system actions.
-          </p>
+          <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">{t("title")}</h1>
+          <p className="text-muted-foreground">{t("description")}</p>
         </div>
       </div>
 
@@ -55,9 +142,9 @@ export default async function AuditPage() {
           </div>
           <div>
             <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              Monitored Repos
+              {t("monitoredRepos")}
             </div>
-            <div className="text-lg font-bold">{activeReposCount} Active</div>
+            <div className="text-lg font-bold">{t("activeCount", { count: activeReposCount })}</div>
           </div>
         </div>
 
@@ -67,7 +154,7 @@ export default async function AuditPage() {
           </div>
           <div>
             <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              System Actions
+              {t("systemActions")}
             </div>
             <div className="text-lg font-bold">{actions24hCount.toLocaleString()}</div>
           </div>
@@ -81,6 +168,7 @@ export default async function AuditPage() {
             actions={filters.actions}
             decisions={filters.decisions}
             ownName={ownName}
+            initialFilters={initialFilters}
           />
         </CardContent>
       </Card>

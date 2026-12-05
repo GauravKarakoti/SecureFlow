@@ -3,9 +3,7 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useState,
-  useTransition,
   type ReactNode,
 } from "react";
 import { SlidersHorizontal, RotateCcw } from "lucide-react";
@@ -112,7 +110,6 @@ export function saveStoredPreferences(preferences: TablePreferences, userId?: st
     return;
   }
   try {
-    // Ensure required columns remain true when saving
     const sanitized: TablePreferences = {
       visibleColumns: {
         ...preferences.visibleColumns,
@@ -174,16 +171,17 @@ export function FindingsTablePreferencesProvider({
     return loadStoredPreferences(userId);
   });
 
-  // Re-read when userId changes
-  useEffect(() => {
+  const source = initialPreferences ? "provided" : `stored:${userId ?? ""}`;
+  const [loadedSource, setLoadedSource] = useState(source);
+  if (source !== loadedSource) {
+    setLoadedSource(source);
     if (!initialPreferences) {
       setPreferences(loadStoredPreferences(userId));
     }
-  }, [userId, initialPreferences]);
+  }
 
   const toggleColumn = (key: ColumnKey) => {
     if (key === "severity" || key === "status") {
-      // Required columns cannot be hidden
       return;
     }
     setPreferences((prev) => {
@@ -254,11 +252,11 @@ export function FindingsColumnsMenu({
         <Button
           variant={triggerVariant}
           size={triggerSize}
-          className={`gap-2 min-h-[36px] ${className || ""}`}
-          aria-label="Customize columns and density"
+          className={`gap-2 min-h-[44px] ${className || ""}`}
+          aria-label="Columns & View — customize columns and density"
           data-testid="findings-columns-menu-trigger"
         >
-          <SlidersHorizontal className="h-4 w-4" />
+          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
           <span>Columns & View</span>
         </Button>
       </DropdownMenuTrigger>
@@ -316,7 +314,6 @@ export function FindingsColumnsMenu({
                     e.preventDefault();
                     return;
                   }
-                  // Prevent Radix from closing the menu on item toggle so user can toggle multiple columns
                   e.preventDefault();
                   toggleColumn(col.key);
                 }}
@@ -339,7 +336,7 @@ export function FindingsColumnsMenu({
           data-testid="reset-columns-density"
           className="cursor-pointer text-xs text-muted-foreground hover:text-foreground flex items-center gap-2"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Reset to defaults</span>
         </DropdownMenuItem>
       </DropdownMenuContent>

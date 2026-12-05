@@ -8,6 +8,7 @@ import {
   mapSeverityToAnnotationLevel,
   findingToAnnotation,
   buildCheckAnnotations,
+  buildScanCheckRunOutput,
   ANNOTATION_BATCH_SIZE,
 } from "./check-run";
 
@@ -393,8 +394,8 @@ describe("buildCheckAnnotations", () => {
 
     const annotations = buildCheckAnnotations(findings);
     expect(annotations).toHaveLength(2);
-    expect(annotations[0].path).toBe("src/a.ts");
-    expect(annotations[1].path).toBe("src/c.ts");
+    expect(annotations[0].path).toBe("src/c.ts");
+    expect(annotations[1].path).toBe("src/a.ts");
   });
 
   it("handles empty or null findings gracefully", () => {
@@ -423,9 +424,9 @@ describe("Batching annotations (Checks API limit of 50 per call)", () => {
     expect(o.rest.checks.update).not.toHaveBeenCalled();
   });
 
-  it("batches annotations with more than 50 findings across create and update calls", async () => {
+  it("batches annotations with more than 50 findings across create and update calls, highest severity first", async () => {
     const o = mk(456);
-    // 125 findings: batch 1 = 50, batch 2 = 50, batch 3 = 25
+    // 125 findings: even indices (63) = CRITICAL -> failure, odd indices (62) = MEDIUM -> warning
     const findings = Array.from({ length: 125 }, (_, i) => ({
       fileLocation: `src/file-${i}.ts`,
       lineStart: i + 1,
@@ -442,28 +443,36 @@ describe("Batching annotations (Checks API limit of 50 per call)", () => {
       findings,
     });
 
-    // 1 create call with 50 annotations
+    // 1 create call with first 50 CRITICAL annotations (even indices 0..98)
     expect(o.rest.checks.create).toHaveBeenCalledTimes(1);
     const createArg = o.rest.checks.create.mock.calls[0][0];
     expect(createArg.conclusion).toBe("failure");
     expect(createArg.output.annotations).toHaveLength(ANNOTATION_BATCH_SIZE);
     expect(createArg.output.annotations[0].path).toBe("src/file-0.ts");
-    expect(createArg.output.annotations[49].path).toBe("src/file-49.ts");
+    expect(createArg.output.annotations[0].annotation_level).toBe("failure");
+    expect(createArg.output.annotations[49].path).toBe("src/file-98.ts");
+    expect(createArg.output.annotations[49].annotation_level).toBe("failure");
 
-    // 2 update calls for the remaining 75 annotations (50 and 25)
+    // 2 update calls for the remaining 75 annotations (13 CRITICAL + 37 MEDIUM, then 25 MEDIUM)
     expect(o.rest.checks.update).toHaveBeenCalledTimes(2);
 
     const update1 = o.rest.checks.update.mock.calls[0][0];
     expect(update1.check_run_id).toBe(456);
     expect(update1.output.annotations).toHaveLength(50);
-    expect(update1.output.annotations[0].path).toBe("src/file-50.ts");
-    expect(update1.output.annotations[49].path).toBe("src/file-99.ts");
+    expect(update1.output.annotations[0].path).toBe("src/file-100.ts");
+    expect(update1.output.annotations[0].annotation_level).toBe("failure");
+    expect(update1.output.annotations[12].path).toBe("src/file-124.ts");
+    expect(update1.output.annotations[13].path).toBe("src/file-1.ts");
+    expect(update1.output.annotations[13].annotation_level).toBe("warning");
+    expect(update1.output.annotations[49].path).toBe("src/file-73.ts");
 
     const update2 = o.rest.checks.update.mock.calls[1][0];
     expect(update2.check_run_id).toBe(456);
     expect(update2.output.annotations).toHaveLength(25);
-    expect(update2.output.annotations[0].path).toBe("src/file-100.ts");
-    expect(update2.output.annotations[24].path).toBe("src/file-124.ts");
+    expect(update2.output.annotations[0].path).toBe("src/file-75.ts");
+    expect(update2.output.annotations[0].annotation_level).toBe("warning");
+    expect(update2.output.annotations[24].path).toBe("src/file-123.ts");
+    expect(update2.output.annotations[24].annotation_level).toBe("warning");
   });
 
   it("handles exactly 51 findings (50 in create, 1 in update)", async () => {
@@ -569,5 +578,117 @@ describe("postScanSkippedCheckRun (#1982)", () => {
       },
     });
     expect(o.rest.checks.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("Check Run annotations diff filtering, severity ordering & summary (#2403)", () => {
+  it("annotates only diff lines when commentableLinesByFile is supplied and counts unannotated findings (#2403)", () => {
+    const diffLines = new Map<string, Set<number>>([
+      ["src/auth.ts", new Set([10, 11, 12])],
+      ["src/api.ts", new Set([5])],
+    ]);
+
+    const built = buildScanCheckRunOutput({
+      decision: "BLOCKED",
+      findingsCount: 5,
+      fileCount: 2,
+      notice: "Gate: blockOn=CRITICAL",
+      commentableLinesByFile: diffLines,
+      findings: [
+        { fileLocation: "src/auth.ts", lineStart: 10, lineEnd: 15, severity: "LOW", type: "Note" },
+        { fileLocation: "src/api.ts", lineStart: 5, severity: "CRITICAL", type: "Secret Leak" },
+        { fileLocation: "src/auth.ts", lineStart: 42, severity: "HIGH", type: "Out of Diff Line" },
+        {
+          fileLocation: "src/other.ts",
+          lineStart: 3,
+          severity: "MEDIUM",
+          type: "File Not In Diff",
+        },
+        { fileLocation: "src/auth.ts", severity: "LOW", type: "Missing Line" },
+      ],
+    });
+
+    expect(built.unannotatedCount).toBe(3);
+    expect(built.annotationBatches).toHaveLength(1);
+    expect(built.annotationBatches[0]).toHaveLength(2);
+
+    // Ordered highest severity first: CRITICAL before LOW
+    expect(built.annotationBatches[0][0]).toEqual(
+      expect.objectContaining({
+        path: "src/api.ts",
+        start_line: 5,
+        end_line: 5,
+        annotation_level: "failure",
+        title: "Secret Leak",
+      }),
+    );
+    expect(built.annotationBatches[0][1]).toEqual(
+      expect.objectContaining({
+        path: "src/auth.ts",
+        start_line: 10,
+        end_line: 12,
+        annotation_level: "notice",
+        title: "Note",
+      }),
+    );
+
+    expect(built.summary).toContain(
+      "SecureFlow detected 5 potential security issues across 2 analyzed file(s).",
+    );
+    expect(built.summary).toContain("Gate: blockOn=CRITICAL");
+    expect(built.summary).toContain("3 finding(s) could not be annotated inline");
+  });
+
+  it("orders mixed severities CRITICAL > HIGH > MEDIUM > LOW > INFO before batching (#2403)", () => {
+    const annotations = buildCheckAnnotations([
+      { fileLocation: "a.ts", lineStart: 1, severity: "INFO", type: "Info" },
+      { fileLocation: "b.ts", lineStart: 2, severity: "LOW", type: "Low" },
+      { fileLocation: "c.ts", lineStart: 3, severity: "MEDIUM", type: "Medium" },
+      { fileLocation: "d.ts", lineStart: 4, severity: "HIGH", type: "High" },
+      { fileLocation: "e.ts", lineStart: 5, severity: "CRITICAL", type: "Critical" },
+    ]);
+
+    expect(annotations.map((a) => a.title)).toEqual(["Critical", "High", "Medium", "Low", "Info"]);
+    expect(annotations.map((a) => a.annotation_level)).toEqual([
+      "failure",
+      "failure",
+      "warning",
+      "notice",
+      "notice",
+    ]);
+  });
+
+  it("does not include unannotated note in summary when all findings are annotated (#2403)", () => {
+    const built = buildScanCheckRunOutput({
+      decision: "REVIEW REQUIRED",
+      findingsCount: 1,
+      fileCount: 1,
+      findings: [{ fileLocation: "src/app.ts", lineStart: 8, severity: "MEDIUM" }],
+    });
+
+    expect(built.unannotatedCount).toBe(0);
+    expect(built.summary).not.toContain("could not be annotated");
+  });
+});
+
+describe("buildScanCheckRunOutput unscanned/truncated handling (#2359)", () => {
+  it("marks check run neutral and lists skipped/truncated files even with 0 findings", () => {
+    const o = mk();
+    return postScanCheckRun(o, {
+      ...base,
+      decision: "PASS",
+      findingsCount: 0,
+      fileCount: 2,
+      unscannedFiles: [
+        { filename: "src/giant.ts", reason: "oversized" },
+        { filename: "src/minified.js", reason: "truncated" },
+      ],
+    }).then(() => {
+      const payload = o.rest.checks.create.mock.calls[0][0];
+      expect(payload.conclusion).toBe("neutral");
+      expect(payload.output.title).toContain("PARTIAL");
+      expect(payload.output.summary).toContain("`src/giant.ts`: oversized");
+      expect(payload.output.summary).toContain("`src/minified.js`: truncated");
+    });
   });
 });

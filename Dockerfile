@@ -79,6 +79,8 @@ ENV DOCKER_BUILD=true
 # With DOCKER_BUILD=true set above, `next build` produces `.next/standalone`.
 RUN --mount=type=cache,target=/root/.npm npx prisma generate && npx next build
 
+RUN node scripts/bundle-runtime-scripts.mjs
+
 
 # ----------------------------------------------------------------------------
 # 3. prisma-cli — isolated, independently-cacheable Prisma CLI layer
@@ -153,6 +155,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@prisma/client ./node_modules/@prisma/client
 
+COPY --from=builder --chown=nextjs:nodejs /app/build/scripts ./scripts
+
 # --- Startup script (runs migrations then starts the server) ---------------
 COPY --chown=nextjs:nodejs entrypoint.sh ./entrypoint.sh
 RUN chmod +x ./entrypoint.sh
@@ -161,7 +165,7 @@ USER nextjs
 
 EXPOSE 9002
 
-# Liveness probe — Next.js responds with component health at `/api/health`
+# Liveness probe — Next.js responds 200 OK when the server process is up at `/api/health`
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD wget -q --spider http://127.0.0.1:9002/api/health || exit 1
 

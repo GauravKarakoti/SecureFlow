@@ -12,17 +12,34 @@ import {
   unregisterInFlightScan,
   getInFlightScans,
   type ActiveScan,
+  recoverActiveScanJob,
+  ScanInterruptedError,
 } from "./in-flight-scans";
 import { resolveInstallationConcurrencyLimit } from "./fair-scheduler";
 import { acquireInstallationScanSlot } from "./installation-scan-capacity";
 import { z } from "zod";
 import { redis } from "./redis";
+import { isInlineWebhookWorkerEnabled } from "./inline-worker-flag";
 import { webhookQueue, webhookDLQ, WebhookJobData } from "./webhookQueue";
+import {
+  claimWebhookScanJob,
+  completeWebhookScanJob,
+  failWebhookScanJob,
+  renewWebhookScanJobLease,
+  DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS,
+  resolveLeaseTimeoutMs,
+} from "./webhook-scan-job";
 import { dlqRetryStateFor } from "./dlq-auto-retry";
+import {
+  executeBaselineWebhookEvent,
+  queueBaselineScansForRepositories,
+  type InstallRepositoryRef,
+} from "@/lib/baseline/baseline-install";
 import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/github/throttling";
-import { acquireLock, releaseLock, startLockHeartbeat } from "./lock";
+import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
 import { processScanJob } from "@/lib/scanner/scanEngine";
+import { formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { iq } from "@/lib/armor/iq";
@@ -30,10 +47,11 @@ import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
   isAuthorSkipped,
-  type GateConfig,
+  findMatchingSkipLabel,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { formatAppliedScopesSection } from "@/lib/scanner/policy-scopes";
 import type { IgnoreConfigClient } from "@/lib/scanner/ignore-config";
 import { computeFingerprint } from "@/lib/armor/fingerprint";
@@ -44,6 +62,8 @@ import { fetchPullRequestFiles, formatCoverageNotice } from "@/lib/github/pull-r
 import {
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
+  renderCleanScanComment,
+  renderUnscannedFilesSection,
   SECUREFLOW_COMMENT_MARKER,
   type ScanReportFinding,
 } from "@/lib/github/scan-report";
@@ -68,6 +88,7 @@ import {
 import prisma from "@/lib/prisma";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { isSecureFlowCheckRun, isSecureFlowCheckSuite } from "@/lib/github/webhook-verification";
+import { releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
 import { handlePullRequestSynchronize } from "@/lib/sbom/pull-request-manifests";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { encryptFinding } from "@/lib/security/finding-encryption";
@@ -82,6 +103,7 @@ import { getActivePoliciesForUser } from "@/lib/policies/policy-cache";
 import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
+import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { publishVoiceAlert } from "@/lib/voice-alert-events";
 import {
   dispatchOutboundWebhooksForUser,
@@ -102,6 +124,16 @@ import {
   recordSuppressionRuleEvents,
 } from "@/lib/suppression-rules/service";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import {
+  executePostMergePushScan,
+  parsePushEventContext,
+  type PostMergeOctokitClient,
+} from "@/lib/scanner/post-merge";
+import {
+  formatBudgetExhaustedNotice,
+  getInstallationTokenBudgetStatus,
+  recordInstallationTokenUsage,
+} from "@/lib/limits/token-budget";
 
 // Sanitize user-controlled strings before logging to prevent log injection
 // (CWE-117). The implementation moved to src/lib/logger.ts so every module gets
@@ -133,6 +165,16 @@ export const payloadSchema = z
         number: z.number(),
         title: z.string().optional(),
         state: z.string().optional(),
+        draft: z.boolean().optional(),
+        labels: z
+          .array(
+            z
+              .object({
+                name: z.string(),
+              })
+              .passthrough(),
+          )
+          .optional(),
         merged: z.boolean().optional(),
         merged_at: z.string().nullable().optional(),
         head: z
@@ -545,6 +587,10 @@ export async function runPullRequestScan({
     PR_SCAN_LOCK_RENEW_MS,
   );
 
+  const assertExecution = () => {
+    if (inFlightScan.interrupted) throw new ScanInterruptedError();
+    if (lockHeartbeat.lost) throw new ScanLeaseLostError();
+  };
   const scanTrackingId = `pr-scan:${repository.full_name}:${pullRequest.number}:${deliveryId || job.id || Date.now()}`;
   const inFlightScan: ActiveScan = {
     id: scanTrackingId,
@@ -583,14 +629,7 @@ export async function runPullRequestScan({
         });
       }
     },
-    requeueJob: async () => {
-      if (job && job.data) {
-        await webhookQueue.add("process-webhook", job.data, {
-          jobId: job.id,
-          priority: 1,
-        });
-      }
-    },
+    requeueJob: () => recoverActiveScanJob(job),
   };
   let releaseSlot: (() => Promise<void>) | null = null;
   try {
@@ -705,19 +744,32 @@ export async function runPullRequestScan({
             })
           : null);
 
+      const dbRepoOverrides = dbRepo
+        ? {
+            skipDrafts: (dbRepo as { skipDrafts?: boolean | null }).skipDrafts ?? null,
+            skipLabelEnabled:
+              (dbRepo as { skipLabelEnabled?: boolean | null }).skipLabelEnabled ?? null,
+            skipLabel: (dbRepo as { skipLabel?: string | null }).skipLabel ?? null,
+          }
+        : null;
+
       if (instRecord) {
-        gateConfig = buildEffectiveGateConfig(gateConfig, {
-          installationId: instRecord.installationId,
-          gateBlockOn: instRecord.gateBlockOn,
-          gateReviewOn: instRecord.gateReviewOn,
-          minCommentConfidence: instRecord.minCommentConfidence,
-          includeDefaults: instRecord.includeDefaults,
-          skipDrafts: instRecord.skipDrafts,
-          skipAuthors: instRecord.skipAuthors,
-          lockedSettings: instRecord.lockedSettings,
-        });
+        gateConfig = buildEffectiveGateConfig(
+          gateConfig,
+          {
+            installationId: instRecord.installationId,
+            gateBlockOn: instRecord.gateBlockOn,
+            gateReviewOn: instRecord.gateReviewOn,
+            minCommentConfidence: instRecord.minCommentConfidence,
+            includeDefaults: instRecord.includeDefaults,
+            skipDrafts: instRecord.skipDrafts,
+            skipAuthors: instRecord.skipAuthors,
+            lockedSettings: instRecord.lockedSettings,
+          },
+          dbRepoOverrides,
+        );
       } else {
-        gateConfig = buildEffectiveGateConfig(gateConfig, null);
+        gateConfig = buildEffectiveGateConfig(gateConfig, null, dbRepoOverrides);
       }
     } catch {
       // Safe fallback if installation settings cannot be loaded
@@ -727,20 +779,30 @@ export async function runPullRequestScan({
     const authorLogin = pullRequest?.user?.login;
     const isDraftSkipped = isDraft && gateConfig.skipDrafts === true;
     const isSkippedAuthor = isAuthorSkipped(authorLogin, gateConfig.skipAuthors);
+    const matchedSkipLabel = findMatchingSkipLabel(pullRequest?.labels, {
+      enabled: gateConfig.skipLabelEnabled,
+      skipLabels: gateConfig.skipLabels,
+      repoSkipLabel: (dbRepo as { skipLabel?: string | null } | null)?.skipLabel ?? null,
+    });
 
-    if (isDraftSkipped || isSkippedAuthor) {
+    if (isDraftSkipped || isSkippedAuthor || matchedSkipLabel) {
       const skipReason = isDraftSkipped
         ? "Pull request is a draft and skipDrafts is enabled in repository configuration."
-        : `Author @${authorLogin} is excluded from security scanning by skipAuthors in repository configuration.`;
+        : matchedSkipLabel
+          ? `Pull request carries the '${matchedSkipLabel}' label; scan skipped per repository configuration.`
+          : `Author @${authorLogin} is excluded from security scanning by skipAuthors in repository configuration.`;
       const reasonCode = isDraftSkipped
         ? WEBHOOK_REASON_CODES.DRAFT_PR
-        : WEBHOOK_REASON_CODES.AUTHOR_SKIPPED;
+        : matchedSkipLabel
+          ? WEBHOOK_REASON_CODES.LABEL_SKIPPED
+          : WEBHOOK_REASON_CODES.AUTHOR_SKIPPED;
 
       log.info(
         `[Worker] PR #${sanitize(pullRequest.number)} on ${sanitize(repository.full_name)} skipped: ${skipReason}`,
       );
 
       try {
+        assertExecution();
         await postScanSkippedCheckRun(octokit as any, {
           owner: repository.owner.login,
           repo: repository.name,
@@ -751,6 +813,7 @@ export async function runPullRequestScan({
       } catch (checkErr) {
         log.warn(`[Worker] Failed to post skipped check run:`, checkErr);
         try {
+          assertExecution();
           await upsertSecureFlowComment(octokit, {
             owner: repository.owner.login,
             repo: repository.name,
@@ -796,6 +859,72 @@ export async function runPullRequestScan({
 
     const userId = dbRepo?.userId;
 
+    // Check per-installation monthly LLM token budget (#2135).
+    const instId = String(installation?.id || "default");
+    let deterministicOnlyMode = false;
+    let budgetNotice: string | null = null;
+    try {
+      const budgetStatus = await getInstallationTokenBudgetStatus(instId);
+      if (budgetStatus.exhausted && budgetStatus.budget !== null) {
+        budgetNotice = formatBudgetExhaustedNotice({
+          mode: budgetStatus.exhaustedAction,
+          usedTokens: budgetStatus.usedTokens,
+          budget: budgetStatus.budget,
+          resetsAt: budgetStatus.resetsAt,
+        });
+
+        if (budgetStatus.exhaustedAction === "PAUSE_SCANS") {
+          log.warn(
+            `[Worker] Pausing scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)}: monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
+          );
+          try {
+            assertExecution();
+            await postScanSkippedCheckRun(octokit as any, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              headSha: pullRequest.head?.sha,
+              reason: budgetNotice,
+              checkRunId: inFlightScan.checkRunId,
+            });
+          } catch (checkErr) {
+            log.warn(`[Worker] Failed to post paused check run:`, checkErr);
+          }
+
+          try {
+            assertExecution();
+            await upsertSecureFlowComment(octokit, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              issueNumber: pullRequest.number,
+              body: `${SECUREFLOW_COMMENT_MARKER}\n### ⏸️ SecureFlow Security Scan Paused\n\n${budgetNotice}`,
+            });
+          } catch (commentErr) {
+            log.warn(`[Worker] Failed to post paused comment:`, commentErr);
+          }
+
+          if (deliveryId) {
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: event || "pull_request",
+              action: action ?? null,
+              repository: repository.full_name,
+              outcome: "ignored",
+              reasonCode: WEBHOOK_REASON_CODES.TOKEN_BUDGET_PAUSED,
+              error: `Monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
+            });
+          }
+
+          return { dbRepoId: dbRepo?.id };
+        }
+
+        deterministicOnlyMode = true;
+      }
+    } catch (budgetErr) {
+      log.warn("[Worker] Non-blocking token budget check failure:", {
+        error: budgetErr instanceof Error ? budgetErr.message : String(budgetErr),
+      });
+    }
+
     // Use Redis-cached policy list to avoid two Prisma queries per scan.
     // Falls back to Prisma transparently when Redis is unavailable.
     let activePolicies: any[] = [];
@@ -804,6 +933,7 @@ export async function runPullRequestScan({
     }
 
     if (userId) {
+      assertExecution();
       await prisma.auditLog.create({
         data: sanitizeAuditLogInput({
           userId: userId,
@@ -878,6 +1008,7 @@ export async function runPullRequestScan({
           span.setAttribute("secureflow.findings_count", 0);
           span.setAttribute("secureflow.files_scanned", 0);
 
+          assertExecution();
           const checkRunResult = await postScanCheckRun(octokit as any, {
             owner: repository.owner.login,
             repo: repository.name,
@@ -904,6 +1035,8 @@ export async function runPullRequestScan({
         coverageNotice: coverageNotice || undefined,
       });
 
+      assertExecution();
+
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
         repo: repository.name,
@@ -912,6 +1045,7 @@ export async function runPullRequestScan({
       });
 
       if (userId) {
+        assertExecution();
         await prisma.auditLog.create({
           data: sanitizeAuditLogInput({
             userId: userId,
@@ -969,6 +1103,8 @@ export async function runPullRequestScan({
       `Evaluating **${fileChanges.length}** changed files. Please wait while the AI analyzes the code for potential vulnerabilities...` +
       (coverageNotice ? `\n\n${coverageNotice}` : "");
 
+    assertExecution();
+
     const pendingComment = await upsertSecureFlowComment(octokit, {
       owner: repository.owner.login,
       repo: repository.name,
@@ -1012,10 +1148,12 @@ export async function runPullRequestScan({
         span.setAttribute("secureflow.files_scanned", fileChanges.length);
 
         const res = await processScanJob(scanJobData, undefined, {
+          assertExecution,
           report: false,
           persist: false,
           enrich: false,
-        });
+          deterministicOnly: deterministicOnlyMode,
+        } as any);
 
         span.setAttribute("secureflow.findings_count", res.findings.length);
         span.setAttribute("secureflow.cache_hit", Boolean(res.reusedFromCache));
@@ -1088,6 +1226,7 @@ export async function runPullRequestScan({
         }
       }
     } catch (err: any) {
+      assertExecution();
       log.error("[Worker] Failed evaluating suppression rules:", {
         error: err?.message,
       });
@@ -1096,43 +1235,58 @@ export async function runPullRequestScan({
     // Enrich and post ONLY the active findings: a finding the user dismissed
     // (FALSE_POSITIVE / IGNORED) must not be re-sent to the AI (wasted Groq
     // spend) nor re-posted as a PR comment on every re-scan.
-    const enrichedFindings = await mapWithConcurrency(
-      activeFindings,
-      AI_EXPLANATION_CONCURRENCY,
-      async (finding: any) => {
-        const aiResponse = await withSpan(
-          "llm.request",
-          async (span) => {
-            span.setAttribute("secureflow.correlation_id", correlationId);
-            span.setAttribute("llm.finding_type", finding.type);
-            span.setAttribute("llm.severity", finding.severity);
-            return await developerReceivesAISecurityExplanations({
-              findingType: finding.type,
-              severity: finding.severity,
-              description: finding.description,
-              fileLocation: finding.fileLocation,
-              codeSnippet: finding.codeSnippet || "",
-            });
-          },
-          { parentContext },
-        );
-        return {
+    // When monthly token budget is exhausted in deterministic-only mode (#2135),
+    // skip AI explanation calls and retain masked deterministic descriptions/guidance.
+    const enrichedFindings = deterministicOnlyMode
+      ? activeFindings.map((finding: any) => ({
           ...finding,
-          // Redacted before anything else touches them. These two fields are
-          // generated after the scanner has finished, so they never passed
-          // through maskSecrets — and they go straight into a pull request
-          // comment and into Postgres. Remediation text is the worst case:
-          // its natural shape is to quote the offending line back at you
-          // ("move DB_PASSWORD=… into an environment variable"), and on a
-          // public repository that comment is world-readable (#591).
-          explanation: maskFindingText(aiResponse.explanation),
-          remediation: maskFindingText(aiResponse.remediationSuggestions),
-          // Layer 4 (UI surfacing): carry the injection flag through to the PR comment
-          // and dashboard so reviewers are warned when the AI narrative may be unreliable.
-          promptInjectionSuspected: aiResponse.promptInjectionSuspected,
-        };
-      },
-    );
+          explanation: maskFindingText(
+            finding.description || "Detected by deterministic security rules.",
+          ),
+          remediation: maskFindingText(
+            finding.remediation ||
+              finding.guidance ||
+              "Review and remediate according to your security policy.",
+          ),
+          promptInjectionSuspected: false,
+        }))
+      : await mapWithConcurrency(
+          activeFindings,
+          AI_EXPLANATION_CONCURRENCY,
+          async (finding: any) => {
+            const aiResponse = await withSpan(
+              "llm.request",
+              async (span) => {
+                span.setAttribute("secureflow.correlation_id", correlationId);
+                span.setAttribute("llm.finding_type", finding.type);
+                span.setAttribute("llm.severity", finding.severity);
+                return await developerReceivesAISecurityExplanations({
+                  findingType: finding.type,
+                  severity: finding.severity,
+                  description: finding.description,
+                  fileLocation: finding.fileLocation,
+                  codeSnippet: finding.codeSnippet || "",
+                });
+              },
+              { parentContext },
+            );
+            return {
+              ...finding,
+              // Redacted before anything else touches them. These two fields are
+              // generated after the scanner has finished, so they never passed
+              // through maskSecrets — and they go straight into a pull request
+              // comment and into Postgres. Remediation text is the worst case:
+              // its natural shape is to quote the offending line back at you
+              // ("move DB_PASSWORD=… into an environment variable"), and on a
+              // public repository that comment is world-readable (#591).
+              explanation: maskFindingText(aiResponse.explanation),
+              remediation: maskFindingText(aiResponse.remediationSuggestions),
+              // Layer 4 (UI surfacing): carry the injection flag through to the PR comment
+              // and dashboard so reviewers are warned when the AI narrative may be unreliable.
+              promptInjectionSuspected: aiResponse.promptInjectionSuspected,
+            };
+          },
+        );
 
     // The full list is still persisted (active + dismissed) so the dashboard
     // can show dismissed items via the triage left-join. Dismissed findings
@@ -1151,6 +1305,7 @@ export async function runPullRequestScan({
     const decision = iq.evaluateFindings(activeFindings, gateConfig);
 
     if (userId) {
+      assertExecution();
       await prisma.auditLog.create({
         data: sanitizeAuditLogInput({
           userId: userId,
@@ -1174,7 +1329,8 @@ export async function runPullRequestScan({
     }
 
     const gateSummary = formatGateSummaryLine(gateConfig);
-    const combinedNotice = [gateSummary, coverageNotice].filter(Boolean).join("\n\n") || undefined;
+    const combinedNotice =
+      [gateSummary, budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined;
     const analyzedFilesCount = scanResult.scannedFiles ?? fileChanges.length;
     const zeroReason =
       scanResult.zeroScanReason ||
@@ -1215,6 +1371,8 @@ export async function runPullRequestScan({
         span.setAttribute("secureflow.decision", String(decision));
         span.setAttribute("secureflow.findings_count", activeFindings.length);
 
+        assertExecution();
+
         const checkRunResult = await postScanCheckRun(octokit as any, {
           owner: repository.owner.login,
           repo: repository.name,
@@ -1225,6 +1383,7 @@ export async function runPullRequestScan({
           emptyReason: analyzedFilesCount === 0 ? zeroReason : undefined,
           notice: combinedNotice,
           findings: enrichedFindings,
+          commentableLinesByFile: commentableLines,
           checkRunId,
           isPartial: isPartialScan,
           unscannedFiles: unscannedFilesList,
@@ -1269,6 +1428,7 @@ export async function runPullRequestScan({
           : `[Worker] Skipped SARIF upload for ${target}: ${sanitize(sarifOutcome.reason)}`,
       );
     } catch (err) {
+      assertExecution();
       log.info(
         `[Worker] SARIF upload errored for ${sanitize(repository.full_name)}: ${sanitize(
           err instanceof Error ? err.message : String(err),
@@ -1297,7 +1457,8 @@ export async function runPullRequestScan({
         findings,
         totalFindings: enrichedFindings.length,
         inlineCount: inlineComments.length,
-        coverageNotice,
+        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        unscannedFiles: unscannedFilesList,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
         rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         previouslyDismissedCount: suppressedFindings.length,
@@ -1305,6 +1466,7 @@ export async function runPullRequestScan({
         commitSha: pullRequest.head?.sha,
         scanTime,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
+        activePresets: scanResult.activePresets,
         defaultSkippedCount: scanResult.defaultSkippedCount,
       });
 
@@ -1314,6 +1476,7 @@ export async function runPullRequestScan({
       let inlinePosted = false;
       if (inlineComments.length > 0) {
         try {
+          assertExecution();
           const reviewResult = await postSuggestedChangesReview(octokit, {
             owner: repository.owner.login,
             repo: repository.name,
@@ -1324,6 +1487,7 @@ export async function runPullRequestScan({
           });
           inlinePosted = reviewResult.success;
         } catch (err: any) {
+          assertExecution();
           log.error(
             `[REVIEW] Failed to post inline review comments, falling back to summary comment: ${sanitize(err.message)}`,
             { error: err?.message },
@@ -1331,24 +1495,35 @@ export async function runPullRequestScan({
         }
       }
 
+      assertExecution();
+
+      const yamlConfigErrorNotice =
+        scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
+          ? formatYamlConfigErrorSection(scanResult.yamlConfigErrors)
+          : "";
+      const renderedReportBody = await renderScanReportWithBaseOwners(
+        octokit,
+        {
+          owner: repository.owner.login,
+          repo: repository.name,
+          baseRef: pullRequest.base?.sha || pullRequest.base?.ref,
+        },
+        summaryInput(inlinePosted ? summaryFindings : enrichedFindings),
+        inlinePosted ? inlineComments.map((comment) => comment.path) : [],
+      );
+
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
         commentId: pendingComment.data.id,
-        body: await renderScanReportWithBaseOwners(
-          octokit,
-          {
-            owner: repository.owner.login,
-            repo: repository.name,
-            baseRef: pullRequest.base?.sha || pullRequest.base?.ref,
-          },
-          summaryInput(inlinePosted ? summaryFindings : enrichedFindings),
-          inlinePosted ? inlineComments.map((comment) => comment.path) : [],
-        ),
+        body: yamlConfigErrorNotice
+          ? `${renderedReportBody}\n\n${yamlConfigErrorNotice}`
+          : renderedReportBody,
       });
 
       if (userId) {
+        assertExecution();
         await prisma.auditLog.create({
           data: sanitizeAuditLogInput({
             userId: userId,
@@ -1393,6 +1568,16 @@ export async function runPullRequestScan({
           ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
           : "";
 
+      const unscannedSummary =
+        unscannedFilesList && unscannedFilesList.length > 0
+          ? renderUnscannedFilesSection(unscannedFilesList).trimEnd()
+          : null;
+
+      const yamlConfigErrorNotice =
+        scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
+          ? formatYamlConfigErrorSection(scanResult.yamlConfigErrors)
+          : "";
+
       const emptyBody = formatZeroScanComment(zeroReason ?? "no changed files", {
         commitSha: pullRequest.head?.sha,
         cleanDismissedNotice,
@@ -1402,8 +1587,13 @@ export async function runPullRequestScan({
           scanResult.defaultSkippedCount && scanResult.defaultSkippedCount > 0
             ? `ℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
             : undefined,
-        coverageNotice: coverageNotice || undefined,
+        coverageNotice:
+          [budgetNotice, coverageNotice, unscannedSummary, yamlConfigErrorNotice || null]
+            .filter(Boolean)
+            .join("\n\n") || undefined,
       });
+
+      assertExecution();
 
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
@@ -1413,45 +1603,42 @@ export async function runPullRequestScan({
         body: emptyBody,
       });
     } else {
-      const cleanDismissedNotice =
-        suppressedFindings.length > 0
-          ? `\n\n🛡️ **${suppressedFindings.length} previously dismissed** finding(s) were suppressed for this repository.`
-          : "";
-
-      const cleanRuleNotice =
-        ruleSuppressedFindings.length > 0
-          ? `\n\n🛡️ **${ruleSuppressedFindings.length}** finding(s) were suppressed by installation suppression rule(s).`
-          : "";
-
-      const cleanExpiredNotice =
-        scanResult.expiredIgnoreRules && scanResult.expiredIgnoreRules.length > 0
-          ? `\n\n### ⚠️ Expired Ignore Rules (${scanResult.expiredIgnoreRules.length})\n\n` +
-            scanResult.expiredIgnoreRules
-              .map(
-                (r) =>
-                  `- ⚠️ ignore rule \`${r.pattern}\` expired on ${r.expires}${
-                    r.reason ? ` — reason: ${r.reason}` : ""
-                  }`,
-              )
+      const cleanPresetsNotice =
+        scanResult.activePresets && scanResult.activePresets.length > 0
+          ? `\n\n### 🧩 Active Framework Presets (${scanResult.activePresets.length})\n\n` +
+            scanResult.activePresets
+              .map((p) => `- **${p.name}** (\`${p.id}\` — ${p.framework})`)
               .join("\n")
           : "";
 
-      const cleanDefaultNotice =
-        scanResult.defaultSkippedCount && scanResult.defaultSkippedCount > 0
-          ? `\n\nℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
+      const yamlConfigErrorNotice =
+        scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
+          ? formatYamlConfigErrorSection(scanResult.yamlConfigErrors)
           : "";
 
-      const cleanBody =
-        `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
-        formatScanMetadata({ commitSha: pullRequest.head?.sha, scanTime }) +
-        `✅ Scan completed successfully. No vulnerabilities found in the **${analyzedFilesCount}** analyzed files.` +
-        cleanDismissedNotice +
-        cleanRuleNotice +
-        cleanExpiredNotice +
-        cleanDefaultNotice +
+      const cleanBody = renderCleanScanComment({
+        analyzedFilesCount,
+        commitSha: pullRequest.head?.sha,
+        scanTime,
+        previouslyDismissedCount: suppressedFindings.length,
+        ruleSuppressedCount: ruleSuppressedFindings.length,
+        expiredIgnoreRules: scanResult.expiredIgnoreRules,
+        defaultSkippedCount: scanResult.defaultSkippedCount,
+        unscannedFiles: unscannedFilesList,
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
-        (coverageNotice ? `\n\n${coverageNotice}` : "");
+        coverageNotice:
+          [
+            budgetNotice,
+            coverageNotice,
+            yamlConfigErrorNotice || null,
+            cleanPresetsNotice ? cleanPresetsNotice.trim() : null,
+          ]
+            .filter(Boolean)
+            .join("\n\n") || undefined,
+      });
+
+      assertExecution();
 
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
@@ -1522,11 +1709,16 @@ export async function runPullRequestScan({
               }
             : gateConfig;
 
+          assertExecution();
+
           return await prisma.scanResult.create({
             data: {
               pullRequestId: dbPr.id,
               headSha: pullRequest.head?.sha,
               gateConfig: scanGateConfig,
+              ...((scanResult as any).hunkHashes && (scanResult as any).hunkHashes.length > 0
+                ? { hunkHashes: (scanResult as any).hunkHashes }
+                : {}),
               riskScore,
               policyDecision: normalizePolicyDecisionEnum(decision),
               findings: {
@@ -1575,6 +1767,10 @@ export async function runPullRequestScan({
         );
       });
 
+      if (dbRepo?.id) {
+        await recalculateRepositoryGradeAfterScan(dbRepo.id);
+      }
+
       // Real-time Slack alert for CRITICAL/HIGH findings (#936). Best-effort
       // and non-throwing, so a Slack outage cannot fail the webhook job or
       // trigger a BullMQ retry of an already-persisted scan. The severity
@@ -1603,6 +1799,17 @@ export async function runPullRequestScan({
             currentScanResultId: (persistedScanRecord as any)?.id,
           });
 
+          // Multi-channel chat alerts (Slack, Discord, Teams) matching channel minSeverity (#2357)
+          await dispatchScanChatAlerts({
+            scanJobId: `webhook-${deliveryId || Date.now()}`,
+            deliveryId,
+            correlationId,
+            userId,
+            repositoryFullName: repository.full_name,
+            prNumber: pullRequest.number,
+            findings: enrichedFindings,
+          });
+
           if (decision === "BLOCKED") {
             await notifyBlockedScan({
               scanJobId: `webhook-${deliveryId || Date.now()}`,
@@ -1616,9 +1823,30 @@ export async function runPullRequestScan({
             });
           }
         } catch (err) {
+          assertExecution();
           log.error(`[Worker] Slack notification step failed:`, {
             error: err instanceof Error ? err.message : String(err),
           });
+        }
+
+        if (!deterministicOnlyMode && !scanResult.reusedFromCache) {
+          const tokens = (scanResult as any).tokensUsed;
+          if (tokens && tokens.totalTokens > 0) {
+            await recordInstallationTokenUsage({
+              installationId: instId,
+              repositoryId: dbRepo.id,
+              pullRequestId: dbPr.id,
+              scanResultId: (persistedScanRecord as any)?.id ?? null,
+              promptTokens: tokens.promptTokens,
+              completionTokens: tokens.completionTokens,
+              totalTokens: tokens.totalTokens,
+              source: "pr-scan",
+            }).catch((usageErr) => {
+              log.warn("[Worker] Non-blocking token usage recording failed:", {
+                error: usageErr instanceof Error ? usageErr.message : String(usageErr),
+              });
+            });
+          }
         }
 
         // Dispatch generic outbound webhooks (#1866)
@@ -1694,7 +1922,8 @@ export async function runPullRequestScan({
       });
     }
   } catch (err: any) {
-    if (err instanceof DelayedError) throw err;
+    assertExecution();
+    if (err instanceof DelayedError || err?.name === "ScanLeaseLostError") throw err;
     if (deliveryId) {
       await recordWebhookDelivery({
         deliveryId,
@@ -1719,67 +1948,109 @@ export async function runPullRequestScan({
   return { dbRepoId, dbPrId };
 }
 
-export const worker = new Worker<WebhookJobData>(
-  "github-webhooks",
-  async (job: Job<WebhookJobData>) => {
-    const { payload: rawPayload, event, deliveryId } = job.data;
-    const correlationId = job.data.correlationId || deliveryId || crypto.randomUUID();
-    const log = logger.child({ correlationId, deliveryId: deliveryId ?? undefined, jobId: job.id });
+export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void> {
+  const { payload: rawPayload, event, deliveryId, scanJobId } = job.data;
+  const correlationId = job.data.correlationId || deliveryId || crypto.randomUUID();
+  const log = logger.child({ correlationId, deliveryId: deliveryId ?? undefined, jobId: job.id });
 
-    // Extract OpenTelemetry trace context from the queue job payload
-    const parentContext = extractTraceContext(job.data.traceContext);
+  // Extract OpenTelemetry trace context from the queue job payload
+  const parentContext = extractTraceContext(job.data.traceContext);
 
-    // Record queue wait span if the job was queued
-    if (job.timestamp) {
-      const persistedScanRecord = await withSpan(
-        "queue.wait",
-        async (span) => {
-          span.setAttribute("secureflow.correlation_id", correlationId);
-          span.setAttribute("secureflow.queue", "github-webhooks");
-          if (job.id) span.setAttribute("secureflow.job_id", String(job.id));
-          span.setAttribute("secureflow.wait_ms", Math.max(0, Date.now() - job.timestamp));
-        },
-        { parentContext, startTime: job.timestamp },
-      );
+  // Record queue wait span if the job was queued
+  if (job.timestamp) {
+    const persistedScanRecord = await withSpan(
+      "queue.wait",
+      async (span) => {
+        span.setAttribute("secureflow.correlation_id", correlationId);
+        span.setAttribute("secureflow.queue", "github-webhooks");
+        if (job.id) span.setAttribute("secureflow.job_id", String(job.id));
+        span.setAttribute("secureflow.wait_ms", Math.max(0, Date.now() - job.timestamp));
+      },
+      { parentContext, startTime: job.timestamp },
+    );
+  }
+
+  // Event Filtering
+  if (
+    ![
+      "pull_request",
+      "push",
+      "merge_group",
+      "installation",
+      "installation_repositories",
+      "branch_protection_rule",
+      "check_run",
+      "check_suite",
+      "baseline_scan",
+    ].includes(event || "")
+  ) {
+    log.info(`Event not tracked: ${sanitize(event)}`);
+    return;
+  }
+
+  // 2. Validate Payload
+  const parsed = payloadSchema.safeParse(rawPayload);
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid payload structure: ${truncateForError(JSON.stringify(parsed.error.format()))}`,
+    );
+  }
+  const payload = parsed.data;
+
+  // 3. Check Idempotency FIRST (Do not block in-flight claims with processedAt === null; only completed deliveries skip)
+  if (deliveryId) {
+    const existingEvent = await prisma.webhookEvent.findUnique({
+      where: { deliveryId },
+    });
+
+    if (existingEvent && (existingEvent as { processedAt?: Date | null }).processedAt !== null) {
+      log.info(`[Worker] Webhook ${sanitize(deliveryId)} already processed. Skipping.`);
+      return;
     }
+  }
 
-    // Event Filtering
-    if (
-      ![
-        "pull_request",
-        "merge_group",
-        "installation",
-        "installation_repositories",
-        "branch_protection_rule",
-        "check_run",
-        "check_suite",
-      ].includes(event || "")
-    ) {
-      log.info(`Event not tracked: ${sanitize(event)}`);
+  let claimToken: string | undefined;
+  let claimAttempts = 0;
+  let leaseHeartbeatTimer: ReturnType<typeof setInterval> | undefined;
+
+  if (scanJobId && typeof (prisma as any)?.scanJob?.updateMany === "function") {
+    const claimResult = await claimWebhookScanJob(scanJobId, {
+      db: prisma as any,
+      allowRerunOfDone: event === "check_run" || event === "check_suite",
+    });
+
+    if (!claimResult.claimed) {
+      if (claimResult.reason === "retry_deferred") {
+        const retryAtMs = claimResult.scanJob?.nextRetryAt
+          ? new Date(claimResult.scanJob.nextRetryAt).getTime()
+          : Date.now() + 5_000;
+        if (typeof job.moveToDelayed === "function") {
+          await job.moveToDelayed(retryAtMs, job.token);
+        }
+        throw new DelayedError();
+      }
+      log.info(`[Worker] Skipping webhook ScanJob ${sanitize(scanJobId)}: ${claimResult.reason}`);
       return;
     }
 
-    // 2. Validate Payload
-    const parsed = payloadSchema.safeParse(rawPayload);
-    if (!parsed.success) {
-      throw new Error(
-        `Invalid payload structure: ${truncateForError(JSON.stringify(parsed.error.format()))}`,
-      );
-    }
-    const payload = parsed.data;
+    claimToken = claimResult.processingToken;
+    claimAttempts = claimResult.scanJob.attempts;
+    const leaseTimeoutMs = resolveLeaseTimeoutMs(DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS);
+    const renewEveryMs = Math.max(10_000, Math.floor(leaseTimeoutMs / 3));
+    leaseHeartbeatTimer = setInterval(() => {
+      void renewWebhookScanJobLease(scanJobId, claimToken!, {
+        db: prisma as any,
+        leaseTimeoutMs,
+      }).catch(() => {});
+    }, renewEveryMs);
+    leaseHeartbeatTimer.unref?.();
+  }
 
-    // 3. Check Idempotency FIRST (Do not write until job completes)
-    if (deliveryId) {
-      const existingEvent = await prisma.webhookEvent.findUnique({
-        where: { deliveryId },
-      });
+  let executionFailed = false;
+  let resolvedDbRepoId: string | undefined;
+  let resolvedDbPrId: string | undefined;
 
-      if (existingEvent) {
-        log.info(`[Worker] Webhook ${sanitize(deliveryId)} already processed. Skipping.`);
-        return;
-      }
-    }
-
+  try {
     // Destructure validated payload properties for processing
     const { action, pull_request, repository, installation } = payload as any;
 
@@ -1858,6 +2129,13 @@ export const worker = new Worker<WebhookJobData>(
         log.info(
           `Successfully installed app and populated ${repoSelection.repositories.length} repositories.`,
         );
+        await queueBaselineScansForRepositories({
+          repositories: repoSelection.repositories as InstallRepositoryRef[],
+          installationId: installation.id,
+          correlationId,
+          deliveryId,
+          log,
+        });
       }
     } else if (
       (event === "installation_repositories" && (action === "added" || action === "removed")) ||
@@ -1900,6 +2178,15 @@ export const worker = new Worker<WebhookJobData>(
             }),
           }),
         ]);
+        if (event === "installation_repositories" && action === "added") {
+          await queueBaselineScansForRepositories({
+            repositories: repoSelection.repositories as InstallRepositoryRef[],
+            installationId: installation.id,
+            correlationId,
+            deliveryId,
+            log,
+          });
+        }
       } else {
         await prisma.$transaction([
           ...repoSelection.repositories.map((repo) =>
@@ -1927,6 +2214,15 @@ export const worker = new Worker<WebhookJobData>(
             }),
           }),
         ]);
+        if (event === "installation_repositories" && action === "added") {
+          await queueBaselineScansForRepositories({
+            repositories: repoSelection.repositories as InstallRepositoryRef[],
+            installationId: installation.id,
+            correlationId,
+            deliveryId,
+            log,
+          });
+        }
       }
     } else if (event === "pull_request") {
       const actionKind = classifyPullRequestAction(action);
@@ -2373,6 +2669,11 @@ export const worker = new Worker<WebhookJobData>(
             .filter(Boolean)
             .join("\n\n") || undefined;
 
+        const mergeGroupCommentableLines = new Map<string, Set<number>>();
+        for (const file of mergeGroupFiles) {
+          mergeGroupCommentableLines.set(file.filename, getCommentableLines(file.patch));
+        }
+
         await postScanCheckRun(octokit as any, {
           owner: repoOwner,
           repo: repoName,
@@ -2382,6 +2683,7 @@ export const worker = new Worker<WebhookJobData>(
           fileCount: mergeGroupFiles.length,
           notice,
           findings: findingsToReport,
+          commentableLinesByFile: mergeGroupCommentableLines,
         });
 
         if (userId) {
@@ -2408,22 +2710,177 @@ export const worker = new Worker<WebhookJobData>(
         lockHeartbeat.stop();
         await releaseLock(lockKey, lockToken);
       }
+    } else if (event === "push") {
+      const pushCtx = parsePushEventContext(payload as any);
+      const repoFullName = pushCtx.repositoryFullName || repository?.full_name || "unknown";
+      const commitKey = pushCtx.afterSha || deliveryId || String(Date.now());
+      const lockKey = `post-merge-scan:${repoFullName}:${commitKey}`;
+      const lockToken = await acquireLock(lockKey, PR_SCAN_LOCK_TTL_MS);
+      if (!lockToken) {
+        log.warn(
+          `[Worker] post-merge push ${sanitize(commitKey)} on ${sanitize(repoFullName)} is currently locked by a concurrent scan. Delaying job...`,
+        );
+        await job.moveToDelayed(Date.now() + PR_SCAN_LOCK_RETRY_DELAY_MS, job.token);
+        throw new DelayedError();
+      }
+
+      const lockHeartbeat = startLockHeartbeat(
+        lockKey,
+        lockToken,
+        PR_SCAN_LOCK_TTL_MS,
+        PR_SCAN_LOCK_RENEW_MS,
+      );
+
+      try {
+        const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+        const appClient = new App({
+          appId,
+          privateKey,
+          ...(customOctokit ? { Octokit: customOctokit } : {}),
+        });
+        const octokit = await appClient.getInstallationOctokit(Number(installation.id));
+
+        const postMergeResult = await executePostMergePushScan({
+          payload: payload as any,
+          octokit: octokit as unknown as PostMergeOctokitClient,
+          installationId: installation.id,
+          deliveryId,
+          correlationId,
+        });
+
+        if (postMergeResult.dbRepoId) dbRepoId = postMergeResult.dbRepoId;
+        if (postMergeResult.dbPrId) dbPrId = postMergeResult.dbPrId;
+      } finally {
+        lockHeartbeat.stop();
+        await releaseLock(lockKey, lockToken);
+      }
+    } else if (event === "baseline_scan") {
+      await executeBaselineWebhookEvent({
+        payload: payload as any,
+        installationId: installation.id,
+      });
     }
+
+    resolvedDbRepoId = dbRepoId;
+    resolvedDbPrId = dbPrId;
 
     // 4. LOCK: Mark the webhook as processed now that everything succeeded
     if (deliveryId) {
-      await prisma.webhookEvent.create({
-        data: {
-          deliveryId,
-          repositoryId: dbRepoId,
-          pullRequestId: dbPrId,
-        },
-      });
+      const processedAt = new Date();
+      if (typeof (prisma.webhookEvent as any).upsert === "function") {
+        await (prisma.webhookEvent as any).upsert({
+          where: { deliveryId },
+          create: {
+            deliveryId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
+            processedAt,
+          },
+          update: {
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
+            processedAt,
+          },
+        });
+      } else {
+        await prisma.webhookEvent.create({
+          data: {
+            deliveryId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
+            processedAt,
+          },
+        });
+      }
       log.info(`[Worker] Successfully processed and cached webhook ${deliveryId}`);
     }
-  },
-  { connection: redis as any },
-);
+  } catch (err) {
+    executionFailed = true;
+    if (scanJobId && claimToken && typeof (prisma as any)?.scanJob?.updateMany === "function") {
+      if (err instanceof DelayedError) {
+        await (prisma as any).scanJob.updateMany({
+          where: {
+            id: scanJobId,
+            status: "RUNNING",
+            processingToken: claimToken,
+          },
+          data: {
+            status: "PENDING",
+            processingToken: null,
+            leaseExpiresAt: null,
+            attempts: Math.max(0, claimAttempts - 1),
+          },
+        });
+      } else {
+        await failWebhookScanJob(scanJobId, err, claimToken, { db: prisma as any });
+      }
+    }
+    if (deliveryId && !(err instanceof DelayedError)) {
+      await releaseWebhookDelivery(deliveryId, { db: prisma as any });
+    }
+    throw err;
+  } finally {
+    if (leaseHeartbeatTimer) {
+      clearInterval(leaseHeartbeatTimer);
+    }
+    if (
+      !executionFailed &&
+      scanJobId &&
+      claimToken &&
+      typeof (prisma as any)?.scanJob?.updateMany === "function"
+    ) {
+      await completeWebhookScanJob(scanJobId, claimToken, {
+        db: prisma as any,
+        repositoryId: resolvedDbRepoId ?? null,
+        pullRequestId: resolvedDbPrId ?? null,
+      });
+    }
+  }
+}
+
+export async function processPendingWebhookScanJob(scanJobId: string): Promise<boolean> {
+  const scanJob = await (prisma as any).scanJob?.findUnique?.({ where: { id: scanJobId } });
+  if (!scanJob || !scanJob.payload) {
+    return false;
+  }
+  const stored = scanJob.payload as {
+    event?: string | null;
+    deliveryId?: string | null;
+    correlationId?: string | null;
+    payload?: Record<string, unknown>;
+  };
+  await processWebhookJobData(
+    {
+      scanJobId: scanJob.id,
+      event: stored.event ?? undefined,
+      deliveryId: stored.deliveryId ?? scanJob.deliveryId ?? undefined,
+      correlationId: stored.correlationId ?? scanJob.correlationId ?? undefined,
+      payload: stored.payload,
+    },
+    `scanjob-${scanJob.id}`,
+  );
+  return true;
+}
+
+export async function processWebhookJobData(
+  data: WebhookJobData,
+  jobId = `inline-${Date.now()}`,
+): Promise<void> {
+  const job = {
+    id: jobId,
+    data,
+    timestamp: Date.now(),
+    moveToDelayed: async () => {},
+    token: undefined,
+  } as unknown as Job<WebhookJobData>;
+  await executeWebhookJob(job);
+}
+
+export const worker: Worker<WebhookJobData> = isInlineWebhookWorkerEnabled()
+  ? ({ on: () => {}, close: async () => {} } as unknown as Worker<WebhookJobData>)
+  : new Worker<WebhookJobData>("github-webhooks", executeWebhookJob, {
+      connection: redis as any,
+    });
 
 /**
  * Fail-closed: when a pull_request scan fails permanently, post a failing
@@ -2693,7 +3150,10 @@ worker.on("failed", async (job: Job | undefined, err: Error) => {
     }
 
     // After DLQ routing, so a slow GitHub call can never delay the DLQ entry.
-    await postScanFailureCheck(job.data, correlationId);
+    // A stale execution must not overwrite its successor with an error check.
+    if (err.name !== "ScanLeaseLostError" && err.name !== "ScanInterruptedError") {
+      await postScanFailureCheck(job.data, correlationId);
+    }
   } else {
     log.warn(
       `[QUEUE] Job ${job.id} failed (attempt ${job.attemptsMade}/${maxAttempts}), retrying with exponential backoff: ${err.message}`,

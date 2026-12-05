@@ -5,7 +5,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { SbomScanResult, VulnerabilityMatch } from "@/types/sbom";
-import { AlertCircle, CheckCircle, Package, ShieldAlert } from "lucide-react";
+import {
+  AlertCircle,
+  AlertOctagon,
+  AlertTriangle,
+  CheckCircle,
+  Package,
+  ShieldAlert,
+  XCircle,
+} from "lucide-react";
 
 interface SbomReportCardProps {
   result: SbomScanResult;
@@ -44,8 +52,17 @@ export function SbomReportCard({ result }: SbomReportCardProps) {
             <Package className="w-5 h-5 text-purple-500" />
             SBOM Dependency Scan
           </CardTitle>
-          <Badge variant="outline" className={badgeClass}>
-            {result.status}
+          <Badge variant="outline" role="status" className={`gap-1.5 ${badgeClass}`}>
+            {result.status === "CLEAN" ? (
+              <CheckCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : result.status === "WARNING" ? (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : result.status === "VULNERABLE" ? (
+              <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{result.status}</span>
           </Badge>
         </div>
       </CardHeader>
@@ -80,7 +97,7 @@ export function SbomReportCard({ result }: SbomReportCardProps) {
                   {vuln.patchedVersion && (
                     <>
                       <span>→</span>
-                      <span className="text-green-600 dark:text-green-400 font-medium">
+                      <span className="text-green-800 dark:text-green-400 font-medium">
                         Patch: {vuln.patchedVersion}
                       </span>
                     </>

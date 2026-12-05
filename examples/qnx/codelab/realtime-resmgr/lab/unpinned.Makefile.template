@@ -1,0 +1,5 @@
+# Intentionally unpinned QNX Makefile template for lab exercise ONLY.
+# Triggers QNX-BUILD-001 (missing compiler version) when scanned as `Makefile`.
+CC = qcc
+all:
+	$(CC) -Vgcc_ntox86_64 src/resmgr_server.c -o resmgr_server

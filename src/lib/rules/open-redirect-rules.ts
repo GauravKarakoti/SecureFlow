@@ -146,7 +146,7 @@ function isImportLine(line: string): boolean {
     trimmed.startsWith("import ") ||
     trimmed.startsWith("from ") ||
     trimmed.startsWith("export ") ||
-    trimmed.startsWith("const ") && trimmed.includes("require(")
+    (trimmed.startsWith("const ") && trimmed.includes("require("))
   );
 }
 
@@ -195,9 +195,7 @@ function extractRedirectTargetArg(
   // Python Sinks
   if (isPython) {
     // RedirectResponse(url=target, ...) or RedirectResponse(target, ...)
-    const redirectRespMatch = line.match(
-      /\bRedirectResponse\s*\(\s*(?:url\s*=\s*)?([^,)]+)/,
-    );
+    const redirectRespMatch = line.match(/\bRedirectResponse\s*\(\s*(?:url\s*=\s*)?([^,)]+)/);
     if (redirectRespMatch) {
       return { targetArg: redirectRespMatch[1].trim(), fullSnippet: trimmed };
     }
@@ -220,9 +218,7 @@ function extractRedirectTargetArg(
   } else {
     // JavaScript / TypeScript Sinks
     // res.redirect(target) or res.redirect(302, target) or res.redirect(target, 302)
-    const jsResRedirectMatch = line.match(
-      /\b(?:res|response|Response)\s*\.\s*redirect\s*\((.*)\)/,
-    );
+    const jsResRedirectMatch = line.match(/\b(?:res|response|Response)\s*\.\s*redirect\s*\((.*)\)/);
     if (jsResRedirectMatch) {
       const inside = jsResRedirectMatch[1].trim();
       const parts = splitTopLevelArgs(inside);

@@ -12,6 +12,7 @@ import {
   executeBaselineScan,
   type BaselineFrequency,
 } from "@/lib/baseline/baseline-scanner";
+import { checkAndConsumeBaselineRerunRateLimit } from "@/lib/baseline/rate-limit";
 
 /**
  * Updates baseline scanning configuration for a repository.
@@ -107,6 +108,11 @@ export async function triggerRepositoryBaselineScan(
     return { ok: false, error: check.reason };
   }
 
+  const rateLimit = await checkAndConsumeBaselineRerunRateLimit(repo.id);
+  if (!rateLimit.allowed) {
+    return { ok: false, error: rateLimit.reason || "Baseline scan rate limit exceeded" };
+  }
+
   try {
     const result = await executeBaselineScan({
       repositoryId: repo.id,
@@ -116,6 +122,14 @@ export async function triggerRepositoryBaselineScan(
 
     revalidatePath("/dashboard/settings");
     revalidatePath("/dashboard/findings");
+
+    if (result.status === "PARTIAL") {
+      return {
+        ok: false,
+        scanResultId: result.scanResultId,
+        error: "Baseline scan was incomplete; a retry is due.",
+      };
+    }
 
     return { ok: true, scanResultId: result.scanResultId };
   } catch (err: any) {
@@ -172,6 +186,7 @@ export async function runScheduledBaselineScans(
       baselineFrequency: true,
       baselineFileLimit: true,
       lastBaselineScanAt: true,
+      lastBaselineScanStatus: true,
     },
   });
 
@@ -184,12 +199,16 @@ export async function runScheduledBaselineScans(
     }
 
     try {
-      await executeBaselineScan({
+      const result = await executeBaselineScan({
         repositoryId: repo.id,
         repositoryFullName: repo.fullName,
         force: options.force,
       });
-      dispatched++;
+      if (result.status === "PARTIAL") {
+        errors++;
+      } else {
+        dispatched++;
+      }
     } catch (err) {
       errors++;
       console.warn(`[ScheduledBaseline] Failed to scan ${repo.fullName}:`, err);

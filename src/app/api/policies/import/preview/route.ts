@@ -8,6 +8,9 @@ import {
   validatePolicyImportPayload,
   computeImportPreview,
 } from "@/lib/policies/export-import";
+import { detectAndResolvePolicyConflicts } from "@/lib/policies/conflict-resolver";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 /**
  * POST /api/policies/import/preview
@@ -17,6 +20,11 @@ async function postHandler(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
     throw new AppError("Unauthorized", 401);
+  }
+
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
+    throw new AppError("Forbidden: Insufficient role permissions to import policies", 403);
   }
 
   const userId = session.user.id;
@@ -59,8 +67,23 @@ async function postHandler(req: NextRequest) {
   ]);
 
   const preview = computeImportPreview(validation.data.policies, existingTemplates, userToggles);
+  const conflictReport = detectAndResolvePolicyConflicts([
+    ...existingTemplates.map((t) => ({
+      id: t.id,
+      name: t.name,
+      action: t.action ?? "REVIEW",
+      severity: t.severity ?? "MEDIUM",
+    })),
+    ...validation.data.policies.map((p, idx) => ({
+      id: `import:${idx}:${p.name}`,
+      name: p.name,
+      action: p.action ?? "REVIEW",
+      severity: p.severity ?? "MEDIUM",
+      enabled: p.isActive ?? true,
+    })),
+  ]);
 
-  return NextResponse.json(preview, { status: 200 });
+  return NextResponse.json({ ...preview, conflictReport }, { status: 200 });
 }
 
 export const POST = withRateLimit(

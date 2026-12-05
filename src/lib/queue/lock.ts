@@ -1,4 +1,5 @@
 import { redis } from "./redis";
+import { isInlineWebhookWorkerEnabled } from "./inline-worker-flag";
 import { v4 as uuidv4 } from "uuid";
 
 /**
@@ -10,8 +11,8 @@ import { v4 as uuidv4 } from "uuid";
  * picking a TTL long enough to outlast the slowest run.
  */
 export async function acquireLock(key: string, ttlMs: number): Promise<string | null> {
-  // Mock DB environments do not use Redis
-  if (process.env.NEXT_PUBLIC_MOCK_DB === "true") {
+  // Mock DB or inline E2E worker environments do not use Redis
+  if (process.env.NEXT_PUBLIC_MOCK_DB === "true" || isInlineWebhookWorkerEnabled()) {
     return `mock-lock-token-${Date.now()}`;
   }
 
@@ -37,7 +38,7 @@ export async function acquireLock(key: string, ttlMs: number): Promise<string | 
  * a rejection the lease may well still be valid.
  */
 export async function extendLock(key: string, token: string, ttlMs: number): Promise<boolean> {
-  if (process.env.NEXT_PUBLIC_MOCK_DB === "true") {
+  if (process.env.NEXT_PUBLIC_MOCK_DB === "true" || isInlineWebhookWorkerEnabled()) {
     return true;
   }
 
@@ -59,7 +60,7 @@ export async function extendLock(key: string, token: string, ttlMs: number): Pro
  * preventing accidental deletion of a lock held by another process if it expired.
  */
 export async function releaseLock(key: string, token: string): Promise<boolean> {
-  if (process.env.NEXT_PUBLIC_MOCK_DB === "true") {
+  if (process.env.NEXT_PUBLIC_MOCK_DB === "true" || isInlineWebhookWorkerEnabled()) {
     return true;
   }
 
@@ -85,6 +86,13 @@ export interface LockHeartbeat {
   stop(): void;
   /** True once a renewal found the lock no longer ours. */
   readonly lost: boolean;
+}
+
+export class ScanLeaseLostError extends Error {
+  constructor() {
+    super("Scan stopped because its distributed lease is no longer valid");
+    this.name = "ScanLeaseLostError";
+  }
 }
 
 /**
@@ -117,22 +125,36 @@ export function startLockHeartbeat(
   let stopped = false;
   let lost = false;
   let inFlight = false;
+  let expiresAt = Date.now() + ttlMs;
+  const markLost = () => {
+    if (lost || stopped) return;
+    lost = true;
+    stopped = true;
+    clearInterval(timer);
+    onLost?.();
+  };
 
   const timer = setInterval(async () => {
     // A slow Redis must not stack up overlapping renewals.
     if (stopped || inFlight) return;
+    if (Date.now() >= expiresAt) {
+      markLost();
+      return;
+    }
     inFlight = true;
+    const renewalStartedAt = Date.now();
 
     try {
       const extended = await extendLock(key, token, ttlMs);
       // `stopped` again: stop() may have been called while this was in flight, in
       // which case the lock was released on purpose and is not "lost".
       if (!extended && !stopped) {
-        lost = true;
-        stopped = true;
-        clearInterval(timer);
+        markLost();
         console.error(`[RedisLock] Lost the lock for key ${key} while still holding it.`);
-        onLost?.();
+      } else if (!stopped) {
+        // Network latency must not grant extra lifetime beyond Redis's lease.
+        if (Date.now() >= expiresAt) markLost();
+        else expiresAt = renewalStartedAt + ttlMs;
       }
     } catch (error) {
       console.warn(`[RedisLock] Could not renew the lock for key ${key}, will retry:`, error);
@@ -150,6 +172,7 @@ export function startLockHeartbeat(
       clearInterval(timer);
     },
     get lost() {
+      if (!stopped && Date.now() >= expiresAt) markLost();
       return lost;
     },
   };

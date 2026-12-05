@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   scanResultCreate: vi.fn(),
   getCachedScan: vi.fn(),
   setCachedScan: vi.fn(),
+  getCachedHunk: vi.fn(),
+  setCachedHunk: vi.fn(),
   getPolicyVersion: vi.fn(),
 }));
 
@@ -76,6 +78,8 @@ vi.mock("./scan-cache", async () => {
     ...actual,
     getCachedScan: mocks.getCachedScan,
     setCachedScan: mocks.setCachedScan,
+    getCachedHunk: mocks.getCachedHunk,
+    setCachedHunk: mocks.setCachedHunk,
   };
 });
 
@@ -106,11 +110,29 @@ describe("processScanJob caching behavior", () => {
     mocks.getPolicyVersion.mockResolvedValue("1");
     mocks.getCachedScan.mockResolvedValue(null);
     mocks.setCachedScan.mockResolvedValue(undefined);
+    mocks.getCachedHunk.mockResolvedValue(null);
+    mocks.setCachedHunk.mockResolvedValue(undefined);
     mocks.scanPullRequest.mockResolvedValue([]);
     mocks.scanResultCreate.mockResolvedValue({ id: "res-1" });
     mocks.auditLogCreate.mockResolvedValue({ id: "audit-1" });
   });
 
+  it("fences publication when execution ownership is lost during detection", async () => {
+    let lost = false;
+    mocks.scanPullRequest.mockImplementationOnce(async () => {
+      lost = true;
+      return [];
+    });
+    const assertExecution = () => {
+      if (lost) throw new Error("lease lost");
+    };
+    await expect(
+      processScanJob(jobData, undefined, { enrich: false, assertExecution }),
+    ).rejects.toThrow("lease lost");
+    expect(mocks.postScanCheckRun).not.toHaveBeenCalled();
+    expect(mocks.upsertSecureFlowComment).not.toHaveBeenCalled();
+    expect(mocks.scanResultCreate).not.toHaveBeenCalled();
+  });
   it("does not publish or persist a scan superseded during detection", async () => {
     mocks.pullsGet
       .mockResolvedValueOnce({ data: { state: "open", head: { sha: jobData.headSha } } })
@@ -175,5 +197,143 @@ describe("processScanJob caching behavior", () => {
     expect(auditCall.data.action).toContain("REUSED FROM CACHE");
     expect(auditCall.data.metadata.reusedFromCache).toBe(true);
     expect(auditCall.data.metadata.cacheStatus).toBe("reused from cache");
+  });
+
+  it("scans only modified files/hunks on PR synchronize and retains all current PR findings (#2368)", async () => {
+    mocks.pullsGet.mockResolvedValue({
+      data: { title: "PR", state: "open", head: { sha: "sha-1" } },
+    });
+    const hunkCacheStore = new Map<string, any[]>();
+    mocks.getCachedHunk.mockImplementation(async (key: string) => hunkCacheStore.get(key) ?? null);
+    mocks.setCachedHunk.mockImplementation(async (key: string, findings: any[]) => {
+      hunkCacheStore.set(key, findings);
+    });
+
+    const initialFiles = [
+      {
+        filename: "src/auth.ts",
+        patch: "@@ -1,1 +1,2 @@\n const ok = true;\n+const secret = 'AKIAIOSFODNN7EXAMPLE';",
+      },
+      {
+        filename: "src/clean.ts",
+        patch: "@@ -1,1 +1,2 @@\n export const v = 1;\n+export const w = 2;",
+      },
+    ];
+
+    mocks.scanPullRequest.mockResolvedValueOnce([
+      {
+        type: "Secret",
+        severity: "CRITICAL",
+        description: "Hardcoded secret in auth.ts",
+        fileLocation: "src/auth.ts",
+        codeSnippet: "const secret = 'AKIAIOSFODNN7EXAMPLE';",
+        lineStart: 2,
+      },
+    ]);
+
+    const firstResult = await processScanJob(
+      { ...jobData, headSha: "sha-1", fileChanges: initialFiles },
+      undefined,
+      { enrich: false },
+    );
+
+    expect(mocks.scanPullRequest).toHaveBeenCalledTimes(1);
+    expect(firstResult.vulnerabilitiesFound).toBe(1);
+    expect(firstResult.hunkHashes).toHaveLength(2);
+    expect(mocks.scanResultCreate).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({
+        hunkHashes: expect.any(Array),
+      }),
+    });
+
+    // Synchronize push: src/auth.ts untouched (cached finding), src/clean.ts modified
+    vi.clearAllMocks();
+    mocks.pullsGet.mockResolvedValue({
+      data: { title: "PR", state: "open", head: { sha: "sha-2" } },
+    });
+    mocks.getPolicyVersion.mockResolvedValue("1");
+    mocks.getCachedScan.mockResolvedValue(null);
+    mocks.scanResultCreate.mockResolvedValue({ id: "res-2" });
+    mocks.auditLogCreate.mockResolvedValue({ id: "audit-2" });
+    mocks.getCachedHunk.mockImplementation(async (key: string) => hunkCacheStore.get(key) ?? null);
+    mocks.setCachedHunk.mockImplementation(async (key: string, findings: any[]) => {
+      hunkCacheStore.set(key, findings);
+    });
+
+    mocks.scanPullRequest.mockResolvedValueOnce([
+      {
+        type: "Vulnerability",
+        severity: "HIGH",
+        description: "Unsafe eval in clean.ts",
+        fileLocation: "src/clean.ts",
+        codeSnippet: "eval(userInput);",
+        lineStart: 2,
+      },
+    ]);
+
+    const syncFiles = [
+      initialFiles[0],
+      {
+        filename: "src/clean.ts",
+        patch: "@@ -1,1 +1,2 @@\n export const v = 1;\n+eval(userInput);",
+      },
+    ];
+
+    const secondResult = await processScanJob(
+      { ...jobData, headSha: "sha-2", fileChanges: syncFiles },
+      undefined,
+      { enrich: false },
+    );
+
+    // Only src/clean.ts was sent to the LLM; src/auth.ts reused its cached hunk finding
+    expect(mocks.scanPullRequest).toHaveBeenCalledTimes(1);
+    const scannedBatchFiles = mocks.scanPullRequest.mock.calls[0][0];
+    expect(scannedBatchFiles.map((f: any) => f.filename)).toEqual(["src/clean.ts"]);
+
+    // Final report contains BOTH cached finding (auth.ts) and new finding (clean.ts)
+    expect(secondResult.vulnerabilitiesFound).toBe(2);
+    expect(secondResult.findings.map((f) => f.fileLocation).sort()).toEqual([
+      "src/auth.ts",
+      "src/clean.ts",
+    ]);
+    expect(secondResult.cacheStats).toEqual({
+      totalHunks: 2,
+      cachedHunks: 1,
+      scannedHunks: 1,
+      cachedFiles: 1,
+      scannedFiles: 1,
+    });
+
+    // Policy change invalidates all hunk cache entries and triggers a full re-scan
+    vi.clearAllMocks();
+    mocks.pullsGet.mockResolvedValue({
+      data: { title: "PR", state: "open", head: { sha: "sha-3" } },
+    });
+    mocks.getPolicyVersion.mockResolvedValue("2");
+    mocks.getCachedScan.mockResolvedValue(null);
+    mocks.scanResultCreate.mockResolvedValue({ id: "res-3" });
+    mocks.auditLogCreate.mockResolvedValue({ id: "audit-3" });
+    mocks.getCachedHunk.mockImplementation(async (key: string) => hunkCacheStore.get(key) ?? null);
+    mocks.setCachedHunk.mockImplementation(async (key: string, findings: any[]) => {
+      hunkCacheStore.set(key, findings);
+    });
+    mocks.scanPullRequest.mockResolvedValueOnce([]);
+
+    await processScanJob(
+      {
+        ...jobData,
+        headSha: "sha-3",
+        fileChanges: syncFiles,
+        activePolicies: [{ id: "p1", description: "Updated stricter policy" }],
+      },
+      undefined,
+      { enrich: false },
+    );
+
+    expect(mocks.scanPullRequest).toHaveBeenCalledTimes(1);
+    expect(mocks.scanPullRequest.mock.calls[0][0].map((f: any) => f.filename)).toEqual([
+      "src/auth.ts",
+      "src/clean.ts",
+    ]);
   });
 });

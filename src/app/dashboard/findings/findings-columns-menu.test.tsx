@@ -188,7 +188,7 @@ describe("Findings Table Columns & Density Preferences (#2099)", () => {
 
     const trigger = screen.getByTestId("findings-columns-menu-trigger");
     expect(trigger).toBeInTheDocument();
-    expect(trigger).toHaveAttribute("aria-label", "Customize columns and density");
+    expect(trigger).toHaveAttribute("aria-label", "Columns & View — customize columns and density");
 
     // Test keyboard activation of the trigger
     fireEvent.keyDown(trigger, { key: "Enter", code: "Enter" });

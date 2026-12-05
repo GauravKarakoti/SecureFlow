@@ -33,8 +33,8 @@ import type { ScanFinding } from "@/lib/armor/scanner";
 import { normalizeFindingTypeEnum, normalizePolicyDecisionEnum } from "@/lib/finding-taxonomy";
 import { toStoredSeverity, totalRiskScore } from "@/lib/severity";
 import { resolveCwe } from "@/lib/cwe";
-import { encryptFinding } from "@/lib/security/finding-encryption";
-import { importSarifFindings, type SarifLogDocument } from "./sarif-importer";
+import { encryptText, getActiveKeyId, isFindingEncryptionEnabled } from "@/lib/security/finding-encryption";
+import { deduplicateFindings } from "./finding-dedup";
 
 /** The `PolicyDecision` members, mirroring `prisma/schema.prisma`. */
 export type StoredPolicyDecision = "PASS" | "REVIEW" | "BLOCK";
@@ -73,6 +73,16 @@ export interface EnrichedScanFinding extends ScanFinding {
   suppressionStatus?: string;
   /** ID of the matching SuppressionRule if suppressed by an installation rule. */
   suppressionRuleId?: string;
+  /** Framework policy preset identifier if detected by a framework preset (#2166). */
+  presetId?: string | null;
+  /** Human-readable framework policy preset name if detected by a framework preset (#2166). */
+  presetName?: string | null;
+  /** Optional classification tag, e.g. BASELINE (#2011) or POST_MERGE (#2167). */
+  tag?: string | null;
+  /** Origin of the finding: PR diff, default-branch BASELINE (#2404), or POST_MERGE. */
+  source?: "PR" | "BASELINE" | "POST_MERGE";
+  /** Optional compliance/category tags persisted alongside the finding. */
+  complianceTags?: string[];
 }
 
 /**
@@ -179,6 +189,7 @@ export interface FindingCreateInput {
   suppressionStatus: string | null;
   suppressionRuleId: string | null;
   tag?: string | null;
+  source?: "PR" | "BASELINE" | "POST_MERGE";
   isBaseline?: boolean;
   complianceTags?: string[];
   encryptionKeyId?: string | null;
@@ -202,8 +213,14 @@ export interface FindingCreateInput {
  * explicit null says what is meant.
  */
 export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateInput {
-  const isBaseline = Boolean((finding as any).isBaseline || (finding as any).tag === "BASELINE");
+  const isBaseline = Boolean(
+    (finding as any).isBaseline ||
+    (finding as any).tag === "BASELINE" ||
+    finding.source === "BASELINE",
+  );
   const tag = (finding as any).tag || (isBaseline ? "BASELINE" : null);
+  const source: "PR" | "BASELINE" | "POST_MERGE" =
+    finding.source ?? (isBaseline ? "BASELINE" : tag === "POST_MERGE" ? "POST_MERGE" : "PR");
   const resolvedCweId = finding.cwe || resolveCwe(finding) || null;
   const explanation =
     finding.verificationStatus === "UNVERIFIED" && finding.verificationReason
@@ -232,8 +249,14 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
       (finding.verificationStatus === "UNVERIFIED" ? "UNVERIFIED" : null),
     suppressionRuleId: finding.suppressionRuleId || null,
     tag,
+    source,
     isBaseline,
-    complianceTags: isBaseline ? ["BASELINE"] : [],
+    complianceTags: Array.from(
+      new Set([
+        ...(isBaseline ? ["BASELINE"] : []),
+        ...(Array.isArray(finding.complianceTags) ? finding.complianceTags : []),
+      ]),
+    ),
     encryptionKeyId: encrypted.encryptionKeyId || null,
   };
 }
@@ -254,6 +277,7 @@ export interface ScanResultCreateData {
   pullRequestId: string;
   headSha?: string;
   gateConfig?: object;
+  hunkHashes?: unknown;
   riskScore: number;
   policyDecision: StoredPolicyDecision;
   scanType?: string;
@@ -270,10 +294,18 @@ export interface ScanResultCreateData {
  * risk trend. Passing them separately makes that explicit instead of leaving it
  * to whichever array the caller happened to have in scope.
  */
+export function deduplicateFindingsForPersistence<T extends EnrichedScanFinding>(
+  findings: readonly T[],
+  repositoryId?: string,
+) {
+  return deduplicateFindings(findings, { repositoryId });
+}
+
 export function scanResultCreateData(args: {
   pullRequestId: string;
   headSha?: string;
   gateConfig?: object;
+  hunkHashes?: unknown;
   decision: unknown;
   scoredFindings: readonly EnrichedScanFinding[];
   findingsToPersist: readonly EnrichedScanFinding[];
@@ -283,6 +315,7 @@ export function scanResultCreateData(args: {
     pullRequestId: args.pullRequestId,
     ...(args.headSha ? { headSha: args.headSha } : {}),
     ...(args.gateConfig ? { gateConfig: args.gateConfig } : {}),
+    ...(args.hunkHashes !== undefined ? { hunkHashes: args.hunkHashes } : {}),
     riskScore: storedRiskScore(args.scoredFindings),
     policyDecision: storedPolicyDecision(args.decision),
     ...(args.scanType ? { scanType: args.scanType } : {}),
@@ -346,23 +379,39 @@ export function progressPercent(scannedFiles: number, totalFiles: number): numbe
   return Math.min(100, Math.max(0, Math.round((scannedFiles / totalFiles) * 100)));
 }
 
-/**
- * Ingest a SARIF 2.1.0 document and map normalized findings to `EnrichedScanFinding[]`
- * compatible with SecureFlow's scan persistence pipeline.
- */
-export function convertSarifLogToScanFindings(
-  input: string | SarifLogDocument,
-): EnrichedScanFinding[] {
-  return importSarifFindings(input).map((item) => ({
-    type: item.type,
-    severity: item.severity === "INFO" ? "LOW" : item.severity,
-    description: `[${item.toolName}:${item.ruleId}] ${item.description}`,
-    fileLocation: item.fileLocation,
-    lineStart: item.lineStart,
-    lineEnd: item.lineEnd,
-    fingerprint: item.fingerprint,
-    matchedSignatures: [item.ruleId, ...item.cweTags],
-    explanation: item.description,
-    remediation: item.helpUri ? `See guidance: ${item.helpUri}` : undefined,
-  }));
+export function encryptFinding<
+  T extends {
+    codeSnippet?: string | null;
+    explanation?: string | null;
+    encryptionKeyId?: string | null;
+    [key: string]: unknown;
+  },
+>(
+  finding: T,
+  options?: { keyId?: string; force?: boolean },
+): T & { encryptionKeyId: string | null } {
+  if (!finding) {
+    return { ...(finding as T), encryptionKeyId: null };
+  }
+
+  const shouldEncrypt = options?.force || isFindingEncryptionEnabled();
+  if (!shouldEncrypt) {
+    return {
+      ...finding,
+      encryptionKeyId: finding.encryptionKeyId ?? null,
+    };
+  }
+
+  const keyId = options?.keyId ?? getActiveKeyId();
+  const encryptedSnippet =
+    finding.codeSnippet !== undefined ? encryptText(finding.codeSnippet, { keyId }) : undefined;
+  const encryptedExplanation =
+    finding.explanation !== undefined ? encryptText(finding.explanation, { keyId }) : undefined;
+
+  return {
+    ...finding,
+    ...(encryptedSnippet !== undefined ? { codeSnippet: encryptedSnippet } : {}),
+    ...(encryptedExplanation !== undefined ? { explanation: encryptedExplanation } : {}),
+    encryptionKeyId: keyId,
+  };
 }

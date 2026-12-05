@@ -85,6 +85,7 @@ export interface FindingsQuery {
   page?: number | null;
   pageSize?: number | null;
   cursor?: string | null;
+  cursorDir?: "next" | "prev" | null;
   limit?: number | null;
   severity?: string[] | null;
   type?: string[] | null;
@@ -119,6 +120,7 @@ export interface NormalizedFindingsQuery {
   page: number;
   pageSize: number;
   cursor?: string | null;
+  cursorDir?: "next" | "prev";
   limit?: number | null;
   severity: StoredSeverity[];
   type: ValidFindingType[];
@@ -340,11 +342,14 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
         ? "14d"
         : null,
     assignee: parseAssigneeFilter(query.assignee),
-    tab: typeof query.tab === "string" && query.tab.trim() ? query.tab.trim().toLowerCase() : null,
+    tab:
+      typeof query.tab === "string" && query.tab.trim()
+        ? query.tab.trim().toLowerCase().replace(/-/g, "_")
+        : null,
     tag: typeof query.tag === "string" && query.tag.trim() ? query.tag.trim().toUpperCase() : null,
     source:
       typeof query.source === "string" && query.source.trim()
-        ? query.source.trim().toLowerCase()
+        ? query.source.trim().toLowerCase().replace(/-/g, "_")
         : null,
     pathPrefix:
       typeof query.pathPrefix === "string" && query.pathPrefix.trim()
@@ -357,6 +362,9 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
   if (query.cursor !== undefined) {
     result.cursor =
       typeof query.cursor === "string" && query.cursor.trim() ? query.cursor.trim() : null;
+  }
+  if (query.cursorDir !== undefined && query.cursorDir !== null) {
+    result.cursorDir = query.cursorDir === "prev" ? "prev" : "next";
   }
   if (query.limit !== undefined) {
     result.limit = query.limit !== null ? clampPageSize(query.limit) : null;
@@ -505,6 +513,52 @@ export function groupFingerprintsByStatus(
 }
 
 /**
+ * Derive all fingerprint filter buckets from `getUserTriage`'s map in one pass,
+ * shared by `getUserFindings` and `/api/findings/export`.
+ */
+export function buildFindingsWhereContext(
+  userId: string,
+  triage: {
+    suppressedFingerprints: readonly string[];
+    byKey: ReadonlyMap<
+      string,
+      { status: string; expiresAt?: Date | string | null; assigneeId?: string | null }
+    >;
+  },
+  nowMs: number = Date.now(),
+): FindingsWhereContext {
+  const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+  const expiringFingerprints: string[] = [];
+  const assignedToMeFingerprints: string[] = [];
+  const assignedFingerprints: string[] = [];
+
+  for (const [key, entry] of triage.byKey) {
+    const fingerprint = key.slice(key.indexOf(":") + 1);
+    if (entry.expiresAt) {
+      const expTime = new Date(entry.expiresAt).getTime();
+      if (expTime > nowMs && expTime <= nowMs + fourteenDaysMs) {
+        expiringFingerprints.push(fingerprint);
+      }
+    }
+    if (entry.assigneeId) {
+      assignedFingerprints.push(fingerprint);
+      if (entry.assigneeId === userId) {
+        assignedToMeFingerprints.push(fingerprint);
+      }
+    }
+  }
+
+  return {
+    userId,
+    dismissedFingerprints: triage.suppressedFingerprints,
+    fingerprintsByStatus: groupFingerprintsByStatus(triage.byKey),
+    expiringFingerprints,
+    assignedToMeFingerprints,
+    assignedFingerprints,
+  };
+}
+
+/**
  * Build the Prisma `where` clause.
  *
  * Used by **both** the list query and every count, which is the point: the two
@@ -549,18 +603,20 @@ export function buildFindingsWhere(
     where.type = { in: query.type };
   }
 
-  // Tag / Baseline filter (#2011)
+  // Tag / Source filter (#2011, #2167)
   if (query.tag) {
     where.tag = query.tag;
   } else if (query.tab === "baseline" || query.source === "baseline") {
     where.tag = "BASELINE";
+  } else if (query.tab === "post_merge" || query.source === "post_merge") {
+    where.tag = "POST_MERGE";
   } else if (
     query.tab === "prs" ||
     query.tab === "pr" ||
     query.source === "pr" ||
     query.source === "prs"
   ) {
-    where.OR = [{ tag: null }, { tag: { not: "BASELINE" } }];
+    where.OR = [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }];
   }
 
   if (query.from || query.to) {
@@ -722,9 +778,13 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
 export function toSearchParams(query: NormalizedFindingsQuery): string {
   const params = new URLSearchParams();
 
-  if (query.page > 1) params.set("page", String(query.page));
+  if (query.cursor) {
+    params.set("cursor", query.cursor);
+    if (query.cursorDir === "prev") params.set("dir", "prev");
+  } else if (query.page > 1) {
+    params.set("page", String(query.page));
+  }
   if (query.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(query.pageSize));
-  if (query.cursor) params.set("cursor", query.cursor);
   if (query.sort !== DEFAULT_SORT) params.set("sort", query.sort);
   if (query.repositoryId) params.set("repo", query.repositoryId);
   if (query.search) params.set("q", query.search);
@@ -753,10 +813,13 @@ export function fromSearchParams(
   const single = (value: string | string[] | undefined): string | undefined =>
     Array.isArray(value) ? value[0] : value;
 
+  const rawDir = single(params.dir) ?? single(params.cursorDir);
+
   return normalizeFindingsQuery({
     page: Number(single(params.page) ?? 1),
     pageSize: Number(single(params.pageSize) ?? single(params.limit) ?? DEFAULT_PAGE_SIZE),
     cursor: single(params.cursor),
+    ...(rawDir ? { cursorDir: rawDir === "prev" ? "prev" : "next" } : {}),
     limit: params.limit !== undefined ? Number(single(params.limit)) : undefined,
     severity: parseListParam(params.severity),
     type: parseListParam(params.type),

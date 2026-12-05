@@ -17,6 +17,8 @@ import {
   type RenderDiffOptions,
 } from "./diff";
 import { maskIngressFileContent } from "./secret-masking";
+import { sanitizeDiffPromptInput } from "./prompt-injection-guard";
+import { filterNoisySecretFindings } from "./secret-entropy";
 import { runDeterministicPrecheck, mergePrecheckWithLlmFindings } from "./precheck";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
 import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
@@ -27,6 +29,10 @@ import { runUnicodeSecurityRules } from "@/lib/rules/unicode-rules";
 import { runObfuscationSecurityRules } from "@/lib/rules/obfuscation-rules";
 import { runOutboundSecurityRules } from "@/lib/rules/outbound-rules";
 import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
+import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
+import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
+import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
+import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { type ConfidenceLevel, normalizeConfidence, DEFAULT_CONFIDENCE } from "@/lib/confidence";
 import {
@@ -36,6 +42,7 @@ import {
   DEFAULT_CONTEXT_LINES,
   MAX_CONTEXT_LINES,
 } from "@/lib/scanner/gate-config";
+export { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 
 export type ScanFinding = {
   type: string;
@@ -101,9 +108,20 @@ import {
   getScanModelChain,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
+  DEFAULT_DIFF_CHUNK_MAX_TOKENS,
+  DEFAULT_SCAN_CHUNK_CONCURRENCY,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
+  resolveDiffChunkMaxTokens,
+  resolveScanChunkConcurrency,
 } from "@/lib/scanner/detection-limits";
+import {
+  dedupeScanFindings,
+  estimateTextTokens,
+  packFileBlocksIntoChunks,
+  runWithConcurrency,
+  splitFileIntoBudgetBlocks,
+} from "./diff-chunker";
 export {
   DEFAULT_SCAN_MODEL,
   SCAN_FALLBACK_MODELS,
@@ -111,12 +129,20 @@ export {
   getScanModelChain,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
+  DEFAULT_DIFF_CHUNK_MAX_TOKENS,
+  DEFAULT_SCAN_CHUNK_CONCURRENCY,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
+  resolveDiffChunkMaxTokens,
+  resolveScanChunkConcurrency,
+  dedupeScanFindings,
+  estimateTextTokens,
+  packFileBlocksIntoChunks,
+  splitFileIntoBudgetBlocks,
 };
 export interface SkippedFile {
   filename: string;
-  reason: "oversized" | "deadline" | "binary";
+  reason: "oversized" | "deadline" | "binary" | "truncated" | "error" | string;
 }
 
 const MAX_RETRY_WAIT_MS = 15_000;
@@ -399,6 +425,11 @@ export class ArmorIQScanner {
   public lastAnalyzedFiles: string[] = [];
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
+  public lastTokenUsage: { promptTokens: number; completionTokens: number; totalTokens: number } = {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+  };
 
   async scanPullRequest(
     files: FileChange[],
@@ -411,8 +442,14 @@ export class ArmorIQScanner {
       timeoutBudgetMs?: number;
       requestTimeoutMs?: number;
       contextLines?: number;
+      deterministicOnly?: boolean;
+      maxChunkChars?: number;
+      maxChunkTokens?: number;
+      concurrency?: number;
     },
   ): Promise<ScanFinding[]> {
+    this.lastTokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    const deterministicOnly = timeoutOptions?.deterministicOnly === true;
     const scanStartedAt = Date.now();
     const effectiveTotalScanMs = timeoutOptions?.timeoutBudgetMs ?? resolveScanTimeoutBudgetMs();
     const effectiveRequestTimeoutMs =
@@ -420,14 +457,20 @@ export class ArmorIQScanner {
     const effectiveContextLines = resolveContextLines(timeoutOptions?.contextLines);
     const deadlineExceeded = () => Date.now() - scanStartedAt > effectiveTotalScanMs;
 
-    let currentBatch = "";
-    let currentBatchFiles: string[] = [];
     const allFindings: ScanFinding[] = [];
     const skippedFiles: SkippedFile[] = [];
     const analyzedFiles: string[] = [];
     const detectedFileMap = new Map<string, { language: string; framework?: string }>();
     const ABSOLUTE_MAX_FILE_SIZE = resolveDiffFileMaxChars();
-    const MAX_COMBINED_LENGTH = resolveDiffChunkMaxChars();
+    const MAX_COMBINED_LENGTH = timeoutOptions?.maxChunkChars ?? resolveDiffChunkMaxChars();
+    const MAX_CHUNK_TOKENS = timeoutOptions?.maxChunkTokens ?? resolveDiffChunkMaxTokens();
+    const chunkConcurrency = timeoutOptions?.concurrency ?? resolveScanChunkConcurrency();
+    const fileBlockEntries: Array<{ filename: string; blocks: string[] }> = [];
+    const addSkippedFile = (filename: string, reason: SkippedFile["reason"]) => {
+      if (!skippedFiles.some((item) => item.filename === filename)) {
+        skippedFiles.push({ filename, reason });
+      }
+    };
 
     let combinedIgnores = [...customIgnores];
     let combinedPlaceholders = [...customPlaceholders];
@@ -484,6 +527,14 @@ export class ArmorIQScanner {
     const outboundFindings = runOutboundSecurityRules(files, { repositoryId });
     // Deterministic sensitive filename rules (#2092).
     const sensitiveFileFindings = runSensitiveFileRules(files, { repositoryId });
+    // Deterministic weak cryptography rules (#2131).
+    const weakCryptoFindings = runWeakCryptoRules(files, { repositoryId });
+    // Deterministic ReDoS detection rules (#2132).
+    const redosFindings = runRedosSecurityRules(files, { repositoryId });
+    // Deterministic path traversal & zip slip rules (#2133).
+    const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
+    // Deterministic JWT misuse detection rules (#2134).
+    const jwtFindings = runJwtSecurityRules(files, { repositoryId });
     const allDeterministicFindings = [
       ...deterministicFindings,
       ...dependencyFindings,
@@ -495,6 +546,10 @@ export class ArmorIQScanner {
       ...obfuscationFindings,
       ...outboundFindings,
       ...sensitiveFileFindings,
+      ...weakCryptoFindings,
+      ...redosFindings,
+      ...pathTraversalFindings,
+      ...jwtFindings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -591,58 +646,44 @@ export class ArmorIQScanner {
       }
 
       analyzedFiles.push(file.filename);
-      const sanitizedLines = sanitizeRecursively(addedLines);
-      const maskedLines = maskIngressFileContent(sanitizedLines);
+      if (deterministicOnly) {
+        continue;
+      }
       const detectedContext = detectFileLanguage(file.filename, file.patch);
       detectedFileMap.set(file.filename, detectedContext);
       const contextHeader = `[File Context: Language=${detectedContext.language}${detectedContext.framework ? `, Framework=${detectedContext.framework}` : ""}]`;
-      const wrapperOverhead =
-        `<file name="${file.filename}" language="${detectedContext.language}"${detectedContext.framework ? ` framework="${detectedContext.framework}"` : ""}${fileContext ? ` context_warning="${fileContext}"` : ""}>\n${contextHeader}\n\n</file>\n\n`
-          .length;
-      const maxContentSize = MAX_COMBINED_LENGTH - wrapperOverhead;
 
-      let fileContent = maskedLines;
-      if (fileContent.length > maxContentSize) {
-        const truncationMsg = "\n\n...[TRUNCATED FOR SIZE]...";
-        const targetLimit = maxContentSize - truncationMsg.length;
-        const lastNewline = fileContent.lastIndexOf("\n", targetLimit);
-        const truncateIndex = lastNewline > 0 ? lastNewline : targetLimit;
-        fileContent = fileContent.substring(0, truncateIndex) + truncationMsg;
+      const splitResult = splitFileIntoBudgetBlocks({
+        filename: file.filename,
+        patch: file.patch,
+        content: file.content,
+        contextLines: effectiveContextLines,
+        language: detectedContext.language,
+        framework: detectedContext.framework,
+        fileContext,
+        contextHeader,
+        maxChunkChars: MAX_COMBINED_LENGTH,
+        maxChunkTokens: MAX_CHUNK_TOKENS,
+        sanitizeAndMask: (rendered) =>
+          sanitizeDiffPromptInput(maskIngressFileContent(sanitizeRecursively(rendered))).sanitized,
+      });
+
+      if (splitResult.truncated) {
+        addSkippedFile(file.filename, "truncated");
       }
 
-      const fileContentBlock = `<file name="${file.filename}" language="${detectedContext.language}"${detectedContext.framework ? ` framework="${detectedContext.framework}"` : ""}${fileContext ? ` context_warning="${fileContext}"` : ""}>
-${contextHeader}
-${fileContent}
-</file>
-
-`;
-
-      if (
-        currentBatch.length + fileContentBlock.length > MAX_COMBINED_LENGTH &&
-        currentBatch.length > 0
-      ) {
-        try {
-          const batchFindings = await processBatch(currentBatch, currentBatchFiles);
-          allFindings.push(...batchFindings);
-        } catch (error) {
-          console.warn(
-            `⚠️ LLM scan batch failed for [${currentBatchFiles.join(", ")}]. Preserving deterministic findings:`,
-            error,
-          );
-        }
-
-        currentBatch = "";
-        currentBatchFiles = [];
+      if (splitResult.blocks.length > 0) {
+        fileBlockEntries.push({
+          filename: file.filename,
+          blocks: splitResult.blocks,
+        });
       }
-
-      currentBatch += fileContentBlock;
-      currentBatchFiles.push(file.filename);
     }
 
-    async function processBatch(
+    const processBatch = async (
       batchContent: string,
       batchFiles: string[],
-    ): Promise<ScanFinding[]> {
+    ): Promise<ScanFinding[]> => {
       if (!batchContent.trim()) return [];
 
       const prompt = `Analyze the following aggregated code changes from a Pull Request for security vulnerabilities.
@@ -749,6 +790,24 @@ CRITICAL RULES:
               ]);
             } finally {
               if (raceTimeoutId !== undefined) clearTimeout(raceTimeoutId);
+            }
+
+            const rawUsage = (
+              chatCompletion as {
+                usage?: {
+                  prompt_tokens?: number;
+                  completion_tokens?: number;
+                  total_tokens?: number;
+                };
+              }
+            )?.usage;
+            if (rawUsage) {
+              const promptTok = Number(rawUsage.prompt_tokens ?? 0) || 0;
+              const completionTok = Number(rawUsage.completion_tokens ?? 0) || 0;
+              const totalTok = Number(rawUsage.total_tokens ?? promptTok + completionTok) || 0;
+              this.lastTokenUsage.promptTokens += promptTok;
+              this.lastTokenUsage.completionTokens += completionTok;
+              this.lastTokenUsage.totalTokens += totalTok;
             }
 
             const responseText = chatCompletion.choices[0]?.message?.content || '{"findings": []}';
@@ -969,26 +1028,56 @@ CRITICAL RULES:
       }
 
       return findings;
-    }
+    };
 
-    if (currentBatch.length > 0 && !deadlineExceeded()) {
-      try {
-        const batchFindings = await processBatch(currentBatch, currentBatchFiles);
-        allFindings.push(...batchFindings);
-      } catch (error) {
-        console.warn(
-          `⚠️ LLM scan final batch failed for [${currentBatchFiles.join(", ")}]. Preserving deterministic findings:`,
-          error,
-        );
-      }
-    } else if (currentBatch.length > 0) {
-      deadlineHit = true;
-      console.warn(
-        `⏱️ Scan deadline exceeded before the final batch (${currentBatchFiles.join(", ")}) could run — dropped from results.`,
+    const plannedChunks = packFileBlocksIntoChunks(
+      fileBlockEntries,
+      MAX_COMBINED_LENGTH,
+      MAX_CHUNK_TOKENS,
+    );
+
+    if (plannedChunks.length > 0) {
+      const chunkFindingsList = await runWithConcurrency(
+        plannedChunks.map((chunk) => async (): Promise<ScanFinding[]> => {
+          if (deadlineExceeded()) {
+            deadlineHit = true;
+            console.warn(
+              `⏱️ Scan deadline exceeded before chunk (${chunk.files.join(", ")}) could run — dropped from results.`,
+            );
+            for (const fn of chunk.files) {
+              addSkippedFile(fn, "deadline");
+            }
+            return [];
+          }
+
+          try {
+            return await processBatch(chunk.content, chunk.files);
+          } catch (error) {
+            if (error instanceof ScannerTimeoutError || deadlineExceeded()) {
+              deadlineHit = true;
+              console.warn(
+                `⏱️ Scan deadline exceeded for chunk [${chunk.files.join(", ")}]. Preserving partial findings.`,
+              );
+              for (const fn of chunk.files) {
+                addSkippedFile(fn, "deadline");
+              }
+              return [];
+            }
+
+            console.warn(
+              `⚠️ LLM scan batch failed for [${chunk.files.join(", ")}]. Preserving deterministic findings:`,
+              error,
+            );
+            for (const fn of chunk.files) {
+              addSkippedFile(fn, "error");
+            }
+            return [];
+          }
+        }),
+        chunkConcurrency,
       );
-      for (const fn of currentBatchFiles) {
-        skippedFiles.push({ filename: fn, reason: "deadline" });
-      }
+
+      allFindings.push(...dedupeScanFindings(chunkFindingsList.flat()));
     }
 
     if (deadlineHit) {
@@ -1049,7 +1138,6 @@ export {
   OBFUSCATION_RULE_IDS,
   MIN_BLOB_LENGTH,
   LOCKFILE_NAMES,
-  isLockfile,
 } from "@/lib/rules/obfuscation-rules";
 export {
   runOutboundSecurityRules,
@@ -1069,4 +1157,44 @@ export {
   DATABASE_DUMP_EXTENSIONS,
   SENSITIVE_EXACT_NAMES,
 } from "@/lib/rules/sensitive-file-rules";
+export {
+  runWeakCryptoRules,
+  scanFileWithWeakCryptoRules,
+  scanSourceForWeakCrypto,
+  mergeWeakCryptoWithFindings,
+  WEAK_CRYPTO_RULE_IDS,
+} from "@/lib/rules/weak-crypto-rules";
+export {
+  runRedosSecurityRules,
+  scanFileWithRedosRules,
+  scanSourceForRedos,
+  analyzeRegexForRedos,
+  REDOS_RULE_IDS,
+  DEFAULT_MAX_REGEX_LENGTH,
+  DEFAULT_ANALYSIS_BUDGET_MS,
+} from "@/lib/rules/redos-rules";
+export {
+  runPathTraversalRules,
+  scanFileWithPathTraversalRules,
+  scanSourceForPathTraversal,
+  PATH_TRAVERSAL_RULE_IDS,
+} from "@/lib/rules/path-traversal-rules";
+export {
+  runJwtSecurityRules,
+  scanFileWithJwtRules,
+  scanSourceForJwtMisuse,
+  parseJwtDurationSeconds,
+  JWT_RULE_IDS,
+  DEFAULT_JWT_MAX_EXPIRY_SECONDS,
+  MIN_RECOMMENDED_SECRET_LENGTH,
+} from "@/lib/rules/jwt-rules";
 export const scanner = new ArmorIQScanner();
+
+/**
+ * Filter low-entropy / placeholder secret findings using deterministic entropy heuristics (#2375).
+ */
+export function sanitizeScannerSecretFindings<
+  T extends { type: string; codeSnippet: string; fileLocation: string },
+>(findings: readonly T[], minEntropy?: number) {
+  return filterNoisySecretFindings(findings, { minEntropy });
+}

@@ -59,6 +59,11 @@ const m = vi.hoisted(() => ({
   parseVerbosityArg: vi.fn(),
   parseQuietArg: vi.fn(),
   parseVerboseArg: vi.fn(),
+  parseConcurrencyArg: vi.fn(() => 4),
+  parseHistoryArg: vi.fn(() => false),
+  parseMaxCommitsArg: vi.fn<(_argv?: readonly string[]) => number | undefined>(() => undefined),
+  scanGitHistory: vi.fn(),
+  formatHistoryReport: vi.fn(),
   discoverWorkspaceFiles: vi.fn(),
   isGitRepository: vi.fn(() => true),
   getCacheEntry: vi.fn(),
@@ -114,6 +119,7 @@ vi.mock("./scanner.js", () => ({
   },
   formatSeverityCounts: (c: any) =>
     `Findings by severity: critical: ${c.critical}, high: ${c.high}, medium: ${c.medium}, low: ${c.low}`,
+  MAX_SCANNED_BYTES: 512 * 1024,
   DEFAULT_IGNORE_PATTERNS: [],
   compileIgnorePatterns: vi.fn(() => []),
 }));
@@ -150,6 +156,14 @@ vi.mock("./lib/output-args.js", () => ({
   parseVerbosityArg: m.parseVerbosityArg,
   parseQuietArg: m.parseQuietArg,
   parseVerboseArg: m.parseVerboseArg,
+  parseConcurrencyArg: m.parseConcurrencyArg,
+  parseHistoryArg: m.parseHistoryArg,
+  parseMaxCommitsArg: m.parseMaxCommitsArg,
+}));
+vi.mock("./history.js", () => ({
+  DEFAULT_MAX_COMMITS: 500,
+  scanGitHistory: m.scanGitHistory,
+  formatHistoryReport: m.formatHistoryReport,
 }));
 vi.mock("./workspace.js", () => ({
   discoverWorkspaceFiles: m.discoverWorkspaceFiles,
@@ -230,6 +244,9 @@ beforeEach(() => {
   m.parseNoCacheArg.mockReturnValue(false);
   m.parseCacheClearArg.mockReturnValue(false);
   m.parseCacheDirArg.mockReturnValue(undefined);
+  m.parseConcurrencyArg.mockReturnValue(4);
+  m.parseHistoryArg.mockReturnValue(false);
+  m.parseMaxCommitsArg.mockReturnValue(undefined);
   m.parseVerbosityArg.mockImplementation((argv: readonly string[] = process.argv) => {
     let q = false;
     let v = false;
@@ -1181,6 +1198,136 @@ describe("--fail-on thresholds, exit codes, and severity counts", () => {
       const code = await runCli("--watch");
       expect(code).toBe(0);
       expect(m.runWatchMode).toHaveBeenCalled();
+    });
+
+    describe("explain command (#2142)", () => {
+      it("prints explanation, severity, examples and links for a valid rule ID", async () => {
+        const code = await runCli("explain", "WORKFLOW-UNPINNED-ACTION");
+        expect(code).toBe(0);
+        const out = output(logSpy);
+        expect(out).toContain("WORKFLOW-UNPINNED-ACTION");
+        expect(out).toContain("Severity: MEDIUM");
+        expect(out).toContain("Vulnerable Example:");
+        expect(out).toContain("Fixed Example:");
+        expect(out).toContain("Further Reading:");
+      });
+
+      it("lists all available rule IDs with --list flag", async () => {
+        const code = await runCli("explain", "--list");
+        expect(code).toBe(0);
+        const out = output(logSpy);
+        expect(out).toContain("SecureFlow Built-in Rules");
+        expect(out).toContain("WORKFLOW-UNPINNED-ACTION");
+        expect(out).toContain("SECUREFLOW-001");
+      });
+
+      it("suggests close matches and exits with code 1 for unknown rule ID", async () => {
+        const code = await runCli("explain", "WORKFLOW-UNPINNED");
+        expect(code).toBe(1);
+        const err = output(errorSpy);
+        expect(err).toContain('Unknown rule ID: "WORKFLOW-UNPINNED"');
+        expect(err).toContain("Did you mean:");
+        expect(err).toContain("WORKFLOW-UNPINNED-ACTION");
+      });
+    });
+
+    describe("install-hook and uninstall-hook commands (#2143)", () => {
+      it("supports top-level install-hook and uninstall-hook commands", async () => {
+        m.installHook.mockResolvedValue({
+          success: true,
+          message: "Successfully installed pre-commit hook",
+        });
+        const installCode = await runCli("install-hook", "--severity", "MEDIUM");
+        expect(installCode).toBe(0);
+        expect(m.installHook).toHaveBeenCalledWith(expect.objectContaining({ severity: "MEDIUM" }));
+
+        m.uninstallHook.mockResolvedValue({
+          success: true,
+          message: "Successfully uninstalled pre-commit hook",
+        });
+        const uninstallCode = await runCli("uninstall-hook");
+        expect(uninstallCode).toBe(0);
+        expect(m.uninstallHook).toHaveBeenCalled();
+      });
+
+      it("prints --no-verify bypass guidance when blocking a commit", async () => {
+        m.parseConcurrencyArg.mockReturnValue(1);
+        m.parseStagedArg.mockReturnValue(true);
+        m.getStagedFiles.mockReturnValue(["a.ts"]);
+        m.readStagedContent.mockReturnValue("console.log(secret)");
+        m.getStagedDiffLineNumbers.mockReturnValue(new Set([3]));
+        m.scanFile.mockReturnValue(scanResult("a.ts", [violation]));
+        m.requestAiFileScan.mockResolvedValue([]);
+        m.blockingAiFindings.mockReturnValue([]);
+        m.shouldFailScan.mockReturnValue(true);
+
+        const code = await runCli("scan", "--staged");
+        expect(code).toBe(1);
+        expect(output(errorSpy)).toContain("git commit --no-verify");
+      });
+    });
+
+    describe("git history scan (--history, --max-commits) (#2145)", () => {
+      it("runs scanGitHistory when --history is passed and exits 0 when clean", async () => {
+        m.parseHistoryArg.mockReturnValue(true);
+        m.parseMaxCommitsArg.mockReturnValue(10);
+        m.scanGitHistory.mockReturnValue({
+          findings: [],
+          commitsScanned: 5,
+          maxCommits: 10,
+          truncated: false,
+          notices: [],
+        });
+        m.formatHistoryReport.mockReturnValue(
+          "✅ SecureFlow history scan passed (5 commit(s) scanned).",
+        );
+
+        const code = await runCli("--history", "--max-commits", "10");
+        expect(code).toBe(0);
+        expect(m.scanGitHistory).toHaveBeenCalledWith(expect.objectContaining({ maxCommits: 10 }));
+        expect(output(logSpy)).toContain("SecureFlow history scan passed");
+      });
+
+      it("exits 1 when --history finds secrets in commit history", async () => {
+        m.parseHistoryArg.mockReturnValue(true);
+        m.shouldFailScan.mockReturnValue(true);
+        m.scanGitHistory.mockReturnValue({
+          findings: [
+            {
+              commit: "abcdef1234567890abcdef1234567890abcdef12",
+              shortCommit: "abcdef1",
+              date: "2026-11-30T10:00:00Z",
+              file: "config.ts",
+              line: 3,
+              ruleId: "aws-access-key-id",
+              severity: "CRITICAL",
+              maskedLine: 'const key = "[REDACTED]";',
+              recommendation:
+                "Rotate this secret immediately; removing it in a later commit does not revoke it from git history.",
+            },
+          ],
+          commitsScanned: 3,
+          maxCommits: 500,
+          truncated: false,
+          notices: [],
+        });
+        m.formatHistoryReport.mockReturnValue(
+          "🚨 [SecureFlow History] Secret detected in commit abcdef1",
+        );
+
+        const code = await runCli("--history");
+        expect(code).toBe(1);
+        expect(output(logSpy)).toContain("Secret detected in commit abcdef1");
+      });
+
+      it("rejects --max-commits when --history is not enabled", async () => {
+        m.parseHistoryArg.mockReturnValue(false);
+        m.parseMaxCommitsArg.mockReturnValue(25);
+
+        const code = await runCli("--max-commits", "25");
+        expect(code).toBe(1);
+        expect(output(errorSpy)).toContain("--max-commits requires --history");
+      });
     });
   });
 });

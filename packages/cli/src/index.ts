@@ -31,6 +31,7 @@ import {
   type OutputFormat,
   type Severity,
 } from "./scanner.js";
+import { parseSecureFlowYaml, SECUREFLOW_YAML_FILE } from "./contracts/index.js";
 import { loadCustomRulesFromConfig, type CompiledCustomRule } from "./custom-rules.js";
 import {
   NetworkUnavailableError,
@@ -67,6 +68,8 @@ import {
   parseBaselineArg,
   parseWatchArg,
   parseConcurrencyArg,
+  parseHistoryArg,
+  parseMaxCommitsArg,
 } from "./lib/output-args.js";
 import { scanFilesInPool } from "./worker-pool.js";
 import {
@@ -96,6 +99,8 @@ import {
   formatInitGreeting,
 } from "./lib/tui.js";
 import { runWatchMode } from "./watch.js";
+import { handleExplainCommand } from "./explain.js";
+import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
 
 let VERBOSE = process.argv.includes("--verbose");
 let QUIET = process.argv.includes("--quiet") || process.argv.includes("-q");
@@ -175,23 +180,31 @@ Usage:
   secureflow scan [path] [options]
   secureflow scan --staged [options]
   secureflow watch [path] [options]
+  secureflow install-hook [options]
+  secureflow uninstall-hook [options]
   secureflow hook install [options]
   secureflow hook uninstall [options]
   secureflow validate [file] [options]
   secureflow doctor [options]
   secureflow mcp [options]
   secureflow sbom <file> [options]
+  secureflow explain <rule-id> [options]
+  secureflow explain --list
   secureflow explain --web3 [options]
 
 Commands:
   scan                   Scan workspace or staged files for security violations
   watch [path]           Watch workspace for file changes and rescan continuously
-  hook install           Install Git pre-commit hook to block commits with staged secrets (#2020)
-  hook uninstall         Uninstall Git pre-commit hook and restore previous hook backup (#2020)
-  validate [file]        Validate .secureflow.json and .secureflowignore against schema with line-numbered error reports
+  install-hook           Install Git pre-commit hook to scan staged files (preserves existing hooks) (#2143)
+  uninstall-hook         Uninstall Git pre-commit hook (preserves existing hooks) (#2143)
+  hook install           Alias for 'secureflow install-hook' (#2020)
+  hook uninstall         Alias for 'secureflow uninstall-hook' (#2020)
+  validate [file]        Validate .secureflow.json, .secureflow.yml, and .secureflowignore against schema with line-numbered error reports
   doctor                 Diagnose environment variables, DB/Redis connectivity, migrations, LLM keys, and GitHub App setup
   mcp                    Start the SecureFlow Threat Intelligence Model Context Protocol (MCP) server over stdio
   sbom <file>            Scan software bill of materials (manifests: package.json, requirements.txt, etc.)
+  explain <rule-id>      Show description, severity, fix examples, and docs for a rule (#2142)
+  explain --list         List all available built-in rule IDs and severities (#2142)
   explain --web3         Generate AI security analysis and remediation for Web3 / Smart Contract findings
   cache-clear            Clear the local scan cache directory (.secureflow/cache)
   cache-prune            Prune expired (TTL) and excess (max size) entries from cache
@@ -204,7 +217,11 @@ Options:
   --concurrency <num>    Number of concurrent file scan workers (default: CPU count)
   --baseline [file]      Path to baseline file to suppress legacy findings (default: .secureflow-baseline.json)
   --staged               Scan only the staged diff (blocks commits on secrets at configured severity)
-  --init                 Initialize SecureFlow (interactive wizard for git hooks, .secureflow.json, and .secureflowignore)
+  --ai                   Allow hosted AI API scan during --staged hook checks
+  --fail-closed          Block scan/commit if the hosted API is unreachable (default: fail-open)
+  --husky                Install/uninstall hook in .husky/pre-commit
+  --git-hooks            Install/uninstall hook in .git/hooks/pre-commit
+  --init                 Initialize SecureFlow (interactive wizard for git hooks, .secureflow.json, .secureflow.yml, and .secureflowignore)
   --validate [file]      Validate configuration files against schema
   --force, -f            Overwrite existing configuration files without confirmation
   --severity <level>     Minimum blocking severity threshold for init or fail-on
@@ -213,6 +230,8 @@ Options:
   --husky                Initialize using Husky pre-commit hook (.husky/pre-commit)
   --blank                Initialize using Blank mode (package.json prepare script)
   --since <ref>          Scan only files changed versus specified git ref (e.g. --since origin/main)
+  --history              Opt-in scan of git commit history for committed and later-removed secrets (#2145)
+  --max-commits <num>    Maximum number of commits to inspect with --history (default: ${DEFAULT_MAX_COMMITS})
   --dir <path>           Recursively scan workspace directory
   --no-cache             Disable scan caching and force fresh analysis on all files
   --cache-dir <path>     Specify custom local cache directory
@@ -302,9 +321,26 @@ function reportAiFinding(finding: AiFinding): void {
   console.error(`  -> ${finding.description}`);
 }
 
-async function runAiScanIfAvailable(stagedForAi: StagedFileForAiScan[]): Promise<AiFinding[]> {
+class ApiUnreachableFailClosedError extends Error {
+  constructor(cause?: unknown) {
+    super("Hosted AI scan API is unreachable and fail-closed mode is enabled.", { cause });
+    this.name = "ApiUnreachableFailClosedError";
+  }
+}
+
+function isEnvFlagEnabled(val: string | undefined): boolean {
+  if (!val) return false;
+  const normalized = val.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
+}
+
+async function runAiScanIfAvailable(
+  stagedForAi: StagedFileForAiScan[],
+  options: { failClosed?: boolean } = {},
+): Promise<AiFinding[]> {
   const isStagedMode = process.argv.includes("--staged");
-  if (isStagedMode) {
+  const stagedAiRequested = process.argv.includes("--ai");
+  if (isStagedMode && !stagedAiRequested) {
     if (VERBOSE) {
       console.log(
         "ℹ️  [SecureFlow] Pre-commit staged mode: running deterministic local scan without network.",
@@ -323,8 +359,13 @@ async function runAiScanIfAvailable(stagedForAi: StagedFileForAiScan[]): Promise
     return await requestAiFileScan(stagedForAi);
   } catch (err) {
     if (err instanceof NetworkUnavailableError) {
-      if (VERBOSE) {
-        console.warn("⚠️  [SecureFlow] AI scan unreachable -- continuing with local scan only.");
+      if (options.failClosed) {
+        throw new ApiUnreachableFailClosedError(err);
+      }
+      if (!QUIET) {
+        console.warn(
+          "⚠️  [SecureFlow] AI scan unreachable (fail-open default) -- continuing with local scan only.",
+        );
       }
       return [];
     }
@@ -443,8 +484,27 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  if (process.argv[2] === "hook") {
-    const action = process.argv[3];
+  if (
+    process.argv[2] === "install-hook" ||
+    process.argv[2] === "uninstall-hook" ||
+    process.argv[2] === "hook"
+  ) {
+    const isTopLevelInstall = process.argv[2] === "install-hook";
+    const isTopLevelUninstall = process.argv[2] === "uninstall-hook";
+    const action = isTopLevelInstall
+      ? "install"
+      : isTopLevelUninstall
+        ? "uninstall"
+        : process.argv[3];
+
+    if (
+      (isTopLevelInstall || isTopLevelUninstall) &&
+      (process.argv.includes("--help") || process.argv.includes("-h"))
+    ) {
+      printHookHelp();
+      return 0;
+    }
+
     if (action === "install") {
       const force =
         process.argv.includes("--force") ||
@@ -452,7 +512,33 @@ async function main(): Promise<number> {
         process.argv.includes("-y") ||
         process.argv.includes("--yes");
       const dryRun = process.argv.includes("--dry-run");
-      const result = await installHook({ force, dryRun });
+      const huskyFlag = process.argv.includes("--husky")
+        ? true
+        : process.argv.includes("--git-hooks") || process.argv.includes("--no-husky")
+          ? false
+          : undefined;
+      let severity: string | undefined;
+      for (let i = 2; i < process.argv.length; i++) {
+        const arg = process.argv[i]!;
+        if (arg === "--severity" || arg === "--fail-on") {
+          severity = process.argv[i + 1];
+          break;
+        }
+        if (arg.startsWith("--severity=")) {
+          severity = arg.slice("--severity=".length);
+          break;
+        }
+        if (arg.startsWith("--fail-on=")) {
+          severity = arg.slice("--fail-on=".length);
+          break;
+        }
+      }
+      const result = await installHook({
+        force,
+        dryRun,
+        ...(severity !== undefined ? { severity } : {}),
+        ...(huskyFlag !== undefined ? { husky: huskyFlag } : {}),
+      });
       if (result.success) {
         console.log(result.message);
         return 0;
@@ -462,7 +548,15 @@ async function main(): Promise<number> {
       }
     } else if (action === "uninstall") {
       const dryRun = process.argv.includes("--dry-run");
-      const result = await uninstallHook({ dryRun });
+      const huskyFlag = process.argv.includes("--husky")
+        ? true
+        : process.argv.includes("--git-hooks") || process.argv.includes("--no-husky")
+          ? false
+          : undefined;
+      const result = await uninstallHook({
+        dryRun,
+        ...(huskyFlag !== undefined ? { husky: huskyFlag } : {}),
+      });
       if (result.success) {
         console.log(result.message);
         return 0;
@@ -655,49 +749,62 @@ async function main(): Promise<number> {
     process.argv[2] === "explain" ||
     (process.argv.includes("explain") && process.argv.includes("--web3"))
   ) {
-    const fileArgIdx = process.argv.indexOf("--file");
-    const targetFile =
-      fileArgIdx !== -1 && process.argv[fileArgIdx + 1] ? process.argv[fileArgIdx + 1] : undefined;
-    const findingTypeIdx = process.argv.indexOf("--finding-type");
-    const findingType =
-      findingTypeIdx !== -1 && process.argv[findingTypeIdx + 1]
-        ? process.argv[findingTypeIdx + 1]!
-        : "Reentrancy Vulnerability";
-    const severityIdx = process.argv.indexOf("--severity");
-    const severityVal =
-      severityIdx !== -1 && process.argv[severityIdx + 1]
-        ? (process.argv[severityIdx + 1]!.toUpperCase() as any)
-        : "HIGH";
+    if (process.argv.includes("--web3")) {
+      const fileArgIdx = process.argv.indexOf("--file");
+      const targetFile =
+        fileArgIdx !== -1 && process.argv[fileArgIdx + 1]
+          ? process.argv[fileArgIdx + 1]
+          : undefined;
+      const findingTypeIdx = process.argv.indexOf("--finding-type");
+      const findingType =
+        findingTypeIdx !== -1 && process.argv[findingTypeIdx + 1]
+          ? process.argv[findingTypeIdx + 1]!
+          : "Reentrancy Vulnerability";
+      const severityIdx = process.argv.indexOf("--severity");
+      const severityVal =
+        severityIdx !== -1 && process.argv[severityIdx + 1]
+          ? (process.argv[severityIdx + 1]!.toUpperCase() as any)
+          : "HIGH";
 
-    let codeSnippet = "";
-    if (targetFile && fs.existsSync(targetFile)) {
-      codeSnippet = fs.readFileSync(targetFile, "utf-8");
+      let codeSnippet = "";
+      if (targetFile && fs.existsSync(targetFile)) {
+        codeSnippet = fs.readFileSync(targetFile, "utf-8");
+      } else {
+        codeSnippet =
+          '// Example contract snippet\nfunction withdraw() external {\n  (bool s, ) = msg.sender.call{value: bal}("");\n  bal = 0;\n}';
+      }
+
+      console.log(`🧠 [SecureFlow Web3] Generating smart contract security explanation...`);
+      try {
+        const explanation = await requestWeb3Explanation({
+          findingType,
+          severity: severityVal || "HIGH",
+          description: `Potential Web3 flaw identified in ${targetFile || "contract"}.`,
+          fileLocation: targetFile || "Contract.sol",
+          codeSnippet,
+        });
+
+        console.log(`\n🛡️ [Ecosystem: ${explanation.ecosystem || "solidity"}]`);
+        console.log(`📝 Explanation:\n   ${explanation.explanation}\n`);
+        console.log(`🔧 Remediation Recommendations:`);
+        explanation.remediationSuggestions.forEach((sug, i) => {
+          console.log(`   ${i + 1}. ${sug}`);
+        });
+        return 0;
+      } catch (err) {
+        console.error(`❌ [SecureFlow Web3] ${err instanceof Error ? err.message : String(err)}`);
+        return 1;
+      }
+    }
+
+    // Offline built-in rule explanation engine (#2142)
+    const { exitCode, output } = handleExplainCommand(process.argv.slice(2));
+    if (exitCode === 0) {
+      console.log(output);
     } else {
-      codeSnippet =
-        '// Example contract snippet\nfunction withdraw() external {\n  (bool s, ) = msg.sender.call{value: bal}("");\n  bal = 0;\n}';
+      console.error(output);
     }
-
-    console.log(`🧠 [SecureFlow Web3] Generating smart contract security explanation...`);
-    try {
-      const explanation = await requestWeb3Explanation({
-        findingType,
-        severity: severityVal || "HIGH",
-        description: `Potential Web3 flaw identified in ${targetFile || "contract"}.`,
-        fileLocation: targetFile || "Contract.sol",
-        codeSnippet,
-      });
-
-      console.log(`\n🛡️ [Ecosystem: ${explanation.ecosystem || "solidity"}]`);
-      console.log(`📝 Explanation:\n   ${explanation.explanation}\n`);
-      console.log(`🔧 Remediation Recommendations:`);
-      explanation.remediationSuggestions.forEach((sug, i) => {
-        console.log(`   ${i + 1}. ${sug}`);
-      });
-      return 0;
-    } catch (err) {
-      console.error(`❌ [SecureFlow Web3] ${err instanceof Error ? err.message : String(err)}`);
-      return 1;
-    }
+    return exitCode;
   }
 
   if (process.argv[2] === "baseline") {
@@ -775,6 +882,13 @@ Description:
     return 0;
   }
 
+  if (isEnvFlagEnabled(process.env.SECUREFLOW_SKIP)) {
+    console.warn(
+      "⚠️  [SecureFlow] Scan bypassed via SECUREFLOW_SKIP=1. Remove SECUREFLOW_SKIP to re-enable security checks.",
+    );
+    return 0;
+  }
+
   let format: OutputFormat;
   let outputPath: string | null;
   let customIgnorePath: string | undefined;
@@ -784,6 +898,8 @@ Description:
   let customCacheDir: string | undefined;
   let failOnThreshold: FailOnSeverity | null = null;
   let concurrency = 1;
+  let historyMode = false;
+  let maxCommits: number | undefined;
   const ignoreSuppressions = parseIgnoreSuppressionsArg(process.argv);
 
   try {
@@ -799,6 +915,11 @@ Description:
     customCacheDir = parseCacheDirArg(process.argv);
     failOnThreshold = parseFailOnArg(process.argv);
     concurrency = parseConcurrencyArg(process.argv);
+    historyMode = parseHistoryArg(process.argv);
+    maxCommits = parseMaxCommitsArg(process.argv);
+    if (maxCommits !== undefined && !historyMode) {
+      throw new CliUsageError("--max-commits requires --history");
+    }
   } catch (error) {
     if (!(error instanceof CliUsageError)) throw error;
     console.error(`❌ [SecureFlow] ${error.message}`);
@@ -832,9 +953,36 @@ Description:
   }
   let baselineSuppressedCount = 0;
   const ignoreData = loadSecureFlowIgnore(customIgnorePath, repoRoot);
+
+  // Load optional .secureflow.yml from repository root or cwd for ignore paths & minSeverity (#2356)
+  const yamlBaseDir = repoRoot || targetDir || process.cwd();
+  const yamlConfigPath = path.join(yamlBaseDir, SECUREFLOW_YAML_FILE);
+  let yamlIgnoreGlobs: string[] = [];
+  let yamlSeverityFilter: Set<Severity> | null = null;
+  if (fs.existsSync(yamlConfigPath)) {
+    try {
+      const yamlRaw = fs.readFileSync(yamlConfigPath, "utf-8");
+      const parsedYaml = parseSecureFlowYaml(yamlRaw, SECUREFLOW_YAML_FILE);
+      if (parsedYaml.valid && parsedYaml.config) {
+        yamlIgnoreGlobs = parsedYaml.config.ignore;
+        if (parsedYaml.config.minSeverity && !severityFilter) {
+          yamlSeverityFilter = parseSeverityFilter(parsedYaml.config.minSeverity);
+        }
+      } else if (!parsedYaml.valid) {
+        console.warn(
+          `⚠️  [SecureFlow] Invalid ${SECUREFLOW_YAML_FILE}: ${parsedYaml.errors.join("; ")}. Ignoring YAML config and using defaults.`,
+        );
+      }
+    } catch {
+      // Ignore unreadable local YAML config
+    }
+  }
+
+  const effectiveSeverityFilter = severityFilter ?? yamlSeverityFilter;
   const customIgnores = compileIgnorePatterns([
     ...DEFAULT_IGNORE_PATTERNS,
     ...(ignoreData ? ignoreData.config.ignoredPaths : []),
+    ...yamlIgnoreGlobs,
   ]);
 
   const customRulesResult = loadCustomRulesFromConfig({
@@ -869,10 +1017,52 @@ Description:
       workspaceRoot: repoRoot ?? process.cwd(),
       customIgnores,
       customRules,
-      severityFilter,
+      severityFilter: effectiveSeverityFilter,
       failOnThreshold,
       ignoreSuppressions,
     });
+  }
+
+  if (historyMode) {
+    const historyCwd = targetDir ?? repoRoot;
+    try {
+      const historyResult = scanGitHistory({
+        cwd: historyCwd,
+        maxCommits,
+        customIgnores,
+        customRules,
+      });
+
+      const rendered =
+        format === "json"
+          ? JSON.stringify(historyResult, null, 2)
+          : formatHistoryReport(historyResult, { quiet: QUIET });
+
+      if (outputPath) {
+        if (DRY_RUN) {
+          console.log(`[DRY RUN] Would write to ${outputPath}:\n${rendered}`);
+        } else {
+          fs.writeFileSync(outputPath, rendered, "utf-8");
+        }
+        console.log(`📄 [SecureFlow] History scan report written to ${outputPath}`);
+      } else {
+        console.log(rendered);
+      }
+
+      if (historyResult.findings.length === 0) {
+        return 0;
+      }
+      const activeThreshold = failOnThreshold ?? parseFailOnArg();
+      const shouldFail = shouldFailScan(
+        historyResult.findings.map((f) => ({ severity: f.severity })),
+        [],
+        activeThreshold,
+      );
+      return shouldFail ? 1 : 0;
+    } catch (error) {
+      console.error(`❌ [SecureFlow] ${error instanceof GitError ? error.message : String(error)}`);
+      return hasFailOnFlag ? 2 : 1;
+    }
   }
 
   let filesToScan: string[] = [];
@@ -990,19 +1180,68 @@ Description:
     );
   }
 
-  const filteredResults = severityFilter
-    ? filterBySeverity(fileResults, severityFilter)
+  const filteredResults = effectiveSeverityFilter
+    ? filterBySeverity(fileResults, effectiveSeverityFilter)
     : fileResults;
+
+  let configBlockOn: FailOnSeverity | null = null;
+  let configFailClosed = false;
+  const configPath =
+    customConfigPath || (repoRoot ? path.join(repoRoot, ".secureflow.json") : ".secureflow.json");
+  if (fs.existsSync(configPath)) {
+    try {
+      const parsedConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+      if (typeof parsedConfig?.gate?.failClosed === "boolean") {
+        configFailClosed = parsedConfig.gate.failClosed;
+      } else if (typeof parsedConfig?.failClosed === "boolean") {
+        configFailClosed = parsedConfig.failClosed;
+      }
+      const blockOn = parsedConfig?.gate?.blockOn;
+      if (typeof blockOn === "string") {
+        const upper = blockOn.toUpperCase();
+        if (
+          upper === "CRITICAL" ||
+          upper === "HIGH" ||
+          upper === "MEDIUM" ||
+          upper === "LOW" ||
+          upper === "NONE"
+        ) {
+          configBlockOn = upper as FailOnSeverity;
+        }
+      }
+    } catch {
+      // Ignored here
+    }
+  }
+
+  const failClosedMode =
+    process.argv.includes("--fail-closed") ||
+    isEnvFlagEnabled(process.env.SECUREFLOW_FAIL_CLOSED) ||
+    configFailClosed;
 
   const aiSpinner =
     format === "text" && stagedForAi.length > 0 && !QUIET
       ? new TerminalSpinner("Running AI security inspection").start()
       : null;
-  const aiFindings = await runAiScanIfAvailable(stagedForAi);
-  if (aiSpinner) {
-    aiSpinner.succeed(
-      `AI inspection completed (${aiFindings.length} finding${aiFindings.length === 1 ? "" : "s"})`,
-    );
+  let aiFindings: AiFinding[];
+  try {
+    aiFindings = await runAiScanIfAvailable(stagedForAi, { failClosed: failClosedMode });
+    if (aiSpinner) {
+      aiSpinner.succeed(
+        `AI inspection completed (${aiFindings.length} finding${aiFindings.length === 1 ? "" : "s"})`,
+      );
+    }
+  } catch (err) {
+    if (err instanceof ApiUnreachableFailClosedError) {
+      if (aiSpinner) {
+        aiSpinner.fail("Hosted AI scan API unreachable (fail-closed)");
+      }
+      console.error(
+        "❌ [SecureFlow] Hosted AI scan API is unreachable and fail-closed mode is enabled (--fail-closed / SECUREFLOW_FAIL_CLOSED=1). Blocking operation.",
+      );
+      return hasFailOnFlag ? 2 : 1;
+    }
+    throw err;
   }
 
   if (!noCache && newlyAnalyzed.length > 0) {
@@ -1019,8 +1258,8 @@ Description:
   }
 
   const allAiFindings = [...cachedAiFindings, ...aiFindings];
-  const filteredAiFindings = severityFilter
-    ? allAiFindings.filter((f) => severityFilter.has(f.severity))
+  const filteredAiFindings = effectiveSeverityFilter
+    ? allAiFindings.filter((f) => effectiveSeverityFilter.has(f.severity))
     : allAiFindings;
   if (format === "text") {
     for (const finding of filteredAiFindings) {
@@ -1086,30 +1325,7 @@ ${textOutput}`);
     );
   }
 
-  let configBlockOn: FailOnSeverity | null = null;
-  const configPath =
-    customConfigPath || (repoRoot ? path.join(repoRoot, ".secureflow.json") : ".secureflow.json");
-  if (fs.existsSync(configPath)) {
-    try {
-      const parsedConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-      const blockOn = parsedConfig?.gate?.blockOn;
-      if (typeof blockOn === "string") {
-        const upper = blockOn.toUpperCase();
-        if (
-          upper === "CRITICAL" ||
-          upper === "HIGH" ||
-          upper === "MEDIUM" ||
-          upper === "LOW" ||
-          upper === "NONE"
-        ) {
-          configBlockOn = upper as FailOnSeverity;
-        }
-      }
-    } catch {
-      // Ignored here
-    }
-  }
-
+  // configBlockOn already resolved above before AI scan execution
   const activeThreshold = failOnThreshold ?? configBlockOn ?? parseFailOnArg();
   const allLocalViolations = fileResults.flatMap((r) => r.violations);
   const normalizedViolations = allLocalViolations.map((v) =>
@@ -1160,6 +1376,7 @@ ${textOutput}`);
           activeThreshold,
         )}. Remove the exposed secrets/env variables, then re-stage.`,
       );
+      console.error("   To bypass this check, run: git commit --no-verify");
     }
     return 1;
   }

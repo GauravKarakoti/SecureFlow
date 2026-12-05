@@ -21,9 +21,9 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import type { PolicyImportPreview } from "@/lib/policies/export-import";
+import type { PolicyConflictStrategy, PolicyImportPreview } from "@/lib/policies/export-import";
 
-export function PolicyExportImport() {
+export function PolicyExportImport({ canImport = true }: { canImport?: boolean } = {}) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -34,6 +34,7 @@ export function PolicyExportImport() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [filePayload, setFilePayload] = useState<unknown>(null);
   const [preview, setPreview] = useState<PolicyImportPreview | null>(null);
+  const [conflictStrategy, setConflictStrategy] = useState<PolicyConflictStrategy>("overwrite");
 
   const handleExport = async () => {
     setIsExporting(true);
@@ -109,19 +110,26 @@ export function PolicyExportImport() {
 
     setIsApplying(true);
     try {
-      const res = await fetch("/api/policies/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(filePayload),
-      });
+      const res = await fetch(
+        `/api/policies/import?conflictStrategy=${encodeURIComponent(conflictStrategy)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(filePayload),
+        },
+      );
 
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.message || data.error || "Failed to apply policy import");
       }
 
+      const skippedPart =
+        typeof data.skippedCount === "number" && data.skippedCount > 0
+          ? `, ${data.skippedCount} skipped`
+          : "";
       toast.success(
-        `Successfully applied ${data.total} policies (${data.createdCount} created, ${data.updatedCount} updated)`,
+        `Successfully applied ${data.total} policies (${data.createdCount} created, ${data.updatedCount} updated${skippedPart})`,
       );
       setDialogOpen(false);
       router.refresh();
@@ -134,7 +142,7 @@ export function PolicyExportImport() {
 
   return (
     <>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         <input
           type="file"
           ref={fileInputRef}
@@ -150,7 +158,7 @@ export function PolicyExportImport() {
           onClick={handleExport}
           disabled={isExporting}
           data-testid="export-policies-button"
-          className="gap-2 border-white/10 hover:bg-white/5"
+          className="gap-2 border-white/10 hover:bg-white/5 min-h-[44px] min-w-[44px]"
         >
           {isExporting ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -160,25 +168,27 @@ export function PolicyExportImport() {
           Export
         </Button>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isUploading}
-          data-testid="import-policies-button"
-          className="gap-2 border-white/10 hover:bg-white/5"
-        >
-          {isUploading ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <Upload className="w-4 h-4" />
-          )}
-          Import
-        </Button>
+        {canImport && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            data-testid="import-policies-button"
+            className="gap-2 border-white/10 hover:bg-white/5 min-h-[44px] min-w-[44px]"
+          >
+            {isUploading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Upload className="w-4 h-4" />
+            )}
+            Import
+          </Button>
+        )}
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-2xl bg-zinc-950 border border-white/10 text-white">
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-2xl bg-zinc-950 border border-white/10 text-white">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg">
               <FileJson className="w-5 h-5 text-primary" />
@@ -205,6 +215,26 @@ export function PolicyExportImport() {
                   <div className="text-xl font-bold text-amber-400">{preview.toUpdate}</div>
                   <div className="text-xs text-amber-500/80">To Update</div>
                 </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 p-3">
+                <div>
+                  <div className="text-xs font-semibold text-white">Conflict Resolution</div>
+                  <div className="text-[11px] text-zinc-400">
+                    Choose how to handle imported policies matching an existing name.
+                  </div>
+                </div>
+                <select
+                  aria-label="Conflict handling strategy"
+                  data-testid="import-conflict-strategy"
+                  value={conflictStrategy}
+                  onChange={(e) => setConflictStrategy(e.target.value as PolicyConflictStrategy)}
+                  className="h-8 rounded border border-white/15 bg-zinc-900 px-2.5 text-xs text-white"
+                >
+                  <option value="overwrite">Overwrite existing policies</option>
+                  <option value="skip">Skip conflicting names</option>
+                  <option value="rename">Import copies alongside existing</option>
+                </select>
               </div>
 
               <div className="max-h-60 overflow-y-auto space-y-2 border border-white/10 rounded-lg p-2 bg-black/40">

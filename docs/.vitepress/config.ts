@@ -68,6 +68,7 @@ export default defineConfig({
           { text: "Safe Upgrade Guide", link: "/upgrade" },
           { text: "Database Backup & Restore", link: "/database-backup-restore" },
           { text: "QNX SDP 8.0 Toolchain", link: "/qnx-toolchain" },
+          { text: "QNX 8.0 End-to-End Codelab", link: "/qnx8-codelab" },
         ],
       },
       {
@@ -77,6 +78,7 @@ export default defineConfig({
           { text: "Architecture & Contributor Guide", link: "/architecture" },
           { text: "System Blueprint", link: "/blueprint" },
           { text: "Threat Model & STRIDE Analysis", link: "/threat-model" },
+          { text: "Data Handling & Privacy", link: "/data-handling" },
           { text: "CODEOWNERS & Ownership", link: "/codeowners-ownership" },
           { text: "Data Retention Policy", link: "/data-retention" },
           { text: "Status Badge", link: "/status-badge" },
@@ -99,6 +101,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: "Configurable PR Gate (.secureflow.json)", link: "/gate-configuration" },
+          { text: "Repository YAML Configuration (.secureflow.yml)", link: "/yaml-configuration" },
           { text: "Blocking Merges on Critical Findings", link: "/block-merge-on-critical" },
           { text: "Policy Export and Import Format", link: "/policy-export-import" },
           { text: "QNX Real-Time Paths", link: "/policies/bound-qnx-real-time-paths" },

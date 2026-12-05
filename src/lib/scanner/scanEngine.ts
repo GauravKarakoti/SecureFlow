@@ -29,7 +29,12 @@ import { logger } from "@/lib/logger";
 import { postScanCheckRun } from "./check-run";
 import { assertCurrentPullRequestHead } from "./pull-request-head";
 import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
-export { convertSarifLogToScanFindings as ingestExternalSarifFindings } from "./scan-persistence";
+import {
+  allocateScanPhaseBudget,
+  evaluateScanDegradation,
+  type ScanBudgetAllocation,
+  type ScanDegradationDecision,
+} from "./budget-planner";
 import {
   compileIgnorePatterns,
   ignoreReasonFor,
@@ -37,6 +42,7 @@ import {
 } from "@/lib/armor/ignore-rules";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
+import { runDependencyCveChecks } from "@/lib/rules/dependency-cve-rules";
 import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
 import { runIacSecurityRules } from "@/lib/rules/iac-rules";
 import { runLicenseSecurityRules } from "@/lib/rules/license-rules";
@@ -48,6 +54,12 @@ import { runSensitiveFileRules } from "@/lib/rules/sensitive-file-rules";
 import { runSsrfSecurityRules } from "@/lib/rules/ssrf-rules";
 import { runOpenRedirectRules } from "@/lib/rules/open-redirect-rules";
 import { runCorsCookieSecurityRules } from "@/lib/rules/cors-cookie-rules";
+import { runDefaultCredentialRules } from "@/lib/rules/default-credential-rules";
+import { runErrorStackDebugRules } from "@/lib/rules/error-stack-debug-rules";
+import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
+import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
+import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
+import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -56,7 +68,20 @@ import {
   resolveSsrfRuleOptions,
   resolveOpenRedirectRuleOptions,
   resolveCorsCookieRuleOptions,
+  resolveDefaultCredentialRuleOptions,
+  resolveErrorStackDebugRuleOptions,
+  resolveWeakCryptoRuleOptions,
+  resolveRedosRuleOptions,
+  resolvePathTraversalRuleOptions,
+  resolveJwtRuleOptions,
+  resolveActivePresetIds,
 } from "./gate-config";
+import {
+  resolvePresetsByIds,
+  toScannerActivePolicies,
+  runPresetSecurityRules,
+  extractPresetFromComplianceTags,
+} from "@/lib/policies/presets";
 // From the side-effect-free helper, not `@/lib/queue/worker`: that module
 // constructs the webhook BullMQ Worker when it is imported, so importing the
 // credentials from it started a queue consumer in whatever process loaded this.
@@ -73,6 +98,7 @@ import {
   storedRiskScore,
   type EnrichedScanFinding,
 } from "./scan-persistence";
+import { deduplicateFindings } from "./finding-dedup";
 import { resolvePullRequestRecord, splitRepositoryFullName } from "./pull-request-record";
 import {
   loadTrustedIgnoreConfig,
@@ -80,6 +106,14 @@ import {
   type SecureFlowIgnoreConfig,
   type ExpiredIgnoreRule,
 } from "./ignore-config";
+import {
+  loadTrustedYamlConfig,
+  resolveYamlPolicyOverrides,
+  mergeYamlIgnoreGlobs,
+  filterFindingsByMinSeverity,
+  formatYamlConfigErrorSection,
+  type NormalizedSecureFlowYamlConfig,
+} from "./yaml-config";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
@@ -97,7 +131,6 @@ import { syncPullRequestReview } from "@/lib/github/pull-request-review";
 import {
   evaluateBreakglassOverride,
   recordOverrideAuditLog,
-  type BreakglassConfig,
   type OverrideEvaluationResult,
 } from "./breakglass-override";
 import { buildEffectiveGateConfig } from "./installation-settings";
@@ -114,6 +147,7 @@ import {
 } from "@/lib/suppression-rules/service";
 import {
   groupFilesByPolicyScope,
+  resolvePoliciesForFile,
   collectAppliedScopes,
   formatAppliedScopesSection,
   type AppliedScopeSummary,
@@ -121,16 +155,24 @@ import {
 import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
+import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { activeSuppressionWhere, handleExpiredDismissals } from "../triage/expiry-server";
 import {
+  assignFindingsToHunks,
+  buildHunkHashDescriptors,
   computeScanCacheHash,
+  getCachedHunk,
   getCachedScan,
+  partitionFileChangesByHunkCache,
   scanCacheKey,
+  setCachedHunk,
   setCachedScan,
   scanDetectionConfig,
+  type StoredHunkHashRecord,
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
 
 /** Maximum files to process in a single batch before yielding. */
@@ -159,13 +201,29 @@ export interface ScanJobResult {
   findings: EnrichedScanFinding[];
   skippedFiles?: Array<{ filename: string; reason: string }>;
   reusedFromCache?: boolean;
+  hunkHashes?: StoredHunkHashRecord[];
+  cacheStats?: {
+    totalHunks: number;
+    cachedHunks: number;
+    scannedHunks: number;
+    cachedFiles: number;
+    scannedFiles: number;
+  };
   expiredIgnoreRules?: ExpiredIgnoreRule[];
   appliedPolicyScopes?: AppliedScopeSummary[];
+  activePresets?: Array<{ id: string; name: string; framework: string }>;
+  yamlConfigErrors?: string[];
   analyzedFiles?: string[];
   zeroScanReason?: ZeroScanReason;
   defaultSkippedCount?: number;
   isPartial?: boolean;
   timedOut?: boolean;
+  deterministicOnly?: boolean;
+  tokensUsed?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  };
 }
 
 export interface ScanProgress {
@@ -190,9 +248,12 @@ export class ScanIncompleteError extends Error {
 }
 
 export interface ProcessScanJobOptions {
+  /** Called before publication/persistence to fence a cancelled or expired execution. */
+  assertExecution?: () => void;
   report?: boolean;
   persist?: boolean;
   enrich?: boolean;
+  deterministicOnly?: boolean;
 }
 
 export async function processScanJob(
@@ -201,6 +262,7 @@ export async function processScanJob(
   options: ProcessScanJobOptions = {},
 ): Promise<ScanJobResult> {
   const { report = true, persist = true, enrich = true } = options;
+  const deterministicOnly = options.deterministicOnly ?? data.deterministicOnly ?? false;
   const {
     scanJobId,
     repositoryId,
@@ -246,6 +308,7 @@ export async function processScanJob(
       headSha,
     );
   };
+  options.assertExecution?.();
   if (report || persist) await assertCurrentHead();
 
   let repositoryGateConfig: GateConfig = { ...DEFAULT_GATE_CONFIG };
@@ -256,6 +319,8 @@ export async function processScanJob(
     expiredRules: [],
     warnings: [],
   };
+  let repositoryYamlConfig: NormalizedSecureFlowYamlConfig | null = null;
+  let yamlConfigErrors: string[] = [];
   try {
     const { owner, repo } = splitRepositoryFullName(repositoryFullName);
     const client = octokit as unknown as IgnoreConfigClient;
@@ -271,6 +336,23 @@ export async function processScanJob(
       prNumber,
       baseRef,
     });
+    const yamlOutcome = await loadTrustedYamlConfig(client, {
+      owner,
+      repo,
+      prNumber,
+      baseRef,
+    });
+    if (yamlOutcome.valid) {
+      repositoryYamlConfig = yamlOutcome.config;
+    } else {
+      yamlConfigErrors = yamlOutcome.errors;
+      log.warn(
+        `[ScanEngine] Invalid .secureflow.yml for ${repositoryFullName}; falling back to dashboard policies`,
+        {
+          errors: yamlOutcome.errors,
+        },
+      );
+    }
   } catch (err) {
     log.warn(`[ScanEngine] Could not load ignore configuration for ${repositoryFullName}:`, {
       error: err instanceof Error ? err.message : String(err),
@@ -320,7 +402,40 @@ export async function processScanJob(
     }
   }
 
-  const customIgnores = [...(initialCustomIgnores ?? []), ...repositoryIgnoreConfig.ignoredPaths];
+  let repoPersistedPresets: string[] = [];
+  if (repositoryId) {
+    try {
+      const repoRecord = await (prisma as any).repository?.findUnique?.({
+        where: { id: repositoryId },
+        select: { enabledPresets: true },
+      });
+      if (Array.isArray(repoRecord?.enabledPresets)) {
+        repoPersistedPresets = repoRecord.enabledPresets;
+      }
+    } catch {
+      repoPersistedPresets = [];
+    }
+  }
+  const activePresetIds = resolveActivePresetIds(repositoryGateConfig, repoPersistedPresets);
+  const activePresets = resolvePresetsByIds(activePresetIds);
+  const activePresetSummary = activePresets.map((p) => ({
+    id: p.id,
+    name: p.name,
+    framework: p.framework,
+  }));
+  const yamlPolicyResolution = resolveYamlPolicyOverrides(
+    (activePolicies as any[]) || [],
+    repositoryYamlConfig,
+  );
+  const effectiveActivePolicies = [
+    ...yamlPolicyResolution.activePolicies,
+    ...toScannerActivePolicies(activePresetIds),
+  ];
+
+  const customIgnores = mergeYamlIgnoreGlobs(
+    [...(initialCustomIgnores ?? []), ...repositoryIgnoreConfig.ignoredPaths],
+    repositoryYamlConfig,
+  );
   const customPlaceholders = [
     ...(initialCustomPlaceholders ?? []),
     ...repositoryIgnoreConfig.placeholders,
@@ -363,14 +478,16 @@ export async function processScanJob(
 
   const cacheHash = computeScanCacheHash({
     files: fileChanges,
-    activePolicies: (activePolicies as any[]) || [],
+    activePolicies: effectiveActivePolicies,
     policyVersion,
     customIgnores,
     customPlaceholders,
     policyScopes: repositoryGateConfig.policyScopes,
     detectionConfig: scanDetectionConfig(repositoryGateConfig),
   });
-  const cacheKey = scanCacheKey(cacheHash);
+  const cacheKey = deterministicOnly
+    ? `${scanCacheKey(cacheHash)}:deterministic`
+    : scanCacheKey(cacheHash);
 
   let reusedFromCache = false;
   let allFindings: EnrichedScanFinding[] = [];
@@ -404,12 +521,63 @@ export async function processScanJob(
   });
 
   const appliedPolicyScopes = collectAppliedScopes(fileChanges, repositoryGateConfig.policyScopes);
+  const detectionCfg = scanDetectionConfig(repositoryGateConfig);
+  const resolveFilePolicies = (filename: string) =>
+    resolvePoliciesForFile(
+      filename,
+      effectiveActivePolicies as any[],
+      repositoryGateConfig.policyScopes,
+    ).policies;
+
+  const scannableFileChanges = fileChanges.filter(
+    (f) =>
+      Boolean(f.patch?.trim()) &&
+      !skippedByDefault.has(f.filename) &&
+      (exemptSecretFiles.has(f.filename) ||
+        ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions) === null),
+  );
+
+  let hunkHashes: StoredHunkHashRecord[] = [];
+  let cacheStats = {
+    totalHunks: 0,
+    cachedHunks: 0,
+    scannedHunks: 0,
+    cachedFiles: 0,
+    scannedFiles: 0,
+  };
+  const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
 
   const cachedFindings = await getCachedScan(cacheKey);
   if (cachedFindings) {
     reusedFromCache = true;
     allFindings = cachedFindings.map((f) => ({ ...f }));
     allAnalyzedFiles = fileChanges.map((f) => f.filename);
+    const fullHitDescriptors = buildHunkHashDescriptors({
+      files: scannableFileChanges,
+      activePolicies: effectiveActivePolicies,
+      policyVersion,
+      customIgnores,
+      customPlaceholders,
+      policyScopes: repositoryGateConfig.policyScopes,
+      detectionConfig: detectionCfg,
+      resolvePoliciesForFile: resolveFilePolicies,
+    });
+    hunkHashes = fullHitDescriptors.map((d) => ({
+      filename: d.file.filename,
+      hunkIndex: d.hunk.hunkIndex,
+      hash: d.hash,
+      cacheKey: d.cacheKey,
+      newStart: d.hunk.newStart,
+      newCount: d.hunk.newCount,
+      cacheHit: true,
+    }));
+    cacheStats = {
+      totalHunks: hunkHashes.length,
+      cachedHunks: hunkHashes.length,
+      scannedHunks: 0,
+      cachedFiles: scannableFileChanges.length,
+      scannedFiles: 0,
+    };
     log.info(
       `[ScanEngine] Reusing ${allFindings.length} scan findings from cache for ${repositoryFullName}#${prNumber}`,
     );
@@ -425,160 +593,277 @@ export async function processScanJob(
       progress: 80,
     });
   } else {
-    onProgress({
-      phase: "scanning",
-      scannedFiles: 0,
-      totalFiles,
-      vulnerabilitiesFound: 0,
-      progress: 0,
-    });
-
-    let scannedFiles = 0;
-    const timeoutBudgetMs = resolveScanTimeoutBudgetMs(repositoryGateConfig);
-    const requestTimeoutMs = resolveScanRequestTimeoutMs(repositoryGateConfig);
-    const scanStartedAt = Date.now();
-    budgetExceeded = false;
-
-    const fileGroups = groupFilesByPolicyScope(
-      fileChanges,
-      activePolicies as any[],
-      repositoryGateConfig.policyScopes,
+    const hunkPartition = await partitionFileChangesByHunkCache(
+      {
+        files: scannableFileChanges,
+        activePolicies: effectiveActivePolicies,
+        policyVersion,
+        customIgnores,
+        customPlaceholders,
+        policyScopes: repositoryGateConfig.policyScopes,
+        detectionConfig: detectionCfg,
+        resolvePoliciesForFile: resolveFilePolicies,
+      },
+      {
+        getHunk: (key) => getCachedHunk(key),
+      },
     );
 
-    for (const group of fileGroups) {
-      for (let i = 0; i < group.files.length; i += CHUNK_SIZE) {
-        const chunk = group.files.slice(i, i + CHUNK_SIZE);
+    hunkHashes = hunkPartition.hunkHashes;
+    allFindings.push(...hunkPartition.cachedFindings);
+    allAnalyzedFiles.push(...hunkPartition.cachedFiles);
+    cacheStats = {
+      totalHunks: hunkPartition.totalHunks,
+      cachedHunks: hunkPartition.cachedHunks,
+      scannedHunks: hunkPartition.scannedHunks,
+      cachedFiles: hunkPartition.cachedFiles.length,
+      scannedFiles: hunkPartition.uncachedFiles.length,
+    };
 
-        if (budgetExceeded || Date.now() - scanStartedAt >= timeoutBudgetMs) {
-          budgetExceeded = true;
-          for (const f of chunk) {
-            allSkippedFiles.push({
-              filename: f.filename,
-              reason: `Scan time budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
-            });
-          }
-          continue;
-        }
+    if (hunkPartition.totalHunks > 0 && hunkPartition.uncachedFiles.length === 0) {
+      reusedFromCache = true;
+      log.info(
+        `[ScanEngine] Reusing ${allFindings.length} scan findings across ${hunkPartition.cachedHunks} cached hunk(s) for ${repositoryFullName}#${prNumber}`,
+      );
+      onProgress({
+        phase: "scanning",
+        scannedFiles: totalFiles,
+        totalFiles,
+        vulnerabilitiesFound: allFindings.length,
+        progress: 80,
+      });
 
-        try {
-          const hasCustomIgnoreOptions =
-            repositoryGateConfig.includeDefaults !== undefined ||
-            (repositoryGateConfig.forceInclude && repositoryGateConfig.forceInclude.length > 0);
+      await setCachedScan(cacheKey, allFindings).catch((err) => {
+        console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
+      });
+    } else {
+      const filesToScan =
+        hunkPartition.totalHunks > 0 ? hunkPartition.uncachedFiles : scannableFileChanges;
 
-          const hasCustomTimeouts =
-            repositoryGateConfig.timeoutBudget !== undefined ||
-            repositoryGateConfig.timeoutBudgetSeconds !== undefined ||
-            repositoryGateConfig.requestTimeout !== undefined ||
-            repositoryGateConfig.requestTimeoutSeconds !== undefined ||
-            repositoryGateConfig.contextLines !== undefined;
+      if (hunkPartition.cachedHunks > 0) {
+        log.info(
+          `[ScanEngine] Incremental hunk cache: reusing ${hunkPartition.cachedHunks}/${hunkPartition.totalHunks} hunk(s), scanning ${filesToScan.length} file(s) with uncached hunks`,
+        );
+      }
 
-          const remainingBudgetMs = Math.max(0, timeoutBudgetMs - (Date.now() - scanStartedAt));
-          const timeoutOptions = {
-            timeoutBudgetMs: remainingBudgetMs,
-            requestTimeoutMs,
-            contextLines: repositoryGateConfig.contextLines,
-          };
+      onProgress({
+        phase: "scanning",
+        scannedFiles: hunkPartition.cachedFiles.length,
+        totalFiles,
+        vulnerabilitiesFound: allFindings.length,
+        progress: progressPercent(hunkPartition.cachedFiles.length, totalFiles),
+      });
 
-          const chunkFindings =
-            hasCustomIgnoreOptions || hasCustomTimeouts
-              ? await scanner.scanPullRequest(
-                  chunk,
-                  group.policies as any[],
-                  customIgnores,
-                  customPlaceholders,
-                  repositoryId || "default-repo",
-                  ignoreOptions,
-                  timeoutOptions,
-                )
-              : await scanner.scanPullRequest(
-                  chunk,
-                  group.policies as any[],
-                  customIgnores,
-                  customPlaceholders,
-                );
-          allFindings.push(...chunkFindings);
-          if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
-            allSkippedFiles.push(...scanner.lastSkippedFiles);
-          }
-          if (scanner.lastAnalyzedFiles && scanner.lastAnalyzedFiles.length > 0) {
-            allAnalyzedFiles.push(...scanner.lastAnalyzedFiles);
-          } else if (scanner.lastAnalyzedFiles === undefined) {
-            const scannableChunkFiles = chunk
-              .filter(
-                (f) =>
-                  !skippedByDefault.has(f.filename) &&
-                  (exemptSecretFiles.has(f.filename) ||
-                    ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions) === null),
-              )
-              .map((f) => f.filename);
-            allAnalyzedFiles.push(...scannableChunkFiles);
-          }
-        } catch (err) {
-          const isTimeout =
-            err instanceof ScannerTimeoutError ||
-            (err instanceof Error &&
-              (err.name === "ScannerTimeoutError" ||
-                /timed out|timeout|deadline/i.test(err.message))) ||
-            Date.now() - scanStartedAt >= timeoutBudgetMs;
+      let scannedFiles = hunkPartition.cachedFiles.length;
+      const timeoutBudgetMs = resolveScanTimeoutBudgetMs(repositoryGateConfig);
+      const requestTimeoutMs = resolveScanRequestTimeoutMs(repositoryGateConfig);
+      const scanStartedAt = Date.now();
+      budgetExceeded = false;
 
-          if (isTimeout) {
+      const freshLlmFindings: EnrichedScanFinding[] = [];
+      const scannedFilenames = new Set<string>();
+
+      const fileGroups = groupFilesByPolicyScope(
+        filesToScan,
+        effectiveActivePolicies as any[],
+        repositoryGateConfig.policyScopes,
+      );
+
+      for (const group of fileGroups) {
+        for (let i = 0; i < group.files.length; i += CHUNK_SIZE) {
+          const chunk = group.files.slice(i, i + CHUNK_SIZE);
+
+          if (budgetExceeded || Date.now() - scanStartedAt >= timeoutBudgetMs) {
             budgetExceeded = true;
-            log.warn(
-              `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
-              {
-                error: err instanceof Error ? err.message : String(err),
-              },
-            );
-            console.warn(
-              `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
-              err,
-            );
             for (const f of chunk) {
               allSkippedFiles.push({
                 filename: f.filename,
-                reason: `Scan timeout budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
+                reason: `Scan time budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
               });
             }
             continue;
           }
 
-          log.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, {
-            error: err instanceof Error ? err.message : String(err),
+          try {
+            const hasCustomIgnoreOptions =
+              repositoryGateConfig.includeDefaults !== undefined ||
+              (repositoryGateConfig.forceInclude && repositoryGateConfig.forceInclude.length > 0);
+
+            const hasCustomTimeouts =
+              repositoryGateConfig.timeoutBudget !== undefined ||
+              repositoryGateConfig.timeoutBudgetSeconds !== undefined ||
+              repositoryGateConfig.requestTimeout !== undefined ||
+              repositoryGateConfig.requestTimeoutSeconds !== undefined ||
+              repositoryGateConfig.contextLines !== undefined;
+
+            const remainingBudgetMs = Math.max(0, timeoutBudgetMs - (Date.now() - scanStartedAt));
+            const timeoutOptions = {
+              timeoutBudgetMs: remainingBudgetMs,
+              requestTimeoutMs,
+              contextLines: repositoryGateConfig.contextLines,
+              ...(deterministicOnly ? { deterministicOnly: true } : {}),
+            };
+
+            const chunkFindings =
+              hasCustomIgnoreOptions || hasCustomTimeouts || deterministicOnly
+                ? await scanner.scanPullRequest(
+                    chunk,
+                    group.policies as any[],
+                    customIgnores,
+                    customPlaceholders,
+                    repositoryId || "default-repo",
+                    ignoreOptions,
+                    timeoutOptions,
+                  )
+                : await scanner.scanPullRequest(
+                    chunk,
+                    group.policies as any[],
+                    customIgnores,
+                    customPlaceholders,
+                  );
+
+            for (const cf of chunkFindings) {
+              freshLlmFindings.push(cf);
+              const dup = allFindings.some(
+                (existing) =>
+                  existing.fileLocation === cf.fileLocation &&
+                  existing.lineStart === cf.lineStart &&
+                  existing.type === cf.type &&
+                  existing.description === cf.description,
+              );
+              if (!dup) {
+                allFindings.push(cf);
+              }
+            }
+
+            const chunkUsage = (
+              scanner as {
+                lastTokenUsage?: {
+                  promptTokens?: number;
+                  completionTokens?: number;
+                  totalTokens?: number;
+                };
+              }
+            ).lastTokenUsage;
+            if (!deterministicOnly && chunkUsage) {
+              scanTokens.promptTokens += chunkUsage.promptTokens ?? 0;
+              scanTokens.completionTokens += chunkUsage.completionTokens ?? 0;
+              scanTokens.totalTokens += chunkUsage.totalTokens ?? 0;
+            }
+
+            for (const f of chunk) {
+              scannedFilenames.add(f.filename);
+            }
+
+            if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
+              allSkippedFiles.push(...scanner.lastSkippedFiles);
+            }
+            if (scanner.lastAnalyzedFiles && scanner.lastAnalyzedFiles.length > 0) {
+              allAnalyzedFiles.push(...scanner.lastAnalyzedFiles);
+            } else if (scanner.lastAnalyzedFiles === undefined) {
+              const scannableChunkFiles = chunk
+                .filter(
+                  (f) =>
+                    !skippedByDefault.has(f.filename) &&
+                    (exemptSecretFiles.has(f.filename) ||
+                      ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions) === null),
+                )
+                .map((f) => f.filename);
+              allAnalyzedFiles.push(...scannableChunkFiles);
+            }
+          } catch (err) {
+            options.assertExecution?.();
+            const isTimeout =
+              err instanceof ScannerTimeoutError ||
+              (err instanceof Error &&
+                (err.name === "ScannerTimeoutError" ||
+                  /timed out|timeout|deadline/i.test(err.message))) ||
+              Date.now() - scanStartedAt >= timeoutBudgetMs;
+
+            if (isTimeout) {
+              budgetExceeded = true;
+              log.warn(
+                `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
+                {
+                  error: err instanceof Error ? err.message : String(err),
+                },
+              );
+              console.warn(
+                `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
+                err,
+              );
+              for (const f of chunk) {
+                allSkippedFiles.push({
+                  filename: f.filename,
+                  reason: `Scan timeout budget of ${Math.round(timeoutBudgetMs / 1000)}s exceeded`,
+                });
+              }
+              continue;
+            }
+
+            log.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, {
+              error: err instanceof Error ? err.message : String(err),
+            });
+            console.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, err);
+            throw new ScanIncompleteError(
+              chunk.map((file) => file.filename),
+              err,
+            );
+          }
+
+          scannedFiles += chunk.length;
+          const vulnCount = allFindings.length;
+          const progress = progressPercent(scannedFiles, totalFiles);
+
+          onProgress({
+            phase: "scanning",
+            scannedFiles,
+            totalFiles,
+            vulnerabilitiesFound: vulnCount,
+            progress,
           });
-          console.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, err);
-          throw new ScanIncompleteError(
-            chunk.map((file) => file.filename),
-            err,
-          );
-        }
 
-        scannedFiles += chunk.length;
-        const vulnCount = allFindings.length;
-        const progress = progressPercent(scannedFiles, totalFiles);
+          await updateScanJobProgress(scanJobId, {
+            scannedFiles,
+            vulnerabilitiesFound: vulnCount,
+          }).catch(() => {});
 
-        onProgress({
-          phase: "scanning",
-          scannedFiles,
-          totalFiles,
-          vulnerabilitiesFound: vulnCount,
-          progress,
-        });
-
-        await updateScanJobProgress(scanJobId, {
-          scannedFiles,
-          vulnerabilitiesFound: vulnCount,
-        }).catch(() => {});
-
-        if (scannedFiles < totalFiles) {
-          await new Promise((resolve) => setTimeout(resolve, CHUNK_DELAY_MS));
+          if (scannedFiles < totalFiles) {
+            await new Promise((resolve) => setTimeout(resolve, CHUNK_DELAY_MS));
+          }
         }
       }
-    }
 
-    await setCachedScan(cacheKey, allFindings).catch((err) => {
-      console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
-    });
+      if (hunkPartition.missedHunksByFile.size > 0) {
+        const hunkWrites: Promise<void>[] = [];
+        const skippedSet = new Set(allSkippedFiles.map((s) => s.filename));
+        for (const [filename, missedDescriptors] of hunkPartition.missedHunksByFile.entries()) {
+          if (!scannedFilenames.has(filename) || skippedSet.has(filename)) continue;
+          const fileFindings = freshLlmFindings.filter((f) => f.fileLocation === filename);
+          const attributed = assignFindingsToHunks(
+            fileFindings,
+            missedDescriptors.map((d) => d.hunk),
+          );
+          for (const desc of missedDescriptors) {
+            hunkWrites.push(
+              setCachedHunk(desc.cacheKey, attributed.get(desc.hunk.hunkIndex) ?? []).catch(
+                (err) => {
+                  console.warn("[ScanEngine] Failed to save hunk cache entry:", err);
+                },
+              ),
+            );
+          }
+        }
+        await Promise.all(hunkWrites);
+      }
+
+      await setCachedScan(cacheKey, allFindings).catch((err) => {
+        console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
+      });
+    }
   }
+
+  allAnalyzedFiles = Array.from(new Set(allAnalyzedFiles));
 
   // Ensure deterministic dependency security checks are present (#2003)
   const dependencyRuleFindings = runDependencySecurityRules(fileChanges, { repositoryId });
@@ -624,7 +909,6 @@ export async function processScanJob(
         ((f as any).fingerprint && (f as any).fingerprint === (iac as any).fingerprint),
     );
     if (existingIndex >= 0) {
-      // If it was an LLM finding, replace it with the deterministic rule finding to avoid duplicates
       const existing = allFindings[existingIndex];
       const isDeterministic = existing.matchedSignatures?.some((s) =>
         iac.matchedSignatures?.includes(s),
@@ -683,7 +967,6 @@ export async function processScanJob(
         (f.fingerprint && f.fingerprint === pat.fingerprint),
     );
     if (existingIndex >= 0) {
-      // If it was an LLM finding, replace it with the deterministic rule finding to avoid duplicates
       const existing = allFindings[existingIndex];
       const isDeterministic = existing.matchedSignatures?.some((s) =>
         pat.matchedSignatures?.includes(s),
@@ -712,7 +995,6 @@ export async function processScanJob(
         (f.fingerprint && f.fingerprint === uni.fingerprint),
     );
     if (existingIndex >= 0) {
-      // If it was an LLM finding, replace it with the deterministic rule finding to avoid duplicates
       const existing = allFindings[existingIndex];
       const isDeterministic = existing.matchedSignatures?.some((s) =>
         uni.matchedSignatures?.includes(s),
@@ -860,6 +1142,192 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic default/weak credential rules run and never duplicate precheck (#2165)
+  const defaultCredOptions = resolveDefaultCredentialRuleOptions(repositoryGateConfig);
+  const defaultCredentialFindings = runDefaultCredentialRules(fileChanges, {
+    repositoryId,
+    enabled: defaultCredOptions.enabled,
+    disabledRules: defaultCredOptions.disabledRules,
+    customPlaceholders,
+    customIgnores,
+    precheckFindings,
+  });
+  for (const dcf of defaultCredentialFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === dcf.fileLocation && f.lineStart === dcf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === dcf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === dcf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic =
+        existing.matchedSignatures?.includes("precheck-deterministic") ||
+        existing.matchedSignatures?.some((s) => dcf.matchedSignatures?.includes(s));
+      if (!isDeterministic) allFindings[existingIndex] = dcf;
+    } else {
+      allFindings.push(dcf);
+    }
+  }
+
+  // Ensure enabled framework policy preset rules run deterministically (#2166)
+  const presetFindings = runPresetSecurityRules(fileChanges, {
+    activePresetIds,
+    repositoryId,
+  });
+  for (const pf of presetFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === pf.fileLocation && f.lineStart === pf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === pf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === pf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        pf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = pf;
+    } else {
+      allFindings.push(pf);
+    }
+  }
+
+  // Ensure deterministic Error Stack Trace and Debug Mode rules are present (#2164)
+  const errorStackDebugOptions = resolveErrorStackDebugRuleOptions(repositoryGateConfig);
+  const errorStackDebugFindings = runErrorStackDebugRules(fileChanges, {
+    repositoryId,
+    enabled: errorStackDebugOptions.enabled,
+    disabledRules: errorStackDebugOptions.disabledRules,
+  });
+  for (const esdf of errorStackDebugFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === esdf.fileLocation && f.lineStart === esdf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === esdf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === esdf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        esdf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = esdf;
+    } else {
+      allFindings.push(esdf);
+    }
+  }
+
+  // Query OSV.dev batch endpoint for newly added/changed manifest and lockfile CVEs (#2355)
+  try {
+    const cveFindings = await runDependencyCveChecks(fileChanges, {
+      repositoryId,
+      activePolicies: effectiveActivePolicies,
+      gateConfig: repositoryGateConfig,
+    });
+    for (const cve of cveFindings) {
+      const alreadyExists = allFindings.some(
+        (f) =>
+          f.fileLocation === cve.fileLocation &&
+          f.lineStart === cve.lineStart &&
+          f.matchedSignatures?.some((s) => cve.matchedSignatures?.includes(s)),
+      );
+      if (!alreadyExists) {
+        allFindings.push(cve);
+      }
+    }
+  } catch (cveErr) {
+    log.warn(`[ScanEngine] OSV dependency CVE check skipped:`, {
+      error: cveErr instanceof Error ? cveErr.message : String(cveErr),
+    });
+  }
+
+  // Ensure deterministic Weak Cryptography & Insecure Randomness rules merge with LLM findings (#2131)
+  const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
+  const weakCryptoFindings = runWeakCryptoRules(fileChanges, {
+    repositoryId,
+    enabled: weakCryptoOptions.enabled,
+    disabledRules: weakCryptoOptions.disabledRules,
+  });
+  const mergedWithCrypto = mergeWeakCryptoWithFindings(allFindings, weakCryptoFindings);
+  allFindings.splice(0, allFindings.length, ...mergedWithCrypto);
+
+  // Ensure deterministic ReDoS rules are present (#2132)
+  const redosOptions = resolveRedosRuleOptions(repositoryGateConfig);
+  const redosFindings = runRedosSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: redosOptions.enabled,
+    disabledRules: redosOptions.disabledRules,
+  });
+  for (const rf of redosFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === rf.fileLocation && f.lineStart === rf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === rf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === rf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        rf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = rf;
+    } else {
+      allFindings.push(rf);
+    }
+  }
+
+  // Ensure deterministic Path Traversal and Zip Slip rules are present (#2133)
+  const pathTraversalOptions = resolvePathTraversalRuleOptions(repositoryGateConfig);
+  const pathTraversalFindings = runPathTraversalRules(fileChanges, {
+    repositoryId,
+    enabled: pathTraversalOptions.enabled,
+    disabledRules: pathTraversalOptions.disabledRules,
+  });
+  for (const ptf of pathTraversalFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === ptf.fileLocation && f.lineStart === ptf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === ptf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === ptf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        ptf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = ptf;
+    } else {
+      allFindings.push(ptf);
+    }
+  }
+
+  // Ensure deterministic JWT misuse detection rules are present (#2134)
+  const jwtOptions = resolveJwtRuleOptions(repositoryGateConfig);
+  const jwtFindings = runJwtSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: jwtOptions.enabled,
+    disabledRules: jwtOptions.disabledRules,
+    maxExpirySeconds: jwtOptions.maxExpirySeconds,
+  });
+  for (const jwtf of jwtFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === jwtf.fileLocation && f.lineStart === jwtf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === jwtf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === jwtf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        jwtf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = jwtf;
+    } else {
+      allFindings.push(jwtf);
+    }
+  }
+
   onProgress({
     phase: "enriching",
     scannedFiles: totalFiles,
@@ -867,6 +1335,20 @@ export async function processScanJob(
     vulnerabilitiesFound: allFindings.length,
     progress: 90,
   });
+
+  if (repositoryYamlConfig?.minSeverity) {
+    const filteredByMinSeverity = filterFindingsByMinSeverity(
+      allFindings,
+      repositoryYamlConfig.minSeverity,
+    );
+    allFindings.splice(0, allFindings.length, ...filteredByMinSeverity);
+  }
+
+  const dedupResult = deduplicateFindings(allFindings, { repositoryId });
+  if (dedupResult.telemetry.collapsedCount > 0) {
+    logger.info("[ScanEngine] Deduplicated overlapping findings", dedupResult.telemetry);
+  }
+  allFindings.splice(0, allFindings.length, ...dedupResult.findings);
 
   allFindings.forEach((f) => {
     f.fingerprint = computeFingerprint(repositoryId, f.fileLocation, f.type, f.codeSnippet);
@@ -952,6 +1434,7 @@ export async function processScanJob(
             promptInjectionSuspected: aiResponse.promptInjectionSuspected,
           };
         } catch (err) {
+          options.assertExecution?.();
           log.error(`[ScanEngine] Failed to enrich finding:`, {
             error: err instanceof Error ? err.message : String(err),
           });
@@ -984,6 +1467,7 @@ export async function processScanJob(
     }
   }
 
+  options.assertExecution?.();
   if (report || persist) await assertCurrentHead();
 
   let decision = iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
@@ -1085,6 +1569,17 @@ export async function processScanJob(
 
       const isPartialScan = budgetExceeded || allSkippedFiles.length > 0;
 
+      const commentableLinesByFile = new Map<string, Set<number>>();
+      for (const file of fileChanges) {
+        if (file.patch) {
+          commentableLinesByFile.set(
+            file.filename,
+            commentableLineNumbers(parseUnifiedPatch(file.patch)),
+          );
+        }
+      }
+
+      options.assertExecution?.();
       await postScanCheckRun(octokit as any, {
         owner,
         repo,
@@ -1095,6 +1590,7 @@ export async function processScanJob(
         emptyReason: analyzedFilesCount === 0 ? zeroScanReason : undefined,
         notice: checkNotice,
         findings: enrichedFindings,
+        commentableLinesByFile,
         isPartial: isPartialScan,
         unscannedFiles: allSkippedFiles,
         conclusion: overrideResult.isOverridden ? "success" : isPartialScan ? "neutral" : undefined,
@@ -1118,7 +1614,8 @@ export async function processScanJob(
         expiredRules.length > 0 ||
         ruleSuppressedFindings.length > 0 ||
         analyzedFilesCount === 0 ||
-        defaultSkippedCount > 0
+        defaultSkippedCount > 0 ||
+        yamlConfigErrors.length > 0
       ) {
         const scanTime = new Date().toISOString();
         let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
@@ -1130,6 +1627,9 @@ export async function processScanJob(
           }
           body += `Scan time: \`${scanTime}\`\n\n`;
         }
+        if (yamlConfigErrors.length > 0) {
+          body += `${formatYamlConfigErrorSection(yamlConfigErrors)}\n\n`;
+        }
         if (enrichedFindings.length > 0) {
           if (overrideResult.isOverridden) {
             body += `> ⚠️ **SECURITY GATE OVERRIDDEN** by @${overrideResult.actor || "authorized-user"}\n> **Reason:** ${overrideResult.reason}\n> **Expires:** ${overrideResult.expiresAt?.toISOString() || "in 2 hours"}\n\n`;
@@ -1137,6 +1637,8 @@ export async function processScanJob(
           body += `⚠️ Detected **${enrichedFindings.length}** potential issues matching your code policies.\n\n`;
         } else if (analyzedFilesCount === 0) {
           body += `⚪ Nothing to scan: ${zeroScanReason}.\n\n`;
+        } else if (allSkippedFiles.length > 0) {
+          body += `⚠️ **Partial scan completed:** No vulnerabilities detected in scanned files, but **${allSkippedFiles.length}** file(s) were skipped or truncated.\n\n`;
         } else {
           body += `✅ No security vulnerabilities detected in scanned files.\n\n`;
         }
@@ -1162,6 +1664,14 @@ export async function processScanJob(
           body += formatAppliedScopesSection(appliedPolicyScopes);
         }
 
+        if (activePresetSummary.length > 0) {
+          body += `### 🧩 Active Framework Presets (${activePresetSummary.length})\n\n`;
+          for (const preset of activePresetSummary) {
+            body += `- **${preset.name}** (\`${preset.id}\` — ${preset.framework})\n`;
+          }
+          body += `\n`;
+        }
+
         if (allSkippedFiles.length > 0) {
           body += `> ⚠️ **${allSkippedFiles.length} file(s) were not scanned** (too large or scan deadline exceeded):\n`;
           allSkippedFiles.forEach((f) => {
@@ -1178,10 +1688,59 @@ export async function processScanJob(
           body += `🛡️ **${ruleSuppressedFindings.length}** finding(s) were suppressed by installation suppression rule(s).\n\n`;
         }
 
+        // Post suggested changes as a single batched inline review when enabled (#2005, #2363).
+        // Any finding outside the diff or rejected by review posting remains in the summary comment.
+        const suggestionsConfig = resolveSuggestionsConfig(repositoryGateConfig);
+        let inlineComments: ReturnType<typeof buildInlineReviewComments>["inlineComments"] = [];
+        let findingsForSummary = visibleFindings;
+        let inlinePosted = false;
+
+        if (
+          suggestionsConfig.enabled &&
+          visibleFindings.length > 0 &&
+          fileChanges.length > 0 &&
+          typeof octokit?.rest?.pulls?.createReview === "function"
+        ) {
+          const inlineResult = buildInlineReviewComments(visibleFindings, commentableLinesByFile, {
+            suggestionsConfig,
+          });
+          inlineComments = inlineResult.inlineComments;
+
+          if (inlineComments.length > 0) {
+            options.assertExecution?.();
+            const reviewResult = await postSuggestedChangesReview(octokit, {
+              owner,
+              repo,
+              pullNumber: prNumber,
+              commitId: headSha,
+              comments: inlineComments,
+            });
+            inlinePosted = reviewResult.success;
+            if (inlinePosted) {
+              findingsForSummary = inlineResult.summaryFindings as typeof visibleFindings;
+            }
+          }
+        }
+
+        if (
+          inlinePosted &&
+          inlineComments.length > 0 &&
+          findingsForSummary.length < visibleFindings.length
+        ) {
+          body += `📍 **${inlineComments.length}** finding(s) are annotated inline on the exact changed lines with one-click suggestions.\n\n`;
+        }
+
         const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
 
-        visibleFindings.forEach((f) => {
+        findingsForSummary.forEach((f) => {
           body += `#### ${severityBadge(f.severity)} | **${f.type}** in \`${f.fileLocation}\`\n`;
+          const presetName =
+            (f as any).presetName ||
+            extractPresetFromComplianceTags((f as any).complianceTags)?.presetName;
+          if (presetName) {
+            const policyLabel = (f as any).policyName ? ` — \`${(f as any).policyName}\`` : "";
+            body += `**Preset:** ${presetName}${policyLabel}\n\n`;
+          }
           const findingId = (f as any).id;
           if (findingId) {
             body += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${findingId})\n\n`;
@@ -1208,6 +1767,7 @@ export async function processScanJob(
           body += `---\n\n`;
         });
 
+        options.assertExecution?.();
         await upsertSecureFlowComment(octokit, {
           owner,
           repo,
@@ -1215,45 +1775,12 @@ export async function processScanJob(
           body,
         });
 
-        // Post suggested changes as inline review comments when enabled (#2005)
-        const suggestionsConfig = resolveSuggestionsConfig(repositoryGateConfig);
-        if (
-          suggestionsConfig.enabled &&
-          fileChanges.length > 0 &&
-          typeof octokit?.rest?.pulls?.createReview === "function"
-        ) {
-          const commentableLinesByFile = new Map<string, Set<number>>();
-          for (const file of fileChanges) {
-            if (file.patch) {
-              commentableLinesByFile.set(
-                file.filename,
-                commentableLineNumbers(parseUnifiedPatch(file.patch)),
-              );
-            }
-          }
-
-          const { inlineComments } = buildInlineReviewComments(
-            enrichedFindings,
-            commentableLinesByFile,
-            { suggestionsConfig },
-          );
-
-          if (inlineComments.length > 0) {
-            await postSuggestedChangesReview(octokit, {
-              owner,
-              repo,
-              pullNumber: prNumber,
-              commitId: headSha,
-              comments: inlineComments,
-            });
-          }
-        }
-
-        // Pull Request Review Mode (#2095): Request changes when blocked, dismiss when passing
         const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig);
-        if (prReviewConfig.enabled && octokit?.rest?.pulls?.createReview) {
+        const createReview = octokit?.rest?.pulls?.createReview;
+        if (prReviewConfig.enabled && typeof createReview === "function") {
           const isBlockedState =
             decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
+          options.assertExecution?.();
           await syncPullRequestReview({
             client: octokit as any,
             owner,
@@ -1267,6 +1794,7 @@ export async function processScanJob(
         }
       }
     } catch (err) {
+      options.assertExecution?.();
       log.error(`[ScanEngine] Failed to post to GitHub:`, {
         error: err instanceof Error ? err.message : String(err),
       });
@@ -1280,6 +1808,7 @@ export async function processScanJob(
 
   if (persist && repositoryId) {
     try {
+      options.assertExecution?.();
       const dbPr = await resolvePullRequestRecord({
         store: prisma.pullRequest as never,
         fetchPullRequest: (params) => octokit.rest.pulls.get(params) as never,
@@ -1308,11 +1837,13 @@ export async function processScanJob(
           }
         : repositoryGateConfig;
 
+      options.assertExecution?.();
       createdScanResult = await prisma.scanResult.create({
         data: scanResultCreateData({
           pullRequestId: dbPr.id,
           headSha,
           gateConfig: scanGateConfig,
+          hunkHashes: hunkHashes.length > 0 ? hunkHashes : undefined,
           decision,
           scoredFindings: activeFindings,
           findingsToPersist,
@@ -1366,7 +1897,10 @@ export async function processScanJob(
         });
       });
 
+      await recalculateRepositoryGradeAfterScan(repositoryId);
+
       if (userId) {
+        options.assertExecution?.();
         await prisma.auditLog.create({
           data: sanitizeAuditLogInput({
             userId,
@@ -1384,12 +1918,18 @@ export async function processScanJob(
               riskScore: storedRiskScore(activeFindings),
               reusedFromCache,
               cacheHit: reusedFromCache,
-              cacheStatus: reusedFromCache ? "reused from cache" : "fresh scan",
+              cacheStatus: reusedFromCache
+                ? "reused from cache"
+                : cacheStats.cachedHunks > 0
+                  ? "partial hunk cache hit"
+                  : "fresh scan",
+              cacheStats,
             },
           }),
         });
       }
     } catch (err) {
+      options.assertExecution?.();
       persistenceError = err instanceof Error ? err.message : String(err);
       log.error(`[ScanEngine] Failed to persist results:`, { error: persistenceError });
       console.error(`[ScanEngine] Failed to persist results:`, err);
@@ -1419,7 +1959,19 @@ export async function processScanJob(
         findings: enrichedFindings,
         currentScanResultId: createdScanResult?.id,
       });
+
+      // Dispatch multi-channel chat alerts (Slack, Discord, Teams) matching channel minSeverity (#2357)
+      await dispatchScanChatAlerts({
+        scanJobId,
+        deliveryId: data.deliveryId,
+        correlationId,
+        userId,
+        repositoryFullName,
+        prNumber,
+        findings: enrichedFindings,
+      });
     } catch (err) {
+      options.assertExecution?.();
       log.error(`[ScanEngine] Slack notification step failed:`, {
         error: err instanceof Error ? err.message : String(err),
       });
@@ -1441,6 +1993,7 @@ export async function processScanJob(
           decision,
         });
       } catch (err) {
+        options.assertExecution?.();
         log.error(`[ScanEngine] Blocked scan notification failed:`, {
           error: err instanceof Error ? err.message : String(err),
         });
@@ -1482,10 +2035,29 @@ export async function processScanJob(
     skippedFiles: allSkippedFiles,
     isPartial: budgetExceeded || allSkippedFiles.length > 0,
     timedOut: budgetExceeded,
+    deterministicOnly,
+    tokensUsed: scanTokens,
     reusedFromCache,
+    hunkHashes,
+    cacheStats,
     expiredIgnoreRules: repositoryIgnoreConfig.expiredRules ?? [],
     appliedPolicyScopes,
+    activePresets: activePresetSummary,
     zeroScanReason,
     defaultSkippedCount,
+    ...(yamlConfigErrors.length > 0 ? { yamlConfigErrors } : {}),
   };
+}
+
+/**
+ * Plan scan-phase timing budget and graceful degradation mode for a scan job (#2326).
+ */
+export function planScanExecutionBudget(
+  totalBudgetMs: number,
+  fileCount: number,
+  elapsedMs = 0,
+): { allocation: ScanBudgetAllocation; degradation: ScanDegradationDecision } {
+  const allocation = allocateScanPhaseBudget({ totalBudgetMs, fileCount });
+  const degradation = evaluateScanDegradation({ elapsedMs, allocation });
+  return { allocation, degradation };
 }

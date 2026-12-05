@@ -30,8 +30,7 @@ export const CORS_COOKIE_RULE_IDS = {
   COOKIE_MISSING_SAMESITE: "SEC_COOKIE_MISSING_SAMESITE",
 } as const;
 
-export type CorsCookieRuleId =
-  (typeof CORS_COOKIE_RULE_IDS)[keyof typeof CORS_COOKIE_RULE_IDS];
+export type CorsCookieRuleId = (typeof CORS_COOKIE_RULE_IDS)[keyof typeof CORS_COOKIE_RULE_IDS];
 
 export interface CorsCookieRuleFinding {
   ruleId: CorsCookieRuleId;

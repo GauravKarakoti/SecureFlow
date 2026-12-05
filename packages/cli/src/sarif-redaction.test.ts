@@ -37,7 +37,6 @@ describe("Deterministic Secret Redaction Across SARIF & Exporters (#2080)", () =
     const sarif = generateSarifReport(scanResults, {
       aiFindings: [
         {
-          id: "ai-1",
           type: "SECRET_EXPOSURE",
           severity: "HIGH",
           description: `Hardcoded JWT detected: ${fakeJwt}`,

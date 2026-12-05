@@ -166,9 +166,7 @@ describe("AdminDashboard Page (#1351)", () => {
       render(pageElement);
 
       expect(screen.getByTestId("permission-audit-banner")).toBeInTheDocument();
-      expect(
-        screen.getByText("GitHub App Missing Required Permissions"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("GitHub App Missing Required Permissions")).toBeInTheDocument();
       expect(screen.getByTestId("missing-permission-checks")).toBeInTheDocument();
       expect(screen.getByTestId("extra-permission-administration")).toBeInTheDocument();
       expect(screen.getByText(/High Risk:/i)).toBeInTheDocument();
@@ -199,9 +197,7 @@ describe("AdminDashboard Page (#1351)", () => {
       render(pageElement);
 
       expect(screen.getByTestId("permission-audit-banner")).toBeInTheDocument();
-      expect(
-        screen.getByText("GitHub App Permissions Verified"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("GitHub App Permissions Verified")).toBeInTheDocument();
     });
   });
 });

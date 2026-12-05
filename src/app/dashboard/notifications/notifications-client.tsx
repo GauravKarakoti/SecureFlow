@@ -20,11 +20,10 @@ import { Button } from "@/components/ui/button";
 import {
   markNotificationAsRead,
   markAllNotificationsAsRead,
-  deleteNotification,
-  type NotificationDto,
-  type NotificationType,
+  deleteNotification
 } from "@/lib/actions/notifications";
 import { cn } from "@/lib/utils";
+import type { NotificationDto, NotificationType } from "@/lib/notifications/format";
 
 function getNotificationIcon(type: NotificationType) {
   switch (type) {
@@ -34,6 +33,10 @@ function getNotificationIcon(type: NotificationType) {
       return <AtSign className="w-5 h-5 text-purple-400" />;
     case "DISMISSAL_EXPIRING":
       return <Clock className="w-5 h-5 text-amber-400" />;
+    case "TOKEN_BUDGET_WARNING":
+      return <Clock className="w-5 h-5 text-amber-400" />;
+    case "TOKEN_BUDGET_EXHAUSTED":
+      return <ShieldAlert className="w-5 h-5 text-red-400" />;
     default:
       return <ShieldAlert className="w-5 h-5 text-primary" />;
   }

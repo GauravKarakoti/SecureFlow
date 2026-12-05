@@ -9,6 +9,12 @@ import {
   type SlaEvaluationOptions,
   type SlaFindingInput,
 } from "./sla-escalation";
+import {
+  scoreRulePrecision,
+  type PrecisionScorerOptions,
+  type RulePrecisionScore,
+  type TriageVerdictRecord,
+} from "./precision-scorer";
 
 /**
  * Triage lookups for the dashboard (#689, #1503).
@@ -169,4 +175,14 @@ export function computeTriagePortfolioSla(
   options?: SlaEvaluationOptions,
 ): PortfolioSlaSummary {
   return evaluatePortfolioSla(findings, options);
+}
+
+/**
+ * Compute per-rule precision, Wilson confidence bounds, and false-positive drift diagnostics.
+ */
+export function computeTriageRulePrecision(
+  records: readonly TriageVerdictRecord[],
+  options?: PrecisionScorerOptions,
+): RulePrecisionScore[] {
+  return scoreRulePrecision(records, options);
 }

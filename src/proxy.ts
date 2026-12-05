@@ -197,6 +197,15 @@ export default auth(async function middleware(
 
 export const config = {
   // 3. Matcher Update: Removed 'api|' from the negative lookahead
-  // This ensures the middleware actually triggers on all /api/ requests
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // This ensures the middleware actually triggers on all /api/ requests,
+  // while excluding static assets and metadata files to avoid unnecessary CPU usage.
+  //
+  // The health/readiness probes and the webhook receivers are skipped as well
+  // (#2427). `classifyApiPath` already exempts them from rate limiting and none
+  // is an admin or dashboard route, so the proxy only ran the NextAuth wrapper
+  // and called `next()`. On Vercel that is an extra invocation per probe and
+  // per delivery.
+  matcher: [
+    "/((?!_next/static|_next/image|api/health$|api/ready$|api/webhooks/(?:github|gitlab|bitbucket|generic)$|favicon\\.ico|icon\\.svg|apple-touch-icon\\.png|logo\\.png|robots\\.txt|sitemap\\.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff|woff2|ttf|eot|map)$).*)",
+  ],
 };

@@ -3,10 +3,15 @@ import prisma from "@/lib/prisma";
 import { validateOutboundWebhookUrl } from "./outbound-security";
 import {
   computeOutboundWebhookSignature,
+  computeStableDeliveryId,
   OUTBOUND_SIGNATURE_HEADER,
   OUTBOUND_EVENT_HEADER,
   OUTBOUND_EVENT_ID_HEADER,
+  OUTBOUND_DELIVERY_ID_HEADER,
   OUTBOUND_TIMESTAMP_HEADER,
+  OUTBOUND_SIGNATURE_V2_HEADER,
+  OUTBOUND_NONCE_HEADER,
+  signVersionedWebhookPayload,
 } from "./outbound-signature";
 import {
   type OutboundEventType,
@@ -167,12 +172,15 @@ export interface DeliveryOptions {
   skipDlq?: boolean;
   disableJitter?: boolean;
   circuitBreakerOptions?: CircuitBreakerOptions;
+  /** Optional explicit stable delivery ID across retries/replays (#2138). */
+  deliveryId?: string;
 }
 
 export interface DeliveryResult {
   success: boolean;
   webhookId: string;
   eventId: string;
+  deliveryId: string;
   event: OutboundEventType;
   statusCode?: number | null;
   error?: string | null;
@@ -194,6 +202,7 @@ export async function deliverOutboundWebhook(
   const initialBackoffMs = options.initialBackoffMs ?? 500;
   const fetchFn = options.fetchFn ?? fetch;
   const shouldPersist = options.persistLog !== false;
+  const deliveryId = options.deliveryId || computeStableDeliveryId(webhook.id, envelope.id);
 
   // 1. SSRF pre-flight validation (re-verify URL and DNS right before dispatch)
   const ssrfCheck = await validateOutboundWebhookUrl(webhook.url, {
@@ -224,6 +233,7 @@ export async function deliverOutboundWebhook(
       success: false,
       webhookId: webhook.id,
       eventId: envelope.id,
+      deliveryId,
       event: envelope.event,
       statusCode: null,
       error: errorMsg,
@@ -234,12 +244,20 @@ export async function deliverOutboundWebhook(
   // 2. Prepare payload & cryptographic signature
   const body = JSON.stringify(envelope);
   const signature = computeOutboundWebhookSignature(body, webhook.secret);
+  const v2Signature = signVersionedWebhookPayload({
+    payload: body,
+    secret: webhook.secret,
+    eventId: envelope.id,
+  });
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     [OUTBOUND_SIGNATURE_HEADER]: signature,
+    [OUTBOUND_SIGNATURE_V2_HEADER]: v2Signature.header,
+    [OUTBOUND_NONCE_HEADER]: v2Signature.nonce,
     [OUTBOUND_EVENT_HEADER]: envelope.event,
     [OUTBOUND_EVENT_ID_HEADER]: envelope.id,
+    [OUTBOUND_DELIVERY_ID_HEADER]: deliveryId,
     [OUTBOUND_TIMESTAMP_HEADER]: envelope.timestamp,
     "User-Agent": "SecureFlow-Webhook/1.0",
   };
@@ -285,6 +303,7 @@ export async function deliverOutboundWebhook(
       success: false,
       webhookId: webhook.id,
       eventId: envelope.id,
+      deliveryId,
       event: envelope.event,
       statusCode: null,
       error: errorMsg,
@@ -383,6 +402,7 @@ export async function deliverOutboundWebhook(
     success: delivered,
     webhookId: webhook.id,
     eventId: envelope.id,
+    deliveryId,
     event: envelope.event,
     statusCode: lastStatusCode,
     error: delivered ? null : lastError,
@@ -439,6 +459,7 @@ export async function dispatchOutboundWebhooksForUser(
       success: false,
       webhookId: matchingWebhooks[idx].id,
       eventId: "unknown",
+      deliveryId: "unknown",
       event,
       statusCode: null,
       error: r.reason instanceof Error ? r.reason.message : String(r.reason),

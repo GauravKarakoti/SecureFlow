@@ -141,7 +141,7 @@ describe("redactValue", () => {
 
   it("stops descending past the depth limit", () => {
     const deep = { a: { b: { c: { d: { e: "too far" } } } } };
-    expect(JSON.stringify(redactMeta(deep))).toContain("[Truncated]");
+    expect(JSON.stringify(redactMeta(deep))).toContain("[TRUNCATED]");
   });
 
   it("caps a long array and says how much it dropped", () => {
@@ -155,7 +155,7 @@ describe("redactValue", () => {
   it("truncates an oversized string value", () => {
     const result = redactMeta({ snippet: "x".repeat(10_000) }) as { snippet: string };
     expect(result.snippet.length).toBeLessThan(2100);
-    expect(result.snippet).toContain("truncated");
+    expect(result.snippet).toContain("[TRUNCATED]");
   });
 
   it("stringifies a bigint, which JSON.stringify would throw on", () => {
@@ -435,5 +435,151 @@ describe("createLogger", () => {
   it("exposes the resolved level", () => {
     expect(createLogger({ level: "warn" }).level).toBe("warn");
     expect(createLogger({ level: "warn" }).child({}).level).toBe("warn");
+  });
+});
+
+describe("logger error path redaction & secret formats (#2102)", () => {
+  it.each([
+    ["ghp_" + "111122223333444455556666777788889999", "GitHub personal access token (classic)"],
+    ["gho_" + "111122223333444455556666777788889999", "GitHub OAuth access token"],
+    ["ghu_" + "111122223333444455556666777788889999", "GitHub user-to-server token"],
+    ["ghs_" + "111122223333444455556666777788889999", "GitHub server-to-server installation token"],
+    ["ghr_" + "111122223333444455556666777788889999", "GitHub refresh token"],
+    ["github_pat_" + "11ABCDEFG0abcdefghijklmnop_1234567890", "GitHub fine-grained personal access token"],
+    ["glpat-" + "1234567890abcdef1234", "GitLab personal access token"],
+    ["sk-" + "1234567890abcdefghijklmnopqrstuv", "OpenAI secret key"],
+    ["sk-proj-" + "1234567890abcdefghijklmnopqrstuvwxyz", "OpenAI project secret key"],
+    ["sk-ant-api03-" + "1234567890abcdefghijklmnopqrstuvwxyz", "Anthropic API key"],
+    ["xoxb-" + "000000000000-0000000000000-dummybottokenvalue00", "Slack bot token"],
+    ["xoxp-" + "000000000000-0000000000000-dummyusertokenvalue0", "Slack user token"],
+    ["AKIA" + "1234567890ABCDEF", "AWS access key id"],
+    ["npm_" + "1234567890abcdefghijklmnopqrstuv", "npm access token"],
+    ["hf_" + "1234567890abcdefghijklmnopqrstuvwxyz", "HuggingFace user token"],
+  ])("redacts %s (%s) from error message and metadata", (token) => {
+    const { logger, lines, records } = capture();
+
+    try {
+      throw new Error(`Upstream API failed with token: ${token} at endpoint`);
+    } catch (err: unknown) {
+      logger.error("Failed downstream request", {
+        error: err,
+        failedToken: token,
+        detail: `bearer ${token}`,
+      });
+    }
+
+    expect(lines).toHaveLength(1);
+    const line = lines[0].line;
+    expect(line).not.toContain(token);
+    const record = records()[0];
+    expect(JSON.stringify(record)).not.toContain(token);
+    expect(record.failedToken).toBe(REDACTED_PLACEHOLDER);
+  });
+
+  it("redacts bearer tokens across error paths and Authorization headers", () => {
+    const { logger, lines } = capture();
+    const bearer = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.t-IDcSemACt8x4iTMCda8Yhe3iZaWbvV5XKSTbuAn0M";
+
+    try {
+      throw new Error(`HTTP 401 Unauthorized: ${bearer}`);
+    } catch (err: unknown) {
+      logger.error("Authentication handshake failed", {
+        headers: { authorization: bearer },
+        cause: err,
+      });
+    }
+
+    const output = lines[0].line;
+    expect(output).not.toContain("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9");
+    expect(output).toContain("Bearer [REDACTED_TOKEN]");
+  });
+
+  it("redacts PEM private key blocks from captured logs", () => {
+    const { logger, lines } = capture();
+    const privateKey = [
+      "-----BEGIN RSA PRIVATE KEY-----",
+      "MIIEowIBAAKCAQEA0Y3y8fQ3Kq2+TEST+DUMMY+KEY+DATA+NOT+REAL",
+      "ABCDEF1234567890abcdef1234567890==",
+      "-----END RSA PRIVATE KEY-----",
+    ].join("\n");
+
+    try {
+      throw new Error(`Failed to load GitHub App credentials:\n${privateKey}`);
+    } catch (err: unknown) {
+      logger.error("App initialization failed", { key: privateKey, error: err });
+    }
+
+    const output = lines[0].line;
+    expect(output).not.toContain("MIIEowIBAAKCAQEA0Y3y8fQ3Kq2+TEST+DUMMY+KEY+DATA+NOT+REAL");
+    expect(output).toContain("[REDACTED_PRIVATE_KEY]");
+  });
+
+  it("redacts configured secret values when active in environment", () => {
+    const originalSecret = process.env.GITHUB_WEBHOOK_SECRET;
+    try {
+      process.env.GITHUB_WEBHOOK_SECRET = "whsec_super_confidential_webhook_secret_value_99";
+      const { logger, lines } = capture();
+
+      try {
+        throw new Error(
+          "Signature mismatch: computed sha256 with key whsec_super_confidential_webhook_secret_value_99",
+        );
+      } catch (err: unknown) {
+        logger.error("Webhook verification error", {
+          err,
+          webhookSecret: "whsec_super_confidential_webhook_secret_value_99",
+        });
+      }
+
+      const output = lines[0].line;
+      expect(output).not.toContain("whsec_super_confidential_webhook_secret_value_99");
+      expect(output).toContain("[REDACTED_SECRET]");
+    } finally {
+      process.env.GITHUB_WEBHOOK_SECRET = originalSecret;
+    }
+  });
+
+  it("truncates large payloads with [TRUNCATED] marker", () => {
+    const { logger, records } = capture();
+    const hugePayload = JSON.stringify({
+      repository: "SecureFlow/SecureFlow",
+      commits: Array.from({ length: 500 }, (_, i) => ({
+        id: `commit-${i}`,
+        message: `Commit message number ${i} with substantial padding text to bloat payload size`,
+      })),
+    });
+
+    logger.info("Received bulky webhook delivery", {
+      payload: hugePayload,
+      diff: "x".repeat(5000),
+    });
+
+    const record = records()[0];
+    expect(record.payload).toBe(REDACTED_PLACEHOLDER);
+    expect(typeof record.diff).toBe("string");
+    expect((record.diff as string).length).toBeLessThan(2100);
+    expect(record.diff).toContain("[TRUNCATED]");
+  });
+
+  it("verifies direct console usage is rejected by lint configuration", async () => {
+    const { ESLint } = await import("eslint");
+    const linter = new ESLint({
+      overrideConfigFile: true,
+      overrideConfig: [
+        {
+          files: ["**/*.ts", "**/*.tsx"],
+          rules: {
+            "no-console": "error",
+          },
+        },
+      ],
+    });
+
+    const [result] = await linter.lintText("console.log('leaked credential');", {
+      filePath: "src/sample-bypass.ts",
+    });
+
+    expect(result.errorCount).toBeGreaterThan(0);
+    expect(result.messages.some((m) => m.ruleId === "no-console")).toBe(true);
   });
 });

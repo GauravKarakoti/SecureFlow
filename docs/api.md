@@ -19,7 +19,9 @@ This document is a deep dive on selected HTTP routes under `src/app/api/`, inclu
    - [Asynchronous SBOM Scan — `POST /api/sbom/scan`](#6-asynchronous-sbom-scan--apisbomscan)
    - [SBOM Scan Status — `GET /api/sbom/scan/status/[jobId]`](#7-sbom-scan-status--apisbomscanstatusjobid)
    - [Real-Time Voice Alerts Stream — `GET /api/voice-alerts/stream`](#8-real-time-voice-alerts-stream--apivoice-alertsstream)
-   - [System Health Check — `GET /api/health`](#9-system-health-check--apihealth)
+   - [Liveness Probe — `GET /api/health`](#9-liveness-probe--apihealth)
+   - [Readiness Probe — `GET /api/ready`](#10-readiness-probe--apiready)
+   - [Authenticated Component Status — `GET /api/status`](#11-authenticated-component-status--apistatus)
    - [Paginated Findings List — `GET /api/findings`](#10-paginated-findings-list--apifindings)
    - [Paginated Audit Log — `GET /api/audit`](#11-paginated-audit-log--apiaudit)
 6. [Type Reference](#type-reference)
@@ -315,16 +317,16 @@ The `X-Hub-Signature-256` header must be `sha256=` + the hex HMAC of the raw req
 
 #### Events handled
 
-| `X-GitHub-Event`            | `action`                            | Behavior                                                                                                |
-| --------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `pull_request`              | `opened`, `synchronize`, `reopened` | Full scan pipeline (below).                                                                             |
-| `pull_request`              | `closed`                            | Records merge/closure state for leaderboard scoring. No scan.                                           |
-| `merge_group`               | `checks_requested`                  | Merge queue evaluation: reuses PR scan result if diff unchanged or runs fast combined scan.             |
-| `installation`              | `created`                           | Links the installer's GitHub account (via `sender.id`) and bulk-inserts selected repos in chunks of 50. |
-| `installation_repositories` | `added`                             | Inserts newly-added repos for an existing installation.                                                 |
-| `check_run`                 | `rerequested`                       | Enqueues scan job for attached PR(s) and updates the existing check run. Foreign checks are ignored.    |
-| `check_suite`               | `rerequested`                       | Enqueues scan job for attached PR(s). Foreign check suites are ignored.                                 |
-| _(anything else)_           | —                                   | Returns `200 { "message": "Event not tracked" }`.                                                       |
+| `X-GitHub-Event`            | `action`                                                | Behavior                                                                                                                       |
+| --------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `pull_request`              | `opened`, `synchronize`, `reopened`, `ready_for_review` | Full scan pipeline (skips draft PRs when `skipDrafts` is enabled and PRs carrying `skip-secureflow` with a neutral check run). |
+| `pull_request`              | `closed`                                                | Records merge/closure state for leaderboard scoring. No scan.                                                                  |
+| `merge_group`               | `checks_requested`                                      | Merge queue evaluation: reuses PR scan result if diff unchanged or runs fast combined scan.                                    |
+| `installation`              | `created`                                               | Links the installer's GitHub account (via `sender.id`) and bulk-inserts selected repos in chunks of 50.                        |
+| `installation_repositories` | `added`                                                 | Inserts newly-added repos for an existing installation.                                                                        |
+| `check_run`                 | `rerequested`                                           | Enqueues scan job for attached PR(s) and updates the existing check run. Foreign checks are ignored.                           |
+| `check_suite`               | `rerequested`                                           | Enqueues scan job for attached PR(s). Foreign check suites are ignored.                                                        |
+| _(anything else)_           | —                                                       | Returns `200 { "message": "Event not tracked" }`.                                                                              |
 
 #### Payload schema (validated subset)
 
@@ -338,6 +340,8 @@ SecureFlow uses a Zod schema that's intentionally permissive (`.passthrough()`) 
     number: number;
     title?: string;
     state?: string;
+    draft?: boolean;
+    labels?: Array<{ name: string }>;
     merged?: boolean;
     merged_at?: string | null;
     head?: { sha: string };
@@ -437,9 +441,10 @@ For a tracked `pull_request` event, the handler:
 
 Repositories with **Publish findings to GitHub Code Scanning** opted in push scan results directly to GitHub's **Security → Code scanning alerts** tab:
 
-- **Format**: SARIF 2.1.0 (gzipped JSON), generated via `buildSarifDocument`.
-- **Tool driver**: `SecureFlow` with deterministic rule IDs (`ruleIdFor`) and stable partial fingerprints (`secureflow/finding/v1`) to prevent alert duplication across commit scans.
+- **Format**: SARIF 2.1.0 (gzipped JSON), generated via `buildSarifDocument` (`$schema`: `https://json.schemastore.org/sarif-2.1.0.json`).
+- **Tool driver**: `SecureFlow` with deterministic rule IDs (`ruleIdFor`), severity level mapping (`CRITICAL`/`HIGH` → `error`, `MEDIUM` → `warning`, `LOW` → `note`), masked code snippets (`region.snippet.text`), originating policy metadata (`properties.policy`), and stable partial fingerprints (`secureflow/finding/v1`) to prevent alert duplication across commit scans.
 - **Secret Redaction**: Finding messages, snippets, and descriptions pass through `maskFindingText`, ensuring raw API keys and secrets are replaced with `[REDACTED_BY_THE_PROFESSOR]`.
+- **CLI Export**: Local scans can also emit the same SARIF 2.1.0 structure to disk with `npx secureflow scan --format sarif -o results.sarif`.
 - **Fault-tolerance**: Failures due to missing GitHub App permissions (`security_events: write`) or disabled Advanced Security (403/404) do not fail the scan check run; a warning is persisted to `Repository.codeScanningWarning` and displayed on the repository card in Settings.
 
 #### Required environment variables
@@ -1074,19 +1079,73 @@ eventSource.onerror = (err) => {
 
 ---
 
-### 9. System Health Check — `GET /api/health`
+### 9. Liveness Probe — `GET /api/health`
 
-Performs readiness and dependency health checks (PostgreSQL connectivity, Redis connection if configured, and Groq LLM availability). Used for container `HEALTHCHECK` and Kubernetes liveness/readiness probes.
+Lightweight liveness probe for Docker (`HEALTHCHECK`), `docker-compose`, and Kubernetes `livenessProbe`. Confirms only that the Node.js/Next.js HTTP server process is responsive, with zero dependency checks.
 
 - **URL**: `/api/health`
 - **Method**: `GET`
-- **Authentication**: None required (public monitoring probe). Signed-in admins receive additional component diagnostics without sensitive secrets.
+- **Authentication**: Excluded (public liveness probe, exempt from rate limiting).
+
+#### Response: Alive (`200 OK`)
+
+```json
+{
+  "status": "ok"
+}
+```
+
+---
+
+### 10. Readiness Probe — `GET /api/ready`
+
+Lightweight readiness probe for Kubernetes `readinessProbe` and Docker Compose. Verifies that required environment variables (`DATABASE_URL` and `AUTH_SECRET`, supporting `*_FILE` mounted secrets) are present and executes a cheap `SELECT 1` database check via Prisma with a 5-second timeout.
+
+- **URL**: `/api/ready`
+- **Method**: `GET`
+- **Authentication**: Excluded (public readiness probe, exempt from rate limiting).
+
+#### Response: Ready (`200 OK`)
+
+```json
+{
+  "status": "ready",
+  "checks": {
+    "env": "ok",
+    "database": "ok"
+  }
+}
+```
+
+#### Response: Not Ready (`503 Service Unavailable`)
+
+Returned when PostgreSQL is unreachable or required environment variables are missing:
+
+```json
+{
+  "status": "not_ready",
+  "checks": {
+    "env": "ok",
+    "database": "error"
+  }
+}
+```
+
+> 🛡️ **Security Safeguard**: Neither `/api/health` nor `/api/ready` ever exposes secrets, environment values, package versions, hostnames, driver stack traces, or database connection strings.
+
+---
+
+### 11. Authenticated Component Status — `GET /api/status`
+
+Performs per-component diagnostics (PostgreSQL connectivity, Redis connection if configured, and Groq LLM availability) for the `/dashboard/status` UI.
+
+- **URL**: `/api/status`
+- **Method**: `GET`
+- **Authentication**: Required (NextAuth session; returns `401 Unauthorized` when unauthenticated).
 - **Query parameters**:
-  - `stream` (optional boolean): When `true` (or when `Accept: text/event-stream` is requested), opens a Server-Sent Events stream emitting health updates every 10 seconds.
+  - `stream` (optional boolean): When `true` (or when `Accept: text/event-stream` is requested), opens a Server-Sent Events stream emitting status updates every 10 seconds.
 
 #### Response: Healthy (`200 OK`)
-
-Returned when all critical infrastructure dependencies are operational:
 
 ```json
 {
@@ -1115,8 +1174,6 @@ Returned when all critical infrastructure dependencies are operational:
 
 #### Response: Unhealthy / Outage (`503 Service Unavailable`)
 
-Returned when any required dependency (such as PostgreSQL) is unreachable or down:
-
 ```json
 {
   "status": "down",
@@ -1141,8 +1198,6 @@ Returned when any required dependency (such as PostgreSQL) is unreachable or dow
   ]
 }
 ```
-
-> 🛡️ **Security Safeguard**: Internal driver error messages and connection strings are stripped from anonymous health responses to prevent information leakage to unauthenticated probes.
 
 ---
 

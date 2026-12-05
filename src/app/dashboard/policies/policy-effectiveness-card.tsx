@@ -58,7 +58,8 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
   useEffect(() => {
     // Only fetch if initialData is not provided or period has changed
     if (!initialData || period !== initialData.periodDays) {
-      loadData(period);
+      // Deferred so the effect itself does not set state synchronously.
+      queueMicrotask(() => loadData(period));
     }
   }, [period, initialData, loadData]);
 
@@ -74,12 +75,12 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
   });
 
   return (
-    <Card className="glass-card border-white/10 bg-black/40">
+    <Card className="glass-card border-white/10 bg-black/40 min-w-0 overflow-hidden">
       <CardHeader className="pb-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <BarChart3 className="w-5 h-5 text-primary" />
+              <BarChart3 className="w-5 h-5 text-primary" aria-hidden="true" />
               <CardTitle className="text-xl font-bold">Policy Effectiveness Report</CardTitle>
             </div>
             <CardDescription className="mt-1">
@@ -99,11 +100,13 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                 <button
                   key={d}
                   type="button"
+                  aria-pressed={period === d}
+                  data-active={period === d}
                   onClick={() => setPeriod(d)}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                  className={`px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-medium rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     period === d
                       ? "bg-primary text-primary-foreground shadow"
-                      : "text-muted-foreground hover:text-white"
+                      : "text-muted-foreground hover:text-foreground"
                   }`}
                   data-testid={`period-btn-${d}`}
                 >
@@ -117,14 +120,14 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
               variant="outline"
               size="sm"
               asChild
-              className="border-white/10 hover:bg-white/10 gap-1.5"
+              className="border-white/10 hover:bg-white/10 gap-1.5 min-h-[44px]"
             >
               <a
                 href={`/api/policies/effectiveness/export?days=${period}`}
                 download={`policy-effectiveness-report-${period}d.csv`}
                 data-testid="export-csv-btn"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4" aria-hidden="true" />
                 Export CSV
               </a>
             </Button>
@@ -148,23 +151,28 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
             </div>
             <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-rose-400">Noisy Policies</p>
-                <AlertTriangle className="w-4 h-4 text-rose-400" />
+                <p className="text-xs font-medium text-rose-800 dark:text-rose-400">
+                  Noisy Policies
+                </p>
+                <AlertTriangle
+                  className="w-4 h-4 text-rose-700 dark:text-rose-400"
+                  aria-hidden="true"
+                />
               </div>
               <p
-                className="text-2xl font-bold text-rose-300 mt-1"
+                className="text-2xl font-bold text-rose-900 dark:text-rose-300 mt-1"
                 data-testid="metric-noisy-policies"
               >
                 {summary.noisyPolicies}
               </p>
             </div>
-            <div className="p-3 rounded-lg bg-zinc-500/10 border border-zinc-500/20">
+            <div className="p-3 rounded-lg bg-muted/50 border border-border">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-zinc-400">Inactive Policies</p>
-                <Clock className="w-4 h-4 text-zinc-400" />
+                <p className="text-xs font-medium text-muted-foreground">Inactive Policies</p>
+                <Clock className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
               </div>
               <p
-                className="text-2xl font-bold text-zinc-300 mt-1"
+                className="text-2xl font-bold text-foreground mt-1"
                 data-testid="metric-inactive-policies"
               >
                 {summary.inactivePolicies}
@@ -172,11 +180,16 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
             </div>
             <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-emerald-400">Healthy Policies</p>
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <p className="text-xs font-medium text-emerald-800 dark:text-emerald-400">
+                  Healthy Policies
+                </p>
+                <CheckCircle2
+                  className="w-4 h-4 text-emerald-700 dark:text-emerald-400"
+                  aria-hidden="true"
+                />
               </div>
               <p
-                className="text-2xl font-bold text-emerald-300 mt-1"
+                className="text-2xl font-bold text-emerald-900 dark:text-emerald-300 mt-1"
                 data-testid="metric-healthy-policies"
               >
                 {summary.healthyPolicies}
@@ -193,23 +206,26 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
             <Input
               type="text"
               placeholder="Filter policies by name or keyword..."
+              aria-label="Filter policies by name or keyword"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-black/30 border-white/10 text-sm"
+              className="bg-black/30 border-white/10 text-sm min-h-[44px]"
               data-testid="policy-search-input"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 self-end sm:self-auto">
-            <Filter className="w-4 h-4 text-muted-foreground" />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Filter className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
             <span className="text-xs text-muted-foreground mr-1">Status:</span>
             {(["ALL", "noisy", "inactive", "healthy"] as const).map((status) => (
               <Button
                 key={status}
                 variant={statusFilter === status ? "secondary" : "ghost"}
                 size="sm"
+                aria-pressed={statusFilter === status}
+                data-active={statusFilter === status}
                 onClick={() => setStatusFilter(status)}
-                className="h-7 text-xs px-2.5"
+                className="min-h-[44px] min-w-[44px] text-xs px-3"
                 data-testid={`filter-status-${status}`}
               >
                 {status === "ALL" ? "All" : status.charAt(0).toUpperCase() + status.slice(1)}
@@ -221,7 +237,7 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
         {/* Loading state */}
         {loading && (
           <div className="flex flex-col items-center justify-center p-12 text-muted-foreground">
-            <Loader2 className="w-6 h-6 animate-spin mb-2" />
+            <Loader2 className="w-6 h-6 animate-spin mb-2" aria-hidden="true" />
             <p className="text-sm">Calculating policy effectiveness metrics...</p>
           </div>
         )}
@@ -229,14 +245,17 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
         {/* Error state */}
         {!loading && error && (
           <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center gap-2">
-            <ShieldAlert className="w-5 h-5 flex-shrink-0" />
+            <ShieldAlert className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* Table content */}
+        {/* Table content — horizontally scrollable on narrow viewports */}
         {!loading && !error && (
-          <div className="rounded-lg border border-white/10 overflow-hidden">
+          <div
+            className="rounded-lg border border-white/10 overflow-x-auto"
+            data-testid="policy-effectiveness-table"
+          >
             <Table>
               <TableHeader className="bg-white/[0.02]">
                 <TableRow className="border-white/10 hover:bg-transparent">
@@ -280,31 +299,31 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                       <TableCell>
                         {p.status === "noisy" && (
                           <span
-                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30"
+                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold bg-rose-500/15 text-rose-800 dark:text-rose-400 border border-rose-500/30"
                             role="status"
                             data-testid={`badge-status-${p.policyId}`}
                           >
-                            <AlertTriangle className="w-3 h-3" />
+                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                             Noisy
                           </span>
                         )}
                         {p.status === "inactive" && (
                           <span
-                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold bg-zinc-500/15 text-zinc-400 border border-zinc-500/30"
+                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold bg-muted text-muted-foreground border border-border"
                             role="status"
                             data-testid={`badge-status-${p.policyId}`}
                           >
-                            <Clock className="w-3 h-3" />
+                            <Clock className="w-3 h-3" aria-hidden="true" />
                             Inactive
                           </span>
                         )}
                         {p.status === "healthy" && (
                           <span
-                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border border-emerald-500/30"
                             role="status"
                             data-testid={`badge-status-${p.policyId}`}
                           >
-                            <CheckCircle2 className="w-3 h-3" />
+                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                             Healthy
                           </span>
                         )}
@@ -320,9 +339,9 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                             <span
                               className={`font-semibold text-xs ${
                                 p.falsePositiveRate >= 50
-                                  ? "text-rose-400"
+                                  ? "text-rose-700 dark:text-rose-400"
                                   : p.falsePositiveRate > 20
-                                    ? "text-amber-400"
+                                    ? "text-amber-700 dark:text-amber-400"
                                     : "text-muted-foreground"
                               }`}
                             >
@@ -363,12 +382,13 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
 
         {/* Documentation / Legend footnote */}
         <div className="flex items-start gap-2 pt-2 text-xs text-muted-foreground border-t border-white/5">
-          <Info className="w-4 h-4 flex-shrink-0 text-muted-foreground mt-0.5" />
+          <Info className="w-4 h-4 flex-shrink-0 text-muted-foreground mt-0.5" aria-hidden="true" />
           <p>
             <strong className="text-foreground">Thresholds:</strong> Policies are classified as{" "}
-            <span className="text-rose-400 font-medium">Noisy</span> if their false-positive rate is
-            &ge;50% with at least 3 findings. Policies with 0 recorded findings in the period are
-            labeled <span className="text-zinc-400 font-medium">Inactive</span>. Formula injection
+            <span className="text-rose-800 dark:text-rose-400 font-medium">Noisy</span> if their
+            false-positive rate is &ge;50% with at least 3 findings. Policies with 0 recorded
+            findings in the period are labeled{" "}
+            <span className="text-muted-foreground font-medium">Inactive</span>. Formula injection
             mitigation applies to all exported CSV rows.
           </p>
         </div>

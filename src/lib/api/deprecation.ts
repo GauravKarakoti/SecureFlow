@@ -18,13 +18,13 @@ export interface DeprecationOptions {
   successorUrl?: string;
   /**
    * Additional Link header relations or documentation links.
-   * e.g., 'https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/api-versioning.md'
+   * e.g., 'https://secureflow-docs.netlify.app/api-versioning'
    */
   policyUrl?: string;
 }
 
 export const DEFAULT_API_VERSIONING_POLICY_URL =
-  "https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/api-versioning.md";
+  "https://secureflow-docs.netlify.app/api-versioning";
 
 /**
  * Formats a Date into IMF-fixdate (RFC 7231 / RFC 8594 / HTTP date).

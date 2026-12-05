@@ -159,10 +159,10 @@ export default function OnboardingChecklist({
           <Button
             size="sm"
             variant="default"
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             Install App
-            <ExternalLink className="w-3.5 h-3.5" />
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           </Button>
         </Link>
       ) : null,
@@ -182,9 +182,9 @@ export default function OnboardingChecklist({
             variant="outline"
             onClick={onSyncRepositories}
             disabled={isSyncing}
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
             {isSyncing ? "Syncing..." : "Sync Repositories"}
           </Button>
         ) : (
@@ -192,10 +192,10 @@ export default function OnboardingChecklist({
             <Button
               size="sm"
               variant="outline"
-              className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+              className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
             >
               Select Repositories
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </Button>
           </Link>
         )
@@ -210,27 +210,27 @@ export default function OnboardingChecklist({
       fixHref: "/admin/webhooks",
       fixLabel: "Webhook Deliveries",
       action: (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant={isWebhookReceived ? "ghost" : "outline"}
             onClick={handleSendTestEvent}
             disabled={isSendingTest}
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
-            <Send className={`w-3.5 h-3.5 ${isSendingTest ? "animate-spin" : ""}`} />
+            <Send className={`w-3.5 h-3.5 ${isSendingTest ? "animate-spin" : ""}`} aria-hidden="true" />
             {isSendingTest ? "Testing..." : "Send Test Event"}
           </Button>
           <Link
             href="/admin/webhooks"
-            className="text-xs text-muted-foreground hover:text-white underline font-medium"
+            className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
           >
             Deliveries
           </Link>
           {!isWebhookReceived && (
             <Link
               href="/docs/runbook.md#1-webhook-deliveries-failing"
-              className="text-xs text-muted-foreground hover:text-white underline font-medium"
+              className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
             >
               Docs
             </Link>
@@ -251,10 +251,10 @@ export default function OnboardingChecklist({
           <Button
             size="sm"
             variant="outline"
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             Configure Policies
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Button>
         </Link>
       ) : null,
@@ -272,10 +272,10 @@ export default function OnboardingChecklist({
           <Button
             size="sm"
             variant="outline"
-            className="text-xs font-bold uppercase h-8 gap-1.5 cursor-pointer"
+            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
             View Scans
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Button>
         </Link>
       ) : null,
@@ -299,11 +299,17 @@ export default function OnboardingChecklist({
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/20 text-primary text-[11px] font-bold font-mono tracking-wider uppercase">
-                <Sparkles className="w-3 h-3" /> Quick Setup
+                <Sparkles className="w-3 h-3" aria-hidden="true" /> Quick Setup
               </span>
               <Badge variant="outline" className="text-xs font-mono">
                 {completedCount} of {checklistItems.length} Complete
               </Badge>
+              <Link
+                href="/setup"
+                className="text-xs text-primary hover:underline font-medium inline-flex items-center gap-1"
+              >
+                Check setup
+              </Link>
             </div>
             <CardTitle className="text-xl font-headline font-bold">
               Get Started with SecureFlow
@@ -319,39 +325,49 @@ export default function OnboardingChecklist({
             variant="ghost"
             onClick={handleDismiss}
             aria-label="Dismiss checklist"
-            className="h-8 w-8 text-muted-foreground hover:text-white"
+            className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </Button>
         </div>
 
         {/* Progress Bar */}
         <div className="pt-2">
-          <Progress value={progressPercent} className="h-1.5 bg-primary/20" />
+          <Progress
+            value={progressPercent}
+            aria-label={`Onboarding setup progress: ${completedCount} of ${checklistItems.length} complete`}
+            className="h-1.5 bg-primary/20"
+          />
         </div>
       </CardHeader>
 
       <CardContent className="space-y-4 pt-1">
         {/* Permissions warning banner (#2101) */}
-        {(status.permissionsValid === false || (status.extraPermissions && status.extraPermissions.length > 0)) && (
+        {(status.permissionsValid === false ||
+          (status.extraPermissions && status.extraPermissions.length > 0)) && (
           <div
             className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 transition-all ${
               status.permissionsValid === false
-                ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
-                : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                ? "bg-rose-500/10 border-rose-500/30 text-rose-900 dark:text-rose-200"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200"
             }`}
             data-testid="checklist-permissions-warning"
           >
             <AlertCircle
               className={`w-4 h-4 shrink-0 mt-0.5 ${
-                status.permissionsValid === false ? "text-rose-400" : "text-amber-400"
+                status.permissionsValid === false
+                  ? "text-rose-700 dark:text-rose-400"
+                  : "text-amber-700 dark:text-amber-400"
               }`}
+              aria-hidden="true"
             />
             <div className="space-y-1 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <p
                   className={`font-semibold ${
-                    status.permissionsValid === false ? "text-rose-200" : "text-amber-200"
+                    status.permissionsValid === false
+                      ? "text-rose-950 dark:text-rose-200"
+                      : "text-amber-950 dark:text-amber-200"
                   }`}
                 >
                   {status.permissionsValid === false
@@ -366,12 +382,18 @@ export default function OnboardingChecklist({
                 </Link>
               </div>
               {status.missingPermissions && status.missingPermissions.length > 0 && (
-                <p className="text-[11px] leading-relaxed text-rose-300/90" data-testid="missing-permissions-text">
+                <p
+                  className="text-[11px] leading-relaxed text-rose-800 dark:text-rose-300"
+                  data-testid="missing-permissions-text"
+                >
                   Missing: {status.missingPermissions.join(", ")}
                 </p>
               )}
               {status.extraPermissions && status.extraPermissions.length > 0 && (
-                <p className="text-[11px] leading-relaxed text-amber-300/90" data-testid="extra-permissions-text">
+                <p
+                  className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300"
+                  data-testid="extra-permissions-text"
+                >
                   Excess granted: {status.extraPermissions.join(", ")}
                 </p>
               )}
@@ -384,15 +406,21 @@ export default function OnboardingChecklist({
           <div
             className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 transition-all ${
               testResult.success
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                : "bg-red-500/10 border-red-500/30 text-red-300"
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200"
+                : "bg-red-500/10 border-red-500/30 text-red-900 dark:text-red-200"
             }`}
             data-testid="test-event-result"
           >
             {testResult.success ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+              <CheckCircle2
+                className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700 dark:text-emerald-400"
+                aria-hidden="true"
+              />
             ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+              <AlertCircle
+                className="w-4 h-4 shrink-0 mt-0.5 text-red-700 dark:text-red-400"
+                aria-hidden="true"
+              />
             )}
             <div className="space-y-1 flex-1">
               <p className="font-semibold">
@@ -431,7 +459,7 @@ export default function OnboardingChecklist({
                   <div className="flex items-center gap-2">
                     <p
                       className={`text-sm font-semibold ${
-                        item.isComplete ? "text-foreground line-through opacity-75" : "text-white"
+                        item.isComplete ? "text-foreground line-through opacity-75" : "text-foreground"
                       }`}
                     >
                       {item.title}
@@ -455,7 +483,7 @@ export default function OnboardingChecklist({
                 {item.isComplete && (
                   <Link
                     href={item.fixHref}
-                    className="text-xs text-muted-foreground hover:text-white underline font-medium"
+                    className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
                   >
                     View
                   </Link>

@@ -57,6 +57,7 @@ export type EmittableLevel = Exclude<LogLevel, "silent">;
 const REDACTED_KEY_PATTERNS = [
   "password",
   "passwd",
+  "pwd",
   "secret",
   "token",
   "apikey",
@@ -69,16 +70,23 @@ const REDACTED_KEY_PATTERNS = [
   "signature",
   "privatekey",
   "private_key",
+  "webhooksecret",
+  "webhook_secret",
+  "clientsecret",
+  "client_secret",
   "connectionstring",
   "connection_string",
   "database_url",
   "databaseurl",
   "email",
   "codesnippet",
+  "code_snippet",
   "patch",
+  "payload",
 ] as const;
 
 export const REDACTED_PLACEHOLDER = "[REDACTED]";
+export const TRUNCATED_MARKER = "[TRUNCATED]";
 
 /** Longest single string value written to a record. */
 const MAX_VALUE_LENGTH = 2000;
@@ -137,7 +145,7 @@ export function redactValue(value: unknown, depth: number = 0, seen?: WeakSet<ob
   if (typeof value === "string") {
     const scrubbed = scrubCredentials(sanitizeLogValue(value));
     return scrubbed.length > MAX_VALUE_LENGTH
-      ? `${scrubbed.slice(0, MAX_VALUE_LENGTH)}… (truncated)`
+      ? `${scrubbed.slice(0, MAX_VALUE_LENGTH)}… [TRUNCATED]`
       : scrubbed;
   }
 
@@ -156,7 +164,7 @@ export function redactValue(value: unknown, depth: number = 0, seen?: WeakSet<ob
     };
   }
 
-  if (depth >= MAX_DEPTH) return "[Truncated]";
+  if (depth >= MAX_DEPTH) return TRUNCATED_MARKER;
 
   const tracker = seen ?? new WeakSet<object>();
   if (typeof value === "object") {
@@ -235,7 +243,7 @@ export function buildRecord(
     timestamp: now().toISOString(),
     level: level.toUpperCase(),
     message:
-      text.length > MAX_MESSAGE_LENGTH ? `${text.slice(0, MAX_MESSAGE_LENGTH)}… (truncated)` : text,
+      text.length > MAX_MESSAGE_LENGTH ? `${text.slice(0, MAX_MESSAGE_LENGTH)}… [TRUNCATED]` : text,
     ...redactMeta(context),
     ...redactMeta(meta),
   };

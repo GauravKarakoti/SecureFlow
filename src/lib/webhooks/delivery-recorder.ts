@@ -23,14 +23,20 @@ export const WEBHOOK_REASON_CODES = {
   DUPLICATE: "DUPLICATE",
   SUPERSEDED_SCAN: "SUPERSEDED_SCAN",
   DRAFT_PR: "DRAFT_PR",
+  LABEL_SKIPPED: "LABEL_SKIPPED",
   AUTHOR_SKIPPED: "AUTHOR_SKIPPED",
   REPO_DISABLED: "REPO_DISABLED",
   METADATA_ONLY: "METADATA_ONLY",
   UNKNOWN_USER: "UNKNOWN_USER",
   NO_REPOSITORIES: "NO_REPOSITORIES",
   NO_DIFF_CHANGES: "NO_DIFF_CHANGES",
+  NON_DEFAULT_BRANCH: "NON_DEFAULT_BRANCH",
+  BRANCH_DELETED: "BRANCH_DELETED",
+  POST_MERGE_DISABLED: "POST_MERGE_DISABLED",
+  DIFF_ALREADY_SCANNED: "DIFF_ALREADY_SCANNED",
 
   // Rejected (Errors / Invalid requests)
+  IP_NOT_ALLOWED: "IP_NOT_ALLOWED",
   BAD_SIGNATURE: "BAD_SIGNATURE",
   MISSING_SIGNATURE: "MISSING_SIGNATURE",
   MISSING_DELIVERY_ID: "MISSING_DELIVERY_ID",
@@ -38,6 +44,7 @@ export const WEBHOOK_REASON_CODES = {
   INVALID_PAYLOAD: "INVALID_PAYLOAD",
   MISSING_INSTALLATION: "MISSING_INSTALLATION",
   RATE_LIMITED: "RATE_LIMITED",
+  TOKEN_BUDGET_PAUSED: "TOKEN_BUDGET_PAUSED",
   INTERNAL_ERROR: "INTERNAL_ERROR",
   SCAN_FAILED: "SCAN_FAILED",
 } as const;
@@ -49,6 +56,7 @@ export interface RecordDeliveryInput {
   eventType: string;
   action?: string | null;
   repository?: string | null;
+  installationId?: string | number | null;
   outcome: WebhookOutcome;
   reasonCode: WebhookReasonCode;
   error?: string | null;
@@ -183,6 +191,13 @@ export function sanitizeRepository(repo?: string | null): string | null {
   return trimmed || null;
 }
 
+export function sanitizeInstallationId(installationId?: string | number | null): string | null {
+  if (installationId === null || installationId === undefined) return null;
+  const normalized = String(installationId).trim();
+  if (!normalized || normalized.length > 64) return null;
+  return normalized;
+}
+
 /**
  * Persist a compact record of a webhook delivery attempt or update an existing in-flight delivery.
  * Rate-limits writes to protect the database against denial-of-service floods.
@@ -194,6 +209,7 @@ export async function recordWebhookDelivery(input: RecordDeliveryInput): Promise
     eventType,
     action = null,
     repository = null,
+    installationId = null,
     outcome,
     reasonCode,
     error = null,
@@ -222,6 +238,7 @@ export async function recordWebhookDelivery(input: RecordDeliveryInput): Promise
 
   const cleanError = sanitizeDeliveryError(error);
   const cleanRepo = sanitizeRepository(repository);
+  const cleanInstallationId = sanitizeInstallationId(installationId);
 
   try {
     // If the delivery was already recorded as "queued" and is now completing ("scanned" or "ignored" or "rejected"),
@@ -240,6 +257,9 @@ export async function recordWebhookDelivery(input: RecordDeliveryInput): Promise
             reasonCode,
             action: action || existing.action,
             repository: cleanRepo || existing.repository,
+            ...(cleanInstallationId && !existing.installationId
+              ? { installationId: cleanInstallationId }
+              : {}),
             error: cleanError || existing.error,
           },
         });
@@ -254,6 +274,7 @@ export async function recordWebhookDelivery(input: RecordDeliveryInput): Promise
           eventType,
           action: action || null,
           repository: cleanRepo,
+          ...(cleanInstallationId ? { installationId: cleanInstallationId } : {}),
           outcome,
           reasonCode,
           error: cleanError,

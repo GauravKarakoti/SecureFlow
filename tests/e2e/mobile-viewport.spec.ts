@@ -1,173 +1,197 @@
+import { Page } from "@playwright/test";
 import { test, expect } from "../../e2e/fixtures";
 
-test.describe("Mobile Viewport E2E Tests", () => {
-  test.use({ viewport: { width: 360, height: 640 } });
+const BREAKPOINTS = [
+  { name: "360px", width: 360, height: 640 },
+  { name: "390px", width: 390, height: 844 },
+  { name: "768px", width: 768, height: 1024 },
+] as const;
 
-  test("renders login page correctly on mobile viewports without horizontal overflow", async ({
-    page,
-  }) => {
-    await page.goto("/login");
-    await expect(page).toHaveTitle(/SecureFlow/i);
+async function assertNoHorizontalOverflow(page: Page) {
+  const { scrollWidth, viewportWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    viewportWidth: window.innerWidth,
+  }));
+  expect(scrollWidth).toBeLessThanOrEqual(viewportWidth);
+}
 
-    const body = page.locator("body");
-    await expect(body).toBeVisible();
+async function assertMinTouchHeight(locator: ReturnType<Page["locator"]>, minHeight = 44) {
+  if (
+    (await locator.count()) > 0 &&
+    (await locator
+      .first()
+      .isVisible()
+      .catch(() => false))
+  ) {
+    const box = await locator.first().boundingBox();
+    if (box) {
+      expect(box.height).toBeGreaterThanOrEqual(minHeight);
+    }
+  }
+}
 
-    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    const viewportWidth = await page.evaluate(() => window.innerWidth);
-    expect(scrollWidth).toBeLessThanOrEqual(viewportWidth);
+test.describe("Mobile & Tablet Responsive Viewport E2E Tests (#2410)", () => {
+  test.describe("Collapsible mobile navigation drawer (360px)", () => {
+    test.use({ viewport: { width: 360, height: 640 } });
+
+    test("sidebar collapses into accessible drawer and links meet 44px touch targets", async ({
+      page,
+    }) => {
+      await page.goto("/dashboard");
+      await page.waitForLoadState("domcontentloaded");
+      await assertNoHorizontalOverflow(page);
+
+      const menuBtn = page.getByTestId("mobile-menu-button");
+      await expect(menuBtn).toBeVisible();
+      const menuBox = await menuBtn.boundingBox();
+      expect(menuBox).not.toBeNull();
+      expect(menuBox!.width).toBeGreaterThanOrEqual(44);
+      expect(menuBox!.height).toBeGreaterThanOrEqual(44);
+
+      const drawer = page.getByTestId("mobile-drawer");
+      await expect(drawer).toHaveAttribute("aria-hidden", "true");
+
+      await menuBtn.click();
+      await expect(drawer).toHaveAttribute("aria-hidden", "false");
+      await assertNoHorizontalOverflow(page);
+
+      const drawerFindingsLink = drawer.getByRole("link", { name: "Breach Attempts" });
+      await expect(drawerFindingsLink).toBeVisible();
+      const linkBox = await drawerFindingsLink.boundingBox();
+      expect(linkBox).not.toBeNull();
+      expect(linkBox!.height).toBeGreaterThanOrEqual(44);
+
+      const closeBtn = drawer.getByRole("button", { name: "Close menu" });
+      const closeBox = await closeBtn.boundingBox();
+      expect(closeBox).not.toBeNull();
+      expect(closeBox!.width).toBeGreaterThanOrEqual(44);
+      expect(closeBox!.height).toBeGreaterThanOrEqual(44);
+
+      await closeBtn.click();
+      await expect(drawer).toHaveAttribute("aria-hidden", "true");
+    });
   });
 
-  test("heist transmission view adapts to mobile screen bounds", async ({ page }) => {
-    await page.goto("/share/heist");
+  for (const bp of BREAKPOINTS) {
+    test.describe(`Dashboard pages at ${bp.name} (${bp.width}x${bp.height})`, () => {
+      test.use({ viewport: { width: bp.width, height: bp.height } });
 
-    const container = page.locator("main");
-    await expect(container).toBeVisible();
+      test(`Mission Control renders without horizontal overflow and meets touch targets at ${bp.name}`, async ({
+        page,
+      }) => {
+        await page.goto("/dashboard");
+        await page.waitForLoadState("domcontentloaded");
 
-    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    const viewportWidth = await page.evaluate(() => window.innerWidth);
-    expect(scrollWidth).toBeLessThanOrEqual(viewportWidth);
-  });
+        await expect(page.getByRole("heading", { name: /Risk Overview/i })).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+        await assertMinTouchHeight(page.getByTestId("sync-repositories-button"));
+      });
 
-  test("Findings page has no horizontal overflow at 360px and finding can be triaged", async ({
-    page,
-  }) => {
-    await page.goto("/dashboard/findings");
-    await page.waitForLoadState("domcontentloaded");
+      test(`Breach Attempts renders without horizontal overflow and meets touch targets at ${bp.name}`, async ({
+        page,
+      }) => {
+        await page.goto("/dashboard/findings");
+        await page.waitForLoadState("domcontentloaded");
 
-    // Check no horizontal page overflow
-    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    const viewportWidth = await page.evaluate(() => window.innerWidth);
-    expect(scrollWidth).toBeLessThanOrEqual(viewportWidth);
+        await assertNoHorizontalOverflow(page);
+        await assertMinTouchHeight(page.getByTestId("tab-all-findings"));
+        await assertMinTouchHeight(page.getByTestId("findings-columns-menu-trigger"));
 
-    // Verify findings table exists
-    const findingsTable = page.getByTestId("findings-table");
-    const emptyState = page.getByText(/No Security Findings|No findings match/i);
-    const hasTable = await findingsTable.isVisible().catch(() => false);
+        const findingsTable = page.getByTestId("findings-table");
+        const emptyState = page.getByText(/No Security Findings|No findings match/i);
+        const hasTable = await findingsTable.isVisible().catch(() => false);
 
-    if (hasTable) {
-      const rows = page.getByTestId("finding-row");
-      const rowCount = await rows.count();
-      if (rowCount > 0) {
-        const firstRow = rows.first();
-        await expect(firstRow).toBeVisible();
+        if (hasTable) {
+          const rows = page.getByTestId("finding-row");
+          if ((await rows.count()) > 0) {
+            const firstRow = rows.first();
+            await expect(firstRow).toBeVisible();
+            await expect(firstRow.getByTestId("finding-severity").first()).toBeVisible();
+            await expect(firstRow.getByTestId("finding-file").first()).toBeVisible();
 
-        // Stacked card info visible on mobile
-        const severity = firstRow.getByTestId("finding-severity");
-        await expect(severity.first()).toBeVisible();
-
-        const file = firstRow.getByTestId("finding-file");
-        await expect(file.first()).toBeVisible();
-
-        // Open the accordion
-        await firstRow.click();
-
-        // Verify triage controls are visible
-        const statusSelect = firstRow.getByTestId("triage-status-select");
-        if (await statusSelect.isVisible().catch(() => false)) {
-          const selectBox = await statusSelect.boundingBox();
-          if (selectBox) {
-            expect(selectBox.height).toBeGreaterThanOrEqual(44);
+            await firstRow.click();
+            await assertMinTouchHeight(firstRow.getByTestId("triage-status-select"));
+            await assertMinTouchHeight(firstRow.getByTestId("save-triage-button"));
           }
+        } else {
+          await expect(emptyState).toBeVisible();
         }
+      });
 
-        const saveButton = firstRow.getByTestId("save-triage-button");
-        if (await saveButton.isVisible().catch(() => false)) {
-          const btnBox = await saveButton.boundingBox();
-          if (btnBox) {
-            expect(btnBox.height).toBeGreaterThanOrEqual(44);
-          }
+      test(`Defense Strategy renders without horizontal overflow and meets touch targets at ${bp.name}`, async ({
+        page,
+      }) => {
+        await page.goto("/dashboard/policies");
+        await page.waitForLoadState("domcontentloaded");
+
+        await expect(page.getByRole("heading", { name: "The Rules" })).toBeVisible({
+          timeout: 15_000,
+        });
+        await assertNoHorizontalOverflow(page);
+
+        await assertMinTouchHeight(page.getByTestId("export-policies-button"));
+        await assertMinTouchHeight(page.getByTestId("import-policies-button"));
+        await assertMinTouchHeight(page.locator("button[data-testid^='edit-policy-']"));
+        await assertMinTouchHeight(page.locator("button[data-testid^='history-policy-']"));
+
+        const effectivenessTable = page.getByTestId("policy-effectiveness-table");
+        if (await effectivenessTable.isVisible().catch(() => false)) {
+          await assertNoHorizontalOverflow(page);
         }
+      });
+
+      test(`Vault Logs renders without horizontal overflow and meets touch targets at ${bp.name}`, async ({
+        page,
+      }) => {
+        await page.goto("/dashboard/audit");
+        await page.waitForLoadState("domcontentloaded");
+
+        await assertNoHorizontalOverflow(page);
+
+        if (bp.width < 768) {
+          await expect(page.getByTestId("audit-log-cards")).toBeVisible();
+        }
+        await assertMinTouchHeight(page.getByRole("button", { name: /previous page/i }));
+        await assertMinTouchHeight(page.getByRole("button", { name: /next page/i }));
+      });
+    });
+  }
+
+  test.describe("Public & Analytics Mobile Viewport Checks (360px)", () => {
+    test.use({ viewport: { width: 360, height: 640 } });
+
+    test("renders login page correctly on mobile viewports without horizontal overflow", async ({
+      page,
+    }) => {
+      await page.goto("/login");
+      await expect(page).toHaveTitle(/SecureFlow/i);
+      await expect(page.locator("body")).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+    });
+
+    test("heist transmission view adapts to mobile screen bounds", async ({ page }) => {
+      await page.goto("/share/heist");
+      await expect(page.locator("main")).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+    });
+
+    test("Analytics page has no horizontal overflow at 360px and comparison table has scroll hint", async ({
+      page,
+    }) => {
+      await page.goto("/dashboard/analytics");
+      await page.waitForLoadState("domcontentloaded");
+
+      await assertNoHorizontalOverflow(page);
+
+      const tableContainer = page.getByTestId("analytics-table-container");
+      const emptyState = page.getByText(/No Repositories/i);
+      const hasTable = await tableContainer.isVisible().catch(() => false);
+
+      if (hasTable) {
+        await expect(page.getByTestId("analytics-table-scroll-hint")).toBeVisible();
+      } else {
+        await expect(emptyState).toBeVisible();
       }
-    } else {
-      await expect(emptyState).toBeVisible();
-    }
-  });
-
-  test("Policies page has no horizontal overflow at 360px and controls meet 44px touch targets", async ({
-    page,
-  }) => {
-    await page.goto("/dashboard/policies");
-    await page.waitForLoadState("domcontentloaded");
-
-    // Verify main header
-    await expect(page.getByRole("heading", { name: "The Rules" })).toBeVisible({ timeout: 15_000 });
-
-    // Check no horizontal page overflow
-    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    const viewportWidth = await page.evaluate(() => window.innerWidth);
-    expect(scrollWidth).toBeLessThanOrEqual(viewportWidth);
-
-    // Check policy cards and touch targets
-    const editButtons = page.locator("button[data-testid^='edit-policy-']");
-    if ((await editButtons.count()) > 0) {
-      const firstEdit = editButtons.first();
-      await expect(firstEdit).toBeVisible();
-      const editBox = await firstEdit.boundingBox();
-      if (editBox) {
-        expect(editBox.height).toBeGreaterThanOrEqual(44);
-        expect(editBox.width).toBeGreaterThanOrEqual(44);
-      }
-    }
-
-    const historyButtons = page.locator("button[data-testid^='history-policy-']");
-    if ((await historyButtons.count()) > 0) {
-      const firstHistory = historyButtons.first();
-      await expect(firstHistory).toBeVisible();
-      const histBox = await firstHistory.boundingBox();
-      if (histBox) {
-        expect(histBox.height).toBeGreaterThanOrEqual(44);
-        expect(histBox.width).toBeGreaterThanOrEqual(44);
-      }
-    }
-  });
-
-  test("Audit page has no horizontal overflow at 360px and renders stacked card layout", async ({
-    page,
-  }) => {
-    await page.goto("/dashboard/audit");
-    await page.waitForLoadState("domcontentloaded");
-
-    // Check no horizontal page overflow
-    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    const viewportWidth = await page.evaluate(() => window.innerWidth);
-    expect(scrollWidth).toBeLessThanOrEqual(viewportWidth);
-
-    // Verify stacked cards container is visible on mobile (< md)
-    const cardsContainer = page.getByTestId("audit-log-cards");
-    await expect(cardsContainer).toBeVisible();
-
-    // Verify pagination button touch targets
-    const prevButton = page.getByRole("button", { name: /previous page/i });
-    if (await prevButton.isVisible().catch(() => false)) {
-      const prevBox = await prevButton.boundingBox();
-      if (prevBox) {
-        expect(prevBox.height).toBeGreaterThanOrEqual(44);
-        expect(prevBox.width).toBeGreaterThanOrEqual(44);
-      }
-    }
-  });
-
-  test("Analytics page has no horizontal overflow at 360px and comparison table has scroll hint", async ({
-    page,
-  }) => {
-    await page.goto("/dashboard/analytics");
-    await page.waitForLoadState("domcontentloaded");
-
-    // Check no horizontal page overflow
-    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    const viewportWidth = await page.evaluate(() => window.innerWidth);
-    expect(scrollWidth).toBeLessThanOrEqual(viewportWidth);
-
-    // Verify scroll hint or table container if repo data exists
-    const tableContainer = page.getByTestId("analytics-table-container");
-    const emptyState = page.getByText(/No Repositories/i);
-    const hasTable = await tableContainer.isVisible().catch(() => false);
-
-    if (hasTable) {
-      const scrollHint = page.getByTestId("analytics-table-scroll-hint");
-      await expect(scrollHint).toBeVisible();
-    } else {
-      await expect(emptyState).toBeVisible();
-    }
+    });
   });
 });

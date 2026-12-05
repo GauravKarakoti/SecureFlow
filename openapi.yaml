@@ -5,7 +5,7 @@ info:
     SecureFlow is a GitHub App that provides automated security scanning for pull requests.
     This API enables programmatic access to findings, repositories, SBOM scanning, and more.
 
-    For versioning and breaking change lifecycle rules, consult our [API Versioning and Deprecation Policy](https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/api-versioning.md).
+    For versioning and breaking change lifecycle rules, consult our [API Versioning and Deprecation Policy](https://secureflow-docs.netlify.app/api-versioning).
     Deprecated routes emit RFC 8594 `Deprecation` and `Sunset` headers alongside `Link: <...>; rel="successor-version"`.
   version: 1.0.0
   contact:
@@ -1231,7 +1231,7 @@ paths:
       description: |
         Admin-only endpoint that exports all audit log entries as a CSV file.
         Requires ADMIN role in addition to authentication.
-      operationId: exportAuditLogs
+      operationId: exportAdminAuditLogs
       security:
         - sessionAuth: []
       tags:
@@ -1911,6 +1911,81 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/audit/export:
+    get:
+      summary: Stream audit logs as CSV or JSON
+      description: |
+        Streams every audit log entry belonging to the authenticated user matching
+        the active `/dashboard/audit` filters in CSV (with RFC 4180 quoting and
+        formula-injection neutralisation) or JSON format.
+      operationId: exportAuditLogs
+      tags:
+        - Audit
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv, json]
+            default: csv
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: decision
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: armoriq
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [newest, oldest]
+      responses:
+        "200":
+          description: Exported audit logs stream
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+        "400":
+          description: Invalid filter or export format
+        "401":
+          description: Unauthorized
+        "403":
+          description: API token lacks audit:read scope
+
   /api/audit/armoriq:
     get:
       summary: Get ArmorIQ enforcement decisions
@@ -2176,24 +2251,131 @@ paths:
 
   /api/health:
     get:
-      summary: Health report
+      summary: Liveness probe
       description: |
-        Structured health report with a status per component, for monitoring tools
-        (UptimeRobot, Datadog, Kubernetes probes). Can also stream as Server-Sent Events.
+        Lightweight container and Kubernetes liveness probe confirming the Next.js server process is up.
+        Does not touch external dependencies (database, Redis, or LLM providers) and is excluded
+        from authentication and rate limiting. Never exposes secrets, versions, or connection strings.
       operationId: getHealth
       tags:
         - System
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+                    example: ok
+
+  /api/ready:
+    get:
+      summary: Readiness probe
+      description: |
+        Lightweight Kubernetes and Docker Compose readiness probe verifying that required environment
+        variables are present and PostgreSQL responds to a cheap `SELECT 1` query. Excluded from
+        authentication and rate limiting. Never exposes secrets, versions, or connection strings.
+      operationId: getReady
+      tags:
+        - System
+      responses:
+        "200":
+          description: Application is ready to serve traffic
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - checks
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ready
+                    example: ready
+                  checks:
+                    type: object
+                    required:
+                      - env
+                      - database
+                    properties:
+                      env:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: ok
+                      database:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: ok
+        "503":
+          description: Database unreachable or required environment configuration missing
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - checks
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - not_ready
+                    example: not_ready
+                  checks:
+                    type: object
+                    required:
+                      - env
+                      - database
+                    properties:
+                      env:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: ok
+                      database:
+                        type: string
+                        enum:
+                          - ok
+                          - error
+                        example: error
+
+  /api/status:
+    get:
+      summary: Authenticated component health status
+      description: |
+        Returns per-component infrastructure status (PostgreSQL, Redis, Groq LLM), latency metrics,
+        and uptime for the authenticated `/dashboard/status` view. Supports Server-Sent Events via
+        `?stream=true` or `Accept: text/event-stream`.
+      operationId: getStatus
+      tags:
+        - System
+      security:
+        - sessionAuth: []
       parameters:
         - name: stream
           in: query
           required: false
-          description: "Stream the report as Server-Sent Events (also via `Accept: text/event-stream`)"
+          description: "Stream the status report as Server-Sent Events (also via `Accept: text/event-stream`)"
           schema:
             type: boolean
             default: false
       responses:
         "200":
-          description: Healthy or degraded
+          description: Healthy or degraded component report
           content:
             application/json:
               schema:
@@ -2201,8 +2383,10 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        "401":
+          description: Unauthorized
         "503":
-          description: Down
+          description: Essential infrastructure dependency down
 
   /api/version:
     get:
@@ -2300,6 +2484,105 @@ paths:
       responses:
         "200":
           description: Validated LifeSavingAction
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - action
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  action:
+                    type: object
+                    required:
+                      - action
+                      - target
+                      - confidence
+                    properties:
+                      action:
+                        type: string
+                        enum:
+                          [
+                            LOCKDOWN,
+                            EVACUATE,
+                            ISOLATE,
+                            CREDENTIAL_REVOCATION,
+                            NETWORK_ISOLATION,
+                            POLICY_ENFORCEMENT,
+                            MONITOR,
+                            ALERT,
+                          ]
+                        example: LOCKDOWN
+                      target:
+                        type: string
+                        example: Hospital_DB
+                      confidence:
+                        type: number
+                        minimum: 0
+                        maximum: 1
+                        example: 0.99
+                      rationale:
+                        type: string
+                        maxLength: 1000
+                      sourceInputs:
+                        type: array
+                        items:
+                          type: string
+                          enum: [text, audio, image]
+                      metadata:
+                        type: object
+        "400":
+          description: Bad Request — missing or invalid input
+        "401":
+          description: Not signed in
+        "413":
+          description: Payload too large
+        "415":
+          description: Unsupported media type
+        "429":
+          description: Rate limit exceeded
+        "502":
+          description: Emergency intake pipeline failed
+
+  /api/emergency-intake/voice:
+    post:
+      summary: Multimodal emergency intake (voice output)
+      description: |
+        Accepts unstructured, chaotic emergency inputs — garbled traffic/weather
+        logs (text), voice notes (audio), and photos of incident reports (image) —
+        returns a strict, structured LifeSavingAction JSON payload and read it out aloud. Prompts Groq
+        to parse the inputs, verifies context against the Threat Intelligence MCP
+        Server, and validates the output against a strict Zod schema.
+      operationId: describeLifeSavingAction
+      tags:
+        - Emergency
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  description: Garbled traffic/weather logs or incident description
+                  maxLength: 10000
+                audio:
+                  type: string
+                  format: binary
+                  description: Voice note (wav/mp3/m4a/ogg/webm)
+                image:
+                  type: string
+                  format: binary
+                  description: Photo of incident report (jpeg/png/webp/gif)
+      responses:
+        "200":
+          description: Validated LifeSavingAction (read out aloud)
           content:
             application/json:
               schema:
@@ -2902,6 +3185,77 @@ paths:
                 type: string
         "429":
           description: Rate limit exceeded
+
+  /api/tokens:
+    get:
+      summary: List personal API tokens
+      description: Returns personal API tokens belonging to the authenticated user.
+      operationId: listApiTokens
+      tags:
+        - System
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: List of API tokens
+        "401":
+          description: Unauthorized
+    post:
+      summary: Create personal API token
+      description: Creates a new scoped personal API token. Supports optional `Idempotency-Key` header for safe retries.
+      operationId: createApiToken
+      tags:
+        - System
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
+      responses:
+        "201":
+          description: API token created
+        "400":
+          description: Invalid token request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Permission denied
+        "409":
+          description: Idempotency-Key reused with a different payload
+
+  /api/findings/bulk-dismiss:
+    post:
+      summary: Bulk dismiss or triage findings
+      description: Applies a dismissal or triage status across multiple findings. Supports optional `Idempotency-Key` header for safe retries.
+      operationId: bulkDismissFindings
+      tags:
+        - Findings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
+      responses:
+        "200":
+          description: Findings updated
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Permission denied
+        "409":
+          description: Idempotency-Key reused with a different payload
 
 tags:
   - name: SBOM

@@ -1,5 +1,100 @@
 # secureflow-cli
 
+## 3.24.0
+
+### Minor Changes
+
+- 0eaa5a9: Add full-stack PostgreSQL Playwright E2E test (`e2e/webhook-pr-pipeline.spec.ts`) covering signed GitHub pull_request webhooks, mocked Octokit & Groq servers, PR comment & check run verification, negative webhook cases, dashboard visibility, CI Postgres job, and CONTRIBUTING docs (#2370).
+- c36a086: Add deterministic secret entropy and false-positive context filter wired into ArmorIQScanner (#2375).
+- e50fdbe: feat(alerts): support multi-channel Slack, Discord, and Microsoft Teams webhooks with min severity, encrypted storage, SSRF allowlist, masked UI, test dispatch, and failure audit logging (#2357)
+- 238affb: Enhance `secureflow install-hook` and `secureflow uninstall-hook` with Husky (`.husky/pre-commit`) and `.git/hooks` support, byte-for-byte backup restoration, idempotent re-installation, cross-platform Git Bash compatibility, `SECUREFLOW_SKIP=1` explicit logged bypass, offline hardcoded secret detection in `scanFile`, configurable fail-open/fail-closed API handling, and updated CLI docs/unit tests (#2364).
+- da1443e: Audit and remediate WCAG 2.1 AA dashboard accessibility across Mission Control, Breach Attempts, Analytics, Defense Strategy, Vault Logs, Admin Portal, and Login, including heist theme contrast tokens, skip-to-content navigation, modal/drawer focus management, accessible labels, Recharts data table summaries, and expanded Playwright axe + keyboard-only E2E coverage (#2360).
+- 85fbf58: Add deterministic security digest prioritizer with fingerprint deduplication and SLA highlights (#2322).
+- 12c44b6: Update `action.yml` and `scripts/action-runner.js` with `api-url`, `api-key` (masked and redacted from logs), `fail-on-severity`, `paths-ignore`, `cli-version`, PR diff scanning (`--since`), `GITHUB_STEP_SUMMARY` job summaries, and `findings-count`/`highest-severity` outputs; add `.github/workflows/action-test.yml`, README usage + release/tagging docs, and unit tests (#2365).
+- d878e4f: Add CODEOWNERS-aware security reviewer router with path precedence, team/user separation, and fallback defaults (#2320).
+- ff06f9d: Refactor `GET /api/health` to a dependency-free liveness probe, add `GET /api/ready` with Prisma `SELECT 1` and required env checks (`*_FILE` supported), move authenticated component status to `GET /api/status`, configure Docker Compose and Helm `readinessProbe`/`livenessProbe` on `/api/ready` and `/api/health`, and document all probes in `openapi.yaml`, generated API client, and `docs/api.md` (#2362).
+- fdae06b: Add internationalization (i18n) support with English (`en`), Hindi (`hi`), and Spanish (`es`) message catalogs under `messages/`, a live dashboard language switcher persisted per user (`User.preferredLocale` + cookie), English fallback for missing keys, key-parity validation (`npm run lint:i18n`), and i18n contributor documentation.
+- 7efb6f9: feat(api): support Idempotency-Key on resource-creating POST endpoints with 24h per-user storage and stable X-SecureFlow-Delivery webhook header (#2138).
+- 332caee: Add deterministic incident blast-radius classifier and escalation recommender (#2324).
+- 5aefe11: Add per-hunk content and policy scan caching with prompt-version invalidation on PR synchronize (#2368).
+- fc3827a: Add per-installation monthly LLM token budgets (`monthlyTokenBudget`, `budgetExhaustedAction`, and `InstallationTokenUsage`), admin progress UI in `/admin/settings`, 80%/100% admin notifications, automatic UTC monthly counter reset, audit logging, and deterministic-only PR fallback notices or scan pausing when budgets are exhausted.
+- fcec828: Add OrganizationMember RBAC roles (OWNER, ADMIN, VIEWER) with Prisma migration backfilling existing users to OWNER, role enforcement across server actions and API routes, dashboard UI control gating, and Vault Logs auditing for role changes.
+- e0324e0: Detect added or bumped vulnerable dependencies in PR diffs against the OSV.dev batch API with caching, default policy toggle support, and README policy table update (#2355).
+- 9873652: Add policy pack dependency validator and circular prerequisite detector wired into dependency-graph (#2376).
+- 9fafafb: Support multi-line diff range anchoring (`resolveAnchorRange`, `start_line`/`line` on `RIGHT` side), allow concrete single-file suggestions across severities when enabled inside the diff, paginate `listReviewComments` for re-scan duplicate suppression, align `scanEngine.ts` summary fallback when posting batched inline PR review suggestions, and restore missing exports in `src/lib/scanner/gate-config.ts` (#2363).
+- 747c44e: feat(config): support repository `.secureflow.yml` config from base branch, Zod validation with PR error fallback comments, policy/severity/ignore overrides, and CLI `--init` / `validate` integration (#2356)
+- 65dbfd9: Add HMAC-SHA256 signed shareable security report token generator and expiry/scope verifier (#2325).
+- 0556b55: Add deterministic MTTR percentile (p50/p90/p99) and risk burn-down velocity calculator (#2380).
+- 66d6268: Add legal-hold, open-incident lock, and regulatory compliance-floor guard for data retention (#2323).
+- 17abfec: Map finding code snippets and policy metadata into SARIF 2.1.0 output, add SARIF schema validation tests, and document CLI/Code Scanning usage (#2353).
+- 7cf793a: Add deterministic SPDX license compatibility matrix and copyleft risk evaluator (#2377).
+- eff2c71: Add deterministic scan-phase timing budget allocator and graceful timeout degradation planner (#2326).
+- 2ce6ee5: Add constant-time API key prefix parser and hierarchical RBAC scope evaluator wired into hmacSigner (#2379).
+- 11f22dc: Add skip-secureflow label skipping with neutral check runs and per-repository dashboard controls for draft and label PR filtering (#2369).
+- 17c3ae3: Harden isolated in-memory policy testing endpoint (raw byte cap, filename sanitization, CRLF normalization, prompt-injection screening on snippet/policy inputs, rate-limit headers, zero DB/GitHub writes) and enhance Test Policy panel with custom and built-in policy selection, accessible SeverityBadge output, line ranges, client-side over-limit validation, and inline error feedback (#2361).
+- ecafab2: Enforce database-backed X-GitHub-Delivery deduplication via WebhookEvent unique constraints and release unprocessed claims on mid-scan failures (#2354).
+- 8435dca: Add deterministic DLQ replay classifier and poison-pill quarantine evaluator wired into dlq.ts (#2378).
+- 7494ae8: Add outbound webhook exponential backoff with full jitter and Retry-After clamping (#2321).
+- 38bb5da: Add bidirectional cursor pagination, composite Prisma indexes, approximate count estimation for 100k+ tables, URL-preserved audit log filters/pagination, EXPLAIN benchmark queries, and 100k seed options (#2371).
+
+### Patch Changes
+
+- d9d9174: feat(scanner): add token-budget diff chunking by file and hunk with bounded concurrency and skipped-file reporting (#2359)
+- c6002a3: feat(export): add streaming user-scoped /api/audit/export route and align findings/audit CSV & JSON exports (#2358)
+
+## 3.23.0
+
+### Minor Changes
+
+- 03b67c9: feat(rules): detect default credential pairs and weak literal passwords in config, seed, Docker Compose, and CI files without duplicating secret pre-scanner findings (#2165).
+- 9612f32: feat(ui): support forced-colors and high-contrast mode in dashboard (#2168)
+- a6fd5d2: feat(policies): add curated framework policy presets for Next.js, Express, Django, and Spring with per-repository toggles, `.secureflow.json` configuration, onboarding manifest detection, PR summary reporting, and CI schema validation (#2166).
+- 862317f: Add opt-in `GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED` setting to fetch and cache GitHub's `/meta` webhook IPv4/IPv6 CIDR ranges on a schedule with last-good fallback, reject non-GitHub requests before body parsing using `TRUSTED_PROXY_HOP_COUNT`/`TRUSTED_PROXY_IPS`, and log rejections in delivery diagnostics (`IP_NOT_ALLOWED`).
+- f3dbf7a: feat(scans): add opt-in post-merge default-branch push scanning (#2167)
+- 8f15143: feat(rules): flag responses that expose stack traces, exception objects, or internal error details (#2164)
+- 3c579ad: Virtualize the Security Findings table with `@tanstack/react-virtual` so large datasets (10,000+ rows) render only visible rows plus overscan while preserving sticky column headers, keyboard navigation, ARIA grid semantics (`aria-rowcount`, `aria-rowindex`), sorting, filtering, and full-dataset bulk selection.
+
+### Patch Changes
+
+- 9228233: docs(privacy): add data handling and privacy guide (#2169)
+- b846b7f: Fill baseline scan file budgets with readable blobs after individual content failures.
+- c321ab5: Calculate 8-week repository health trend checkpoints from as-of triage, blocked PR, and resolution timestamps (#2307).
+- f608019: Sort repository findings newest-first per fingerprint so current and weekly health scores reflect the latest severity regardless of DB row order (#2306).
+- 5fe541b: Exclude local workspace, path, and git-sourced packages from published Cargo.lock registry dependencies (#2305).
+- c9f0eeb: Identify direct dependencies from pnpm v9 workspace `importers:` sections in `parsePnpmLockYaml` (#2304).
+- c4e6768: test(pr): add reviewed snapshot tests, secret leakage checks, and GitHub payload size-limit guards for PR comments and check-runs (#2140).
+- 69e9a5e: test(core): add fast-check property-based tests for unified diff parsing, ignore matching, and finding fingerprinting, and fix CRLF handling in parseUnifiedPatch (#2139).
+- d38b0d5: test(resilience): add failure injection integration tests for Redis, database and LLM outages (#2103)
+
+## 3.22.0
+
+### Minor Changes
+
+- 34b5e12: feat(github): audit GitHub App granted permissions and warn about missing or excessive permissions (#2101)
+- 5c29b28: Make PR scan enqueue idempotent across concurrent webhook and API deliveries (#2233).
+- 6fc8669: feat(rules): deterministic checks for CORS and cookie misconfiguration (#2163)
+- 9874607: feat(rules): detect open redirect patterns where a user-controlled URL is used without an allowlist (#2161)
+- d30f1ae: feat(rules): detect SSRF-prone code that requests user-supplied URLs without validation (#2162)
+- f224801: Fence stale PR scans against superseded head SHAs before publishing verdicts (#2234).
+
+### Patch Changes
+
+- f33e059: Reject active scheduler job ID replacement while preserving waiting job replacement.
+- 576147f: Evaluate baseline gates against canonical finding identities and highest duplicate severities.
+- 3fee1aa: Validate cached finding payloads before reuse and count only valid database hits.
+- bf107d2: Reserve half-open webhook recovery probes and ignore stale responses across circuit transitions.
+- 30ff564: Keep concurrently refreshed scan cache rows when cleaning expired snapshots.
+- 79f691d: Treat malformed explanation cache entries as misses so scans can regenerate valid responses.
+- 3c095ec: Preserve highest SARIF severity and deterministically merge duplicate finding metadata.
+- 7edeb07: Validate nested SARIF inputs and report field paths before finding normalization.
+- 78defbc: Match unchanged SBOM dependency versions before pairing remaining upgrades and removals.
+- a67373d: Fence scan publication when PR lease ownership is lost or its confirmed lifetime expires.
+- 83f0e7f: Keep transient scan failures pending through retry backoff and clear obsolete terminal fields on retry.
+- 35b4ea4: Cancel delayed scheduler retries on clear or replacement and ignore stale executor completion.
+- 6c55103: Transfer interrupted active jobs to delayed recovery and fence their original processors during shutdown.
+- 906672c: Recover failed webhook jobs with atomic BullMQ retry and serialize replay requests.
+- 5d9c788: Share PR scan capacity across worker replicas and enforce the installation limit for queued scans.
+
 ## 3.21.0
 
 ### Minor Changes

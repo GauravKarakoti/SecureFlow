@@ -19,7 +19,14 @@ export function DashboardClientLayout({
 
   return (
     <VoiceAlertProvider voiceAlertsEnabled={voiceAlertsEnabled}>
-      <div className="flex min-h-screen bg-background text-foreground">
+      <div className="flex min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-md focus:bg-primary focus:text-primary-foreground focus:font-semibold focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+        >
+          Skip to main content
+        </a>
+
         {/* Desktop Sidebar */}
         <DashboardSidebar />
 
@@ -31,8 +38,18 @@ export function DashboardClientLayout({
 
         {/* Main Content */}
         <div className="flex-1 flex flex-col min-w-0">
-          <DashboardHeader user={session?.user} onMenuClick={() => setDrawerOpen(true)} />
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">{children}</main>
+          <DashboardHeader
+            user={session?.user}
+            menuOpen={drawerOpen}
+            onMenuClick={() => setDrawerOpen(true)}
+          />
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 overflow-y-auto overflow-x-clip focus:outline-none"
+          >
+            {children}
+          </main>
           <DashboardFooter />
         </div>
       </div>

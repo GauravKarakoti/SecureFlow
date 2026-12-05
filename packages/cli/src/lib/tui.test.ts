@@ -877,6 +877,7 @@ describe("packages/cli/src/lib/tui (#1712)", () => {
       expect(res.hookPath).toBe(path.join(tempDir, ".husky", "pre-commit"));
       expect(fs.existsSync(res.hookPath)).toBe(true);
       expect(fs.existsSync(path.join(tempDir, ".secureflow.json"))).toBe(true);
+      expect(fs.existsSync(path.join(tempDir, ".secureflow.yml"))).toBe(true);
       expect(fs.existsSync(path.join(tempDir, ".secureflowignore"))).toBe(true);
     });
 
@@ -898,6 +899,9 @@ describe("packages/cli/src/lib/tui (#1712)", () => {
       const jsonContent = fs.readFileSync(path.join(tempDir, ".secureflow.json"), "utf-8");
       expect(jsonContent).toContain('"blockOn": "CRITICAL"');
       expect(jsonContent).toContain("terraform/**");
+      const yamlContent = fs.readFileSync(path.join(tempDir, ".secureflow.yml"), "utf-8");
+      expect(yamlContent).toContain("minSeverity: CRITICAL");
+      expect(yamlContent).toContain("deny-public-cloud-storage: true");
     });
 
     it("formats greeting with package.json prepare script details in blank mode", () => {

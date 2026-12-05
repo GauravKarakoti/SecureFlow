@@ -5,6 +5,7 @@ import {
   getRepositoryBaselineConfig,
   runScheduledBaselineScans,
 } from "./baseline";
+import { resetBaselineRerunRateLimitForTest } from "@/lib/baseline/rate-limit";
 
 const { mockAuth, mockPrisma, mockRevalidatePath, mockExecuteBaselineScan } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("@/lib/baseline/baseline-scanner", async (importOriginal) => {
 describe("Baseline Actions (#2011)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetBaselineRerunRateLimitForTest();
   });
 
   describe("updateRepositoryBaselineConfig", () => {
@@ -142,6 +144,27 @@ describe("Baseline Actions (#2011)", () => {
         }),
       );
     });
+
+    it("reports an incomplete scan instead of success", async () => {
+      mockAuth.mockResolvedValue({ user: { id: "user-1" } });
+      mockPrisma.repository.findFirst.mockResolvedValue({
+        id: "repo-1",
+        fullName: "acme/repo-1",
+        baselineScanEnabled: true,
+        lastBaselineScanAt: null,
+      });
+      mockExecuteBaselineScan.mockResolvedValue({
+        scanResultId: "scan-partial",
+        status: "PARTIAL",
+      });
+
+      const result = await triggerRepositoryBaselineScan("repo-1");
+      expect(result).toEqual({
+        ok: false,
+        scanResultId: "scan-partial",
+        error: "Baseline scan was incomplete; a retry is due.",
+      });
+    });
   });
 
   describe("getRepositoryBaselineConfig", () => {
@@ -198,6 +221,31 @@ describe("Baseline Actions (#2011)", () => {
           repositoryFullName: "acme/due",
         }),
       );
+    });
+
+    it("counts a partial run as an error and selects it for retry", async () => {
+      mockPrisma.repository.findMany.mockResolvedValue([
+        {
+          id: "repo-partial",
+          fullName: "acme/partial",
+          baselineScanEnabled: true,
+          baselineFrequency: "weekly",
+          lastBaselineScanAt: new Date(),
+          lastBaselineScanStatus: "PARTIAL",
+        },
+      ]);
+      mockExecuteBaselineScan.mockResolvedValue({
+        scanResultId: "scan-partial",
+        status: "PARTIAL",
+      });
+
+      expect(await runScheduledBaselineScans()).toEqual({ dispatched: 0, errors: 1 });
+      expect(mockPrisma.repository.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({ lastBaselineScanStatus: true }),
+        }),
+      );
+      expect(mockExecuteBaselineScan).toHaveBeenCalledTimes(1);
     });
   });
 });

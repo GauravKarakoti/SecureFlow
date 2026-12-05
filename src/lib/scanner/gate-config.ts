@@ -18,10 +18,15 @@ import {
   DEFAULT_MIN_COMMENT_CONFIDENCE,
 } from "@/lib/confidence";
 import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
+import { DEFAULT_JWT_MAX_EXPIRY_SECONDS, parseJwtDurationSeconds } from "@/lib/rules/jwt-rules";
+import { normalizePresetIds } from "@/lib/policies/presets";
 
 export { type PolicyScopeRule, type IacExceptionConfig };
 
 export const SECUREFLOW_CONFIG_FILE = ".secureflow.json";
+
+/** Default PR label that skips SecureFlow scanning when present (#2369). */
+export const DEFAULT_SKIP_LABEL = "skip-secureflow";
 
 /** Default scan timeout budget in seconds (#1981). */
 export const DEFAULT_SCAN_TIMEOUT_BUDGET_SECONDS = 120;
@@ -285,18 +290,34 @@ export interface GateConfig {
         maxInlineComments?: number;
       };
   maxInlineComments?: number;
+  skipDrafts?: boolean;
+  skipAuthors?: string[];
+  skipLabelEnabled?: boolean;
+  skipLabels?: string[];
   disabledRules?: string[];
   iacRulesEnabled?: boolean;
+  dependencyCveEnabled?: boolean;
   patternRulesEnabled?: boolean;
   unicodeRulesEnabled?: boolean;
   unicodeAllowPatterns?: string[];
   ssrfRulesEnabled?: boolean;
   openRedirectRulesEnabled?: boolean;
   corsCookieRulesEnabled?: boolean;
+  defaultCredentialRulesEnabled?: boolean;
+  errorStackDebugRulesEnabled?: boolean;
+  weakCryptoRulesEnabled?: boolean;
+  redosRulesEnabled?: boolean;
+  pathTraversalRulesEnabled?: boolean;
+  /** Toggle deterministic JWT misuse security rules (#2134). Default true. */
+  jwtRulesEnabled?: boolean;
+  /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
+  jwtMaxExpirySeconds?: number;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
+  postMergeScan?: boolean;
+  postMerge?: boolean | { enabled?: boolean };
   pullRequestReview?: {
     enabled?: boolean;
     blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
@@ -304,6 +325,7 @@ export interface GateConfig {
     blockedMessage?: string;
     passedMessage?: string;
   };
+  presets?: string[] | Record<string, boolean>;
 }
 
 export interface RulesConfig {
@@ -316,6 +338,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
         exceptions?: IacExceptionConfig[];
+      };
+  dependencyCve?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   patterns?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
   unicode?:
@@ -346,6 +375,50 @@ export interface RulesConfig {
         enabled?: boolean;
         disabled?: string[];
         disabledRules?: string[];
+      };
+  defaultCredentials?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  errorStackDebug?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  weakCrypto?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  redos?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  pathTraversal?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  jwt?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        maxExpirySeconds?: number;
+        maxExpiry?: string | number;
       };
   [ruleName: string]: unknown;
 }
@@ -364,6 +437,7 @@ export interface SecureFlowConfig {
   rules?: RulesConfig;
   disabledRules?: string[];
   iac?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
+  dependencyCve?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
   patterns?: boolean | { enabled?: boolean; disabled?: string[]; disabledRules?: string[] };
   unicode?:
     | boolean
@@ -394,6 +468,50 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  defaultCredentials?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  errorStackDebug?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  weakCrypto?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  redos?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  pathTraversal?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  jwt?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        maxExpirySeconds?: number;
+        maxExpiry?: string | number;
+      };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
@@ -409,6 +527,8 @@ export interface SecureFlowConfig {
   requestTimeoutSeconds?: number;
   skipDrafts?: boolean;
   skipAuthors?: string[];
+  skipLabelEnabled?: boolean;
+  skipLabels?: string[];
   contextLines?: number;
   scanner?: {
     timeoutBudget?: number;
@@ -541,6 +661,7 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     (typeof gate.suggestions === "object" && !gate.suggestions?.enabled);
   // #2004: IaC rules and disabledRules checks
   const sameIac = gate.iacRulesEnabled === undefined || gate.iacRulesEnabled === true;
+  const sameDepCve = gate.dependencyCveEnabled === undefined || gate.dependencyCveEnabled === true;
   // #2088: pattern rules checks
   const samePatterns = gate.patternRulesEnabled === undefined || gate.patternRulesEnabled === true;
   // #2089: unicode rules checks
@@ -553,6 +674,25 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   // #2163: CORS and cookie rules checks
   const sameCorsCookie =
     gate.corsCookieRulesEnabled === undefined || gate.corsCookieRulesEnabled === true;
+  // #2165: default credential rules checks
+  const sameDefaultCredentials =
+    gate.defaultCredentialRulesEnabled === undefined || gate.defaultCredentialRulesEnabled === true;
+  // #2164: error stack and debug rules checks
+  const sameErrorStackDebug =
+    gate.errorStackDebugRulesEnabled === undefined || gate.errorStackDebugRulesEnabled === true;
+  // #2131: weak cryptography rules checks
+  const sameWeakCrypto =
+    gate.weakCryptoRulesEnabled === undefined || gate.weakCryptoRulesEnabled === true;
+  // #2132: ReDoS rules checks
+  const sameRedos = gate.redosRulesEnabled === undefined || gate.redosRulesEnabled === true;
+  // #2133: path traversal and zip slip rules checks
+  const samePathTraversal =
+    gate.pathTraversalRulesEnabled === undefined || gate.pathTraversalRulesEnabled === true;
+  // #2134: JWT misuse rules checks
+  const sameJwt =
+    (gate.jwtRulesEnabled === undefined || gate.jwtRulesEnabled === true) &&
+    (gate.jwtMaxExpirySeconds === undefined ||
+      gate.jwtMaxExpirySeconds === DEFAULT_JWT_MAX_EXPIRY_SECONDS);
   const noUnicodeAllowPatterns =
     !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
@@ -576,11 +716,18 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     sameContextLines &&
     sameSuggestions &&
     sameIac &&
+    sameDepCve &&
     samePatterns &&
     sameUnicode &&
     sameSsrf &&
     sameOpenRedirect &&
     sameCorsCookie &&
+    sameDefaultCredentials &&
+    sameErrorStackDebug &&
+    sameWeakCrypto &&
+    sameRedos &&
+    samePathTraversal &&
+    sameJwt &&
     noUnicodeAllowPatterns &&
     noDisabledRules
   );
@@ -927,6 +1074,45 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  const rawSkipLabelEnabled = root.skipLabelEnabled ?? gateObj.skipLabelEnabled;
+  let skipLabelEnabled: boolean | undefined = undefined;
+  if (rawSkipLabelEnabled !== undefined) {
+    if (typeof rawSkipLabelEnabled === "boolean") {
+      skipLabelEnabled = rawSkipLabelEnabled;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown skipLabelEnabled value '${String(rawSkipLabelEnabled)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawSkipLabels =
+    root.skipLabels ?? gateObj.skipLabels ?? root.skipLabel ?? gateObj.skipLabel;
+  let skipLabels: string[] | undefined = undefined;
+  if (rawSkipLabels !== undefined) {
+    if (typeof rawSkipLabels === "string" && rawSkipLabels.trim()) {
+      skipLabels = [rawSkipLabels.trim()];
+    } else if (Array.isArray(rawSkipLabels)) {
+      const parsedLabels: string[] = [];
+      for (const item of rawSkipLabels) {
+        if (typeof item === "string" && item.trim()) {
+          parsedLabels.push(item.trim());
+        } else if (item !== undefined && item !== null) {
+          console.warn(
+            `[GateConfig] Invalid skipLabels entry '${String(item)}' (expected string); ignoring.`,
+          );
+        }
+      }
+      if (parsedLabels.length > 0) {
+        skipLabels = parsedLabels;
+      }
+    } else {
+      console.warn(
+        `[GateConfig] Invalid skipLabels value '${String(rawSkipLabels)}' (expected string or array of strings); ignoring.`,
+      );
+    }
+  }
+
   const rawVerifyCritical =
     root.verifyCritical ??
     root.verifyCriticalFindings ??
@@ -1037,6 +1223,16 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let dependencyCveEnabled: boolean | undefined = undefined;
+  const rawDepCve = root.dependencyCve ?? gateObj.dependencyCve ?? rawRulesObj?.dependencyCve;
+  if (typeof rawDepCve === "boolean") {
+    dependencyCveEnabled = rawDepCve;
+  } else if (typeof rawDepCve === "object" && rawDepCve !== null && !Array.isArray(rawDepCve)) {
+    if (typeof (rawDepCve as Record<string, unknown>).enabled === "boolean") {
+      dependencyCveEnabled = (rawDepCve as Record<string, unknown>).enabled as boolean;
+    }
+  }
+
   let patternRulesEnabled: boolean | undefined = undefined;
   const rawPatterns =
     root.patterns ??
@@ -1132,6 +1328,136 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  let defaultCredentialRulesEnabled: boolean | undefined = undefined;
+  const rawDefaultCreds =
+    (root as Record<string, unknown>).defaultCredentials ??
+    (root as Record<string, unknown>).defaultCredentialRules ??
+    (gateObj as Record<string, unknown>).defaultCredentials ??
+    (gateObj as Record<string, unknown>).defaultCredentialRules ??
+    (rawRulesObj as Record<string, unknown>)?.defaultCredentials ??
+    (rawRulesObj as Record<string, unknown>)?.defaultCredentialRules;
+  if (rawDefaultCreds === false || gateObj.defaultCredentialRulesEnabled === false) {
+    defaultCredentialRulesEnabled = false;
+  } else if (
+    typeof rawDefaultCreds === "object" &&
+    rawDefaultCreds !== null &&
+    !Array.isArray(rawDefaultCreds)
+  ) {
+    if ((rawDefaultCreds as Record<string, unknown>).enabled === false) {
+      defaultCredentialRulesEnabled = false;
+    }
+  }
+
+  let errorStackDebugRulesEnabled: boolean | undefined = undefined;
+  const rawErrorStackDebug =
+    root.errorStackDebug ??
+    (root as Record<string, unknown>).errorStackDebugRules ??
+    (root as Record<string, unknown>).errorStack ??
+    (root as Record<string, unknown>).errorExposure ??
+    gateObj.errorStackDebug ??
+    (gateObj as Record<string, unknown>).errorStackDebugRules ??
+    (gateObj as Record<string, unknown>).errorStack ??
+    (gateObj as Record<string, unknown>).errorExposure ??
+    rawRulesObj?.errorStackDebug ??
+    (rawRulesObj as Record<string, unknown>)?.errorStackDebugRules ??
+    (rawRulesObj as Record<string, unknown>)?.errorStack ??
+    (rawRulesObj as Record<string, unknown>)?.errorExposure;
+  if (rawErrorStackDebug === false || gateObj.errorStackDebugRulesEnabled === false) {
+    errorStackDebugRulesEnabled = false;
+  } else if (
+    typeof rawErrorStackDebug === "object" &&
+    rawErrorStackDebug !== null &&
+    !Array.isArray(rawErrorStackDebug)
+  ) {
+    if ((rawErrorStackDebug as Record<string, unknown>).enabled === false) {
+      errorStackDebugRulesEnabled = false;
+    }
+  }
+
+  let weakCryptoRulesEnabled: boolean | undefined = undefined;
+  const rawWeakCrypto =
+    root.weakCrypto ??
+    (root as Record<string, unknown>).weakCryptoRules ??
+    (root as Record<string, unknown>).crypto ??
+    gateObj.weakCrypto ??
+    (gateObj as Record<string, unknown>).weakCryptoRules ??
+    (gateObj as Record<string, unknown>).crypto ??
+    rawRulesObj?.weakCrypto ??
+    (rawRulesObj as Record<string, unknown>)?.weakCryptoRules ??
+    (rawRulesObj as Record<string, unknown>)?.crypto;
+  if (rawWeakCrypto === false || gateObj.weakCryptoRulesEnabled === false) {
+    weakCryptoRulesEnabled = false;
+  } else if (
+    typeof rawWeakCrypto === "object" &&
+    rawWeakCrypto !== null &&
+    !Array.isArray(rawWeakCrypto)
+  ) {
+    if ((rawWeakCrypto as Record<string, unknown>).enabled === false) {
+      weakCryptoRulesEnabled = false;
+    }
+  }
+
+  let redosRulesEnabled: boolean | undefined = undefined;
+  const rawRedos =
+    root.redos ??
+    (root as Record<string, unknown>).redosRules ??
+    gateObj.redos ??
+    (gateObj as Record<string, unknown>).redosRules ??
+    rawRulesObj?.redos ??
+    (rawRulesObj as Record<string, unknown>)?.redosRules;
+  if (rawRedos === false || gateObj.redosRulesEnabled === false) {
+    redosRulesEnabled = false;
+  } else if (typeof rawRedos === "object" && rawRedos !== null && !Array.isArray(rawRedos)) {
+    if ((rawRedos as Record<string, unknown>).enabled === false) {
+      redosRulesEnabled = false;
+    }
+  }
+
+  let pathTraversalRulesEnabled: boolean | undefined = undefined;
+  const rawPathTraversal =
+    root.pathTraversal ??
+    (root as Record<string, unknown>).pathTraversalRules ??
+    (root as Record<string, unknown>).zipSlip ??
+    gateObj.pathTraversal ??
+    (gateObj as Record<string, unknown>).pathTraversalRules ??
+    (gateObj as Record<string, unknown>).zipSlip ??
+    rawRulesObj?.pathTraversal ??
+    (rawRulesObj as Record<string, unknown>)?.pathTraversalRules ??
+    (rawRulesObj as Record<string, unknown>)?.zipSlip;
+  if (rawPathTraversal === false || gateObj.pathTraversalRulesEnabled === false) {
+    pathTraversalRulesEnabled = false;
+  } else if (
+    typeof rawPathTraversal === "object" &&
+    rawPathTraversal !== null &&
+    !Array.isArray(rawPathTraversal)
+  ) {
+    if ((rawPathTraversal as Record<string, unknown>).enabled === false) {
+      pathTraversalRulesEnabled = false;
+    }
+  }
+
+  // #2134: rules.jwt / rules.jwtRules configuration
+  let jwtRulesEnabled: boolean | undefined = undefined;
+  let jwtMaxExpirySeconds: number | undefined = undefined;
+  const rawJwt = rawRulesObj?.jwt ?? rawRulesObj?.jwtRules;
+  if (typeof rawJwt === "boolean") {
+    jwtRulesEnabled = rawJwt;
+  } else if (rawJwt && typeof rawJwt === "object" && !Array.isArray(rawJwt)) {
+    const jwtObj = rawJwt as Record<string, unknown>;
+    if (typeof jwtObj.enabled === "boolean") {
+      jwtRulesEnabled = jwtObj.enabled;
+    }
+    const rawLimit = jwtObj.maxExpirySeconds ?? jwtObj.maxExpiry;
+    if (typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0) {
+      jwtMaxExpirySeconds = Math.floor(rawLimit);
+    } else if (typeof rawLimit === "string") {
+      const parsedLimit = parseJwtDurationSeconds(rawLimit);
+      if (parsedLimit !== null && Number.isFinite(parsedLimit) && parsedLimit > 0) {
+        jwtMaxExpirySeconds = Math.floor(parsedLimit);
+      }
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1172,6 +1498,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawIac as Record<string, unknown>).disabledRules);
   }
 
+  if (typeof rawDepCve === "object" && rawDepCve !== null && !Array.isArray(rawDepCve)) {
+    collectRules((rawDepCve as Record<string, unknown>).disabled);
+    collectRules((rawDepCve as Record<string, unknown>).disabledRules);
+  }
+
   if (typeof rawPatterns === "object" && rawPatterns !== null && !Array.isArray(rawPatterns)) {
     collectRules((rawPatterns as Record<string, unknown>).disabled);
     collectRules((rawPatterns as Record<string, unknown>).disabledRules);
@@ -1205,11 +1536,58 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawCorsCookie as Record<string, unknown>).disabledRules);
   }
 
+  if (
+    typeof rawDefaultCreds === "object" &&
+    rawDefaultCreds !== null &&
+    !Array.isArray(rawDefaultCreds)
+  ) {
+    collectRules((rawDefaultCreds as Record<string, unknown>).disabled);
+    collectRules((rawDefaultCreds as Record<string, unknown>).disabledRules);
+  }
+
+  if (
+    typeof rawErrorStackDebug === "object" &&
+    rawErrorStackDebug !== null &&
+    !Array.isArray(rawErrorStackDebug)
+  ) {
+    collectRules((rawErrorStackDebug as Record<string, unknown>).disabled);
+    collectRules((rawErrorStackDebug as Record<string, unknown>).disabledRules);
+  }
+
+  if (
+    typeof rawWeakCrypto === "object" &&
+    rawWeakCrypto !== null &&
+    !Array.isArray(rawWeakCrypto)
+  ) {
+    collectRules((rawWeakCrypto as Record<string, unknown>).disabled);
+    collectRules((rawWeakCrypto as Record<string, unknown>).disabledRules);
+  }
+
+  if (typeof rawRedos === "object" && rawRedos !== null && !Array.isArray(rawRedos)) {
+    collectRules((rawRedos as Record<string, unknown>).disabled);
+    collectRules((rawRedos as Record<string, unknown>).disabledRules);
+  }
+
+  if (
+    typeof rawPathTraversal === "object" &&
+    rawPathTraversal !== null &&
+    !Array.isArray(rawPathTraversal)
+  ) {
+    collectRules((rawPathTraversal as Record<string, unknown>).disabled);
+    collectRules((rawPathTraversal as Record<string, unknown>).disabledRules);
+  }
+
+  if (typeof rawJwt === "object" && rawJwt !== null && !Array.isArray(rawJwt)) {
+    collectRules((rawJwt as Record<string, unknown>).disabled);
+    collectRules((rawJwt as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
         val === false &&
         key !== "iac" &&
+        key !== "dependencyCve" &&
         key !== "patterns" &&
         key !== "patternRules" &&
         key !== "unicode" &&
@@ -1217,7 +1595,26 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "ssrf" &&
         key !== "ssrfRules" &&
         key !== "openRedirect" &&
-        key !== "openRedirectRules"
+        key !== "openRedirectRules" &&
+        key !== "corsCookie" &&
+        key !== "corsCookieRules" &&
+        key !== "cors" &&
+        key !== "defaultCredentials" &&
+        key !== "defaultCredentialRules" &&
+        key !== "errorStackDebug" &&
+        key !== "errorStackDebugRules" &&
+        key !== "errorStack" &&
+        key !== "errorExposure" &&
+        key !== "weakCrypto" &&
+        key !== "weakCryptoRules" &&
+        key !== "crypto" &&
+        key !== "redos" &&
+        key !== "redosRules" &&
+        key !== "pathTraversal" &&
+        key !== "pathTraversalRules" &&
+        key !== "zipSlip" &&
+        key !== "jwt" &&
+        key !== "jwtRules"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1348,6 +1745,46 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     };
   }
 
+  // #2166: parse framework policy presets (array of IDs or { [presetId]: boolean })
+  const rawPresets = root.presets ?? gateObj.presets ?? rawRulesObj?.presets;
+  let presets: GateConfig["presets"] = undefined;
+  if (Array.isArray(rawPresets)) {
+    presets = normalizePresetIds(
+      rawPresets.filter((item): item is string => typeof item === "string"),
+    );
+  } else if (rawPresets && typeof rawPresets === "object") {
+    const map: Record<string, boolean> = {};
+    for (const [key, val] of Object.entries(rawPresets as Record<string, unknown>)) {
+      if (typeof val === "boolean") {
+        map[key.trim().toLowerCase()] = val;
+      }
+    }
+    if (Object.keys(map).length > 0) {
+      presets = map;
+    }
+  }
+
+  // #2167: parse opt-in post-merge default-branch push scan settings
+  const rawPostMergeScan =
+    root.postMergeScan ??
+    root.scanOnPush ??
+    gateObj.postMergeScan ??
+    gateObj.scanOnPush ??
+    rawScannerObj?.postMergeScan ??
+    rawScannerObj?.scanOnPush;
+  const postMergeScan = typeof rawPostMergeScan === "boolean" ? rawPostMergeScan : undefined;
+
+  const rawPostMerge = root.postMerge ?? gateObj.postMerge ?? rawScannerObj?.postMerge;
+  let postMerge: GateConfig["postMerge"] = undefined;
+  if (typeof rawPostMerge === "boolean") {
+    postMerge = rawPostMerge;
+  } else if (rawPostMerge && typeof rawPostMerge === "object" && !Array.isArray(rawPostMerge)) {
+    const pmObj = rawPostMerge as Record<string, unknown>;
+    if (typeof pmObj.enabled === "boolean") {
+      postMerge = { enabled: pmObj.enabled };
+    }
+  }
+
   return {
     blockOn,
     reviewOn,
@@ -1364,6 +1801,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(skipDrafts !== undefined ? { skipDrafts } : {}),
     ...(skipAuthors && skipAuthors.length > 0 ? { skipAuthors } : {}),
+    ...(skipLabelEnabled !== undefined ? { skipLabelEnabled } : {}),
+    ...(skipLabels && skipLabels.length > 0 ? { skipLabels } : {}),
     ...(verifyCritical !== undefined
       ? { verifyCritical, verifyCriticalFindings: verifyCritical }
       : {}),
@@ -1372,19 +1811,113 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(suggestions !== undefined ? { suggestions } : {}),
     ...(maxInlineComments !== undefined ? { maxInlineComments } : {}),
     ...(iacRulesEnabled !== undefined ? { iacRulesEnabled } : {}),
+    ...(dependencyCveEnabled !== undefined ? { dependencyCveEnabled } : {}),
     ...(patternRulesEnabled !== undefined ? { patternRulesEnabled } : {}),
     ...(unicodeRulesEnabled !== undefined ? { unicodeRulesEnabled } : {}),
     ...(unicodeAllowPatterns && unicodeAllowPatterns.length > 0 ? { unicodeAllowPatterns } : {}),
     ...(ssrfRulesEnabled !== undefined ? { ssrfRulesEnabled } : {}),
     ...(openRedirectRulesEnabled !== undefined ? { openRedirectRulesEnabled } : {}),
     ...(corsCookieRulesEnabled !== undefined ? { corsCookieRulesEnabled } : {}),
+    ...(defaultCredentialRulesEnabled !== undefined ? { defaultCredentialRulesEnabled } : {}),
+    ...(errorStackDebugRulesEnabled !== undefined ? { errorStackDebugRulesEnabled } : {}),
+    ...(weakCryptoRulesEnabled !== undefined ? { weakCryptoRulesEnabled } : {}),
+    ...(redosRulesEnabled !== undefined ? { redosRulesEnabled } : {}),
+    ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
+    ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
+    ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
     ...(breakglass !== undefined ? { breakglass } : {}),
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
     ...(override !== undefined ? { override } : {}),
+    ...(presets !== undefined ? { presets } : {}),
+    ...(postMergeScan !== undefined ? { postMergeScan } : {}),
+    ...(postMerge !== undefined ? { postMerge } : {}),
   };
+}
+
+/**
+ * Resolves the active framework preset IDs from `.secureflow.json` and
+ * persisted repository settings (#2166).
+ *
+ * - When `.secureflow.json` sets `presets: ["nextjs", ...]`, that list is authoritative.
+ * - When `.secureflow.json` sets `presets: { nextjs: true, django: false }`, each key
+ *   independently enables or disables that preset on top of `repoPersistedPresets`.
+ * - Otherwise `repoPersistedPresets` applies unchanged.
+ */
+export function resolveActivePresetIds(
+  config?: GateConfig | null,
+  repoPersistedPresets?: readonly string[] | null,
+): string[] {
+  const base = normalizePresetIds(repoPersistedPresets);
+  const configured = config?.presets;
+  if (!configured) {
+    return base;
+  }
+
+  if (Array.isArray(configured)) {
+    return normalizePresetIds(configured);
+  }
+
+  const active = new Set<string>(base);
+  for (const [rawId, enabled] of Object.entries(configured)) {
+    const normalized = normalizePresetIds([rawId]);
+    if (normalized.length === 0) continue;
+    if (enabled) {
+      active.add(normalized[0]);
+    } else {
+      active.delete(normalized[0]);
+    }
+  }
+  return normalizePresetIds(Array.from(active));
+}
+
+/**
+ * Resolves whether post-merge default-branch push scanning is enabled (#2167).
+ * Opt-in by default (returns false unless enabled in `.secureflow.json` or `POST_MERGE_SCAN_ENABLED=true`).
+ */
+export function resolvePostMergeScanEnabled(
+  configured?: unknown,
+  envSource: Record<string, string | undefined> = process.env,
+): boolean {
+  if (configured && typeof configured === "object" && !Array.isArray(configured)) {
+    const obj = configured as Record<string, unknown>;
+    const gate =
+      obj.gate && typeof obj.gate === "object" && !Array.isArray(obj.gate)
+        ? (obj.gate as Record<string, unknown>)
+        : undefined;
+    const scanner =
+      obj.scanner && typeof obj.scanner === "object" && !Array.isArray(obj.scanner)
+        ? (obj.scanner as Record<string, unknown>)
+        : undefined;
+
+    const candidates = [
+      obj.postMergeScan,
+      obj.scanOnPush,
+      obj.postMerge,
+      gate?.postMergeScan,
+      gate?.scanOnPush,
+      gate?.postMerge,
+      scanner?.postMergeScan,
+      scanner?.scanOnPush,
+      scanner?.postMerge,
+    ];
+
+    for (const candidate of candidates) {
+      if (typeof candidate === "boolean") {
+        return candidate;
+      }
+      if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+        const enabled = (candidate as { enabled?: unknown }).enabled;
+        if (typeof enabled === "boolean") {
+          return enabled;
+        }
+      }
+    }
+  }
+
+  return envSource.POST_MERGE_SCAN_ENABLED === "true";
 }
 
 /**
@@ -1530,6 +2063,155 @@ export function resolveCorsCookieRuleOptions(config?: GateConfig | null): {
   return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic default/weak credential rules from gate config (#2165).
+ */
+export function resolveDefaultCredentialRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.defaultCredentialRulesEnabled === false ||
+    disabled.includes("default-credentials") ||
+    disabled.includes("defaultCredentials") ||
+    disabled.includes("defaultCredentialRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic error stack and debug rules from repository gate configuration (#2164).
+ */
+export function resolveErrorStackDebugRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.errorStackDebugRulesEnabled === false ||
+    disabled.includes("error-stack") ||
+    disabled.includes("errorStack") ||
+    disabled.includes("error-exposure") ||
+    disabled.includes("errorExposure") ||
+    disabled.includes("errorStackDebug") ||
+    disabled.includes("errorStackDebugRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic weak cryptography rules from repository gate configuration (#2131).
+ */
+export function resolveWeakCryptoRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.weakCryptoRulesEnabled === false ||
+    disabled.includes("weak-crypto") ||
+    disabled.includes("weakCrypto") ||
+    disabled.includes("weakCryptoRules") ||
+    disabled.includes("crypto");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic ReDoS rules from repository gate configuration (#2132).
+ */
+export function resolveRedosRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.redosRulesEnabled === false ||
+    disabled.includes("redos") ||
+    disabled.includes("redosRules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic path traversal and zip slip rules from repository gate configuration (#2133).
+ */
+export function resolvePathTraversalRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.pathTraversalRulesEnabled === false ||
+    disabled.includes("path-traversal") ||
+    disabled.includes("pathTraversal") ||
+    disabled.includes("pathTraversalRules") ||
+    disabled.includes("zip-slip") ||
+    disabled.includes("zipSlip");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic JWT misuse security rules from repository gate config (#2134).
+ */
+export function resolveJwtRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  maxExpirySeconds: number;
+} {
+  if (!config) {
+    return {
+      enabled: true,
+      disabledRules: [],
+      maxExpirySeconds: DEFAULT_JWT_MAX_EXPIRY_SECONDS,
+    };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.jwtRulesEnabled === false ||
+    disabled.includes("jwt") ||
+    disabled.includes("jwt-rules") ||
+    disabled.includes("jwtRules");
+  const maxExpirySeconds =
+    typeof config.jwtMaxExpirySeconds === "number" &&
+    Number.isFinite(config.jwtMaxExpirySeconds) &&
+    config.jwtMaxExpirySeconds > 0
+      ? config.jwtMaxExpirySeconds
+      : DEFAULT_JWT_MAX_EXPIRY_SECONDS;
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    maxExpirySeconds,
   };
 }
 
@@ -1722,6 +2404,60 @@ export function isAuthorSkipped(
   }
 
   return false;
+}
+
+export type PullRequestLabelLike = string | { name?: unknown } | null | undefined;
+
+/**
+ * Returns the matched skip label name when label-based PR skipping is enabled
+ * and the PR carries a matching label (defaults to `skip-secureflow`, #2369).
+ */
+export function findMatchingSkipLabel(
+  labels: readonly PullRequestLabelLike[] | null | undefined,
+  options?: {
+    enabled?: boolean | null;
+    skipLabels?: readonly string[] | null;
+    repoSkipLabel?: string | null;
+  },
+): string | null {
+  if (options?.enabled === false) {
+    return null;
+  }
+  if (!Array.isArray(labels) || labels.length === 0) {
+    return null;
+  }
+
+  const targets = new Set<string>();
+  const repoLabel = options?.repoSkipLabel?.trim();
+  if (repoLabel) {
+    targets.add(repoLabel.toLowerCase());
+  }
+  if (Array.isArray(options?.skipLabels)) {
+    for (const lbl of options.skipLabels) {
+      if (typeof lbl === "string" && lbl.trim()) {
+        targets.add(lbl.trim().toLowerCase());
+      }
+    }
+  }
+  if (targets.size === 0) {
+    targets.add(DEFAULT_SKIP_LABEL);
+  }
+
+  for (const label of labels) {
+    const rawName =
+      typeof label === "string"
+        ? label
+        : label && typeof label === "object" && typeof label.name === "string"
+          ? label.name
+          : null;
+    if (!rawName) continue;
+    const normalized = rawName.trim().toLowerCase();
+    if (normalized && targets.has(normalized)) {
+      return rawName.trim();
+    }
+  }
+
+  return null;
 }
 
 /**

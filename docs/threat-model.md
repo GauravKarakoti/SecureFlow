@@ -20,7 +20,7 @@ SecureFlow is an automated security scanning, policy enforcement, and developer 
 - Dispatches notifications via outbound webhooks to customer endpoints (e.g., Slack, Microsoft Teams, custom SIEMs).
 - Persists finding records, scan metadata, and cryptographically chained audit events in PostgreSQL.
 
-Because SecureFlow operates at the intersection of private codebase contents, privileged GitHub App installations, and untrusted third-party pull request payloads, maintaining a rigorous, shared threat model is vital for contributors and adopters.
+Because SecureFlow operates at the intersection of private codebase contents, privileged GitHub App installations, and untrusted third-party pull request payloads, maintaining a rigorous, shared threat model is vital for contributors and adopters. For a full inventory of what data is transmitted, masked, persisted, and how retention and deletion work, see [Data Handling & Privacy](./data-handling.md).
 
 ---
 
@@ -280,7 +280,7 @@ Pull requests may introduce or touch files containing sensitive secrets, product
 1. **Deterministic Secret Pre-Screening**: [src/lib/armor/precheck.ts](../src/lib/armor/precheck.ts) runs fast regex patterns and Shannon entropy scoring against all added and modified diff lines before any LLM API call is dispatched.
 2. **Aggressive Token Masking**: [src/lib/armor/secret-masking.ts](../src/lib/armor/secret-masking.ts) redacts all detected API keys, passwords, bearer tokens, private keys, and high-entropy literals, replacing them with the immutable placeholder `[REDACTED_BY_THE_PROFESSOR]`.
 3. **Enterprise Zero-Data-Retention Contracts**: In [src/lib/armor/zero-retention-config.ts](../src/lib/armor/zero-retention-config.ts), outbound requests to Groq and OpenAI carry zero-data-retention headers (`zeroDataRetention: true`), instructing the provider not to log, store, or train on submitted diff snippets.
-4. **Air-Gapped / Local Inference Option**: Organizations with strict compliance requirements can route all AI inference requests to self-hosted local models (e.g. Ollama, vLLM) or private TEE enclaves as documented in [docs/local-inference.md](./local-inference.md), preventing any code from leaving the organization's infrastructure.
+4. **Air-Gapped / Local Inference Option**: Organizations with strict compliance requirements can route all AI inference requests to self-hosted local models (e.g. Ollama, vLLM) or private TEE enclaves as documented in [docs/local-inference.md](./local-inference.md), preventing any code from leaving the organization's infrastructure. See [docs/data-handling.md](./data-handling.md) for the complete data inventory and minimization settings.
 
 ---
 
@@ -367,6 +367,10 @@ The following table documents known residual risks in the current SecureFlow imp
 
 Recoverable scan errors remain pending while BullMQ schedules another attempt. Terminal failure and dead-letter routing use the same exhaustion classifier, with the processor accounting for the attempt currently running. Unrecoverable persistence and installation errors terminate immediately. Retrying an older failed row clears obsolete completion and error fields before processing. A successful retry clears the previous error. These statuses describe execution progress and do not change policy verdicts or per-PR lease ownership.
 
+### Failed webhook replay
+
+Delivery-keyed recovery serializes replay admission and uses BullMQ's atomic failed-job retry transition, retaining the original job instead of deleting it. Contending callers receive a retryable failure. Manual and automatic DLQ recovery remove the source entry only after the main queue accepts the replay, preserving recovery data during queue outages. Legacy entries without a delivery ID retain their existing weaker deduplication guarantee.
+
 ## 7. Document Maintenance & Review Cadence
 
 Contributors and reviewers must treat this threat model as a living engineering specification. Update this document whenever a proposed change satisfies any of the following criteria:
@@ -383,3 +387,11 @@ All pull requests touching security-sensitive components must confirm compliance
 ### Outbound webhook recovery admission
 
 The process-local outbound webhook circuit breaker reserves one outstanding recovery probe while half-open. Request permits are settled on success, HTTP failure, network failure and abort. Each permit is tied to its circuit generation, so a delayed response from an older state cannot close or reopen a newer recovery cycle. Retries acquire admission again before sending HTTP requests. Each worker replica maintains independent circuit state, so the bound applies within each process.
+
+### PR scan lease fencing
+
+Scan workers check lease ownership before publication and durable result writes. A definitive renewal failure or expiry of the last confirmed lease lifetime stops that execution. Transient renewal errors are tolerated within the confirmed lifetime. Clock pauses and slow renewals are treated conservatively. Token-checked release prevents a stale worker from deleting its successor's lock. This guard cannot undo an external request already in flight when a lease is lost.
+
+### Interrupted scan recovery
+
+Shutdown marks executions interrupted before releasing their PR lease or transferring queue ownership. Publication guards stop the original processor before new results are posted. The original active BullMQ job is moved to delayed with its lock token, preserving its ID and payload. A failed transition retains the in-flight recovery entry and original durable queue job for another attempt or stalled-job recovery after process exit. Concurrent shutdown handlers share one handoff operation.

@@ -30,7 +30,7 @@ const LOAD_FAILURE_MESSAGE = "Failed to load leaderboard data";
  * with a shorter read timeout; a comment line keeps it warm without being
  * delivered to the client as a message.
  */
-const HEARTBEAT_INTERVAL_MS = 15_000;
+const HEARTBEAT_INTERVAL_MS = 45_000;
 
 /**
  * GET /api/leaderboard
@@ -49,7 +49,12 @@ async function handler(req: NextRequest): Promise<Response> {
   if (!wantsStream) {
     try {
       const contributors = await loadLeaderboard(DEFAULT_LEADERBOARD_LIMIT);
-      return NextResponse.json({ contributors, timestamp: Date.now() });
+      // Public and already cached server-side for a minute, so let the CDN absorb
+      // repeat polls instead of invoking a function for each (#2427).
+      return NextResponse.json(
+        { contributors, timestamp: Date.now() },
+        { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } },
+      );
     } catch (error) {
       log.error("Failed to load leaderboard", { error });
       return NextResponse.json({ error: LOAD_FAILURE_MESSAGE }, { status: 500 });

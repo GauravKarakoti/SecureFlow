@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
 import { verifyWithRotationGrace } from "./secret-rotation";
+export {
+  OUTBOUND_SIGNATURE_V2_HEADER,
+  OUTBOUND_NONCE_HEADER,
+  signVersionedWebhookPayload,
+  verifyVersionedWebhookSignature,
+  createReplayNonceCache,
+} from "./outbound-replay-guard";
 
 /**
  * Outbound Webhook HMAC-SHA256 Signature & Replay Protection (#1866).
@@ -17,7 +24,21 @@ import { verifyWithRotationGrace } from "./secret-rotation";
 export const OUTBOUND_SIGNATURE_HEADER = "X-SecureFlow-Signature";
 export const OUTBOUND_EVENT_HEADER = "X-SecureFlow-Event";
 export const OUTBOUND_EVENT_ID_HEADER = "X-SecureFlow-Event-Id";
+export const OUTBOUND_DELIVERY_ID_HEADER = "X-SecureFlow-Delivery";
 export const OUTBOUND_TIMESTAMP_HEADER = "X-SecureFlow-Timestamp";
+
+/**
+ * Derives a deterministic, stable delivery identifier for a webhook subscription
+ * and event pair so receivers can deduplicate retried webhook deliveries (#2138).
+ */
+export function computeStableDeliveryId(webhookId: string, eventId: string): string {
+  const digest = crypto
+    .createHash("sha256")
+    .update(`${webhookId}\0${eventId}`)
+    .digest("hex")
+    .slice(0, 32);
+  return `dlv_${digest}`;
+}
 
 /**
  * Generate a cryptographically secure endpoint secret.

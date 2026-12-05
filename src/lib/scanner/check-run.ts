@@ -1,5 +1,5 @@
 import { checkRunConclusion } from "./scan-persistence";
-import { parseSeverity } from "@/lib/severity";
+import { parseSeverity, storedSeverityRank } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 
 /** Branch protection matches on this exact name. Do not rename. */
@@ -7,6 +7,12 @@ export const SCAN_CHECK_NAME = "SecureFlow Scan";
 
 /** GitHub Checks API limits output.annotations to 50 items per API call. */
 export const ANNOTATION_BATCH_SIZE = 50;
+
+/** GitHub Checks API limits output.summary / text to 65,535 characters. */
+export const MAX_CHECK_RUN_SUMMARY_CHARS = 65_535;
+
+/** GitHub Checks API limit for output.title. */
+export const MAX_CHECK_RUN_TITLE_CHARS = 255;
 
 export type AnnotationLevel = "notice" | "warning" | "failure";
 
@@ -31,6 +37,9 @@ export type ChecksClient = {
   };
 };
 
+export type DiffLinesByFile =
+  ReadonlyMap<string, ReadonlySet<number>> | Readonly<Record<string, ReadonlySet<number>>>;
+
 export interface ScanCheckParams {
   owner: string;
   repo: string;
@@ -40,6 +49,7 @@ export interface ScanCheckParams {
   fileCount: number;
   notice?: string;
   findings?: readonly unknown[] | null;
+  commentableLinesByFile?: DiffLinesByFile;
   checkRunId?: number;
   emptyReason?: string;
   isPartial?: boolean;
@@ -90,12 +100,41 @@ function normalizePath(raw: unknown): string | null {
   return cleaned.length > 0 ? cleaned : null;
 }
 
+function lookupDiffLines(
+  filePath: string,
+  diffLinesByFile?: DiffLinesByFile,
+): ReadonlySet<number> | undefined | null {
+  if (!diffLinesByFile) return undefined;
+
+  if (diffLinesByFile instanceof Map) {
+    const direct = diffLinesByFile.get(filePath);
+    if (direct) return direct;
+    for (const [k, v] of diffLinesByFile.entries()) {
+      if (normalizePath(k) === filePath) return v;
+    }
+    return null;
+  }
+
+  const record = diffLinesByFile as Readonly<Record<string, ReadonlySet<number>>>;
+  if (Object.prototype.hasOwnProperty.call(record, filePath)) {
+    return record[filePath];
+  }
+  for (const [k, v] of Object.entries(record)) {
+    if (normalizePath(k) === filePath) return v;
+  }
+  return null;
+}
+
 /**
  * Maps a single scanner finding to a GitHub Check Run annotation.
- * Returns null if the finding lacks a valid file or line information.
+ * Returns null if the finding lacks valid file/line info or falls outside
+ * `diffLinesByFile` when diff line bounds are provided.
  * Any secrets in the description or code snippet are masked.
  */
-export function findingToAnnotation(finding: unknown): CheckAnnotation | null {
+export function findingToAnnotation(
+  finding: unknown,
+  diffLinesByFile?: DiffLinesByFile,
+): CheckAnnotation | null {
   if (!finding || typeof finding !== "object") return null;
 
   const f = finding as Record<string, unknown>;
@@ -109,7 +148,25 @@ export function findingToAnnotation(finding: unknown): CheckAnnotation | null {
 
   const rawEnd = f.lineEnd ?? f.endLine ?? f.end_line;
   const parsedEnd = parsePositiveInteger(rawEnd);
-  const endLine = parsedEnd !== null && parsedEnd >= startLine ? parsedEnd : startLine;
+  let endLine = parsedEnd !== null && parsedEnd >= startLine ? parsedEnd : startLine;
+
+  const diffLines = lookupDiffLines(path, diffLinesByFile);
+  if (diffLines !== undefined) {
+    if (!diffLines || !diffLines.has(startLine)) {
+      return null;
+    }
+    if (endLine > startLine && !diffLines.has(endLine)) {
+      // Clamp multi-line range end inside the diff hunk so every annotated line is diff-backed.
+      let clampedEnd = startLine;
+      for (let line = endLine; line >= startLine; line--) {
+        if (diffLines.has(line)) {
+          clampedEnd = line;
+          break;
+        }
+      }
+      endLine = clampedEnd;
+    }
+  }
 
   const level = mapSeverityToAnnotationLevel(f.severity);
 
@@ -157,17 +214,32 @@ export function findingToAnnotation(finding: unknown): CheckAnnotation | null {
   return annotation;
 }
 
-export function buildCheckAnnotations(findings?: readonly unknown[] | null): CheckAnnotation[] {
+export interface BuildCheckAnnotationsOptions {
+  commentableLinesByFile?: DiffLinesByFile;
+}
+
+/**
+ * Converts findings to Check Run annotations filtered by optional diff line bounds
+ * and ordered highest severity first (CRITICAL -> HIGH -> MEDIUM -> LOW -> INFO/NONE).
+ */
+export function buildCheckAnnotations(
+  findings?: readonly unknown[] | null,
+  options?: BuildCheckAnnotationsOptions,
+): CheckAnnotation[] {
   if (!Array.isArray(findings)) return [];
 
-  const annotations: CheckAnnotation[] = [];
-  for (const finding of findings) {
-    const annotation = findingToAnnotation(finding);
+  const entries: Array<{ annotation: CheckAnnotation; rank: number; index: number }> = [];
+  for (let i = 0; i < findings.length; i++) {
+    const finding = findings[i];
+    const annotation = findingToAnnotation(finding, options?.commentableLinesByFile);
     if (annotation) {
-      annotations.push(annotation);
+      const rank = storedSeverityRank((finding as Record<string, unknown> | null)?.severity);
+      entries.push({ annotation, rank, index: i });
     }
   }
-  return annotations;
+
+  entries.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  return entries.map((e) => e.annotation);
 }
 
 export function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
@@ -179,32 +251,76 @@ export function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
   return chunks;
 }
 
-export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams) {
-  const isZeroScan = p.fileCount === 0 || !!p.emptyReason;
-  const isPartial = p.isPartial === true;
-  const emptyReason = p.emptyReason || "no changed files";
+function truncateCheckText(
+  text: string,
+  maxChars: number,
+  suffix = "\n\n*(truncated to GitHub Checks API limit)*",
+): string {
+  if (text.length <= maxChars) return text;
+  const keep = Math.max(0, maxChars - suffix.length);
+  return text.slice(0, keep) + suffix;
+}
 
-  const annotations = buildCheckAnnotations(p.findings);
-  const batches = chunkArray(annotations, ANNOTATION_BATCH_SIZE);
-  const firstBatch = batches[0];
+export interface BuiltCheckRunPayload {
+  conclusion: "success" | "action_required" | "failure" | "neutral" | "skipped";
+  title: string;
+  summary: string;
+  annotationBatches: CheckAnnotation[][];
+  unannotatedCount: number;
+}
+
+/**
+ * Pure builder for the main scan check-run payload (#2140).
+ * Ensures secrets in notices/reasons/snippets are masked and output lengths
+ * respect GitHub Checks API limits.
+ */
+export function buildScanCheckRunOutput(
+  p: Omit<ScanCheckParams, "owner" | "repo" | "headSha" | "checkRunId">,
+): BuiltCheckRunPayload {
+  const isZeroScan = p.fileCount === 0 || !!p.emptyReason;
+  const hasUnscanned = Array.isArray(p.unscannedFiles) && p.unscannedFiles.length > 0;
+  const isPartial = p.isPartial === true || hasUnscanned;
+  const emptyReason = maskFindingText(p.emptyReason || "no changed files");
+  const safeNotice = p.notice ? maskFindingText(p.notice) : undefined;
+  const safeOverrideReason = p.overrideReason ? maskFindingText(p.overrideReason) : undefined;
+
+  const totalFindingsInput = Array.isArray(p.findings) ? p.findings.length : 0;
+  const annotations = buildCheckAnnotations(p.findings, {
+    commentableLinesByFile: p.commentableLinesByFile,
+  });
+  const unannotatedCount = Math.max(0, totalFindingsInput - annotations.length);
+  const annotationBatches = chunkArray(annotations, ANNOTATION_BATCH_SIZE);
 
   let summary = isZeroScan
-    ? `Nothing to scan: ${emptyReason}.` + (p.notice ? `\n\n${p.notice}` : "")
+    ? `Nothing to scan: ${emptyReason}.` + (safeNotice ? `\n\n${safeNotice}` : "")
     : `SecureFlow detected ${p.findingsCount} potential security issues across ${p.fileCount} analyzed file(s).` +
-      (p.notice ? `\n\n${p.notice}` : "");
+      (safeNotice ? `\n\n${safeNotice}` : "");
+
+  if (unannotatedCount > 0) {
+    summary += `\n\nℹ️ ${unannotatedCount} finding(s) could not be annotated inline (missing file/line information or outside the PR diff).`;
+  }
 
   if (isPartial && p.unscannedFiles && p.unscannedFiles.length > 0) {
     summary += `\n\n### ⚠️ Partial Scan — Unscanned Files (${p.unscannedFiles.length})\n`;
     summary += `The scan time budget was reached or files were skipped. The following file(s) were not scanned:\n`;
-    for (const f of p.unscannedFiles) {
+    const reserveForOverflow = 128;
+    for (let i = 0; i < p.unscannedFiles.length; i++) {
+      const f = p.unscannedFiles[i];
       const name = typeof f === "string" ? f : f.filename;
-      const reason = typeof f === "string" ? "scan timeout budget exceeded" : f.reason;
-      summary += `- \`${name}\`: ${reason}\n`;
+      const reason =
+        typeof f === "string" ? "scan timeout budget exceeded" : maskFindingText(f.reason);
+      const line = `- \`${name}\`: ${reason}\n`;
+      if (summary.length + line.length + reserveForOverflow > MAX_CHECK_RUN_SUMMARY_CHARS) {
+        const remaining = p.unscannedFiles.length - i;
+        summary += `- *...and ${remaining} more unscanned file(s)*\n`;
+        break;
+      }
+      summary += line;
     }
   }
 
-  const outputTitle = p.isOverridden
-    ? `Policy Decision: OVERRIDDEN (Passed with override: ${p.overrideReason || "Approved"})`
+  const rawTitle = p.isOverridden
+    ? `Policy Decision: OVERRIDDEN (Passed with override: ${safeOverrideReason || "Approved"})`
     : isPartial
       ? `Policy Decision: PARTIAL (${p.findingsCount} issues in ${p.fileCount} analyzed files)`
       : isZeroScan
@@ -212,25 +328,89 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
         : `Policy Decision: ${String(p.decision)}`;
 
   if (p.isOverridden) {
-    const overrideBanner = `> ⚠️ **OVERRIDDEN**: This check passed via emergency break-glass override.\n> **Authorized by:** @${p.overrideActor || "authorized-user"}\n> **Reason:** ${p.overrideReason || "Emergency release override"}\n\n`;
+    const overrideBanner = `> ⚠️ **OVERRIDDEN**: This check passed via emergency break-glass override.\n> **Authorized by:** @${p.overrideActor || "authorized-user"}\n> **Reason:** ${safeOverrideReason || "Emergency release override"}\n\n`;
     summary = overrideBanner + summary;
   }
+
+  const conclusion =
+    p.conclusion ?? (isZeroScan || isPartial ? "neutral" : checkRunConclusion(p.decision));
+
+  return {
+    conclusion,
+    title: truncateCheckText(rawTitle, MAX_CHECK_RUN_TITLE_CHARS, "…"),
+    summary: truncateCheckText(summary, MAX_CHECK_RUN_SUMMARY_CHARS),
+    annotationBatches,
+    unannotatedCount,
+  };
+}
+
+export function buildErrorCheckRunOutput(reason: string): {
+  conclusion: "failure";
+  title: string;
+  summary: string;
+} {
+  const safeReason = maskFindingText(reason);
+  return {
+    conclusion: "failure",
+    title: "Scan could not complete",
+    summary: truncateCheckText(
+      `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${safeReason}`,
+      MAX_CHECK_RUN_SUMMARY_CHARS,
+    ),
+  };
+}
+
+export function buildCancelledCheckRunOutput(options?: {
+  reason?: string;
+  conclusion?: "neutral" | "cancelled";
+}): {
+  conclusion: "neutral" | "cancelled";
+  title: string;
+  summary: string;
+} {
+  const conclusion = options?.conclusion ?? "neutral";
+  const reason = maskFindingText(
+    options?.reason ??
+      "The scan worker was terminated (e.g. during deployment, autoscaling, or node drain) before the scan could complete. The scan has been re-queued.",
+  );
+  return {
+    conclusion,
+    title: "Scan Interrupted",
+    summary: truncateCheckText(
+      `SecureFlow could not complete the scan because the worker container was stopped.\n\n${reason}`,
+      MAX_CHECK_RUN_SUMMARY_CHARS,
+    ),
+  };
+}
+
+export function buildSkippedCheckRunOutput(reason: string): {
+  conclusion: "neutral";
+  title: string;
+  summary: string;
+} {
+  return {
+    conclusion: "neutral",
+    title: "SecureFlow — Scan Skipped",
+    summary: truncateCheckText(maskFindingText(reason), MAX_CHECK_RUN_SUMMARY_CHARS),
+  };
+}
+
+export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams) {
+  const built = buildScanCheckRunOutput(p);
+  const firstBatch = built.annotationBatches[0];
 
   const output: {
     title: string;
     summary: string;
     annotations?: CheckAnnotation[];
   } = {
-    title: outputTitle,
-    summary,
+    title: built.title,
+    summary: built.summary,
   };
 
   if (firstBatch && firstBatch.length > 0) {
     output.annotations = firstBatch;
   }
-
-  const conclusion =
-    p.conclusion ?? (isZeroScan || isPartial ? "neutral" : checkRunConclusion(p.decision));
 
   let result: unknown;
   let checkRunId = p.checkRunId;
@@ -243,7 +423,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion,
+      conclusion: built.conclusion,
       output,
     });
   } else {
@@ -253,7 +433,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion,
+      conclusion: built.conclusion,
       output,
     });
 
@@ -263,15 +443,15 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
   }
 
   if (checkRunId && typeof octokit.rest.checks.update === "function") {
-    for (let i = 1; i < batches.length; i++) {
+    for (let i = 1; i < built.annotationBatches.length; i++) {
       await octokit.rest.checks.update({
         owner: p.owner,
         repo: p.repo,
         check_run_id: checkRunId,
         output: {
-          title: isZeroScan ? "Nothing to scan" : `Policy Decision: ${String(p.decision)}`,
-          summary,
-          annotations: batches[i],
+          title: built.title,
+          summary: built.summary,
+          annotations: built.annotationBatches[i],
         },
       });
     }
@@ -285,6 +465,9 @@ export async function postScanErrorCheckRun(
   octokit: ChecksClient,
   p: { owner: string; repo: string; headSha: string; reason: string; checkRunId?: number },
 ) {
+  const built = buildErrorCheckRunOutput(p.reason);
+  const output = { title: built.title, summary: built.summary };
+
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
     return octokit.rest.checks.update({
       owner: p.owner,
@@ -293,11 +476,8 @@ export async function postScanErrorCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion: "failure",
-      output: {
-        title: "Scan could not complete",
-        summary: `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${p.reason}`,
-      },
+      conclusion: built.conclusion,
+      output,
     });
   }
 
@@ -307,11 +487,8 @@ export async function postScanErrorCheckRun(
     name: SCAN_CHECK_NAME,
     head_sha: p.headSha,
     status: "completed",
-    conclusion: "failure",
-    output: {
-      title: "Scan could not complete",
-      summary: `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${p.reason}`,
-    },
+    conclusion: built.conclusion,
+    output,
   });
 }
 
@@ -331,15 +508,8 @@ export async function postScanCancelledCheckRun(
     conclusion?: "neutral" | "cancelled";
   },
 ) {
-  const conclusion = p.conclusion ?? "neutral";
-  const reason =
-    p.reason ??
-    "The scan worker was terminated (e.g. during deployment, autoscaling, or node drain) before the scan could complete. The scan has been re-queued.";
-
-  const output = {
-    title: "Scan Interrupted",
-    summary: `SecureFlow could not complete the scan because the worker container was stopped.\n\n${reason}`,
-  };
+  const built = buildCancelledCheckRunOutput({ reason: p.reason, conclusion: p.conclusion });
+  const output = { title: built.title, summary: built.summary };
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
     return octokit.rest.checks.update({
@@ -349,7 +519,7 @@ export async function postScanCancelledCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion,
+      conclusion: built.conclusion,
       output,
     });
   }
@@ -360,7 +530,7 @@ export async function postScanCancelledCheckRun(
     name: SCAN_CHECK_NAME,
     head_sha: p.headSha,
     status: "completed",
-    conclusion,
+    conclusion: built.conclusion,
     output,
   });
 }
@@ -379,10 +549,8 @@ export async function postScanSkippedCheckRun(
     checkRunId?: number;
   },
 ) {
-  const output = {
-    title: "SecureFlow — Scan Skipped",
-    summary: p.reason,
-  };
+  const built = buildSkippedCheckRunOutput(p.reason);
+  const output = { title: built.title, summary: built.summary };
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
     return octokit.rest.checks.update({
@@ -392,7 +560,7 @@ export async function postScanSkippedCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "completed",
-      conclusion: "neutral",
+      conclusion: built.conclusion,
       output,
     });
   }
@@ -403,7 +571,7 @@ export async function postScanSkippedCheckRun(
     name: SCAN_CHECK_NAME,
     head_sha: p.headSha,
     status: "completed",
-    conclusion: "neutral",
+    conclusion: built.conclusion,
     output,
   });
 }

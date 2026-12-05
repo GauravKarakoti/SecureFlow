@@ -158,7 +158,7 @@ describe("retryDlqJob", () => {
     expect(addWebhookJob).toHaveBeenCalledOnce();
   });
 
-  it("removes from DLQ before adding to main queue (remove-first order)", async () => {
+  it("keeps the DLQ entry until the main queue accepts the replay", async () => {
     const callOrder: string[] = [];
     const job = makeJob({ data: validPayload() });
     job.remove.mockImplementation(async () => {
@@ -171,7 +171,7 @@ describe("retryDlqJob", () => {
 
     await retryDlqJob(job);
 
-    expect(callOrder).toEqual(["remove", "add"]);
+    expect(callOrder).toEqual(["add", "remove"]);
   });
 
   it("skips a job whose nextRetryAt is in the future", async () => {
@@ -206,7 +206,7 @@ describe("retryDlqJob", () => {
     expect(job.remove).not.toHaveBeenCalled();
   });
 
-  it("re-inserts with incremented autoRetryCount when addWebhookJob throws", async () => {
+  it("retains the original recovery entry when main queue recovery fails", async () => {
     vi.mocked(addWebhookJob).mockRejectedValueOnce(new Error("Redis down"));
     const job = makeJob({ data: validPayload(), autoRetryCount: 1 });
 
@@ -215,9 +215,8 @@ describe("retryDlqJob", () => {
     expect(outcome.result).toBe("failed");
     expect(outcome.reason).toContain("Redis down");
 
-    const addCall = vi.mocked(webhookDLQ.add).mock.calls[0];
-    expect(addCall[1]).toMatchObject({ autoRetryCount: 2 });
-    expect(typeof addCall[1].nextRetryAt).toBe("string");
+    expect(job.remove).not.toHaveBeenCalled();
+    expect(webhookDLQ.add).not.toHaveBeenCalled();
   });
 
   it("carries the incremented count on the requeued job, so a re-failure keeps it", async () => {
@@ -236,7 +235,7 @@ describe("retryDlqJob", () => {
     const outcome = await retryDlqJob(job);
 
     expect(outcome).toMatchObject({ result: "failed", reason: "Job is locked" });
-    expect(addWebhookJob).not.toHaveBeenCalled();
+    expect(addWebhookJob).toHaveBeenCalledOnce();
     expect(webhookDLQ.add).not.toHaveBeenCalled();
   });
 

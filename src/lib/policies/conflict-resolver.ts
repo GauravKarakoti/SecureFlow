@@ -1,154 +1,160 @@
-/**
- * Policy Conflict Detector & Effective-Rule Precedence Resolver (#2225)
- *
- * Evaluates overlapping security policy rules across ORG, REPO, and BRANCH scopes,
- * detects same-scope contradictions and cross-scope overrides, and resolves
- * deterministic effective rules with full audit provenance.
- */
+import { severityRank } from "@/lib/severity";
 
-export type PolicyScope = "ORG" | "REPO" | "BRANCH";
+export type PolicyAction = "BLOCK" | "REVIEW" | "WARN" | "IGNORE";
 
-export type PolicyAction = "BLOCK" | "WARN" | "ALLOW";
-
-export interface ScopedPolicyRule {
+export interface PolicyRuleDescriptor {
   id: string;
-  ruleKey: string;
-  scope: PolicyScope;
-  scopeTarget?: string;
-  action: PolicyAction;
-  severity?: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
-  pathGlob?: string;
+  name: string;
+  action: PolicyAction | string;
+  severity: string;
+  cwe?: string | null;
+  category?: string | null;
+  pathGlob?: string | null;
   priority?: number;
   enabled?: boolean;
 }
 
-export type PolicyConflictKind = "CONFLICT_SAME_SCOPE" | "OVERRIDDEN_BY_HIGHER_SPECIFICITY";
-
 export interface PolicyConflictDiagnostic {
-  kind: PolicyConflictKind;
-  ruleKey: string;
-  pathGlob: string;
+  ruleAId: string;
+  ruleBId: string;
+  reason: string;
   winningRuleId: string;
   losingRuleId: string;
-  winningScope: PolicyScope;
-  losingScope: PolicyScope;
-  winningAction: PolicyAction;
-  losingAction: PolicyAction;
-  message: string;
+  resolutionRule: "SPECIFICITY" | "EXPLICIT_PRIORITY" | "SEVERITY" | "ACTION_STRICTNESS" | "LEXICAL_ID";
 }
 
-export interface EffectivePolicyDecision {
-  ruleKey: string;
-  pathGlob: string;
-  effectiveRule: ScopedPolicyRule;
-  overriddenRules: ScopedPolicyRule[];
-}
-
-export interface PolicyResolutionResult {
-  effectiveRules: EffectivePolicyDecision[];
+export interface PolicyConflictResolutionReport {
   conflicts: PolicyConflictDiagnostic[];
-  hasHardConflicts: boolean;
+  resolvedOrder: PolicyRuleDescriptor[];
+  hasConflicts: boolean;
 }
 
-const SCOPE_WEIGHT: Record<PolicyScope, number> = {
-  ORG: 1,
-  REPO: 2,
-  BRANCH: 3,
-};
-
-const ACTION_STRICTNESS: Record<PolicyAction, number> = {
-  ALLOW: 1,
+const ACTION_STRICTNESS: Record<string, number> = {
+  BLOCK: 4,
+  REVIEW: 3,
   WARN: 2,
-  BLOCK: 3,
+  IGNORE: 1,
 };
 
-function compareRulePrecedence(a: ScopedPolicyRule, b: ScopedPolicyRule): number {
-  const scopeDiff = SCOPE_WEIGHT[a.scope] - SCOPE_WEIGHT[b.scope];
-  if (scopeDiff !== 0) return scopeDiff;
-
-  const prioDiff = (a.priority ?? 0) - (b.priority ?? 0);
-  if (prioDiff !== 0) return prioDiff;
-
-  // Deterministic tie-breaker: stricter action wins (BLOCK > WARN > ALLOW), then lexical id
-  const strictDiff = ACTION_STRICTNESS[a.action] - ACTION_STRICTNESS[b.action];
-  if (strictDiff !== 0) return strictDiff;
-
-  return a.id.localeCompare(b.id);
+export function pathSpecificityScore(pathGlob: string | null | undefined): number {
+  if (!pathGlob || pathGlob.trim() === "" || pathGlob.trim() === "*" || pathGlob.trim() === "**/*") {
+    return 0;
+  }
+  const normalized = pathGlob.trim();
+  const hasWildcard = /[*?[\]{}]/.test(normalized);
+  if (!hasWildcard) return 3;
+  const literalSegments = normalized.split("/").filter((s) => s && !/[*?[\]{}]/.test(s)).length;
+  return literalSegments >= 2 ? 2 : 1;
 }
 
-/**
- * Resolve effective policy rules across ORG, REPO, and BRANCH scopes and report conflicts.
- */
-export function resolvePolicyConflicts(rules: ScopedPolicyRule[]): PolicyResolutionResult {
-  const activeRules = rules.filter((r) => r.enabled !== false);
-  const grouped = new Map<string, ScopedPolicyRule[]>();
+function globsOverlap(a: string | null | undefined, b: string | null | undefined): boolean {
+  const normA = (a ?? "**/*").trim();
+  const normB = (b ?? "**/*").trim();
+  if (normA === "**/*" || normA === "*" || normB === "**/*" || normB === "*") return true;
+  if (normA === normB) return true;
+  const prefixA = normA.replace(/\*.*$/, "");
+  const prefixB = normB.replace(/\*.*$/, "");
+  return prefixA.startsWith(prefixB) || prefixB.startsWith(prefixA);
+}
 
-  for (const rule of activeRules) {
-    const pathKey = (rule.pathGlob ?? "**").trim() || "**";
-    const groupKey = `${rule.ruleKey.trim().toUpperCase()}::${pathKey}`;
-    const bucket = grouped.get(groupKey);
-    if (bucket) {
-      bucket.push(rule);
-    } else {
-      grouped.set(groupKey, [rule]);
-    }
+function selectorsOverlap(a: PolicyRuleDescriptor, b: PolicyRuleDescriptor): boolean {
+  if (!globsOverlap(a.pathGlob, b.pathGlob)) return false;
+
+  const cweA = (a.cwe ?? "").trim().toUpperCase();
+  const cweB = (b.cwe ?? "").trim().toUpperCase();
+  if (cweA && cweB && cweA !== cweB) return false;
+
+  const catA = (a.category ?? "").trim().toLowerCase();
+  const catB = (b.category ?? "").trim().toLowerCase();
+  if (catA && catB && catA !== catB) return false;
+
+  return true;
+}
+
+function compareRulePrecedence(
+  a: PolicyRuleDescriptor,
+  b: PolicyRuleDescriptor,
+): { winner: PolicyRuleDescriptor; loser: PolicyRuleDescriptor; rule: PolicyConflictDiagnostic["resolutionRule"] } {
+  const specA = pathSpecificityScore(a.pathGlob);
+  const specB = pathSpecificityScore(b.pathGlob);
+  if (specA !== specB) {
+    return specA > specB
+      ? { winner: a, loser: b, rule: "SPECIFICITY" }
+      : { winner: b, loser: a, rule: "SPECIFICITY" };
   }
 
-  const effectiveRules: EffectivePolicyDecision[] = [];
+  const prioA = typeof a.priority === "number" ? a.priority : 0;
+  const prioB = typeof b.priority === "number" ? b.priority : 0;
+  if (prioA !== prioB) {
+    return prioA > prioB
+      ? { winner: a, loser: b, rule: "EXPLICIT_PRIORITY" }
+      : { winner: b, loser: a, rule: "EXPLICIT_PRIORITY" };
+  }
+
+  const sevA = severityRank(a.severity);
+  const sevB = severityRank(b.severity);
+  if (sevA !== sevB) {
+    return sevA < sevB
+      ? { winner: a, loser: b, rule: "SEVERITY" }
+      : { winner: b, loser: a, rule: "SEVERITY" };
+  }
+
+  const actA = ACTION_STRICTNESS[String(a.action).toUpperCase()] ?? 0;
+  const actB = ACTION_STRICTNESS[String(b.action).toUpperCase()] ?? 0;
+  if (actA !== actB) {
+    return actA > actB
+      ? { winner: a, loser: b, rule: "ACTION_STRICTNESS" }
+      : { winner: b, loser: a, rule: "ACTION_STRICTNESS" };
+  }
+
+  return a.id.localeCompare(b.id) <= 0
+    ? { winner: a, loser: b, rule: "LEXICAL_ID" }
+    : { winner: b, loser: a, rule: "LEXICAL_ID" };
+}
+
+export function detectAndResolvePolicyConflicts(
+  rules: readonly PolicyRuleDescriptor[],
+): PolicyConflictResolutionReport {
+  const activeRules = rules.filter((r) => r.enabled !== false);
   const conflicts: PolicyConflictDiagnostic[] = [];
 
-  for (const [, group] of grouped.entries()) {
-    const sorted = [...group].sort((a, b) => compareRulePrecedence(b, a));
-    const winner = sorted[0];
-    const overriddenRules = sorted.slice(1);
-    const pathGlob = (winner.pathGlob ?? "**").trim() || "**";
+  for (let i = 0; i < activeRules.length; i++) {
+    for (let j = i + 1; j < activeRules.length; j++) {
+      const a = activeRules[i]!;
+      const b = activeRules[j]!;
+      const actA = String(a.action).toUpperCase();
+      const actB = String(b.action).toUpperCase();
+      const sevA = String(a.severity).toUpperCase();
+      const sevB = String(b.severity).toUpperCase();
 
-    for (const loser of overriddenRules) {
-      const sameScope = winner.scope === loser.scope;
-      const actionDiffers = winner.action !== loser.action || winner.severity !== loser.severity;
+      if (actA === actB && sevA === sevB) continue;
+      if (!selectorsOverlap(a, b)) continue;
 
-      if (sameScope && actionDiffers) {
-        conflicts.push({
-          kind: "CONFLICT_SAME_SCOPE",
-          ruleKey: winner.ruleKey,
-          pathGlob,
-          winningRuleId: winner.id,
-          losingRuleId: loser.id,
-          winningScope: winner.scope,
-          losingScope: loser.scope,
-          winningAction: winner.action,
-          losingAction: loser.action,
-          message: `Same-scope contradiction in ${winner.scope} for ${winner.ruleKey} (${pathGlob}): ${winner.id} (${winner.action}) overrides ${loser.id} (${loser.action})`,
-        });
-      } else if (!sameScope && actionDiffers) {
-        conflicts.push({
-          kind: "OVERRIDDEN_BY_HIGHER_SPECIFICITY",
-          ruleKey: winner.ruleKey,
-          pathGlob,
-          winningRuleId: winner.id,
-          losingRuleId: loser.id,
-          winningScope: winner.scope,
-          losingScope: loser.scope,
-          winningAction: winner.action,
-          losingAction: loser.action,
-          message: `${winner.scope} rule ${winner.id} (${winner.action}) overrides ${loser.scope} rule ${loser.id} (${loser.action}) for ${winner.ruleKey}`,
-        });
-      }
+      const { winner, loser, rule } = compareRulePrecedence(a, b);
+      const reason =
+        actA !== actB
+          ? `Contradictory actions (${actA} vs ${actB}) on overlapping selector`
+          : `Conflicting severity thresholds (${sevA} vs ${sevB}) on overlapping selector`;
+
+      conflicts.push({
+        ruleAId: a.id,
+        ruleBId: b.id,
+        reason,
+        winningRuleId: winner.id,
+        losingRuleId: loser.id,
+        resolutionRule: rule,
+      });
     }
-
-    effectiveRules.push({
-      ruleKey: winner.ruleKey,
-      pathGlob,
-      effectiveRule: winner,
-      overriddenRules,
-    });
   }
 
-  const hasHardConflicts = conflicts.some((c) => c.kind === "CONFLICT_SAME_SCOPE");
+  const resolvedOrder = [...activeRules].sort((a, b) => {
+    const res = compareRulePrecedence(a, b);
+    return res.winner.id === a.id ? -1 : 1;
+  });
 
   return {
-    effectiveRules,
     conflicts,
-    hasHardConflicts,
+    resolvedOrder,
+    hasConflicts: conflicts.length > 0,
   };
 }
