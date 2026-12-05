@@ -996,7 +996,7 @@ SecureFlow links local developer workflows, automated CI/CD pipelines, and pull 
 
 For more in-depth details about the architecture, developer API, and security practices of SecureFlow, check out:
 
-- **[Architecture & Contributor Guide](./docs/architecture.md)**: Comprehensive architectural blueprint explaining how the CLI, GitHub Action, Dashboard, and AI layer connect, complete Mermaid data flow diagrams from scan to dashboard, and contributor extension guides for adding rules, AI providers, and dashboard pages.
+- **[Architecture & Contributor Guide](./docs/architecture.md)**: Comprehensive architectural blueprint explaining how **Next.js**, **Prisma**, **Groq**, **Genkit**, **Octokit**, and **ArmorIQ** connect, including Mermaid component, webhook-to-comment sequence, and Prisma ER diagrams, failure-path handling, and contributor extension guides.
 - **[Safe Upgrade Guide](./docs/upgrade.md)**: Standardized step-by-step operator checklist for upgrading SecureFlow releases, applying Prisma migrations, verifying `/api/health` and `/api/version`, and executing zero-data-loss rollbacks.
 - **[Database Backup, Restore & Verification Guide](./docs/database-backup-restore.md)**: Procedures for compressed PostgreSQL dumps (`pg_dump`), safe restores with non-empty database safety guards, ephemeral database verification, Linux `cron`, and Kubernetes `CronJob` scheduling.
 - **[Local Development Setup](./docs/setup.md)**: Step-by-step guide to acquiring every credential (Prisma/PostgreSQL, Groq, GitHub App, GitHub OAuth/NextAuth, Redis) needed to run SecureFlow locally.
