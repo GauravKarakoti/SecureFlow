@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
 import { verifyWithRotationGrace } from "./secret-rotation";
+export {
+  OUTBOUND_SIGNATURE_V2_HEADER,
+  OUTBOUND_NONCE_HEADER,
+  signVersionedWebhookPayload,
+  verifyVersionedWebhookSignature,
+  createReplayNonceCache,
+} from "./outbound-replay-guard";
 
 /**
  * Outbound Webhook HMAC-SHA256 Signature & Replay Protection (#1866).
