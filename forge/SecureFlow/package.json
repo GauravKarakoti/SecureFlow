@@ -18,6 +18,6 @@
     "@forge/react": "^12.6.0",
     "@forge/resolver": "^2.0.2",
     "@forge/teamwork-graph": "^5.4.1",
-    "react": "^18.2.0"
+    "react": "^19.3.1"
   }
 }
