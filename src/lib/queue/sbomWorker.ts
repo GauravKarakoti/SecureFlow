@@ -27,6 +27,7 @@ import {
 import { detectAndParseSbom } from "@/lib/sbom/sbom-format-detector";
 import { exportCycloneDxBom, exportSpdxDocument } from "@/lib/sbom/sbom-exporter";
 import { matchVulnerabilities } from "@/lib/sbom/vulnerability-matcher";
+import { evaluateVexAgainstVulnerabilities } from "@/lib/sbom/vex-evaluator";
 import { sbomDLQ, SbomJobData, SBOM_QUEUE_NAME } from "./sbomQueue";
 import type { SbomScanResult, VulnerabilityMatch } from "@/types/sbom";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
@@ -428,7 +429,12 @@ export async function processSbomJob(job: Job<SbomJobData>): Promise<SbomScanRes
     // 5. Perform dependency parsing, SBOM normalization, and vulnerability matching.
     const dependencies = parseManifestFile(content, fileName);
     const normalizedBom = exportCycloneDxBom(dependencies, { projectName: fileName });
-    const vulnerabilities = await matchVulnerabilities(dependencies);
+    const rawVulnerabilities = await matchVulnerabilities(dependencies);
+    const vexEvaluation = evaluateVexAgainstVulnerabilities(
+      rawVulnerabilities,
+      (job.data as { vexStatements?: unknown[] }).vexStatements,
+    );
+    const vulnerabilities = vexEvaluation.activeVulnerabilities;
 
     // If a heartbeat failed or the lease was reclaimed during parsing, do not
     // allow this worker to persist a result.
