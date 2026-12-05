@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "../../e2e/fixtures";
+import { Page } from "@playwright/test";
+import { test, expect } from "../../e2e/fixtures";
 
 const BREAKPOINTS = [
   { name: "360px", width: 360, height: 640 },

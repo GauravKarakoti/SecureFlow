@@ -698,11 +698,15 @@ async function defaultDisconnectPersonalInstallation(githubLogin: string): Promi
   const { data: installation } = await appClient.octokit.rest.apps.getUserInstallation({
     username: githubLogin,
   });
-  // Only delete personal user installations automatically; never delete shared org installations
+  const account = installation.account as
+    | { type?: string | null; login?: string | null }
+    | null
+    | undefined;
   if (
     installation?.id &&
-    installation.account?.type === "User" &&
-    installation.account?.login?.toLowerCase() === githubLogin.toLowerCase()
+    account?.type === "User" &&
+    typeof account.login === "string" &&
+    account.login.toLowerCase() === githubLogin.toLowerCase()
   ) {
     await appClient.octokit.rest.apps.deleteInstallation({
       installation_id: installation.id,
