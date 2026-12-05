@@ -194,6 +194,7 @@ model Repository {
   createdAt        DateTime          @default(now())
   scanJobs         ScanJob[]
   storedScanInputs StoredScanInput[]
+  scanHistories    ScanHistory[]
 
   @@index([userId])
   @@index([userId, isActive])
@@ -278,6 +279,7 @@ model PullRequest {
   createdAt        DateTime          @default(now())
   scanJobs         ScanJob[]
   storedScanInputs StoredScanInput[]
+  scanHistories    ScanHistory[]
 
   @@unique([repositoryId, prNumber])
   @@index([repositoryId])
@@ -951,6 +953,54 @@ model IdempotencyKey {
  * Per-installation LLM token usage records (#2135).
  * Aggregated within each UTC calendar month against `InstallationSettings.monthlyTokenBudget`.
  */
+enum ScanHistoryStatus {
+  RUNNING
+  COMPLETED
+  PARTIAL
+  SKIPPED
+  FAILED
+}
+
+model ScanHistory {
+  id                 String            @id @default(cuid())
+  userId             String?
+  repositoryId       String?
+  repository         Repository?       @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
+  repositoryFullName String
+  pullRequestId      String?
+  pullRequest        PullRequest?      @relation(fields: [pullRequestId], references: [id], onDelete: SetNull)
+  prNumber           Int?
+  headSha            String?
+  scanResultId       String?
+  deliveryId         String?
+  correlationId      String?
+  eventType          String            @default("pull_request")
+  status             ScanHistoryStatus @default(RUNNING)
+  startedAt          DateTime          @default(now())
+  finishedAt         DateTime?
+  durationMs         Int?
+  filesScanned       Int               @default(0)
+  filesSkipped       Int               @default(0)
+  skippedDetails     Json?
+  model              String?
+  promptTokens       Int?
+  completionTokens   Int?
+  totalTokens        Int?
+  findingsCount      Int               @default(0)
+  policyDecision     String?
+  errorMessage       String?           @db.Text
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([repositoryId, createdAt(sort: Desc)])
+  @@index([repositoryFullName, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([deliveryId])
+  @@index([scanResultId])
+  @@map("scan_histories")
+}
+
 model InstallationTokenUsage {
   id               String   @id @default(cuid())
   installationId   String   @default("default")

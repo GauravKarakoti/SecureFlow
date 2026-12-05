@@ -283,6 +283,20 @@ function createMockPrismaClient() {
       }
     }
 
+    if (model === "scanHistory") {
+      if (method === "count") return 0;
+      if (method === "findMany") return [];
+      if (method === "findFirst" || method === "findUnique") return null;
+      if (method === "create" || method === "update") {
+        return {
+          id: args[0]?.data?.id || `scanhist-${Date.now()}`,
+          startedAt: new Date(),
+          createdAt: new Date(),
+          ...args[0]?.data,
+        };
+      }
+    }
+
     if (model === "scanResult") {
       if (method === "count") return 25;
       if (method === "findMany") {

@@ -36,6 +36,7 @@ import { useTranslations } from "@/components/i18n-provider";
 const NAV_ITEMS = [
   { key: "missionControl", href: "/dashboard", icon: LayoutDashboard },
   { key: "breachAttempts", href: "/dashboard/findings", icon: ShieldAlert },
+  { key: "scanHistory", href: "/dashboard/scans", icon: History },
   { key: "notifications", href: "/dashboard/notifications", icon: Bell },
   { key: "incidentIntake", href: "/dashboard/incident", icon: Siren },
   { key: "repositories", href: "/dashboard/repositories", icon: FolderGit2 },

@@ -30,6 +30,8 @@ import {
   resolveLeaseTimeoutMs,
 } from "./webhook-scan-job";
 import { dlqRetryStateFor } from "./dlq-auto-retry";
+import { recordWebhookScanHistory } from "@/lib/scans/history";
+import { DEFAULT_SCAN_MODEL } from "@/lib/scanner/detection-limits";
 import {
   executeBaselineWebhookEvent,
   queueBaselineScansForRepositories,
@@ -552,6 +554,10 @@ export async function runPullRequestScan({
 }: RunPullRequestScanParams): Promise<{ dbRepoId?: string; dbPrId?: string }> {
   let dbRepoId: string | undefined;
   let dbPrId: string | undefined;
+  const historyStartedAt = new Date();
+  let historyUserId: string | undefined;
+  let historyScanResultId: string | undefined;
+  let historyRecorded = false;
 
   // Enforce per-installation concurrency limit (#1980)
   const installationId = installation?.id ? String(installation.id) : undefined;
@@ -691,6 +697,7 @@ export async function runPullRequestScan({
 
     if (dbRepo) {
       dbRepoId = dbRepo.id;
+      historyUserId = dbRepo.userId;
       const identity = repositoryIdentity(repository);
       if (dbRepo.fullName !== identity.fullName || dbRepo.owner !== identity.owner) {
         dbRepo = await prisma.repository.update({
@@ -713,6 +720,21 @@ export async function runPullRequestScan({
           error: "Repository is inactive / disabled",
         });
       }
+      await recordWebhookScanHistory({
+        userId: dbRepo.userId,
+        repositoryId: dbRepo.id,
+        repositoryFullName: repository.full_name,
+        prNumber: pullRequest?.number ?? null,
+        headSha: pullRequest?.head?.sha ?? null,
+        deliveryId: deliveryId ?? null,
+        correlationId,
+        eventType: event || "pull_request",
+        status: "SKIPPED",
+        startedAt: historyStartedAt,
+        finishedAt: new Date(),
+        errorMessage: "Repository is inactive / disabled",
+      });
+      historyRecorded = true;
       return { dbRepoId: dbRepo.id };
     }
 
@@ -836,6 +858,21 @@ export async function runPullRequestScan({
           error: skipReason,
         });
       }
+      await recordWebhookScanHistory({
+        userId: dbRepo?.userId ?? null,
+        repositoryId: dbRepo?.id ?? null,
+        repositoryFullName: repository.full_name,
+        prNumber: pullRequest?.number ?? null,
+        headSha: pullRequest?.head?.sha ?? null,
+        deliveryId: deliveryId ?? null,
+        correlationId,
+        eventType: event || "pull_request",
+        status: "SKIPPED",
+        startedAt: historyStartedAt,
+        finishedAt: new Date(),
+        errorMessage: skipReason,
+      });
+      historyRecorded = true;
 
       return { dbRepoId: dbRepo?.id };
     }
@@ -1909,6 +1946,48 @@ export async function runPullRequestScan({
           );
         }
       }
+      // Capture persisted scan result and record ScanHistory (#2405)
+      historyScanResultId = (persistedScanRecord as any)?.id;
+    }
+
+    if (!historyRecorded) {
+      const historyStatus = isPartialScan
+        ? "PARTIAL"
+        : analyzedFilesCount === 0 && zeroReason
+          ? "SKIPPED"
+          : "COMPLETED";
+      const historyModel = deterministicOnlyMode
+        ? "deterministic-only"
+        : scanResult.reusedFromCache
+          ? "cache"
+          : process.env.SCAN_MODEL || DEFAULT_SCAN_MODEL;
+      await recordWebhookScanHistory({
+        userId: userId ?? dbRepo?.userId ?? null,
+        repositoryId: dbRepo?.id ?? null,
+        repositoryFullName: repository.full_name,
+        pullRequestId: dbPrId ?? null,
+        prNumber: pullRequest?.number ?? null,
+        headSha: pullRequest?.head?.sha ?? null,
+        scanResultId: historyScanResultId ?? null,
+        deliveryId: deliveryId ?? null,
+        correlationId,
+        eventType: event || "pull_request",
+        status: historyStatus,
+        startedAt: historyStartedAt,
+        finishedAt: new Date(),
+        filesScanned: analyzedFilesCount,
+        filesSkipped: workerSkippedFiles.length,
+        skippedDetails: workerSkippedFiles,
+        model: historyModel,
+        tokenUsage:
+          !deterministicOnlyMode && !scanResult.reusedFromCache
+            ? ((scanResult as any).tokensUsed ?? null)
+            : null,
+        findingsCount: activeFindings.length,
+        policyDecision: String(decision),
+        errorMessage: analyzedFilesCount === 0 && zeroReason ? zeroReason : null,
+      });
+      historyRecorded = true;
     }
 
     if (deliveryId) {
@@ -1924,6 +2003,25 @@ export async function runPullRequestScan({
   } catch (err: any) {
     assertExecution();
     if (err instanceof DelayedError || err?.name === "ScanLeaseLostError") throw err;
+    if (!historyRecorded) {
+      await recordWebhookScanHistory({
+        userId: historyUserId ?? null,
+        repositoryId: dbRepoId ?? null,
+        repositoryFullName: repository?.full_name || "unknown",
+        pullRequestId: dbPrId ?? null,
+        prNumber: pullRequest?.number ?? null,
+        headSha: pullRequest?.head?.sha ?? null,
+        deliveryId: deliveryId ?? null,
+        correlationId,
+        eventType: event || "pull_request",
+        status: "FAILED",
+        startedAt: historyStartedAt,
+        finishedAt: new Date(),
+        model: process.env.SCAN_MODEL || DEFAULT_SCAN_MODEL,
+        errorMessage: err?.message || "Scan execution failed",
+      });
+      historyRecorded = true;
+    }
     if (deliveryId) {
       await recordWebhookDelivery({
         deliveryId,
