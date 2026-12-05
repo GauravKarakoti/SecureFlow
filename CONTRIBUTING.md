@@ -777,6 +777,7 @@ Closes #
 - [ ] Commits follow Conventional Commits format
 - [ ] Added a changeset via `npx changeset` (if changing runtime or CLI behavior)
 - [ ] Run `npm run db:check-drift` to verify Prisma schema and migration alignment
+- [ ] Updated the Mermaid sequence, component, or ER diagrams in `docs/architecture.md` if modifying the webhook/scan pipeline or `prisma/schema.prisma`
 ```
 
 ---
@@ -787,6 +788,7 @@ Closes #
 - [ ] **Zero Regressions**: Existing tests continue to pass without unexpected failures.
 - [ ] **No Secrets Committed**: Never commit real API keys, tokens, or passwords to git.
 - [ ] **Documentation Updated**: Relevant sections in `README.md`, `docs/`, or JSDocs are updated.
+- [ ] **Architecture Diagrams Updated**: Update the Mermaid sequence, component, or ER diagrams in [`docs/architecture.md`](./docs/architecture.md) whenever modifying the scan/webhook pipeline or `prisma/schema.prisma`.
 - [ ] **Changeset Created**: Changeset file exists in `.changeset/` for runtime changes.
 
 ---

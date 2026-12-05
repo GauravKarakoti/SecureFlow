@@ -20,12 +20,15 @@ Every module, class, function, and database table name documented here matches t
   - [1.8 Persistence Layer (PostgreSQL & Prisma)](#18-persistence-layer-postgresql--prisma)
 - [2. End-to-End Data Flow: From Scan to Dashboard](#2-end-to-end-data-flow-from-scan-to-dashboard)
 - [3. Pull Request Webhook Lifecycle](#3-pull-request-webhook-lifecycle)
-- [4. Sequence Diagram: Webhook to PR Check Run](#4-sequence-diagram-webhook-to-pr-check-run)
+- [4. Sequence Diagram: Webhook to PR Comment & Check Run](#4-sequence-diagram-webhook-to-pr-comment--check-run)
 - [5. Contributor Extension Guide](#5-contributor-extension-guide)
   - [5.1 Where to Add a New Security Rule](#51-where-to-add-a-new-security-rule)
   - [5.2 Where to Add a New AI Provider](#52-where-to-add-a-new-ai-provider)
   - [5.3 Where to Add a New Dashboard Page](#53-where-to-add-a-new-dashboard-page)
-- [6. Resilience, Dead-Letter Queues (DLQ) & Circuit Breakers](#6-resilience-dead-letter-queues-dlq--circuit-breakers)
+- [6. Failure Paths, Dead-Letter Queues (DLQ) & Circuit Breakers](#6-failure-paths-dead-letter-queues-dlq--circuit-breakers)
+  - [6.1 Failure Path Matrix](#61-failure-path-matrix)
+  - [6.2 Failure Routing Topology](#62-failure-routing-topology)
+  - [6.3 Key Failure Controls](#63-key-failure-controls)
 - [7. PostgreSQL Data Model (Prisma Schema)](#7-postgresql-data-model-prisma-schema)
 - [8. Key Source File Directory](#8-key-source-file-directory)
 
@@ -62,39 +65,64 @@ flowchart LR
 
 ## 1. System Topology & Component Responsibilities
 
-SecureFlow provides end-to-end application and supply-chain security across the developer lifecycle, spanning pre-commit git hooks, CI/CD pipelines, automated pull request audits, and centralized web management:
+SecureFlow provides end-to-end application and supply-chain security across the developer lifecycle, spanning pre-commit git hooks, CI/CD pipelines, automated pull request audits, and centralized web management.
 
-```
-[Developer Machine] ---> [Git Pre-Commit Hook / Husky] ---> [SecureFlow CLI]
-                                                                  |
-[GitHub Pull Request] ---> [GitHub Actions CI Workflow] --------->+
-        |                                                         |
-        +-----------------> [GitHub Webhook Handler]              |
-                                    |                             |
-                                    v                             v
-                           [BullMQ Queue & Redis]        [SARIF / CLI Output]
-                                    |
-                                    v
-                           [Background Worker]
-                                    |
-                    +---------------+---------------+
-                    |                               |
-                    v                               v
-         [Deterministic Rules]             [AI Inference Layer]
-         (Secrets, IaC, Actions)           (Groq, Ollama, vLLM)
-                    |                               |
-                    +---------------+---------------+
-                                    |
-                                    v
-                          [IQEngine Policy Gate]
-                                    |
-         +--------------------------+--------------------------+
-         |                          |                          |
-         v                          v                          v
-  [GitHub Check Runs]     [PR Sticky Comments]      [PostgreSQL Database]
-                                                               |
-                                                               v
-                                                   [Mission Control Dashboard]
+### Component Architecture Diagram
+
+The diagram below shows how the core runtime components—**Next.js**, **Octokit**, **ArmorIQ**, **Groq**, **Genkit**, and **Prisma**—interact across webhook ingestion, scanning, policy evaluation, GitHub feedback, and dashboard persistence:
+
+```mermaid
+flowchart TB
+    subgraph External["External Platforms & AI"]
+        GH["GitHub Platform\n(Webhooks, PR Diffs, Checks, Reviews, SARIF)"]
+        GroqAPI["Groq LLM API / Local Providers\n(Ollama, vLLM, OpenAI-compatible)"]
+        ArmorIQCloud["ArmorIQ Cloud\n(Cryptographic Intent Proof - Optional)"]
+    end
+
+    subgraph NextApp["Next.js App & API Runtime"]
+        WebhookHandler["Webhook Route\n(src/app/api/webhooks/github/route.ts)"]
+        DashboardUI["Mission Control Dashboard\n(src/app/dashboard/*)"]
+        RestAPIs["REST & Action APIs\n(src/app/api/*)"]
+    end
+
+    subgraph QueueInfra["Queue & Coordination"]
+        Redis["Redis\n(BullMQ github-webhooks, Dedup, Locks, Circuit State)"]
+        Worker["Background Scan Worker\n(src/lib/queue/worker.ts)"]
+    end
+
+    subgraph CoreEngines["Scanning, AI & Policy Engines"]
+        OctokitClient["Octokit GitHub App Client\n(ThrottledOctokit & sticky-comment / check-run)"]
+        ArmorScanner["ArmorIQScanner & Deterministic Rules\n(src/lib/armor/scanner.ts & src/lib/rules/*)"]
+        ArmorPolicy["ArmorIQPolicyEngine & ArmorIQService\n(src/lib/armor/iq.ts)"]
+        GenkitLayer["Genkit AI Flows & Resilience\n(src/ai/genkit.ts, src/ai/flows/*, src/ai/resilience.ts)"]
+    end
+
+    subgraph DataLayer["Persistence Layer"]
+        PrismaORM["Prisma ORM Client\n(src/lib/prisma.ts & prisma/schema.prisma)"]
+        Postgres[("PostgreSQL Database")]
+    end
+
+    GH -->|"Signed webhook POST"| WebhookHandler
+    WebhookHandler -->|"Rate limit, dedup & enqueue"| Redis
+    WebhookHandler -->|"WebhookDelivery & ScanJob"| PrismaORM
+
+    Redis -->|"Claim job & PR lock"| Worker
+    Worker <-->|"Fetch diffs, post pending/final comments, check runs & reviews"| OctokitClient
+    OctokitClient <-->|"GitHub REST API (with throttling/retry)"| GH
+
+    Worker -->|"Precheck, secret masking & diff chunks"| ArmorScanner
+    ArmorScanner -->|"Chat completions (fallback chain)"| GroqAPI
+    Worker -->|"Findings + context"| GenkitLayer
+    GenkitLayer -->|"Explanations & verified patch diffs"| GroqAPI
+
+    ArmorScanner -->|"Aggregated & redacted findings"| ArmorPolicy
+    Worker -->|"Evaluate findings vs base-branch gate config"| ArmorPolicy
+    ArmorPolicy -.->|"Intent verification & enforcement logs"| ArmorIQCloud
+
+    Worker -->|"Persist ScanResult, Finding, Policy & AuditLog"| PrismaORM
+    DashboardUI -->|"Server components & queries"| PrismaORM
+    RestAPIs -->|"CLI / UI reads & writes"| PrismaORM
+    PrismaORM <-->|"SQL queries"| Postgres
 ```
 
 ### 1.1 SecureFlow CLI (`packages/cli/`)
@@ -307,86 +335,90 @@ flowchart TD
 
 ---
 
-## 4. Sequence Diagram: Webhook to PR Check Run
+## 4. Sequence Diagram: Webhook to PR Comment & Check Run
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Developer
     participant GitHub as GitHub Platform
-    participant WebhookRoute as api/webhooks/github
-    participant Redis as Redis (BullMQ & Cache)
+    participant WebhookRoute as api/webhooks/github (Next.js)
+    participant Redis as Redis (BullMQ & Locks)
     participant Worker as Queue Worker
     participant Octokit as GitHub Octokit App
     participant Scanner as ArmorIQScanner & Precheck
-    participant Groq as Groq LLM API
-    participant IQEngine as Policy Engine (IQEngine)
+    participant Groq as Groq / Local LLM API
+    participant Genkit as Genkit AI Flows
+    participant IQEngine as ArmorIQPolicyEngine
     participant Postgres as PostgreSQL (Prisma)
 
-    Developer->>GitHub: Git push / Open Pull Request
-    GitHub->>WebhookRoute: POST /api/webhooks/github (HMAC Signature)
+    Developer->>GitHub: Push commits / Open Pull Request
+    GitHub->>WebhookRoute: POST /api/webhooks/github (X-Hub-Signature-256)
 
-    critical Admission & Verification
-        WebhookRoute->>WebhookRoute: withRateLimit (50 req/60s)
-        WebhookRoute->>WebhookRoute: verifyWebhookSignatureWithRotation()
-        WebhookRoute->>Redis: isDuplicateDelivery(deliveryId)
-        Redis-->>WebhookRoute: Not duplicate
+    critical Admission & Signature Verification
+        WebhookRoute->>WebhookRoute: withRateLimit (50 req/60s) & IP allowlist check
+        WebhookRoute->>WebhookRoute: Check Content-Length / stream max bytes & Delivery ID
+        WebhookRoute->>WebhookRoute: verifyWebhookSignatureWithRotation() (constant-time HMAC)
+        WebhookRoute->>Redis: claimPersistentWebhookDelivery(deliveryId)
+        Redis-->>WebhookRoute: Unique delivery (not replayed)
     end
+
+    WebhookRoute->>Postgres: enqueueWebhookScanJob() -> create ScanJob & WebhookDelivery
 
     alt Redis Available
-        WebhookRoute->>Redis: addWebhookJob(webhookQueue, data)
-    else Redis Offline Fallback
-        WebhookRoute->>Postgres: prisma.webhookDlq.create(data)
+        WebhookRoute->>Redis: addWebhookJob("github-webhooks", jobId)
+    else Redis Unavailable / Enqueue Error
+        WebhookRoute->>WebhookRoute: Optional after() inline fallback (WEBHOOK_USE_AFTER_HOOK)
     end
 
-    WebhookRoute-->>GitHub: 202 Accepted {"status": "queued"}
+    WebhookRoute-->>GitHub: 202 Accepted {"status": "queued", "scanJobId": ...}
 
     Note over Worker,Redis: Asynchronous Queue Consumer
     Redis->>Worker: Claim Job from "github-webhooks"
     Worker->>Postgres: prisma.webhookEvent.findUnique(deliveryId)
-    Postgres-->>Worker: null (new job)
+    Postgres-->>Worker: null (unprocessed)
 
-    Worker->>Redis: acquireLock("pr-scan:repo:pr") with heartbeat
-    Worker->>Octokit: fetchPullRequestFiles(owner, repo, prNumber)
-    Octokit-->>Worker: Changed files & diff patches
-
-    Worker->>Octokit: upsertSecureFlowComment("⏳ Evaluating...")
+    Worker->>Redis: acquireLock("pr-scan:repo:pr") with 20s heartbeat
+    Worker->>Octokit: fetchPullRequestFiles() via ThrottledOctokit
+    Octokit-->>Worker: Changed files & unified diff patches
+    Worker->>Octokit: upsertSecureFlowComment("Evaluating...")
 
     critical Multi-Stage Security Scanning
-        Worker->>Scanner: runDeterministicPrecheck(files)
-        Worker->>Scanner: scanPullRequest(files, activePolicies)
-        Scanner->>Groq: chat.completions.create(modelChain)
+        Worker->>Scanner: Run deterministic rules (Secrets, Workflows, Deps, IaC)
+        Worker->>Scanner: Mask secrets & chunk diff within token budget
+        Scanner->>Groq: chat.completions.create (SCAN_FALLBACK_MODELS + CircuitBreaker)
         Groq-->>Scanner: Raw JSON findings
-        Scanner-->>Worker: Aggregated & masked ScanFindings
+        Scanner-->>Worker: Aggregated ScanFindings
     end
 
-    Worker->>Worker: computeFingerprint() for each finding
-    Worker->>Postgres: prisma.findingTriage.findMany(repositoryId)
-    Postgres-->>Worker: Suppressed fingerprints
+    Worker->>Worker: computeFingerprint() per finding
+    Worker->>Postgres: Reconcile FindingTriage dismissals & SuppressionRules
+    Postgres-->>Worker: Active (unsuppressed) findings
 
-    Worker->>Groq: developerReceivesAISecurityExplanations(activeFindings)
-    Groq-->>Worker: Explanations & remediation diffs
+    Worker->>Genkit: Enrich active findings (AI_EXPLANATION_CONCURRENCY = 3)
+    Genkit->>Groq: Generate explanations & patch diffs (verified via patch-verifier)
+    Groq-->>Genkit: Structured remediation metadata
+    Genkit-->>Worker: Enriched findings
 
     critical Policy & Gate Evaluation
-        Worker->>Octokit: loadTrustedGateConfig(baseRef)
-        Octokit-->>Worker: GateConfig (block on CRITICAL, etc.)
+        Worker->>Octokit: Load gate config from base branch (.secureflow.json / .secureflow.yml)
+        Worker->>Postgres: Merge InstallationSettings & active UserPolicyToggles
         Worker->>IQEngine: evaluateFindings(activeFindings, gateConfig)
-        IQEngine-->>Worker: Decision: PASS | REVIEW | BLOCK
+        IQEngine-->>Worker: Decision: PASS | REVIEW REQUIRED | BLOCKED
     end
 
-    critical GitHub Feedback Loops
+    critical GitHub PR Comments & Status Feedback
         Worker->>Octokit: postScanCheckRun(conclusion, summary)
-        Worker->>Octokit: octokit.rest.pulls.createReview(inlineComments)
-        Worker->>Octokit: upsertSecureFlowComment(finalReportBody)
-        Worker->>Octokit: uploadSarifAnalysis(SARIF document)
+        Worker->>Octokit: postSuggestedChangesReview(inlineComments)
+        Note right of Octokit: On review API error, all findings fall back into sticky summary
+        Worker->>Octokit: upsertSecureFlowComment(final security report)
+        Worker->>Octokit: publishScanSarifAnalysis() (opt-in non-blocking)
     end
 
     critical Database Persistence
-        Worker->>Postgres: prisma.pullRequest.upsert()
-        Worker->>Postgres: prisma.scanResult.create()
-        Worker->>Postgres: prisma.finding.createMany()
-        Worker->>Postgres: prisma.auditLog.create()
-        Worker->>Postgres: prisma.webhookEvent.create(deliveryId)
+        Worker->>Postgres: prisma.pullRequest.upsert() + prisma.scanResult.create()
+        Worker->>Postgres: prisma.finding.createMany() + prisma.auditLog.create()
+        Worker->>Postgres: prisma.webhookEvent.create(deliveryId) + update ScanJob
     end
 
     Worker->>Redis: releaseLock("pr-scan:repo:pr")
@@ -578,76 +610,182 @@ npx vitest run src/app/dashboard/findings/page.test.tsx
 
 ---
 
-## 6. Resilience, Dead-Letter Queues (DLQ) & Circuit Breakers
+## 6. Failure Paths, Dead-Letter Queues (DLQ) & Circuit Breakers
 
-SecureFlow includes comprehensive failure-handling mechanisms to ensure that temporary outages or invalid payloads never compromise repository security.
+SecureFlow includes explicit failure-handling paths so invalid deliveries, transient LLM outages, and GitHub API rate limits degrade safely without leaving pull requests silently unverified.
 
-### Failure Routing Topology
+### 6.1 Failure Path Matrix
+
+| Failure Category                                                               | Where Detected & Handled                                                                                                                                                                                                                                        | Response / Recovery Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| :----------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Invalid Webhook Signature & Admission Failures**                             | [`src/app/api/webhooks/github/route.ts`](../src/app/api/webhooks/github/route.ts), [`src/lib/github/webhook-verification.ts`](../src/lib/github/webhook-verification.ts), [`src/lib/github/webhook-ip-allowlist.ts`](../src/lib/github/webhook-ip-allowlist.ts) | Admission runs strictly in order (`IP allowlist` -> `maxBytes` -> `deliveryId` -> `HMAC signature` -> `dedup` -> `JSON parse`). Disallowed IPs return `403`, oversized payloads return `413`, missing delivery IDs return `400`, and missing/mismatched `x-hub-signature-256` headers (checked against active and grace-period rotated secrets via `verifyWebhookSignatureWithRotation`) record a sanitized `WebhookDelivery` row (`outcome: "rejected"`, `reasonCode: "BAD_SIGNATURE"`) and immediately return HTTP `401` before JSON parsing or Redis key writes.                                                                                                                                                         |
+| **LLM Errors (429 Rate Limits, Timeouts, Outages, Malformed Output)**          | [`src/ai/resilience.ts`](../src/ai/resilience.ts), [`src/lib/armor/scanner.ts`](../src/lib/armor/scanner.ts), [`src/ai/genkit.ts`](../src/ai/genkit.ts), [`src/lib/queue/worker.ts`](../src/lib/queue/worker.ts)                                                | `CircuitBreaker` (`RedisCircuitBreakerStateStore`) and `executeWithFallbackAndRetry` route requests across `SCAN_FALLBACK_MODELS` when a model hits consecutive failures or timeouts (`ScannerTimeoutError`). `ArmorIQScanner` retries transient failures with backoff capped at `MAX_RETRY_WAIT_MS` (`15_000 ms`) and degrades cleanly by preserving deterministic `precheck` and rule-engine findings instead of failing open. Enrichment explanations run under `AI_EXPLANATION_CONCURRENCY = 3`; exhausted retries keep fallback explanations without blocking report publication. If `ARMORIQ_API_KEY` is unset or ArmorIQ Cloud errors, `ArmorIQService` degrades while local `ArmorIQPolicyEngine` gating continues. |
+| **GitHub API Errors (Primary/Secondary Rate Limits, 403/404, 422 Diff Lines)** | [`src/lib/github/throttling.ts`](../src/lib/github/throttling.ts), [`src/lib/queue/worker.ts`](../src/lib/queue/worker.ts), [`src/lib/scanner/check-run.ts`](../src/lib/scanner/check-run.ts)                                                                   | `ThrottledOctokit` (`@octokit/plugin-throttling`) automatically retries primary/secondary rate limits up to `MAX_OCTOKIT_RETRIES = 3` (capped at `MAX_RETRY_AFTER_SECONDS = 60`), delaying BullMQ retries when longer windows apply. If `postSuggestedChangesReview` rejects an inline line (`422` / diff drift), `runPullRequestScan` catches the error and falls back to embedding all findings in `upsertSecureFlowComment`. Optional SARIF uploads (`publishScanSarifAnalysis`) catch `403`/`404` and store `Repository.codeScanningWarning`. On permanent worker failure (`attempts >= 3`), `postScanFailureCheck` posts a fail-closed check run (`conclusion: "failure"`).                                            |
+
+### 6.2 Failure Routing Topology
 
 ```mermaid
 flowchart TD
-    JobIncoming["Incoming Webhook Job"] --> ExecutionAttempt["Worker Execution Attempt"]
+    WebhookReq["Incoming GitHub Webhook"] --> AdmissionCheck{"Admission & HMAC\nSignature Valid?"}
+    AdmissionCheck -->|Invalid IP / Size / Sig| RejectDelivery["Record WebhookDelivery (rejected)\nReturn 400 / 401 / 403 / 413"]
+    AdmissionCheck -->|Verified| EnqueueJob["Enqueue ScanJob + BullMQ"]
 
-    ExecutionAttempt -->|Success| CompleteSuccess["Mark Complete\n(prisma.webhookEvent.create)"]
+    EnqueueJob --> WorkerRun["Worker Execution Attempt"]
+    WorkerRun -->|Success| CompleteSuccess["Post Check + Sticky Comment\nMark WebhookEvent Done"]
 
-    ExecutionAttempt -->|Failure\nAttempt < 3| ExponentialRetry["BullMQ Exponential Retry\n(backoff: 5000ms * 2^attempts)"]
-    ExponentialRetry --> ExecutionAttempt
+    WorkerRun -->|GitHub / Transient Error\nAttempt < 3| ExponentialRetry["BullMQ Exponential Retry\n(ThrottledOctokit + backoff)"]
+    ExponentialRetry --> WorkerRun
 
-    ExecutionAttempt -->|Permanent Failure\nAttempt >= 3| DLQ_Route["BullMQ Dead Letter Queue\n(webhookDLQ: github-webhooks-dlq)"]
+    WorkerRun -->|Inline Review 422 / API Error| SummaryFallback["Fallback: Include All Findings\nin upsertSecureFlowComment"]
+    SummaryFallback --> CompleteSuccess
+
+    WorkerRun -->|Permanent Failure\nAttempt >= 3| DLQ_Route["BullMQ Dead Letter Queue\n(github-webhooks-dlq)"]
     DLQ_Route --> FailClosedCheck["Post Fail-Closed Check Run\n(postScanFailureCheck: failure)"]
     DLQ_Route --> AutoRetryWorker["DLQ Auto-Retry Worker\n(src/lib/queue/dlq-auto-retry.ts)"]
 
-    subgraph CircuitBreakerSubsystem["AI Provider Circuit Breaker"]
-        LLM_Call["Groq API Call"] --> BreakerCheck{"Circuit State?"}
-        BreakerCheck -->|CLOSED| LLM_Execute["Execute Groq Call"]
-        BreakerCheck -->|OPEN| FastFail["Fast-Fail / Secondary Model Fallback"]
-        LLM_Execute -->|Consecutive Timeouts/5xx| TripOpen["Trip Breaker -> OPEN\n(Redis State Store)"]
-        TripOpen --> FallbackModelChain["Fallback to SCAN_FALLBACK_MODELS\n(gpt-oss-120b, qwen3.6-27b)"]
-        FallbackModelChain -->|All Models Fail| DeterministicDegrade["Preserve Deterministic Precheck Findings"]
+    subgraph CircuitBreakerSubsystem["AI Provider Circuit Breaker (src/ai/resilience.ts)"]
+        LLM_Call["Groq / Genkit Call"] --> BreakerCheck{"Circuit State?"}
+        BreakerCheck -->|CLOSED| LLM_Execute["Execute Model Call"]
+        BreakerCheck -->|OPEN| FallbackModelChain["Switch to Next Model in\nSCAN_FALLBACK_MODELS"]
+        LLM_Execute -->|429 / Timeout / 5xx| TripOpen["Increment Failures -> OPEN\n(RedisCircuitBreakerStateStore)"]
+        TripOpen --> FallbackModelChain
+        FallbackModelChain -->|All Models Exhausted| DeterministicDegrade["Keep Deterministic Precheck\n& Fallback Explanations"]
     end
 ```
 
-### Key Failure Controls
+### 6.3 Key Failure Controls
 
-1. **Fail-Closed Security Guarantee**: If a scan fails permanently, `postScanFailureCheck` (`src/lib/scanner/check-run.ts`) posts an error check run with `conclusion: "failure"`.
-2. **Redis Ingestion Fallback**: If Redis is offline when a webhook arrives, `src/app/api/webhooks/github/route.ts` inserts the raw payload into PostgreSQL table `WebhookDlq`.
-3. **Queue DLQ**: Jobs failing after 3 attempts are moved to BullMQ queue `github-webhooks-dlq` (`src/lib/queue/webhookQueue.ts`).
-4. **Auto-Retry Worker**: `dlqAutoRetryWorker` (`src/lib/queue/dlq-auto-retry.ts`) inspects dead jobs and re-enqueues them using exponential backoff.
-5. **AI Circuit Breaker**: `CircuitBreaker` (`src/ai/resilience.ts`) tracks consecutive errors across worker replicas via `RedisCircuitBreakerStateStore`.
-6. **Distributed Lock Expiry**: Locks (`src/lib/queue/lock.ts`) use short leases (60s) with active renewal heartbeats (20s).
+1. **Early Rejection Without Oracle Leaks**: Invalid or missing signatures fail with `401` before JSON parsing or deduplication in `src/app/api/webhooks/github/route.ts`.
+2. **Fail-Closed Security Guarantee**: Permanent worker failures invoke `postScanFailureCheck` (`src/lib/queue/worker.ts` / `src/lib/scanner/check-run.ts`) to mark the commit check run `failure`.
+3. **Graceful GitHub Comment & SARIF Degradation**: Inline review failures fall back to sticky summary comments (`upsertSecureFlowComment`), and missing Security/SARIF permissions record a dashboard warning without aborting the PR scan.
+4. **Queue DLQ & Auto-Retry Worker**: Jobs failing all 3 attempts move to BullMQ `github-webhooks-dlq` (`src/lib/queue/webhookQueue.ts`) and are inspected/replayed by `dlqAutoRetryWorker` (`src/lib/queue/dlq-auto-retry.ts`).
+5. **AI Circuit Breaker**: `CircuitBreaker` (`src/ai/resilience.ts`) tracks failures per model across worker replicas via `RedisCircuitBreakerStateStore` and falls back through `SCAN_FALLBACK_MODELS`.
+6. **Distributed Lock Lease**: PR scan locks (`src/lib/queue/lock.ts`) use a 60s TTL renewed every 20s so crashed workers cannot wedge future commits.
 
 ---
 
 ## 7. PostgreSQL Data Model (Prisma Schema)
 
+All 40 models in [`prisma/schema.prisma`](../prisma/schema.prisma) and their foreign-key relations are represented below:
+
 ```mermaid
 erDiagram
-    User ||--o{ Repository : owns
-    User ||--o{ UserPolicyToggle : configures
-    User ||--o{ AuditLog : generates
-    User ||--o{ SavedView : saves
+    User ||--o{ Account : "has"
+    User ||--o{ Session : "has"
+    User ||--o{ Repository : "owns"
+    User ||--o{ UserPolicyToggle : "configures"
+    User ||--o{ PolicyVersion : "authors"
+    User ||--o{ UserRole : "assigned"
+    User ||--o{ AuditLog : "generates"
+    User ||--o{ SavedView : "saves"
+    User ||--o{ ApiToken : "issues"
+    User ||--o{ OutboundWebhook : "registers"
+    User ||--o{ ChatAlertChannel : "configures"
+    User ||--o{ SuppressionRule : "creates"
+    User ||--o{ FindingTriage : "assigned_to"
+    User ||--o| OrganizationMember : "belongs_to"
+    User ||--o{ SecurityDigest : "receives"
+    User ||--o{ FindingNote : "writes"
+    User ||--o{ Notification : "receives"
 
-    PolicyTemplate ||--o{ UserPolicyToggle : toggles
+    Role ||--o{ UserRole : "grants"
+    Role ||--o{ RolePermission : "includes"
+    Permission ||--o{ RolePermission : "mapped_to"
 
-    Repository ||--o{ PullRequest : contains
-    Repository ||--o{ WebhookEvent : logs
-    Repository ||--o{ FindingTriage : suppresses
+    PolicyTemplate ||--o{ UserPolicyToggle : "toggled_by"
+    PolicyTemplate ||--o{ PolicyVersion : "versions"
 
-    PullRequest ||--o{ ScanResult : evaluates
-    PullRequest ||--o{ WebhookEvent : receives
+    Repository ||--o{ PullRequest : "tracks"
+    Repository ||--o{ WebhookEvent : "logs"
+    Repository ||--o{ FindingTriage : "suppresses"
+    Repository ||--o{ ScanJob : "queues"
+    Repository ||--o{ StoredScanInput : "snapshots"
 
-    ScanResult ||--o{ Finding : identifies
+    PullRequest ||--o{ ScanResult : "evaluated_by"
+    PullRequest ||--o{ WebhookEvent : "receives"
+    PullRequest ||--o{ ScanJob : "runs"
+    PullRequest ||--o{ StoredScanInput : "snapshots"
 
-    Finding ||--o| RemediationPatch : generates
-    Finding ||--o{ ArmorIQEnforcementLog : audits
+    ScanResult ||--o{ Finding : "contains"
+    Finding ||--o| RemediationPatch : "generates"
+    Finding ||--o{ ArmorIQEnforcementLog : "audits"
+    Finding ||--o{ FindingNote : "annotated_by"
+
+    ScanJob ||--o{ ArmorIQEnforcementLog : "records"
+    SuppressionRule ||--o{ SuppressionRuleEvent : "emits"
+    OutboundWebhook ||--o{ OutboundWebhookDelivery : "delivers"
 
     User {
         string id PK
         string githubLogin UK
+        string codename UK
         string email UK
-        string slackWebhookUrl
         boolean voiceAlertsEnabled
+        boolean weeklyDigestEnabled
+        string preferredLocale
         datetime createdAt
+    }
+
+    Account {
+        string userId FK
+        string type
+        string provider PK
+        string providerAccountId PK
+        int expires_at
+    }
+
+    Session {
+        string sessionToken PK
+        string userId FK
+        datetime expires
+    }
+
+    VerificationToken {
+        string identifier PK
+        string token PK
+        datetime expires
+    }
+
+    OrganizationMember {
+        string id PK
+        string organizationSlug
+        string userId FK
+        OrganizationMemberRole role
+    }
+
+    Role {
+        string id PK
+        string name UK
+        string description
+    }
+
+    Permission {
+        string id PK
+        string action UK
+        string description
+    }
+
+    UserRole {
+        string id PK
+        string userId FK
+        string roleId FK
+    }
+
+    RolePermission {
+        string id PK
+        string roleId FK
+        string permissionId FK
+    }
+
+    ApiToken {
+        string id PK
+        string userId FK
+        string name
+        string tokenHash UK
+        string tokenPrefix
+        datetime expiresAt
+        datetime revokedAt
+        datetime lastUsedAt
     }
 
     Repository {
@@ -656,53 +794,9 @@ erDiagram
         string fullName
         string owner
         boolean isActive
+        boolean codeScanningEnabled
+        boolean baselineScanEnabled
         string userId FK
-    }
-
-    PullRequest {
-        string id PK
-        bigint githubId UK
-        int prNumber
-        string title
-        PRState state
-        PRStatus status
-        string authorLogin
-        string repositoryId FK
-    }
-
-    ScanResult {
-        string id PK
-        string pullRequestId FK
-        string headSha
-        json gateConfig
-        int riskScore
-        PolicyDecision policyDecision
-        datetime createdAt
-    }
-
-    Finding {
-        string id PK
-        string scanResultId FK
-        FindingType type
-        FindingSeverity severity
-        string fileLocation
-        int lineStart
-        int lineEnd
-        string codeSnippet
-        string explanation
-        string remediation
-        string fingerprint
-        boolean promptInjectionSuspected
-    }
-
-    FindingTriage {
-        string id PK
-        string repositoryId FK
-        string fingerprint
-        FindingTriageStatus status
-        DismissalReason dismissalReason
-        string note
-        datetime expiresAt
     }
 
     PolicyTemplate {
@@ -721,12 +815,146 @@ erDiagram
         boolean isActive
     }
 
+    PolicyVersion {
+        string id PK
+        string policyTemplateId FK
+        string userId FK
+        int versionNumber
+        string name
+        FindingSeverity severity
+        string action
+        json rules
+        string changeType
+    }
+
+    PullRequest {
+        string id PK
+        bigint githubId UK
+        int prNumber
+        string title
+        PRState state
+        PRStatus status
+        string authorLogin
+        string repositoryId FK
+    }
+
+    ScanResult {
+        string id PK
+        string pullRequestId FK
+        string headSha
+        json gateConfig
+        json hunkHashes
+        int riskScore
+        PolicyDecision policyDecision
+        string scanType
+        datetime createdAt
+    }
+
+    Finding {
+        string id PK
+        string scanResultId FK
+        FindingType type
+        FindingSeverity severity
+        FindingSource source
+        string fileLocation
+        int lineStart
+        int lineEnd
+        string fingerprint
+        boolean promptInjectionSuspected
+        string suppressionStatus
+        boolean isBaseline
+    }
+
+    FindingNote {
+        string id PK
+        string findingId FK
+        string authorId FK
+        string text
+        datetime createdAt
+    }
+
+    FindingTriage {
+        string id PK
+        string repositoryId FK
+        string fingerprint
+        FindingTriageStatus status
+        DismissalReason dismissalReason
+        string assigneeId FK
+        datetime expiresAt
+    }
+
+    RemediationPatch {
+        string id PK
+        string findingId FK
+        string patchDiff
+        string status
+    }
+
+    StoredScanInput {
+        string id PK
+        string repositoryId FK
+        string pullRequestId FK
+        string headSha
+        string filesJson
+        int tokenEstimate
+    }
+
+    SuppressionRule {
+        string id PK
+        string name
+        string scope
+        string reason
+        string createdById FK
+        datetime expiresAt
+    }
+
+    SuppressionRuleEvent {
+        string id PK
+        string ruleId FK
+        string repositoryId
+        string findingFingerprint
+        datetime createdAt
+    }
+
     WebhookEvent {
         string id PK
         string deliveryId UK
         string repositoryId FK
         string pullRequestId FK
+        datetime processedAt
+    }
+
+    WebhookDelivery {
+        string id PK
+        string deliveryId
+        string eventType
+        string outcome
+        string reasonCode
+        string installationId
         datetime createdAt
+    }
+
+    ScanJob {
+        string id PK
+        string repositoryId FK
+        string pullRequestId FK
+        string deliveryId
+        string commitKey
+        ScanJobStatus status
+        int attempts
+        PolicyDecision policyDecision
+        datetime queuedAt
+        datetime completedAt
+    }
+
+    ArmorIQEnforcementLog {
+        string id PK
+        string scanJobId FK
+        string findingId FK
+        string agentId
+        string toolName
+        string decision
+        string proofHash
     }
 
     AuditLog {
@@ -735,9 +963,18 @@ erDiagram
         string action
         string resource
         string decision
-        json metadata
+        string previousHash
         string entryHash
         datetime timestamp
+    }
+
+    AuditEventLedger {
+        string id PK
+        int sequenceNum UK
+        string action
+        json payload
+        string previousHash
+        string currentHash UK
     }
 
     SavedView {
@@ -745,6 +982,91 @@ erDiagram
         string userId FK
         string name
         json filters
+    }
+
+    Notification {
+        string id PK
+        string userId FK
+        NotificationType type
+        string title
+        datetime readAt
+        datetime createdAt
+    }
+
+    OutboundWebhook {
+        string id PK
+        string userId FK
+        string url
+        boolean enabled
+    }
+
+    OutboundWebhookDelivery {
+        string id PK
+        string webhookId FK
+        string eventId
+        string event
+        int statusCode
+        int attempts
+    }
+
+    ChatAlertChannel {
+        string id PK
+        string userId FK
+        string provider
+        string minSeverity
+        boolean enabled
+    }
+
+    SecurityDigest {
+        string id PK
+        string userId FK
+        datetime startDate
+        datetime endDate
+        int blockedPrsCount
+        datetime sentAt
+    }
+
+    AudioDebriefCache {
+        string id PK
+        string findingId
+        string contentHash UK
+        string format
+        int hitCount
+    }
+
+    ScanCache {
+        string id PK
+        string cacheKey UK
+        string findingsJson
+        int hitCount
+        datetime expiresAt
+    }
+
+    InstallationSettings {
+        string id PK
+        string installationId UK
+        string gateBlockOn
+        string gateReviewOn
+        int monthlyTokenBudget
+        string budgetExhaustedAction
+    }
+
+    InstallationTokenUsage {
+        string id PK
+        string installationId
+        string repositoryId
+        string scanResultId
+        int totalTokens
+        string source
+    }
+
+    IdempotencyKey {
+        string id PK
+        string userId
+        string scope
+        string key
+        int statusCode
+        datetime expiresAt
     }
 ```
 
