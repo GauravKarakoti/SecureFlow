@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import authConfig from "./auth.config";
 import { isMockAuthEnabled } from "@/lib/mock-auth";
 import { captureGitHubAccessToken } from "@/lib/github/oauth-token-capture";
+import { isUserSessionRevoked } from "@/lib/privacy/session-revocation";
 
 const CITIES = [
   "Tokyo",
@@ -80,6 +81,14 @@ const nextAuthResult = NextAuth({
       return `${baseUrl}/dashboard`;
     },
     async session(params: any) {
+      if (
+        !params.token ||
+        params.token.deleted ||
+        (!params.token.userId && !params.token.sub) ||
+        (params.token.userId && (await isUserSessionRevoked(String(params.token.userId))))
+      ) {
+        return null;
+      }
       // The provider token goes to a server-side caller that asked for it via
       // `getSessionWithGitHubToken`, and never into the returned session,
       // which is public. See `@/lib/github/oauth-token-capture`.
@@ -88,6 +97,19 @@ const nextAuthResult = NextAuth({
     },
     async jwt(params: any) {
       const { token, user, account, trigger } = params;
+
+      if (token?.deleted) {
+        return {
+          ...token,
+          deleted: true,
+          userId: "",
+          sub: "",
+          roles: [],
+          codename: null,
+          accessToken: undefined,
+          refreshToken: undefined,
+        };
+      }
 
       // 1. Initial sign-in: Hydrate token with initial login properties
       if (account && user) {
@@ -98,6 +120,19 @@ const nextAuthResult = NextAuth({
 
       // 2. Fetch roles and codename if missing OR if a session update is triggered
       const userId = (token.userId || user?.id || token.sub) as string | undefined;
+      if (userId && (await isUserSessionRevoked(userId))) {
+        return {
+          ...token,
+          deleted: true,
+          userId: "",
+          sub: "",
+          roles: [],
+          codename: null,
+          accessToken: undefined,
+          refreshToken: undefined,
+        };
+      }
+
       const rolesStale =
         typeof token.rolesCheckedAt !== "number" ||
         Date.now() - token.rolesCheckedAt >= ROLES_REFRESH_INTERVAL_MS;
@@ -113,6 +148,18 @@ const nextAuthResult = NextAuth({
           where: { id: userId },
           include: { roles: { include: { role: true } } },
         });
+
+        if (!dbUser) {
+          token.deleted = true;
+          token.userId = "";
+          token.sub = "";
+          token.roles = [];
+          token.rolesCheckedAt = Date.now();
+          token.codename = null;
+          token.accessToken = undefined;
+          token.refreshToken = undefined;
+          return token;
+        }
 
         token.roles = dbUser?.roles.map((r: any) => r.role.name) || [];
         token.rolesCheckedAt = Date.now();
@@ -143,41 +190,72 @@ export const handlers = nextAuthResult.handlers;
 export const signIn = nextAuthResult.signIn;
 export const signOut = nextAuthResult.signOut;
 export const auth = async (...args: any[]) => {
-  if (isMockAuthEnabled()) {
-    let mockSessionCookie: string | undefined;
-    try {
-      const { cookies } = await import("next/headers");
-      const cookieStore = await cookies();
-      mockSessionCookie = cookieStore.get("mock-session")?.value;
-    } catch (e) {
-      // Ignore if called outside of request context (like early static build phase)
-    }
+  const resolveSession = async () => {
+    if (isMockAuthEnabled()) {
+      let mockSessionCookie: string | undefined;
+      try {
+        const { cookies } = await import("next/headers");
+        const cookieStore = await cookies();
+        mockSessionCookie = cookieStore.get("mock-session")?.value;
+      } catch {
+        // Ignore if called outside of request context (like early static build phase)
+      }
 
-    if (mockSessionCookie === "admin") {
-      return {
-        user: {
-          id: "mock-admin-id",
-          name: "Mock Admin",
-          email: "admin@secureflow.test",
-          roles: ["ADMIN", "USER"],
-          codename: "Professor",
-        },
-        expires: new Date(Date.now() + 3600 * 1000).toISOString(),
-      } as any;
-    } else if (mockSessionCookie === "user") {
-      return {
-        user: {
-          id: "mock-user-id",
-          name: "Mock User",
-          email: "user@secureflow.test",
-          roles: ["USER"],
-          codename: "Rio",
-        },
-        expires: new Date(Date.now() + 3600 * 1000).toISOString(),
-      } as any;
-    } else if (mockSessionCookie === "none") {
-      return null;
+      if (mockSessionCookie === "admin") {
+        return {
+          user: {
+            id: "mock-admin-id",
+            name: "Mock Admin",
+            email: "admin@secureflow.test",
+            roles: ["ADMIN", "USER"],
+            codename: "Professor",
+          },
+          expires: new Date(Date.now() + 3600 * 1000).toISOString(),
+        } as any;
+      } else if (mockSessionCookie === "user") {
+        return {
+          user: {
+            id: "mock-user-id",
+            name: "Mock User",
+            email: "user@secureflow.test",
+            roles: ["USER"],
+            codename: "Rio",
+          },
+          expires: new Date(Date.now() + 3600 * 1000).toISOString(),
+        } as any;
+      } else if (mockSessionCookie === "none") {
+        return null;
+      }
+    }
+    return (nextAuthResult.auth as any)(...args);
+  };
+
+  const resolved = await resolveSession();
+  const resolvedUserId = resolved?.user?.id as string | undefined;
+  if (!resolvedUserId) {
+    return null;
+  }
+
+  if (await isUserSessionRevoked(resolvedUserId)) {
+    return null;
+  }
+
+  if (
+    process.env.NEXT_PUBLIC_MOCK_DB !== "true" &&
+    typeof prisma?.user?.findUnique === "function"
+  ) {
+    try {
+      const stillExists = await prisma.user.findUnique({
+        where: { id: resolvedUserId },
+        select: { id: true },
+      });
+      if (!stillExists) {
+        return null;
+      }
+    } catch {
+      // Preserve session if read fails transiently unless explicitly revoked
     }
   }
-  return (nextAuthResult.auth as any)(...args);
+
+  return resolved;
 };

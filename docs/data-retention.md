@@ -192,7 +192,9 @@ DATA_RETENTION_DAYS=90
 
 ## Handling an erasure request
 
-To remove one user's data on request:
+Users can self-service data requests directly from **Dashboard → Settings → Privacy** (`GET /api/privacy/export` and `DELETE /api/privacy/account`), which exports all user-scoped records without secrets and performs idempotent transactional erasure, audit anonymization, session/token revocation, and personal GitHub App installation disconnection.
+
+To remove one user's data manually on operator request:
 
 1. **Their repositories and everything under them** — deleting the `User` row
    cascades to `Repository` → `PullRequest` → `ScanResult` → `Finding`, and to

@@ -1,6 +1,7 @@
 import SettingsClient from "./settings-client";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
+import { getExpectedAccountConfirmationName } from "@/lib/privacy/account-privacy";
 import {
   getChatWebhookStatus,
   getSlackWebhook,
@@ -44,6 +45,14 @@ export default async function SettingsPage() {
     getNotificationPreferences(),
   ]);
 
+  const accountName = getExpectedAccountConfirmationName({
+    githubLogin: (session.user as { githubLogin?: string | null }).githubLogin,
+    name: session.user.name,
+    email: session.user.email,
+    codename: (session.user as { codename?: string | null }).codename,
+    id: session.user.id,
+  });
+
   return (
     <SettingsClient
       initialChatWebhookStatus={chatWebhookStatus}
@@ -55,6 +64,7 @@ export default async function SettingsPage() {
       initialOutboundWebhooks={initialOutboundWebhooks}
       initialWeeklyDigestEnabled={initialWeeklyDigestEnabled}
       initialNotificationPreferences={initialNotificationPreferences}
+      accountName={accountName}
     />
   );
 }
