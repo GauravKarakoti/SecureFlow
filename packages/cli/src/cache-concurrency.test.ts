@@ -18,18 +18,14 @@ import type { FileScanResult } from "./scanner.js";
 
 function makeScanResult(filePath: string, lineCount = 1): FileScanResult {
   return {
-    file: filePath,
-    language: "typescript",
+    path: filePath,
     violations: Array.from({ length: lineCount }, (_, idx) => ({
       ruleId: "SF-TEST-001",
-      ruleName: "Test Rule",
-      severity: "medium",
+      severity: "MEDIUM",
       line: idx + 1,
-      column: 1,
-      snippet: "const x = 1;",
-      message: "Test finding",
+      text: "const x = 1;",
+      reason: "Test finding",
     })),
-    linesScanned: 10,
   };
 }
 
@@ -86,7 +82,12 @@ describe("CLI Scan Cache Atomic Write, Locking & Checksum Integrity (#2070)", ()
     const cacheFile = path.join(tempDir, `${hash}.json`);
     const parsed = JSON.parse(fs.readFileSync(cacheFile, "utf-8")) as CacheEntry;
     // Tamper with payload without updating checksum (simulating bitrot or partial write)
-    parsed.result.linesScanned = 9999;
+    parsed.result.violations.push({
+      line: 99,
+      text: "console.log(secret)",
+      reason: "tampered",
+      severity: "HIGH",
+    });
     fs.writeFileSync(cacheFile, JSON.stringify(parsed, null, 2), "utf-8");
 
     const fetched = getCacheEntry({ content, cacheDir: tempDir });
@@ -162,7 +163,7 @@ describe("CLI Scan Cache Atomic Write, Locking & Checksum Integrity (#2070)", ()
     const hash = computeContentHash(content);
     const cacheTsPath = path.resolve(import.meta.dirname, "cache.ts");
 
-    // Spawn 6 parallel worker processes writing the exact same cache key concurrently
+    // Spawn 5 parallel worker processes writing the exact same cache key concurrently
     const workerScript = `
       import { setCacheEntry } from ${JSON.stringify(new URL("./cache.ts", import.meta.url).href)};
       const workerId = process.argv[2];
@@ -174,10 +175,15 @@ describe("CLI Scan Cache Atomic Write, Locking & Checksum Integrity (#2070)", ()
           content,
           cacheDir,
           result: {
-            file: "src/concurrent.ts",
-            language: "typescript",
-            violations: [],
-            linesScanned: Number(workerId) * 10 + i,
+            path: "src/concurrent.ts",
+            violations: [
+              {
+                line: Number(workerId) * 10 + i + 1,
+                text: "const v = 1;",
+                reason: "concurrent test",
+                severity: "LOW",
+              },
+            ],
           },
         });
       }

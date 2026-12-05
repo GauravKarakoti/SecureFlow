@@ -7,7 +7,10 @@ test.describe("GitHub App Setup", () => {
     await expect(page).toHaveURL(/\/login/);
   });
 
-  test("setup without installation_id redirects to dashboard", async ({ page, context }) => {
+  test("setup without installation_id renders setup diagnostics page with Check setup button", async ({
+    page,
+    context,
+  }) => {
     // Authenticate as a user
     await context.addCookies([
       {
@@ -19,8 +22,11 @@ test.describe("GitHub App Setup", () => {
     ]);
 
     await page.goto("/setup");
-    // It redirects to dashboard because installation_id is missing
-    await expect(page).toHaveURL(/\/dashboard/);
+    await expect(page).toHaveURL(/\/setup/);
+    await expect(page.getByTestId("check-setup-button")).toBeVisible();
+    await expect(page.getByTestId("env-check-card")).toBeVisible();
+    await expect(page.getByTestId("permissions-check-card")).toBeVisible();
+    await expect(page.getByTestId("events-check-card")).toBeVisible();
   });
 
   test("setup with installation_id registers repo and redirects to dashboard", async ({

@@ -320,11 +320,11 @@ describe("CLI Findings Baseline (#2060)", () => {
 
     const newResult = run.results.find((r: any) => r.baselineState === "new");
     expect(newResult).toBeDefined();
-    expect(newResult.locations[0].physicalLocation.region.startLine).toBe(10);
+    expect(newResult?.locations[0].physicalLocation.region.startLine).toBe(10);
 
     const existingResult = run.results.find((r: any) => r.baselineState === "existing");
     expect(existingResult).toBeDefined();
-    expect(existingResult.suppressions).toBeDefined();
-    expect(existingResult.suppressions[0].justification).toBe("Matched baseline entry");
+    expect(existingResult?.suppressions).toBeDefined();
+    expect(existingResult?.suppressions?.[0].justification).toBe("Matched baseline entry");
   });
 });

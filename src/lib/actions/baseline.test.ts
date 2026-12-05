@@ -5,6 +5,7 @@ import {
   getRepositoryBaselineConfig,
   runScheduledBaselineScans,
 } from "./baseline";
+import { resetBaselineRerunRateLimitForTest } from "@/lib/baseline/rate-limit";
 
 const { mockAuth, mockPrisma, mockRevalidatePath, mockExecuteBaselineScan } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("@/lib/baseline/baseline-scanner", async (importOriginal) => {
 describe("Baseline Actions (#2011)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetBaselineRerunRateLimitForTest();
   });
 
   describe("updateRepositoryBaselineConfig", () => {

@@ -9,7 +9,6 @@ import {
 import { describe, it, expect } from "vitest";
 import {
   encodeCursor,
-  decodeCursor,
   parseLimit,
   buildCursorWhere,
   DEFAULT_PAGE_LIMIT,

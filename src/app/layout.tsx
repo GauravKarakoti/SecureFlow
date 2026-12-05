@@ -4,6 +4,8 @@ import { auth } from "@/auth"; // 2. Import your auth config
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toaster";
+import { I18nProvider } from "@/components/i18n-provider";
+import { getRequestLocale } from "@/lib/i18n/server";
 
 export const metadata: Metadata = {
   title: "SecureFlow | AI Security Gatekeeper",
@@ -28,11 +30,12 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Fetch the session on the server to prevent client-side loading flickers
+  // Fetch the session once on the server and reuse it for locale resolution
   const session = await auth();
+  const locale = await getRequestLocale(session);
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <head>
         <script
           id="theme-initializer"
@@ -48,10 +51,12 @@ export default async function RootLayout({
         />
       </head>
       <body className="font-body antialiased selection:bg-primary/30 selection:text-primary">
-        {/* 4. Wrap your app in the SessionProvider */}
-        <SessionProvider session={session}>
-          <ThemeProvider>{children}</ThemeProvider>
-          <Toaster />
+        {/* 4. Wrap your app in the SessionProvider and I18nProvider */}
+        <SessionProvider session={session} refetchOnWindowFocus={false}>
+          <I18nProvider initialLocale={locale}>
+            <ThemeProvider>{children}</ThemeProvider>
+            <Toaster />
+          </I18nProvider>
         </SessionProvider>
       </body>
     </html>
