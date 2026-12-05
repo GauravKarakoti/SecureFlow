@@ -98,6 +98,7 @@ import {
   storedRiskScore,
   type EnrichedScanFinding,
 } from "./scan-persistence";
+import { deduplicateFindings } from "./finding-dedup";
 import { resolvePullRequestRecord, splitRepositoryFullName } from "./pull-request-record";
 import {
   loadTrustedIgnoreConfig,
@@ -1342,6 +1343,12 @@ export async function processScanJob(
     );
     allFindings.splice(0, allFindings.length, ...filteredByMinSeverity);
   }
+
+  const dedupResult = deduplicateFindings(allFindings, { repositoryId });
+  if (dedupResult.telemetry.collapsedCount > 0) {
+    logger.info("[ScanEngine] Deduplicated overlapping findings", dedupResult.telemetry);
+  }
+  allFindings.splice(0, allFindings.length, ...dedupResult.findings);
 
   allFindings.forEach((f) => {
     f.fingerprint = computeFingerprint(repositoryId, f.fileLocation, f.type, f.codeSnippet);
