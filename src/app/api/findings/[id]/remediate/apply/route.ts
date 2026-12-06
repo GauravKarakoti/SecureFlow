@@ -12,6 +12,7 @@ import { AUTO_REMEDIATION_ARMORIQ_SCOPE } from "@/lib/armor/auto-remediation";
 import { applyScopedUnifiedDiff, isAllowedAutoRemediationPath } from "@/lib/armor/auto-remediation";
 import { verifyOperatorClearance, ClearanceLevel } from "@/lib/middleware/clearance";
 import { logIncident } from "@/lib/incident/incident-logger";
+import { verifyUnifiedPatchSafety } from "@/lib/patch/patch-safety";
 
 async function readScopedSource(
   octokit: any,
@@ -97,6 +98,15 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json(
       { error: "Finding is outside the allowed src/** scope" },
       { status: 403 },
+    );
+  }
+  const patchSafety = verifyUnifiedPatchSafety(finding.remediationPatch.patchDiff, {
+    expectedPath: finding.fileLocation,
+  });
+  if (!patchSafety.safe) {
+    return NextResponse.json(
+      { error: "Patch failed safety verification", violations: patchSafety.violations },
+      { status: 422 },
     );
   }
 
