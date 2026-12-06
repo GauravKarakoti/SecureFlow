@@ -1,5 +1,7 @@
 import dns from "node:dns/promises";
 import net from "node:net";
+import { validateOutboundUrlSafety } from "@/lib/security/ssrf-guard";
+export { validateOutboundUrlSafety } from "@/lib/security/ssrf-guard";
 
 /**
  * SSRF and Address Validation for Outbound Webhooks (#1866).
@@ -181,6 +183,14 @@ export async function validateOutboundWebhookUrl(
 
   if (parsed.username || parsed.password) {
     return { ok: false, error: "Webhook URL must not contain embedded credentials." };
+  }
+
+  const ssrfCheck = validateOutboundUrlSafety(rawUrl);
+  if (!ssrfCheck.safe && ssrfCheck.reasonCode === "OBFUSCATED_HOST") {
+    return {
+      ok: false,
+      error: ssrfCheck.message || `Blocked outbound URL (${ssrfCheck.reasonCode})`,
+    };
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
