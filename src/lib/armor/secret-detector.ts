@@ -9,6 +9,7 @@ import { computeDynamicFingerprint } from "./fingerprint";
 import { parseUnifiedPatch, addedLines } from "./diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "./scanner";
+import { verifySecretCandidate } from "./secret-verifier";
 
 export interface SecretFamily {
   id: string;
@@ -185,6 +186,15 @@ export function detectSecretsInAddedLines(
         const rawSecret = family.extractValue ? family.extractValue(match) : match[0];
 
         if (isPlaceholder(rawSecret, customPlaceholders)) {
+          continue;
+        }
+
+        const verification = verifySecretCandidate(rawSecret, {
+          familyId: family.id,
+          filename,
+          customPlaceholders,
+        });
+        if (verification.classification === "PLACEHOLDER") {
           continue;
         }
 
