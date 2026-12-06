@@ -1,6 +1,7 @@
 import { checkRunConclusion } from "./scan-persistence";
 import { parseSeverity, storedSeverityRank } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
+import { batchCheckAnnotations } from "@/lib/github/check-annotation-batcher";
 
 /** Branch protection matches on this exact name. Do not rename. */
 export const SCAN_CHECK_NAME = "SecureFlow Scan";
@@ -289,7 +290,10 @@ export function buildScanCheckRunOutput(
     commentableLinesByFile: p.commentableLinesByFile,
   });
   const unannotatedCount = Math.max(0, totalFindingsInput - annotations.length);
-  const annotationBatches = chunkArray(annotations, ANNOTATION_BATCH_SIZE);
+  const batchedAnnotations = batchCheckAnnotations(annotations, {
+    maxBatchSize: ANNOTATION_BATCH_SIZE,
+  });
+  const annotationBatches = batchedAnnotations.batches;
 
   let summary = isZeroScan
     ? `Nothing to scan: ${emptyReason}.` + (safeNotice ? `\n\n${safeNotice}` : "")
