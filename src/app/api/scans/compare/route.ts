@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { compareScans, type ComparableScanInput } from "@/lib/scans/comparison";
+import { computeDeterministicScanDiff } from "@/lib/scans/scan-diff";
 
 export const dynamic = "force-dynamic";
 
@@ -163,9 +164,14 @@ export async function GET(req: NextRequest) {
       const targetInput = mapScanResultToComparableInput(targetScanRow);
 
       const comparison = compareScans(baseInput, targetInput);
+      const deterministicDiff = computeDeterministicScanDiff(
+        baseInput.findings,
+        targetInput.findings,
+      );
 
       return NextResponse.json({
         ...comparison,
+        deterministicDiff,
         pullRequest: {
           id: pr.id,
           prNumber: pr.prNumber,
@@ -220,9 +226,14 @@ export async function GET(req: NextRequest) {
     const targetInput = mapScanResultToComparableInput(targetRaw);
 
     const comparison = compareScans(baseInput, targetInput);
+    const deterministicDiff = computeDeterministicScanDiff(
+      baseInput.findings,
+      targetInput.findings,
+    );
 
     return NextResponse.json({
       ...comparison,
+      deterministicDiff,
       pullRequest: {
         id: baseRaw.pullRequest.id,
         prNumber: baseRaw.pullRequest.prNumber,
