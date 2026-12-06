@@ -138,3 +138,73 @@ export class SlidingWindowRateLimiter {
     this.store.clear();
   }
 }
+
+export interface TenantTierQuota {
+  limit: number;
+  windowMs: number;
+  burstAllowance?: number;
+}
+
+export function formatRateLimitPolicyHeader(quota: TenantTierQuota): string {
+  const limit = Math.max(1, Math.floor(quota.limit));
+  const windowSec = Math.max(1, Math.ceil(quota.windowMs / 1000));
+  const burst = Math.max(0, Math.floor(quota.burstAllowance ?? 0));
+  return burst > 0 ? `${limit};w=${windowSec};burst=${burst}` : `${limit};w=${windowSec}`;
+}
+
+export class TenantQuotaBurstLimiter {
+  private readonly defaultQuota: TenantTierQuota;
+  private readonly tenantOverrides = new Map<string, TenantTierQuota>();
+  private readonly limiters = new Map<string, SlidingWindowRateLimiter>();
+  private readonly now?: () => number;
+  private readonly maxKeys?: number;
+
+  constructor(options: {
+    defaultQuota: TenantTierQuota;
+    tenantQuotas?: Record<string, TenantTierQuota>;
+    now?: () => number;
+    maxKeys?: number;
+  }) {
+    this.defaultQuota = options.defaultQuota;
+    this.now = options.now;
+    this.maxKeys = options.maxKeys;
+    if (options.tenantQuotas) {
+      for (const [tenantId, quota] of Object.entries(options.tenantQuotas)) {
+        this.tenantOverrides.set(tenantId, quota);
+      }
+    }
+  }
+
+  public setTenantQuota(tenantId: string, quota: TenantTierQuota): void {
+    this.tenantOverrides.set(tenantId, quota);
+    this.limiters.delete(tenantId);
+  }
+
+  public consumeForTenant(
+    tenantId: string,
+    key: string,
+    cost = 1,
+  ): SlidingWindowDecision & { policyHeader: string } {
+    const quota = this.tenantOverrides.get(tenantId) ?? this.defaultQuota;
+    let limiter = this.limiters.get(tenantId);
+    if (!limiter) {
+      limiter = new SlidingWindowRateLimiter({
+        ...quota,
+        now: this.now,
+        maxKeys: this.maxKeys,
+      });
+      this.limiters.set(tenantId, limiter);
+    }
+
+    const decision = limiter.consume(`${tenantId}:${key}`, cost);
+    const policyHeader = formatRateLimitPolicyHeader(quota);
+    return {
+      ...decision,
+      policyHeader,
+      headers: {
+        ...decision.headers,
+        "RateLimit-Policy": policyHeader,
+      },
+    };
+  }
+}
