@@ -95,22 +95,21 @@ Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are valid
 
 ### Fix
 
-1. **Rotate Webhook Secret (Zero-Downtime Rotation with Grace Period)**:
-   - When rotating the webhook secret in GitHub App settings, SecureFlow automatically maintains a 24-hour grace period for the previous secret, ensuring queued deliveries and retries during propagation do not fail with HTTP 401:
+1. **Rotate Webhook Secret (Zero-Downtime Rotation with `GITHUB_WEBHOOK_SECRET_PREVIOUS` or Grace Period)**:
+   - To rotate the GitHub webhook secret without dropping queued or in-flight deliveries during rollout:
      1. Generate a new secret:
         ```bash
         openssl rand -hex 20
         ```
-     2. Update `GITHUB_WEBHOOK_SECRET="<new_secret>"` in your `.env` or deployment configuration, then redeploy or restart SecureFlow.
-     3. SecureFlow automatically detects the secret update and preserves the previous secret in Redis with a 24-hour grace period.
-        - _Alternative (multi-secret pinning)_: You can also specify comma-separated secrets in `GITHUB_WEBHOOK_SECRET="<new_secret>,<old_secret>"` without configuring any extra environment variables.
-     4. Update **Webhook Secret** in GitHub App Settings (**General &rarr; Webhook secret**) to the `<new_secret>`.
-     5. Monitor server logs to verify incoming deliveries:
+     2. Pin the existing active secret in `GITHUB_WEBHOOK_SECRET_PREVIOUS="<old_secret>"` and set `GITHUB_WEBHOOK_SECRET="<new_secret>"` in your `.env` or deployment secret store, then redeploy or restart SecureFlow.
+        - _Automatic Redis / single-env alternatives_: Even without `GITHUB_WEBHOOK_SECRET_PREVIOUS`, updating `GITHUB_WEBHOOK_SECRET` automatically preserves the prior secret in Redis with a 24-hour grace period, and comma-separated pinning (`GITHUB_WEBHOOK_SECRET="<new_secret>,<old_secret>"`) is also supported. Using `GITHUB_WEBHOOK_SECRET_PREVIOUS` works across fresh restarts and without Redis.
+     3. Update **Webhook Secret** in GitHub App Settings (**General &rarr; Webhook secret**) to `<new_secret>`.
+     4. Monitor server logs to verify incoming deliveries (secret values are never logged):
         - Deliveries signed with the active secret log:
           `GitHub webhook signature verified using current secret`.
-        - Deliveries signed with the previous secret log:
+        - Deliveries signed with the previous secret log at warning level:
           `GitHub webhook signature verified using previous secret`.
-     6. Once GitHub finishes delivering queued events or when the 24-hour grace period expires, only `<new_secret>` is accepted. No second deployment or environment cleanup is required.
+     5. Once deliveries settle on `current secret` (no remaining `previous secret` logs), remove `GITHUB_WEBHOOK_SECRET_PREVIOUS` in a subsequent deployment.
 2. **Synchronize Webhook Secret (Initial Setup / Manual Sync)**:
    - Generate a strong, clean secret if needed:
      ```bash

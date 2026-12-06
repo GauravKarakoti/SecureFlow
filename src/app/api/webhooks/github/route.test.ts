@@ -34,11 +34,12 @@ const {
 }));
 
 const logWarnMock = vi.hoisted(() => vi.fn());
+const logInfoMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/logger", () => {
   const logger = {
     warn: (...args: unknown[]) => logWarnMock(...args),
-    info: vi.fn(),
+    info: (...args: unknown[]) => logInfoMock(...args),
     error: vi.fn(),
     debug: vi.fn(),
     child: () => logger,
@@ -247,6 +248,7 @@ describe("GitHub webhook route", () => {
     vi.clearAllMocks();
     resetInMemoryWebhookSecretStore();
     process.env.GITHUB_WEBHOOK_SECRET = SECRET;
+    delete process.env.GITHUB_WEBHOOK_SECRET_PREVIOUS;
     delete process.env.GITHUB_WEBHOOK_MAX_BYTES;
     mockRedisSet.mockResolvedValue("OK");
     mockRedisDel.mockResolvedValue(1);
@@ -393,6 +395,65 @@ describe("GitHub webhook route", () => {
       expect(res.status).toBe(202);
       expect(await res.json()).toMatchObject({ status: "queued" });
       expect(addWebhookJob).toHaveBeenCalledOnce();
+    });
+
+    it("verifies either GITHUB_WEBHOOK_SECRET or GITHUB_WEBHOOK_SECRET_PREVIOUS, logs match without leaking secrets, and rejects invalid signatures (#2504)", async () => {
+      const currentSecret = "rotated-primary-secret-value";
+      const previousSecret = "rotated-previous-secret-value";
+      process.env.GITHUB_WEBHOOK_SECRET = currentSecret;
+      process.env.GITHUB_WEBHOOK_SECRET_PREVIOUS = previousSecret;
+
+      // 1. Current secret verifies and logs matchedSecret="current" without leaking secrets
+      const currentSig =
+        "sha256=" + createHmac("sha256", currentSecret).update(minimalPRPayload).digest("hex");
+      const currentRes = await POST(
+        makeRequest(minimalPRPayload, {
+          "x-hub-signature-256": currentSig,
+          "x-github-delivery": "delivery-current-2504",
+        }),
+      );
+      expect(currentRes.status).toBe(202);
+      expect(logInfoMock).toHaveBeenCalledWith(
+        "GitHub webhook signature verified using current secret",
+        expect.objectContaining({
+          deliveryId: "delivery-current-2504",
+          matchedSecret: "current",
+        }),
+      );
+
+      // 2. Previous secret verifies and logs usage without leaking secret values
+      const previousSig =
+        "sha256=" + createHmac("sha256", previousSecret).update(minimalPRPayload).digest("hex");
+      const prevRes = await POST(
+        makeRequest(minimalPRPayload, {
+          "x-hub-signature-256": previousSig,
+          "x-github-delivery": "delivery-previous-2504",
+        }),
+      );
+      expect(prevRes.status).toBe(202);
+      expect(logWarnMock).toHaveBeenCalledWith(
+        "GitHub webhook signature verified using previous secret",
+        expect.objectContaining({
+          deliveryId: "delivery-previous-2504",
+          matchedSecret: "previous",
+        }),
+      );
+
+      const allLoggedText = JSON.stringify([...logInfoMock.mock.calls, ...logWarnMock.mock.calls]);
+      expect(allLoggedText).not.toContain(currentSecret);
+      expect(allLoggedText).not.toContain(previousSecret);
+
+      // 3. Invalid signature signed with an unrelated secret is still rejected with 401
+      const badSig =
+        "sha256=" + createHmac("sha256", "unknown-secret").update(minimalPRPayload).digest("hex");
+      const badRes = await POST(
+        makeRequest(minimalPRPayload, {
+          "x-hub-signature-256": badSig,
+          "x-github-delivery": "delivery-bad-2504",
+        }),
+      );
+      expect(badRes.status).toBe(401);
+      expect(addWebhookJob).toHaveBeenCalledTimes(2);
     });
 
     it("accepts delivery signed with previous secret when comma-separated in GITHUB_WEBHOOK_SECRET", async () => {

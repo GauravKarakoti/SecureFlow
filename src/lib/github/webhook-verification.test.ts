@@ -118,6 +118,20 @@ describe("verifyWebhookSignatureWithRotation", () => {
   it("returns null for malformed or mismatched-length signatures", () => {
     expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, "1234")).toBeNull();
   });
+
+  it("checks both secrets via constant-time comparison even when current matches (#2504)", () => {
+    const currentHex = parseGithubSignature(sign(BODY, SECRET))!;
+    const prevHex = parseGithubSignature(sign(BODY, PREVIOUS_SECRET))!;
+    const wrongHex = parseGithubSignature(sign(BODY, "wrong-secret"))!;
+
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, currentHex)).toBe(
+      "current",
+    );
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, prevHex)).toBe(
+      "previous",
+    );
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, wrongHex)).toBeNull();
+  });
 });
 
 describe("parseMaxWebhookBytes", () => {

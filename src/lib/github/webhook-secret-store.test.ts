@@ -57,6 +57,32 @@ describe("webhook-secret-store", () => {
       const result = await resolveWebhookSecrets("", null);
       expect(result).toEqual({ current: "", previous: null });
     });
+
+    it("resolves explicit configuredPreviousSecret (GITHUB_WEBHOOK_SECRET_PREVIOUS) without Redis (#2504)", async () => {
+      const result = await resolveWebhookSecrets(
+        "new-primary-secret",
+        null,
+        DEFAULT_WEBHOOK_SECRET_GRACE_PERIOD_SECONDS,
+        "explicit-previous-secret",
+      );
+      expect(result).toEqual({
+        current: "new-primary-secret",
+        previous: "explicit-previous-secret",
+      });
+    });
+
+    it("treats blank or whitespace explicit previous secret as unset (#2504)", async () => {
+      const result = await resolveWebhookSecrets(
+        "new-primary-secret",
+        null,
+        DEFAULT_WEBHOOK_SECRET_GRACE_PERIOD_SECONDS,
+        "   ",
+      );
+      expect(result).toEqual({
+        current: "new-primary-secret",
+        previous: null,
+      });
+    });
   });
 
   describe("Redis-backed resolution", () => {

@@ -115,12 +115,17 @@ export function verifyWebhookSignatureWithRotation(
   previousSecret: string | null | undefined,
   signatureHex: string,
 ): WebhookSecretMatch {
-  if (verifySignature(payload, currentSecret, signatureHex)) {
+  const currentMatched = verifySignature(payload, currentSecret, signatureHex);
+  const trimmedPrevious = previousSecret?.trim();
+  const previousMatched = trimmedPrevious
+    ? verifySignature(payload, trimmedPrevious, signatureHex)
+    : false;
+
+  if (currentMatched) {
     return "current";
   }
 
-  const trimmedPrevious = previousSecret?.trim();
-  if (trimmedPrevious && verifySignature(payload, trimmedPrevious, signatureHex)) {
+  if (previousMatched) {
     return "previous";
   }
 

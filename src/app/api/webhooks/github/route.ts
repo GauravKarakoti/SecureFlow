@@ -248,9 +248,17 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
 
     // 5. Signature, before the body is interpreted in any way.
     // Supports zero-downtime secret rotation: checks active secret first, and if a previous
-    // secret is within its grace period (e.g. from Redis or comma-separated configuration), checks it too.
-    const { current: currentSecret, previous: previousSecret } =
-      await resolveWebhookSecrets(secret);
+    // secret is configured via GITHUB_WEBHOOK_SECRET_PREVIOUS, Redis grace period, or
+    // comma-separated configuration, checks it too.
+    const previousWebhookSecret =
+      (env.GITHUB_WEBHOOK_SECRET_PREVIOUS ?? process.env.GITHUB_WEBHOOK_SECRET_PREVIOUS)?.trim() ||
+      null;
+    const { current: currentSecret, previous: previousSecret } = await resolveWebhookSecrets(
+      secret,
+      undefined,
+      undefined,
+      previousWebhookSecret,
+    );
 
     const matchedSecret = verifyWebhookSignatureWithRotation(
       rawPayloadText,
@@ -273,10 +281,17 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       throw new AppError("Invalid GitHub webhook signature", 401);
     }
 
-    log.info(`GitHub webhook signature verified using ${matchedSecret} secret`, {
-      deliveryId,
-      matchedSecret,
-    });
+    if (matchedSecret === "previous") {
+      log.warn("GitHub webhook signature verified using previous secret", {
+        deliveryId,
+        matchedSecret,
+      });
+    } else {
+      log.info("GitHub webhook signature verified using current secret", {
+        deliveryId,
+        matchedSecret,
+      });
+    }
 
     // 5. Deduplication: GitHub retries webhook deliveries and users can redeliver
     // them from app settings. Deduplicate using an atomic set-if-absent in Redis

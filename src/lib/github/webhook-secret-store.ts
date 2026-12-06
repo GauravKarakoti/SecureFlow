@@ -28,24 +28,21 @@ export interface ResolvedWebhookSecrets {
 }
 
 /**
- * Resolves current and previous webhook secrets without maintaining two separate env vars.
- *
- * 1. If `configuredSecret` contains comma-separated values (e.g. "new_sec,old_sec"),
- *    the first value is used as current and the second as previous.
- * 2. Otherwise, compares `configuredSecret` with the recorded current secret in Redis (or in-memory).
- *    If a rotation is detected (configuredSecret differs from recorded current):
- *    - The previous active secret is preserved under `webhook:github:previous_secret` with a 24h grace-period TTL.
- *    - The new secret is recorded under `webhook:github:current_secret`.
- * 3. Returns `{ current, previous }`.
+ * Resolves current and previous webhook secrets, supporting:
+ * 1. Explicit dual-secret configuration via `GITHUB_WEBHOOK_SECRET_PREVIOUS` (`configuredPreviousSecret`).
+ * 2. Comma-separated values in `GITHUB_WEBHOOK_SECRET` (e.g. "new_sec,old_sec").
+ * 3. Automatic Redis (or in-memory fallback) rotation detection with a 24h grace-period TTL.
  */
 export async function resolveWebhookSecrets(
   configuredSecret?: string | null,
   client?: RedisLike | null,
   gracePeriodSeconds: number = DEFAULT_WEBHOOK_SECRET_GRACE_PERIOD_SECONDS,
+  configuredPreviousSecret?: string | null,
 ): Promise<ResolvedWebhookSecrets> {
   const secretStr = configuredSecret?.trim() ?? "";
+  const explicitPrevious = configuredPreviousSecret?.trim() || null;
   if (!secretStr) {
-    return { current: "", previous: null };
+    return { current: "", previous: explicitPrevious };
   }
 
   // 1. Support comma-separated secret list if an operator pins multiple secrets in GITHUB_WEBHOOK_SECRET
@@ -56,7 +53,7 @@ export async function resolveWebhookSecrets(
       .filter(Boolean);
     return {
       current: parts[0] ?? "",
-      previous: parts.length > 1 ? parts[1] : null,
+      previous: parts.length > 1 ? parts[1] : explicitPrevious,
     };
   }
 
@@ -75,7 +72,7 @@ export async function resolveWebhookSecrets(
         // First run or initial secret setup
         await redisClient.set(WEBHOOK_SECRET_CURRENT_KEY, secretStr);
         const previous = await redisClient.get(WEBHOOK_SECRET_PREVIOUS_KEY);
-        return { current: secretStr, previous: previous ?? null };
+        return { current: secretStr, previous: explicitPrevious ?? previous ?? null };
       }
 
       if (recordedCurrent !== secretStr) {
@@ -91,12 +88,12 @@ export async function resolveWebhookSecrets(
           "[WEBHOOK_SECRET_STORE] Webhook secret rotation detected; previous secret cached for grace period",
           { gracePeriodSeconds },
         );
-        return { current: secretStr, previous: recordedCurrent };
+        return { current: secretStr, previous: explicitPrevious ?? recordedCurrent };
       }
 
       // No rotation; retrieve active previous secret if within grace period
       const previous = await redisClient.get(WEBHOOK_SECRET_PREVIOUS_KEY);
-      return { current: secretStr, previous: previous ?? null };
+      return { current: secretStr, previous: explicitPrevious ?? previous ?? null };
     } catch (err) {
       log.warn(
         "[WEBHOOK_SECRET_STORE] Redis error resolving webhook secrets; falling back to memory store",
@@ -113,7 +110,7 @@ export async function resolveWebhookSecrets(
       inMemoryPreviousSecret && inMemoryPreviousSecret.expiresAt > now
         ? inMemoryPreviousSecret.secret
         : null;
-    return { current: secretStr, previous: prev };
+    return { current: secretStr, previous: explicitPrevious ?? prev };
   }
 
   if (inMemoryCurrentSecret !== secretStr) {
@@ -126,7 +123,7 @@ export async function resolveWebhookSecrets(
       "[WEBHOOK_SECRET_STORE] In-memory secret rotation detected; previous secret cached for grace period",
       { gracePeriodSeconds },
     );
-    return { current: secretStr, previous: inMemoryPreviousSecret.secret };
+    return { current: secretStr, previous: explicitPrevious ?? inMemoryPreviousSecret.secret };
   }
 
   const prev =
@@ -134,7 +131,7 @@ export async function resolveWebhookSecrets(
       ? inMemoryPreviousSecret.secret
       : null;
 
-  return { current: secretStr, previous: prev };
+  return { current: secretStr, previous: explicitPrevious ?? prev };
 }
 
 /**
