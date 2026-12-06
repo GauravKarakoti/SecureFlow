@@ -39,6 +39,7 @@ import {
   MAX_PAGE_LIMIT,
 } from "@/lib/pagination/cursor";
 import { decryptFindings } from "@/lib/security/finding-encryption";
+import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 
 /** Never cached: a POST result, and a per-user job handle. */
@@ -148,6 +149,7 @@ const getHandler = withErrorHandler(
           },
         },
       },
+      NOT: { suppressionStatus: SUPERSEDED_SUPPRESSION_STATUS },
       ...(severity ? { severity } : {}),
       ...(type ? { type } : {}),
       ...tagWhere,

@@ -39,6 +39,12 @@ import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/gith
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
 import { processScanJob } from "@/lib/scanner/scanEngine";
+import {
+  assertLatestPullRequestHead,
+  getLatestPullRequestHeadSync,
+  markSupersededPullRequestFindings,
+  SupersededScanError,
+} from "@/lib/scanner/pull-request-head";
 import { formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
@@ -549,9 +555,16 @@ export async function runPullRequestScan({
   isRerun = false,
   checkRunId,
   parentContext,
-}: RunPullRequestScanParams): Promise<{ dbRepoId?: string; dbPrId?: string }> {
+}: RunPullRequestScanParams): Promise<{
+  dbRepoId?: string;
+  dbPrId?: string;
+  superseded?: boolean;
+}> {
   let dbRepoId: string | undefined;
   let dbPrId: string | undefined;
+  const expectedHeadSha =
+    typeof pullRequest?.head?.sha === "string" ? pullRequest.head.sha : undefined;
+  let octokitRef: any = null;
 
   // Enforce per-installation concurrency limit (#1980)
   const installationId = installation?.id ? String(installation.id) : undefined;
@@ -590,6 +603,30 @@ export async function runPullRequestScan({
   const assertExecution = () => {
     if (inFlightScan.interrupted) throw new ScanInterruptedError();
     if (lockHeartbeat.lost) throw new ScanLeaseLostError();
+    if (expectedHeadSha && repository?.full_name && pullRequest?.number) {
+      const trackedSha = getLatestPullRequestHeadSync(repository.full_name, pullRequest.number);
+      if (trackedSha && trackedSha !== expectedHeadSha) {
+        throw new SupersededScanError(
+          `Scan for commit ${expectedHeadSha} superseded by newer commit ${trackedSha}`,
+          { expectedSha: expectedHeadSha, latestSha: trackedSha },
+        );
+      }
+    }
+  };
+  const assertLatestHead = async () => {
+    assertExecution();
+    if (!expectedHeadSha || !repository?.full_name || !pullRequest?.number) return;
+    await assertLatestPullRequestHead({
+      repositoryFullName: repository.full_name,
+      prNumber: pullRequest.number,
+      expectedSha: expectedHeadSha,
+      redis: redis as any,
+      db: prisma as any,
+      fetchPullRequest:
+        typeof octokitRef?.rest?.pulls?.get === "function"
+          ? (coordinates) => octokitRef.rest.pulls.get(coordinates)
+          : undefined,
+    });
   };
   const scanTrackingId = `pr-scan:${repository.full_name}:${pullRequest.number}:${deliveryId || job.id || Date.now()}`;
   const inFlightScan: ActiveScan = {
@@ -641,6 +678,7 @@ export async function runPullRequestScan({
       }
     }
     registerInFlightScan(inFlightScan);
+    await assertLatestHead();
     if (shouldScanPullRequestManifests(event, action)) {
       // Never throws (it logs and returns), so a manifest problem cannot
       // fail the code scan below. SBOM jobs are keyed by head SHA and file,
@@ -723,6 +761,8 @@ export async function runPullRequestScan({
       ...(customOctokit ? { Octokit: customOctokit } : {}),
     });
     const octokit = await appClient.getInstallationOctokit(installation.id);
+    octokitRef = octokit;
+    await assertLatestHead();
 
     // Load base-branch gate configuration early to check skipDrafts and skipAuthors (#1982)
     let gateConfig = await loadTrustedGateConfig(octokit as unknown as IgnoreConfigClient, {
@@ -802,7 +842,7 @@ export async function runPullRequestScan({
       );
 
       try {
-        assertExecution();
+        await assertLatestHead();
         await postScanSkippedCheckRun(octokit as any, {
           owner: repository.owner.login,
           repo: repository.name,
@@ -878,7 +918,7 @@ export async function runPullRequestScan({
             `[Worker] Pausing scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)}: monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
           );
           try {
-            assertExecution();
+            await assertLatestHead();
             await postScanSkippedCheckRun(octokit as any, {
               owner: repository.owner.login,
               repo: repository.name,
@@ -1103,7 +1143,7 @@ export async function runPullRequestScan({
       `Evaluating **${fileChanges.length}** changed files. Please wait while the AI analyzes the code for potential vulnerabilities...` +
       (coverageNotice ? `\n\n${coverageNotice}` : "");
 
-    assertExecution();
+    await assertLatestHead();
 
     const pendingComment = await upsertSecureFlowComment(octokit, {
       owner: repository.owner.login,
@@ -1138,6 +1178,8 @@ export async function runPullRequestScan({
     // ScanResult, so letting the engine do the same would duplicate all four
     // (#747). It also requests the AI explanations itself, below, so the
     // engine must not request them first.
+    await assertLatestHead();
+
     const scanResult = await withSpan(
       "scan.execute",
       async (span) => {
@@ -1237,6 +1279,7 @@ export async function runPullRequestScan({
     // spend) nor re-posted as a PR comment on every re-scan.
     // When monthly token budget is exhausted in deterministic-only mode (#2135),
     // skip AI explanation calls and retain masked deterministic descriptions/guidance.
+    await assertLatestHead();
     const enrichedFindings = deterministicOnlyMode
       ? activeFindings.map((finding: any) => ({
           ...finding,
@@ -1254,6 +1297,7 @@ export async function runPullRequestScan({
           activeFindings,
           AI_EXPLANATION_CONCURRENCY,
           async (finding: any) => {
+            await assertLatestHead();
             const aiResponse = await withSpan(
               "llm.request",
               async (span) => {
@@ -1371,7 +1415,7 @@ export async function runPullRequestScan({
         span.setAttribute("secureflow.decision", String(decision));
         span.setAttribute("secureflow.findings_count", activeFindings.length);
 
-        assertExecution();
+        await assertLatestHead();
 
         const checkRunResult = await postScanCheckRun(octokit as any, {
           owner: repository.owner.login,
@@ -1476,7 +1520,7 @@ export async function runPullRequestScan({
       let inlinePosted = false;
       if (inlineComments.length > 0) {
         try {
-          assertExecution();
+          await assertLatestHead();
           const reviewResult = await postSuggestedChangesReview(octokit, {
             owner: repository.owner.login,
             repo: repository.name,
@@ -1495,7 +1539,7 @@ export async function runPullRequestScan({
         }
       }
 
-      assertExecution();
+      await assertLatestHead();
 
       const yamlConfigErrorNotice =
         scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
@@ -1593,7 +1637,7 @@ export async function runPullRequestScan({
             .join("\n\n") || undefined,
       });
 
-      assertExecution();
+      await assertLatestHead();
 
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
@@ -1638,7 +1682,7 @@ export async function runPullRequestScan({
             .join("\n\n") || undefined,
       });
 
-      assertExecution();
+      await assertLatestHead();
 
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
@@ -1650,6 +1694,7 @@ export async function runPullRequestScan({
     }
 
     if (dbRepo) {
+      await assertLatestHead();
       // Authorship is written on both halves. `create` is the obvious one;
       // `update` is what matters more right now, because every row this
       // worker has already written has `authorLogin = NULL`, and
@@ -1709,7 +1754,7 @@ export async function runPullRequestScan({
               }
             : gateConfig;
 
-          assertExecution();
+          await assertLatestHead();
 
           return await prisma.scanResult.create({
             data: {
@@ -1764,6 +1809,17 @@ export async function runPullRequestScan({
       }).catch((err: any) => {
         log.warn(
           `[WORKER] Failed to auto-resolve fixed findings: ${sanitize(err?.message || String(err))}`,
+        );
+      });
+
+      await markSupersededPullRequestFindings({
+        db: prisma as any,
+        pullRequestId: dbPr.id,
+        latestHeadSha: pullRequest.head?.sha,
+        excludeScanResultId: (persistedScanRecord as any)?.id,
+      }).catch((err: any) => {
+        log.warn(
+          `[WORKER] Failed to mark superseded PR findings: ${sanitize(err?.message || String(err))}`,
         );
       });
 
@@ -1922,7 +1978,43 @@ export async function runPullRequestScan({
       });
     }
   } catch (err: any) {
-    assertExecution();
+    let activeErr = err;
+    try {
+      assertExecution();
+    } catch (executionErr: any) {
+      if (
+        executionErr?.name === "SupersededScanError" ||
+        executionErr instanceof SupersededScanError
+      ) {
+        activeErr = executionErr;
+      } else {
+        throw executionErr;
+      }
+    }
+    if (activeErr?.name === "SupersededScanError" || activeErr instanceof SupersededScanError) {
+      log.info(
+        `[Worker] Scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)} (${sanitize(expectedHeadSha || "unknown")}) superseded by newer commit; skipping publish and persistence.`,
+      );
+      if (expectedHeadSha) {
+        await markSupersededPullRequestFindings({
+          db: prisma as any,
+          pullRequestId: dbPrId,
+          staleHeadSha: expectedHeadSha,
+        }).catch(() => {});
+      }
+      if (deliveryId) {
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: event || "pull_request",
+          action: action ?? null,
+          repository: repository?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.SUPERSEDED_SCAN,
+          error: activeErr?.message || "Scan superseded by newer commit",
+        });
+      }
+      return { dbRepoId, dbPrId, superseded: true };
+    }
     if (err instanceof DelayedError || err?.name === "ScanLeaseLostError") throw err;
     if (deliveryId) {
       await recordWebhookDelivery({
@@ -3151,7 +3243,11 @@ worker.on("failed", async (job: Job | undefined, err: Error) => {
 
     // After DLQ routing, so a slow GitHub call can never delay the DLQ entry.
     // A stale execution must not overwrite its successor with an error check.
-    if (err.name !== "ScanLeaseLostError" && err.name !== "ScanInterruptedError") {
+    if (
+      err.name !== "ScanLeaseLostError" &&
+      err.name !== "ScanInterruptedError" &&
+      err.name !== "SupersededScanError"
+    ) {
       await postScanFailureCheck(job.data, correlationId);
     }
   } else {
