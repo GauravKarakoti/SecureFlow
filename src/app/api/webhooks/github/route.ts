@@ -67,6 +67,7 @@ export {
   isSecureFlowCheckSuite,
 } from "@/lib/github/webhook-verification";
 export { isDuplicateDelivery, recordWebhookDelivery } from "@/lib/github/webhook-dedup";
+export { computeRequestFingerprint, IdempotencyRequestGuard } from "@/lib/idempotency/request-guard";
 
 /**
  * Triggers security tracking or alert logging loops when repository protection controls change

@@ -17,6 +17,9 @@ import { enqueueUnverifiedRemediationIntent } from "@/lib/queue/remediationDlq";
 import { verifyOperatorClearance, ClearanceLevel } from "@/lib/middleware/clearance";
 import { validateAndSanitizeGroqAction } from "@/lib/security/groq-actions";
 import { logIncidentBatch } from "@/lib/incident/incident-logger";
+import { IdempotencyRequestGuard } from "@/lib/idempotency/request-guard";
+
+const bulkRemediateIdempotency = new IdempotencyRequestGuard();
 
 const MAX_BULK_REMEDIATION_FINDINGS = MAX_PAGE_SIZE;
 
@@ -156,6 +159,25 @@ const handler = async function POST(req: NextRequest) {
     }
 
     const { action, findingIds } = body;
+    const idempotencyKey = req.headers.get("idempotency-key")?.trim();
+    const idempotencyLease = idempotencyKey
+      ? bulkRemediateIdempotency.acquire({
+          route: "POST:/api/findings/bulk-remediate",
+          actorId: userId,
+          idempotencyKey,
+          payload: body,
+        })
+      : null;
+
+    if (idempotencyLease?.outcome === "CONFLICT") {
+      return NextResponse.json({ error: idempotencyLease.reason }, { status: 409 });
+    }
+    if (idempotencyLease?.outcome === "IN_FLIGHT") {
+      return NextResponse.json({ error: idempotencyLease.reason }, { status: 409 });
+    }
+    if (idempotencyLease?.outcome === "REPLAY") {
+      return NextResponse.json(idempotencyLease.body, { status: idempotencyLease.status });
+    }
 
     if (
       action !== undefined &&
