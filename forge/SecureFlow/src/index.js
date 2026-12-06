@@ -41,74 +41,184 @@ export function createPanelResolver(deps = {}) {
     ...deps,
   };
 
+  function buildResolverErrorPayload(target, errorMessage, config) {
+    return {
+      ok: false,
+      error: errorMessage,
+      target: target || "",
+      missingContext: !target,
+      teamworkGraph: {
+        status: "error",
+        entityRef: target || "",
+        entityAri: "",
+        goals: [],
+        relatedIssues: [],
+        decisionDocs: [],
+        deployments: [],
+        contributors: [],
+        storedContextNodes: [],
+        diagnostics: {
+          sourcesQueried: [],
+          partialFailures: [errorMessage],
+          missingScopes: [],
+          retryAfterSeconds: null,
+          rateLimited: false,
+          usedPersistedQuery: false,
+        },
+      },
+      securityFindings: {
+        status: "error",
+        findings: [],
+        total: 0,
+        message: errorMessage,
+      },
+      analysis: {
+        recommendedGate: "REQUIRE_REVIEW",
+        riskLevel: "LOW",
+        riskScore: 0,
+        reasons: [errorMessage],
+        nextSteps: ["Retry loading panel context or verify Forge app permissions and settings."],
+        metrics: {},
+      },
+      config: config
+        ? {
+            baseUrl: config.baseUrl,
+            configured: config.configured,
+            hasToken: config.hasToken,
+            queryKey: config.queryKey,
+            connectionId: config.connectionId,
+            repositoryId: config.repositoryId,
+          }
+        : {
+            baseUrl: "",
+            configured: false,
+            hasToken: false,
+            queryKey: "",
+            connectionId: "",
+            repositoryId: "",
+          },
+    };
+  }
+
   resolver.define("getIssueContext", async (req) => {
     const { cloudId, issueKey, issueId } = extractContextIds(req);
-    const combined = await buildCombinedContext(
-      {
-        target: issueKey || issueId,
-        issueKey,
-        issueId,
-        cloudId,
-      },
-      effectiveDeps,
-    );
-    const config = await getSecureFlowConfig(effectiveDeps);
-    return {
-      ...combined,
-      config: {
-        baseUrl: config.baseUrl,
-        configured: config.configured,
-        hasToken: config.hasToken,
-        queryKey: config.queryKey,
-        connectionId: config.connectionId,
-        repositoryId: config.repositoryId,
-      },
-    };
+    const target = issueKey || issueId;
+    try {
+      const [combined, config] = await Promise.all([
+        buildCombinedContext(
+          {
+            target,
+            issueKey,
+            issueId,
+            cloudId,
+          },
+          effectiveDeps,
+        ),
+        getSecureFlowConfig(effectiveDeps),
+      ]);
+      return {
+        ok: true,
+        missingContext: !target,
+        ...combined,
+        config: {
+          baseUrl: config.baseUrl,
+          configured: config.configured,
+          hasToken: config.hasToken,
+          queryKey: config.queryKey,
+          connectionId: config.connectionId,
+          repositoryId: config.repositoryId,
+        },
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to load Jira issue context.";
+      const fallbackConfig = await getSecureFlowConfig(effectiveDeps).catch(() => null);
+      return buildResolverErrorPayload(target, msg, fallbackConfig);
+    }
   });
 
   resolver.define("getConfluenceContext", async (req) => {
     const { cloudId, pageId, spaceId } = extractContextIds(req);
-    const combined = await buildCombinedContext(
-      {
-        target: pageId ? `page:${pageId}` : "",
-        pageId,
-        spaceId,
-        cloudId,
-      },
-      effectiveDeps,
-    );
-    const config = await getSecureFlowConfig(effectiveDeps);
-    return {
-      ...combined,
-      config: {
-        baseUrl: config.baseUrl,
-        configured: config.configured,
-        hasToken: config.hasToken,
-        queryKey: config.queryKey,
-        connectionId: config.connectionId,
-        repositoryId: config.repositoryId,
-      },
-    };
+    const target = pageId ? `page:${pageId}` : "";
+    try {
+      const [combined, config] = await Promise.all([
+        buildCombinedContext(
+          {
+            target,
+            pageId,
+            spaceId,
+            cloudId,
+          },
+          effectiveDeps,
+        ),
+        getSecureFlowConfig(effectiveDeps),
+      ]);
+      return {
+        ok: true,
+        missingContext: !pageId,
+        ...combined,
+        config: {
+          baseUrl: config.baseUrl,
+          configured: config.configured,
+          hasToken: config.hasToken,
+          queryKey: config.queryKey,
+          connectionId: config.connectionId,
+          repositoryId: config.repositoryId,
+        },
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to load Confluence context.";
+      const fallbackConfig = await getSecureFlowConfig(effectiveDeps).catch(() => null);
+      return buildResolverErrorPayload(target, msg, fallbackConfig);
+    }
   });
 
   resolver.define("pushContextNode", async (req) => {
     const ctxIds = extractContextIds(req);
-    return pushTeamworkContext(
-      {
-        payload: req?.payload ?? {},
-        context: req?.context ?? {},
-      },
-      effectiveDeps,
-    ).then((res) => ({ ...res, contextIds: ctxIds }));
+    try {
+      const res = await pushTeamworkContext(
+        {
+          payload: req?.payload ?? {},
+          context: req?.context ?? {},
+        },
+        effectiveDeps,
+      );
+      return { ...res, contextIds: ctxIds };
+    } catch (err) {
+      return {
+        ok: false,
+        errors: [err instanceof Error ? err.message : "Failed to push context to Teamwork Graph."],
+        pushedTargets: [],
+        contextIds: ctxIds,
+      };
+    }
   });
 
   resolver.define("getConfig", async () => {
-    return getSecureFlowConfig(effectiveDeps);
+    try {
+      return await getSecureFlowConfig(effectiveDeps);
+    } catch (err) {
+      return {
+        baseUrl: "",
+        queryKey: "",
+        connectionId: "",
+        repositoryId: "",
+        configured: false,
+        hasToken: false,
+        error: err instanceof Error ? err.message : "Failed to read SecureFlow settings.",
+      };
+    }
   });
 
   resolver.define("saveConfig", async (req) => {
-    const payload = req?.payload ?? {};
-    return saveSecureFlowConfig(payload, effectiveDeps);
+    try {
+      const payload = req?.payload ?? {};
+      return await saveSecureFlowConfig(payload, effectiveDeps);
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to save SecureFlow settings.",
+      };
+    }
   });
 
   return resolver.getDefinitions();

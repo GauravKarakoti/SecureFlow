@@ -275,7 +275,7 @@ function validateArguments(tool, args) {
   const schema = tool.inputSchema;
 
   for (const key of Object.keys(args)) {
-    if (!schema.properties[key]) {
+    if (!Object.hasOwn(schema.properties, key)) {
       problems.push(`unknown argument "${key}"`);
     }
   }
@@ -293,6 +293,9 @@ function validateArguments(tool, args) {
   }
 
   for (const [name, value] of Object.entries(args)) {
+    if (!Object.hasOwn(schema.properties, name)) {
+      continue;
+    }
     const property = schema.properties[name];
     if (!property || value === undefined || value === null) {
       continue;
@@ -320,6 +323,12 @@ function initializeResult(params) {
 }
 
 async function handleToolsCall(message, deps) {
+  if (
+    message.params !== undefined &&
+    (typeof message.params !== "object" || message.params === null || Array.isArray(message.params))
+  ) {
+    return jsonRpcError(message.id, JSON_RPC.invalidParams, '"params" must be an object');
+  }
   const params = message.params ?? {};
   const tool = MCP_TOOLS.find((candidate) => candidate.name === params.name);
 
@@ -383,7 +392,7 @@ export async function handleJsonRpcRequest(message, deps = {}) {
 }
 
 export async function handleMcpRequest(request, deps = {}) {
-  if (request?.method !== "POST") {
+  if (String(request?.method ?? "").toUpperCase() !== "POST") {
     return jsonResponse(
       405,
       jsonRpcError(
@@ -397,7 +406,10 @@ export async function handleMcpRequest(request, deps = {}) {
 
   let message;
   try {
-    message = JSON.parse(String(request.body ?? ""));
+    message =
+      typeof request?.body === "object" && request.body !== null
+        ? request.body
+        : JSON.parse(String(request?.body ?? ""));
   } catch {
     return jsonResponse(
       400,

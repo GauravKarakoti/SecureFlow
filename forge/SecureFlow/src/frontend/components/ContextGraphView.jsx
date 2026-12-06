@@ -56,6 +56,56 @@ function severityAppearance(severity) {
   }
 }
 
+function isPlainObject(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function filterValidItems(list) {
+  return Array.isArray(list) ? list.filter(isPlainObject) : [];
+}
+
+/**
+ * UI Kit error boundary preventing rendering exceptions in child panels from
+ * breaking Jira or Confluence host views.
+ */
+export class PanelErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMessage: "" };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error instanceof Error ? error.message : "Unexpected UI rendering error.",
+    };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      const surfaceLabel =
+        this.props.product === "confluence" ? "Confluence byline" : "Jira issue panel";
+      return (
+        <SectionMessage appearance="error" title={`SecureFlow ${surfaceLabel} error`}>
+          <Stack space="space.100">
+            <Text>
+              {this.state.errorMessage ||
+                "An unexpected error occurred while rendering SecureFlow context."}
+            </Text>
+            <Button
+              appearance="subtle"
+              onClick={() => this.setState({ hasError: false, errorMessage: "" })}
+            >
+              Retry Panel
+            </Button>
+          </Stack>
+        </SectionMessage>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 /**
  * Shared UI Kit view rendering connected Teamwork Graph entities (goals,
  * related Jira work items, Confluence decision docs, deployments, contributors)
@@ -65,6 +115,7 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
   const [loading, setLoading] = useState(true);
   const [pushing, setPushing] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [forceTabsView, setForceTabsView] = useState(false);
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [pushFeedback, setPushFeedback] = useState(null);
@@ -76,9 +127,17 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
   const [configStatus, setConfigStatus] = useState(null);
 
   const applyResponse = useCallback((res) => {
+    if (!isPlainObject(res)) {
+      setLoadError("Received an empty or malformed response from SecureFlow resolver.");
+      return;
+    }
+    if (res.ok === false && !isPlainObject(res.teamworkGraph)) {
+      setLoadError(res.error || "Failed to load SecureFlow context.");
+      return;
+    }
     setData(res);
-    setLoadError("");
-    if (res?.config) {
+    setLoadError(res.ok === false && res.error ? res.error : "");
+    if (isPlainObject(res.config)) {
       setApiUrlInput((prev) => prev || res.config.baseUrl || "");
       setQueryKeyInput((prev) => prev || res.config.queryKey || "");
       setRepoIdInput((prev) => prev || res.config.repositoryId || "");
@@ -87,6 +146,7 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
 
   const refreshContext = useCallback(() => {
     setLoading(true);
+    setLoadError("");
     invoke(resolverMethod)
       .then((res) => applyResponse(res))
       .catch((err) => {
@@ -124,8 +184,17 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
       const result = await invoke("pushContextNode", {
         entityRef: data?.target || "",
       });
+      if (!isPlainObject(result)) {
+        setPushFeedback({
+          ok: false,
+          errors: ["Received malformed response while pushing context to Atlassian."],
+        });
+        return;
+      }
       setPushFeedback(result);
-      refreshContext();
+      if (result.ok || (Array.isArray(result.pushedTargets) && result.pushedTargets.length > 0)) {
+        refreshContext();
+      }
     } catch (err) {
       setPushFeedback({
         ok: false,
@@ -146,8 +215,12 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
         queryKey: queryKeyInput,
         repositoryId: repoIdInput,
       });
+      if (!isPlainObject(res)) {
+        setConfigStatus({ ok: false, error: "Received malformed settings save response." });
+        return;
+      }
       setConfigStatus(res);
-      if (res?.ok) {
+      if (res.ok) {
         setApiTokenInput("");
         refreshContext();
       }
@@ -170,30 +243,57 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
     );
   }
 
-  if (loadError) {
+  if (loadError && !data) {
     return (
       <SectionMessage appearance="error" title="Unable to load SecureFlow context">
-        <Text>{loadError}</Text>
-        <Button appearance="subtle" onClick={refreshContext}>
-          Retry
-        </Button>
+        <Stack space="space.100">
+          <Text>{loadError}</Text>
+          <Button appearance="subtle" onClick={refreshContext}>
+            Retry
+          </Button>
+        </Stack>
       </SectionMessage>
     );
   }
 
-  const graph = data?.teamworkGraph ?? {};
-  const findingsState = data?.securityFindings ?? {};
-  const analysis = data?.analysis ?? {};
-  const diagnostics = graph.diagnostics ?? {};
-  const goals = Array.isArray(graph.goals) ? graph.goals : [];
-  const relatedIssues = Array.isArray(graph.relatedIssues) ? graph.relatedIssues : [];
-  const decisionDocs = Array.isArray(graph.decisionDocs) ? graph.decisionDocs : [];
-  const deployments = Array.isArray(graph.deployments) ? graph.deployments : [];
-  const contributors = Array.isArray(graph.contributors) ? graph.contributors : [];
-  const findings = Array.isArray(findingsState.findings) ? findingsState.findings : [];
+  const graph = isPlainObject(data?.teamworkGraph) ? data.teamworkGraph : {};
+  const findingsState = isPlainObject(data?.securityFindings) ? data.securityFindings : {};
+  const analysis = isPlainObject(data?.analysis) ? data.analysis : {};
+  const diagnostics = isPlainObject(graph.diagnostics) ? graph.diagnostics : {};
+  const goals = filterValidItems(graph.goals);
+  const relatedIssues = filterValidItems(graph.relatedIssues);
+  const decisionDocs = filterValidItems(graph.decisionDocs);
+  const deployments = filterValidItems(graph.deployments);
+  const contributors = filterValidItems(graph.contributors);
+  const findings = filterValidItems(findingsState.findings);
+  const analysisReasons = Array.isArray(analysis.reasons) ? analysis.reasons.filter(Boolean) : [];
+  const partialFailures = Array.isArray(diagnostics.partialFailures)
+    ? diagnostics.partialFailures.filter(Boolean)
+    : [];
+  const missingScopes = Array.isArray(diagnostics.missingScopes)
+    ? diagnostics.missingScopes.filter(Boolean)
+    : [];
+
+  const hasGraphFailure =
+    graph.status === "error" ||
+    graph.status === "partial" ||
+    graph.status === "rate_limited" ||
+    graph.status === "permission_denied" ||
+    partialFailures.length > 0 ||
+    missingScopes.length > 0;
+  const hasFindingsIssue = ["error", "rate_limited", "permission_denied"].includes(
+    findingsState.status,
+  );
+  const hasMissingTargetContext = Boolean(
+    data && !data.target && !graph.entityRef && !graph.entityAri,
+  );
 
   const isEmptyGraph =
-    graph.status === "empty" &&
+    !forceTabsView &&
+    !hasGraphFailure &&
+    !hasFindingsIssue &&
+    !loadError &&
+    (graph.status === "empty" || !graph.status) &&
     findings.length === 0 &&
     goals.length === 0 &&
     relatedIssues.length === 0 &&
@@ -221,7 +321,27 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
         </Inline>
       </Inline>
 
-      {/* Rate limit / missing permission / partial degradation alerts */}
+      {loadError && (
+        <SectionMessage appearance="error" title="Unable to refresh SecureFlow context">
+          <Stack space="space.100">
+            <Text>{loadError}</Text>
+            <Button appearance="subtle" onClick={refreshContext}>
+              Retry
+            </Button>
+          </Stack>
+        </SectionMessage>
+      )}
+
+      {hasMissingTargetContext && (
+        <SectionMessage appearance="information" title="Missing issue or page context">
+          <Text>
+            No Jira issue key or Confluence page ID was provided by the host context. Open this
+            panel from an active issue or page to stream Teamwork Graph and scan context.
+          </Text>
+        </SectionMessage>
+      )}
+
+      {/* Rate limit / missing permission / partial degradation / error alerts */}
       {graph.status === "rate_limited" && (
         <SectionMessage appearance="warning" title="Atlassian Teamwork Graph rate limit reached">
           <Text>
@@ -231,11 +351,38 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
         </SectionMessage>
       )}
 
-      {(graph.status === "permission_denied" || diagnostics.missingScopes?.length > 0) && (
+      {(graph.status === "permission_denied" || missingScopes.length > 0) && (
         <SectionMessage appearance="warning" title="Missing Teamwork Graph or product permissions">
           <Text>
             Some graph edges could not be queried under your account or app scopes. Missing scopes:{" "}
-            {diagnostics.missingScopes?.join(", ") || "user authorization required"}.
+            {missingScopes.join(", ") || "user authorization required"}.
+          </Text>
+        </SectionMessage>
+      )}
+
+      {(graph.status === "error" || graph.status === "partial" || partialFailures.length > 0) &&
+        graph.status !== "rate_limited" &&
+        graph.status !== "permission_denied" && (
+          <SectionMessage
+            appearance={graph.status === "error" ? "error" : "warning"}
+            title={
+              graph.status === "error"
+                ? "Teamwork Graph context unavailable"
+                : "Partial Teamwork Graph context loaded"
+            }
+          >
+            <Text>
+              {partialFailures.join(" ") ||
+                "One or more upstream Teamwork Graph or product requests failed. Displayed context may be incomplete."}
+            </Text>
+          </SectionMessage>
+        )}
+
+      {hasFindingsIssue && (
+        <SectionMessage appearance="warning" title="SecureFlow findings unavailable">
+          <Text>
+            {findingsState.message ||
+              `SecureFlow findings lookup reported "${findingsState.status}". Check Settings or retry shortly.`}
           </Text>
         </SectionMessage>
       )}
@@ -251,7 +398,11 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
         >
           <Text>
             Targets updated: {pushFeedback.pushedTargets?.join(", ") || "none"}.{" "}
-            {pushFeedback.errors?.join(" ") || ""}
+            {(Array.isArray(pushFeedback.errors)
+              ? pushFeedback.errors.filter(Boolean).join(" ")
+              : "") ||
+              pushFeedback.error ||
+              ""}
           </Text>
         </SectionMessage>
       )}
@@ -263,6 +414,11 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
           primaryAction={
             <Button appearance="primary" onClick={refreshContext}>
               Re-query Teamwork Graph
+            </Button>
+          }
+          secondaryAction={
+            <Button appearance="subtle" onClick={() => setForceTabsView(true)}>
+              Configure Settings
             </Button>
           }
         />
@@ -292,9 +448,13 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                 title={`Workflow Verdict: ${analysis.recommendedGate || "REQUIRE_REVIEW"}`}
               >
                 <Stack space="space.075">
-                  {(analysis.reasons || []).map((reason, idx) => (
-                    <Text key={`reason-${idx}`}>• {reason}</Text>
-                  ))}
+                  {analysisReasons.length > 0 ? (
+                    analysisReasons.map((reason, idx) => (
+                      <Text key={`reason-${idx}`}>• {reason}</Text>
+                    ))
+                  ) : (
+                    <Text>No specific risk signals were reported for this context.</Text>
+                  )}
                 </Stack>
               </SectionMessage>
 
@@ -316,10 +476,10 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                   <Stack space="space.075">
                     <Heading size="xsmall">Connected Contributors &amp; Teams</Heading>
                     <TagGroup>
-                      {contributors.map((c) => (
+                      {contributors.map((c, idx) => (
                         <Tag
-                          key={`${c.id}-${c.role}`}
-                          text={`${c.displayName || c.id} (${c.role || "Contributor"})`}
+                          key={`${c.id || idx}-${c.role || "contributor"}`}
+                          text={`${c.displayName || c.id || "Contributor"} (${c.role || "Contributor"})`}
                         />
                       ))}
                     </TagGroup>
@@ -346,9 +506,9 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                         ],
                       }}
                       rows={relatedIssues.map((item, idx) => ({
-                        key: `issue-${item.key}-${idx}`,
+                        key: `issue-${item.key || item.id || idx}-${idx}`,
                         cells: [
-                          { key: "key", content: <Strong>{item.key}</Strong> },
+                          { key: "key", content: <Strong>{item.key || "UNKNOWN"}</Strong> },
                           { key: "rel", content: item.relationship || "Linked" },
                           {
                             key: "status",
@@ -377,9 +537,12 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                         ],
                       }}
                       rows={decisionDocs.map((doc, idx) => ({
-                        key: `doc-${doc.id}-${idx}`,
+                        key: `doc-${doc.id || idx}-${idx}`,
                         cells: [
-                          { key: "title", content: <Strong>{doc.title}</Strong> },
+                          {
+                            key: "title",
+                            content: <Strong>{doc.title || "Untitled Document"}</Strong>,
+                          },
                           { key: "source", content: doc.source || "teamwork_graph" },
                           {
                             key: "link",
@@ -415,16 +578,16 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                         ],
                       }}
                       rows={deployments.map((dep, idx) => ({
-                        key: `dep-${dep.id}-${idx}`,
+                        key: `dep-${dep.id || idx}-${idx}`,
                         cells: [
                           {
                             key: "name",
                             content: dep.url ? (
                               <Link href={dep.url} openNewTab>
-                                {dep.name}
+                                {dep.name || "Artifact"}
                               </Link>
                             ) : (
-                              dep.name
+                              dep.name || "Artifact"
                             ),
                           },
                           { key: "env", content: dep.environment || "unmapped" },
@@ -433,7 +596,9 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                             content: (
                               <Lozenge
                                 appearance={
-                                  String(dep.state).toLowerCase().includes("fail")
+                                  String(dep.state || "")
+                                    .toLowerCase()
+                                    .includes("fail")
                                     ? "removed"
                                     : "default"
                                 }
@@ -456,8 +621,11 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                   <Stack space="space.075">
                     <Heading size="xsmall">Organizational Goals ({goals.length})</Heading>
                     <TagGroup>
-                      {goals.map((g) => (
-                        <Tag key={g.id} text={`${g.name} (${g.status || "Active"})`} />
+                      {goals.map((g, idx) => (
+                        <Tag
+                          key={g.id || `goal-${idx}`}
+                          text={`${g.name || "Goal"} (${g.status || "Active"})`}
+                        />
                       ))}
                     </TagGroup>
                   </Stack>
@@ -471,14 +639,20 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
             <Stack space="space.150">
               {findingsState.status === "unconfigured" && (
                 <SectionMessage appearance="information" title="Connect your SecureFlow deployment">
-                  <Text>{findingsState.message}</Text>
+                  <Text>
+                    {findingsState.message ||
+                      "Save your SecureFlow API URL and token in Settings to stream findings."}
+                  </Text>
                 </SectionMessage>
               )}
               {(findingsState.status === "permission_denied" ||
                 findingsState.status === "rate_limited" ||
                 findingsState.status === "error") && (
                 <SectionMessage appearance="warning" title="SecureFlow findings unavailable">
-                  <Text>{findingsState.message}</Text>
+                  <Text>
+                    {findingsState.message ||
+                      `SecureFlow findings lookup failed (${findingsState.status}).`}
+                  </Text>
                 </SectionMessage>
               )}
               {findings.length > 0 ? (
@@ -492,13 +666,13 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                     ],
                   }}
                   rows={findings.map((f, idx) => ({
-                    key: `finding-${f.id || idx}`,
+                    key: `finding-${f.id || idx}-${idx}`,
                     cells: [
                       {
                         key: "severity",
                         content: (
                           <Lozenge appearance={severityAppearance(f.severity)}>
-                            {f.severity}
+                            {f.severity || "INFO"}
                           </Lozenge>
                         ),
                       },
@@ -509,8 +683,12 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                   }))}
                 />
               ) : (
-                findingsState.status === "empty" && (
-                  <Text>No open SecureFlow findings match this entity.</Text>
+                (findingsState.status === "empty" || !findingsState.status) && (
+                  <Text>
+                    {findingsState.status === "empty"
+                      ? "No open SecureFlow findings match this entity."
+                      : "Security findings status is unavailable or not yet configured."}
+                  </Text>
                 )
               )}
             </Stack>
@@ -527,7 +705,7 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                     name="baseUrl"
                     value={apiUrlInput}
                     placeholder="https://secure-flow-six.vercel.app"
-                    onChange={(e) => setApiUrlInput(e.target.value)}
+                    onChange={(e) => setApiUrlInput(e?.target?.value ?? "")}
                   />
                   <HelperMessage>
                     HTTPS URL of your SecureFlow instance exposing /api/findings.
@@ -542,7 +720,7 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                     type="password"
                     value={apiTokenInput}
                     placeholder="sft_..."
-                    onChange={(e) => setApiTokenInput(e.target.value)}
+                    onChange={(e) => setApiTokenInput(e?.target?.value ?? "")}
                   />
                   <HelperMessage>
                     Stored encrypted via Forge KVS secrets. Needs findings:read scope.
@@ -558,7 +736,7 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                     name="queryKey"
                     value={queryKeyInput}
                     placeholder="custom-query-key"
-                    onChange={(e) => setQueryKeyInput(e.target.value)}
+                    onChange={(e) => setQueryKeyInput(e?.target?.value ?? "")}
                   />
                 </Box>
 
@@ -569,12 +747,12 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                     name="repositoryId"
                     value={repoIdInput}
                     placeholder="cuid..."
-                    onChange={(e) => setRepoIdInput(e.target.value)}
+                    onChange={(e) => setRepoIdInput(e?.target?.value ?? "")}
                   />
                 </Box>
 
                 {configStatus && !configStatus.ok && (
-                  <ErrorMessage>{configStatus.error}</ErrorMessage>
+                  <ErrorMessage>{configStatus.error || "Failed to save settings."}</ErrorMessage>
                 )}
                 {configStatus?.ok && (
                   <SectionMessage appearance="confirmation" title="Settings saved" />

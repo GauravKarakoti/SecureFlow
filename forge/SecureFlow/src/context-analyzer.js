@@ -62,21 +62,42 @@ function severityScore(severity) {
  * Every reason added to `reasons` cites the exact live nodes returned from the
  * graph or SecureFlow findings API (never fabricated defaults).
  */
-export function analyzeWorkContext({
-  target = "",
-  severityFilter,
-  jiraIssue = null,
-  graphContext = {},
-  findingsResult = {},
-} = {}) {
-  const relatedIssues = Array.isArray(graphContext.relatedIssues) ? graphContext.relatedIssues : [];
-  const decisionDocs = Array.isArray(graphContext.decisionDocs) ? graphContext.decisionDocs : [];
-  const deployments = Array.isArray(graphContext.deployments) ? graphContext.deployments : [];
-  const goals = Array.isArray(graphContext.goals) ? graphContext.goals : [];
-  const contributors = Array.isArray(graphContext.contributors) ? graphContext.contributors : [];
-  const allFindings = Array.isArray(findingsResult.findings) ? findingsResult.findings : [];
+export function analyzeWorkContext(params = {}) {
+  const safeParams = params && typeof params === "object" ? params : {};
+  const {
+    target = "",
+    severityFilter,
+    jiraIssue = null,
+    graphContext: rawGraphContext = {},
+    findingsResult: rawFindingsResult = {},
+  } = safeParams;
 
-  const minRank = severityFilter ? (SEVERITY_RANK[severityFilter] ?? 0) : 0;
+  const graphContext =
+    rawGraphContext && typeof rawGraphContext === "object" ? rawGraphContext : {};
+  const findingsResult =
+    rawFindingsResult && typeof rawFindingsResult === "object" ? rawFindingsResult : {};
+
+  const relatedIssues = Array.isArray(graphContext.relatedIssues)
+    ? graphContext.relatedIssues.filter((item) => item && typeof item === "object")
+    : [];
+  const decisionDocs = Array.isArray(graphContext.decisionDocs)
+    ? graphContext.decisionDocs.filter((item) => item && typeof item === "object")
+    : [];
+  const deployments = Array.isArray(graphContext.deployments)
+    ? graphContext.deployments.filter((item) => item && typeof item === "object")
+    : [];
+  const goals = Array.isArray(graphContext.goals)
+    ? graphContext.goals.filter((item) => item && typeof item === "object")
+    : [];
+  const contributors = Array.isArray(graphContext.contributors)
+    ? graphContext.contributors.filter((item) => item && typeof item === "object")
+    : [];
+  const allFindings = Array.isArray(findingsResult.findings)
+    ? findingsResult.findings.filter((item) => item && typeof item === "object")
+    : [];
+
+  const normalizedFilter = severityFilter ? String(severityFilter).trim().toUpperCase() : "";
+  const minRank = normalizedFilter ? (SEVERITY_RANK[normalizedFilter] ?? 0) : 0;
   const relevantFindings = allFindings.filter((f) => severityScore(f.severity) >= minRank);
 
   const criticalFindings = relevantFindings.filter(
@@ -189,6 +210,13 @@ export function analyzeWorkContext({
 
   riskScore = Math.min(100, riskScore);
 
+  const findingsUnavailable = ["error", "rate_limited", "permission_denied"].includes(
+    findingsResult.status,
+  );
+  const graphDegraded = ["rate_limited", "permission_denied", "partial", "error"].includes(
+    graphContext.status,
+  );
+
   let recommendedGate = "CLEAR_TO_PROCEED";
   if (
     criticalFindings.length > 0 ||
@@ -197,12 +225,7 @@ export function analyzeWorkContext({
     recommendedGate = "BLOCK_AND_REMEDIATE";
   } else if (failedDeployments.length > 0 || openBlockers.length > 0 || highFindings.length > 0) {
     recommendedGate = "HOLD_FOR_REVIEW";
-  } else if (
-    riskScore >= 15 ||
-    graphContext.status === "rate_limited" ||
-    graphContext.status === "permission_denied" ||
-    graphContext.status === "partial"
-  ) {
+  } else if (riskScore >= 15 || graphDegraded || findingsUnavailable) {
     recommendedGate = "REQUIRE_REVIEW";
   }
 
@@ -211,12 +234,35 @@ export function analyzeWorkContext({
       `Teamwork Graph rate limit encountered; wait ${graphContext.diagnostics?.retryAfterSeconds ?? "briefly"}s before relying on full graph coverage.`,
     );
   }
+  if (graphContext.status === "error") {
+    reasons.push(
+      graphContext.diagnostics?.partialFailures?.[0] ||
+        "Teamwork Graph query encountered an upstream error; organizational context may be incomplete.",
+    );
+    nextSteps.push(
+      "Re-query Teamwork Graph or verify upstream Jira/Confluence connectivity before releasing.",
+    );
+  }
+  if (findingsUnavailable) {
+    reasons.push(
+      findingsResult.message ||
+        `SecureFlow findings lookup reported ${findingsResult.status}; live vulnerability coverage is incomplete.`,
+    );
+    nextSteps.push(
+      "Verify SecureFlow API URL, Personal API Token scopes, or retry once rate limits clear.",
+    );
+  }
   if (graphContext.diagnostics?.missingScopes?.length > 0) {
     reasons.push(
       `Partial context due to missing Teamwork Graph / product permissions: ${graphContext.diagnostics.missingScopes.join(", ")}.`,
     );
   }
-  if (graphContext.status === "empty" && relevantFindings.length === 0 && reasons.length === 0) {
+  if (
+    graphContext.status === "empty" &&
+    relevantFindings.length === 0 &&
+    !findingsUnavailable &&
+    reasons.length === 0
+  ) {
     reasons.push(
       `No linked Teamwork Graph edges or open SecureFlow findings were reported for "${target || "this item"}".`,
     );

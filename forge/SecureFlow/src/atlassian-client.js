@@ -7,6 +7,7 @@
  */
 
 import api, { route } from "@forge/api";
+import { parseRetryAfterSeconds as parseRetryAfterHeader } from "./secureflow-client.js";
 import { escapeQueryLiteral, trimTrailingSlashes } from "./validation.js";
 
 export class AtlassianApiError extends Error {
@@ -39,11 +40,7 @@ export class RateLimitError extends AtlassianApiError {
 function parseRetryAfterSeconds(response) {
   try {
     const raw = response?.headers?.get?.("retry-after");
-    if (!raw) {
-      return null;
-    }
-    const seconds = Number(raw);
-    return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+    return parseRetryAfterHeader(raw);
   } catch {
     return null;
   }
@@ -64,8 +61,12 @@ async function readResponseJsonSafely(response) {
   if (!response) {
     return null;
   }
-  if (typeof response.json === "function") {
-    return response.json();
+  try {
+    if (typeof response.json === "function") {
+      return await response.json();
+    }
+  } catch {
+    // Return null so callers can handle malformed JSON without crashing.
   }
   return null;
 }
@@ -140,6 +141,31 @@ function getUserClient(forgeApi = api) {
   );
 }
 
+function getJiraUserClient(forgeApi = api) {
+  const userApi = getUserClient(forgeApi);
+  if (typeof userApi?.requestJira !== "function") {
+    throw new AtlassianApiError("Jira REST client requestJira is unavailable on asUser().", {
+      status: 503,
+      code: "JIRA_UNAVAILABLE",
+    });
+  }
+  return userApi;
+}
+
+function getConfluenceUserClient(forgeApi = api) {
+  const userApi = getUserClient(forgeApi);
+  if (typeof userApi?.requestConfluence !== "function") {
+    throw new AtlassianApiError(
+      "Confluence REST client requestConfluence is unavailable on asUser().",
+      {
+        status: 503,
+        code: "CONFLUENCE_UNAVAILABLE",
+      },
+    );
+  }
+  return userApi;
+}
+
 /**
  * Verifies user permissions against Jira `/rest/api/3/mypermissions`.
  *
@@ -148,7 +174,7 @@ function getUserClient(forgeApi = api) {
  * write actions still fail closed unless explicit `havePermission === true` exists.
  */
 export async function checkJiraPermissions({ issueKey, permissions, forgeApi = api }) {
-  const userApi = getUserClient(forgeApi);
+  const userApi = getJiraUserClient(forgeApi);
   const permParam = permissions.join(",");
   const targetRoute = issueKey
     ? route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=${permParam}`
@@ -160,7 +186,12 @@ export async function checkJiraPermissions({ issueKey, permissions, forgeApi = a
   await assertAtlassianResponse(response, `checking Jira permissions (${permParam})`);
 
   const body = await readResponseJsonSafely(response);
-  if (!body || typeof body.permissions !== "object" || body.permissions === null) {
+  if (
+    !body ||
+    typeof body.permissions !== "object" ||
+    body.permissions === null ||
+    Array.isArray(body.permissions)
+  ) {
     return {
       allowed: false,
       assumedFromMock: true,
@@ -193,7 +224,7 @@ export async function checkJiraPermissions({ issueKey, permissions, forgeApi = a
  * Fetches a single Jira issue using user-scoped REST v3 API.
  */
 export async function fetchJiraIssue(issueKey, { forgeApi = api } = {}) {
-  const userApi = getUserClient(forgeApi);
+  const userApi = getJiraUserClient(forgeApi);
   const response = await userApi.requestJira(
     route`/rest/api/3/issue/${issueKey}?fields=summary,status,priority,assignee,labels,issuelinks,updated`,
     { headers: { Accept: "application/json" } },
@@ -205,7 +236,7 @@ export async function fetchJiraIssue(issueKey, { forgeApi = api } = {}) {
     return null;
   }
   const issue = await readResponseJsonSafely(verified);
-  if (!issue) {
+  if (!issue || typeof issue !== "object" || Array.isArray(issue)) {
     return null;
   }
 
@@ -217,11 +248,13 @@ export async function fetchJiraIssue(issueKey, { forgeApi = api } = {}) {
     priority: issue.fields?.priority?.name ?? null,
     assignee: issue.fields?.assignee?.displayName ?? null,
     assigneeAccountId: issue.fields?.assignee?.accountId ?? null,
-    labels: Array.isArray(issue.fields?.labels) ? issue.fields.labels : [],
+    labels: Array.isArray(issue.fields?.labels)
+      ? issue.fields.labels.filter((l) => typeof l === "string")
+      : [],
     linkedIssueKeys: Array.isArray(issue.fields?.issuelinks)
       ? issue.fields.issuelinks
           .map((link) => link?.inwardIssue?.key ?? link?.outwardIssue?.key)
-          .filter(Boolean)
+          .filter((key) => typeof key === "string" && key.trim().length > 0)
       : [],
     updated: issue.fields?.updated ?? null,
   };
@@ -232,7 +265,7 @@ export async function fetchJiraIssue(issueKey, { forgeApi = api } = {}) {
  * Supports `/rest/api/3/search/jql` with automatic fallback to `/rest/api/3/search`.
  */
 export async function searchJiraIssuesByTarget(target, { maxResults = 5, forgeApi = api } = {}) {
-  const userApi = getUserClient(forgeApi);
+  const userApi = getJiraUserClient(forgeApi);
   const escaped = escapeQueryLiteral(target);
   const jql = `text ~ "${escaped}" ORDER BY updated DESC`;
   const fields = "summary,status,priority,assignee,labels,updated";
@@ -251,7 +284,9 @@ export async function searchJiraIssuesByTarget(target, { maxResults = 5, forgeAp
 
   await assertAtlassianResponse(response, `searching Jira issues for "${target}"`);
   const payload = await readResponseJsonSafely(response);
-  const issues = Array.isArray(payload?.issues) ? payload.issues : [];
+  const issues = Array.isArray(payload?.issues)
+    ? payload.issues.filter((issue) => issue && typeof issue === "object")
+    : [];
 
   return issues.map((issue) => ({
     id: issue.id ?? null,
@@ -260,7 +295,9 @@ export async function searchJiraIssuesByTarget(target, { maxResults = 5, forgeAp
     status: issue.fields?.status?.name ?? "Unknown",
     priority: issue.fields?.priority?.name ?? null,
     assignee: issue.fields?.assignee?.displayName ?? null,
-    labels: Array.isArray(issue.fields?.labels) ? issue.fields.labels : [],
+    labels: Array.isArray(issue.fields?.labels)
+      ? issue.fields.labels.filter((l) => typeof l === "string")
+      : [],
     updated: issue.fields?.updated ?? null,
   }));
 }
@@ -269,21 +306,21 @@ export async function searchJiraIssuesByTarget(target, { maxResults = 5, forgeAp
  * Resolves the invoking user's Jira accountId and displayName.
  */
 export async function fetchCurrentJiraUser({ forgeApi = api } = {}) {
-  const userApi = getUserClient(forgeApi);
+  const userApi = getJiraUserClient(forgeApi);
   const response = await userApi.requestJira(route`/rest/api/3/myself`, {
     headers: { Accept: "application/json" },
   });
   await assertAtlassianResponse(response, "resolving current Jira user");
   const profile = await readResponseJsonSafely(response);
-  if (!profile?.accountId) {
+  if (typeof profile?.accountId !== "string" || !profile.accountId.trim()) {
     throw new AtlassianApiError("Jira /myself response did not contain an accountId.", {
       status: 502,
       code: "MISSING_ACCOUNT_ID",
     });
   }
   return {
-    accountId: profile.accountId,
-    displayName: profile.displayName ?? profile.accountId,
+    accountId: profile.accountId.trim(),
+    displayName: profile.displayName ?? profile.accountId.trim(),
   };
 }
 
@@ -291,7 +328,7 @@ export async function fetchCurrentJiraUser({ forgeApi = api } = {}) {
  * Posts a Jira REST v3 Atlassian Document Format (ADF) comment on an issue.
  */
 export async function postJiraComment(issueKey, adfDocument, { forgeApi = api } = {}) {
-  const userApi = getUserClient(forgeApi);
+  const userApi = getJiraUserClient(forgeApi);
   const response = await userApi.requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: "POST",
     headers: {
@@ -317,7 +354,7 @@ export async function updateJiraIssue(
   { assigneeAccountId, priority, addLabel },
   { forgeApi = api } = {},
 ) {
-  const userApi = getUserClient(forgeApi);
+  const userApi = getJiraUserClient(forgeApi);
   const body = {};
 
   if (assigneeAccountId) {
@@ -355,7 +392,7 @@ export async function updateJiraIssue(
  * Searches accessible Confluence content (pages/blogposts) using CQL.
  */
 export async function searchConfluencePages(topic, { spaceKey, limit = 5, forgeApi = api } = {}) {
-  const userApi = getUserClient(forgeApi);
+  const userApi = getConfluenceUserClient(forgeApi);
   const escapedTopic = escapeQueryLiteral(topic);
   const clauses = [`type IN (page, blogpost)`, `text ~ "${escapedTopic}"`];
   if (spaceKey) {
@@ -370,7 +407,9 @@ export async function searchConfluencePages(topic, { spaceKey, limit = 5, forgeA
   await assertAtlassianResponse(response, `searching Confluence decisions for "${topic}"`);
 
   const payload = await readResponseJsonSafely(response);
-  const results = Array.isArray(payload?.results) ? payload.results : [];
+  const results = Array.isArray(payload?.results)
+    ? payload.results.filter((item) => item && typeof item === "object")
+    : [];
   const baseUrl = trimTrailingSlashes(payload?._links?.base ?? "");
 
   return results.map((item) => {
@@ -484,6 +523,15 @@ export async function queryTeamworkGraphRelations(
     }
 
     const payload = await readResponseJsonSafely(response);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return {
+        available: false,
+        apiUsed,
+        edges: [],
+        note: "Teamwork Graph returned malformed or empty JSON payload; falling back to direct Jira/Confluence correlation.",
+      };
+    }
+
     if (Array.isArray(payload?.errors) && payload.errors.length > 0 && !payload?.data) {
       return {
         available: false,
@@ -500,8 +548,8 @@ export async function queryTeamworkGraphRelations(
     const edges = Array.isArray(rawEdges)
       ? rawEdges
           .map((edge) => {
-            const node = edge?.node ?? {};
-            const data = node.data ?? {};
+            const node = edge?.node && typeof edge.node === "object" ? edge.node : {};
+            const data = node.data && typeof node.data === "object" ? node.data : {};
             return {
               id: node.id ?? null,
               type: data.__typename ?? "GraphNode",
@@ -513,11 +561,20 @@ export async function queryTeamworkGraphRelations(
           .filter((item) => item.id || item.key || item.title)
       : [];
 
+    const partialGraphErrors = Array.isArray(payload?.errors)
+      ? payload.errors
+          .map((err) => err?.message)
+          .filter(Boolean)
+          .join("; ")
+      : "";
+
     return {
       available: true,
       apiUsed,
       edges,
-      note: edges.length === 0 ? "Teamwork Graph query succeeded with zero matching edges." : null,
+      note:
+        partialGraphErrors ||
+        (edges.length === 0 ? "Teamwork Graph query succeeded with zero matching edges." : null),
     };
   } catch (err) {
     if (err instanceof AtlassianApiError) {
@@ -536,10 +593,17 @@ export async function queryTeamworkGraphRelations(
  * Fetches live SecureFlow scan findings ONLY when SECUREFLOW_API_URL is
  * explicitly configured in the Forge environment. Returns empty metadata when
  * unconfigured so handlers never fabricate synthetic findings.
+ *
+ * @param {string} target
+ * @param {{
+ *   env?: Record<string, string | undefined>;
+ *   forgeApi?: unknown;
+ *   fetchFn?: typeof fetch;
+ * }} [deps]
  */
 export async function fetchConfiguredSecureFlowFindings(
   target,
-  { env = process.env, forgeApi = api, fetchFn } = {},
+  { env = process.env, forgeApi = api, fetchFn = undefined } = {},
 ) {
   const baseUrl = trimTrailingSlashes(env?.SECUREFLOW_API_URL ?? "");
   if (!baseUrl) {
@@ -578,19 +642,65 @@ export async function fetchConfiguredSecureFlowFindings(
           ? forgeApi.fetch
           : fetch;
     const response = await fetcher(endpoint, { method: "GET", headers });
-    if (!response?.ok) {
+    if (!response) {
       return {
         configured: true,
+        status: "error",
         findings: [],
-        note: `SecureFlow API returned HTTP ${response?.status ?? "error"}.`,
+        note: "Empty or missing response from SecureFlow API.",
+      };
+    }
+    if (response.status === 429) {
+      const retryAfterSeconds = parseRetryAfterSeconds(response) ?? 30;
+      return {
+        configured: true,
+        status: "rate_limited",
+        retryAfterSeconds,
+        findings: [],
+        note: `SecureFlow API rate limited (HTTP 429). Retry after ${retryAfterSeconds}s.`,
+      };
+    }
+    if (response.status === 401 || response.status === 403) {
+      return {
+        configured: true,
+        status: "permission_denied",
+        findings: [],
+        note: `SecureFlow API rejected credentials (HTTP ${response.status}).`,
+      };
+    }
+    if (!response.ok) {
+      return {
+        configured: true,
+        status: "error",
+        findings: [],
+        note: `SecureFlow API returned HTTP ${response.status ?? "error"}.`,
       };
     }
     const data = await readResponseJsonSafely(response);
-    const list = Array.isArray(data) ? data : Array.isArray(data?.findings) ? data.findings : [];
-    return { configured: true, findings: list, note: null };
+    const rawList = Array.isArray(data)
+      ? data
+      : data && typeof data === "object" && Array.isArray(data.findings)
+        ? data.findings
+        : null;
+    if (!rawList) {
+      return {
+        configured: true,
+        status: "error",
+        findings: [],
+        note: "SecureFlow API returned malformed JSON or missing findings array.",
+      };
+    }
+    const list = rawList.filter((item) => item && typeof item === "object");
+    return {
+      configured: true,
+      status: list.length > 0 ? "ok" : "empty",
+      findings: list,
+      note: null,
+    };
   } catch (err) {
     return {
       configured: true,
+      status: "error",
       findings: [],
       note: err instanceof Error ? err.message : "Failed to reach SecureFlow API.",
     };

@@ -35,6 +35,7 @@ import {
   normalizeLabel,
   normalizeOptionalBoolean,
   normalizeOptionalInteger,
+  normalizeOptionalString,
   normalizePriority,
   normalizeRequiredString,
   normalizeSeverity,
@@ -108,8 +109,9 @@ function buildEffectiveDeps(deps = {}) {
  * Shared security + Teamwork Graph context builder powering UI Kit panels,
  * `pushTeamworkContext`, and `triageSecurityContext`.
  */
-export async function buildCombinedContext(
-  {
+export async function buildCombinedContext(params = {}, deps = {}) {
+  const safeParams = params && typeof params === "object" ? params : {};
+  const {
     target = "",
     entityRef = "",
     issueKey = "",
@@ -118,13 +120,11 @@ export async function buildCombinedContext(
     spaceId = "",
     cloudId = "",
     severityFilter,
-  },
-  deps = {},
-) {
+  } = safeParams;
   const effectiveDeps = buildEffectiveDeps(deps);
   const effectiveTarget = target || entityRef || issueKey || (pageId ? `confluence:${pageId}` : "");
 
-  const [graphContext, findingsResult] = await Promise.all([
+  const [graphSettled, findingsSettled] = await Promise.allSettled([
     fetchUnifiedTeamworkContext(
       {
         entityRef: effectiveTarget,
@@ -138,6 +138,52 @@ export async function buildCombinedContext(
     ),
     fetchSecureFlowFindings({ target: effectiveTarget }, effectiveDeps),
   ]);
+
+  const graphContext =
+    graphSettled.status === "fulfilled" &&
+    graphSettled.value &&
+    typeof graphSettled.value === "object"
+      ? graphSettled.value
+      : {
+          status: "error",
+          entityRef: effectiveTarget,
+          entityAri: "",
+          jiraIssue: null,
+          confluencePage: null,
+          goals: [],
+          relatedIssues: [],
+          decisionDocs: [],
+          deployments: [],
+          contributors: [],
+          storedContextNodes: [],
+          diagnostics: {
+            sourcesQueried: [],
+            partialFailures: [
+              graphSettled.status === "rejected" && graphSettled.reason instanceof Error
+                ? graphSettled.reason.message
+                : "Failed to query Teamwork Graph context.",
+            ],
+            missingScopes: [],
+            retryAfterSeconds: null,
+            rateLimited: false,
+            usedPersistedQuery: false,
+          },
+        };
+
+  const findingsResult =
+    findingsSettled.status === "fulfilled" &&
+    findingsSettled.value &&
+    typeof findingsSettled.value === "object"
+      ? findingsSettled.value
+      : {
+          status: "error",
+          findings: [],
+          total: 0,
+          message:
+            findingsSettled.status === "rejected" && findingsSettled.reason instanceof Error
+              ? findingsSettled.reason.message
+              : "Failed to query SecureFlow findings endpoint.",
+        };
 
   const analysis = analyzeWorkContext({
     target: effectiveTarget,
@@ -307,15 +353,25 @@ export async function triageSecurityContext(event, deps = {}) {
 
     const directIssuePromise = normalizedJiraKey
       ? fetchJiraIssue(normalizedJiraKey, { forgeApi })
-      : searchJiraIssuesByTarget(target, { maxResults: 5, forgeApi }).catch(() => []);
+      : searchJiraIssuesByTarget(target, { maxResults: 5, forgeApi }).catch((err) => {
+          if (
+            err instanceof RateLimitError ||
+            (err instanceof AtlassianApiError && err.status === 403)
+          ) {
+            throw err;
+          }
+          return [];
+        });
 
     const [combined, directIssueResult] = await Promise.all([combinedPromise, directIssuePromise]);
 
-    const relatedIssues = Array.isArray(directIssueResult)
-      ? directIssueResult
-      : directIssueResult
-        ? [directIssueResult]
-        : [];
+    const relatedIssues = (
+      Array.isArray(directIssueResult)
+        ? directIssueResult
+        : directIssueResult
+          ? [directIssueResult]
+          : []
+    ).filter((item) => item && typeof item === "object");
     const primaryIssue = relatedIssues[0] ?? combined.teamworkGraph.jiraIssue ?? null;
 
     if (normalizedJiraKey && !primaryIssue && !combined.teamworkGraph.jiraIssue) {
@@ -334,9 +390,10 @@ export async function triageSecurityContext(event, deps = {}) {
       };
     }
 
-    const confluenceTopic = primaryIssue?.summary
-      ? `${target} ${primaryIssue.summary.slice(0, 60)}`
-      : target;
+    const confluenceTopic =
+      typeof primaryIssue?.summary === "string" && primaryIssue.summary.trim()
+        ? `${target} ${primaryIssue.summary.slice(0, 60)}`
+        : target;
     let confluenceMatches = [];
     try {
       confluenceMatches = await searchConfluencePages(confluenceTopic, { limit: 3, forgeApi });
@@ -358,12 +415,14 @@ export async function triageSecurityContext(event, deps = {}) {
     const combinedFindingsList =
       combined.securityFindings.findings?.length > 0
         ? combined.securityFindings.findings
-        : directFindings.findings;
+        : Array.isArray(directFindings.findings)
+          ? directFindings.findings
+          : [];
 
     const minRank = severityFilter ? SEVERITY_RANK[severityFilter] : 0;
-    const filteredFindings = combinedFindingsList.filter(
-      (finding) => SEVERITY_RANK[mapFindingSeverity(finding)] >= minRank,
-    );
+    const filteredFindings = combinedFindingsList
+      .filter((finding) => finding && typeof finding === "object")
+      .filter((finding) => SEVERITY_RANK[mapFindingSeverity(finding)] >= minRank);
 
     const jiraSeverities = relatedIssues
       .map((issue) => mapJiraPriorityToSeverity(issue.priority))
@@ -442,11 +501,11 @@ export async function triageSecurityContext(event, deps = {}) {
           combined.securityFindings.status !== "unconfigured"
             ? combined.securityFindings.status
             : directFindings.configured
-              ? "ok"
+              ? directFindings.status || "ok"
               : "unconfigured",
         total: filteredFindings.length,
         findings: filteredFindings,
-        message: combined.securityFindings.message,
+        message: combined.securityFindings.message ?? directFindings.note ?? null,
       },
       triageGuidance: {
         recommendedGate: combined.analysis.recommendedGate,
@@ -645,58 +704,83 @@ export async function pushTeamworkContext(request, deps = {}) {
   const effectiveDeps = buildEffectiveDeps(deps);
   const input = extractPayload(request);
   const ctxIds = extractContextIds(request);
-  const entityRef =
+  const rawEntityRef =
     (typeof input.entityRef === "string" ? input.entityRef.trim() : "") ||
     ctxIds.issueKey ||
     (ctxIds.pageId ? `confluence:${ctxIds.pageId}` : "");
 
-  if (!entityRef) {
-    return {
-      ok: false,
-      error:
-        "Missing required parameter: entityRef (Jira issue key, Confluence page ID, or repository target).",
-    };
+  let entityRef;
+  let summary;
+  try {
+    entityRef = normalizeRequiredString(
+      input.entityRef !== undefined && input.entityRef !== null ? input.entityRef : rawEntityRef,
+      "entityRef",
+      200,
+    );
+    summary = normalizeOptionalString(input.summary, "summary", 1000) ?? "";
+  } catch (err) {
+    return formatActionError(err, {
+      entityRef: String(input.entityRef ?? rawEntityRef ?? ""),
+      pushedTargets: [],
+      rejectedObjects: [],
+      missingScopes: [],
+      rateLimited: false,
+      retryAfterSeconds: null,
+      errors: [err instanceof Error ? err.message : "Invalid entityRef parameter."],
+    });
   }
 
   const issueKeyMatch = entityRef.match(/^[A-Z][A-Z0-9_]+-\d+$/i);
   const resolvedIssueKey = issueKeyMatch ? issueKeyMatch[0].toUpperCase() : ctxIds.issueKey;
 
-  const combined = await buildCombinedContext(
-    {
-      target: entityRef,
-      issueKey: resolvedIssueKey,
-      issueId: ctxIds.issueId,
-      pageId: !resolvedIssueKey ? ctxIds.pageId : "",
-      spaceId: ctxIds.spaceId,
-      cloudId: ctxIds.cloudId,
-    },
-    effectiveDeps,
-  );
+  try {
+    const combined = await buildCombinedContext(
+      {
+        target: entityRef,
+        issueKey: resolvedIssueKey,
+        issueId: ctxIds.issueId,
+        pageId: !resolvedIssueKey ? ctxIds.pageId : "",
+        spaceId: ctxIds.spaceId,
+        cloudId: ctxIds.cloudId,
+      },
+      effectiveDeps,
+    );
 
-  const pushResult = await pushContextToTeamworkGraph(
-    {
+    const pushResult = await pushContextToTeamworkGraph(
+      {
+        entityRef,
+        issueKey: resolvedIssueKey,
+        issueId: combined.teamworkGraph.jiraIssue?.id || ctxIds.issueId,
+        pageId: !resolvedIssueKey ? ctxIds.pageId : "",
+        findings: combined.securityFindings.findings,
+        analysis: combined.analysis,
+        summary,
+      },
+      effectiveDeps,
+    );
+
+    return {
+      ok: pushResult.ok,
       entityRef,
-      issueKey: resolvedIssueKey,
-      issueId: combined.teamworkGraph.jiraIssue?.id || ctxIds.issueId,
-      pageId: !resolvedIssueKey ? ctxIds.pageId : "",
-      findings: combined.securityFindings.findings,
-      analysis: combined.analysis,
-      summary: typeof input.summary === "string" ? input.summary.trim() : "",
-    },
-    effectiveDeps,
-  );
-
-  return {
-    ok: pushResult.ok,
-    entityRef,
-    pushedTargets: pushResult.pushedTargets,
-    rejectedObjects: pushResult.rejectedObjects,
-    missingScopes: pushResult.missingScopes,
-    rateLimited: pushResult.rateLimited,
-    retryAfterSeconds: pushResult.retryAfterSeconds,
-    errors: pushResult.errors,
-    recommendation: combined.analysis,
-  };
+      pushedTargets: pushResult.pushedTargets,
+      rejectedObjects: pushResult.rejectedObjects,
+      missingScopes: pushResult.missingScopes,
+      rateLimited: pushResult.rateLimited,
+      retryAfterSeconds: pushResult.retryAfterSeconds,
+      errors: pushResult.errors,
+      recommendation: combined.analysis,
+    };
+  } catch (err) {
+    return formatActionError(err, {
+      entityRef,
+      pushedTargets: [],
+      rejectedObjects: [],
+      missingScopes: [],
+      rateLimited: false,
+      retryAfterSeconds: null,
+      errors: [err instanceof Error ? err.message : "Failed to push Teamwork Graph context."],
+    });
+  }
 }
 
 /**
@@ -807,9 +891,11 @@ export async function evaluateReleaseReadiness(event, deps = {}) {
 
     const thresholdRank = SEVERITY_RANK[maxAllowedSeverity];
     const blockers = [];
+    const warnings = [];
     let riskScore = 0;
 
     for (const finding of triage.findings ?? []) {
+      if (!finding || typeof finding !== "object") continue;
       const sev = mapFindingSeverity(finding);
       if (SEVERITY_RANK[sev] >= thresholdRank) {
         blockers.push(
@@ -822,6 +908,7 @@ export async function evaluateReleaseReadiness(event, deps = {}) {
     }
 
     for (const issue of triage.issueDetails ?? []) {
+      if (!issue || typeof issue !== "object") continue;
       const doneStatuses = new Set(["done", "resolved", "closed", "verified"]);
       const isClosed = doneStatuses.has(String(issue.status ?? "").toLowerCase());
       const mappedSeverity = mapJiraPriorityToSeverity(issue.priority);
@@ -840,20 +927,35 @@ export async function evaluateReleaseReadiness(event, deps = {}) {
       riskScore += 15;
     }
 
+    if (!graphContext.ok) {
+      warnings.push(
+        `Teamwork Graph correlation incomplete (${graphContext.errorCode ?? graphContext.status ?? "ERROR"}): ${graphContext.error ?? graphContext.contextSummary}`,
+      );
+      riskScore += 35;
+    }
+
+    if (["error", "rate_limited", "permission_denied"].includes(triage.securityFindings?.status)) {
+      warnings.push(
+        `SecureFlow findings visibility degraded (${triage.securityFindings.status}): ${triage.securityFindings.message || "check API token or rate limits"}`,
+      );
+      riskScore += 35;
+    }
+
     const clampedScore = Math.min(100, riskScore);
     const verdict =
       blockers.length > 0 || clampedScore >= 70
         ? "BLOCKED"
-        : clampedScore >= 30
+        : clampedScore >= 30 || warnings.length > 0
           ? "REVIEW"
           : "PASS";
+    const factorSummary = [...blockers, ...warnings];
 
     return {
       ok: true,
       target,
       verdict,
       riskScore: clampedScore,
-      blockingFactors: blockers.length > 0 ? blockers.join(" | ") : "None",
+      blockingFactors: factorSummary.length > 0 ? factorSummary.join(" | ") : "None",
       evidenceSummary: [
         `Environment: ${environment}`,
         `Threshold: ${maxAllowedSeverity}`,
