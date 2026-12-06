@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "crypto";
 import { checkRateLimitDetailed, FallbackStrategy, RateLimitResult } from "../redis";
 import { getClientIp } from "../client-ip";
-import { SlidingWindowRateLimiter } from "@/lib/rate-limit/sliding-window";
+import {
+  SlidingWindowRateLimiter,
+  TenantQuotaBurstLimiter,
+  formatRateLimitPolicyHeader,
+  type TenantTierQuota,
+} from "@/lib/rate-limit/sliding-window";
 
 export interface RateLimitConfig {
   limit: number;
@@ -95,6 +100,17 @@ export function buildRateLimitHeaders(result: RateLimitResult): Record<string, s
     "X-RateLimit-Remaining": String(result.remaining),
     "X-RateLimit-Reset": String(Math.ceil(result.resetAt / 1000)),
   };
+}
+
+export function buildRateLimitPolicyHeader(quota: TenantTierQuota): string {
+  return formatRateLimitPolicyHeader(quota);
+}
+
+export function createTenantBurstLimiter(
+  defaultQuota: TenantTierQuota,
+  tenantQuotas?: Record<string, TenantTierQuota>,
+): TenantQuotaBurstLimiter {
+  return new TenantQuotaBurstLimiter({ defaultQuota, tenantQuotas });
 }
 
 export function withRateLimit(

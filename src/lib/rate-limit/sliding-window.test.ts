@@ -59,3 +59,36 @@ describe("Adaptive Sliding-Window Rate Limiter (#2227)", () => {
     expect(decision.headers["X-RateLimit-Remaining"]).toBe("2");
   });
 });
+
+describe("TenantQuotaBurstLimiter & RateLimit-Policy (#2476)", () => {
+  it("applies per-tenant quota overrides and formats RateLimit-Policy headers", async () => {
+    const { TenantQuotaBurstLimiter, formatRateLimitPolicyHeader } = await import("./sliding-window");
+    const nowMs = 60_000;
+    const limiter = new TenantQuotaBurstLimiter({
+      defaultQuota: { limit: 2, windowMs: 60_000 },
+      tenantQuotas: {
+        "org-enterprise": { limit: 5, windowMs: 60_000, burstAllowance: 2 },
+      },
+      now: () => nowMs,
+    });
+
+    expect(formatRateLimitPolicyHeader({ limit: 5, windowMs: 60_000, burstAllowance: 2 })).toBe(
+      "5;w=60;burst=2",
+    );
+
+    const free1 = limiter.consumeForTenant("org-free", "user-1");
+    const free2 = limiter.consumeForTenant("org-free", "user-1");
+    const free3 = limiter.consumeForTenant("org-free", "user-1");
+    expect(free1.allowed).toBe(true);
+    expect(free2.allowed).toBe(true);
+    expect(free3.allowed).toBe(false);
+    expect(free3.headers["RateLimit-Policy"]).toBe("2;w=60");
+
+    for (let i = 0; i < 7; i++) {
+      expect(limiter.consumeForTenant("org-enterprise", "user-2").allowed).toBe(true);
+    }
+    const entOver = limiter.consumeForTenant("org-enterprise", "user-2");
+    expect(entOver.allowed).toBe(false);
+    expect(entOver.headers["RateLimit-Policy"]).toBe("5;w=60;burst=2");
+  });
+});
