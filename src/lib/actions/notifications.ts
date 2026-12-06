@@ -12,6 +12,12 @@ import {
   type NotificationPreferencesDto,
   type CreateNotificationInput,
 } from "@/lib/notifications/format";
+import {
+  routeSecurityAlerts,
+  type AlertChannelRule,
+  type AlertRoutingPlan,
+  type SecurityAlertEvent,
+} from "@/lib/notifications/alert-router";
 
 /**
  * Create a single in-app notification.
@@ -463,4 +469,11 @@ export async function updateNotificationPreferences(
 
   revalidatePath("/dashboard/settings");
   return { ok: true, preferences: updated };
+}
+
+export async function evaluateAlertRouting(
+  alerts: readonly SecurityAlertEvent[],
+  channels: readonly AlertChannelRule[],
+): Promise<AlertRoutingPlan> {
+  return routeSecurityAlerts(alerts, channels);
 }
