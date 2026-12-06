@@ -1511,4 +1511,66 @@ describe("GitHub webhook route", () => {
       },
     );
   });
+
+  describe("issue_comment /secureflow rescan pre-filtering (#2500)", () => {
+    it("enqueues a job for PR issue_comment created with /secureflow rescan", async () => {
+      const payload = JSON.stringify({
+        action: "created",
+        issue: {
+          number: 88,
+          pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+        },
+        comment: { id: 901, body: "/secureflow rescan", user: { login: "alice", type: "User" } },
+        repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+        installation: { id: 111 },
+      });
+
+      const res = await POST(makeRequest(payload, {}, "issue_comment"));
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        "plain issue without pull_request",
+        {
+          action: "created",
+          issue: { number: 88 },
+          comment: { id: 902, body: "/secureflow rescan", user: { login: "alice" } },
+          repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "unrelated comment body",
+        {
+          action: "created",
+          issue: {
+            number: 88,
+            pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+          },
+          comment: { id: 903, body: "LGTM!", user: { login: "alice" } },
+          repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "edited action",
+        {
+          action: "edited",
+          issue: {
+            number: 88,
+            pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+          },
+          comment: { id: 904, body: "/secureflow rescan", user: { login: "alice" } },
+          repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+          installation: { id: 111 },
+        },
+      ],
+    ])("acknowledges with 200 without enqueuing for %s", async (_label, bodyObj) => {
+      const res = await POST(makeRequest(JSON.stringify(bodyObj), {}, "issue_comment"));
+      expect(res.status).toBe(200);
+      expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+  });
 });

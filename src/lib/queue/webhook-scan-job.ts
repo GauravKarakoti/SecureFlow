@@ -222,6 +222,21 @@ export function extractWebhookCommitTarget(
     };
   }
 
+  if (event === "issue_comment" && payload?.action === "created" && payload?.issue?.pull_request) {
+    const rawPrNumber = payload?.issue?.number;
+    const prNumber =
+      typeof rawPrNumber === "number" && Number.isFinite(rawPrNumber)
+        ? Math.trunc(rawPrNumber)
+        : null;
+    return {
+      repositoryFullName: repoFullName,
+      prNumber,
+      headSha: null,
+      commitKey: null,
+      isRerun: true,
+    };
+  }
+
   return {
     repositoryFullName: repoFullName,
     prNumber: null,

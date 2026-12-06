@@ -90,6 +90,10 @@ import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { isSecureFlowCheckRun, isSecureFlowCheckSuite } from "@/lib/github/webhook-verification";
 import { releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
 import { handlePullRequestSynchronize } from "@/lib/sbom/pull-request-manifests";
+import {
+  handleIssueCommentRescan,
+  parseIssueCommentRescanPayload,
+} from "@/lib/github/rescan-command";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { encryptFinding } from "@/lib/security/finding-encryption";
 import { severityBadge, toStoredSeverity, totalRiskScore } from "@/lib/severity";
@@ -2759,6 +2763,47 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         payload: payload as any,
         installationId: installation.id,
       });
+    } else if (event === "issue_comment") {
+      const parsedComment = parseIssueCommentRescanPayload(payload);
+      if (!parsedComment) {
+        log.info("[Worker] issue_comment ignored (not a PR /secureflow rescan command)");
+        return;
+      }
+
+      const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+      const appClient = new App({
+        appId,
+        privateKey,
+        ...(customOctokit ? { Octokit: customOctokit } : {}),
+      });
+      const octokit = await appClient.getInstallationOctokit(Number(parsedComment.installationId));
+
+      const rescanResult = await handleIssueCommentRescan({
+        payload,
+        deliveryId: deliveryId ?? undefined,
+        correlationId,
+        log,
+        octokit,
+        prismaClient: prisma,
+        triggerScan: (fullPr) =>
+          runPullRequestScan({
+            job,
+            payload: { ...payload, pull_request: fullPr },
+            pullRequest: fullPr,
+            repository,
+            installation,
+            event,
+            action,
+            deliveryId: deliveryId ?? undefined,
+            correlationId,
+            log,
+            isRerun: true,
+            parentContext,
+          }),
+      });
+
+      if (rescanResult.dbRepoId) dbRepoId = rescanResult.dbRepoId;
+      if (rescanResult.dbPrId) dbPrId = rescanResult.dbPrId;
     }
 
     resolvedDbRepoId = dbRepoId;
