@@ -1,9 +1,19 @@
 import React from "react";
 import ForgeReconciler from "@forge/react";
-import ContextGraphView from "./components/ContextGraphView.jsx";
+import ContextGraphView, { PanelErrorBoundary } from "./components/ContextGraphView.jsx";
 
-ForgeReconciler.render(
-  <React.StrictMode>
-    <ContextGraphView product="confluence" resolverMethod="getConfluenceContext" />
-  </React.StrictMode>,
-);
+export function ConfluenceByline() {
+  return (
+    <PanelErrorBoundary product="confluence">
+      <ContextGraphView product="confluence" resolverMethod="getConfluenceContext" />
+    </PanelErrorBoundary>
+  );
+}
+
+if (typeof ForgeReconciler?.render === "function") {
+  ForgeReconciler.render(
+    <React.StrictMode>
+      <ConfluenceByline />
+    </React.StrictMode>,
+  );
+}

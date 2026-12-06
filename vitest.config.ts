@@ -42,7 +42,15 @@ export default defineConfig({
     },
   },
   resolve: {
+    dedupe: ["react", "react-dom"],
     alias: [
+      { find: /^react$/, replacement: import.meta.dirname + "/node_modules/react" },
+      { find: /^react\/(.*)$/, replacement: import.meta.dirname + "/node_modules/react/$1" },
+      { find: /^react-dom$/, replacement: import.meta.dirname + "/node_modules/react-dom" },
+      {
+        find: /^react-dom\/(.*)$/,
+        replacement: import.meta.dirname + "/node_modules/react-dom/$1",
+      },
       { find: "@", replacement: import.meta.dirname + "/src" },
       { find: "__mocks__", replacement: import.meta.dirname + "/__mocks__" },
       { find: "k6/crypto", replacement: import.meta.dirname + "/__mocks__/k6/crypto.ts" },

@@ -146,6 +146,9 @@ export function normalizeOptionalInteger(value, fieldName, { min = 1, max = 50, 
 
 /**
  * Validates and uppercases an optional severity filter or badge.
+ * @param {unknown} value
+ * @param {string} [fieldName]
+ * @param {string | undefined} [defaultValue]
  */
 export function normalizeSeverity(value, fieldName = "severityFilter", defaultValue = undefined) {
   const raw = normalizeOptionalString(value, fieldName, 32);
@@ -279,6 +282,9 @@ function stripChecklistPrefix(line) {
     index += 1;
   }
   const rest = trimmed.slice(index);
+  if (rest === "[ ]" || rest === "[x]" || rest === "[X]") {
+    return "";
+  }
   if (rest.startsWith("[ ] ") || rest.startsWith("[x] ") || rest.startsWith("[X] ")) {
     return rest.slice(4).trim();
   }

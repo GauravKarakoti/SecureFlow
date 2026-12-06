@@ -47,12 +47,17 @@ vi.mock("@forge/kvs", () => ({
   },
 }));
 
-vi.mock("@forge/teamwork-graph", () => ({
-  teamworkgraph: {
+vi.mock("@forge/teamwork-graph", () => {
+  const graphClient = {
     setObjects: vi.fn(async () => ({ success: true, results: { accepted: [], rejected: [] } })),
     setRelationships: vi.fn(async () => ({ success: true, results: {} })),
-  },
-}));
+  };
+  return {
+    default: graphClient,
+    graph: graphClient,
+    teamworkgraph: graphClient,
+  };
+});
 
 vi.mock("@forge/resolver", () => ({
   default: class MockResolver {
@@ -128,7 +133,8 @@ describe("Forge SecureFlow Teamwork Graph integration (#2215)", () => {
     expect(typed?.modules?.["confluence:contentBylineItem"]?.[0]?.key).toBe(
       "secureflow-confluence-byline",
     );
-    expect(typed?.modules?.["graph:connector"]?.[0]?.key).toBe("secureflow-teamwork-connector");
+    expect(typed?.modules?.["rovo:agent"]?.[0]?.key).toBe("secureflow-security-agent");
+    expect(typed?.modules?.["rovo:mcp"]?.[0]?.key).toBe("secureflow-mcp-server");
     expect(typed?.permissions?.scopes).toEqual(
       expect.arrayContaining([
         "read:graph:issue:jira",
