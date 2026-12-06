@@ -13,6 +13,7 @@ import {
   type DismissalReason,
 } from "@/lib/triage/statuses";
 import { validateExpiryDate } from "@/lib/triage/expiry";
+import { evaluateBulkDismissalBlastRadius } from "@/lib/suppression-rules/scope-guard";
 import { reconcileTriageVerdicts } from "@/lib/triage/reconcile";
 import {
   dispatchOutboundWebhooksForUser,
@@ -251,6 +252,16 @@ export async function setFindingStatuses(
   }
   if (items.length > MAX_BULK_TRIAGE) {
     return { ok: false, error: "Too many findings" };
+  }
+
+  const bulkScopeCheck = evaluateBulkDismissalBlastRadius({
+    itemCount: items.length,
+    status: input.status,
+    reason: input.reason,
+    expiresAt: input.expiresAt,
+  });
+  if (!bulkScopeCheck.allowed) {
+    return { ok: false, error: bulkScopeCheck.violations.join("; ") };
   }
 
   const note = input.note?.trim() ? input.note.trim() : null;

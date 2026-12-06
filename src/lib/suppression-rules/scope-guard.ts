@@ -1,0 +1,139 @@
+export type BlastRadiusLevel = "LOW" | "MEDIUM" | "HIGH" | "BLOCKED";
+
+export interface SuppressionRuleScopeInput {
+  fileGlob?: string | null;
+  cwe?: string | null;
+  ruleId?: string | null;
+  severity?: string | null;
+  reason?: string | null;
+  expiresAt?: Date | string | null;
+  now?: Date;
+}
+
+export interface SuppressionScopeEvaluation {
+  allowed: boolean;
+  blastRadius: BlastRadiusLevel;
+  violations: string[];
+  warnings: string[];
+  maxTtlDays: number | null;
+}
+
+const MAX_TTL_DAYS_BY_SEVERITY: Record<string, number> = {
+  CRITICAL: 30,
+  HIGH: 90,
+  MEDIUM: 180,
+  LOW: 365,
+};
+
+function isCatchAllGlob(glob: string | null | undefined): boolean {
+  if (!glob) return true;
+  const trimmed = glob.trim();
+  return trimmed === "" || trimmed === "*" || trimmed === "**" || trimmed === "**/*";
+}
+
+export function evaluateSuppressionScope(
+  input: SuppressionRuleScopeInput,
+): SuppressionScopeEvaluation {
+  const violations: string[] = [];
+  const warnings: string[] = [];
+  const now = input.now ?? new Date();
+  const severity = String(input.severity ?? "MEDIUM").toUpperCase();
+  const maxTtlDays = MAX_TTL_DAYS_BY_SEVERITY[severity] ?? 180;
+
+  const hasFileScope = !isCatchAllGlob(input.fileGlob);
+  const hasCwe = Boolean(input.cwe && input.cwe.trim());
+  const hasRuleId = Boolean(input.ruleId && input.ruleId.trim());
+
+  if (!hasFileScope && !hasCwe && !hasRuleId) {
+    violations.push(
+      "Catch-all suppression rule requires at least one explicit fileGlob, cwe, or ruleId selector",
+    );
+  }
+
+  if (!input.reason || input.reason.trim().length < 8) {
+    violations.push("Suppression requires an audit justification reason of at least 8 characters");
+  }
+
+  let parsedExpiry: Date | null = null;
+  if (input.expiresAt) {
+    parsedExpiry =
+      input.expiresAt instanceof Date ? input.expiresAt : new Date(input.expiresAt);
+    if (Number.isNaN(parsedExpiry.getTime())) {
+      violations.push("Invalid expiresAt timestamp");
+      parsedExpiry = null;
+    } else if (parsedExpiry.getTime() <= now.getTime()) {
+      violations.push("Suppression expiresAt must be in the future");
+    } else {
+      const ttlDays = (parsedExpiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+      if (ttlDays > maxTtlDays) {
+        violations.push(
+          `${severity} suppression TTL (${Math.ceil(ttlDays)}d) exceeds maximum allowed ${maxTtlDays}d`,
+        );
+      }
+    }
+  } else if (severity === "CRITICAL" || severity === "HIGH") {
+    violations.push(`${severity} suppressions must specify a bounded expiresAt TTL`);
+  } else {
+    warnings.push("Permanent suppression has no expiresAt; periodic review recommended");
+  }
+
+  if (violations.length > 0) {
+    return {
+      allowed: false,
+      blastRadius: "BLOCKED",
+      violations,
+      warnings,
+      maxTtlDays,
+    };
+  }
+
+  let blastRadius: BlastRadiusLevel = "LOW";
+  if (!hasFileScope && (severity === "CRITICAL" || severity === "HIGH")) {
+    blastRadius = "HIGH";
+    warnings.push("Repo-wide suppression on HIGH/CRITICAL severity");
+  } else if (!hasFileScope || (!hasCwe && !hasRuleId)) {
+    blastRadius = "MEDIUM";
+  }
+
+  return {
+    allowed: true,
+    blastRadius,
+    violations,
+    warnings,
+    maxTtlDays,
+  };
+}
+
+export function evaluateBulkDismissalBlastRadius(args: {
+  itemCount: number;
+  status: string;
+  reason?: string | null;
+  expiresAt?: Date | string | null;
+}): {
+  allowed: boolean;
+  blastRadius: BlastRadiusLevel;
+  violations: string[];
+} {
+  const violations: string[] = [];
+  const isDismissing =
+    args.status === "DISMISSED" || args.status === "FALSE_POSITIVE" || args.status === "IGNORED";
+
+  if (isDismissing && args.itemCount > 25 && (!args.reason || !args.reason.trim())) {
+    violations.push("Bulk dismissal of >25 findings requires a dismissal reason");
+  }
+
+  if (args.expiresAt) {
+    const dt = args.expiresAt instanceof Date ? args.expiresAt : new Date(args.expiresAt);
+    if (Number.isNaN(dt.getTime())) {
+      violations.push("Invalid expiresAt timestamp");
+    }
+  }
+
+  if (violations.length > 0) {
+    return { allowed: false, blastRadius: "BLOCKED", violations };
+  }
+
+  const blastRadius: BlastRadiusLevel =
+    args.itemCount > 50 ? "HIGH" : args.itemCount > 10 ? "MEDIUM" : "LOW";
+  return { allowed: true, blastRadius, violations };
+}
