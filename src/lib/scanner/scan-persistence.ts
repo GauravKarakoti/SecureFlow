@@ -33,7 +33,11 @@ import type { ScanFinding } from "@/lib/armor/scanner";
 import { normalizeFindingTypeEnum, normalizePolicyDecisionEnum } from "@/lib/finding-taxonomy";
 import { toStoredSeverity, totalRiskScore } from "@/lib/severity";
 import { resolveCwe } from "@/lib/cwe";
-import { encryptText, getActiveKeyId, isFindingEncryptionEnabled } from "@/lib/security/finding-encryption";
+import {
+  encryptText,
+  getActiveKeyId,
+  isFindingEncryptionEnabled,
+} from "@/lib/security/finding-encryption";
 import { deduplicateFindings } from "./finding-dedup";
 
 /** The `PolicyDecision` members, mirroring `prisma/schema.prisma`. */

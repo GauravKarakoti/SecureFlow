@@ -699,9 +699,7 @@ async function defaultDisconnectPersonalInstallation(githubLogin: string): Promi
     username: githubLogin,
   });
   const account = installation.account as
-    | { type?: string | null; login?: string | null }
-    | null
-    | undefined;
+    { type?: string | null; login?: string | null } | null | undefined;
   if (
     installation?.id &&
     account?.type === "User" &&

@@ -17,7 +17,7 @@ import {
   updateRepositoryCodeScanning,
   updateRepositoryPresets,
   updateRepositoryScanSkipSettings,
-  updateWeeklyDigestPreference
+  updateWeeklyDigestPreference,
 } from "@/lib/actions/settings";
 import { FRAMEWORK_PRESETS } from "@/lib/policies/presets";
 import {
@@ -47,11 +47,11 @@ import PrivacyCard from "@/components/settings/privacy-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useTranslations } from "@/components/i18n-provider";
 import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
-import type { 
+import type {
   OutboundWebhookView,
   RepoBadgeSetting,
   ApiTokenItem,
-  ChatWebhookStatus
+  ChatWebhookStatus,
 } from "@/lib/actions/settings-types";
 import { type ChatAlertChannelView } from "@/lib/actions/chat-alert-channels";
 import { updateNotificationPreferences } from "@/lib/actions/notifications";

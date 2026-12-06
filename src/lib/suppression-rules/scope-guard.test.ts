@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  evaluateBulkDismissalBlastRadius,
-  evaluateSuppressionScope,
-} from "./scope-guard";
+import { evaluateBulkDismissalBlastRadius, evaluateSuppressionScope } from "./scope-guard";
 
 describe("scope-guard (#2474)", () => {
   const now = new Date("2026-12-01T00:00:00Z");

@@ -20,7 +20,8 @@ export interface PolicyConflictDiagnostic {
   reason: string;
   winningRuleId: string;
   losingRuleId: string;
-  resolutionRule: "SPECIFICITY" | "EXPLICIT_PRIORITY" | "SEVERITY" | "ACTION_STRICTNESS" | "LEXICAL_ID";
+  resolutionRule:
+    "SPECIFICITY" | "EXPLICIT_PRIORITY" | "SEVERITY" | "ACTION_STRICTNESS" | "LEXICAL_ID";
 }
 
 export interface PolicyConflictResolutionReport {
@@ -37,7 +38,12 @@ const ACTION_STRICTNESS: Record<string, number> = {
 };
 
 export function pathSpecificityScore(pathGlob: string | null | undefined): number {
-  if (!pathGlob || pathGlob.trim() === "" || pathGlob.trim() === "*" || pathGlob.trim() === "**/*") {
+  if (
+    !pathGlob ||
+    pathGlob.trim() === "" ||
+    pathGlob.trim() === "*" ||
+    pathGlob.trim() === "**/*"
+  ) {
     return 0;
   }
   const normalized = pathGlob.trim();
@@ -74,7 +80,11 @@ function selectorsOverlap(a: PolicyRuleDescriptor, b: PolicyRuleDescriptor): boo
 function compareRulePrecedence(
   a: PolicyRuleDescriptor,
   b: PolicyRuleDescriptor,
-): { winner: PolicyRuleDescriptor; loser: PolicyRuleDescriptor; rule: PolicyConflictDiagnostic["resolutionRule"] } {
+): {
+  winner: PolicyRuleDescriptor;
+  loser: PolicyRuleDescriptor;
+  rule: PolicyConflictDiagnostic["resolutionRule"];
+} {
   const specA = pathSpecificityScore(a.pathGlob);
   const specB = pathSpecificityScore(b.pathGlob);
   if (specA !== specB) {

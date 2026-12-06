@@ -152,7 +152,7 @@ describe("computeImportPreview", () => {
         action: "REVIEW REQUIRED",
         rules: [],
         complianceTags: [],
-        dependsOn: []
+        dependsOn: [],
       },
       // 2. Unchanged: matches existing tpl-2 perfectly (tpl-2 is isActive: false)
       {
@@ -163,7 +163,7 @@ describe("computeImportPreview", () => {
         action: "DENY",
         rules: [],
         complianceTags: [],
-        dependsOn: []
+        dependsOn: [],
       },
       // 3. Create: completely new policy
       {
@@ -174,7 +174,7 @@ describe("computeImportPreview", () => {
         action: "REVIEW REQUIRED",
         rules: [],
         complianceTags: [],
-        dependsOn: []
+        dependsOn: [],
       },
     ];
 
@@ -212,7 +212,7 @@ describe("computeImportPreview", () => {
         action: "REVIEW REQUIRED",
         rules: [],
         complianceTags: [],
-        dependsOn: []
+        dependsOn: [],
       },
     ];
 

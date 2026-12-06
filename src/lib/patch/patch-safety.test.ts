@@ -9,7 +9,7 @@ describe("patch-safety (#2473)", () => {
       "@@ -10,3 +10,3 @@",
       " function getUser(id: string) {",
       "-  return db.query(`SELECT * FROM users WHERE id = ${id}`);",
-      "+  return db.query(\"SELECT * FROM users WHERE id = $1\", [id]);",
+      '+  return db.query("SELECT * FROM users WHERE id = $1", [id]);',
       " }",
     ].join("\n");
 
@@ -67,9 +67,6 @@ describe("patch-safety (#2473)", () => {
       maxDeletedLines: 1,
     });
     expect(res.safe).toBe(false);
-    expect(res.violations.map((v) => v.code)).toEqual([
-      "OUT_OF_WINDOW_EDIT",
-      "EXCESSIVE_DELETION",
-    ]);
+    expect(res.violations.map((v) => v.code)).toEqual(["OUT_OF_WINDOW_EDIT", "EXCESSIVE_DELETION"]);
   });
 });

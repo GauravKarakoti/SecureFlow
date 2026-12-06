@@ -184,7 +184,10 @@ export default function OnboardingChecklist({
             disabled={isSyncing}
             className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
             {isSyncing ? "Syncing..." : "Sync Repositories"}
           </Button>
         ) : (
@@ -218,7 +221,10 @@ export default function OnboardingChecklist({
             disabled={isSendingTest}
             className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
           >
-            <Send className={`w-3.5 h-3.5 ${isSendingTest ? "animate-spin" : ""}`} aria-hidden="true" />
+            <Send
+              className={`w-3.5 h-3.5 ${isSendingTest ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
             {isSendingTest ? "Testing..." : "Send Test Event"}
           </Button>
           <Link
@@ -459,7 +465,9 @@ export default function OnboardingChecklist({
                   <div className="flex items-center gap-2">
                     <p
                       className={`text-sm font-semibold ${
-                        item.isComplete ? "text-foreground line-through opacity-75" : "text-foreground"
+                        item.isComplete
+                          ? "text-foreground line-through opacity-75"
+                          : "text-foreground"
                       }`}
                     >
                       {item.title}

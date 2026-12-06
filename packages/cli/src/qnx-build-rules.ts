@@ -19,8 +19,7 @@
 import { KNOWN_SECRET_RULES, REDACTION_PLACEHOLDER, maskSecrets } from "./secret-masker.js";
 import type { Severity, Violation } from "./scanner.js";
 
-const DOC_URL =
-  "https://secureflow-docs.netlify.app/qnx-build-provenance";
+const DOC_URL = "https://secureflow-docs.netlify.app/qnx-build-provenance";
 
 export interface QnxBuildRule {
   id: string;

@@ -20,10 +20,7 @@ describe("DashboardFooter component", () => {
     render(<DashboardFooter />);
 
     const link = screen.getByRole("link", { name: "Data Handling" });
-    expect(link).toHaveAttribute(
-      "href",
-      "https://secureflow-docs.netlify.app/data-handling",
-    );
+    expect(link).toHaveAttribute("href", "https://secureflow-docs.netlify.app/data-handling");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });

@@ -848,7 +848,10 @@ export default function AuditLogTable({
                               <details className="group rounded-xl border border-emerald-800/40 bg-black/60 p-4 text-xs shadow-inner">
                                 <summary className="cursor-pointer font-mono font-bold text-emerald-400 hover:text-emerald-300 flex items-center justify-between select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded px-2 py-2 min-h-[44px]">
                                   <span className="flex items-center gap-2 text-sm">
-                                    <Lock className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                                    <Lock
+                                      className="w-3.5 h-3.5 text-emerald-400"
+                                      aria-hidden="true"
+                                    />
                                     <span>
                                       🛡️ ArmorIQ Cryptographic Intent & Compliance Evidence
                                     </span>
@@ -1103,7 +1106,10 @@ export default function AuditLogTable({
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     {isArmorIQ && (
                       <span title="ArmorIQ Cryptographically Enforced Intent">
-                        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                        <ShieldCheck
+                          className="w-4 h-4 text-emerald-400 shrink-0"
+                          aria-hidden="true"
+                        />
                       </span>
                     )}
                     <span className="font-bold text-sm leading-tight break-words">

@@ -12,7 +12,7 @@ import {
   getUserRepositoriesWithBadgeStatus,
   getApiTokens,
   getOutboundWebhooks,
-  getWeeklyDigestPreference
+  getWeeklyDigestPreference,
 } from "@/lib/actions/settings";
 import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
 import { getNotificationPreferences } from "@/lib/actions/notifications";

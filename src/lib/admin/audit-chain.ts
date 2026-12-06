@@ -93,7 +93,9 @@ export function getAuditMerkleProof(
   targetIndex: number,
 ): MerkleProofStep[] {
   if (targetIndex < 0 || targetIndex >= leafHashes.length) {
-    throw new RangeError(`Target index ${targetIndex} out of bounds for ${leafHashes.length} leaves`);
+    throw new RangeError(
+      `Target index ${targetIndex} out of bounds for ${leafHashes.length} leaves`,
+    );
   }
 
   const proof: MerkleProofStep[] = [];

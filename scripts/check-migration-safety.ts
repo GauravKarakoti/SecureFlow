@@ -19,8 +19,7 @@ import { fileURLToPath } from "node:url";
  *   -- @allow-destructive: <reason>
  */
 
-export const SAFE_MIGRATION_DOCS_URL =
-  "https://secureflow-docs.netlify.app/safe-migrations";
+export const SAFE_MIGRATION_DOCS_URL = "https://secureflow-docs.netlify.app/safe-migrations";
 
 export const APPROVED_MARKER_REGEX =
   /(?:--|\/\*)\s*@(?:secureflow-)?allow-destructive:\s*(.+?)(?:\*\/|$)/im;

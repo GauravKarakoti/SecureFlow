@@ -67,7 +67,7 @@ import {
   markAllNotificationsAsRead,
   deleteNotification,
   getNotificationPreferences,
-  updateNotificationPreferences
+  updateNotificationPreferences,
 } from "./notifications";
 import { extractMentions, sanitizeNotificationMessage } from "../notifications/format";
 

@@ -41,7 +41,9 @@ export function extractCanonicalCwe(finding: {
   type?: string | null;
 }): string {
   if (finding.cwe) {
-    const match = String(finding.cwe).toUpperCase().match(/CWE-(\d+)/);
+    const match = String(finding.cwe)
+      .toUpperCase()
+      .match(/CWE-(\d+)/);
     if (match) return `CWE-${match[1]}`;
   }
   const resolved = resolveCwe({
@@ -63,8 +65,15 @@ export function computeCrossCommitKey(
   const normPath = normalizeFindingPath(finding.fileLocation);
   const normSnippet = normalizeFindingSnippet(finding.codeSnippet);
   const cweKey = extractCanonicalCwe(finding);
-  const typeKey = String(finding.type ?? "").trim().toUpperCase();
-  const identity = cweKey || typeKey || String(finding.title ?? "").trim().toLowerCase();
+  const typeKey = String(finding.type ?? "")
+    .trim()
+    .toUpperCase();
+  const identity =
+    cweKey ||
+    typeKey ||
+    String(finding.title ?? "")
+      .trim()
+      .toLowerCase();
   const payload = [repositoryId ?? "", normPath, identity, normSnippet].join("\0");
   return createHash("sha256").update(payload).digest("hex");
 }
@@ -87,8 +96,7 @@ function mergeTwoFindings<T extends EnrichedScanFinding>(primary: T, secondary: 
   const secondaryConf = confidenceValue(secondary);
 
   const pickSecondaryAsBase =
-    secondarySev < primarySev ||
-    (secondarySev === primarySev && secondaryConf > primaryConf);
+    secondarySev < primarySev || (secondarySev === primarySev && secondaryConf > primaryConf);
 
   const winner = pickSecondaryAsBase ? secondary : primary;
   const loser = pickSecondaryAsBase ? primary : secondary;

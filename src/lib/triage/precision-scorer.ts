@@ -86,7 +86,9 @@ export function scoreRulePrecision(
 
     for (const item of items) {
       if (item.ruleName) ruleName = item.ruleName;
-      const st = String(item.status || "").trim().toUpperCase();
+      const st = String(item.status || "")
+        .trim()
+        .toUpperCase();
       if (FP_STATUSES.has(st)) fp += 1;
       else if (AR_STATUSES.has(st)) ar += 1;
       else if (TP_STATUSES.has(st)) tp += 1;
@@ -106,7 +108,9 @@ export function scoreRulePrecision(
       for (const item of items) {
         const ms = toTimestampMs(item.timestamp);
         if (ms === null) continue;
-        const st = String(item.status || "").trim().toUpperCase();
+        const st = String(item.status || "")
+          .trim()
+          .toUpperCase();
         const isFp = FP_STATUSES.has(st);
         const isTp = TP_STATUSES.has(st);
         if (!isFp && !isTp) continue;
