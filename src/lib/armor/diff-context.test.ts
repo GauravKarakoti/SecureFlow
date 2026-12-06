@@ -3,7 +3,7 @@ import {
   parseUnifiedPatch,
   renderDiffWithContext,
   changedLineNumbers,
-  estimateDiffTokens
+  estimateDiffTokens,
 } from "./diff";
 
 const patch = (...lines: string[]) => lines.join("\n");

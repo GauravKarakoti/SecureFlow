@@ -57,12 +57,7 @@ export function detectObfuscatedIpv4Host(hostname: string): string | null {
       ? Number.parseInt(hostname, 16)
       : Number.parseInt(hostname, 10);
     if (Number.isFinite(val) && val >= 0 && val <= 0xffffffff) {
-      return [
-        (val >>> 24) & 0xff,
-        (val >>> 16) & 0xff,
-        (val >>> 8) & 0xff,
-        val & 0xff,
-      ].join(".");
+      return [(val >>> 24) & 0xff, (val >>> 16) & 0xff, (val >>> 8) & 0xff, val & 0xff].join(".");
     }
   }
 
@@ -72,7 +67,8 @@ export function detectObfuscatedIpv4Host(hostname: string): string | null {
     const hasOctalOrHex = parts.some(
       (p) => /^0x[0-9a-f]+$/i.test(p) || (p.length > 1 && p.startsWith("0") && /^[0-7]+$/.test(p)),
     );
-    const isShorthand = parts.length >= 2 && parts.length < 4 && parts.every((p) => /^\d+$/.test(p));
+    const isShorthand =
+      parts.length >= 2 && parts.length < 4 && parts.every((p) => /^\d+$/.test(p));
     if (hasOctalOrHex || isShorthand) {
       return hostname;
     }

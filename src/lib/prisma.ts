@@ -555,7 +555,7 @@ function createMockPrismaClient() {
       if (method === "deleteMany") return { count: 1 };
       if (method === "create") return { id: "ur-1", ...args[0]?.data };
     }
-    
+
     if (model === "organizationMember") {
       if (method === "findUnique") {
         const userId = args[0]?.where?.userId || "mock-admin-id";

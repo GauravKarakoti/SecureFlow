@@ -35,9 +35,9 @@ const SAMPLE_VULNS: VulnerabilityMatch[] = [
 
 describe("vex-evaluator (#2442)", () => {
   it("normalizes scoped and unscoped PURLs", () => {
-    expect(buildDependencyPurl({ ecosystem: "npm", name: "@babel/traverse", version: "7.22.0" })).toBe(
-      "pkg:npm/%40babel/traverse@7.22.0",
-    );
+    expect(
+      buildDependencyPurl({ ecosystem: "npm", name: "@babel/traverse", version: "7.22.0" }),
+    ).toBe("pkg:npm/%40babel/traverse@7.22.0");
     expect(normalizePurl("pkg:npm/%40babel/traverse@7.22.0?vcs_url=git")).toEqual({
       base: "pkg:npm/@babel/traverse",
       version: "7.22.0",
@@ -72,20 +72,23 @@ describe("vex-evaluator (#2442)", () => {
   });
 
   it("prefers the most recent timestamp when multiple statements match", () => {
-    const result = evaluateVexAgainstVulnerabilities([SAMPLE_VULNS[0]!], [
-      {
-        vulnerabilityId: "CVE-2021-23337",
-        purl: "pkg:npm/lodash@4.17.20",
-        status: "not_affected",
-        timestamp: "2026-11-01T00:00:00Z",
-      },
-      {
-        vulnerabilityId: "CVE-2021-23337",
-        purl: "pkg:npm/lodash@4.17.20",
-        status: "affected",
-        timestamp: "2026-12-05T00:00:00Z",
-      },
-    ]);
+    const result = evaluateVexAgainstVulnerabilities(
+      [SAMPLE_VULNS[0]!],
+      [
+        {
+          vulnerabilityId: "CVE-2021-23337",
+          purl: "pkg:npm/lodash@4.17.20",
+          status: "not_affected",
+          timestamp: "2026-11-01T00:00:00Z",
+        },
+        {
+          vulnerabilityId: "CVE-2021-23337",
+          purl: "pkg:npm/lodash@4.17.20",
+          status: "affected",
+          timestamp: "2026-12-05T00:00:00Z",
+        },
+      ],
+    );
 
     expect(result.suppressedVulnerabilities).toHaveLength(0);
     expect(result.activeVulnerabilities).toHaveLength(1);

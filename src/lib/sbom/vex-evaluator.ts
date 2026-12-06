@@ -58,10 +58,10 @@ export function buildDependencyPurl(dep: {
 }): string {
   const eco = normalizeEcosystem(dep.ecosystem || "npm");
   const rawName = dep.name.trim();
-  const encodedName = rawName.startsWith("@")
-    ? rawName.replace("@", "%40")
-    : rawName;
-  return dep.version ? `pkg:${eco}/${encodedName}@${dep.version.trim()}` : `pkg:${eco}/${encodedName}`;
+  const encodedName = rawName.startsWith("@") ? rawName.replace("@", "%40") : rawName;
+  return dep.version
+    ? `pkg:${eco}/${encodedName}@${dep.version.trim()}`
+    : `pkg:${eco}/${encodedName}`;
 }
 
 export function normalizePurl(purl: string): { base: string; version: string | null } {
@@ -89,10 +89,14 @@ export function normalizeVexStatements(raw: unknown): VexStatement[] {
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
     const obj = item as Record<string, unknown>;
-    const rawStatus = String(obj.status ?? "").trim().toLowerCase() as VexStatus;
+    const rawStatus = String(obj.status ?? "")
+      .trim()
+      .toLowerCase() as VexStatus;
     if (!VALID_STATUSES.has(rawStatus)) continue;
 
-    const vulnId = String(obj.vulnerabilityId ?? obj.vulnerability ?? obj.id ?? "").trim().toUpperCase();
+    const vulnId = String(obj.vulnerabilityId ?? obj.vulnerability ?? obj.id ?? "")
+      .trim()
+      .toUpperCase();
     const purl = String(obj.purl ?? obj.product ?? "").trim();
     if (!vulnId || !purl) continue;
 

@@ -100,7 +100,9 @@ export const COMPLIANCE_CONTROL_CATALOG: readonly ComplianceControlDefinition[] 
 
 function normalizeCweId(raw: string | null | undefined): string {
   if (!raw) return "";
-  const match = String(raw).toUpperCase().match(/CWE-(\d+)/);
+  const match = String(raw)
+    .toUpperCase()
+    .match(/CWE-(\d+)/);
   return match ? `CWE-${match[1]}` : "";
 }
 
@@ -125,7 +127,9 @@ export function buildComplianceEvidenceBundle(
       : ["SOC2", "ISO27001", "PCI_DSS_V4"],
   );
 
-  const selectedCatalog = COMPLIANCE_CONTROL_CATALOG.filter((c) => activeFrameworks.has(c.framework));
+  const selectedCatalog = COMPLIANCE_CONTROL_CATALOG.filter((c) =>
+    activeFrameworks.has(c.framework),
+  );
   const controlBuckets = new Map<
     string,
     {

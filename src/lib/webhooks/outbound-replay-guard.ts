@@ -11,7 +11,10 @@ export interface VersionedSignatureResult {
 }
 
 export interface ReplayNonceCache {
-  checkAndRecord: (nonce: string, nowSeconds?: number) => { ok: boolean; reason?: "REPLAYED_NONCE" };
+  checkAndRecord: (
+    nonce: string,
+    nowSeconds?: number,
+  ) => { ok: boolean; reason?: "REPLAYED_NONCE" };
   size: () => number;
 }
 
@@ -134,7 +137,12 @@ export function verifyVersionedWebhookSignature(args: {
   nonceCache?: ReplayNonceCache;
 }): {
   valid: boolean;
-  reason?: "MALFORMED_HEADER" | "MISSING_NONCE" | "TIMESTAMP_OUT_OF_WINDOW" | "REPLAYED_NONCE" | "SIGNATURE_MISMATCH";
+  reason?:
+    | "MALFORMED_HEADER"
+    | "MISSING_NONCE"
+    | "TIMESTAMP_OUT_OF_WINDOW"
+    | "REPLAYED_NONCE"
+    | "SIGNATURE_MISMATCH";
   matchedKey?: "primary" | "secondary" | "none";
 } {
   const parsed = parseVersionedSignatureHeader(args.header);

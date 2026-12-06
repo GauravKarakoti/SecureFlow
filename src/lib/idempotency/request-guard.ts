@@ -38,9 +38,7 @@ export function computeRequestFingerprint(args: {
   const compositeKey = createHash("sha256")
     .update(`${args.route}\0${args.actorId}\0${args.idempotencyKey}`)
     .digest("hex");
-  const payloadHash = createHash("sha256")
-    .update(canonicalize(args.payload))
-    .digest("hex");
+  const payloadHash = createHash("sha256").update(canonicalize(args.payload)).digest("hex");
   return { compositeKey, payloadHash };
 }
 

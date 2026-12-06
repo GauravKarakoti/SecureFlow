@@ -56,8 +56,7 @@ export function evaluateSuppressionScope(
 
   let parsedExpiry: Date | null = null;
   if (input.expiresAt) {
-    parsedExpiry =
-      input.expiresAt instanceof Date ? input.expiresAt : new Date(input.expiresAt);
+    parsedExpiry = input.expiresAt instanceof Date ? input.expiresAt : new Date(input.expiresAt);
     if (Number.isNaN(parsedExpiry.getTime())) {
       violations.push("Invalid expiresAt timestamp");
       parsedExpiry = null;

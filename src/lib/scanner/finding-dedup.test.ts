@@ -28,7 +28,10 @@ describe("finding-dedup (#2439)", () => {
     expect(normalizeFindingPath("/src//db/users.ts:10")).toBe("src/db/users.ts");
     expect(normalizeFindingSnippet("  db.query(a,\r\n   b)  ")).toBe("db.query(a, b)");
 
-    const a = makeFinding({ fileLocation: "./src/db/users.ts:42", codeSnippet: "db.query(  x\n )" });
+    const a = makeFinding({
+      fileLocation: "./src/db/users.ts:42",
+      codeSnippet: "db.query(  x\n )",
+    });
     const b = makeFinding({ fileLocation: "src\\db\\users.ts:99", codeSnippet: "db.query( x )" });
     expect(computeCrossCommitKey(a, "repo-1")).toBe(computeCrossCommitKey(b, "repo-1"));
   });

@@ -38,9 +38,9 @@ describe("audit-chain (#2446)", () => {
     expect(res.checkpoint.leafCount).toBe(5);
 
     const proof = getAuditMerkleProof(res.checkpoint.leafHashes, 2);
-    expect(verifyAuditMerkleProof(res.checkpoint.leafHashes[2]!, proof, res.checkpoint.merkleRoot)).toBe(
-      true,
-    );
+    expect(
+      verifyAuditMerkleProof(res.checkpoint.leafHashes[2]!, proof, res.checkpoint.merkleRoot),
+    ).toBe(true);
     expect(verifyAuditMerkleProof("0".repeat(64), proof, res.checkpoint.merkleRoot)).toBe(false);
   });
 

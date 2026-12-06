@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { createLogger, REDACTED_PLACEHOLDER, TRUNCATED_MARKER, type EmittableLevel } from "@/lib/logger";
+import {
+  createLogger,
+  REDACTED_PLACEHOLDER,
+  TRUNCATED_MARKER,
+  type EmittableLevel,
+} from "@/lib/logger";
 import { ESLint } from "eslint";
 
 function captureLogger(level: EmittableLevel = "debug") {
@@ -19,7 +24,10 @@ describe("Central Logger Redaction & Error-Path Secret Leak Prevention (#2102)",
       ["ghp_" + "111122223333444455556666777788889999", "GitHub personal access token (classic)"],
       ["gho_" + "111122223333444455556666777788889999", "GitHub OAuth access token"],
       ["ghu_" + "111122223333444455556666777788889999", "GitHub user-to-server token"],
-      ["ghs_" + "111122223333444455556666777788889999", "GitHub server-to-server installation token"],
+      [
+        "ghs_" + "111122223333444455556666777788889999",
+        "GitHub server-to-server installation token",
+      ],
       ["ghr_" + "111122223333444455556666777788889999", "GitHub refresh token"],
       ["github_pat_" + "11ABCDEFG0abcdefghijklmnop_1234567890", "GitHub fine-grained PAT"],
       ["glpat-" + "1234567890abcdef1234", "GitLab personal access token"],

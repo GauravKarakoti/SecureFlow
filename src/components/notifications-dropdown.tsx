@@ -24,7 +24,7 @@ import {
 import {
   getLatestNotifications,
   markNotificationAsRead,
-  markAllNotificationsAsRead
+  markAllNotificationsAsRead,
 } from "@/lib/actions/notifications";
 import { cn } from "@/lib/utils";
 import type { NotificationDto, NotificationType } from "@/lib/notifications/format";

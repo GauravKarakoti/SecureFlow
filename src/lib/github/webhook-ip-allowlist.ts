@@ -214,7 +214,8 @@ export function parseCidr(raw: string): ParsedCidr | null {
   if (prefixPart !== null && (!/^\d+$/.test(prefixPart) || prefix < 0 || prefix > 128)) {
     return null;
   }
-  const mask = prefix === 0 ? BigInt(0) : IPV6_ALL_ONES ^ ((BigInt(1) << BigInt(128 - prefix)) - BigInt(1));
+  const mask =
+    prefix === 0 ? BigInt(0) : IPV6_ALL_ONES ^ ((BigInt(1) << BigInt(128 - prefix)) - BigInt(1));
   return {
     family: 6,
     raw: `${addrPart.toLowerCase()}/${prefix}`,

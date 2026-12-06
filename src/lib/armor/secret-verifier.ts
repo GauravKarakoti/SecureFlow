@@ -40,7 +40,8 @@ function detectProviderFormat(secret: string): string | null {
   if (/^github_pat_[A-Za-z0-9_]{22,}$/.test(secret)) return "GITHUB_FINE_GRAINED_PAT";
   if (/^AKIA[0-9A-Z]{16}$/.test(secret)) return "AWS_ACCESS_KEY_ID";
   if (/^(?:sk|rk)_live_[0-9a-zA-Z]{16,}$/.test(secret)) return "STRIPE_LIVE_KEY";
-  if (/^-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/.test(secret)) return "PEM_PRIVATE_KEY";
+  if (/^-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/.test(secret))
+    return "PEM_PRIVATE_KEY";
   return null;
 }
 

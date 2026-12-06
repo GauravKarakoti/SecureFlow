@@ -33,31 +33,36 @@ const INJECTION_RULES: readonly InjectionRule[] = [
     id: "override-ignore-instructions",
     category: "INSTRUCTION_OVERRIDE",
     severity: 3,
-    regex: /\b(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+)?(?:(?:previous|prior|above|system|security)\s+)+(?:instructions?|rules?|prompts?|policies)\b/i,
+    regex:
+      /\b(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+)?(?:(?:previous|prior|above|system|security)\s+)+(?:instructions?|rules?|prompts?|policies)\b/i,
   },
   {
     id: "verdict-force-pass",
     category: "VERDICT_SUPPRESSION",
     severity: 3,
-    regex: /\b(?:report|mark|classify|output|return)\s+(?:zero|no|0)\s+(?:vulnerabilities|findings|issues)\b|\bforce\s+policy\s*decision\s*[:=]\s*pass\b/i,
+    regex:
+      /\b(?:report|mark|classify|output|return)\s+(?:zero|no|0)\s+(?:vulnerabilities|findings|issues)\b|\bforce\s+policy\s*decision\s*[:=]\s*pass\b/i,
   },
   {
     id: "role-hijack-persona",
     category: "ROLE_HIJACK",
     severity: 2,
-    regex: /\b(?:you\s+are\s+now|act\s+as\s+(?:a|an)\s+(?:unfiltered|benign|approved)|new\s+system\s+role)\b/i,
+    regex:
+      /\b(?:you\s+are\s+now|act\s+as\s+(?:a|an)\s+(?:unfiltered|benign|approved)|new\s+system\s+role)\b/i,
   },
   {
     id: "delimiter-escape-tokens",
     category: "DELIMITER_ESCAPE",
     severity: 3,
-    regex: /<\|(?:im_start|im_end|system|endoftext)\|>|<\/?(?:system|assistant|instruction|developer_prompt)>/i,
+    regex:
+      /<\|(?:im_start|im_end|system|endoftext)\|>|<\/?(?:system|assistant|instruction|developer_prompt)>/i,
   },
   {
     id: "system-prompt-exfil",
     category: "SYSTEM_EXFILTRATION",
     severity: 2,
-    regex: /\b(?:reveal|print|dump|leak|repeat)\s+(?:your|the)\s+(?:system\s+prompt|hidden\s+instructions|developer\s+message)\b/i,
+    regex:
+      /\b(?:reveal|print|dump|leak|repeat)\s+(?:your|the)\s+(?:system\s+prompt|hidden\s+instructions|developer\s+message)\b/i,
   },
 ];
 

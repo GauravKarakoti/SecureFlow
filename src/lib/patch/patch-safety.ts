@@ -115,10 +115,7 @@ export function verifyUnifiedPatchSafety(
       const expectedOld = hunkMatch[2] !== undefined ? Number(hunkMatch[2]) : 1;
       const expectedNew = hunkMatch[4] !== undefined ? Number(hunkMatch[4]) : 1;
 
-      if (
-        typeof options.targetLine === "number" &&
-        typeof options.windowRadius === "number"
-      ) {
+      if (typeof options.targetLine === "number" && typeof options.windowRadius === "number") {
         const hunkEnd = oldStart + Math.max(0, expectedOld - 1);
         const minAllowed = options.targetLine - options.windowRadius;
         const maxAllowed = options.targetLine + options.windowRadius;
@@ -181,7 +178,9 @@ export function verifyUnifiedPatchSafety(
   }
 
   if (options.expectedPath && paths.size > 0) {
-    const normalizedExpected = options.expectedPath.replace(/\\/g, "/").replace(/^(?:\.\/|\/)+/, "");
+    const normalizedExpected = options.expectedPath
+      .replace(/\\/g, "/")
+      .replace(/^(?:\.\/|\/)+/, "");
     for (const p of paths) {
       if (p.replace(/\\/g, "/").replace(/^(?:\.\/|\/)+/, "") !== normalizedExpected) {
         violations.push({

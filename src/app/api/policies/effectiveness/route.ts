@@ -28,7 +28,16 @@ async function getHandler(req: NextRequest) {
 
   const summary = await fetchPolicyEffectivenessData(authRes.userId, days);
   const verdictRecords: TriageVerdictRecord[] = Array.isArray(
-    (summary as { policies?: Array<{ policyId?: string; policyName?: string; falsePositives?: number; truePositives?: number }> }).policies,
+    (
+      summary as {
+        policies?: Array<{
+          policyId?: string;
+          policyName?: string;
+          falsePositives?: number;
+          truePositives?: number;
+        }>;
+      }
+    ).policies,
   )
     ? (
         summary as {
@@ -44,7 +53,11 @@ async function getHandler(req: NextRequest) {
         const tp = Math.max(0, Math.min(50, Number(p.truePositives ?? 0)));
         const fp = Math.max(0, Math.min(50, Number(p.falsePositives ?? 0)));
         return [
-          ...Array.from({ length: tp }, () => ({ ruleId, ruleName: p.policyName, status: "FIXED" })),
+          ...Array.from({ length: tp }, () => ({
+            ruleId,
+            ruleName: p.policyName,
+            status: "FIXED",
+          })),
           ...Array.from({ length: fp }, () => ({
             ruleId,
             ruleName: p.policyName,

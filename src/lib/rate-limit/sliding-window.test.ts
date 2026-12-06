@@ -62,7 +62,8 @@ describe("Adaptive Sliding-Window Rate Limiter (#2227)", () => {
 
 describe("TenantQuotaBurstLimiter & RateLimit-Policy (#2476)", () => {
   it("applies per-tenant quota overrides and formats RateLimit-Policy headers", async () => {
-    const { TenantQuotaBurstLimiter, formatRateLimitPolicyHeader } = await import("./sliding-window");
+    const { TenantQuotaBurstLimiter, formatRateLimitPolicyHeader } =
+      await import("./sliding-window");
     const nowMs = 60_000;
     const limiter = new TenantQuotaBurstLimiter({
       defaultQuota: { limit: 2, windowMs: 60_000 },

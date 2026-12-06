@@ -96,7 +96,17 @@ async function handler(req: NextRequest): Promise<NextResponse> {
 
   // ── JSON Compliance Dossier (Default) ───────────────────────────────────────
   const dossierFindings = Array.isArray((dossier as { findings?: unknown[] }).findings)
-    ? ((dossier as { findings: Array<{ id?: string; cwe?: string | null; severity?: string; status?: string; fingerprint?: string | null }> }).findings)
+    ? (
+        dossier as {
+          findings: Array<{
+            id?: string;
+            cwe?: string | null;
+            severity?: string;
+            status?: string;
+            fingerprint?: string | null;
+          }>;
+        }
+      ).findings
     : [];
   const controlBundle = buildComplianceEvidenceBundle(
     dossierFindings.map((f, idx) => ({
@@ -115,11 +125,12 @@ async function handler(req: NextRequest): Promise<NextResponse> {
     },
     {
       status: 200,
-    headers: {
-      "Cache-Control": "no-store",
-      "X-Compliance-Report-Id": dossier.reportId,
+      headers: {
+        "Cache-Control": "no-store",
+        "X-Compliance-Report-Id": dossier.reportId,
+      },
     },
-  });
+  );
 }
 
 export const GET = withRateLimit(

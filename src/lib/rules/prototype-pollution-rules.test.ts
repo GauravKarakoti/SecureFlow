@@ -70,9 +70,7 @@ describe("Prototype Pollution & Unsafe Merge Rules (CWE-1321)", () => {
     expect(directDiffFindings).toHaveLength(1);
     expect(directDiffFindings[0].matchedSignatures).toContain("CWE-1321");
 
-    const viaPatternRules = runPatternSecurityRules([
-      { filename: "src/merge.ts", patch },
-    ]);
+    const viaPatternRules = runPatternSecurityRules([{ filename: "src/merge.ts", patch }]);
     expect(viaPatternRules.some((f) => f.type === "Prototype Pollution")).toBe(true);
   });
 });

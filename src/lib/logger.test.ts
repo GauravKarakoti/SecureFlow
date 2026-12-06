@@ -445,7 +445,10 @@ describe("logger error path redaction & secret formats (#2102)", () => {
     ["ghu_" + "111122223333444455556666777788889999", "GitHub user-to-server token"],
     ["ghs_" + "111122223333444455556666777788889999", "GitHub server-to-server installation token"],
     ["ghr_" + "111122223333444455556666777788889999", "GitHub refresh token"],
-    ["github_pat_" + "11ABCDEFG0abcdefghijklmnop_1234567890", "GitHub fine-grained personal access token"],
+    [
+      "github_pat_" + "11ABCDEFG0abcdefghijklmnop_1234567890",
+      "GitHub fine-grained personal access token",
+    ],
     ["glpat-" + "1234567890abcdef1234", "GitLab personal access token"],
     ["sk-" + "1234567890abcdefghijklmnopqrstuv", "OpenAI secret key"],
     ["sk-proj-" + "1234567890abcdefghijklmnopqrstuvwxyz", "OpenAI project secret key"],
@@ -478,7 +481,8 @@ describe("logger error path redaction & secret formats (#2102)", () => {
 
   it("redacts bearer tokens across error paths and Authorization headers", () => {
     const { logger, lines } = capture();
-    const bearer = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.t-IDcSemACt8x4iTMCda8Yhe3iZaWbvV5XKSTbuAn0M";
+    const bearer =
+      "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.t-IDcSemACt8x4iTMCda8Yhe3iZaWbvV5XKSTbuAn0M";
 
     try {
       throw new Error(`HTTP 401 Unauthorized: ${bearer}`);

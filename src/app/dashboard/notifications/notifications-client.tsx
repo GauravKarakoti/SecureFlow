@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import {
   markNotificationAsRead,
   markAllNotificationsAsRead,
-  deleteNotification
+  deleteNotification,
 } from "@/lib/actions/notifications";
 import { cn } from "@/lib/utils";
 import type { NotificationDto, NotificationType } from "@/lib/notifications/format";

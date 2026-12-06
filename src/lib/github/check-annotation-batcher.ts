@@ -25,7 +25,11 @@ function maskAnnotationText(text: string): string {
 }
 
 export function sanitizeCheckAnnotation(raw: CheckAnnotation): CheckAnnotation {
-  const cleanPath = raw.path.replace(/\\/g, "/").replace(/^(?:\.\/|\/)+/, "").trim() || "unknown";
+  const cleanPath =
+    raw.path
+      .replace(/\\/g, "/")
+      .replace(/^(?:\.\/|\/)+/, "")
+      .trim() || "unknown";
   const startLine = Math.max(1, Math.floor(raw.start_line || 1));
   const endLine = Math.max(startLine, Math.floor(raw.end_line || startLine));
 
@@ -52,7 +56,10 @@ export function batchCheckAnnotations(
     };
   }
 
-  const maxBatchSize = Math.max(1, Math.min(50, Math.floor(options.maxBatchSize ?? GITHUB_MAX_ANNOTATIONS_PER_BATCH)));
+  const maxBatchSize = Math.max(
+    1,
+    Math.min(50, Math.floor(options.maxBatchSize ?? GITHUB_MAX_ANNOTATIONS_PER_BATCH)),
+  );
   const maxTotal =
     typeof options.maxTotalAnnotations === "number"
       ? Math.max(1, Math.floor(options.maxTotalAnnotations))
