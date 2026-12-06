@@ -11,6 +11,7 @@ import {
   type TriageStatus,
 } from "@/lib/actions/triage";
 import { withIdempotencyResponse } from "@/lib/idempotency/idempotency-store";
+import { evaluateBulkDismissalBlastRadius } from "@/lib/suppression-rules/scope-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,18 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   }
 
   const status: TriageStatus = body.status ?? "DISMISSED";
+  const scopeCheck = evaluateBulkDismissalBlastRadius({
+    itemCount: Array.isArray(body.items) ? body.items.length : 0,
+    status,
+    reason: body.reason,
+    expiresAt: body.expiresAt,
+  });
+  if (!scopeCheck.allowed) {
+    return NextResponse.json(
+      { ok: false, error: scopeCheck.violations.join("; "), blastRadius: scopeCheck.blastRadius },
+      { status: 400 },
+    );
+  }
 
   return withIdempotencyResponse(
     req,
