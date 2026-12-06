@@ -10,10 +10,13 @@ import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { PolicyCard } from "./policy-card"; // <-- Import the new Client Component
 import { TestPolicyPanel } from "./test-policy-panel";
 import { PolicyExportImport } from "./policy-export-import";
+import { PolicyCreateModal } from "./policy-create-modal";
 import { PolicyEffectivenessCard } from "./policy-effectiveness-card";
-import { togglePolicy } from "./actions";
+import { deletePolicy, togglePolicy } from "./actions";
 import { getTranslations } from "@/lib/i18n/server";
-import { BUILT_IN_POLICIES } from "@/lib/policies/built-in";
+import { BUILT_IN_POLICIES, isBuiltInPolicyName } from "@/lib/policies/built-in";
+
+export const dynamic = "force-dynamic";
 
 // --- Page Component ---
 export default async function PoliciesPage() {
@@ -61,7 +64,10 @@ export default async function PoliciesPage() {
           <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">{t("title")}</h1>
           <p className="text-muted-foreground">{t("description")}</p>
         </div>
-        <PolicyExportImport canImport={canEditPolicies} />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <PolicyCreateModal canCreate={canEditPolicies} />
+          <PolicyExportImport canImport={canEditPolicies} />
+        </div>
       </div>
 
       <Card className="glass-card bg-primary/5 border-primary/20 min-w-0 overflow-hidden">
@@ -153,7 +159,9 @@ export default async function PoliciesPage() {
               guidance={policy.guidance}
               canToggle={canTogglePolicies}
               canEdit={canEditPolicies}
+              isBuiltIn={isBuiltInPolicyName(policy.name)}
               toggleAction={togglePolicy} // <-- Pass the Server Action here
+              deleteAction={deletePolicy}
             />
           );
         })}
