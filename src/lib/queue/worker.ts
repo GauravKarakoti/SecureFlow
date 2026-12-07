@@ -507,6 +507,69 @@ export function getCommentableLines(patch: string): Set<number> {
   return commentableLineNumbers(parseUnifiedPatch(patch));
 }
 
+async function resolveSkipActorInfo(
+  octokit: any,
+  args: {
+    owner: string;
+    repo: string;
+    prNumber: number;
+    matchedSkipLabel: string | null;
+    payload: any;
+    pullRequest: any;
+  },
+): Promise<{ actor: string | null; labelAppliedAt: string | null }> {
+  const fallbackActor =
+    (typeof args.payload?.sender?.login === "string" && args.payload.sender.login.trim()) ||
+    (typeof args.pullRequest?.user?.login === "string" && args.pullRequest.user.login.trim()) ||
+    null;
+
+  if (!args.matchedSkipLabel) {
+    return { actor: fallbackActor, labelAppliedAt: null };
+  }
+
+  const targetLabel = args.matchedSkipLabel.trim().toLowerCase();
+  const payloadLabelName =
+    typeof args.payload?.label?.name === "string"
+      ? args.payload.label.name.trim().toLowerCase()
+      : "";
+  if (args.payload?.action === "labeled" && payloadLabelName === targetLabel) {
+    return {
+      actor: fallbackActor,
+      labelAppliedAt: new Date().toISOString(),
+    };
+  }
+
+  try {
+    const listEvents = octokit?.rest?.issues?.listEvents;
+    if (typeof listEvents === "function") {
+      const response = await listEvents({
+        owner: args.owner,
+        repo: args.repo,
+        issue_number: args.prNumber,
+        per_page: 100,
+      });
+      const events = Array.isArray(response?.data) ? response.data : [];
+      for (let i = events.length - 1; i >= 0; i--) {
+        const evt = events[i];
+        const evtLabel =
+          typeof evt?.label?.name === "string" ? evt.label.name.trim().toLowerCase() : "";
+        if (evt?.event === "labeled" && evtLabel === targetLabel) {
+          const eventActor =
+            typeof evt?.actor?.login === "string" && evt.actor.login.trim()
+              ? evt.actor.login.trim()
+              : fallbackActor;
+          const eventTime = typeof evt?.created_at === "string" ? evt.created_at : null;
+          return { actor: eventActor, labelAppliedAt: eventTime };
+        }
+      }
+    }
+  } catch {
+    // Non-blocking: fall back to webhook sender / PR author if GitHub events lookup fails
+  }
+
+  return { actor: fallbackActor, labelAppliedAt: null };
+}
+
 /**
  * Lease on the per-PR scan lock, renewed by a heartbeat while the scan runs.
  *
@@ -875,6 +938,57 @@ export async function runPullRequestScan({
           reasonCode,
           error: skipReason,
         });
+      }
+
+      if (typeof (prisma as any)?.auditLog?.create === "function") {
+        try {
+          const skippedAt = new Date();
+          const { actor: skipActor, labelAppliedAt } = await resolveSkipActorInfo(octokit, {
+            owner: repository.owner.login,
+            repo: repository.name,
+            prNumber: pullRequest.number,
+            matchedSkipLabel,
+            payload,
+            pullRequest,
+          });
+          const auditAction = isDraftSkipped
+            ? "PR Scan Skipped (Draft)"
+            : matchedSkipLabel
+              ? "PR Scan Skipped (Label Bypass)"
+              : "PR Scan Skipped (Author)";
+
+          await (prisma as any).auditLog.create({
+            data: {
+              ...sanitizeAuditLogInput({
+                userId: dbRepo?.userId ?? null,
+                action: auditAction,
+                resource: `${repository.full_name}#${pullRequest.number}`,
+                decision: "SKIPPED",
+                metadata: {
+                  correlationId,
+                  deliveryId,
+                  reasonCode,
+                  reason: skipReason,
+                  headSha: pullRequest.head?.sha,
+                  actor: skipActor ?? "unknown",
+                  skippedAt: skippedAt.toISOString(),
+                  ...(matchedSkipLabel
+                    ? {
+                        label: matchedSkipLabel,
+                        labelAppliedBy: skipActor ?? "unknown",
+                        ...(labelAppliedAt ? { labelAppliedAt } : {}),
+                      }
+                    : {}),
+                  ...(isDraftSkipped ? { isDraft: true } : {}),
+                  ...(isSkippedAuthor && authorLogin ? { prAuthor: authorLogin } : {}),
+                },
+              }),
+              timestamp: skippedAt,
+            },
+          });
+        } catch (auditErr) {
+          log.warn("[Worker] Failed to record PR skip in Vault Logs:", auditErr);
+        }
       }
 
       return { dbRepoId: dbRepo?.id };
