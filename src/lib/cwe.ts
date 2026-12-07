@@ -372,3 +372,22 @@ export function resolveCwe(finding: {
   // Unknown categories leave the field empty
   return undefined;
 }
+
+import { enrichCweTaxonomy, type TaxonomyEnrichment } from "@/lib/armor/taxonomy-enricher";
+export { enrichCweTaxonomy, type TaxonomyEnrichment } from "@/lib/armor/taxonomy-enricher";
+
+export function resolveCweWithTaxonomy(finding: {
+  cwe?: string | null;
+  type?: string | null;
+  policy?: string | null;
+  explanation?: string | null;
+  description?: string | null;
+  codeSnippet?: string | null;
+  title?: string | null;
+}): { cwe: string | undefined; taxonomy: TaxonomyEnrichment } {
+  const cwe = resolveCwe(finding);
+  return {
+    cwe,
+    taxonomy: enrichCweTaxonomy(cwe),
+  };
+}
