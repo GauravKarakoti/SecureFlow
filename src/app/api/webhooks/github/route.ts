@@ -20,7 +20,7 @@ import {
   payloadByteLength,
   verifySignature,
   verifyWebhookSignatureWithRotation,
-  resolveWebhookSecrets,
+  resolveWebhookSecretCandidates,
   webhookJobId,
 } from "@/lib/github/webhook-verification";
 import { claimPersistentWebhookDelivery, releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
@@ -247,23 +247,16 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     }
 
     // 5. Signature, before the body is interpreted in any way.
-    // Supports zero-downtime secret rotation: checks active secret first, and if a previous
-    // secret is configured via GITHUB_WEBHOOK_SECRET_PREVIOUS, Redis grace period, or
-    // comma-separated configuration, checks it too.
-    const previousWebhookSecret =
-      (env.GITHUB_WEBHOOK_SECRET_PREVIOUS ?? process.env.GITHUB_WEBHOOK_SECRET_PREVIOUS)?.trim() ||
-      null;
-    const { current: currentSecret, previous: previousSecret } = await resolveWebhookSecrets(
-      secret,
-      undefined,
-      undefined,
-      previousWebhookSecret,
-    );
+    // Supports zero-downtime secret rotation without extra env vars: evaluates the active
+    // secret and any fallback secrets from Redis grace period or comma/newline-separated
+    // GITHUB_WEBHOOK_SECRET / GITHUB_WEBHOOK_SECRET_FILE entries.
+    const { current: currentSecret, previousSecrets } =
+      await resolveWebhookSecretCandidates(secret);
 
     const matchedSecret = verifyWebhookSignatureWithRotation(
       rawPayloadText,
       currentSecret,
-      previousSecret,
+      previousSecrets,
       signatureHex,
     );
 

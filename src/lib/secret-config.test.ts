@@ -210,7 +210,6 @@ describe("secret-config helper (src/lib/secret-config.ts) (#1893)", () => {
       expect(DEFAULT_SECRET_VARS).toContain("DATABASE_POOL_URL");
       expect(DEFAULT_SECRET_VARS).toContain("GROQ_API_KEY");
       expect(DEFAULT_SECRET_VARS).toContain("GITHUB_WEBHOOK_SECRET");
-      expect(DEFAULT_SECRET_VARS).toContain("GITHUB_WEBHOOK_SECRET_PREVIOUS");
       expect(DEFAULT_SECRET_VARS).toContain("GITHUB_PRIVATE_KEY");
       expect(DEFAULT_SECRET_VARS).toContain("GITHUB_CLIENT_SECRET");
       expect(DEFAULT_SECRET_VARS).toContain("AUTH_SECRET");

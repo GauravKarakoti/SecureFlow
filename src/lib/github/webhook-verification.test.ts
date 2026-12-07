@@ -132,6 +132,23 @@ describe("verifyWebhookSignatureWithRotation", () => {
     );
     expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, wrongHex)).toBeNull();
   });
+
+  it("verifies against multiple fallback previous secrets in array form (#2504)", () => {
+    const oldest = "oldest-secret-in-ring";
+    const oldestHex = parseGithubSignature(sign(BODY, oldest))!;
+    const prevHex = parseGithubSignature(sign(BODY, PREVIOUS_SECRET))!;
+    const currentHex = parseGithubSignature(sign(BODY, SECRET))!;
+
+    expect(
+      verifyWebhookSignatureWithRotation(BODY, SECRET, [PREVIOUS_SECRET, oldest], currentHex),
+    ).toBe("current");
+    expect(
+      verifyWebhookSignatureWithRotation(BODY, SECRET, [PREVIOUS_SECRET, oldest], prevHex),
+    ).toBe("previous");
+    expect(
+      verifyWebhookSignatureWithRotation(BODY, SECRET, [PREVIOUS_SECRET, oldest], oldestHex),
+    ).toBe("previous");
+  });
 });
 
 describe("parseMaxWebhookBytes", () => {

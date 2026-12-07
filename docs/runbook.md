@@ -95,21 +95,22 @@ Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are valid
 
 ### Fix
 
-1. **Rotate Webhook Secret (Zero-Downtime Rotation with `GITHUB_WEBHOOK_SECRET_PREVIOUS` or Grace Period)**:
-   - To rotate the GitHub webhook secret without dropping queued or in-flight deliveries during rollout:
+1. **Rotate Webhook Secret (Zero-Downtime Rotation via Single Secret / Grace Period)**:
+   - To rotate the GitHub webhook secret without adding extra environment variables or dropping queued deliveries during rollout:
      1. Generate a new secret:
         ```bash
         openssl rand -hex 20
         ```
-     2. Pin the existing active secret in `GITHUB_WEBHOOK_SECRET_PREVIOUS="<old_secret>"` and set `GITHUB_WEBHOOK_SECRET="<new_secret>"` in your `.env` or deployment secret store, then redeploy or restart SecureFlow.
-        - _Automatic Redis / single-env alternatives_: Even without `GITHUB_WEBHOOK_SECRET_PREVIOUS`, updating `GITHUB_WEBHOOK_SECRET` automatically preserves the prior secret in Redis with a 24-hour grace period, and comma-separated pinning (`GITHUB_WEBHOOK_SECRET="<new_secret>,<old_secret>"`) is also supported. Using `GITHUB_WEBHOOK_SECRET_PREVIOUS` works across fresh restarts and without Redis.
+     2. Choose either rotation workflow using the existing `GITHUB_WEBHOOK_SECRET` (or `GITHUB_WEBHOOK_SECRET_FILE`):
+        - **Single-variable secret list (multi-replica / Redis-free)**: Set `GITHUB_WEBHOOK_SECRET="<new_secret>,<old_secret>"` (or place one secret per line in `GITHUB_WEBHOOK_SECRET_FILE` when using file-mounted secrets), then redeploy or restart SecureFlow.
+        - **Automatic Redis / in-memory grace period**: Update `GITHUB_WEBHOOK_SECRET="<new_secret>"` directly. SecureFlow detects the change and preserves the previous secret in Redis (`webhook:github:previous_secret`) for a 24-hour grace period.
      3. Update **Webhook Secret** in GitHub App Settings (**General &rarr; Webhook secret**) to `<new_secret>`.
      4. Monitor server logs to verify incoming deliveries (secret values are never logged):
         - Deliveries signed with the active secret log:
           `GitHub webhook signature verified using current secret`.
-        - Deliveries signed with the previous secret log at warning level:
+        - Deliveries signed with a rotated/previous secret log at warning level:
           `GitHub webhook signature verified using previous secret`.
-     5. Once deliveries settle on `current secret` (no remaining `previous secret` logs), remove `GITHUB_WEBHOOK_SECRET_PREVIOUS` in a subsequent deployment.
+     5. If you pinned comma- or newline-separated secrets, remove `<old_secret>` once deliveries settle on `current secret`.
 2. **Synchronize Webhook Secret (Initial Setup / Manual Sync)**:
    - Generate a strong, clean secret if needed:
      ```bash

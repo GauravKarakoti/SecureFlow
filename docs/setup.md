@@ -81,8 +81,6 @@ AI_MODEL="openai/gpt-oss-20b"
 ```env
 GITHUB_APP_ID="123456"
 GITHUB_WEBHOOK_SECRET="your_random_secret"
-# Optional: retain the previous secret briefly during zero-downtime rotation
-# GITHUB_WEBHOOK_SECRET_PREVIOUS="your_previous_secret"
 GITHUB_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
 GITHUB_APP_URL="https://github.com/apps/your-app-name"
 ```

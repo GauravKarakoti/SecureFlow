@@ -2,4 +2,4 @@
 "secureflow": minor
 ---
 
-feat(webhooks): support `GITHUB_WEBHOOK_SECRET_PREVIOUS` (and `GITHUB_WEBHOOK_SECRET_PREVIOUS_FILE`) for zero-downtime GitHub webhook secret rotation with constant-time dual-secret verification and non-secret-leaking logs (#2504).
+feat(webhooks): support zero-downtime GitHub webhook secret rotation without additional environment variables via comma/newline-separated secret rings in `GITHUB_WEBHOOK_SECRET` / `GITHUB_WEBHOOK_SECRET_FILE`, automatic Redis grace-window syncing, constant-time multi-secret verification, and warn-level `previous` audit logging (#2504).

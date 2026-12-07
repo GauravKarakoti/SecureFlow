@@ -112,14 +112,23 @@ export type WebhookSecretMatch = "current" | "previous" | null;
 export function verifyWebhookSignatureWithRotation(
   payload: string | Buffer | Uint8Array,
   currentSecret: string,
-  previousSecret: string | null | undefined,
+  previousSecret: string | readonly string[] | null | undefined,
   signatureHex: string,
 ): WebhookSecretMatch {
   const currentMatched = verifySignature(payload, currentSecret, signatureHex);
-  const trimmedPrevious = previousSecret?.trim();
-  const previousMatched = trimmedPrevious
-    ? verifySignature(payload, trimmedPrevious, signatureHex)
-    : false;
+  const candidates = Array.isArray(previousSecret)
+    ? previousSecret
+    : previousSecret
+      ? [previousSecret]
+      : [];
+
+  let previousMatched = false;
+  for (const candidate of candidates) {
+    const trimmed = typeof candidate === "string" ? candidate.trim() : "";
+    if (trimmed && verifySignature(payload, trimmed, signatureHex)) {
+      previousMatched = true;
+    }
+  }
 
   if (currentMatched) {
     return "current";
@@ -428,6 +437,8 @@ export function admitWebhook(options: {
 }
 
 export {
+  parseWebhookSecretList,
+  resolveWebhookSecretCandidates,
   resolveWebhookSecrets,
   recordWebhookSecretRotation,
   DEFAULT_WEBHOOK_SECRET_GRACE_PERIOD_SECONDS,

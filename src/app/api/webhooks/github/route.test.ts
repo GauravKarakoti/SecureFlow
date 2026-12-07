@@ -248,7 +248,6 @@ describe("GitHub webhook route", () => {
     vi.clearAllMocks();
     resetInMemoryWebhookSecretStore();
     process.env.GITHUB_WEBHOOK_SECRET = SECRET;
-    delete process.env.GITHUB_WEBHOOK_SECRET_PREVIOUS;
     delete process.env.GITHUB_WEBHOOK_MAX_BYTES;
     mockRedisSet.mockResolvedValue("OK");
     mockRedisDel.mockResolvedValue(1);
@@ -397,11 +396,11 @@ describe("GitHub webhook route", () => {
       expect(addWebhookJob).toHaveBeenCalledOnce();
     });
 
-    it("verifies either GITHUB_WEBHOOK_SECRET or GITHUB_WEBHOOK_SECRET_PREVIOUS, logs match without leaking secrets, and rejects invalid signatures (#2504)", async () => {
+    it("verifies comma/newline multi-secret ring in GITHUB_WEBHOOK_SECRET, logs match without leaking secrets, and rejects invalid signatures (#2504)", async () => {
       const currentSecret = "rotated-primary-secret-value";
       const previousSecret = "rotated-previous-secret-value";
-      process.env.GITHUB_WEBHOOK_SECRET = currentSecret;
-      process.env.GITHUB_WEBHOOK_SECRET_PREVIOUS = previousSecret;
+      const olderSecret = "rotated-older-secret-value";
+      process.env.GITHUB_WEBHOOK_SECRET = `${currentSecret}\n${previousSecret},${olderSecret}`;
 
       // 1. Current secret verifies and logs matchedSecret="current" without leaking secrets
       const currentSig =
@@ -421,12 +420,12 @@ describe("GitHub webhook route", () => {
         }),
       );
 
-      // 2. Previous secret verifies and logs usage without leaking secret values
-      const previousSig =
-        "sha256=" + createHmac("sha256", previousSecret).update(minimalPRPayload).digest("hex");
+      // 2. Previous/older secret in ring verifies and logs warning without leaking secret values
+      const olderSig =
+        "sha256=" + createHmac("sha256", olderSecret).update(minimalPRPayload).digest("hex");
       const prevRes = await POST(
         makeRequest(minimalPRPayload, {
-          "x-hub-signature-256": previousSig,
+          "x-hub-signature-256": olderSig,
           "x-github-delivery": "delivery-previous-2504",
         }),
       );
@@ -442,6 +441,7 @@ describe("GitHub webhook route", () => {
       const allLoggedText = JSON.stringify([...logInfoMock.mock.calls, ...logWarnMock.mock.calls]);
       expect(allLoggedText).not.toContain(currentSecret);
       expect(allLoggedText).not.toContain(previousSecret);
+      expect(allLoggedText).not.toContain(olderSecret);
 
       // 3. Invalid signature signed with an unrelated secret is still rejected with 401
       const badSig =

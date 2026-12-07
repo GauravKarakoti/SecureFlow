@@ -54,7 +54,6 @@ const envSchema = z
 
     GITHUB_APP_ID: z.string().min(1, "GITHUB_APP_ID is required"),
     GITHUB_WEBHOOK_SECRET: z.string().min(1, "GITHUB_WEBHOOK_SECRET is required"),
-    GITHUB_WEBHOOK_SECRET_PREVIOUS: z.string().optional(),
     GITHUB_PRIVATE_KEY: privateKeySchema,
     GITHUB_CLIENT_ID: z.string().min(1, "GITHUB_CLIENT_ID is required"),
     GITHUB_CLIENT_SECRET: z.string().min(1, "GITHUB_CLIENT_SECRET is required"),
@@ -225,7 +224,6 @@ const envSchema = z
     DATABASE_POOL_URL_FILE: z.string().optional(),
     GROQ_API_KEY_FILE: z.string().optional(),
     GITHUB_WEBHOOK_SECRET_FILE: z.string().optional(),
-    GITHUB_WEBHOOK_SECRET_PREVIOUS_FILE: z.string().optional(),
     GITHUB_PRIVATE_KEY_FILE: z.string().optional(),
     GITHUB_CLIENT_SECRET_FILE: z.string().optional(),
     AUTH_SECRET_FILE: z.string().optional(),
