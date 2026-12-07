@@ -21,6 +21,8 @@ import { auth } from "@/auth";
 import { authenticateUserOrToken } from "@/lib/auth/api-token";
 import prisma from "@/lib/prisma";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
+import { validateRequest } from "@/lib/middleware/validate";
+import { findingsListQuerySchema } from "@/lib/validation/schemas";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { enqueueScan } from "@/lib/queue/scanQueue";
 import {
@@ -31,12 +33,9 @@ import {
 } from "@/lib/findings/scan-authorization";
 
 import {
-  parseLimit,
   decodeCursor,
   encodeCursor,
   buildCursorWhere,
-  DEFAULT_PAGE_LIMIT,
-  MAX_PAGE_LIMIT,
 } from "@/lib/pagination/cursor";
 import { decryptFindings } from "@/lib/security/finding-encryption";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
@@ -52,20 +51,11 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
   }
   const userId = authRes.userId;
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    throw new AppError("Request body is not valid JSON", 400);
+  const validation = await validateRequest(req, { body: scanRequestSchema }, undefined, NO_STORE);
+  if (!validation.ok) {
+    return validation.response;
   }
-
-  const parsed = scanRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    throw new AppError(
-      `Invalid scan request: ${parsed.error.issues.map((i) => i.message).join(", ")}`,
-      400,
-    );
-  }
+  const parsedData = validation.data.body;
 
   // Scoped to the session user, so a repository belonging to someone else is
   // indistinguishable from one that does not exist — the same shape as
@@ -73,7 +63,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
   // rather than off the request.
   const repository = await loadOwnedRepository(
     prisma.repository as never,
-    parsed.data.repositoryId,
+    parsedData.repositoryId,
     userId,
   );
 
@@ -85,7 +75,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
   const activePolicies = await loadActivePoliciesForUser(prisma as never, userId);
 
   const { jobId, scanJobId } = await enqueueScan(
-    buildScanJobData({ body: parsed.data, repository, userId, activePolicies }),
+    buildScanJobData({ body: parsedData, repository, userId, activePolicies }),
   );
 
   return NextResponse.json(
@@ -115,14 +105,22 @@ const getHandler = withErrorHandler(
     }
     const userId = authRes.userId;
 
-    const { searchParams } = new URL(req.url);
-    const limit = parseLimit(searchParams.get("limit"), DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
-    const cursor = searchParams.get("cursor");
-    const severity = searchParams.get("severity") || undefined;
-    const type = searchParams.get("type") || undefined;
-    const repositoryId = searchParams.get("repositoryId") || undefined;
-    const rawTag = searchParams.get("tag")?.trim().toUpperCase() || undefined;
-    const rawTab = (searchParams.get("tab") || searchParams.get("source"))
+    const queryValidation = await validateRequest(req, { query: findingsListQuerySchema });
+    if (!queryValidation.ok) {
+      return queryValidation.response;
+    }
+
+    const {
+      limit = 20,
+      cursor = null,
+      severity,
+      type,
+      repositoryId,
+      tag: rawTag,
+      tab,
+      source,
+    } = queryValidation.data.query;
+    const rawTab = (tab || source)
       ?.trim()
       .toLowerCase()
       .replace(/-/g, "_");

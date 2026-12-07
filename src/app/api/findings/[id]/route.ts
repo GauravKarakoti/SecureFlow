@@ -15,6 +15,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
+import { validateRequest } from "@/lib/middleware/validate";
+import { findingsPatchBodySchema, idParamsSchema } from "@/lib/validation/schemas";
 import {
   withRateLimit,
   TIERS,
@@ -22,7 +24,7 @@ import {
   secondsUntilReset,
 } from "@/lib/middleware/rate-limit";
 import { checkRateLimitDetailed } from "@/lib/redis";
-import { isTriageStatus, type TriageStatus } from "@/lib/triage/statuses";
+import type { TriageStatus } from "@/lib/triage/statuses";
 import type { FindingSeverity } from "@prisma/client";
 import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
@@ -30,9 +32,6 @@ import { decryptFinding } from "@/lib/security/finding-encryption";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 
 export const dynamic = "force-dynamic";
-
-/** Allowed severity values on the Finding model. */
-const VALID_SEVERITIES = new Set(["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]);
 
 /** Fields selected for every GET response. */
 const FINDING_SELECT = {
@@ -110,11 +109,15 @@ async function findOwnedFinding(id: string, userId: string) {
 // ─── GET ──────────────────────────────────────────────────────────────────────
 
 const getHandler = withErrorHandler(async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> },
 ) {
   const userId = await requireUserId();
-  const { id } = await params;
+  const validation = await validateRequest(req, { params: idParamsSchema }, context);
+  if (!validation.ok) {
+    return validation.response;
+  }
+  const { id } = validation.data.params;
 
   const finding = await findOwnedFinding(id, userId);
   if (!finding) {
@@ -135,19 +138,9 @@ const getHandler = withErrorHandler(async function GET(
 
 // ─── PATCH ────────────────────────────────────────────────────────────────────
 
-/**
- * PATCH body shape.
- * Both fields are optional — a PATCH with only `severity` is valid.
- */
-interface PatchFindingBody {
-  triageStatus?: string;
-  severity?: string;
-  note?: string | null;
-}
-
 const patchHandler = withErrorHandler(async function PATCH(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
+  context: { params: Promise<{ id: string }> },
 ) {
   const userId = await requireUserId();
 
@@ -171,34 +164,16 @@ const patchHandler = withErrorHandler(async function PATCH(
     );
   }
 
-  const { id } = await params;
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    throw new AppError("Request body is not valid JSON", 400);
+  const validation = await validateRequest(
+    req,
+    { params: idParamsSchema, body: findingsPatchBodySchema },
+    context,
+  );
+  if (!validation.ok) {
+    return validation.response;
   }
-
-  const { triageStatus, severity, note } = body as PatchFindingBody;
-
-  // At least one update field must be present
-  if (triageStatus === undefined && severity === undefined) {
-    throw new AppError("At least one of triageStatus or severity must be provided", 400);
-  }
-
-  // Validate triageStatus
-  if (triageStatus !== undefined && !isTriageStatus(triageStatus)) {
-    throw new AppError(
-      `Invalid triageStatus. Allowed values: OPEN, RESOLVED, FALSE_POSITIVE, IGNORED`,
-      400,
-    );
-  }
-
-  // Validate severity
-  if (severity !== undefined && !VALID_SEVERITIES.has(severity)) {
-    throw new AppError(`Invalid severity. Allowed values: CRITICAL, HIGH, MEDIUM, LOW, INFO`, 400);
-  }
+  const { id } = validation.data.params;
+  const { triageStatus, severity, note } = validation.data.body;
 
   // Verify ownership before any mutation
   const existing = await prisma.finding.findFirst({
@@ -272,8 +247,8 @@ const patchHandler = withErrorHandler(async function PATCH(
 // ─── DELETE ───────────────────────────────────────────────────────────────────
 
 const deleteHandler = withErrorHandler(async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> },
 ) {
   const userId = await requireUserId();
 
@@ -297,7 +272,11 @@ const deleteHandler = withErrorHandler(async function DELETE(
     );
   }
 
-  const { id } = await params;
+  const validation = await validateRequest(req, { params: idParamsSchema }, context);
+  if (!validation.ok) {
+    return validation.response;
+  }
+  const { id } = validation.data.params;
 
   const finding = await prisma.finding.findFirst({
     where: {

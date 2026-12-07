@@ -4,6 +4,8 @@ import { DEFAULT_METRICS_TTL_MS, createTtlCache } from "@/lib/metrics/landing-ca
 import { TIERS, withRateLimit } from "@/lib/middleware/rate-limit";
 import { withErrorHandler } from "@/lib/middleware/error-handler";
 import { formatPrometheusMetrics, PROMETHEUS_CONTENT_TYPE } from "@/lib/metrics/prometheus";
+import { validateRequest } from "@/lib/middleware/validate";
+import { metricsLandingQuerySchema } from "@/lib/validation/schemas";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +41,11 @@ export function resetLandingMetricsCache(): void {
 }
 
 async function handler(req: NextRequest): Promise<NextResponse> {
+  const validation = await validateRequest(req, { query: metricsLandingQuerySchema });
+  if (!validation.ok) {
+    return validation.response;
+  }
+
   try {
     // Read before the load, or every response would report a hit — `get()`
     // populates the entry it is being asked about.
@@ -46,7 +53,7 @@ async function handler(req: NextRequest): Promise<NextResponse> {
     const metrics = await metricsCache.get();
 
     const accept = req.headers.get("accept") || "";
-    const format = req.nextUrl?.searchParams?.get("format");
+    const format = validation.data.query.format;
     const wantsPrometheus =
       format === "prometheus" ||
       accept.includes("text/plain") ||

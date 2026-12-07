@@ -6,6 +6,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { withErrorHandler } from "@/lib/middleware/error-handler";
+import { validateRequest } from "@/lib/middleware/validate";
+import { createApiTokenBodySchema } from "@/lib/validation/schemas";
 import { createApiToken, getApiTokens, type CreateApiTokenInput } from "@/lib/actions/settings";
 import { withIdempotencyResponse } from "@/lib/idempotency/idempotency-store";
 
@@ -28,12 +30,11 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: CreateApiTokenInput;
-  try {
-    body = (await req.json()) as CreateApiTokenInput;
-  } catch {
-    return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
+  const validation = await validateRequest(req, { body: createApiTokenBodySchema });
+  if (!validation.ok) {
+    return validation.response;
   }
+  const body = validation.data.body as CreateApiTokenInput;
 
   return withIdempotencyResponse(
     req,

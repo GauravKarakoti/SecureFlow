@@ -166,6 +166,24 @@ interface ApiError {
 }
 ```
 
+### Validation error format (HTTP 400)
+
+Public API routes validate `body`, `query`, and path `params` using `validateRequest()` (`src/lib/middleware/validate.ts`) and shared strict Zod schemas (`src/lib/validation/schemas.ts`). Unexpected/unknown fields are rejected consistently (`code: "unrecognized_keys"`). Validation failures return HTTP `400` with field-level `details`:
+
+```ts
+interface ValidationErrorResponse {
+  success: false;
+  error: "BAD_REQUEST";
+  message: string;
+  details: Array<{
+    location: "body" | "query" | "params";
+    field: string; // e.g. "triageStatus", "days", "extraKey", or "_root"
+    message: string; // scrubbed field-level reason
+    code: string; // Zod issue code or "invalid_json" | "unrecognized_keys"
+  }>;
+}
+```
+
 ### Error code mapping
 
 | HTTP Status | `error`                 | When                                                                 |

@@ -7,23 +7,13 @@ import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { withErrorHandler } from "@/lib/middleware/error-handler";
-import {
-  setFindingStatuses,
-  type FindingTriageTarget,
-  type TriageStatus,
-} from "@/lib/actions/triage";
+import { validateRequest } from "@/lib/middleware/validate";
+import { bulkDismissBodySchema } from "@/lib/validation/schemas";
+import { setFindingStatuses, type TriageStatus } from "@/lib/actions/triage";
 import { withIdempotencyResponse } from "@/lib/idempotency/idempotency-store";
 import { evaluateBulkDismissalBlastRadius } from "@/lib/suppression-rules/scope-guard";
 
 export const dynamic = "force-dynamic";
-
-interface BulkDismissRequestBody {
-  items: FindingTriageTarget[];
-  status?: TriageStatus;
-  reason?: string | null;
-  note?: string | null;
-  expiresAt?: string | null;
-}
 
 export const POST = withErrorHandler(async (req: NextRequest) => {
   const session = await auth();
@@ -32,12 +22,11 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: BulkDismissRequestBody;
-  try {
-    body = (await req.json()) as BulkDismissRequestBody;
-  } catch {
-    return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
+  const validation = await validateRequest(req, { body: bulkDismissBodySchema });
+  if (!validation.ok) {
+    return validation.response;
   }
+  const body = validation.data.body;
 
   const status: TriageStatus = body.status ?? "DISMISSED";
   const scopeCheck = evaluateBulkDismissalBlastRadius({

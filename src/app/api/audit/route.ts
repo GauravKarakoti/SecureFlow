@@ -3,14 +3,13 @@ import { auth } from "@/auth";
 import { authenticateUserOrToken } from "@/lib/auth/api-token";
 import prisma from "@/lib/prisma";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
+import { validateRequest } from "@/lib/middleware/validate";
+import { auditLogQuerySchema } from "@/lib/validation/schemas";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
 import {
-  parseLimit,
   decodeCursor,
   encodeCursor,
   buildCursorWhere,
-  DEFAULT_PAGE_LIMIT,
-  MAX_PAGE_LIMIT,
 } from "@/lib/pagination/cursor";
 
 export const dynamic = "force-dynamic";
@@ -23,12 +22,17 @@ const handler = withErrorHandler(
     }
     const userId = authRes.userId;
 
-    const { searchParams } = new URL(req.url);
-    const limit = parseLimit(searchParams.get("limit"), DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
-    const cursor = searchParams.get("cursor");
-    const action = searchParams.get("action") || undefined;
-    const decision = searchParams.get("decision") || undefined;
-    const search = searchParams.get("search")?.trim() || undefined;
+    const validation = await validateRequest(req, { query: auditLogQuerySchema });
+    if (!validation.ok) {
+      return validation.response;
+    }
+    const {
+      limit = 20,
+      cursor = null,
+      action,
+      decision,
+      search,
+    } = validation.data.query;
 
     const decodedCursor = decodeCursor(cursor);
 

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
-import { LOCALE_COOKIE_NAME, SUPPORTED_LOCALES, isSupportedLocale } from "@/lib/i18n/config";
+import { LOCALE_COOKIE_NAME, SUPPORTED_LOCALES } from "@/lib/i18n/config";
 import { getRequestLocale } from "@/lib/i18n/server";
+import { validateRequest } from "@/lib/middleware/validate";
+import { localePreferenceBodySchema } from "@/lib/validation/schemas";
 
 export const dynamic = "force-dynamic";
 
@@ -21,22 +23,11 @@ export async function GET() {
  * saves `preferredLocale` on their User record so it persists across sessions.
  */
 export async function POST(req: NextRequest) {
-  let body: { locale?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  const validation = await validateRequest(req, { body: localePreferenceBodySchema });
+  if (!validation.ok) {
+    return validation.response;
   }
-
-  const rawLocale = typeof body.locale === "string" ? body.locale.trim().toLowerCase() : "";
-  if (!isSupportedLocale(rawLocale)) {
-    return NextResponse.json(
-      {
-        error: `Unsupported locale. Allowed values: ${SUPPORTED_LOCALES.join(", ")}`,
-      },
-      { status: 400 },
-    );
-  }
+  const rawLocale = validation.data.body.locale;
 
   const session = await auth();
   const userId = session?.user?.id;
