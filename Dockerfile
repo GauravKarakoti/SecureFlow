@@ -14,6 +14,19 @@
 #   4. migrator   — one-shot job that applies DB migrations
 #   5. runner     — minimal non-root execution container
 # ============================================================================
+# Base image digest pinning & how to update:
+#   All Node.js stages below pin `node:22-alpine` by immutable sha256 digest
+#   so builds are bit-for-bit reproducible and immune to mutable tag shifts.
+#
+#   To update the pinned base image digest:
+#     1. Inspect the current multi-arch manifest list digest:
+#          docker buildx imagetools inspect node:22-alpine
+#        (or: docker manifest inspect --verbose node:22-alpine)
+#     2. Copy the top-level manifest list `Digest: sha256:...`.
+#     3. Update every `FROM node:22-alpine@sha256:...` line in this file so all
+#        stages use the exact same digest, then rebuild and run verification:
+#          docker compose build && npm test -- tests/docker-verification.test.ts
+# ============================================================================
 
 
 # ----------------------------------------------------------------------------
@@ -75,9 +88,11 @@ ENV NEXT_PUBLIC_APP_VERSION=${APP_VERSION}
 # would break the runner stage below (it copies from .next/standalone).
 ENV DOCKER_BUILD=true
 
-# Generate the Prisma client and build Next.js.
+# Generate the Prisma client, build Next.js, and strip static source maps
+# before copying into `runner` so deleted .map files never bloat runtime layers.
 # With DOCKER_BUILD=true set above, `next build` produces `.next/standalone`.
-RUN --mount=type=cache,target=/root/.npm npx prisma generate && npx next build
+RUN --mount=type=cache,target=/root/.npm npx prisma generate && npx next build \
+ && find ./.next/static -name "*.map" -type f -delete 2>/dev/null || true
 
 RUN node scripts/bundle-runtime-scripts.mjs
 
@@ -95,17 +110,17 @@ RUN apk update && apk upgrade --no-cache
 WORKDIR /opt/prisma-cli
 RUN --mount=type=cache,target=/root/.npm npm init -y \
  && npm install --omit=dev --ignore-scripts --no-audit --no-fund \
-      dotenv@16.6.1 prisma@7.10.1
+      dotenv@16.6.1 prisma@7.10.1 \
+ && chown -R node:node /opt/prisma-cli
 
 # 4. migrator: one-shot job that applies DB migrations (not shipped in runner)
 FROM prisma-cli AS migrator
 WORKDIR /app
+RUN chown node:node /app
 ENV NODE_PATH=/opt/prisma-cli/node_modules
-COPY prisma ./prisma
-COPY prisma.config.ts ./prisma.config.ts
-COPY --chown=node:node entrypoint.sh ./entrypoint.sh
-RUN chmod +x ./entrypoint.sh
-RUN chown -R node:node /opt/prisma-cli /app
+COPY --chown=node:node prisma ./prisma
+COPY --chown=node:node prisma.config.ts ./prisma.config.ts
+COPY --chown=node:node --chmod=0755 entrypoint.sh ./entrypoint.sh
 USER node
 ENTRYPOINT ["./entrypoint.sh"]
 CMD ["node", "/opt/prisma-cli/node_modules/prisma/build/index.js", "migrate", "deploy"]
@@ -143,9 +158,8 @@ RUN addgroup --system --gid 1001 nodejs \
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 
 # Static assets are NOT bundled in standalone — copy them explicitly.
-# Exclude source maps (*.map) to minimize image footprint and protect code privacy.
+# Source maps (*.map) were already removed in `builder`.
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
-RUN find ./.next/static -name "*.map" -type f -delete 2>/dev/null || true
 
 # Public folder is served as-is by Next.js — also not in standalone.
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
@@ -158,8 +172,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@prisma/client ./nod
 COPY --from=builder --chown=nextjs:nodejs /app/build/scripts ./scripts
 
 # --- Startup script (runs migrations then starts the server) ---------------
-COPY --chown=nextjs:nodejs entrypoint.sh ./entrypoint.sh
-RUN chmod +x ./entrypoint.sh
+COPY --chown=nextjs:nodejs --chmod=0755 entrypoint.sh ./entrypoint.sh
 
 USER nextjs
 

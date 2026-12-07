@@ -110,3 +110,22 @@ pnpm-debug.log*
 
 # Local scratch notes
 NOTES.md
+
+# Non-runtime directories, artifacts, and caches not required by Next.js build
+cli/
+examples/
+load-tests/
+.changeset/
+.devcontainer/
+.husky/
+.idx/
+.vscode/
+CONTRIBUTING.md
+CHANGELOG.md
+CODE_OF_CONDUCT.md
+SECURITY.md
+Money-Heist.pdf
+*.tsbuildinfo
+vitest.config.ts
+vitest.setup*.ts
+playwright*.config.ts

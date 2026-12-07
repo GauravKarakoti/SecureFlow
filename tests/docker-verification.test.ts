@@ -148,6 +148,36 @@ describe("Dockerfile & Container Infrastructure Verification (#1794)", () => {
     expect(content).toContain('if [ "$RUN_MIGRATIONS" = "true" ] || [ "$1" = "migrate" ]; then');
     expect(content).toContain("exec node server.js");
   });
+
+  it("documents how to inspect and update pinned base image digests (#2537)", () => {
+    const content = fs.readFileSync(dockerfilePath, "utf-8");
+    expect(content).toMatch(/docker buildx imagetools inspect node:22-alpine/);
+    expect(content).toMatch(/To update the pinned base image digest/i);
+  });
+
+  it("strips source maps in builder before copying to runner and sets executable perms cleanly (#2537)", () => {
+    const content = fs.readFileSync(dockerfilePath, "utf-8");
+    const runnerIndex = content.indexOf("AS runner");
+    const mapDeleteIndex = content.indexOf('find ./.next/static -name "*.map"');
+    expect(runnerIndex).toBeGreaterThan(-1);
+    expect(mapDeleteIndex).toBeGreaterThan(-1);
+    expect(mapDeleteIndex).toBeLessThan(runnerIndex);
+
+    expect(content).toMatch(
+      /COPY\s+--chown=node:node\s+--chmod=0755\s+entrypoint\.sh\s+\.\/entrypoint\.sh/,
+    );
+    expect(content).toMatch(
+      /COPY\s+--chown=nextjs:nodejs\s+--chmod=0755\s+entrypoint\.sh\s+\.\/entrypoint\.sh/,
+    );
+  });
+
+  it("excludes non-runtime directories and local build artifacts in .dockerignore (#2537)", () => {
+    const content = fs.readFileSync(dockerignorePath, "utf-8");
+    expect(content).toMatch(/^cli\/$/m);
+    expect(content).toMatch(/^examples\/$/m);
+    expect(content).toMatch(/^load-tests\/$/m);
+    expect(content).toMatch(/^\*\.tsbuildinfo$/m);
+  });
 });
 
 describe("Heist Prompt Guard & Message Stream Regression Verification (#1794)", () => {
