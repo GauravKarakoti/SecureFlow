@@ -17,24 +17,24 @@ export interface BackfillAuditChainResult {
   finalHash: string | null;
 }
 
-/**
- * Seals pre-chain AuditLog rows (`entryHash IS NULL`) chronologically using SHA-256
- * hash chaining starting from `AUDIT_LOG_GENESIS_HASH`.
- *
- * - Default mode is `dry-run` (`apply: false`) with zero database mutations.
- * - If unchained legacy rows coexist with already-chained rows, refuses mutation
- *   unless `rechainAll: true` is passed so existing links cannot be silently orphaned.
- */
+function escapeSqlLiteral(val: unknown): string {
+  if (val === null || val === undefined) return "NULL";
+  if (typeof val === "number" && Number.isFinite(val)) return String(val);
+  return `'${String(val).replace(/'/g, "''")}'`;
+}
+
 export async function backfillAuditChain(
   dbClient: any,
   options: BackfillAuditChainOptions = {},
 ): Promise<BackfillAuditChainResult> {
   const apply = options.apply === true;
   const rechainAll = options.rechainAll === true;
+  const concurrency = Math.max(1, Math.min(options.batchSize ?? 25, 100));
 
   const execute = async (tx: any): Promise<BackfillAuditChainResult> => {
     if (apply && typeof tx.$executeRawUnsafe === "function") {
       try {
+        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '5s'`);
         await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${AUDIT_CHAIN_LOCK_KEY})`);
       } catch {
         // Ignore on SQLite or in-memory test clients
@@ -78,7 +78,7 @@ export async function backfillAuditChain(
     }
 
     let previousHash = AUDIT_LOG_GENESIS_HASH;
-    let updatedCount = 0;
+    const pendingUpdates: Array<{ id: any; previousHash: string; entryHash: string }> = [];
 
     for (const row of rows) {
       const entryHash = computeAuditEntryHash({
@@ -92,16 +92,52 @@ export async function backfillAuditChain(
       });
 
       if (row.previousHash !== previousHash || row.entryHash !== entryHash) {
-        if (apply) {
-          await tx.auditLog.update({
-            where: { id: row.id },
-            data: { previousHash, entryHash },
-          });
-        }
-        updatedCount++;
+        pendingUpdates.push({ id: row.id, previousHash, entryHash });
       }
 
       previousHash = entryHash;
+    }
+
+    if (apply && pendingUpdates.length > 0) {
+      const sqlChunkSize = Math.max(50, Math.min(options.batchSize ?? 500, 1000));
+
+      if (typeof tx.$executeRawUnsafe === "function") {
+        for (let i = 0; i < pendingUpdates.length; i += sqlChunkSize) {
+          const chunk = pendingUpdates.slice(i, i + sqlChunkSize);
+          const valuesSql = chunk
+            .map(
+              (u) =>
+                `(${escapeSqlLiteral(u.id)}, ${escapeSqlLiteral(u.previousHash)}, ${escapeSqlLiteral(u.entryHash)})`,
+            )
+            .join(",\n");
+
+          // Adjust table/column names if your Prisma schema uses @@map / @map (e.g. audit_logs / previous_hash)
+          await tx.$executeRawUnsafe(`
+            WITH chain_updates (id, previous_hash, entry_hash) AS (
+              VALUES
+                ${valuesSql}
+            )
+            UPDATE "AuditLog" AS t
+            SET
+              "previousHash" = u.previous_hash,
+              "entryHash" = u.entry_hash
+            FROM chain_updates AS u
+            WHERE t."id" = u.id
+          `);
+        }
+      } else {
+        for (let i = 0; i < pendingUpdates.length; i += concurrency) {
+          const chunk = pendingUpdates.slice(i, i + concurrency);
+          await Promise.all(
+            chunk.map((u) =>
+              tx.auditLog.update({
+                where: { id: u.id },
+                data: { previousHash: u.previousHash, entryHash: u.entryHash },
+              }),
+            ),
+          );
+        }
+      }
     }
 
     return {
@@ -109,13 +145,16 @@ export async function backfillAuditChain(
       totalRows,
       legacyRows,
       existingChainedRows,
-      updatedCount,
+      updatedCount: pendingUpdates.length,
       finalHash: previousHash,
     };
   };
 
   if (apply && typeof dbClient?.$transaction === "function") {
-    return dbClient.$transaction(async (tx: any) => execute(tx));
+    return dbClient.$transaction(async (tx: any) => execute(tx), {
+      maxWait: 15000,
+      timeout: 180000,
+    });
   }
   return execute(dbClient);
 }
