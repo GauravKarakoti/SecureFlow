@@ -591,3 +591,22 @@ export function addedLines(parsed: ParsedPatch): DiffLine[] {
 export function lineAt(parsed: ParsedPatch, number: number): DiffLine | null {
   return parsed.lines.find((line) => line.number === number) ?? null;
 }
+
+import {
+  extractPatchHunkHashes,
+  compareHunkHashes,
+  type HashedDiffHunk,
+  type IncrementalDiffPlan,
+} from "./hunk-cache";
+
+export { extractPatchHunkHashes, compareHunkHashes, type HashedDiffHunk, type IncrementalDiffPlan };
+
+export function buildIncrementalDiffPlan(
+  files: ReadonlyArray<{ filename: string; patch: string }>,
+  previousHashesByFile:
+    | ReadonlyMap<string, readonly string[]>
+    | Readonly<Record<string, readonly string[]>>,
+): IncrementalDiffPlan {
+  const allHunks = files.flatMap((f) => extractPatchHunkHashes(f.filename, f.patch));
+  return compareHunkHashes(allHunks, previousHashesByFile);
+}
