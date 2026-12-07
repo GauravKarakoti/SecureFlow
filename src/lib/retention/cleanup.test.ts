@@ -24,6 +24,7 @@ function createMockPrisma(
   initialData: {
     findings?: MockRow[];
     auditLogs?: MockRow[];
+    webhookEvents?: MockRow[];
     users?: MockRow[];
     repositories?: MockRow[];
     policies?: MockRow[];
@@ -32,6 +33,7 @@ function createMockPrisma(
   const store = {
     findings: [...(initialData.findings ?? [])],
     auditLogs: [...(initialData.auditLogs ?? [])],
+    webhookEvents: [...(initialData.webhookEvents ?? [])],
     users: [...(initialData.users ?? [{ id: "user-1", name: "Operator" }])],
     repositories: [...(initialData.repositories ?? [{ id: "repo-1", name: "Main Repo" }])],
     policies: [...(initialData.policies ?? [{ id: "policy-1", name: "Strict Auth" }])],
@@ -77,6 +79,24 @@ function createMockPrisma(
         const entry = { id: `audit-new-${Date.now()}`, ...args.data, timestamp: NOW };
         store.auditLogs.push(entry);
         return entry;
+      }),
+    },
+    webhookEvent: {
+      count: vi.fn(async (args?: any) => {
+        const lt: Date = args?.where?.createdAt?.lt;
+        return store.webhookEvents.filter((w) => !lt || w.createdAt! < lt).length;
+      }),
+      findMany: vi.fn(async (args?: any) => {
+        const lt: Date = args?.where?.createdAt?.lt;
+        const take: number = args?.take ?? 500;
+        const matched = store.webhookEvents.filter((w) => !lt || w.createdAt! < lt);
+        return matched.slice(0, take).map((w) => ({ id: w.id }));
+      }),
+      deleteMany: vi.fn(async (args?: any) => {
+        const ids: string[] = args?.where?.id?.in ?? [];
+        const initialCount = store.webhookEvents.length;
+        store.webhookEvents = store.webhookEvents.filter((w) => !ids.includes(w.id));
+        return { count: initialCount - store.webhookEvents.length };
       }),
     },
     // Expose stores for asserting user/repo/policy immutability
@@ -268,6 +288,35 @@ describe("Data Retention Cleanup - Engine (cleanupDataRetention)", () => {
       expect(db.users).toEqual(initialUsers);
       expect(db.repositories).toEqual(initialRepos);
       expect(db.policies).toEqual(initialPolicies);
+    });
+
+    it("purges WebhookEvent delivery-ID rows older than configurable WEBHOOK_EVENT_RETENTION_DAYS (#2498)", async () => {
+      // NOW is 2026-08-16T12:00:00Z; 14 days cutoff is 2026-08-02T12:00:00Z
+      const db = createMockPrisma({
+        webhookEvents: [
+          { id: "we-old-1", deliveryId: "del-1", createdAt: new Date("2026-07-10T00:00:00.000Z") },
+          { id: "we-old-2", deliveryId: "del-2", createdAt: new Date("2026-08-01T00:00:00.000Z") },
+          { id: "we-recent", deliveryId: "del-3", createdAt: new Date("2026-08-15T00:00:00.000Z") },
+        ],
+      });
+
+      const dryResult = await cleanupDataRetention(db, {
+        env: { WEBHOOK_EVENT_RETENTION_DAYS: "14" },
+        dryRun: true,
+        now: NOW,
+      });
+      expect(dryResult.enabled).toBe(true);
+      expect(dryResult.webhookEventsEligible).toBe(2);
+      expect(db.store.webhookEvents).toHaveLength(3);
+
+      const appliedResult = await cleanupDataRetention(db, {
+        env: { WEBHOOK_EVENT_RETENTION_DAYS: "14" },
+        dryRun: false,
+        now: NOW,
+      });
+      expect(appliedResult.webhookEventsDeleted).toBe(2);
+      expect(appliedResult.webhookEventRetentionDays).toBe(14);
+      expect(db.store.webhookEvents.map((w) => w.id)).toEqual(["we-recent"]);
     });
   });
 });

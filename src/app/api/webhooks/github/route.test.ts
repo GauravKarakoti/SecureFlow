@@ -690,6 +690,39 @@ describe("GitHub webhook route", () => {
         where: { deliveryId: "delivery-enqueue-fail", processedAt: null },
       });
     });
+
+    it("stores processed delivery ID once and short-circuits redelivered events with 200 without creating a second scan (#2498)", async () => {
+      const seenDeliveryIds = new Set<string>();
+      mockRedisSet.mockRejectedValue(new Error("Redis disabled"));
+      mockPrismaWebhookEvent.create.mockImplementation(async (args: any) => {
+        const id = args?.data?.deliveryId;
+        if (seenDeliveryIds.has(id)) {
+          throw Object.assign(new Error("Unique constraint failed on deliveryId"), {
+            code: "P2002",
+          });
+        }
+        seenDeliveryIds.add(id);
+        return { id: "we-persisted", deliveryId: id };
+      });
+
+      const firstRes = await POST(
+        makeRequest(minimalPRPayload, { "x-github-delivery": "delivery-idempotent-2498" }),
+      );
+      expect(firstRes.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledTimes(1);
+      expect(seenDeliveryIds.has("delivery-idempotent-2498")).toBe(true);
+
+      const redeliveryRes = await POST(
+        makeRequest(minimalPRPayload, { "x-github-delivery": "delivery-idempotent-2498" }),
+      );
+      expect(redeliveryRes.status).toBe(200);
+      expect(await redeliveryRes.json()).toEqual({
+        status: "duplicate",
+        message: "Duplicate webhook delivery ignored",
+        deliveryId: "delivery-idempotent-2498",
+      });
+      expect(addWebhookJob).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("payload parsing (#562)", () => {
