@@ -70,6 +70,7 @@ import {
   renderScanReportWithBaseOwners,
   renderCleanScanComment,
   renderUnscannedFilesSection,
+  loadPreviouslyNotifiedCriticalFingerprints,
   SECUREFLOW_COMMENT_MARKER,
   type ScanReportFinding,
 } from "@/lib/github/scan-report";
@@ -1615,7 +1616,24 @@ export async function runPullRequestScan({
       );
 
       const scanTime = new Date().toISOString();
-      const summaryInput = (findings: ScanReportFinding[]) => ({
+      let previouslyNotifiedCriticalFingerprints: Set<string> | undefined;
+      if (dbRepo && pullRequest?.id != null) {
+        try {
+          previouslyNotifiedCriticalFingerprints = await loadPreviouslyNotifiedCriticalFingerprints(
+            prisma,
+            pullRequest.id,
+            enrichedFindings,
+          );
+        } catch (err) {
+          log.warn(
+            `[WORKER] Failed to look up prior CRITICAL findings for mention deduplication: ${sanitize(
+              err instanceof Error ? err.message : String(err),
+            )}`,
+          );
+        }
+      }
+
+      const summaryInput = (findings: ScanReportFinding[], includeCriticalMentions = true) => ({
         findings,
         totalFindings: enrichedFindings.length,
         inlineCount: inlineComments.length,
@@ -1630,6 +1648,13 @@ export async function runPullRequestScan({
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         activePresets: scanResult.activePresets,
         defaultSkippedCount: scanResult.defaultSkippedCount,
+        ...(includeCriticalMentions
+          ? {
+              prAuthor: pullRequest?.user?.login,
+              allFindings: enrichedFindings,
+              previouslyNotifiedCriticalFingerprints,
+            }
+          : {}),
       });
 
       // Try to post the anchored findings as an inline review. If that fails
@@ -1644,7 +1669,7 @@ export async function runPullRequestScan({
             repo: repository.name,
             pullNumber: pullRequest.number,
             commitId: pullRequest.head?.sha,
-            body: renderScanReportSummary(summaryInput(summaryFindings)),
+            body: renderScanReportSummary(summaryInput(summaryFindings, false)),
             comments: inlineComments,
           });
           inlinePosted = reviewResult.success;

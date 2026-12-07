@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   SECUREFLOW_COMMENT_MARKER,
+  loadPreviouslyNotifiedCriticalFingerprints,
   renderCleanScanComment,
+  renderCriticalAttentionNotice,
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
   toBlockquote,
@@ -410,5 +412,179 @@ describe("renderScanReportSummary", () => {
     expect(body).toContain("Partial scan completed");
     expect(body).toContain("`src/huge.ts` (oversized)");
     expect(body).toContain("`src/partial.ts` (truncated)");
+  });
+});
+
+describe("critical finding attention mentions (#2497)", () => {
+  const base = { owner: "example", repo: "project", baseRef: "base-sha" };
+
+  it("mentions PR author and affected CODEOWNERS when a CRITICAL finding exists", async () => {
+    const getContent = vi.fn().mockResolvedValue({
+      data: ["src/auth/* @example/sec-team @alice ops@example.test", "src/other/* @bob"].join("\n"),
+    });
+
+    const criticalFinding = finding({
+      severity: "CRITICAL",
+      fileLocation: "src/auth/login.ts",
+      fingerprint: "fp-crit-1",
+    });
+    const lowFinding = finding({
+      severity: "LOW",
+      fileLocation: "src/other/helper.ts",
+      fingerprint: "fp-low-1",
+    });
+
+    const body = await renderScanReportWithBaseOwners(
+      { rest: { repos: { getContent } } },
+      base,
+      {
+        findings: [lowFinding],
+        allFindings: [criticalFinding, lowFinding],
+        totalFindings: 2,
+        inlineCount: 1,
+        prAuthor: "alice",
+      },
+      ["src/auth/login.ts"],
+    );
+
+    expect(body).toContain("Critical Finding Alert");
+    expect(body).toContain("@alice");
+    expect(body).toContain("@example/sec-team");
+    // Email entries are not converted to @mentions and unaffected file owners (@bob) are excluded.
+    expect(body).not.toContain("@ops@example.test");
+    expect(body).not.toContain("immediate attention — @alice, @example/sec-team, @bob");
+    // Deduplicated @alice (PR author + CODEOWNERS match).
+    const alertLine = body.split("\n").find((line) => line.includes("Critical Finding Alert"));
+    expect(alertLine?.match(/@alice/g)).toHaveLength(1);
+  });
+
+  it("still mentions the PR author when CODEOWNERS is missing (404)", async () => {
+    const getContent = vi.fn().mockRejectedValue({ status: 404 });
+
+    const body = await renderScanReportWithBaseOwners(
+      { rest: { repos: { getContent } } },
+      base,
+      {
+        findings: [finding({ severity: "CRITICAL", fingerprint: "fp-crit-1" })],
+        totalFindings: 1,
+        inlineCount: 0,
+        prAuthor: "pr-owner",
+      },
+      [],
+    );
+
+    expect(body).toContain("Critical Finding Alert");
+    expect(body).toContain("@pr-owner");
+  });
+
+  it("omits mentions when no CRITICAL finding exists", async () => {
+    const getContent = vi.fn().mockResolvedValue({
+      data: "*.ts @example/sec-team @alice",
+    });
+
+    const body = await renderScanReportWithBaseOwners(
+      { rest: { repos: { getContent } } },
+      base,
+      {
+        findings: [
+          finding({ severity: "HIGH", fingerprint: "fp-high-1" }),
+          finding({ severity: "MEDIUM", fingerprint: "fp-med-1" }),
+        ],
+        totalFindings: 2,
+        inlineCount: 0,
+        prAuthor: "pr-owner",
+      },
+      [],
+    );
+
+    expect(body).not.toContain("Critical Finding Alert");
+    expect(body).not.toContain("@pr-owner");
+    expect(body).not.toContain("immediate attention");
+  });
+
+  it("does not repeat mentions on rescan of the same CRITICAL finding", () => {
+    const criticalFinding = finding({
+      severity: "CRITICAL",
+      fileLocation: "src/auth/login.ts",
+      fingerprint: "fp-crit-1",
+    });
+
+    const firstScanNotice = renderCriticalAttentionNotice({
+      findings: [criticalFinding],
+      prAuthor: "pr-owner",
+      ownership: {
+        byPath: new Map([["src/auth/login.ts", ["@sec-team"]]]),
+        inlinePaths: [],
+      },
+      previouslyNotifiedCriticalFingerprints: new Set(),
+    });
+    expect(firstScanNotice).toContain("@pr-owner");
+    expect(firstScanNotice).toContain("@sec-team");
+
+    const rescanNotice = renderCriticalAttentionNotice({
+      findings: [criticalFinding],
+      prAuthor: "pr-owner",
+      ownership: {
+        byPath: new Map([["src/auth/login.ts", ["@sec-team"]]]),
+        inlinePaths: [],
+      },
+      previouslyNotifiedCriticalFingerprints: new Set(["fp-crit-1"]),
+    });
+    expect(rescanNotice).toBe("");
+
+    const newCriticalNotice = renderCriticalAttentionNotice({
+      findings: [
+        criticalFinding,
+        finding({
+          severity: "CRITICAL",
+          fileLocation: "src/payments/charge.ts",
+          fingerprint: "fp-crit-2",
+        }),
+      ],
+      prAuthor: "pr-owner",
+      ownership: {
+        byPath: new Map([
+          ["src/auth/login.ts", ["@sec-team"]],
+          ["src/payments/charge.ts", ["@payments-team"]],
+        ]),
+        inlinePaths: [],
+      },
+      previouslyNotifiedCriticalFingerprints: new Set(["fp-crit-1"]),
+    });
+    expect(newCriticalNotice).toContain("@pr-owner");
+    expect(newCriticalNotice).toContain("@payments-team");
+    expect(newCriticalNotice).not.toContain("@sec-team");
+  });
+
+  it("loads previously reported CRITICAL finding fingerprints for a PR only when CRITICAL findings exist", async () => {
+    const findMany = vi
+      .fn()
+      .mockResolvedValue([
+        { fingerprint: "fp-crit-1" },
+        { fingerprint: null },
+        { fingerprint: "" },
+      ]);
+
+    const nonCriticalResult = await loadPreviouslyNotifiedCriticalFingerprints(
+      { finding: { findMany } },
+      12345,
+      [finding({ severity: "HIGH", fingerprint: "fp-high-1" })],
+    );
+    expect(nonCriticalResult).toBeUndefined();
+    expect(findMany).not.toHaveBeenCalled();
+
+    const criticalResult = await loadPreviouslyNotifiedCriticalFingerprints(
+      { finding: { findMany } },
+      12345,
+      [finding({ severity: "CRITICAL", fingerprint: "fp-crit-1" })],
+    );
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        severity: "CRITICAL",
+        scanResult: { pullRequest: { githubId: 12345n } },
+      },
+      select: { fingerprint: true },
+    });
+    expect(criticalResult).toEqual(new Set(["fp-crit-1"]));
   });
 });
