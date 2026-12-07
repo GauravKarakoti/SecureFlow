@@ -165,6 +165,19 @@ describe("src/ai/model-config.ts (Configurable Remediation & Explanation Models)
       }).toThrowError(/AI_MODEL cannot be empty/);
     });
 
+    it("resolves GROQ_MODEL for groq provider and rejects invalid GROQ_MODEL (#2494)", () => {
+      expect(
+        validateAiConfig({ AI_PROVIDER: "groq", GROQ_MODEL: "llama-3.3-70b-versatile" }),
+      ).toMatchObject({
+        provider: "groq",
+        model: "llama-3.3-70b-versatile",
+      });
+
+      expect(() => {
+        validateAiConfig({ AI_PROVIDER: "groq", GROQ_MODEL: "not valid!" });
+      }).toThrowError(/Invalid GROQ_MODEL/);
+    });
+
     it("rejects malformed AI_BASE_URL with clear descriptive error message", () => {
       expect(() => {
         validateAiConfig({ AI_BASE_URL: "not-a-valid-url" });

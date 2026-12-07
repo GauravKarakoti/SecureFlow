@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidGroqModelName } from "./scanner/detection-limits";
 import {
   DEFAULT_SECRET_VARS,
   resolveFileSecrets,
@@ -156,6 +157,26 @@ const envSchema = z
       .refine((val) => val === undefined || val.trim().length > 0, {
         message: "AI_MODEL cannot be empty if specified",
       }),
+    GROQ_MODEL: z
+      .string()
+      .optional()
+      .refine((val) => val === undefined || isValidGroqModelName(val), {
+        message:
+          "GROQ_MODEL must be a valid model identifier (e.g. openai/gpt-oss-20b or llama-3.3-70b-versatile)",
+      }),
+    GROQ_FALLBACK_MODELS: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const parts = val.split(",").map((part) => part.trim());
+          return parts.every((part) => part.length > 0 && isValidGroqModelName(part));
+        },
+        {
+          message: "GROQ_FALLBACK_MODELS must be a comma-separated list of valid model identifiers",
+        },
+      ),
     AI_MODEL_NAME: z.string().optional(),
     AI_BASE_URL: z
       .string()

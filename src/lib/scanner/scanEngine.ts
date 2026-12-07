@@ -219,6 +219,7 @@ export interface ScanJobResult {
   isPartial?: boolean;
   timedOut?: boolean;
   deterministicOnly?: boolean;
+  modelUsed?: string | null;
   tokensUsed?: {
     promptTokens: number;
     completionTokens: number;
@@ -546,6 +547,7 @@ export async function processScanJob(
     scannedFiles: 0,
   };
   const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+  let scanModelUsed: string | null = null;
 
   const cachedFindings = await getCachedScan(cacheKey);
   if (cachedFindings) {
@@ -736,6 +738,10 @@ export async function processScanJob(
               }
             }
 
+            const chunkModelUsed = (scanner as { lastModelUsed?: string | null }).lastModelUsed;
+            if (!deterministicOnly && chunkModelUsed) {
+              scanModelUsed = chunkModelUsed;
+            }
             const chunkUsage = (
               scanner as {
                 lastTokenUsage?: {
@@ -1847,6 +1853,7 @@ export async function processScanJob(
           decision,
           scoredFindings: activeFindings,
           findingsToPersist,
+          modelUsed: scanModelUsed,
         }),
       });
 
@@ -2036,6 +2043,7 @@ export async function processScanJob(
     isPartial: budgetExceeded || allSkippedFiles.length > 0,
     timedOut: budgetExceeded,
     deterministicOnly,
+    modelUsed: scanModelUsed,
     tokensUsed: scanTokens,
     reusedFromCache,
     hunkHashes,

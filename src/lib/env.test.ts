@@ -350,4 +350,65 @@ describe("environment validation (src/lib/env.ts)", () => {
       }
     });
   });
+
+  describe("Groq model validation (#2494)", () => {
+    it("allows unset GROQ_MODEL and GROQ_FALLBACK_MODELS to keep default behavior", () => {
+      const parsed = validateEnv(validEnv);
+      expect(parsed.GROQ_MODEL).toBeUndefined();
+      expect(parsed.GROQ_FALLBACK_MODELS).toBeUndefined();
+    });
+
+    it("accepts valid GROQ_MODEL and comma-separated GROQ_FALLBACK_MODELS", () => {
+      const parsed = validateEnv({
+        ...validEnv,
+        GROQ_MODEL: "llama-3.3-70b-versatile",
+        GROQ_FALLBACK_MODELS: "openai/gpt-oss-120b, qwen/qwen3.6-27b",
+      });
+      expect(parsed.GROQ_MODEL).toBe("llama-3.3-70b-versatile");
+      expect(parsed.GROQ_FALLBACK_MODELS).toBe("openai/gpt-oss-120b, qwen/qwen3.6-27b");
+    });
+
+    it("fails fast on empty or invalid GROQ_MODEL with a clear message", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          GROQ_MODEL: "",
+        }),
+      ).toThrowError(/GROQ_MODEL must be a valid model identifier/);
+
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          GROQ_MODEL: "invalid model name!",
+        }),
+      ).toThrowError(/GROQ_MODEL must be a valid model identifier/);
+
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          GROQ_MODEL: "https://evil.example.test/model",
+        }),
+      ).toThrowError(/GROQ_MODEL must be a valid model identifier/);
+    });
+
+    it("fails fast on invalid entries in GROQ_FALLBACK_MODELS", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          GROQ_FALLBACK_MODELS: "llama-3.3-70b-versatile, , openai/gpt-oss-120b",
+        }),
+      ).toThrowError(
+        /GROQ_FALLBACK_MODELS must be a comma-separated list of valid model identifiers/,
+      );
+
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          GROQ_FALLBACK_MODELS: "bad model,openai/gpt-oss-120b",
+        }),
+      ).toThrowError(
+        /GROQ_FALLBACK_MODELS must be a comma-separated list of valid model identifiers/,
+      );
+    });
+  });
 });

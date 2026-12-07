@@ -302,6 +302,7 @@ model ScanResult {
   riskScore      Int
   policyDecision PolicyDecision @default(REVIEW)
   scanType       String         @default("PR")
+  modelUsed      String?
   createdAt      DateTime       @default(now())
 
   @@index([pullRequestId])
