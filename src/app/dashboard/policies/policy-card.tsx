@@ -20,10 +20,20 @@ import {
   ScanLine,
   History,
   Edit3,
+  Trash2,
   ExternalLink,
   CheckCircle2,
   PauseCircle,
+  Loader2,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
@@ -43,7 +53,9 @@ export function PolicyCard({
   guidance,
   canToggle: canToggleProp,
   canEdit: canEditProp,
+  isBuiltIn = true,
   toggleAction,
+  deleteAction,
 }: any) {
   const policyGuidance = resolvePolicyGuidance({ name: title, helpUrl, guidance });
   const effectiveHelpUrl = helpUrl || policyGuidance.helpUrl;
@@ -71,6 +83,8 @@ export function PolicyCard({
   const t = useTranslations("policies");
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   /**
    * Send the state the user asked for.
@@ -101,6 +115,35 @@ export function PolicyCard({
         });
       }
     });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteAction || !canEdit || isBuiltIn) return;
+    setIsDeleting(true);
+    try {
+      const result = await deleteAction({ templateId: id });
+      if (!result?.ok) {
+        toast({
+          variant: "destructive",
+          title: "Delete failed",
+          description: result?.error ?? "The policy could not be deleted.",
+        });
+        return;
+      }
+      toast({
+        title: "Policy deleted",
+        description: `Deleted "${title}".`,
+      });
+      setIsDeleteOpen(false);
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Delete failed",
+        description: err?.message ?? "The policy could not be deleted.",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -286,8 +329,61 @@ export function PolicyCard({
             <History className="w-3.5 h-3.5 mr-1" />
             {t("history")}
           </Button>
+          {!isBuiltIn && canEdit && typeof deleteAction === "function" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-10 min-h-[44px] min-w-[44px] px-3 text-[11px] uppercase font-mono tracking-wider text-red-400 hover:bg-red-500/10 hover:text-red-300"
+              onClick={() => setIsDeleteOpen(true)}
+              aria-label={`Delete ${title}`}
+              data-testid={`delete-policy-${id}`}
+            >
+              <Trash2 className="w-3.5 h-3.5 mr-1" />
+              Delete
+            </Button>
+          )}
         </div>
       </CardFooter>
+
+      <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
+        <DialogContent
+          data-testid={`confirm-delete-dialog-${id}`}
+          className="w-[calc(100vw-2rem)] max-w-md bg-zinc-950 border border-white/10 text-white"
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-lg text-red-400">
+              <Trash2 className="w-5 h-5" />
+              Delete Policy
+            </DialogTitle>
+            <DialogDescription className="text-zinc-400">
+              Are you sure you want to delete <strong className="text-white">{title}</strong>? This
+              action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsDeleteOpen(false)}
+              disabled={isDeleting}
+              className="border-white/10 hover:bg-white/5"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              data-testid={`confirm-delete-policy-${id}`}
+              className="gap-2"
+            >
+              {isDeleting && <Loader2 className="w-4 h-4 animate-spin" />}
+              Confirm Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <PolicyEditModal
         policyId={id}

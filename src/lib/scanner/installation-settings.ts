@@ -17,6 +17,8 @@ import {
   type GateConfig,
   type GateLevel,
   DEFAULT_GATE_CONFIG,
+  DEFAULT_SKIP_LABEL,
+  DEFAULT_SKIP_LABELS,
   parseGateLevel,
   isAuthorSkipped,
 } from "./gate-config";
@@ -347,11 +349,14 @@ export function buildEffectiveGateConfig(
         ? repoOverrides.skipLabelEnabled
         : true;
 
+  const repoSkipLabelTrimmed = repoOverrides?.skipLabel?.trim();
   const effectiveSkipLabels =
     repoConfig?.skipLabels && repoConfig.skipLabels.length > 0
       ? repoConfig.skipLabels
-      : repoOverrides?.skipLabel?.trim()
-        ? [repoOverrides.skipLabel.trim()]
+      : repoSkipLabelTrimmed
+        ? repoSkipLabelTrimmed.toLowerCase() === DEFAULT_SKIP_LABEL
+          ? [...DEFAULT_SKIP_LABELS]
+          : [repoSkipLabelTrimmed]
         : undefined;
 
   return {

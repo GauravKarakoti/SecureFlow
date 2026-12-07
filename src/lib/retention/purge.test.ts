@@ -228,6 +228,35 @@ describe("runRetention — targeting and cutoffs", () => {
     expect(where.timestamp.lt.toISOString()).toBe("2026-08-06T00:00:00.000Z");
   });
 
+  it("purges WebhookEvent delivery IDs using default 30d and configurable WEBHOOK_EVENT_RETENTION_DAYS (#2498)", async () => {
+    const { db, raw, tables } = makeClient({ webhookEvent: ids("we", 4) });
+
+    const defaultReport = await runRetention(db, {
+      dryRun: false,
+      now: NOW,
+      env: {},
+      only: ["webhookEvent"],
+    });
+    expect(defaultReport.outcomes[0]).toMatchObject({
+      target: "webhookEvent",
+      retentionDays: 30,
+      affected: 4,
+    });
+    expect(tables.webhookEvent).toHaveLength(0);
+    const defaultWhere = (raw.webhookEvent.findMany.mock.calls[0][0] as any).where;
+    expect(defaultWhere.createdAt.lt.toISOString()).toBe("2026-07-17T00:00:00.000Z");
+
+    const custom = makeClient({ webhookEvent: ids("we-custom", 2) });
+    await runRetention(custom.db, {
+      dryRun: false,
+      now: NOW,
+      env: { WEBHOOK_EVENT_RETENTION_DAYS: "7" },
+      only: ["webhookEvent"],
+    });
+    const customWhere = (custom.raw.webhookEvent.findMany.mock.calls[0][0] as any).where;
+    expect(customWhere.createdAt.lt.toISOString()).toBe("2026-08-09T00:00:00.000Z");
+  });
+
   it("skips the open-triage lookup when findings are not in scope", async () => {
     const { db, raw } = makeClient({ auditLog: ids("a", 1) });
 

@@ -13,9 +13,11 @@ import { invalidatePolicyCache } from "@/lib/policies/policy-cache";
 import { can } from "@/lib/auth/permissions";
 import {
   createPolicySchema,
+  deletePolicySchema,
   editPolicySchema,
   rollbackPolicySchema,
 } from "@/lib/policies/versioning";
+import { isBuiltInPolicyName } from "@/lib/policies/built-in";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 /**
@@ -283,6 +285,89 @@ export async function createPolicy(input: unknown): Promise<CreatePolicyResult> 
     }
     console.error("[Policies] Failed to create policy:", err?.message || err);
     return { ok: false, error: "Failed to create policy. Please try again." };
+  }
+}
+
+export interface DeletePolicyResult {
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Delete a custom policy template (and its cascaded toggles/versions) and log to AuditLog (#2506).
+ * Built-in policy templates cannot be deleted; they can only be toggled or edited.
+ */
+export async function deletePolicy(input: unknown): Promise<DeletePolicyResult> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { ok: false, error: "Your session has expired. Sign in again to delete policies." };
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
+    return {
+      ok: false,
+      error: "Permission denied: You do not have permission to delete policies.",
+    };
+  }
+  const userId = session.user.id;
+
+  const parsed = deletePolicySchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message || "Invalid delete request." };
+  }
+
+  const { templateId } = parsed.data;
+
+  try {
+    await prisma.$transaction(async (tx: any) => {
+      const template = await tx.policyTemplate.findUnique({
+        where: { id: templateId },
+        select: { id: true, name: true, severity: true },
+      });
+
+      if (!template) {
+        throw new Error("POLICY_NOT_FOUND");
+      }
+
+      if (isBuiltInPolicyName(template.name)) {
+        throw new Error("CANNOT_DELETE_BUILTIN");
+      }
+
+      await tx.policyTemplate.delete({
+        where: { id: templateId },
+      });
+
+      if (tx.auditLog && typeof tx.auditLog.create === "function") {
+        await tx.auditLog.create({
+          data: sanitizeAuditLogInput({
+            userId,
+            action: "POLICY_DELETE",
+            resource: `policy:${template.name}`,
+            decision: "DELETED",
+            metadata: {
+              policyTemplateId: template.id,
+              policyName: template.name,
+              severity: template.severity,
+            },
+          }),
+        });
+      }
+    });
+
+    revalidatePath("/dashboard/policies");
+    revalidatePath("/dashboard/audit");
+    await invalidatePolicyCache(userId);
+
+    return { ok: true };
+  } catch (err: any) {
+    if (err?.message === "POLICY_NOT_FOUND") {
+      return { ok: false, error: "That policy no longer exists." };
+    }
+    if (err?.message === "CANNOT_DELETE_BUILTIN") {
+      return { ok: false, error: "Built-in policy templates cannot be deleted." };
+    }
+    console.error("[Policies] Failed to delete policy:", err?.message || err);
+    return { ok: false, error: "Failed to delete policy. Please try again." };
   }
 }
 

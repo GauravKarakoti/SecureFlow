@@ -84,9 +84,9 @@ app:
         - ALL
     readOnlyRootFilesystem: false
 
-  # Pod Disruption Budget for zero-downtime cluster maintenance
+  # Pod Disruption Budget for zero-downtime cluster maintenance (disabled by default; enable via values.yaml)
   podDisruptionBudget:
-    enabled: true
+    enabled: false
     minAvailable: 1
     # maxUnavailable: 1
 
@@ -243,9 +243,9 @@ worker:
       requests:
         nvidia.com/gpu: 1
 
-  # Pod Disruption Budget for zero-downtime cluster maintenance & worker availability
+  # Pod Disruption Budget for zero-downtime cluster maintenance & worker availability (disabled by default; enable via values.yaml)
   podDisruptionBudget:
-    enabled: true
+    enabled: false
     minAvailable: 1
     # maxUnavailable: 1
 
@@ -628,7 +628,24 @@ networkPolicy:
   # strictly to app, worker, migration-job, and retention-cronjob pods,
   # and restrict worker egress to DNS, same-release DB/Redis, and explicitly
   # whitelisted external API endpoints.
+  # When enabled, workers (and app pods via appEgress) allow only DNS, same-release
+  # in-cluster DB/Redis, and explicitly configured DB, GitHub, and Groq destinations.
   enabled: false
+  # Restrict Next.js app pod egress to DNS, DB/Redis, and configured GitHub/Groq endpoints
+  appEgress:
+    enabled: true
+    extraEgressRules: []
+  # Shared service-scoped egress destinations applied to worker-egress and app-egress when configured
+  egress:
+    # External PostgreSQL/database CIDRs (supports private VPC subnets when postgresql.enabled: false)
+    dbCIDRs: []
+    dbPorts: [5432]
+    # GitHub API / OAuth public IPv4 CIDRs
+    githubCIDRs: []
+    githubPorts: [443]
+    # Groq AI inference API public IPv4 CIDRs
+    groqCIDRs: []
+    groqPorts: [443]
   # When enabled, workers allow only DNS, same-release in-cluster DB/Redis,
   # and these explicit public IPv4 destinations. Empty = no external egress.
   workerEgress:

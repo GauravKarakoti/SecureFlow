@@ -28,8 +28,10 @@ import { env } from "@/lib/env";
 import prisma from "@/lib/prisma";
 import { withSpan, injectTraceContext } from "@/lib/tracing";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
 import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
 import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
+import { parseIssueCommentRescanPayload } from "@/lib/github/rescan-command";
 
 /**
  * GitHub webhook ingest (#562, #1534).
@@ -504,6 +506,26 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       }
     }
 
+    if (event === "issue_comment") {
+      const rescanCommand = parseIssueCommentRescanPayload(parsed.payload);
+      if (!rescanCommand) {
+        log.info("issue_comment ignored (not a PR /secureflow rescan command)");
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: "issue_comment",
+          action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
+          repository: (parsed.payload as any)?.repository?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
+        });
+        return NextResponse.json(
+          { message: "Comment does not trigger SecureFlow rescan", deliveryId, correlationId },
+          { status: 200 },
+        );
+      }
+      span.setAttribute("secureflow.pr_number", rescanCommand.prNumber);
+    }
+
     // 8. Delegate to the queue.
     //
     // The job ID is derived from the delivery ID so BullMQ collapses a replayed
@@ -532,6 +554,17 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       }
       if (action) {
         span.setAttribute("secureflow.action", action);
+      }
+      if (
+        event === "pull_request" &&
+        repo?.full_name &&
+        typeof pr?.number === "number" &&
+        typeof pr?.head?.sha === "string" &&
+        ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"].includes(
+          action,
+        )
+      ) {
+        await recordLatestPullRequestHead(repo.full_name, pr.number, pr.head.sha);
       }
     }
 

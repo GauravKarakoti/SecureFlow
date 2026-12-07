@@ -690,6 +690,39 @@ describe("GitHub webhook route", () => {
         where: { deliveryId: "delivery-enqueue-fail", processedAt: null },
       });
     });
+
+    it("stores processed delivery ID once and short-circuits redelivered events with 200 without creating a second scan (#2498)", async () => {
+      const seenDeliveryIds = new Set<string>();
+      mockRedisSet.mockRejectedValue(new Error("Redis disabled"));
+      mockPrismaWebhookEvent.create.mockImplementation(async (args: any) => {
+        const id = args?.data?.deliveryId;
+        if (seenDeliveryIds.has(id)) {
+          throw Object.assign(new Error("Unique constraint failed on deliveryId"), {
+            code: "P2002",
+          });
+        }
+        seenDeliveryIds.add(id);
+        return { id: "we-persisted", deliveryId: id };
+      });
+
+      const firstRes = await POST(
+        makeRequest(minimalPRPayload, { "x-github-delivery": "delivery-idempotent-2498" }),
+      );
+      expect(firstRes.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledTimes(1);
+      expect(seenDeliveryIds.has("delivery-idempotent-2498")).toBe(true);
+
+      const redeliveryRes = await POST(
+        makeRequest(minimalPRPayload, { "x-github-delivery": "delivery-idempotent-2498" }),
+      );
+      expect(redeliveryRes.status).toBe(200);
+      expect(await redeliveryRes.json()).toEqual({
+        status: "duplicate",
+        message: "Duplicate webhook delivery ignored",
+        deliveryId: "delivery-idempotent-2498",
+      });
+      expect(addWebhookJob).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("payload parsing (#562)", () => {
@@ -1510,5 +1543,67 @@ describe("GitHub webhook route", () => {
         );
       },
     );
+  });
+
+  describe("issue_comment /secureflow rescan pre-filtering (#2500)", () => {
+    it("enqueues a job for PR issue_comment created with /secureflow rescan", async () => {
+      const payload = JSON.stringify({
+        action: "created",
+        issue: {
+          number: 88,
+          pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+        },
+        comment: { id: 901, body: "/secureflow rescan", user: { login: "alice", type: "User" } },
+        repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+        installation: { id: 111 },
+      });
+
+      const res = await POST(makeRequest(payload, {}, "issue_comment"));
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        "plain issue without pull_request",
+        {
+          action: "created",
+          issue: { number: 88 },
+          comment: { id: 902, body: "/secureflow rescan", user: { login: "alice" } },
+          repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "unrelated comment body",
+        {
+          action: "created",
+          issue: {
+            number: 88,
+            pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+          },
+          comment: { id: 903, body: "LGTM!", user: { login: "alice" } },
+          repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "edited action",
+        {
+          action: "edited",
+          issue: {
+            number: 88,
+            pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+          },
+          comment: { id: 904, body: "/secureflow rescan", user: { login: "alice" } },
+          repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+          installation: { id: 111 },
+        },
+      ],
+    ])("acknowledges with 200 without enqueuing for %s", async (_label, bodyObj) => {
+      const res = await POST(makeRequest(JSON.stringify(bodyObj), {}, "issue_comment"));
+      expect(res.status).toBe(200);
+      expect(addWebhookJob).not.toHaveBeenCalled();
+    });
   });
 });

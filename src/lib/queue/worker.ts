@@ -40,6 +40,12 @@ import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from
 import { scanner } from "@/lib/armor/scanner";
 import { processScanJob } from "@/lib/scanner/scanEngine";
 import { applyYamlBlockingSeverity, formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
+import {
+  assertLatestPullRequestHead,
+  getLatestPullRequestHeadSync,
+  markSupersededPullRequestFindings,
+  SupersededScanError,
+} from "@/lib/scanner/pull-request-head";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { iq } from "@/lib/armor/iq";
@@ -64,6 +70,7 @@ import {
   renderScanReportWithBaseOwners,
   renderCleanScanComment,
   renderUnscannedFilesSection,
+  loadPreviouslyNotifiedCriticalFingerprints,
   SECUREFLOW_COMMENT_MARKER,
   type ScanReportFinding,
 } from "@/lib/github/scan-report";
@@ -90,6 +97,10 @@ import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { isSecureFlowCheckRun, isSecureFlowCheckSuite } from "@/lib/github/webhook-verification";
 import { releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
 import { handlePullRequestSynchronize } from "@/lib/sbom/pull-request-manifests";
+import {
+  handleIssueCommentRescan,
+  parseIssueCommentRescanPayload,
+} from "@/lib/github/rescan-command";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { encryptFinding } from "@/lib/security/finding-encryption";
 import { severityBadge, toStoredSeverity, totalRiskScore } from "@/lib/severity";
@@ -501,6 +512,69 @@ export function getCommentableLines(patch: string): Set<number> {
   return commentableLineNumbers(parseUnifiedPatch(patch));
 }
 
+async function resolveSkipActorInfo(
+  octokit: any,
+  args: {
+    owner: string;
+    repo: string;
+    prNumber: number;
+    matchedSkipLabel: string | null;
+    payload: any;
+    pullRequest: any;
+  },
+): Promise<{ actor: string | null; labelAppliedAt: string | null }> {
+  const fallbackActor =
+    (typeof args.payload?.sender?.login === "string" && args.payload.sender.login.trim()) ||
+    (typeof args.pullRequest?.user?.login === "string" && args.pullRequest.user.login.trim()) ||
+    null;
+
+  if (!args.matchedSkipLabel) {
+    return { actor: fallbackActor, labelAppliedAt: null };
+  }
+
+  const targetLabel = args.matchedSkipLabel.trim().toLowerCase();
+  const payloadLabelName =
+    typeof args.payload?.label?.name === "string"
+      ? args.payload.label.name.trim().toLowerCase()
+      : "";
+  if (args.payload?.action === "labeled" && payloadLabelName === targetLabel) {
+    return {
+      actor: fallbackActor,
+      labelAppliedAt: new Date().toISOString(),
+    };
+  }
+
+  try {
+    const listEvents = octokit?.rest?.issues?.listEvents;
+    if (typeof listEvents === "function") {
+      const response = await listEvents({
+        owner: args.owner,
+        repo: args.repo,
+        issue_number: args.prNumber,
+        per_page: 100,
+      });
+      const events = Array.isArray(response?.data) ? response.data : [];
+      for (let i = events.length - 1; i >= 0; i--) {
+        const evt = events[i];
+        const evtLabel =
+          typeof evt?.label?.name === "string" ? evt.label.name.trim().toLowerCase() : "";
+        if (evt?.event === "labeled" && evtLabel === targetLabel) {
+          const eventActor =
+            typeof evt?.actor?.login === "string" && evt.actor.login.trim()
+              ? evt.actor.login.trim()
+              : fallbackActor;
+          const eventTime = typeof evt?.created_at === "string" ? evt.created_at : null;
+          return { actor: eventActor, labelAppliedAt: eventTime };
+        }
+      }
+    }
+  } catch {
+    // Non-blocking: fall back to webhook sender / PR author if GitHub events lookup fails
+  }
+
+  return { actor: fallbackActor, labelAppliedAt: null };
+}
+
 /**
  * Lease on the per-PR scan lock, renewed by a heartbeat while the scan runs.
  *
@@ -549,9 +623,16 @@ export async function runPullRequestScan({
   isRerun = false,
   checkRunId,
   parentContext,
-}: RunPullRequestScanParams): Promise<{ dbRepoId?: string; dbPrId?: string }> {
+}: RunPullRequestScanParams): Promise<{
+  dbRepoId?: string;
+  dbPrId?: string;
+  superseded?: boolean;
+}> {
   let dbRepoId: string | undefined;
   let dbPrId: string | undefined;
+  const expectedHeadSha =
+    typeof pullRequest?.head?.sha === "string" ? pullRequest.head.sha : undefined;
+  let octokitRef: any = null;
 
   // Enforce per-installation concurrency limit (#1980)
   const installationId = installation?.id ? String(installation.id) : undefined;
@@ -590,6 +671,30 @@ export async function runPullRequestScan({
   const assertExecution = () => {
     if (inFlightScan.interrupted) throw new ScanInterruptedError();
     if (lockHeartbeat.lost) throw new ScanLeaseLostError();
+    if (expectedHeadSha && repository?.full_name && pullRequest?.number) {
+      const trackedSha = getLatestPullRequestHeadSync(repository.full_name, pullRequest.number);
+      if (trackedSha && trackedSha !== expectedHeadSha) {
+        throw new SupersededScanError(
+          `Scan for commit ${expectedHeadSha} superseded by newer commit ${trackedSha}`,
+          { expectedSha: expectedHeadSha, latestSha: trackedSha },
+        );
+      }
+    }
+  };
+  const assertLatestHead = async () => {
+    assertExecution();
+    if (!expectedHeadSha || !repository?.full_name || !pullRequest?.number) return;
+    await assertLatestPullRequestHead({
+      repositoryFullName: repository.full_name,
+      prNumber: pullRequest.number,
+      expectedSha: expectedHeadSha,
+      redis: redis as any,
+      db: prisma as any,
+      fetchPullRequest:
+        typeof octokitRef?.rest?.pulls?.get === "function"
+          ? (coordinates) => octokitRef.rest.pulls.get(coordinates)
+          : undefined,
+    });
   };
   const scanTrackingId = `pr-scan:${repository.full_name}:${pullRequest.number}:${deliveryId || job.id || Date.now()}`;
   const inFlightScan: ActiveScan = {
@@ -641,6 +746,7 @@ export async function runPullRequestScan({
       }
     }
     registerInFlightScan(inFlightScan);
+    await assertLatestHead();
     if (shouldScanPullRequestManifests(event, action)) {
       // Never throws (it logs and returns), so a manifest problem cannot
       // fail the code scan below. SBOM jobs are keyed by head SHA and file,
@@ -723,6 +829,8 @@ export async function runPullRequestScan({
       ...(customOctokit ? { Octokit: customOctokit } : {}),
     });
     const octokit = await appClient.getInstallationOctokit(installation.id);
+    octokitRef = octokit;
+    await assertLatestHead();
 
     // Load base-branch gate configuration early to check skipDrafts and skipAuthors (#1982)
     let gateConfig = await loadTrustedGateConfig(octokit as unknown as IgnoreConfigClient, {
@@ -802,7 +910,7 @@ export async function runPullRequestScan({
       );
 
       try {
-        assertExecution();
+        await assertLatestHead();
         await postScanSkippedCheckRun(octokit as any, {
           owner: repository.owner.login,
           repo: repository.name,
@@ -835,6 +943,57 @@ export async function runPullRequestScan({
           reasonCode,
           error: skipReason,
         });
+      }
+
+      if (typeof (prisma as any)?.auditLog?.create === "function") {
+        try {
+          const skippedAt = new Date();
+          const { actor: skipActor, labelAppliedAt } = await resolveSkipActorInfo(octokit, {
+            owner: repository.owner.login,
+            repo: repository.name,
+            prNumber: pullRequest.number,
+            matchedSkipLabel,
+            payload,
+            pullRequest,
+          });
+          const auditAction = isDraftSkipped
+            ? "PR Scan Skipped (Draft)"
+            : matchedSkipLabel
+              ? "PR Scan Skipped (Label Bypass)"
+              : "PR Scan Skipped (Author)";
+
+          await (prisma as any).auditLog.create({
+            data: {
+              ...sanitizeAuditLogInput({
+                userId: dbRepo?.userId ?? null,
+                action: auditAction,
+                resource: `${repository.full_name}#${pullRequest.number}`,
+                decision: "SKIPPED",
+                metadata: {
+                  correlationId,
+                  deliveryId,
+                  reasonCode,
+                  reason: skipReason,
+                  headSha: pullRequest.head?.sha,
+                  actor: skipActor ?? "unknown",
+                  skippedAt: skippedAt.toISOString(),
+                  ...(matchedSkipLabel
+                    ? {
+                        label: matchedSkipLabel,
+                        labelAppliedBy: skipActor ?? "unknown",
+                        ...(labelAppliedAt ? { labelAppliedAt } : {}),
+                      }
+                    : {}),
+                  ...(isDraftSkipped ? { isDraft: true } : {}),
+                  ...(isSkippedAuthor && authorLogin ? { prAuthor: authorLogin } : {}),
+                },
+              }),
+              timestamp: skippedAt,
+            },
+          });
+        } catch (auditErr) {
+          log.warn("[Worker] Failed to record PR skip in Vault Logs:", auditErr);
+        }
       }
 
       return { dbRepoId: dbRepo?.id };
@@ -878,7 +1037,7 @@ export async function runPullRequestScan({
             `[Worker] Pausing scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)}: monthly token budget exhausted (${budgetStatus.usedTokens}/${budgetStatus.budget})`,
           );
           try {
-            assertExecution();
+            await assertLatestHead();
             await postScanSkippedCheckRun(octokit as any, {
               owner: repository.owner.login,
               repo: repository.name,
@@ -1103,7 +1262,7 @@ export async function runPullRequestScan({
       `Evaluating **${fileChanges.length}** changed files. Please wait while the AI analyzes the code for potential vulnerabilities...` +
       (coverageNotice ? `\n\n${coverageNotice}` : "");
 
-    assertExecution();
+    await assertLatestHead();
 
     const pendingComment = await upsertSecureFlowComment(octokit, {
       owner: repository.owner.login,
@@ -1138,6 +1297,8 @@ export async function runPullRequestScan({
     // ScanResult, so letting the engine do the same would duplicate all four
     // (#747). It also requests the AI explanations itself, below, so the
     // engine must not request them first.
+    await assertLatestHead();
+
     const scanResult = await withSpan(
       "scan.execute",
       async (span) => {
@@ -1237,6 +1398,7 @@ export async function runPullRequestScan({
     // spend) nor re-posted as a PR comment on every re-scan.
     // When monthly token budget is exhausted in deterministic-only mode (#2135),
     // skip AI explanation calls and retain masked deterministic descriptions/guidance.
+    await assertLatestHead();
     const enrichedFindings = deterministicOnlyMode
       ? activeFindings.map((finding: any) => ({
           ...finding,
@@ -1254,6 +1416,7 @@ export async function runPullRequestScan({
           activeFindings,
           AI_EXPLANATION_CONCURRENCY,
           async (finding: any) => {
+            await assertLatestHead();
             const aiResponse = await withSpan(
               "llm.request",
               async (span) => {
@@ -1381,7 +1544,7 @@ export async function runPullRequestScan({
         span.setAttribute("secureflow.decision", String(decision));
         span.setAttribute("secureflow.findings_count", activeFindings.length);
 
-        assertExecution();
+        await assertLatestHead();
 
         const checkRunResult = await postScanCheckRun(octokit as any, {
           owner: repository.owner.login,
@@ -1463,7 +1626,24 @@ export async function runPullRequestScan({
       );
 
       const scanTime = new Date().toISOString();
-      const summaryInput = (findings: ScanReportFinding[]) => ({
+      let previouslyNotifiedCriticalFingerprints: Set<string> | undefined;
+      if (dbRepo && pullRequest?.id != null) {
+        try {
+          previouslyNotifiedCriticalFingerprints = await loadPreviouslyNotifiedCriticalFingerprints(
+            prisma,
+            pullRequest.id,
+            enrichedFindings,
+          );
+        } catch (err) {
+          log.warn(
+            `[WORKER] Failed to look up prior CRITICAL findings for mention deduplication: ${sanitize(
+              err instanceof Error ? err.message : String(err),
+            )}`,
+          );
+        }
+      }
+
+      const summaryInput = (findings: ScanReportFinding[], includeCriticalMentions = true) => ({
         findings,
         totalFindings: enrichedFindings.length,
         inlineCount: inlineComments.length,
@@ -1478,6 +1658,13 @@ export async function runPullRequestScan({
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         activePresets: scanResult.activePresets,
         defaultSkippedCount: scanResult.defaultSkippedCount,
+        ...(includeCriticalMentions
+          ? {
+              prAuthor: pullRequest?.user?.login,
+              allFindings: enrichedFindings,
+              previouslyNotifiedCriticalFingerprints,
+            }
+          : {}),
       });
 
       // Try to post the anchored findings as an inline review. If that fails
@@ -1486,13 +1673,13 @@ export async function runPullRequestScan({
       let inlinePosted = false;
       if (inlineComments.length > 0) {
         try {
-          assertExecution();
+          await assertLatestHead();
           const reviewResult = await postSuggestedChangesReview(octokit, {
             owner: repository.owner.login,
             repo: repository.name,
             pullNumber: pullRequest.number,
             commitId: pullRequest.head?.sha,
-            body: renderScanReportSummary(summaryInput(summaryFindings)),
+            body: renderScanReportSummary(summaryInput(summaryFindings, false)),
             comments: inlineComments,
           });
           inlinePosted = reviewResult.success;
@@ -1505,7 +1692,7 @@ export async function runPullRequestScan({
         }
       }
 
-      assertExecution();
+      await assertLatestHead();
 
       const yamlConfigErrorNotice =
         scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
@@ -1603,7 +1790,7 @@ export async function runPullRequestScan({
             .join("\n\n") || undefined,
       });
 
-      assertExecution();
+      await assertLatestHead();
 
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
@@ -1648,7 +1835,7 @@ export async function runPullRequestScan({
             .join("\n\n") || undefined,
       });
 
-      assertExecution();
+      await assertLatestHead();
 
       await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
@@ -1660,6 +1847,7 @@ export async function runPullRequestScan({
     }
 
     if (dbRepo) {
+      await assertLatestHead();
       // Authorship is written on both halves. `create` is the obvious one;
       // `update` is what matters more right now, because every row this
       // worker has already written has `authorLogin = NULL`, and
@@ -1719,7 +1907,7 @@ export async function runPullRequestScan({
               }
             : gateConfig;
 
-          assertExecution();
+          await assertLatestHead();
 
           return await prisma.scanResult.create({
             data: {
@@ -1774,6 +1962,17 @@ export async function runPullRequestScan({
       }).catch((err: any) => {
         log.warn(
           `[WORKER] Failed to auto-resolve fixed findings: ${sanitize(err?.message || String(err))}`,
+        );
+      });
+
+      await markSupersededPullRequestFindings({
+        db: prisma as any,
+        pullRequestId: dbPr.id,
+        latestHeadSha: pullRequest.head?.sha,
+        excludeScanResultId: (persistedScanRecord as any)?.id,
+      }).catch((err: any) => {
+        log.warn(
+          `[WORKER] Failed to mark superseded PR findings: ${sanitize(err?.message || String(err))}`,
         );
       });
 
@@ -1932,7 +2131,43 @@ export async function runPullRequestScan({
       });
     }
   } catch (err: any) {
-    assertExecution();
+    let activeErr = err;
+    try {
+      assertExecution();
+    } catch (executionErr: any) {
+      if (
+        executionErr?.name === "SupersededScanError" ||
+        executionErr instanceof SupersededScanError
+      ) {
+        activeErr = executionErr;
+      } else {
+        throw executionErr;
+      }
+    }
+    if (activeErr?.name === "SupersededScanError" || activeErr instanceof SupersededScanError) {
+      log.info(
+        `[Worker] Scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)} (${sanitize(expectedHeadSha || "unknown")}) superseded by newer commit; skipping publish and persistence.`,
+      );
+      if (expectedHeadSha) {
+        await markSupersededPullRequestFindings({
+          db: prisma as any,
+          pullRequestId: dbPrId,
+          staleHeadSha: expectedHeadSha,
+        }).catch(() => {});
+      }
+      if (deliveryId) {
+        await recordWebhookDelivery({
+          deliveryId,
+          eventType: event || "pull_request",
+          action: action ?? null,
+          repository: repository?.full_name ?? null,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.SUPERSEDED_SCAN,
+          error: activeErr?.message || "Scan superseded by newer commit",
+        });
+      }
+      return { dbRepoId, dbPrId, superseded: true };
+    }
     if (err instanceof DelayedError || err?.name === "ScanLeaseLostError") throw err;
     if (deliveryId) {
       await recordWebhookDelivery({
@@ -2769,6 +3004,47 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         payload: payload as any,
         installationId: installation.id,
       });
+    } else if (event === "issue_comment") {
+      const parsedComment = parseIssueCommentRescanPayload(payload);
+      if (!parsedComment) {
+        log.info("[Worker] issue_comment ignored (not a PR /secureflow rescan command)");
+        return;
+      }
+
+      const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+      const appClient = new App({
+        appId,
+        privateKey,
+        ...(customOctokit ? { Octokit: customOctokit } : {}),
+      });
+      const octokit = await appClient.getInstallationOctokit(Number(parsedComment.installationId));
+
+      const rescanResult = await handleIssueCommentRescan({
+        payload,
+        deliveryId: deliveryId ?? undefined,
+        correlationId,
+        log,
+        octokit,
+        prismaClient: prisma,
+        triggerScan: (fullPr) =>
+          runPullRequestScan({
+            job,
+            payload: { ...payload, pull_request: fullPr },
+            pullRequest: fullPr,
+            repository,
+            installation,
+            event,
+            action,
+            deliveryId: deliveryId ?? undefined,
+            correlationId,
+            log,
+            isRerun: true,
+            parentContext,
+          }),
+      });
+
+      if (rescanResult.dbRepoId) dbRepoId = rescanResult.dbRepoId;
+      if (rescanResult.dbPrId) dbPrId = rescanResult.dbPrId;
     }
 
     resolvedDbRepoId = dbRepoId;
@@ -3161,7 +3437,11 @@ worker.on("failed", async (job: Job | undefined, err: Error) => {
 
     // After DLQ routing, so a slow GitHub call can never delay the DLQ entry.
     // A stale execution must not overwrite its successor with an error check.
-    if (err.name !== "ScanLeaseLostError" && err.name !== "ScanInterruptedError") {
+    if (
+      err.name !== "ScanLeaseLostError" &&
+      err.name !== "ScanInterruptedError" &&
+      err.name !== "SupersededScanError"
+    ) {
       await postScanFailureCheck(job.data, correlationId);
     }
   } else {

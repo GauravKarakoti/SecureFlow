@@ -1,4 +1,4 @@
-import { severityBadge } from "@/lib/severity";
+import { parseSeverity, severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
@@ -32,6 +32,7 @@ export const MAX_PR_COMMENT_BYTES = 65_536;
 
 export interface ScanReportFinding {
   id?: string;
+  fingerprint?: string | null;
   severity: unknown;
   type: string;
   fileLocation: string;
@@ -129,6 +130,58 @@ export interface ScanReportSummaryInput {
     byPath: ReadonlyMap<string, readonly string[]>;
     inlinePaths: readonly string[];
   };
+  /** GitHub login of the pull request author for CRITICAL finding notices. */
+  prAuthor?: string | null;
+  /** Full set of active findings (including inline ones) for CRITICAL notice checks. */
+  allFindings?: readonly ScanReportFinding[];
+  /** Fingerprints of CRITICAL findings already notified on prior scans of this PR. */
+  previouslyNotifiedCriticalFingerprints?: ReadonlySet<string>;
+}
+
+export interface PriorCriticalFindingLookupClient {
+  finding?: {
+    findMany?: (args: {
+      where: {
+        severity: "CRITICAL";
+        scanResult: { pullRequest: { githubId: bigint } };
+      };
+      select: { fingerprint: true };
+    }) => Promise<ReadonlyArray<{ fingerprint?: string | null }>>;
+  };
+}
+
+/**
+ * Look up fingerprints of CRITICAL findings already reported on earlier scans
+ * of this pull request so rescans do not re-ping authors or CODEOWNERS.
+ */
+export async function loadPreviouslyNotifiedCriticalFingerprints(
+  prismaClient: PriorCriticalFindingLookupClient | null | undefined,
+  pullRequestGithubId: number | bigint | null | undefined,
+  findings: readonly ScanReportFinding[],
+): Promise<Set<string> | undefined> {
+  const hasCritical = findings.some((finding) => parseSeverity(finding.severity) === "CRITICAL");
+  if (!hasCritical || pullRequestGithubId == null) return undefined;
+
+  const findMany = prismaClient?.finding?.findMany;
+  if (typeof findMany !== "function") return undefined;
+
+  const rows = await findMany({
+    where: {
+      severity: "CRITICAL",
+      scanResult: {
+        pullRequest: {
+          githubId: BigInt(pullRequestGithubId),
+        },
+      },
+    },
+    select: { fingerprint: true },
+  });
+
+  return new Set(
+    rows
+      .map((row) => row.fingerprint)
+      .filter((fp): fp is string => typeof fp === "string" && fp.length > 0),
+  );
 }
 
 /**
@@ -295,6 +348,73 @@ function renderOwnershipSummary(
   return body;
 }
 
+/**
+ * Render a short high-visibility alert mentioning the PR author and affected
+ * CODEOWNERS when at least one unnotified CRITICAL finding is present.
+ */
+export function renderCriticalAttentionNotice({
+  findings,
+  allFindings,
+  ownership,
+  prAuthor,
+  previouslyNotifiedCriticalFingerprints,
+}: Pick<
+  ScanReportSummaryInput,
+  "findings" | "allFindings" | "ownership" | "prAuthor" | "previouslyNotifiedCriticalFingerprints"
+>): string {
+  const candidates = allFindings ?? findings;
+  const criticalFindings = candidates.filter(
+    (finding) => parseSeverity(finding.severity) === "CRITICAL",
+  );
+  if (criticalFindings.length === 0) return "";
+
+  const unnotifiedCritical = previouslyNotifiedCriticalFingerprints
+    ? criticalFindings.filter(
+        (finding) =>
+          !finding.fingerprint || !previouslyNotifiedCriticalFingerprints.has(finding.fingerprint),
+      )
+    : criticalFindings;
+  if (unnotifiedCritical.length === 0) return "";
+
+  const mentions: string[] = [];
+  const seen = new Set<string>();
+  const addHandle = (raw: string | null | undefined) => {
+    const trimmed = raw?.trim();
+    if (!trimmed || /\s/.test(trimmed)) return;
+    const bare = trimmed.replace(/^@+/, "");
+    if (!bare) return;
+    const mention = `@${bare}`;
+    const key = mention.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      mentions.push(mention);
+    }
+  };
+
+  addHandle(prAuthor);
+
+  if (ownership) {
+    for (const finding of unnotifiedCritical) {
+      const fileOwners = ownership.byPath.get(finding.fileLocation) ?? [];
+      for (const owner of fileOwners) {
+        // CODEOWNERS entries starting with @ are GitHub user/team handles.
+        if (owner.trim().startsWith("@")) {
+          addHandle(owner);
+        }
+      }
+    }
+  }
+
+  if (mentions.length === 0) return "";
+
+  const countLabel =
+    unnotifiedCritical.length === 1
+      ? "1 CRITICAL finding requires"
+      : `${unnotifiedCritical.length} CRITICAL findings require`;
+
+  return `> 🚨 **Critical Finding Alert:** ${countLabel} immediate attention — ${mentions.join(", ")}.\n\n`;
+}
+
 export function renderScanReportSummary({
   findings,
   totalFindings,
@@ -314,6 +434,9 @@ export function renderScanReportSummary({
   unscannedFiles = [],
   override,
   ownership,
+  prAuthor,
+  allFindings,
+  previouslyNotifiedCriticalFingerprints,
 }: ScanReportSummaryInput): string {
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
   let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
@@ -334,6 +457,14 @@ export function renderScanReportSummary({
   }
 
   body += `⚠️ Detected **${totalFindings}** potential issues matching your code policies. Please review them before merging.\n\n`;
+
+  body += renderCriticalAttentionNotice({
+    findings,
+    allFindings,
+    ownership,
+    prAuthor,
+    previouslyNotifiedCriticalFingerprints,
+  });
 
   body += renderUnscannedFilesSection(unscannedFiles);
 
@@ -485,7 +616,11 @@ export async function renderScanReportWithBaseOwners(
   const rules = await loadBaseCodeOwners(client, base);
   if (!rules) return renderScanReportSummary(input);
 
-  const paths = new Set([...input.findings.map((finding) => finding.fileLocation), ...inlinePaths]);
+  const paths = new Set([
+    ...input.findings.map((finding) => finding.fileLocation),
+    ...(input.allFindings ?? []).map((finding) => finding.fileLocation),
+    ...inlinePaths,
+  ]);
   const byPath = new Map([...paths].map((path) => [path, ownersForPath(rules, path)]));
   const annotated = renderScanReportSummary({ ...input, ownership: { byPath, inlinePaths } });
   // Keep the existing report usable if the optional labels exceed the GitHub body limit.

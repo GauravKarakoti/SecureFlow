@@ -27,7 +27,12 @@ import {
 import { App } from "octokit";
 import { logger } from "@/lib/logger";
 import { postScanCheckRun } from "./check-run";
-import { assertCurrentPullRequestHead } from "./pull-request-head";
+import {
+  assertCurrentPullRequestHead,
+  getLatestPullRequestHeadSync,
+  markSupersededPullRequestFindings,
+  SupersededScanError,
+} from "./pull-request-head";
 import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
 import {
   allocateScanPhaseBudget,
@@ -304,7 +309,18 @@ export async function processScanJob(
   });
   const octokit = await appClient.getInstallationOctokit(parseInstallationId(installationId));
 
+  const assertTrackedHead = () => {
+    if (!headSha || !repositoryFullName || !prNumber || prNumber <= 0) return;
+    const latestTrackedSha = getLatestPullRequestHeadSync(repositoryFullName, prNumber);
+    if (latestTrackedSha && latestTrackedSha !== headSha) {
+      throw new SupersededScanError(
+        `Scan for commit ${headSha} superseded by newer commit ${latestTrackedSha}`,
+        { expectedSha: headSha, latestSha: latestTrackedSha },
+      );
+    }
+  };
   const assertCurrentHead = async () => {
+    assertTrackedHead();
     const { owner, repo } = splitRepositoryFullName(repositoryFullName);
     await assertCurrentPullRequestHead(
       (coordinates) => octokit.rest.pulls.get(coordinates),
@@ -313,6 +329,7 @@ export async function processScanJob(
     );
   };
   options.assertExecution?.();
+  assertTrackedHead();
   if (report || persist) await assertCurrentHead();
 
   let repositoryGateConfig: GateConfig = { ...DEFAULT_GATE_CONFIG };
@@ -695,6 +712,8 @@ export async function processScanJob(
 
       for (const group of fileGroups) {
         for (let i = 0; i < group.files.length; i += CHUNK_SIZE) {
+          options.assertExecution?.();
+          assertTrackedHead();
           const chunk = group.files.slice(i, i + CHUNK_SIZE);
 
           if (budgetExceeded || Date.now() - scanStartedAt >= timeoutBudgetMs) {
@@ -1438,6 +1457,8 @@ export async function processScanJob(
   const enrichedFindings: EnrichedScanFinding[] = [];
 
   for (let i = 0; i < activeFindings.length; i += AI_ENRICHMENT_CONCURRENCY) {
+    options.assertExecution?.();
+    assertTrackedHead();
     const batch = activeFindings.slice(i, i + AI_ENRICHMENT_CONCURRENCY);
 
     const batchResults = await Promise.all(
@@ -1604,6 +1625,7 @@ export async function processScanJob(
       }
 
       options.assertExecution?.();
+      assertTrackedHead();
       await postScanCheckRun(octokit as any, {
         owner,
         repo,
@@ -1792,6 +1814,7 @@ export async function processScanJob(
         });
 
         options.assertExecution?.();
+        assertTrackedHead();
         await upsertSecureFlowComment(octokit, {
           owner,
           repo,
@@ -1818,6 +1841,9 @@ export async function processScanJob(
         }
       }
     } catch (err) {
+      if (err instanceof SupersededScanError || (err as Error)?.name === "SupersededScanError") {
+        throw err;
+      }
       options.assertExecution?.();
       log.error(`[ScanEngine] Failed to post to GitHub:`, {
         error: err instanceof Error ? err.message : String(err),
@@ -1862,6 +1888,7 @@ export async function processScanJob(
         : repositoryGateConfig;
 
       options.assertExecution?.();
+      assertTrackedHead();
       createdScanResult = await prisma.scanResult.create({
         data: scanResultCreateData({
           pullRequestId: dbPr.id,
@@ -1872,6 +1899,16 @@ export async function processScanJob(
           scoredFindings: activeFindings,
           findingsToPersist,
         }),
+      });
+      await markSupersededPullRequestFindings({
+        db: prisma as any,
+        pullRequestId: dbPr.id,
+        latestHeadSha: headSha,
+        excludeScanResultId: createdScanResult?.id,
+      }).catch((err) => {
+        log.warn("[ScanEngine] Failed to mark superseded PR findings:", {
+          error: err instanceof Error ? err.message : String(err),
+        });
       });
 
       if (
@@ -1953,6 +1990,9 @@ export async function processScanJob(
         });
       }
     } catch (err) {
+      if (err instanceof SupersededScanError || (err as Error)?.name === "SupersededScanError") {
+        throw err;
+      }
       options.assertExecution?.();
       persistenceError = err instanceof Error ? err.message : String(err);
       log.error(`[ScanEngine] Failed to persist results:`, { error: persistenceError });
