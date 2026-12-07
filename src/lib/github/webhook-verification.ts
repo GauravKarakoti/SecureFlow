@@ -24,6 +24,7 @@ export const TRACKED_EVENTS = [
   "branch_protection_rule",
   "check_run",
   "check_suite",
+  "issue_comment",
 ] as const;
 
 export type TrackedEvent = (typeof TRACKED_EVENTS)[number];
