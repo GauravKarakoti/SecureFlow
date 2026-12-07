@@ -14,6 +14,8 @@ export interface WebhookJobData {
   correlationId?: string;
   /** Durable ScanJob ID persisted in Postgres before returning 202 (#2402). */
   scanJobId?: string;
+  /** Pre-created GitHub Check Run ID created upon webhook acceptance (#2553). */
+  checkRunId?: number;
   /** OpenTelemetry W3C trace context carrier for distributed trace propagation (#1897). */
   traceContext?: Record<string, string>;
   /**

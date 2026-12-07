@@ -2,6 +2,7 @@ import { checkRunConclusion } from "./scan-persistence";
 import { parseSeverity, storedSeverityRank } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { batchCheckAnnotations } from "@/lib/github/check-annotation-batcher";
+import { extractGitHubRetryAfterMs, isGitHubApiRateLimitError } from "@/lib/github/throttling";
 
 /** Branch protection matches on this exact name. Do not rename. */
 export const SCAN_CHECK_NAME = "SecureFlow Scan";
@@ -399,6 +400,127 @@ export function buildSkippedCheckRunOutput(reason: string): {
   };
 }
 
+export type ScanStage = "queued" | "fetching_diff" | "analyzing" | "finalizing";
+
+export function buildQueuedCheckRunOutput(summary?: string): {
+  title: string;
+  summary: string;
+} {
+  return {
+    title: "Scan queued",
+    summary: truncateCheckText(
+      maskFindingText(
+        summary ??
+          "SecureFlow has queued this pull request and will begin security scanning shortly.",
+      ),
+      MAX_CHECK_RUN_SUMMARY_CHARS,
+    ),
+  };
+}
+
+export function buildInProgressCheckRunOutput(
+  stage: Exclude<ScanStage, "queued"> = "analyzing",
+  options?: { filesCount?: number; title?: string; summary?: string },
+): {
+  title: string;
+  summary: string;
+} {
+  let defaultTitle = "Security scan in progress";
+  let defaultSummary = "Evaluating code changes for security issues...";
+
+  if (stage === "fetching_diff") {
+    defaultTitle = "Fetching PR diff";
+    defaultSummary = "Loading security policies and fetching changed files from GitHub...";
+  } else if (stage === "analyzing") {
+    defaultTitle =
+      typeof options?.filesCount === "number"
+        ? `Analyzing ${options.filesCount} changed file(s)`
+        : "Analyzing changed files";
+    defaultSummary =
+      typeof options?.filesCount === "number"
+        ? `Running security policies and AI analysis across ${options.filesCount} changed file(s)...`
+        : "Running security policies and AI analysis...";
+  } else if (stage === "finalizing") {
+    defaultTitle = "Finalizing scan results";
+    defaultSummary = "Recording findings and preparing final security report...";
+  }
+
+  return {
+    title: truncateCheckText(
+      maskFindingText(options?.title ?? defaultTitle),
+      MAX_CHECK_RUN_TITLE_CHARS,
+      "…",
+    ),
+    summary: truncateCheckText(
+      maskFindingText(options?.summary ?? defaultSummary),
+      MAX_CHECK_RUN_SUMMARY_CHARS,
+    ),
+  };
+}
+
+export function buildTimeoutCheckRunOutput(reason?: string): {
+  conclusion: "timed_out";
+  title: string;
+  summary: string;
+} {
+  const safeReason = maskFindingText(
+    reason || "The security scan exceeded the allowed execution time budget.",
+  );
+  return {
+    conclusion: "timed_out",
+    title: "Scan timed out",
+    summary: truncateCheckText(
+      `SecureFlow timed out before completing the scan, so this PR cannot be treated as safe to merge.\n\nReason: ${safeReason}`,
+      MAX_CHECK_RUN_SUMMARY_CHARS,
+    ),
+  };
+}
+
+export function isTimeoutCheckRunError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: string; message?: string; code?: string };
+  if (e.name === "TimeoutError" || e.name === "AbortError" || e.name === "ScanTimeoutError") {
+    return true;
+  }
+  if (e.code === "ETIMEDOUT") return true;
+  const msg = String(e.message || "");
+  return /\btimed?\s*out\b|\btimeout\b|ETIMEDOUT/i.test(msg);
+}
+
+function extractCheckRunId(result: unknown, fallbackId?: number): number | undefined {
+  const raw =
+    (result as { data?: { id?: unknown }; id?: unknown } | undefined)?.data?.id ??
+    (result as { id?: unknown } | undefined)?.id;
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string" && /^\d+$/.test(raw)) return Number(raw);
+  return fallbackId;
+}
+
+function parseRemainingRateLimit(result: unknown): {
+  remaining: number | null;
+  retryAfterMs: number | null;
+} {
+  const headers = (result as { headers?: Record<string, unknown> } | undefined)?.headers;
+  if (!headers || typeof headers !== "object") {
+    return { remaining: null, retryAfterMs: null };
+  }
+  const remRaw = headers["x-ratelimit-remaining"];
+  const remaining =
+    remRaw !== undefined && remRaw !== null && /^\d+$/.test(String(remRaw)) ? Number(remRaw) : null;
+
+  const retryRaw = headers["retry-after"];
+  let retryAfterMs: number | null = null;
+  if (retryRaw !== undefined && retryRaw !== null && /^\d+$/.test(String(retryRaw))) {
+    retryAfterMs = Math.min(Number(retryRaw) * 1000, 300_000);
+  } else if (remaining === 0 && headers["x-ratelimit-reset"]) {
+    const resetSec = Number(headers["x-ratelimit-reset"]);
+    if (Number.isFinite(resetSec) && resetSec > 0) {
+      retryAfterMs = Math.min(Math.max(1_000, resetSec * 1000 - Date.now() + 1_000), 300_000);
+    }
+  }
+  return { remaining, retryAfterMs };
+}
+
 export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams) {
   const built = buildScanCheckRunOutput(p);
   const firstBatch = built.annotationBatches[0];
@@ -578,4 +700,217 @@ export async function postScanSkippedCheckRun(
     conclusion: built.conclusion,
     output,
   });
+}
+
+/** Creates (or updates) the initial Check Run in `queued` status as soon as a webhook is accepted (#2553). */
+export async function postQueuedCheckRun(
+  octokit: ChecksClient,
+  p: {
+    owner: string;
+    repo: string;
+    headSha: string;
+    checkRunId?: number;
+    summary?: string;
+  },
+): Promise<{ checkRunId?: number; result?: unknown }> {
+  const output = buildQueuedCheckRunOutput(p.summary);
+  let result: unknown;
+
+  if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
+    result = await octokit.rest.checks.update({
+      owner: p.owner,
+      repo: p.repo,
+      check_run_id: p.checkRunId,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "queued",
+      output,
+    });
+  } else {
+    result = await octokit.rest.checks.create({
+      owner: p.owner,
+      repo: p.repo,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "queued",
+      output,
+    });
+  }
+
+  return {
+    checkRunId: extractCheckRunId(result, p.checkRunId),
+    result,
+  };
+}
+
+/** Transitions an existing Check Run (or creates one if absent) to `in_progress` for the active scan stage (#2553). */
+export async function postInProgressCheckRun(
+  octokit: ChecksClient,
+  p: {
+    owner: string;
+    repo: string;
+    headSha: string;
+    checkRunId?: number;
+    stage?: Exclude<ScanStage, "queued">;
+    filesCount?: number;
+    title?: string;
+    summary?: string;
+    startedAt?: string;
+  },
+): Promise<{ checkRunId?: number; result?: unknown }> {
+  const output = buildInProgressCheckRunOutput(p.stage ?? "analyzing", {
+    filesCount: p.filesCount,
+    title: p.title,
+    summary: p.summary,
+  });
+  let result: unknown;
+
+  if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
+    result = await octokit.rest.checks.update({
+      owner: p.owner,
+      repo: p.repo,
+      check_run_id: p.checkRunId,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "in_progress",
+      ...(p.startedAt ? { started_at: p.startedAt } : {}),
+      output,
+    });
+  } else {
+    result = await octokit.rest.checks.create({
+      owner: p.owner,
+      repo: p.repo,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "in_progress",
+      ...(p.startedAt ? { started_at: p.startedAt } : {}),
+      output,
+    });
+  }
+
+  return {
+    checkRunId: extractCheckRunId(result, p.checkRunId),
+    result,
+  };
+}
+
+/** Concludes an existing or new Check Run as `timed_out` with a clear explanation (#2553). */
+export async function postScanTimeoutCheckRun(
+  octokit: ChecksClient,
+  p: { owner: string; repo: string; headSha: string; reason?: string; checkRunId?: number },
+) {
+  const built = buildTimeoutCheckRunOutput(p.reason);
+  const output = { title: built.title, summary: built.summary };
+
+  if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
+    return octokit.rest.checks.update({
+      owner: p.owner,
+      repo: p.repo,
+      check_run_id: p.checkRunId,
+      name: SCAN_CHECK_NAME,
+      head_sha: p.headSha,
+      status: "completed",
+      conclusion: built.conclusion,
+      output,
+    });
+  }
+
+  return octokit.rest.checks.create({
+    owner: p.owner,
+    repo: p.repo,
+    name: SCAN_CHECK_NAME,
+    head_sha: p.headSha,
+    status: "completed",
+    conclusion: built.conclusion,
+    output,
+  });
+}
+
+export interface CheckRunStageTrackerOptions {
+  owner: string;
+  repo: string;
+  headSha: string;
+  checkRunId?: number;
+  minUpdateIntervalMs?: number;
+  onCheckRunId?: (checkRunId: number) => void;
+}
+
+export interface CheckRunStageTracker {
+  updateStage: (
+    stage: Exclude<ScanStage, "queued">,
+    meta?: { filesCount?: number; title?: string; summary?: string; force?: boolean },
+  ) => Promise<number | undefined>;
+  getCheckRunId: () => number | undefined;
+  setCheckRunId: (id: number | undefined) => void;
+  isRateLimited: () => boolean;
+}
+
+/**
+ * Coordinates progressive `in_progress` Check Run updates across scan stages while
+ * respecting GitHub API rate limits and debouncing rapid consecutive transitions (#2553).
+ */
+export function createCheckRunStageTracker(
+  octokit: ChecksClient,
+  options: CheckRunStageTrackerOptions,
+): CheckRunStageTracker {
+  let currentCheckRunId = options.checkRunId;
+  let lastUpdatedAt = 0;
+  let rateLimitedUntil = 0;
+  const startedAt = new Date().toISOString();
+  const minUpdateIntervalMs = options.minUpdateIntervalMs ?? 1_500;
+
+  return {
+    getCheckRunId: () => currentCheckRunId,
+    setCheckRunId: (id: number | undefined) => {
+      currentCheckRunId = id;
+      if (id !== undefined) options.onCheckRunId?.(id);
+    },
+    isRateLimited: () => Date.now() < rateLimitedUntil,
+    updateStage: async (stage, meta) => {
+      const now = Date.now();
+      if (now < rateLimitedUntil) {
+        return currentCheckRunId;
+      }
+
+      if (
+        !meta?.force &&
+        currentCheckRunId !== undefined &&
+        lastUpdatedAt > 0 &&
+        now - lastUpdatedAt < minUpdateIntervalMs
+      ) {
+        return currentCheckRunId;
+      }
+
+      try {
+        const res = await postInProgressCheckRun(octokit, {
+          owner: options.owner,
+          repo: options.repo,
+          headSha: options.headSha,
+          checkRunId: currentCheckRunId,
+          stage,
+          filesCount: meta?.filesCount,
+          title: meta?.title,
+          summary: meta?.summary,
+          startedAt,
+        });
+        lastUpdatedAt = Date.now();
+
+        if (res.checkRunId !== undefined) {
+          currentCheckRunId = res.checkRunId;
+          options.onCheckRunId?.(res.checkRunId);
+        }
+
+        const quota = parseRemainingRateLimit(res.result);
+        if (quota.remaining !== null && quota.remaining <= 1) {
+          rateLimitedUntil = Date.now() + (quota.retryAfterMs ?? 60_000);
+        }
+      } catch (err) {
+        if (isGitHubApiRateLimitError(err)) {
+          rateLimitedUntil = Date.now() + extractGitHubRetryAfterMs(err);
+        }
+      }
+
+      return currentCheckRunId;
+    },
+  };
 }

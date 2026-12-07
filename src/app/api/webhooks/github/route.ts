@@ -30,6 +30,7 @@ import { withSpan, injectTraceContext } from "@/lib/tracing";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
 import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
 import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
+import { ensureWebhookQueuedCheckRun } from "@/lib/github/queued-check-run";
 
 /**
  * GitHub webhook ingest (#562, #1534).
@@ -574,12 +575,19 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       }
     }
 
+    const checkRunId = await ensureWebhookQueuedCheckRun(
+      event,
+      parsed.payload as Record<string, unknown>,
+      { log },
+    );
+
     const jobData = {
       payload: parsed.payload,
       deliveryId,
       event,
       correlationId,
       ...(scanJobId ? { scanJobId } : {}),
+      ...(checkRunId !== undefined ? { checkRunId } : {}),
       traceContext,
     };
 
