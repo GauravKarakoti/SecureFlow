@@ -85,6 +85,8 @@ import {
   getOutboundWebhookDeliveries,
   updateRepositoryCodeScanning,
   updateRepositoryScanSkipSettings,
+  getPrCommentFormat,
+  updatePrCommentFormat,
 } from "./settings";
 
 const WEBHOOK = "https://hooks.slack.com/services/T000/B000/XXXX";
@@ -871,6 +873,47 @@ describe("updateRepositoryScanSkipSettings", () => {
         action: "REPOSITORY_SKIP_SETTINGS_UPDATE",
         resource: "repository:acme/app",
       }),
+    });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/dashboard/settings");
+  });
+});
+
+describe("PR comment format preference (#2540)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    session = { user: { id: "user-1" } };
+  });
+
+  it("defaults to detailed when user has no stored value or is unauthenticated", async () => {
+    mockFindUnique.mockResolvedValueOnce({ prCommentFormat: null });
+    await expect(getPrCommentFormat()).resolves.toBe("detailed");
+
+    session = null;
+    await expect(getPrCommentFormat()).resolves.toBe("detailed");
+  });
+
+  it("reads compact when stored on the user record", async () => {
+    mockFindUnique.mockResolvedValueOnce({ prCommentFormat: "compact" });
+    await expect(getPrCommentFormat()).resolves.toBe("compact");
+    expect(mockFindUnique).toHaveBeenCalledWith({
+      where: { id: "user-1" },
+      select: { prCommentFormat: true },
+    });
+  });
+
+  it("rejects invalid comment format values and updates valid values", async () => {
+    await expect(updatePrCommentFormat("brief" as any)).rejects.toThrow(
+      "PR comment format must be 'detailed' or 'compact'",
+    );
+    expect(mockUpdate).not.toHaveBeenCalled();
+
+    mockUpdate.mockResolvedValueOnce({ prCommentFormat: "compact" });
+    const res = await updatePrCommentFormat("compact");
+    expect(res).toEqual({ success: true, format: "compact" });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      where: { id: "user-1" },
+      data: { prCommentFormat: "compact" },
+      select: { prCommentFormat: true },
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith("/dashboard/settings");
   });

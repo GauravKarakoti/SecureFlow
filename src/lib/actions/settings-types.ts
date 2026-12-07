@@ -1,5 +1,8 @@
 import type { ChatProvider } from "@/lib/integrations/chat-webhook";
 import type { EffectiveResolvedSettings } from "@/lib/scanner/installation-settings";
+import type { PrCommentFormat } from "@/lib/github/scan-report";
+
+export type { PrCommentFormat };
 
 export interface ChatWebhookStatus {
   isConfigured: boolean;
