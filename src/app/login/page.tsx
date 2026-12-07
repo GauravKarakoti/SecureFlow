@@ -10,10 +10,10 @@ import { handleGithubSignIn } from "./actions";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ callbackUrl?: string }>;
+  searchParams: Promise<{ callbackUrl?: string; reason?: string }>;
 }) {
-  // Await the searchParams to extract the callbackUrl
-  const [{ callbackUrl }, t] = await Promise.all([searchParams, getTranslations("login")]);
+  // Await the searchParams to extract the callbackUrl and optional sign-out reason
+  const [{ callbackUrl, reason }, t] = await Promise.all([searchParams, getTranslations("login")]);
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center relative overflow-hidden px-4">
@@ -37,6 +37,15 @@ export default async function LoginPage({
 
         <h1 className="font-headline text-3xl font-bold mb-2 tracking-tight">{t("title")}</h1>
         <p className="text-muted-foreground text-center mb-8">{t("subtitle")}</p>
+
+        {reason === "idle" && (
+          <div
+            role="status"
+            className="w-full mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 text-center"
+          >
+            Your session ended due to inactivity. Sign in again to continue.
+          </div>
+        )}
 
         {/* Server Action Form to trigger Auth.js SignIn */}
         <form className="w-full" action={handleGithubSignIn}>

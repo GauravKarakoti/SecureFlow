@@ -6,19 +6,25 @@ import { DashboardFooter } from "@/components/dashboard-footer";
 import { useSession } from "next-auth/react";
 import { VoiceAlertProvider } from "@/components/audio/voice-alert-provider";
 import { CommandPalette } from "@/components/command-palette";
+import { SessionIdleGuard } from "@/components/auth/session-idle-guard";
 
 export function DashboardClientLayout({
   children,
   voiceAlertsEnabled,
+  idleTimeoutMs,
+  warningDurationMs,
 }: {
   children: React.ReactNode;
   voiceAlertsEnabled: boolean;
+  idleTimeoutMs?: number;
+  warningDurationMs?: number;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { data: session } = useSession();
 
   return (
     <VoiceAlertProvider voiceAlertsEnabled={voiceAlertsEnabled}>
+      <SessionIdleGuard idleTimeoutMs={idleTimeoutMs} warningDurationMs={warningDurationMs} />
       <div className="flex min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground">
         <a
           href="#main-content"

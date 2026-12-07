@@ -200,6 +200,28 @@ const envSchema = z
     ELEVENLABS_MODEL_ID: z.string().optional(),
     AUDIO_CACHE_TTL_SECONDS: z.string().optional(),
     SCAN_CACHE_TTL_SECONDS: z.string().optional(),
+    SESSION_IDLE_TIMEOUT_SECONDS: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const num = Number(val.trim());
+          return Number.isInteger(num) && num >= 10;
+        },
+        { message: "SESSION_IDLE_TIMEOUT_SECONDS must be an integer >= 10" },
+      ),
+    SESSION_IDLE_WARNING_SECONDS: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const num = Number(val.trim());
+          return Number.isInteger(num) && num >= 1;
+        },
+        { message: "SESSION_IDLE_WARNING_SECONDS must be a positive integer" },
+      ),
     SHUTDOWN_GRACE_PERIOD_MS: positiveIntStringSchema("SHUTDOWN_GRACE_PERIOD_MS", "milliseconds"),
     SERVER_SHUTDOWN_TIMEOUT_MS: positiveIntStringSchema(
       "SERVER_SHUTDOWN_TIMEOUT_MS",
