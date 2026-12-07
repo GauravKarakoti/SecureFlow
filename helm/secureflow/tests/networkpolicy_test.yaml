@@ -184,3 +184,59 @@ tests:
           kind: NetworkPolicy
           apiVersion: networking.k8s.io/v1
           name: RELEASE-NAME-secureflow-worker-egress
+
+  - it: should render app-egress NetworkPolicy when networkPolicy and appEgress are enabled
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.appEgress.enabled: true
+      secrets.authSecret: local-test-only
+    asserts:
+      - containsDocument:
+          kind: NetworkPolicy
+          apiVersion: networking.k8s.io/v1
+          name: RELEASE-NAME-secureflow-app-egress
+
+  - it: should not render app-egress when appEgress is disabled
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.appEgress.enabled: false
+      secrets.authSecret: local-test-only
+    asserts:
+      - notContainsDocument:
+          kind: NetworkPolicy
+          apiVersion: networking.k8s.io/v1
+          name: RELEASE-NAME-secureflow-app-egress
+
+  - it: should configure egress rules for DB, GitHub, and Groq when provided (#2505)
+    set:
+      networkPolicy.enabled: true
+      secrets.authSecret: local-test-only
+      networkPolicy.egress.dbCIDRs:
+        - "10.0.10.0/24"
+      networkPolicy.egress.githubCIDRs:
+        - "140.82.112.0/20"
+      networkPolicy.egress.groqCIDRs:
+        - "104.18.0.0/20"
+    documentIndex: 3
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-secureflow-app-egress
+      - equal:
+          path: spec.egress[3].to[0].ipBlock.cidr
+          value: "10.0.10.0/24"
+      - equal:
+          path: spec.egress[3].ports[0].port
+          value: 5432
+      - equal:
+          path: spec.egress[4].to[0].ipBlock.cidr
+          value: "140.82.112.0/20"
+      - equal:
+          path: spec.egress[4].ports[0].port
+          value: 443
+      - equal:
+          path: spec.egress[5].to[0].ipBlock.cidr
+          value: "104.18.0.0/20"
+      - equal:
+          path: spec.egress[5].ports[0].port
+          value: 443

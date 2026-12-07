@@ -59,6 +59,12 @@ export const rollbackPolicySchema = z.object({
 
 export type RollbackPolicyInput = z.infer<typeof rollbackPolicySchema>;
 
+export const deletePolicySchema = z.object({
+  templateId: z.string().trim().min(1, "Missing policy template ID").max(64),
+});
+
+export type DeletePolicyInput = z.infer<typeof deletePolicySchema>;
+
 export interface PolicyVersionDto {
   id: string;
   policyTemplateId: string;

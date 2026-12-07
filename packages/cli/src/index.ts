@@ -79,6 +79,7 @@ import {
   createBaselineFromResults,
   updateBaselineWithResults,
   filterResultsWithBaseline,
+  type BaselineCoverageEntry,
 } from "./baseline.js";
 import { discoverWorkspaceFiles } from "./workspace.js";
 import {
@@ -815,7 +816,7 @@ SecureFlow CLI - Findings Baseline Management (#2060)
 
 Usage:
   secureflow baseline create [path]
-  secureflow baseline update [path]
+  secureflow baseline update [path] [--staged] [--prune-deleted]
 
 Description:
   Manage findings baseline files (.secureflow-baseline.json) to suppress legacy
@@ -831,26 +832,35 @@ Description:
 
     if (action === "create" || action === "update") {
       const repoRoot = getRepoRoot();
-      const files = discoverWorkspaceFiles(".", { workspaceRoot: repoRoot });
+      const staged = process.argv.includes("--staged");
+      const pruneDeleted = process.argv.includes("--prune-deleted");
+      if (pruneDeleted && (staged || action !== "update"))
+        throw new Error("--prune-deleted requires a full workspace baseline update");
+      const files = staged
+        ? getStagedFiles(repoRoot)
+        : discoverWorkspaceFiles(".", { workspaceRoot: repoRoot });
+      const coverage: BaselineCoverageEntry[] = [];
       const customIgnores = compileIgnorePatterns([...DEFAULT_IGNORE_PATTERNS]);
       const scanResults: FileScanResult[] = [];
 
       for (const file of files) {
-        const resolved = repoRoot ? path.resolve(repoRoot, file) : file;
+        const resolved = path.resolve(repoRoot, file);
         try {
-          if (fs.existsSync(resolved)) {
-            const content = fs.readFileSync(resolved, "utf-8");
-            const result = scanFile(file, content, customIgnores);
-            if (result.violations.length > 0) {
-              scanResults.push(result);
-            }
-          }
+          const content = staged
+            ? readStagedContent(file, repoRoot)
+            : fs.readFileSync(resolved, "utf-8");
+          if (content === null) throw new Error("Staged content unavailable");
+          const result = scanFile(file, content, customIgnores);
+          scanResults.push(result);
+          coverage.push({ path: file, status: result.skipped ? "skipped" : "scanned" });
         } catch {
-          // ignore unreadable
+          coverage.push({ path: file, status: "failed" });
         }
       }
 
       if (action === "create") {
+        if (coverage.some((entry) => entry.status === "failed"))
+          throw new Error("Baseline creation was incomplete; existing baseline was not changed");
         const baseline = createBaselineFromResults(scanResults);
         const saved = saveBaseline(baseline, targetBaselinePath, repoRoot);
         console.log(
@@ -859,9 +869,22 @@ Description:
         return 0;
       } else {
         const existing = loadBaseline(targetBaselinePath, repoRoot);
+        const baselineFile = path.resolve(repoRoot, targetBaselinePath);
+        if (!existing && fs.existsSync(baselineFile))
+          throw new Error("Existing baseline is invalid; refusing to overwrite it");
+        if (pruneDeleted && existing)
+          for (const entry of existing.violations) {
+            try {
+              fs.lstatSync(path.resolve(repoRoot, entry.path));
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code === "ENOENT")
+                coverage.push({ path: entry.path, status: "deleted" });
+            }
+          }
         const { updatedBaseline, addedCount, removedCount } = updateBaselineWithResults(
           existing,
           scanResults,
+          { coverage },
         );
         const saved = saveBaseline(updatedBaseline, targetBaselinePath, repoRoot);
         console.log(

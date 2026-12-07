@@ -36,11 +36,18 @@ export interface CleanupPrismaClient {
     deleteMany: (args: any) => Promise<{ count: number }>;
     create?: (args: any) => Promise<any>;
   };
+  webhookEvent?: {
+    count: (args: any) => Promise<number>;
+    findMany: (args: any) => Promise<Array<{ id: string }>>;
+    deleteMany: (args: any) => Promise<{ count: number }>;
+  };
 }
 
 export interface CleanupOptions {
   /** Explicit retention window in days. If omitted, reads DATA_RETENTION_DAYS from env. */
   days?: number;
+  /** Explicit retention window in days for WebhookEvent delivery-ID records. */
+  webhookEventDays?: number;
   /** When true, only counts eligible rows and deletes nothing. */
   dryRun?: boolean;
   /** Number of rows deleted per batch statement. Defaults to 500. */
@@ -56,21 +63,28 @@ export interface CleanupResult {
   enabled: boolean;
   dryRun: boolean;
   retentionDays: number | null;
+  webhookEventRetentionDays?: number | null;
   cutoff: string | null;
+  webhookEventCutoff?: string | null;
   findingsDeleted: number;
   auditLogsDeleted: number;
+  webhookEventsDeleted?: number;
   findingsEligible?: number;
   auditLogsEligible?: number;
+  webhookEventsEligible?: number;
   totalAffected: number;
   message: string;
 }
 
 /**
- * Parse DATA_RETENTION_DAYS from raw string.
+ * Parse a retention-days string from env.
  * Returns null if unset or blank (off by default).
  * Throws RetentionConfigError if present but invalid.
  */
-export function parseDataRetentionDays(raw: string | undefined): number | null {
+export function parseDataRetentionDays(
+  raw: string | undefined,
+  varName = "DATA_RETENTION_DAYS",
+): number | null {
   if (raw === undefined || raw.trim() === "") {
     return null;
   }
@@ -78,14 +92,12 @@ export function parseDataRetentionDays(raw: string | undefined): number | null {
   const parsed = Number(raw.trim());
 
   if (!Number.isInteger(parsed)) {
-    throw new RetentionConfigError(
-      `DATA_RETENTION_DAYS must be a whole number of days, got "${raw}".`,
-    );
+    throw new RetentionConfigError(`${varName} must be a whole number of days, got "${raw}".`);
   }
 
   if (parsed < MIN_RETENTION_DAYS || parsed > MAX_RETENTION_DAYS) {
     throw new RetentionConfigError(
-      `DATA_RETENTION_DAYS must be between ${MIN_RETENTION_DAYS} and ${MAX_RETENTION_DAYS} days, got ${parsed}.`,
+      `${varName} must be between ${MIN_RETENTION_DAYS} and ${MAX_RETENTION_DAYS} days, got ${parsed}.`,
     );
   }
 
@@ -99,14 +111,61 @@ export function parseDataRetentionDays(raw: string | undefined): number | null {
 export function resolveDataRetentionDays(
   env: Record<string, string | undefined> = process.env,
 ): number | null {
-  return parseDataRetentionDays(env.DATA_RETENTION_DAYS);
+  return parseDataRetentionDays(env.DATA_RETENTION_DAYS, "DATA_RETENTION_DAYS");
 }
 
 /**
- * Clean up older findings and audit logs in bounded batches.
+ * Resolve configured WEBHOOK_EVENT_RETENTION_DAYS from environment.
+ */
+export function resolveWebhookEventRetentionDays(
+  env: Record<string, string | undefined> = process.env,
+): number | null {
+  return parseDataRetentionDays(env.WEBHOOK_EVENT_RETENTION_DAYS, "WEBHOOK_EVENT_RETENTION_DAYS");
+}
+
+function validateRetentionDays(days: number, label: string): void {
+  if (!Number.isInteger(days) || days < MIN_RETENTION_DAYS || days > MAX_RETENTION_DAYS) {
+    throw new RetentionConfigError(
+      `${label} must be a whole number between ${MIN_RETENTION_DAYS} and ${MAX_RETENTION_DAYS}, got ${days}.`,
+    );
+  }
+}
+
+async function deleteOldRecordsInBatches(
+  store: {
+    findMany: (args: any) => Promise<Array<{ id: string }>>;
+    deleteMany: (args: any) => Promise<{ count: number }>;
+  },
+  dateField: string,
+  cutoff: Date,
+  batchSize: number,
+): Promise<number> {
+  let deleted = 0;
+  while (true) {
+    const batch = await store.findMany({
+      where: { [dateField]: { lt: cutoff } },
+      select: { id: true },
+      take: batchSize,
+    });
+
+    if (batch.length === 0) break;
+
+    const ids = batch.map((r) => r.id);
+    const deleteResult = await store.deleteMany({
+      where: { id: { in: ids } },
+    });
+
+    deleted += deleteResult.count;
+    if (batch.length < batchSize) break;
+  }
+  return deleted;
+}
+
+/**
+ * Clean up older findings, audit logs, and webhook delivery records in bounded batches.
  *
- * If retention is not configured (DATA_RETENTION_DAYS is unset and options.days is not given),
- * no rows are deleted and the function returns with enabled: false.
+ * If neither `DATA_RETENTION_DAYS` nor `WEBHOOK_EVENT_RETENTION_DAYS` (or explicit
+ * options) is configured, no rows are deleted and the function returns `enabled: false`.
  *
  * Never deletes users, repositories, or policies.
  */
@@ -119,100 +178,105 @@ export async function cleanupDataRetention(
   const now = options.now ?? new Date();
 
   const days = options.days !== undefined ? options.days : resolveDataRetentionDays(options.env);
+  const configuredWebhookDays =
+    options.webhookEventDays !== undefined
+      ? options.webhookEventDays
+      : resolveWebhookEventRetentionDays(options.env);
+  const webhookEventDays = configuredWebhookDays ?? days;
 
   // If retention is not configured, exit safely without deleting anything.
-  if (days === null || days === undefined) {
+  if (
+    (days === null || days === undefined) &&
+    (webhookEventDays === null || webhookEventDays === undefined)
+  ) {
     return {
       success: true,
       enabled: false,
       dryRun,
       retentionDays: null,
+      webhookEventRetentionDays: null,
       cutoff: null,
+      webhookEventCutoff: null,
       findingsDeleted: 0,
       auditLogsDeleted: 0,
+      webhookEventsDeleted: 0,
       totalAffected: 0,
       message: "DATA_RETENTION_DAYS is not configured (retention cleanup is off by default).",
     };
   }
 
-  if (!Number.isInteger(days) || days < MIN_RETENTION_DAYS || days > MAX_RETENTION_DAYS) {
-    throw new RetentionConfigError(
-      `Retention days must be a whole number between ${MIN_RETENTION_DAYS} and ${MAX_RETENTION_DAYS}, got ${days}.`,
-    );
+  if (days !== null && days !== undefined) {
+    validateRetentionDays(days, "Retention days");
+  }
+  if (webhookEventDays !== null && webhookEventDays !== undefined) {
+    validateRetentionDays(webhookEventDays, "Webhook event retention days");
   }
 
-  const cutoff = calculateRetentionCutoff(days, now);
+  const cutoff = days !== null && days !== undefined ? calculateRetentionCutoff(days, now) : null;
+  const webhookEventCutoff =
+    webhookEventDays !== null && webhookEventDays !== undefined
+      ? calculateRetentionCutoff(webhookEventDays, now)
+      : null;
 
   // 1. Dry-run mode: Count and report without deleting anything.
   if (dryRun) {
-    const findingsEligible = await db.finding.count({
-      where: { createdAt: { lt: cutoff } },
-    });
+    const findingsEligible = cutoff
+      ? await db.finding.count({
+          where: { createdAt: { lt: cutoff } },
+        })
+      : 0;
 
-    const auditLogsEligible = await db.auditLog.count({
-      where: { timestamp: { lt: cutoff } },
-    });
+    const auditLogsEligible = cutoff
+      ? await db.auditLog.count({
+          where: { timestamp: { lt: cutoff } },
+        })
+      : 0;
 
-    const totalAffected = findingsEligible + auditLogsEligible;
+    const webhookEventsEligible =
+      webhookEventCutoff && db.webhookEvent
+        ? await db.webhookEvent.count({
+            where: { createdAt: { lt: webhookEventCutoff } },
+          })
+        : 0;
+
+    const totalAffected = findingsEligible + auditLogsEligible + webhookEventsEligible;
 
     return {
       success: true,
       enabled: true,
       dryRun: true,
-      retentionDays: days,
-      cutoff: cutoff.toISOString(),
+      retentionDays: days ?? null,
+      webhookEventRetentionDays: webhookEventDays ?? null,
+      cutoff: cutoff ? cutoff.toISOString() : null,
+      webhookEventCutoff: webhookEventCutoff ? webhookEventCutoff.toISOString() : null,
       findingsDeleted: 0,
       auditLogsDeleted: 0,
+      webhookEventsDeleted: 0,
       findingsEligible,
       auditLogsEligible,
+      webhookEventsEligible,
       totalAffected,
-      message: `Dry run: ${findingsEligible} finding(s) and ${auditLogsEligible} audit log(s) older than ${days} days would be deleted.`,
+      message: `Dry run: ${findingsEligible} finding(s), ${auditLogsEligible} audit log(s), and ${webhookEventsEligible} webhook delivery record(s) would be deleted.`,
     };
   }
 
-  // 2. Batched deletion of older findings.
-  let findingsDeleted = 0;
-  while (true) {
-    const batch = await db.finding.findMany({
-      where: { createdAt: { lt: cutoff } },
-      select: { id: true },
-      take: batchSize,
-    });
+  // 2. Batched deletion of older findings, audit logs, and webhook delivery records.
+  const findingsDeleted = cutoff
+    ? await deleteOldRecordsInBatches(db.finding, "createdAt", cutoff, batchSize)
+    : 0;
 
-    if (batch.length === 0) break;
+  const auditLogsDeleted = cutoff
+    ? await deleteOldRecordsInBatches(db.auditLog, "timestamp", cutoff, batchSize)
+    : 0;
 
-    const ids = batch.map((r) => r.id);
-    const deleteResult = await db.finding.deleteMany({
-      where: { id: { in: ids } },
-    });
+  const webhookEventsDeleted =
+    webhookEventCutoff && db.webhookEvent
+      ? await deleteOldRecordsInBatches(db.webhookEvent, "createdAt", webhookEventCutoff, batchSize)
+      : 0;
 
-    findingsDeleted += deleteResult.count;
-    if (batch.length < batchSize) break;
-  }
+  const totalAffected = findingsDeleted + auditLogsDeleted + webhookEventsDeleted;
 
-  // 3. Batched deletion of older audit logs.
-  let auditLogsDeleted = 0;
-  while (true) {
-    const batch = await db.auditLog.findMany({
-      where: { timestamp: { lt: cutoff } },
-      select: { id: true },
-      take: batchSize,
-    });
-
-    if (batch.length === 0) break;
-
-    const ids = batch.map((r) => r.id);
-    const deleteResult = await db.auditLog.deleteMany({
-      where: { id: { in: ids } },
-    });
-
-    auditLogsDeleted += deleteResult.count;
-    if (batch.length < batchSize) break;
-  }
-
-  const totalAffected = findingsDeleted + auditLogsDeleted;
-
-  // 4. Record the cleanup action in AuditLog if available (with current timestamp so it is kept).
+  // 3. Record the cleanup action in AuditLog if available (with current timestamp so it is kept).
   if (typeof db.auditLog.create === "function") {
     try {
       await db.auditLog.create({
@@ -222,10 +286,13 @@ export async function cleanupDataRetention(
           resource: "system",
           decision: "ALLOW",
           metadata: {
-            retentionDays: days,
-            cutoff: cutoff.toISOString(),
+            retentionDays: days ?? null,
+            webhookEventRetentionDays: webhookEventDays ?? null,
+            cutoff: cutoff ? cutoff.toISOString() : null,
+            webhookEventCutoff: webhookEventCutoff ? webhookEventCutoff.toISOString() : null,
             findingsDeleted,
             auditLogsDeleted,
+            webhookEventsDeleted,
             totalAffected,
             dryRun: false,
           },
@@ -241,11 +308,14 @@ export async function cleanupDataRetention(
     success: true,
     enabled: true,
     dryRun: false,
-    retentionDays: days,
-    cutoff: cutoff.toISOString(),
+    retentionDays: days ?? null,
+    webhookEventRetentionDays: webhookEventDays ?? null,
+    cutoff: cutoff ? cutoff.toISOString() : null,
+    webhookEventCutoff: webhookEventCutoff ? webhookEventCutoff.toISOString() : null,
     findingsDeleted,
     auditLogsDeleted,
+    webhookEventsDeleted,
     totalAffected,
-    message: `Successfully deleted ${findingsDeleted} finding(s) and ${auditLogsDeleted} audit log(s) older than ${days} days.`,
+    message: `Successfully deleted ${findingsDeleted} finding(s), ${auditLogsDeleted} audit log(s), and ${webhookEventsDeleted} webhook delivery record(s).`,
   };
 }

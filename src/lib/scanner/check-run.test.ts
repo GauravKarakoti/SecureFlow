@@ -828,3 +828,149 @@ describe("Progressive Check Run stage & timeout helpers (#2553)", () => {
     expect(updateMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("Check Run summary fallback for line-less findings & batching (#2502)", () => {
+  it("omits line-less findings from annotations and lists them masked in the summary sorted by severity", async () => {
+    const o = mk(502);
+    const rawSecret = "ghp_1234567890abcdefghijklmnopqrstuv";
+
+    await postScanCheckRun(o, {
+      ...base,
+      decision: "BLOCKED",
+      findingsCount: 3,
+      fileCount: 2,
+      commentableLinesByFile: new Map([["src/app.ts", new Set([10])]]),
+      findings: [
+        {
+          fileLocation: "src/app.ts",
+          lineStart: 10,
+          severity: "MEDIUM",
+          type: "XSS",
+          description: "Unescaped template output",
+        },
+        {
+          fileLocation: "src/config.ts",
+          severity: "CRITICAL",
+          type: "Hardcoded Token",
+          description: `Token leaked: ${rawSecret}`,
+        },
+        {
+          fileLocation: "src/app.ts",
+          lineStart: 99, // outside PR diff lines
+          severity: "LOW",
+          type: "Out of Diff",
+          description: "Legacy helper issue",
+        },
+      ],
+    });
+
+    expect(o.rest.checks.create).toHaveBeenCalledTimes(1);
+    const payload = o.rest.checks.create.mock.calls[0][0];
+
+    expect(payload.output.annotations).toEqual([
+      expect.objectContaining({
+        path: "src/app.ts",
+        start_line: 10,
+        annotation_level: "warning",
+        title: "XSS",
+      }),
+    ]);
+
+    expect(payload.output.summary).toContain("2 finding(s) could not be annotated inline");
+    expect(payload.output.summary).toContain("- **[CRITICAL]** Hardcoded Token (`src/config.ts`):");
+    expect(payload.output.summary).toContain(
+      "- **[LOW]** Out of Diff (`src/app.ts:99`): Legacy helper issue",
+    );
+    expect(payload.output.summary).not.toContain(rawSecret);
+
+    // CRITICAL entry must appear before LOW entry in the summary list
+    const criticalIdx = payload.output.summary.indexOf("**[CRITICAL]** Hardcoded Token");
+    const lowIdx = payload.output.summary.indexOf("**[LOW]** Out of Diff");
+    expect(criticalIdx).toBeGreaterThan(-1);
+    expect(lowIdx).toBeGreaterThan(criticalIdx);
+  });
+
+  it("batches annotated diff findings by 50 while keeping line-less findings only in the summary", async () => {
+    const o = mk(909);
+    const diffLines = new Map<string, Set<number>>([
+      ["src/handler.ts", new Set(Array.from({ length: 55 }, (_, i) => i + 1))],
+    ]);
+
+    const findings = [
+      ...Array.from({ length: 55 }, (_, i) => ({
+        fileLocation: "src/handler.ts",
+        lineStart: i + 1,
+        severity: i < 20 ? "HIGH" : i < 40 ? "MEDIUM" : "LOW",
+        type: `Issue ${i + 1}`,
+        description: `Line finding ${i + 1}`,
+      })),
+      {
+        fileLocation: "src/global.ts",
+        severity: "CRITICAL",
+        type: "Missing Auth",
+        description: "Global middleware missing auth check",
+      },
+      {
+        severity: "MEDIUM",
+        type: "Repo Misconfig",
+        description: "No file or line metadata",
+      },
+    ];
+
+    await postScanCheckRun(o, {
+      ...base,
+      decision: "BLOCKED",
+      findingsCount: findings.length,
+      fileCount: 2,
+      commentableLinesByFile: diffLines,
+      findings,
+    });
+
+    expect(o.rest.checks.create).toHaveBeenCalledTimes(1);
+    const createCall = o.rest.checks.create.mock.calls[0][0];
+    expect(createCall.output.annotations).toHaveLength(50);
+    expect(createCall.output.annotations[0].annotation_level).toBe("failure");
+    expect(createCall.output.annotations[20].annotation_level).toBe("warning");
+    expect(createCall.output.annotations[40].annotation_level).toBe("notice");
+
+    expect(o.rest.checks.update).toHaveBeenCalledTimes(1);
+    const updateCall = o.rest.checks.update.mock.calls[0][0];
+    expect(updateCall.output.annotations).toHaveLength(5);
+    expect(
+      updateCall.output.annotations.every(
+        (a: { annotation_level: string }) => a.annotation_level === "notice",
+      ),
+    ).toBe(true);
+
+    expect(createCall.output.summary).toContain(
+      "**[CRITICAL]** Missing Auth (`src/global.ts`): Global middleware missing auth check",
+    );
+    expect(createCall.output.summary).toContain(
+      "**[MEDIUM]** Repo Misconfig: No file or line metadata",
+    );
+  });
+
+  it("caps oversized lists of unannotated findings within the GitHub summary limit", () => {
+    const manyUnannotated = Array.from({ length: 450 }, (_, i) => ({
+      fileLocation: `src/services/very-long-service-name-${i}/controller.ts`,
+      severity: "HIGH",
+      type: "Missing Authorization Check",
+      description:
+        "Detailed explanation describing why this repository-wide pattern needs remediation before merge. ".repeat(
+          2,
+        ),
+    }));
+
+    const built = buildScanCheckRunOutput({
+      decision: "BLOCKED",
+      findingsCount: manyUnannotated.length,
+      fileCount: 450,
+      findings: manyUnannotated,
+    });
+
+    expect(built.annotationBatches).toEqual([]);
+    expect(built.unannotatedCount).toBe(450);
+    expect(built.summary.length).toBeLessThanOrEqual(65_535);
+    expect(built.summary).toContain("more finding(s)");
+  });
+});

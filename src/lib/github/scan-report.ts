@@ -1,4 +1,4 @@
-import { severityBadge } from "@/lib/severity";
+import { parseSeverity, severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
@@ -32,6 +32,7 @@ export const MAX_PR_COMMENT_BYTES = 65_536;
 
 export interface ScanReportFinding {
   id?: string;
+  fingerprint?: string | null;
   severity: unknown;
   type: string;
   fileLocation: string;
@@ -118,6 +119,8 @@ export interface ScanReportSummaryInput {
   budgetNotice?: string | null;
   /** Files omitted from scanning due to size or timeout limits (#2140). */
   unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
+  /** Files explicitly excluded from scanning by `.secureflowignore` (#2499). */
+  excludedFiles?: readonly string[];
   /** Break-glass override banner details when a blocked gate is overridden (#2140). */
   override?: {
     isOverridden?: boolean;
@@ -129,6 +132,58 @@ export interface ScanReportSummaryInput {
     byPath: ReadonlyMap<string, readonly string[]>;
     inlinePaths: readonly string[];
   };
+  /** GitHub login of the pull request author for CRITICAL finding notices. */
+  prAuthor?: string | null;
+  /** Full set of active findings (including inline ones) for CRITICAL notice checks. */
+  allFindings?: readonly ScanReportFinding[];
+  /** Fingerprints of CRITICAL findings already notified on prior scans of this PR. */
+  previouslyNotifiedCriticalFingerprints?: ReadonlySet<string>;
+}
+
+export interface PriorCriticalFindingLookupClient {
+  finding?: {
+    findMany?: (args: {
+      where: {
+        severity: "CRITICAL";
+        scanResult: { pullRequest: { githubId: bigint } };
+      };
+      select: { fingerprint: true };
+    }) => Promise<ReadonlyArray<{ fingerprint?: string | null }>>;
+  };
+}
+
+/**
+ * Look up fingerprints of CRITICAL findings already reported on earlier scans
+ * of this pull request so rescans do not re-ping authors or CODEOWNERS.
+ */
+export async function loadPreviouslyNotifiedCriticalFingerprints(
+  prismaClient: PriorCriticalFindingLookupClient | null | undefined,
+  pullRequestGithubId: number | bigint | null | undefined,
+  findings: readonly ScanReportFinding[],
+): Promise<Set<string> | undefined> {
+  const hasCritical = findings.some((finding) => parseSeverity(finding.severity) === "CRITICAL");
+  if (!hasCritical || pullRequestGithubId == null) return undefined;
+
+  const findMany = prismaClient?.finding?.findMany;
+  if (typeof findMany !== "function") return undefined;
+
+  const rows = await findMany({
+    where: {
+      severity: "CRITICAL",
+      scanResult: {
+        pullRequest: {
+          githubId: BigInt(pullRequestGithubId),
+        },
+      },
+    },
+    select: { fingerprint: true },
+  });
+
+  return new Set(
+    rows
+      .map((row) => row.fingerprint)
+      .filter((fp): fp is string => typeof fp === "string" && fp.length > 0),
+  );
 }
 
 /**
@@ -159,6 +214,24 @@ export interface CleanScanCommentOptions {
   defaultSkippedCount?: number;
   coverageNotice?: string | null;
   unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
+  excludedFiles?: readonly string[];
+}
+
+/**
+ * Formats files excluded by `.secureflowignore` cleanly for PR comments (#2499).
+ */
+export function renderExcludedFilesSection(excludedFiles?: readonly string[]): string {
+  if (!excludedFiles || excludedFiles.length === 0) return "";
+
+  let section = `> 🙈 **${excludedFiles.length} file${excludedFiles.length === 1 ? "" : "s"} excluded** by \`.secureflowignore\`:\n`;
+  for (const filename of excludedFiles.slice(0, 25)) {
+    section += `> - ${toCodeSpan(filename)}\n`;
+  }
+  if (excludedFiles.length > 25) {
+    section += `> - *...and ${excludedFiles.length - 25} more excluded file(s)*\n`;
+  }
+  section += `\n`;
+  return section;
 }
 
 /**
@@ -218,6 +291,10 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
     ? `\n\n${renderUnscannedFilesSection(options.unscannedFiles).trimEnd()}`
     : "";
 
+  const excludedSection = options.excludedFiles?.length
+    ? `\n\n${renderExcludedFilesSection(options.excludedFiles).trimEnd()}`
+    : "";
+
   const summaryLine = options.unscannedFiles?.length
     ? `⚠️ **Partial scan completed:** No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed file(s), but **${options.unscannedFiles.length}** file(s) were skipped or truncated.`
     : `✅ Scan completed successfully. No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed files.`;
@@ -227,6 +304,7 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
     formatScanMetadata({ commitSha: options.commitSha, scanTime: options.scanTime }) +
     summaryLine +
     unscannedSection +
+    excludedSection +
     dismissedNotice +
     ruleNotice +
     expiredNotice +
@@ -295,6 +373,73 @@ function renderOwnershipSummary(
   return body;
 }
 
+/**
+ * Render a short high-visibility alert mentioning the PR author and affected
+ * CODEOWNERS when at least one unnotified CRITICAL finding is present.
+ */
+export function renderCriticalAttentionNotice({
+  findings,
+  allFindings,
+  ownership,
+  prAuthor,
+  previouslyNotifiedCriticalFingerprints,
+}: Pick<
+  ScanReportSummaryInput,
+  "findings" | "allFindings" | "ownership" | "prAuthor" | "previouslyNotifiedCriticalFingerprints"
+>): string {
+  const candidates = allFindings ?? findings;
+  const criticalFindings = candidates.filter(
+    (finding) => parseSeverity(finding.severity) === "CRITICAL",
+  );
+  if (criticalFindings.length === 0) return "";
+
+  const unnotifiedCritical = previouslyNotifiedCriticalFingerprints
+    ? criticalFindings.filter(
+        (finding) =>
+          !finding.fingerprint || !previouslyNotifiedCriticalFingerprints.has(finding.fingerprint),
+      )
+    : criticalFindings;
+  if (unnotifiedCritical.length === 0) return "";
+
+  const mentions: string[] = [];
+  const seen = new Set<string>();
+  const addHandle = (raw: string | null | undefined) => {
+    const trimmed = raw?.trim();
+    if (!trimmed || /\s/.test(trimmed)) return;
+    const bare = trimmed.replace(/^@+/, "");
+    if (!bare) return;
+    const mention = `@${bare}`;
+    const key = mention.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      mentions.push(mention);
+    }
+  };
+
+  addHandle(prAuthor);
+
+  if (ownership) {
+    for (const finding of unnotifiedCritical) {
+      const fileOwners = ownership.byPath.get(finding.fileLocation) ?? [];
+      for (const owner of fileOwners) {
+        // CODEOWNERS entries starting with @ are GitHub user/team handles.
+        if (owner.trim().startsWith("@")) {
+          addHandle(owner);
+        }
+      }
+    }
+  }
+
+  if (mentions.length === 0) return "";
+
+  const countLabel =
+    unnotifiedCritical.length === 1
+      ? "1 CRITICAL finding requires"
+      : `${unnotifiedCritical.length} CRITICAL findings require`;
+
+  return `> 🚨 **Critical Finding Alert:** ${countLabel} immediate attention — ${mentions.join(", ")}.\n\n`;
+}
+
 export function renderScanReportSummary({
   findings,
   totalFindings,
@@ -312,8 +457,12 @@ export function renderScanReportSummary({
   defaultSkippedCount = 0,
   budgetNotice,
   unscannedFiles = [],
+  excludedFiles = [],
   override,
   ownership,
+  prAuthor,
+  allFindings,
+  previouslyNotifiedCriticalFingerprints,
 }: ScanReportSummaryInput): string {
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
   let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
@@ -335,7 +484,16 @@ export function renderScanReportSummary({
 
   body += `⚠️ Detected **${totalFindings}** potential issues matching your code policies. Please review them before merging.\n\n`;
 
+  body += renderCriticalAttentionNotice({
+    findings,
+    allFindings,
+    ownership,
+    prAuthor,
+    previouslyNotifiedCriticalFingerprints,
+  });
+
   body += renderUnscannedFilesSection(unscannedFiles);
+  body += renderExcludedFilesSection(excludedFiles);
 
   if (defaultSkippedCount > 0) {
     body += `ℹ️ **${defaultSkippedCount} file${defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.\n\n`;
@@ -485,7 +643,11 @@ export async function renderScanReportWithBaseOwners(
   const rules = await loadBaseCodeOwners(client, base);
   if (!rules) return renderScanReportSummary(input);
 
-  const paths = new Set([...input.findings.map((finding) => finding.fileLocation), ...inlinePaths]);
+  const paths = new Set([
+    ...input.findings.map((finding) => finding.fileLocation),
+    ...(input.allFindings ?? []).map((finding) => finding.fileLocation),
+    ...inlinePaths,
+  ]);
   const byPath = new Map([...paths].map((path) => [path, ownersForPath(rules, path)]));
   const annotated = renderScanReportSummary({ ...input, ownership: { byPath, inlinePaths } });
   // Keep the existing report usable if the optional labels exceed the GitHub body limit.

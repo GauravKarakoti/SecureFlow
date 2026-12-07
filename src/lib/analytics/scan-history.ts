@@ -324,11 +324,14 @@ export async function fetchDailyScanMetrics(
 /**
  * Fetch severity distribution over time for the stacked bar chart.
  *
- * Returns one point per day with counts per severity level.
+ * Returns one point per day with counts per severity level, optionally scoped
+ * to a single owned repository and excluding suppressed finding fingerprints.
  */
 export async function fetchSeverityTrend(
   userId: string,
   days: number = DEFAULT_DAYS,
+  repositoryId?: string,
+  excludedFingerprints?: readonly string[],
 ): Promise<SeverityTrendPoint[]> {
   const dateRange = generateDateRange(days);
   const dateIndex = buildDateIndex(dateRange);
@@ -336,6 +339,7 @@ export async function fetchSeverityTrend(
   if (dateRange.length === 0) return [];
 
   const { startDate, endDate } = utcRangeBounds(dateRange);
+  const normalizedRepoId = repositoryId && repositoryId !== "all" ? repositoryId.trim() : "";
 
   const findings = await prisma.finding.findMany({
     where: {
@@ -343,8 +347,12 @@ export async function fetchSeverityTrend(
         gte: startDate,
         lte: endDate,
       },
+      ...(excludedFingerprints && excludedFingerprints.length > 0
+        ? { fingerprint: { notIn: [...excludedFingerprints] } }
+        : {}),
       scanResult: {
         pullRequest: {
+          ...(normalizedRepoId ? { repositoryId: normalizedRepoId } : {}),
           repository: {
             userId,
           },

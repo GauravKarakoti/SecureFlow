@@ -11,6 +11,7 @@ import {
   type PgPoolConfig,
 } from "@/lib/db/pool-config";
 import { decryptFinding, decryptFindings, encryptFinding } from "@/lib/security/finding-encryption";
+import { prepareChainedAuditCreate, prepareChainedAuditCreateMany } from "@/lib/audit/hash-utils";
 import { env } from "./env";
 
 const log = createLogger({ context: { component: "prisma" } });
@@ -909,6 +910,20 @@ export function withFindingEncryption(client: any): any {
           }
           const res = await query(args);
           return res ? decryptFinding(res) : res;
+        },
+      },
+      auditLog: {
+        async create({ args, query }: any) {
+          if (args?.data && !args.data.entryHash) {
+            args.data = await prepareChainedAuditCreate(client, args.data);
+          }
+          return query(args);
+        },
+        async createMany({ args, query }: any) {
+          if (Array.isArray(args?.data)) {
+            args.data = await prepareChainedAuditCreateMany(client, args.data);
+          }
+          return query(args);
         },
       },
       scanResult: {

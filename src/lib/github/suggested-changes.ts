@@ -61,7 +61,7 @@ export interface BuildInlineCommentsResult {
  */
 export function containsSecretValues(text: string): boolean {
   if (!text) return false;
-  if (/\[REDACTED\]|\*{3,}|<REDACTED>/i.test(text)) return true;
+  if (/\[REDACTED(?:_[A-Z0-9_]+)?\]|\*{3,}|<REDACTED>/i.test(text)) return true;
 
   for (const family of SECRET_FAMILIES) {
     family.pattern.lastIndex = 0;
@@ -119,6 +119,82 @@ export function isMultiFileFix(text: string): boolean {
 }
 
 /**
+ * Checks whether a remediation or associated patch spans multiple non-contiguous hunks.
+ */
+export function isMultiHunkFix(text: string, finding?: ScanFinding | EnrichedScanFinding): boolean {
+  const anyFinding = finding as Record<string, unknown> | undefined;
+  if (Array.isArray(anyFinding?.hunks) && anyFinding.hunks.length > 1) {
+    return true;
+  }
+
+  const patchSource =
+    typeof anyFinding?.patchDiff === "string"
+      ? anyFinding.patchDiff
+      : typeof anyFinding?.patch === "string"
+        ? anyFinding.patch
+        : "";
+  if (patchSource) {
+    const patchHunks = patchSource.match(/^@@\s+-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s+@@/gm);
+    if (patchHunks && patchHunks.length > 1) {
+      return true;
+    }
+  }
+
+  if (!text) return false;
+
+  const hunkHeaders = text.match(/^@@\s+-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s+@@/gm);
+  if (hunkHeaders && hunkHeaders.length > 1) {
+    return true;
+  }
+
+  const fencedBlocks = text.match(/```[\s\S]*?```/g);
+  if (fencedBlocks && fencedBlocks.length > 1) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Extracts added replacement lines when a text block represents a single contiguous unified diff hunk.
+ * Returns null if the diff contains multiple hunks or non-contiguous edits inside the hunk.
+ */
+function extractSingleContiguousDiffHunk(rawText: string): string | null {
+  if (!/^@@\s+-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s+@@/m.test(rawText)) {
+    return null;
+  }
+
+  const lines = rawText.replace(/\r\n/g, "\n").split("\n");
+  const hunkIndices = lines
+    .map((line, idx) => (/^@@\s+-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s+@@/.test(line) ? idx : -1))
+    .filter((idx) => idx !== -1);
+
+  if (hunkIndices.length !== 1) return null;
+
+  const addedLines: string[] = [];
+  let seenEdit = false;
+  let exitedEditBlock = false;
+
+  for (let i = hunkIndices[0] + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith("+++") || line.startsWith("---")) continue;
+    if (line.startsWith("+") || line.startsWith("-")) {
+      if (exitedEditBlock) {
+        return null;
+      }
+      seenEdit = true;
+      if (line.startsWith("+")) {
+        addedLines.push(line.slice(1));
+      }
+    } else if (seenEdit && line.trim() !== "") {
+      exitedEditBlock = true;
+    }
+  }
+
+  return addedLines.length > 0 ? addedLines.join("\n") : null;
+}
+
+/**
  * Extracts a candidate code replacement from finding remediation or fields.
  * Returns null if the fix is multi-file, ambiguous, contains secrets, or exceeds line limits.
  */
@@ -148,8 +224,8 @@ export function extractSuggestedReplacement(
     return null;
   }
 
-  // Multi-file check
-  if (isMultiFileFix(rawCandidate)) {
+  // Multi-file or multi-hunk check
+  if (isMultiFileFix(rawCandidate) || isMultiHunkFix(rawCandidate, finding)) {
     return null;
   }
 
@@ -168,9 +244,15 @@ export function extractSuggestedReplacement(
     // 2. Check for fenced code block ```lang\n ... ```
     const codeBlockMatch = rawCandidate.match(/```(?:[a-zA-Z0-9_-]+)?\r?\n([\s\S]*?)\r?\n```/);
     if (codeBlockMatch) {
-      codeBlock = codeBlockMatch[1];
+      const inner = codeBlockMatch[1];
+      codeBlock = /^@@\s+-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s+@@/m.test(inner)
+        ? extractSingleContiguousDiffHunk(inner)
+        : inner;
+    } else if (/^@@\s+-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s+@@/m.test(rawCandidate)) {
+      // 3. Single contiguous unified diff hunk
+      codeBlock = extractSingleContiguousDiffHunk(rawCandidate);
     } else {
-      // 3. Raw replacement (if single or few lines without markdown headers/lists)
+      // 4. Raw replacement (if single or few lines without markdown headers/lists)
       const isPlainCode =
         !rawCandidate.includes("###") &&
         !rawCandidate.includes("- ") &&
