@@ -3,10 +3,11 @@
  */
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import React from "react";
 import DashboardClient from "./dashboard-client";
 import * as syncAction from "@/lib/actions/sync-repositories";
+import { resetScanStatusStreamForTesting } from "@/hooks/use-scan-status-stream";
 
 // Mock react-countup
 vi.mock("react-countup", () => ({
@@ -338,6 +339,83 @@ describe("DashboardClient component (#1446)", () => {
       expect(screen.getByTestId("onboarding-checklist")).toBeInTheDocument();
       expect(screen.getByText("Get Started with SecureFlow")).toBeInTheDocument();
       expect(screen.getByText("3 of 5 Complete")).toBeInTheDocument();
+    });
+  });
+
+  describe("Live Scan Status SSE (#2554)", () => {
+    it("updates PR status in place from SSE events and shows manual refresh on fallback", () => {
+      vi.useFakeTimers();
+      const instances: Array<{
+        url: string;
+        onopen: ((ev: Event) => void) | null;
+        onmessage: ((ev: MessageEvent) => void) | null;
+        onerror: ((ev: Event) => void) | null;
+        close: () => void;
+      }> = [];
+
+      class TestEventSource {
+        url: string;
+        onopen: ((ev: Event) => void) | null = null;
+        onmessage: ((ev: MessageEvent) => void) | null = null;
+        onerror: ((ev: Event) => void) | null = null;
+        close = vi.fn();
+        constructor(url: string) {
+          this.url = url;
+          instances.push(this);
+        }
+      }
+
+      (globalThis as any).EventSource = TestEventSource;
+      resetScanStatusStreamForTesting();
+
+      try {
+        render(<DashboardClient {...defaultProps} />);
+        expect(instances).toHaveLength(1);
+        expect(screen.getByText("PASS")).toBeInTheDocument();
+
+        act(() => {
+          instances[0].onopen?.(new Event("open"));
+          instances[0].onmessage?.(
+            new MessageEvent("message", {
+              data: JSON.stringify({
+                type: "scan_status",
+                event: {
+                  eventId: "sse-1",
+                  type: "STARTED",
+                  repositoryId: "repo-1",
+                  repositoryFullName: "acme/app",
+                  prNumber: 42,
+                  pullRequestId: "pr-1",
+                  status: "SCANNING",
+                  timestamp: new Date().toISOString(),
+                },
+              }),
+            }),
+          );
+        });
+
+        expect(screen.getByText("Live")).toBeInTheDocument();
+        expect(screen.getByText("SCANNING")).toBeInTheDocument();
+
+        // Exhaust reconnects to enter manual_fallback
+        for (let i = 0; i < 6; i++) {
+          const current = instances[instances.length - 1];
+          act(() => {
+            current.onerror?.(new Event("error"));
+          });
+          if (i < 5) {
+            act(() => {
+              vi.advanceTimersByTime(30_000);
+            });
+          }
+        }
+
+        expect(screen.getByTestId("scan-stream-manual-refresh")).toBeInTheDocument();
+      } finally {
+        resetScanStatusStreamForTesting();
+        vi.useRealTimers();
+        delete (globalThis as any).EventSource;
+      }
     });
   });
 });
