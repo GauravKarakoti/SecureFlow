@@ -796,6 +796,14 @@ export default function AuditLogTable({
                                 </span>
                               )}
                               <span className="font-bold text-sm">{log.action}</span>
+                              {typeof meta.affectedCount === "number" && meta.bulk === true && (
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[10px] font-mono tracking-tight"
+                                >
+                                  {meta.affectedCount} affected
+                                </Badge>
+                              )}
                               {(meta.reusedFromCache ||
                                 meta.cacheHit ||
                                 meta.cacheStatus === "reused from cache" ||
@@ -1115,6 +1123,14 @@ export default function AuditLogTable({
                     <span className="font-bold text-sm leading-tight break-words">
                       {log.action}
                     </span>
+                    {typeof meta.affectedCount === "number" && meta.bulk === true && (
+                      <Badge
+                        variant="secondary"
+                        className="text-[10px] font-mono tracking-tight shrink-0"
+                      >
+                        {meta.affectedCount} affected
+                      </Badge>
+                    )}
                     {(meta.reusedFromCache ||
                       meta.cacheHit ||
                       meta.cacheStatus === "reused from cache" ||

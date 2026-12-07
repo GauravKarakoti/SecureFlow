@@ -11,6 +11,7 @@ import {
   MAX_PAGE_SIZE,
   buildFindingsOrderBy,
   buildFindingsWhere,
+  buildFindingsWhereContext,
   clampPage,
   clampPageSize,
   fromSearchParams,
@@ -865,6 +866,24 @@ describe("Assignee filtering (#1921)", () => {
       expect(serialized).toContain("cursor=abc123");
       expect(serialized).not.toContain("dir=");
       expect(serialized).not.toContain("page=");
+    });
+  });
+
+  it("includes explicit OPEN triage lifecycle rows when filtering by status=OPEN (#2555)", () => {
+    const byKey = new Map([
+      ["repo-1:fp-explicit-open", { status: "OPEN" }],
+      ["repo-1:fp-resolved", { status: "RESOLVED" }],
+    ]);
+    const ctx = buildFindingsWhereContext("user-1", {
+      suppressedFingerprints: [],
+      byKey,
+    });
+    const where = buildFindingsWhere(ctx, normalizeFindingsQuery({ status: ["OPEN"] })) as any;
+    expect(where.AND).toContainEqual({
+      OR: [
+        { fingerprint: { notIn: ["fp-explicit-open", "fp-resolved"] } },
+        { fingerprint: { in: ["fp-explicit-open"] } },
+      ],
     });
   });
 });

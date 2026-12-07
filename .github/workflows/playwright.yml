@@ -174,8 +174,8 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: Generate Prisma Client & Deploy Schema to Test PostgreSQL
-        run: npx prisma generate && npx prisma migrate deploy
+      - name: Generate Prisma Client, Deploy Schema & Seed Test PostgreSQL
+        run: npx prisma generate && npx prisma migrate deploy && npx prisma db seed
 
       - name: Install Playwright Chromium Browser
         run: npx playwright install --with-deps chromium

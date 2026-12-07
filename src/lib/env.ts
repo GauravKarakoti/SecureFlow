@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidGroqModelName } from "./scanner/detection-limits";
 import {
   DEFAULT_SECRET_VARS,
   resolveFileSecrets,
@@ -257,6 +258,21 @@ const envSchema = z
     ENCRYPTION_KEYS_FILE: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    const provider = data.AI_PROVIDER?.trim().toLowerCase() || "groq";
+    if (
+      provider === "groq" &&
+      data.AI_MODEL !== undefined &&
+      data.AI_MODEL.trim().length > 0 &&
+      !isValidGroqModelName(data.AI_MODEL)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["AI_MODEL"],
+        message:
+          "AI_MODEL must be a valid model identifier (e.g. openai/gpt-oss-20b or llama-3.3-70b-versatile)",
+      });
+    }
+
     const encryptionEnabled =
       data.ENCRYPTION_ENABLED === "true" ||
       data.ENCRYPTION_ENABLED === "1" ||

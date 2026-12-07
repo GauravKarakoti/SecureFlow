@@ -381,4 +381,35 @@ describe("environment validation (src/lib/env.ts)", () => {
       ).toThrowError(/MOCK_LLM_LATENCY_MS must be an integer between 0 and 10000/);
     });
   });
+
+  describe("AI_MODEL Groq identifier validation (#2494)", () => {
+    it("allows unset AI_MODEL to use default scan/fallback model catalog", () => {
+      const parsed = validateEnv(validEnv);
+      expect(parsed.AI_MODEL).toBeUndefined();
+    });
+
+    it("accepts valid Groq model identifiers via existing AI_MODEL", () => {
+      const parsed = validateEnv({
+        ...validEnv,
+        AI_MODEL: "llama-3.3-70b-versatile",
+      });
+      expect(parsed.AI_MODEL).toBe("llama-3.3-70b-versatile");
+    });
+
+    it("fails fast on invalid Groq model identifiers in AI_MODEL", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          AI_MODEL: "invalid model name!",
+        }),
+      ).toThrowError(/AI_MODEL must be a valid model identifier/);
+
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          AI_MODEL: "https://evil.example.test/model",
+        }),
+      ).toThrowError(/AI_MODEL must be a valid model identifier/);
+    });
+  });
 });

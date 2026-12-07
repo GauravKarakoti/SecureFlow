@@ -10,6 +10,7 @@ import {
   containsSecretValues,
   isAmbiguousFix,
   isMultiFileFix,
+  isMultiHunkFix,
   isDuplicateInlineComment,
   SECUREFLOW_INLINE_COMMENT_MARKER,
   getInlineFindingMarker,
@@ -774,6 +775,70 @@ describe("GitHub Suggested Changes (#2005)", () => {
 
       expect(res.success).toBe(false);
       expect(res.error).toContain("Pull Requests: write");
+    });
+
+    it("posts ```suggestion block for a valid single-hunk diff fix and falls back cleanly for multi-hunk fixes (#2510)", () => {
+      const linesByFile = new Map<string, Set<number>>([["src/db.ts", new Set([10, 11, 20, 21])]]);
+
+      const singleHunkFinding: EnrichedScanFinding = {
+        type: "Vulnerability",
+        severity: "CRITICAL",
+        description: "SQL injection",
+        fileLocation: "src/db.ts",
+        lineStart: 10,
+        lineEnd: 10,
+        codeSnippet: "db.query(sql)",
+        remediation:
+          "@@ -10,1 +10,1 @@\n-db.query(sql)\n+db.query('SELECT * FROM users WHERE id = $1', [id])",
+        fingerprint: "fp-single-hunk",
+      } as any;
+
+      const multiHunkFinding: EnrichedScanFinding = {
+        type: "Vulnerability",
+        severity: "HIGH",
+        description: "Unsanitized input across two sections",
+        fileLocation: "src/db.ts",
+        lineStart: 20,
+        lineEnd: 20,
+        codeSnippet: "raw(input)",
+        remediation:
+          "```diff\n@@ -20,1 +20,1 @@\n-raw(input)\n+safe(input)\n@@ -45,1 +45,1 @@\n-other(input)\n+safeOther(input)\n```",
+        fingerprint: "fp-multi-hunk",
+      } as any;
+
+      expect(isMultiHunkFix(multiHunkFinding.remediation || "", multiHunkFinding)).toBe(true);
+      expect(isMultiHunkFix(singleHunkFinding.remediation || "", singleHunkFinding)).toBe(false);
+
+      const built = buildInlineReviewComments([singleHunkFinding, multiHunkFinding], linesByFile, {
+        suggestionsConfig: { enabled: true, maxSuggestions: 5, maxInlineComments: 5 },
+      });
+
+      expect(built.suggestionsAppliedCount).toBe(1);
+      expect(built.inlineComments).toHaveLength(2);
+      expect(built.inlineComments[0].hasSuggestion).toBe(true);
+      expect(built.inlineComments[0].body).toContain(
+        "```suggestion\ndb.query('SELECT * FROM users WHERE id = $1', [id])\n```",
+      );
+
+      // Multi-hunk fallback keeps regular text formatting without ```suggestion
+      expect(built.inlineComments[1].hasSuggestion).toBe(false);
+      expect(built.inlineComments[1].body).not.toContain("```suggestion");
+      expect(built.inlineComments[1].body).toContain("**Suggested Fix:**");
+    });
+
+    it("never suggests redacted markers or secret values from the diff (#2510)", () => {
+      expect(containsSecretValues('const token = "[REDACTED_BY_THE_PROFESSOR]";')).toBe(true);
+
+      const redactedCandidateFinding: ScanFinding = {
+        type: "Vulnerability",
+        severity: "HIGH",
+        description: "Hardcoded credential leak",
+        fileLocation: "src/auth.ts",
+        lineStart: 10,
+        codeSnippet: "const k = 'ghp_xxx'",
+        remediation: "```ts\nconst apiKey = '[REDACTED_BY_THE_PROFESSOR]';\n```",
+      };
+      expect(extractSuggestedReplacement(redactedCandidateFinding)).toBeNull();
     });
   });
 });

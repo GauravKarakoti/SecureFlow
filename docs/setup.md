@@ -247,7 +247,12 @@ While `npm test` ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) run
 | [`webhook-load-test.yml`](../.github/workflows/webhook-load-test.yml) | Manual `workflow_dispatch` (`target_url`, `webhook_secret`, `duration`) | None (uses synthetic `webhook_secret` input)        | Generated `.env` with Compose Postgres/Redis URLs, `TRUSTED_PROXY_HOP_COUNT=1`, synthetic `GITHUB_WEBHOOK_SECRET`, and placeholder build secrets | **No** (default `localhost:9002` Compose stack); synthetic `loadtest-org` data |
 | [`codeql.yml`](../.github/workflows/codeql.yml)                       | Push (`main`, `develop`), PR (`main`), weekly (`04:30 UTC Sun`)         | None (`GITHUB_TOKEN` with `security-events: write`) | Standard Node `22` build/SAST env (`security-extended,security-and-quality` queries)                                                             | GitHub SARIF upload & `npm audit` advisory lookup only in CI                   |
 
-> **Live LLM Suites Note:** Unlike `ai-eval.yml` and `nightly-fuzzing.yml`, opt-in live model checks — `npm run test:prompts:live` (`scripts/test-prompts-live.ts`) and `.github/workflows/scanner-stability.yml` (`GROQ_STABILITY_API_KEY` or `GROQ_API_KEY`, guarded against fork PRs) — call live Groq endpoints when given a real `gsk_...` key (`test:prompts:live` auto-skips if `GROQ_API_KEY` is missing or a placeholder such as `test-key` or `dummy-key-for-build`).
+> **Live LLM Suites Note:** Unlike `ai-eval.yml` and `nightly-fuzzing.yml`, opt-in live model checks — `npm run eval:prompts:live` (`scripts/eval-prompts.ts --live`), `npm run test:prompts:live` (`scripts/test-prompts-live.ts`), and `.github/workflows/scanner-stability.yml` (`GROQ_STABILITY_API_KEY` or `GROQ_API_KEY`, guarded against fork PRs) — call live Groq endpoints when given a real `gsk_...` key.
+>
+> **Prompt Precision & Recall Benchmark (`#2552`):**
+>
+> - **Recorded-response mode (CI / deterministic offline):** `npm run eval:prompts` (or `npx tsx scripts/eval-prompts.ts --recorded --min-precision=0.9 --min-recall=0.9`) scores precision, recall, F1, and per-category breakdown (`SECRET`, `VULNERABILITY`, `MISCONFIG`, `CLEAN_CODE`) deterministically against recorded responses under `src/lib/armor/__fixtures__/recorded-responses/` using synthetic diffs/secrets only.
+> - **Live manual mode:** `GROQ_API_KEY=gsk_... npm run eval:prompts:live` (or pass `--model=<model>`, `--sample=<id>`, `--update` to refresh recorded fixtures) runs live Groq inference and prints the same precision, recall, and per-category table.
 
 ---
 

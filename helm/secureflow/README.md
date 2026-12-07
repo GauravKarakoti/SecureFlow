@@ -22,22 +22,34 @@ This chart provisions and orchestrates the complete SecureFlow topology:
 
 ## Quickstart
 
-### Worker egress isolation & hardening (#1755, #1767)
+### Worker & App egress isolation & hardening (#1755, #1767, #2505)
 
-When `networkPolicy.enabled: true` is set, the chart enforces a **default-deny** egress policy for backend worker pods (`*-worker-egress`), blocking all outbound external connections unless explicitly whitelisted.
+When `networkPolicy.enabled: true` is set, the chart enforces **default-deny** egress policies for both Next.js app pods (`*-app-egress`, controlled by `networkPolicy.appEgress.enabled`) and backend worker pods (`*-worker-egress`), blocking all outbound external connections unless explicitly whitelisted.
 
-By default, worker pods retain outbound access only to:
+By default, app and worker pods retain outbound access only to:
 1. **Cluster DNS**: UDP/TCP port `53` to the configured DNS namespace and pod selector (`kube-system` / `k8s-app: kube-dns`).
 2. **In-Cluster PostgreSQL**: TCP port `5432` (automatically permitted when `postgresql.enabled: true`).
 3. **In-Cluster Redis**: TCP port `6379` (automatically permitted when `redis.enabled: true`).
 
 All other outbound traffic — including arbitrary internet destinations, cloud instance metadata services (`169.254.169.254/32`, `168.63.129.16/32`), and internal private subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) — is strictly dropped by the CNI.
 
-To allow workers to perform vulnerability scans, query LLMs, inspect container images, and communicate with external services, operators must configure explicitly whitelisted endpoints via `networkPolicy.workerEgress.whitelistedEndpoints`:
+To allow app and worker pods to reach an external Database, GitHub, and Groq (plus custom endpoints on workers via `networkPolicy.workerEgress.whitelistedEndpoints`), configure `networkPolicy.egress`:
 
 ```yaml
 networkPolicy:
   enabled: true
+  appEgress:
+    enabled: true
+  egress:
+    dbCIDRs:
+      - "10.0.10.0/24" # Optional external VPC PostgreSQL subnet
+    dbPorts: [5432]
+    githubCIDRs:
+      - "140.82.112.0/20" # GitHub API / OAuth public CIDRs
+    githubPorts: [443]
+    groqCIDRs:
+      - "104.18.0.0/20" # Groq API public CIDRs
+    groqPorts: [443]
   workerEgress:
     # Explicitly whitelisted external API endpoints
     whitelistedEndpoints:
@@ -270,8 +282,9 @@ is scraped once. The Service type and port come from `app.service.*`.
 | `app.service.port`           | `integer` | Application service port                        | `9002`           |
 | `service.portName`           | `string`  | Port name of the application Service, selected by ServiceMonitor | `http`           |
 | `app.autoscaling.enabled`    | `boolean` | Enable HorizontalPodAutoscaler for app          | `false`          |
-| `app.podDisruptionBudget.enabled`    | `boolean` | Enable PodDisruptionBudget for app              | `true`           |
+| `app.podDisruptionBudget.enabled`    | `boolean` | Enable PodDisruptionBudget for app              | `false`          |
 | `app.podDisruptionBudget.minAvailable` | `integer/string` | Minimum available app replicas during voluntary disruptions | `1` |
+| `app.podDisruptionBudget.maxUnavailable` | `integer/string` | Maximum unavailable app replicas during voluntary disruptions | *(unset)* |
 | `app.resources.requests`     | `object`  | Enforced CPU and memory requests for app container | `cpu: 250m, memory: 512Mi, ephemeral-storage: 512Mi` |
 | `app.resources.limits`       | `object`  | Enforced CPU and memory limits for app container   | `cpu: 1000m, memory: 1024Mi, ephemeral-storage: 2Gi` |
 | `worker.enabled`             | `boolean` | Enable background queue workers                 | `true`           |
@@ -294,8 +307,9 @@ is scraped once. The Service type and port come from `app.service.*`.
 | `worker.localInference.maxQueueWaitMs` | `integer` | Maximum milliseconds to wait in local inference semaphore queue | `30000` |
 | `worker.localInference.resources.limits` | `object` | Hardware accelerator / GPU resource limits for worker inference pods | `nvidia.com/gpu: 1` |
 | `worker.localInference.resources.requests` | `object` | Hardware accelerator / GPU resource requests for worker inference pods | `nvidia.com/gpu: 1` |
-| `worker.podDisruptionBudget.enabled` | `boolean` | Enable PodDisruptionBudget for workers          | `true`           |
+| `worker.podDisruptionBudget.enabled` | `boolean` | Enable PodDisruptionBudget for workers          | `false`          |
 | `worker.podDisruptionBudget.minAvailable` | `integer/string` | Minimum available worker replicas during voluntary disruptions | `1` |
+| `worker.podDisruptionBudget.maxUnavailable` | `integer/string` | Maximum unavailable worker replicas during voluntary disruptions | *(unset)* |
 | `worker.terminationGracePeriodSeconds` | `integer` | Pod termination grace period in seconds (default 35s, worker shutdown 25s) | `35` |
 | `worker.lifecycle`           | `object`  | Container lifecycle hooks (e.g. preStop sleep to allow endpoint draining) | `preStop: exec: command: ["/bin/sh", "-c", "sleep 2"]` |
 | `worker.affinity`            | `object`  | Node affinity and pod anti-affinity rules for workers | *(preconfigured for worker/compute nodes)* |
@@ -310,7 +324,15 @@ is scraped once. The Service type and port come from `app.service.*`.
 | `ingress.className`          | `string`  | Ingress controller class name                   | `nginx`          |
 | `secrets.existingSecret`     | `string`  | Name of pre-created secret for credentials      | `""`             |
 | `secrets.authSecret`         | `string`  | Authentication secret for NextAuth session JWTs (required if `existingSecret` is empty) | `""`             |
-| `networkPolicy.enabled`      | `boolean` | Enable Kubernetes NetworkPolicies to enforce least-privilege ingress to postgresql/redis and default-deny worker egress | `false`          |
+| `networkPolicy.enabled`      | `boolean` | Enable Kubernetes NetworkPolicies to enforce least-privilege ingress to postgresql/redis and default-deny app/worker egress | `false`          |
+| `networkPolicy.appEgress.enabled` | `boolean` | Enable default-deny egress NetworkPolicy for Next.js app pods when `networkPolicy.enabled` is true | `true` |
+| `networkPolicy.appEgress.extraEgressRules` | `array` | Additional custom Kubernetes NetworkPolicy egress rule definitions for app pods | `[]` |
+| `networkPolicy.egress.dbCIDRs` | `array` | External database IPv4 CIDRs allowed for app and worker pods | `[]` |
+| `networkPolicy.egress.dbPorts` | `array` | TCP destination ports permitted for `networkPolicy.egress.dbCIDRs` | `[5432]` |
+| `networkPolicy.egress.githubCIDRs` | `array` | GitHub API/OAuth public IPv4 CIDRs allowed for app and worker pods | `[]` |
+| `networkPolicy.egress.githubPorts` | `array` | TCP destination ports permitted for `networkPolicy.egress.githubCIDRs` | `[443]` |
+| `networkPolicy.egress.groqCIDRs` | `array` | Groq AI inference public IPv4 CIDRs allowed for app and worker pods | `[]` |
+| `networkPolicy.egress.groqPorts` | `array` | TCP destination ports permitted for `networkPolicy.egress.groqCIDRs` | `[443]` |
 | `networkPolicy.workerEgress.whitelistedEndpoints` | `array` | Explicitly whitelisted external API endpoints with `name`, `cidrs`, `ports`, and optional `description` | `[]` |
 | `networkPolicy.workerEgress.extraEgressRules` | `array` | Additional custom Kubernetes NetworkPolicy egress rule definitions | `[]` |
 | `networkPolicy.workerEgress.externalCIDRs` | `array` | Public IPv4 CIDRs allowed for external worker egress (legacy flat format) | `[]` |
