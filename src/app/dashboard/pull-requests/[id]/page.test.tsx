@@ -78,6 +78,14 @@ describe("PullRequestDetailPage (/dashboard/pull-requests/[id]) (#1923)", () => 
           createdAt: new Date("2026-11-21T10:00:00Z"),
           riskScore: 0,
           policyDecision: "PASS",
+          gateConfig: {
+            stageTimings: {
+              diffFetchMs: 250,
+              llmMs: 1800,
+              postingMs: 110,
+              totalMs: 2160,
+            },
+          },
           findings: [],
         },
         {
@@ -106,5 +114,34 @@ describe("PullRequestDetailPage (/dashboard/pull-requests/[id]) (#1923)", () => 
     expect(screen.getByText("#42")).toBeInTheDocument();
     expect(screen.getByText("acme/api")).toBeInTheDocument();
     expect(screen.getByTestId("scan-comparison-view")).toBeInTheDocument();
+    expect(screen.getByText("Diff fetch: 250ms")).toBeInTheDocument();
+    expect(screen.getByText("LLM: 1.8s")).toBeInTheDocument();
+    expect(screen.getByText("Posting: 110ms")).toBeInTheDocument();
+  });
+
+  it("renders cleanly with empty state when PR has no scan history (#2550)", async () => {
+    authMock.mockResolvedValueOnce({ user: { id: "user-123" } });
+    pullRequestFindFirstMock.mockResolvedValueOnce({
+      id: "pr-empty",
+      prNumber: 77,
+      title: "WIP: initial draft PR",
+      status: "REVIEW_REQUIRED",
+      createdAt: new Date("2026-11-22T10:00:00Z"),
+      authorLogin: "bob",
+      repository: {
+        id: "repo-1",
+        fullName: "acme/api",
+        userId: "user-123",
+      },
+      scans: [],
+    });
+
+    const jsx = await PullRequestDetailPage({ params: Promise.resolve({ id: "pr-empty" }) });
+    render(jsx);
+
+    expect(screen.getByText("WIP: initial draft PR")).toBeInTheDocument();
+    expect(screen.getByText("0 scans recorded")).toBeInTheDocument();
+    expect(screen.getByTestId("pr-scan-history-empty")).toBeInTheDocument();
+    expect(screen.getByText("No scans recorded yet")).toBeInTheDocument();
   });
 });

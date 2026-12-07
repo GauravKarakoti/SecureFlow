@@ -744,6 +744,7 @@ export async function runPullRequestScan({
     requeueJob: () => recoverActiveScanJob(job),
   };
   let releaseSlot: (() => Promise<void>) | null = null;
+  const scanPipelineStartedAt = Date.now();
   let activeOctokit: any;
   let activeCheckRunId: number | undefined = checkRunId;
   let stageTracker: CheckRunStageTracker | undefined;
@@ -1156,6 +1157,7 @@ export async function runPullRequestScan({
     // Paginated: the endpoint defaults to 30 files per page, so an unpaginated
     // call left every file past the 30th unscanned while still reporting a
     // policy decision as though the whole PR had been reviewed.
+    const diffFetchStartedAt = Date.now();
     const pullRequestFilesResult = await withSpan(
       "diff.fetch",
       async (span) => {
@@ -1178,6 +1180,7 @@ export async function runPullRequestScan({
       },
       { parentContext },
     );
+    const diffFetchMs = Math.max(0, Date.now() - diffFetchStartedAt);
 
     const coverageNotice = formatCoverageNotice(pullRequestFilesResult);
     if (coverageNotice) {
@@ -1357,6 +1360,7 @@ export async function runPullRequestScan({
     // ScanResult, so letting the engine do the same would duplicate all four
     // (#747). It also requests the AI explanations itself, below, so the
     // engine must not request them first.
+    const scanExecuteStartedAt = Date.now();
     await assertLatestHead();
 
     const scanResult = await withSpan(
@@ -1382,6 +1386,7 @@ export async function runPullRequestScan({
       },
       { parentContext },
     );
+    const scanExecuteMs = Math.max(0, Date.now() - scanExecuteStartedAt);
     const findings = scanResult.findings;
 
     // Attach a stable content fingerprint to every finding so triage decisions
@@ -1458,6 +1463,7 @@ export async function runPullRequestScan({
     // spend) nor re-posted as a PR comment on every re-scan.
     // When monthly token budget is exhausted in deterministic-only mode (#2135),
     // skip AI explanation calls and retain masked deterministic descriptions/guidance.
+    const llmEnrichStartedAt = Date.now();
     await assertLatestHead();
     const enrichedFindings = deterministicOnlyMode
       ? activeFindings.map((finding: any) => ({
@@ -1515,6 +1521,7 @@ export async function runPullRequestScan({
     // can show dismissed items via the triage left-join. Dismissed findings
     // are stored as-is (no AI enrichment) — enrichment is reserved for the
     // active findings above.
+    const llmMs = scanExecuteMs + Math.max(0, Date.now() - llmEnrichStartedAt);
     const suppressedFindings = findings.filter((f: any) =>
       suppressedFingerprints.has(f.fingerprint),
     );
@@ -1607,6 +1614,7 @@ export async function runPullRequestScan({
       await stageTracker.updateStage("finalizing");
     }
 
+    const postingStartedAt = Date.now();
     await withSpan(
       "check_run.update",
       async (span) => {
@@ -1933,6 +1941,8 @@ export async function runPullRequestScan({
       });
     }
 
+    const postingMs = Math.max(0, Date.now() - postingStartedAt);
+
     if (dbRepo) {
       await assertLatestHead();
       // Authorship is written on both halves. `create` is the obvious one;
@@ -1983,6 +1993,12 @@ export async function runPullRequestScan({
           span.setAttribute("secureflow.risk_score", riskScore);
           span.setAttribute("secureflow.policy_decision", normalizePolicyDecisionEnum(decision));
 
+          const stageTimings = {
+            diffFetchMs,
+            llmMs,
+            postingMs,
+            totalMs: Math.max(0, Date.now() - scanPipelineStartedAt),
+          };
           const scanGateConfig = isPartialScan
             ? {
                 ...gateConfig,
@@ -1991,8 +2007,12 @@ export async function runPullRequestScan({
                 skippedFiles: workerSkippedFiles.map((f: any) =>
                   typeof f === "string" ? f : f.filename,
                 ),
+                stageTimings,
               }
-            : gateConfig;
+            : {
+                ...gateConfig,
+                stageTimings,
+              };
 
           await assertLatestHead();
 
