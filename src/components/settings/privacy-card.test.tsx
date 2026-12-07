@@ -19,95 +19,112 @@ vi.mock("sonner", () => ({
 }));
 
 vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    className,
-  }: {
-    href: string;
-    children: React.ReactNode;
-    className?: string;
-  }) => (
-    <a href={href} className={className}>
-      {children}
-    </a>
+  default: ({ href, children }: { href: string; children: React.ReactNode }) => (
+    <a href={href}>{children}</a>
   ),
 }));
 
 import PrivacyCard from "./privacy-card";
 
-describe("PrivacyCard component (#2409)", () => {
-  const originalFetch = global.fetch;
+describe("PrivacyCard component (#2551)", () => {
+  const originalFetch = globalThis.fetch;
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    URL.createObjectURL = vi.fn(() => "blob:mock-url");
+    URL.createObjectURL = vi.fn(() => "blob:mock-export");
     URL.revokeObjectURL = vi.fn();
   });
 
   afterEach(() => {
-    global.fetch = originalFetch;
+    globalThis.fetch = originalFetch;
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
   });
 
-  it("downloads personal JSON archive when Download my data is clicked", async () => {
-    global.fetch = vi.fn().mockResolvedValue({
+  it("downloads JSON user data archive when clicking Download my data", async () => {
+    const archive = { schemaVersion: "1.0", repositories: [], findings: [] };
+    globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
-      status: 200,
       headers: new Headers({
-        "Content-Disposition": 'attachment; filename="secureflow-privacy-export-2026-12-04.json"',
+        "Content-Disposition": 'attachment; filename="secureflow-privacy-export-2026-12-07.json"',
       }),
-      text: vi.fn().mockResolvedValue('{"userId":"user-a"}'),
-    });
+      text: async () => JSON.stringify(archive),
+    } as unknown as Response);
+
+    const anchorClickSpy = vi
+      .spyOn(window.HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
 
     render(<PrivacyCard accountName="alice-dev" />);
 
     fireEvent.click(screen.getByTestId("download-my-data-button"));
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        "/api/privacy/export",
-        expect.objectContaining({ method: "GET" }),
+      expect(globalThis.fetch).toHaveBeenCalledWith("/api/privacy/export", {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Downloaded your personal SecureFlow data archive.",
       );
-      expect(toastSuccessMock).toHaveBeenCalled();
+    });
+
+    anchorClickSpy.mockRestore();
+  });
+
+  it("requires typing exact confirmation before calling DELETE /api/privacy/account", async () => {
+    const onAccountDeleted = vi.fn();
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ deleted: true }),
+    } as unknown as Response);
+
+    render(<PrivacyCard accountName="alice-dev" onAccountDeleted={onAccountDeleted} />);
+
+    const deleteButton = screen.getByTestId("delete-account-button") as HTMLButtonElement;
+    const confirmInput = screen.getByTestId("delete-account-confirm-input");
+
+    expect(deleteButton.disabled).toBe(true);
+
+    // Partial / wrong confirmation keeps button disabled
+    fireEvent.change(confirmInput, { target: { value: "alice" } });
+    expect(deleteButton.disabled).toBe(true);
+
+    // Exact match enables deletion
+    fireEvent.change(confirmInput, { target: { value: "alice-dev" } });
+    expect(deleteButton.disabled).toBe(false);
+
+    fireEvent.click(deleteButton);
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith("/api/privacy/account", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmation: "alice-dev" }),
+      });
+      expect(onAccountDeleted).toHaveBeenCalledTimes(1);
     });
   });
 
-  it("requires exact typed account name confirmation before enabling and executing deletion", async () => {
-    const onDeleted = vi.fn();
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: vi.fn().mockResolvedValue({ deleted: true }),
+  it("displays an error alert if account deletion request fails", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: "Confirmation mismatch." }),
+    } as unknown as Response);
+
+    render(<PrivacyCard accountName="alice-dev" />);
+
+    fireEvent.change(screen.getByTestId("delete-account-confirm-input"), {
+      target: { value: "alice-dev" },
     });
-
-    render(<PrivacyCard accountName="alice-dev" onAccountDeleted={onDeleted} />);
-
-    const deleteBtn = screen.getByTestId("delete-account-button") as HTMLButtonElement;
-    const input = screen.getByTestId("delete-account-confirm-input");
-
-    expect(deleteBtn.disabled).toBe(true);
-
-    fireEvent.change(input, { target: { value: "wrong-name" } });
-    expect(deleteBtn.disabled).toBe(true);
-
-    fireEvent.change(input, { target: { value: "alice-dev" } });
-    expect(deleteBtn.disabled).toBe(false);
-
-    fireEvent.click(deleteBtn);
+    fireEvent.click(screen.getByTestId("delete-account-button"));
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        "/api/privacy/account",
-        expect.objectContaining({
-          method: "DELETE",
-          body: JSON.stringify({ confirmation: "alice-dev" }),
-        }),
-      );
-      expect(onDeleted).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("delete-account-error").textContent).toBe("Confirmation mismatch.");
+      expect(toastErrorMock).toHaveBeenCalledWith("Confirmation mismatch.");
     });
   });
 });
