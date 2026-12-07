@@ -22,19 +22,34 @@ export interface PolicyOption {
 interface TestFinding {
   type: string;
   severity: string;
+  confidence?: string | null;
+  confidenceReason?: string | null;
   description: string;
   explanation?: string;
+  remediation?: string | null;
+  codeSnippet?: string | null;
+  cwe?: string | null;
   fileLocation: string;
   lineStart?: number;
   lineEnd?: number;
 }
 
+export interface DraftPolicyInput {
+  name?: string;
+  description: string;
+  severity?: string;
+}
+
 export function TestPolicyPanel({
   policies = [],
   canTest = true,
+  draftPolicy,
+  compact = false,
 }: {
   policies?: PolicyOption[];
   canTest?: boolean;
+  draftPolicy?: DraftPolicyInput;
+  compact?: boolean;
 }) {
   const selectId = useId();
   const descriptionId = useId();
@@ -52,8 +67,9 @@ export function TestPolicyPanel({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [findings, setFindings] = useState<TestFinding[]>([]);
 
+  const activeDescription = draftPolicy ? draftPolicy.description : customDescription;
   const snippetOverLimit = snippet.length > MAX_SNIPPET_CHARS;
-  const descriptionOverLimit = customDescription.length > MAX_POLICY_DESC_CHARS;
+  const descriptionOverLimit = activeDescription.length > MAX_POLICY_DESC_CHARS;
   const hasCategorizedPolicies = policies.some((p) => p.isBuiltIn !== undefined);
   const customPolicies = hasCategorizedPolicies ? policies.filter((p) => !p.isBuiltIn) : [];
   const builtInPolicies = hasCategorizedPolicies ? policies.filter((p) => p.isBuiltIn) : [];
@@ -73,7 +89,7 @@ export function TestPolicyPanel({
 
   const handleRunTest = async () => {
     if (!canTest) return;
-    if (!customDescription.trim()) {
+    if (!activeDescription.trim()) {
       const msg = "Please provide or select a policy description to test.";
       setErrorMessage(msg);
       toast.error(msg);
@@ -104,14 +120,22 @@ export function TestPolicyPanel({
     setFindings([]);
 
     try {
+      const payload: Record<string, string> = {
+        policyDescription: activeDescription.trim(),
+        snippet: snippet.trim(),
+        filename: filename.trim() || "example.ts",
+      };
+      if (draftPolicy?.name) {
+        payload.policyName = draftPolicy.name;
+      }
+      if (draftPolicy?.severity) {
+        payload.policySeverity = draftPolicy.severity;
+      }
+
       const res = await fetch("/api/policies/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          policyDescription: customDescription.trim(),
-          snippet: snippet.trim(),
-          filename: filename.trim() || "example.ts",
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
@@ -140,11 +164,13 @@ export function TestPolicyPanel({
   };
 
   return (
-    <Card className="glass-card border-primary/30 bg-primary/5">
-      <CardHeader>
+    <Card className="glass-card border-primary/30 bg-primary/5" data-testid="test-policy-panel">
+      <CardHeader className={compact ? "pb-3" : undefined}>
         <div className="flex items-center gap-2">
           <ShieldAlert className="w-5 h-5 text-primary" />
-          <CardTitle className="text-xl">Test Policy (Playground)</CardTitle>
+          <CardTitle className={compact ? "text-base" : "text-xl"}>
+            Test Policy (Playground)
+          </CardTitle>
         </div>
         <CardDescription>
           Paste a sample code snippet to verify whether your policy matches vulnerabilities or
@@ -153,7 +179,7 @@ export function TestPolicyPanel({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {policies.length > 0 && (
+        {!draftPolicy && policies.length > 0 && (
           <div className="space-y-2">
             <label htmlFor={selectId} className="text-sm font-medium">
               Select Policy or Template
@@ -198,28 +224,48 @@ export function TestPolicyPanel({
           </div>
         )}
 
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor={descriptionId} className="text-sm font-medium">
-              Policy Rule / Description to Test
-            </label>
-            <span
-              className={`text-xs ${descriptionOverLimit ? "text-destructive font-medium" : "text-muted-foreground"}`}
-            >
-              {customDescription.length} / {MAX_POLICY_DESC_CHARS} chars
-            </span>
+        {draftPolicy ? (
+          <div className="rounded-md border border-border/70 bg-background/60 px-3 py-2 text-xs space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-foreground">
+                Testing draft policy{draftPolicy.name ? `: ${draftPolicy.name}` : ""}
+              </span>
+              <span
+                className={
+                  descriptionOverLimit ? "text-destructive font-medium" : "text-muted-foreground"
+                }
+              >
+                {activeDescription.length} / {MAX_POLICY_DESC_CHARS} chars
+              </span>
+            </div>
+            <p className="text-muted-foreground line-clamp-2">
+              {activeDescription.trim() || "Enter a policy description above to test."}
+            </p>
           </div>
-          <Input
-            id={descriptionId}
-            placeholder="e.g. Flag hardcoded AWS access keys or unescaped HTML interpolation"
-            value={customDescription}
-            onChange={(e) => setCustomDescription(e.target.value)}
-            disabled={isLoading}
-            className="min-h-[44px]"
-            aria-label="Policy rule description"
-            aria-invalid={descriptionOverLimit}
-          />
-        </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={descriptionId} className="text-sm font-medium">
+                Policy Rule / Description to Test
+              </label>
+              <span
+                className={`text-xs ${descriptionOverLimit ? "text-destructive font-medium" : "text-muted-foreground"}`}
+              >
+                {customDescription.length} / {MAX_POLICY_DESC_CHARS} chars
+              </span>
+            </div>
+            <Input
+              id={descriptionId}
+              placeholder="e.g. Flag hardcoded AWS access keys or unescaped HTML interpolation"
+              value={customDescription}
+              onChange={(e) => setCustomDescription(e.target.value)}
+              disabled={isLoading}
+              className="min-h-[44px]"
+              aria-label="Policy rule description"
+              aria-invalid={descriptionOverLimit}
+            />
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="md:col-span-3 space-y-2">
@@ -267,8 +313,9 @@ export function TestPolicyPanel({
 
         <div className="flex flex-wrap justify-between items-center gap-3 pt-2">
           <Button
+            type="button"
             onClick={handleRunTest}
-            disabled={!canTest || isLoading || !customDescription.trim() || !snippet.trim()}
+            disabled={!canTest || isLoading || !activeDescription.trim() || !snippet.trim()}
             className="gap-2 min-h-[44px]"
           >
             <Play className="w-4 h-4" aria-hidden="true" />
@@ -276,7 +323,7 @@ export function TestPolicyPanel({
           </Button>
           <span className="text-xs text-muted-foreground">
             {canTest
-              ? "Isolated in-memory scan • Zero database writes"
+              ? "Isolated in-memory scan • Zero database writes or GitHub calls"
               : "Read-only role • Admin or Owner access required to run policy tests"}
           </span>
         </div>
@@ -316,22 +363,60 @@ export function TestPolicyPanel({
                       ? `:${f.lineStart}-${f.lineEnd}`
                       : `:${f.lineStart}`
                     : "";
+                  const hasSeparateExplanation =
+                    Boolean(f.explanation) && f.explanation !== f.description;
                   return (
                     <div
                       key={i}
-                      className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 space-y-1.5 text-sm"
+                      data-testid="test-policy-finding"
+                      className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 space-y-2 text-sm"
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <SeverityBadge severity={f.severity} showCanonical />
                         <span className="font-medium text-foreground">{f.type}</span>
+                        {f.confidence && (
+                          <span className="rounded bg-background/80 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground border border-border/60">
+                            Confidence: {f.confidence}
+                          </span>
+                        )}
+                        {f.cwe && (
+                          <span className="rounded bg-background/80 px-1.5 py-0.5 text-[11px] font-mono text-muted-foreground border border-border/60">
+                            {f.cwe}
+                          </span>
+                        )}
                         <span className="text-xs text-muted-foreground font-mono">
                           in {f.fileLocation}
                           {lineSuffix}
                         </span>
                       </div>
                       <p className="text-xs text-foreground/90 pt-0.5">
-                        {f.explanation || f.description}
+                        {f.description || f.explanation}
                       </p>
+                      {hasSeparateExplanation && (
+                        <p className="text-xs text-muted-foreground">
+                          <span className="font-medium text-foreground/80">Explanation: </span>
+                          {f.explanation}
+                        </p>
+                      )}
+                      {f.confidenceReason && (
+                        <p className="text-xs text-muted-foreground">
+                          <span className="font-medium text-foreground/80">
+                            Confidence rationale:{" "}
+                          </span>
+                          {f.confidenceReason}
+                        </p>
+                      )}
+                      {f.codeSnippet && (
+                        <pre className="rounded bg-background/80 border border-border/70 p-2.5 text-xs font-mono overflow-x-auto text-foreground/90">
+                          <code>{f.codeSnippet}</code>
+                        </pre>
+                      )}
+                      {f.remediation && (
+                        <div className="rounded bg-background/60 border border-border/60 p-2.5 text-xs text-foreground/90">
+                          <span className="font-semibold">Remediation: </span>
+                          {f.remediation}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

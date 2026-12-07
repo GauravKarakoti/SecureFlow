@@ -25,6 +25,8 @@ import { evaluatePromptSafety } from "@/ai/flows/heist-prompt-guard";
 import { scanner, type FileChange, type ScannerPolicy } from "@/lib/armor/scanner";
 import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
+import { maskFindingText } from "@/lib/armor/secret-masking";
+import { resolveCwe } from "@/lib/cwe";
 
 export const MAX_SNIPPET_LENGTH = 64 * 1024; // 64 KB
 export const MAX_POLICY_DESC_LENGTH = 2000;
@@ -244,19 +246,39 @@ async function handler(req: NextRequest) {
   try {
     const rawFindings = await scanner.scanPullRequest(files, [activePolicy], [], []);
 
-    const findings = rawFindings.map((f: any) => ({
-      type: f.type,
-      severity: f.severity,
-      description: f.description,
-      explanation: f.explanation || f.description,
-      fileLocation: f.fileLocation,
-      lineStart: f.lineStart,
-      lineEnd: f.lineEnd,
-    }));
+    const findings = rawFindings.map((f: any) => {
+      const maskedDescription = maskFindingText(f.description || "");
+      const maskedExplanation = maskFindingText(f.explanation || f.description || "");
+      return {
+        type: f.type,
+        severity: f.severity,
+        confidence: f.confidence ?? null,
+        confidenceReason: f.confidenceReason ? maskFindingText(f.confidenceReason) : null,
+        description: maskedDescription,
+        explanation: maskedExplanation,
+        remediation: f.remediation ? maskFindingText(f.remediation) : null,
+        codeSnippet: f.codeSnippet ? maskFindingText(f.codeSnippet) : null,
+        cwe:
+          resolveCwe({
+            cwe: f.cwe,
+            type: f.type,
+            policy: normalizedPolicyName ?? policyDescription.trim(),
+            description: f.description,
+            explanation: f.explanation,
+            codeSnippet: f.codeSnippet,
+            fileLocation: f.fileLocation,
+          }) ?? null,
+        fileLocation: f.fileLocation,
+        lineStart: f.lineStart,
+        lineEnd: f.lineEnd,
+      };
+    });
 
     return NextResponse.json(
       {
         success: true,
+        persisted: false,
+        githubPosted: false,
         findingsCount: findings.length,
         findings,
       },
