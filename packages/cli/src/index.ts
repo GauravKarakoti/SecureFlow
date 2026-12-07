@@ -102,6 +102,7 @@ import {
 import { runWatchMode } from "./watch.js";
 import { handleExplainCommand } from "./explain.js";
 import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
+import { handleCompletionCommand } from "./completion.js";
 
 let VERBOSE = process.argv.includes("--verbose");
 let QUIET = process.argv.includes("--quiet") || process.argv.includes("-q");
@@ -192,6 +193,7 @@ Usage:
   secureflow explain <rule-id> [options]
   secureflow explain --list
   secureflow explain --web3 [options]
+  secureflow completion <bash|zsh|fish>
 
 Commands:
   scan                   Scan workspace or staged files for security violations
@@ -212,6 +214,7 @@ Commands:
   cache-stats            Display diagnostic storage statistics and telemetry for scan cache
   baseline create [file] Create or overwrite a findings baseline file (.secureflow-baseline.json) (#2060)
   baseline update [file] Update baseline with current scan results (removes fixed, records new) (#2060)
+  completion <shell>     Print shell completion script for bash, zsh, or fish
 
 Options:
   -w, --watch            Watch workspace for file changes and rescan continuously
@@ -375,6 +378,17 @@ async function runAiScanIfAvailable(
 }
 
 async function main(): Promise<number> {
+  if (process.argv[2] === "completion") {
+    const result = handleCompletionCommand(process.argv.slice(3));
+    if (result.stdout) {
+      process.stdout.write(result.stdout);
+    }
+    if (result.stderr) {
+      console.error(result.stderr);
+    }
+    return result.exitCode;
+  }
+
   if (parseCacheClearArg(process.argv)) {
     let customCacheDir: string | undefined;
     try {

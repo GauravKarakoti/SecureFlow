@@ -15,6 +15,7 @@ The SecureFlow CLI intercepts code vulnerabilities and exposed secrets right at 
 
 - [🌟 Features](#-features)
 - [📦 Installation](#-installation)
+- [⌨️ Shell Completion (`completion`)](#️-shell-completion-completion)
 - [🚀 Quick Start](#-quick-start)
 - [🪝 Git Hook Setup (Husky)](#-git-hook-setup-husky)
 - [📖 Command Line Reference](#-command-line-reference)
@@ -64,6 +65,58 @@ npm install --save-dev secureflow-cli
 
 ```bash
 npx secureflow --help
+```
+
+---
+
+## ⌨️ Shell Completion (`completion`)
+
+Generate shell completion scripts for commands, subcommands, and flags (`bash`, `zsh`, or `fish`):
+
+```bash
+secureflow completion <bash|zsh|fish>
+```
+
+### Bash
+
+Load in the current shell or persist in `~/.bashrc` (or `~/.bash_profile` on macOS):
+
+```bash
+# Load for current session
+source <(secureflow completion bash)
+
+# Persist across sessions (Linux)
+secureflow completion bash | sudo tee /etc/bash_completion.d/secureflow >/dev/null
+
+# Or persist for current user in ~/.bashrc
+echo 'source <(secureflow completion bash)' >> ~/.bashrc
+```
+
+### Zsh
+
+Add to your Zsh completion `fpath` or source directly in `~/.zshrc`:
+
+```zsh
+# Load in current session / persist in ~/.zshrc
+echo 'source <(secureflow completion zsh)' >> ~/.zshrc
+
+# Or write to a directory on $fpath (e.g. ~/.zsh/completions)
+mkdir -p ~/.zsh/completions
+secureflow completion zsh > ~/.zsh/completions/_secureflow
+# Ensure ~/.zshrc contains: fpath=(~/.zsh/completions $fpath); autoload -Uz compinit && compinit
+```
+
+### Fish
+
+Install into Fish's user completions directory:
+
+```fish
+# Load for current session
+secureflow completion fish | source
+
+# Persist across sessions
+mkdir -p ~/.config/fish/completions
+secureflow completion fish > ~/.config/fish/completions/secureflow.fish
 ```
 
 ---
@@ -138,6 +191,7 @@ Usage:
   secureflow mcp [options]
   secureflow sbom <file> [options]
   secureflow explain --web3 [options]
+  secureflow completion <bash|zsh|fish>
 
 Commands:
   install-hook           Install pre-commit hook (.husky/pre-commit or .git/hooks/pre-commit)
@@ -148,6 +202,7 @@ Commands:
   mcp                    Start the Threat Intelligence Model Context Protocol (MCP) server over stdio
   sbom <file>            Scan software bill of materials (package.json, requirements.txt) for vulnerabilities
   explain --web3         Generate AI security analysis and remediation for Web3 / Smart Contract findings
+  completion <shell>     Print shell completion script for bash, zsh, or fish
 ```
 
 ### Options & Flags
