@@ -13,6 +13,7 @@
  */
 
 import prisma from "@/lib/prisma";
+import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import {
   calculateHealthScoreBreakdown,
   calculateHealthScore,
@@ -162,6 +163,7 @@ export async function fetchRepositoryHealthData(
         scanResult: {
           pullRequest: { repositoryId: { in: repoIds } },
         },
+        NOT: { suppressionStatus: SUPERSEDED_SUPPRESSION_STATUS },
       },
       select: {
         severity: true,

@@ -27,6 +27,7 @@ import type { FindingSeverity } from "@prisma/client";
 import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { decryptFinding } from "@/lib/security/finding-encryption";
+import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 
 export const dynamic = "force-dynamic";
 
@@ -242,6 +243,7 @@ const patchHandler = withErrorHandler(async function PATCH(
         status: triageStatus as TriageStatus,
         note: cleanNote,
         resolvedById: userId,
+        ...rotationFieldsForStatus(triageStatus),
       },
       create: {
         repositoryId,

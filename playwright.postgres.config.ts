@@ -16,7 +16,7 @@ const EPHEMERAL_GITHUB_PRIVATE_KEY =
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: ["webhook-pr-pipeline.spec.ts"],
+  testMatch: ["webhook-pr-pipeline.spec.ts", "policies-postgres.spec.ts"],
   timeout: 90_000,
   expect: {
     timeout: 15_000,

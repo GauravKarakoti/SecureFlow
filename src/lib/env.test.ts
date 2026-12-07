@@ -373,4 +373,66 @@ describe("environment validation (src/lib/env.ts)", () => {
       ).toThrowError(/SHUTDOWN_GRACE_PERIOD_MS must be a positive integer \(milliseconds\)/);
     });
   });
+
+  describe("MOCK_LLM configuration (#2548)", () => {
+    it("allows MOCK_LLM=true with placeholder GROQ_API_KEY and valid latency", () => {
+      const result = validateEnv({
+        ...validEnv,
+        MOCK_LLM: "true",
+        MOCK_LLM_LATENCY_MS: "15",
+      });
+      expect(result.MOCK_LLM).toBe("true");
+      expect(result.MOCK_LLM_LATENCY_MS).toBe("15");
+    });
+
+    it("rejects MOCK_LLM=true when GROQ_API_KEY resembles a live key", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          MOCK_LLM: "true",
+          GROQ_API_KEY: "gsk_AbCdEfGhIjKlMnOpQrStUvWxYz123456",
+        }),
+      ).toThrowError(/MOCK_LLM cannot be enabled when GROQ_API_KEY looks like a live key/);
+    });
+
+    it("rejects out-of-range MOCK_LLM_LATENCY_MS", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          MOCK_LLM_LATENCY_MS: "20000",
+        }),
+      ).toThrowError(/MOCK_LLM_LATENCY_MS must be an integer between 0 and 10000/);
+    });
+  });
+
+  describe("AI_MODEL Groq identifier validation (#2494)", () => {
+    it("allows unset AI_MODEL to use default scan/fallback model catalog", () => {
+      const parsed = validateEnv(validEnv);
+      expect(parsed.AI_MODEL).toBeUndefined();
+    });
+
+    it("accepts valid Groq model identifiers via existing AI_MODEL", () => {
+      const parsed = validateEnv({
+        ...validEnv,
+        AI_MODEL: "llama-3.3-70b-versatile",
+      });
+      expect(parsed.AI_MODEL).toBe("llama-3.3-70b-versatile");
+    });
+
+    it("fails fast on invalid Groq model identifiers in AI_MODEL", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          AI_MODEL: "invalid model name!",
+        }),
+      ).toThrowError(/AI_MODEL must be a valid model identifier/);
+
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          AI_MODEL: "https://evil.example.test/model",
+        }),
+      ).toThrowError(/AI_MODEL must be a valid model identifier/);
+    });
+  });
 });

@@ -87,33 +87,7 @@ spec:
   policyTypes:
     - Egress
   egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.networkPolicy.workerEgress.dns.namespace | quote }}
-          podSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.workerEgress.dns.podLabels | nindent 14 }}
-      ports:
-        {{- range .Values.networkPolicy.workerEgress.dns.ports }}
-        - protocol: UDP
-          port: {{ . }}
-        - protocol: TCP
-          port: {{ . }}
-        {{- end }}
-    {{- range $component := list "postgresql" "redis" }}
-    {{- if (index $.Values $component).enabled }}
-    - to:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: {{ include "secureflow.name" $ }}
-              app.kubernetes.io/instance: {{ $.Release.Name }}
-              app.kubernetes.io/component: {{ $component }}
-      ports:
-        - protocol: TCP
-          port: {{ if eq $component "postgresql" }}5432{{ else }}6379{{ end }}
-    {{- end }}
-    {{- end }}
+    {{- include "secureflow.commonEgressRules" . | nindent 4 }}
     {{- range .Values.networkPolicy.workerEgress.whitelistedEndpoints }}
     {{- $ports := .ports | default (list 443) }}
     {{- range .cidrs }}
@@ -138,6 +112,27 @@ spec:
         {{- end }}
     {{- end }}
     {{- with .Values.networkPolicy.workerEgress.extraEgressRules }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled ((.Values.networkPolicy.appEgress).enabled) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "secureflow.fullname" . }}-app-egress
+  labels:
+    {{- include "secureflow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: app
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "secureflow.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    {{- include "secureflow.commonEgressRules" . | nindent 4 }}
+    {{- with .Values.networkPolicy.appEgress.extraEgressRules }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 {{- end }}

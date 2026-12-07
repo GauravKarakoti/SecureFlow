@@ -632,3 +632,11 @@ export function resolvePolicyGuidance(findingOrPolicy: {
     guidance: findingOrPolicy.guidance || undefined,
   };
 }
+
+const BUILT_IN_POLICY_NAMES = new Set(BUILT_IN_POLICIES.map((p) => p.name.trim().toLowerCase()));
+
+/** Returns true when a policy template name belongs to one of SecureFlow's built-in templates. */
+export function isBuiltInPolicyName(name: string | null | undefined): boolean {
+  if (typeof name !== "string") return false;
+  return BUILT_IN_POLICY_NAMES.has(name.trim().toLowerCase());
+}

@@ -4,6 +4,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
+import prisma from "@/lib/prisma";
+import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { withErrorHandler } from "@/lib/middleware/error-handler";
 import {
   setFindingStatuses,
@@ -77,6 +79,31 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
               ? 404
               : 400;
         return { status: statusCode, body: result };
+      }
+
+      const affectedCount = result.updatedCount ?? 0;
+      if (affectedCount > 0 && typeof prisma?.auditLog?.create === "function") {
+        const repositoryIds = [
+          ...new Set((body.items ?? []).map((item) => item.repositoryId).filter(Boolean)),
+        ];
+        await prisma.auditLog
+          .create({
+            data: sanitizeAuditLogInput({
+              userId,
+              action: "BULK_FINDING_TRIAGE",
+              resource: `findings:${affectedCount}`,
+              decision: status,
+              metadata: {
+                bulk: true,
+                affectedCount,
+                skippedCount: result.skippedCount ?? 0,
+                status,
+                reason: body.reason ?? null,
+                repositoryIds,
+              },
+            }),
+          })
+          .catch(() => {});
       }
 
       return { status: 200, body: result };

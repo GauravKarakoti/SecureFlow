@@ -1,5 +1,53 @@
 # secureflow-cli
 
+## 3.25.0
+
+### Minor Changes
+
+- ec56e24: feat(privacy): add self-service Settings Privacy data export and idempotent account deletion (#2409)
+- 83b6cd5: Add deterministic prompt-injection and jailbreak sanitizer (`src/lib/armor/prompt-injection-guard.ts`) wired into `src/lib/armor/scanner.ts`.
+- 87c9a00: Add deterministic secret-format verifier and placeholder entropy classifier (`src/lib/armor/secret-verifier.ts`) wired into `src/lib/armor/secret-detector.ts`.
+- 4eff56d: feat(webhooks): persist durable ScanJob rows on webhook ingest and recover stuck RUNNING jobs
+- 9784e19: Add tamper-evident hash-chain integrity verifier and Merkle checkpoint builder (`src/lib/admin/audit-chain.ts`) wired into `src/app/api/admin/audit/verify/route.ts` and `src/lib/admin/queries.ts`.
+- 5e92a8d: Enforce automatic SHA-256 hash chaining on all Prisma AuditLog writes, verify full multi-batch chains in `npm run audit:verify`, add `npm run audit:backfill` for pre-chain rows, and document the migration and verification workflow (#2511).
+- 2e74f62: feat(baseline): trigger default-branch baseline scans on app install, enforce text/size budgets, tag source=BASELINE, and add rate-limited re-run controls
+- f467a4a: Filter GitHub Check Run annotations to lines within the PR diff, sort annotations highest severity first across 50-item API batches, and append the count of unannotated findings to the check run summary (#2403).
+- 0218f57: feat(checks): map line-backed findings to severity-sorted, 50-item batched Check Run annotations and list line-less/out-of-diff findings in the Check Run summary (#2502).
+- aed8af8: Add deterministic SOC 2, ISO 27001, and PCI-DSS control mapper and evidence bundle builder (`src/lib/compliance/control-mapper.ts`) wired into `src/app/api/compliance/export/route.ts`.
+- 435f21d: Mention PR authors and affected CODEOWNERS once when a new CRITICAL finding is detected
+- 1a2ac16: feat(policies): add Defense Strategy custom policy create/delete controls and seeded Postgres Playwright E2E suite (#2506)
+- ab01f51: Add deterministic GitHub Check Run annotation batcher and payload-size budgeter (`src/lib/github/check-annotation-batcher.ts`) wired into `src/lib/scanner/check-run.ts`.
+- ced4015: feat(helm): disable PodDisruptionBudgets by default and add app/worker DB, GitHub, and Groq egress NetworkPolicies (#2505)
+- 9d39d08: Add deterministic request fingerprint and atomic idempotency state machine (`src/lib/idempotency/request-guard.ts`) wired into `src/app/api/findings/bulk-remediate/route.ts` and `src/app/api/webhooks/github/route.ts`.
+- 55bea8d: Detect newly added dependencies declaring preinstall, install, postinstall, hasInstallScript, or requiresBuild hooks across package.json and lockfile diffs without network calls (#2512).
+- ae81e51: feat(dashboard): add Mission Control findings-per-severity trend chart with selectable time range, repository filter, empty state, and accessible data table (#2503).
+- 8c2306a: fix(ui): audit and harden mobile/tablet responsive layouts, drawer scrolling, 44px touch targets, and Playwright viewport coverage across Mission Control, Breach Attempts, Defense Strategy, and Vault Logs (#2410)
+- e31c8bd: Add deterministic security alert router with severity thresholds and quiet-hours bypass (`src/lib/notifications/alert-router.ts`) wired into `src/lib/actions/notifications.ts`.
+- d7c7734: Add deterministic unified diff hunk validator and patch safety verifier (`src/lib/patch/patch-safety.ts`) wired into `src/app/api/findings/[id]/remediate/apply/route.ts`.
+- 5d0e941: Add deterministic policy conflict detector and precedence resolver (`src/lib/policies/conflict-resolver.ts`) wired into `src/app/api/policies/preview-impact/route.ts` and `src/app/api/policies/import/preview/route.ts`.
+- 36aa124: feat(policies): record PolicyVersion on create and toggle, support import conflict strategies, lossless export, and toggle-aware rollback
+- 27167f4: feat(webhooks): handle GitHub `issue_comment` events for `/secureflow rescan` on pull requests with collaborator write-access enforcement, per-PR rate limiting, and in-place sticky comment updates (#2500).
+- c003c6a: Add per-tenant quota overrides, burst headroom, and `RateLimit-Policy` header formatting to `src/lib/rate-limit/sliding-window.ts` and wire into `src/lib/middleware/rate-limit.ts`.
+- bc0c1e0: Add deterministic VEX status evaluator and suppression matcher (`src/lib/sbom/vex-evaluator.ts`) wired into `src/lib/queue/sbomWorker.ts`.
+- 9096998: Add deterministic finding deduplication and cross-commit fingerprint normalizer (`src/lib/scanner/finding-dedup.ts`) wired into `src/lib/scanner/scan-persistence.ts` and `src/lib/scanner/scanEngine.ts`.
+- 95d44f6: Add deterministic scan-to-scan diff comparator (`src/lib/scans/scan-diff.ts`) wired into `src/app/api/scans/compare/route.ts`.
+- 4e53b18: Support gitignore-style negation rules in .secureflowignore and list excluded files in the PR comment summary
+- e6a456a: Add deterministic SSRF-safe outbound URL validator (`src/lib/security/ssrf-guard.ts`) wired into `src/lib/webhooks/outbound-security.ts`.
+- ec677f0: feat(setup): add GitHub App setup diagnostics panel to verify permissions, webhook events, environment configuration, and last received webhook (#2408)
+- 727e99f: feat(worker): support `secureflow-skip` label alias alongside configurable draft/label PR skipping and record Vault Logs audit entries with skip actor and timestamp (#2501).
+- daf14ec: feat(scanner): track latest PR head SHA and fence/supersede stale synchronize scans (#2507)
+- 658c250: Enforce single-hunk diff validation for inline GitHub `suggestion` blocks so multi-hunk fixes retain standard text formatting, and block redacted secret markers from suggested code (#2510).
+- dda2a73: Add deterministic suppression rule blast-radius guard and TTL validator (`src/lib/suppression-rules/scope-guard.ts`) wired into `src/app/api/findings/bulk-dismiss/route.ts` and `src/lib/actions/triage.ts`.
+- 96c6300: Add deterministic false-positive drift analyzer and rule precision scorer (`src/lib/triage/precision-scorer.ts`) wired into `src/lib/triage/queries.ts` and `src/app/api/policies/effectiveness/route.ts`.
+- ce72ba7: feat(retention,webhooks): purge old `WebhookEvent` delivery-ID records in `cleanupDataRetention` using configurable `WEBHOOK_EVENT_RETENTION_DAYS` and expand retention + webhook idempotency test coverage (#2498).
+- 8e6f47e: Add deterministic outbound webhook replay-nonce guard and dual-secret signature verifier (`src/lib/webhooks/outbound-replay-guard.ts`) wired into `src/lib/webhooks/outbound-dispatcher.ts` and `src/lib/webhooks/outbound-signature.ts`.
+- b9db05b: Extend .secureflow.yml support with repository-scoped minimum blocking severity overrides and custom/org policy enablement by name
+
+### Patch Changes
+
+- 5667fd1: Preserve baseline findings outside successful scan coverage, require explicit deletion pruning, keep rule identities separate, and atomically replace validated baseline files. Support staged-content baseline updates without treating unscanned files as fixed.
+- 63a6709: perf: cut Vercel Fluid CPU usage by skipping the proxy for health, readiness and webhook receiver routes and letting the CDN cache the public leaderboard JSON (#2427)
+
 ## 3.24.0
 
 ### Minor Changes

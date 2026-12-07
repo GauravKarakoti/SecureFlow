@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidGroqModelName } from "./scanner/detection-limits";
 import {
   DEFAULT_SECRET_VARS,
   resolveFileSecrets,
@@ -208,6 +209,18 @@ const envSchema = z
       "WORKER_SHUTDOWN_TIMEOUT_MS",
       "milliseconds",
     ),
+    MOCK_LLM: z.string().optional(),
+    MOCK_LLM_LATENCY_MS: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const n = Number(val.trim());
+          return Number.isInteger(n) && n >= 0 && n <= 10_000;
+        },
+        { message: "MOCK_LLM_LATENCY_MS must be an integer between 0 and 10000" },
+      ),
 
     // Finding age targets (days). Must be positive integers when set.
     FINDING_AGE_TARGET_CRITICAL: positiveIntStringSchema("FINDING_AGE_TARGET_CRITICAL"),
@@ -254,6 +267,21 @@ const envSchema = z
     ENCRYPTION_KEYS_FILE: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    const provider = data.AI_PROVIDER?.trim().toLowerCase() || "groq";
+    if (
+      provider === "groq" &&
+      data.AI_MODEL !== undefined &&
+      data.AI_MODEL.trim().length > 0 &&
+      !isValidGroqModelName(data.AI_MODEL)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["AI_MODEL"],
+        message:
+          "AI_MODEL must be a valid model identifier (e.g. openai/gpt-oss-20b or llama-3.3-70b-versatile)",
+      });
+    }
+
     const encryptionEnabled =
       data.ENCRYPTION_ENABLED === "true" ||
       data.ENCRYPTION_ENABLED === "1" ||
@@ -266,6 +294,17 @@ const envSchema = z
         path: ["ENCRYPTION_KEY"],
         message:
           "ENCRYPTION_KEY is required when encryption is enabled (ENCRYPTION_ENABLED=true). Specify ENCRYPTION_KEY or ENCRYPTION_KEY_FILE.",
+      });
+    }
+
+    const mockLlmEnabled =
+      data.MOCK_LLM?.trim().toLowerCase() === "true" || data.MOCK_LLM?.trim() === "1";
+    if (mockLlmEnabled && /^gsk_[a-zA-Z0-9]{24,}$/.test(data.GROQ_API_KEY?.trim() ?? "")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["MOCK_LLM"],
+        message:
+          "MOCK_LLM cannot be enabled when GROQ_API_KEY looks like a live key. Use a synthetic placeholder key for load testing.",
       });
     }
 

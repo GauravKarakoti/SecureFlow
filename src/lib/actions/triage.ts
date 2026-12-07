@@ -20,6 +20,7 @@ import {
   buildFindingDismissedPayload,
 } from "@/lib/webhooks/outbound-dispatcher";
 import { can } from "@/lib/auth/permissions";
+import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 export type TriageStatus = SharedTriageStatus;
@@ -139,6 +140,7 @@ export async function setFindingStatus(
       dismissalReason,
       dismissedAt,
       dismissedById,
+      ...rotationFieldsForStatus(status),
     },
     create: {
       repositoryId,
@@ -303,8 +305,19 @@ export async function setFindingStatuses(
     select: { id: true, fullName: true },
   });
 
+  const permittedRepos = repos.filter((repo: { id: string; fullName: string }) =>
+    can(effectiveUser, repo.id, requiredAction),
+  );
+
+  if (repos.length > 0 && permittedRepos.length === 0) {
+    return {
+      ok: false,
+      error: "Permission denied: your role does not allow triaging findings",
+    };
+  }
+
   const accessibleRepoIds = new Set<string>(
-    repos.map((repo: { id: string; fullName: string }) => repo.id),
+    permittedRepos.map((repo: { id: string; fullName: string }) => repo.id),
   );
   const accessibleItems = items.filter((item) => accessibleRepoIds.has(item.repositoryId));
   const skippedCount = items.length - accessibleItems.length;
@@ -319,7 +332,7 @@ export async function setFindingStatuses(
   }
 
   const repoName = new Map<string, string>(
-    repos.map((repo: { id: string; fullName: string }) => [repo.id, repo.fullName]),
+    permittedRepos.map((repo: { id: string; fullName: string }) => [repo.id, repo.fullName]),
   );
 
   await prisma.$transaction(async (tx: TriageTransactionClient) => {
@@ -339,6 +352,7 @@ export async function setFindingStatuses(
           dismissalReason,
           dismissedAt,
           dismissedById,
+          ...rotationFieldsForStatus(status),
         },
         create: {
           repositoryId: item.repositoryId,
@@ -369,6 +383,8 @@ export async function setFindingStatuses(
             dismissedAt: dismissedAt?.toISOString() ?? null,
             expiresAt: expiresAt?.toISOString() ?? null,
             bulk: true,
+            affectedCount: accessibleItems.length,
+            skippedCount,
           },
         }),
       });

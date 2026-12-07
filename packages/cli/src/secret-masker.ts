@@ -33,8 +33,8 @@ export const KNOWN_SECRET_RULES: MaskRule[] = [
   { id: "github-token", pattern: /(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36,255}/g },
   { id: "github-fine-grained", pattern: /github_pat_[A-Za-z0-9_]{82}/g },
   { id: "google-api-key", pattern: /AIza[0-9A-Za-z\-_]{35}/g },
-  { id: "stripe", pattern: /[sr]k_(?:live|test)_[a-zA-Z0-9]{24,}/g },
-  { id: "slack-token", pattern: /xox[baprse]-[a-zA-Z0-9-]{10,}/g },
+  { id: "stripe", pattern: /(?:[sr]k_(?:live|test)_|whsec_)[a-zA-Z0-9]{24,}/g },
+  { id: "slack-token", pattern: /(?:xox[baprse]|xapp-\d)-[a-zA-Z0-9-]{10,}/g },
   {
     id: "slack-webhook",
     pattern: /(?<![\w.-])https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9_\-/]+/g,
@@ -48,9 +48,18 @@ export const KNOWN_SECRET_RULES: MaskRule[] = [
   { id: "huggingface-token", pattern: /hf_[a-zA-Z0-9]{34,}/g },
   { id: "jwt", pattern: /eyJ[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]+/g },
   {
+    // The END line is optional: AI snippets and truncated scans can cut a key
+    // off, and everything after the BEGIN line is key material.
     id: "private-key-header",
     pattern:
-      /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/g,
+      /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----|$)/g,
+  },
+  {
+    // scheme://user:password@host, as used by database, cache and broker URLs.
+    id: "url-embedded-credentials",
+    pattern: /(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@"'`]*:)([^\s@/"'`]+)(@)/gi,
+    replace: (match, prefix: string, password: string, at: string) =>
+      NON_SECRET_VALUE.test(password) ? match : `${prefix}${REDACTION_PLACEHOLDER}${at}`,
   },
 
   // Passwords and license keys passed on QNX build command lines (#2212)

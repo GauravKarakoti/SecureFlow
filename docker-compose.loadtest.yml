@@ -1,0 +1,28 @@
+# Docker Compose override for local webhook k6 load testing (#2548).
+# Uses synthetic non-production credentials and enables MOCK_LLM so no external
+# LLM or GitHub credentials are required.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build
+#   k6 run -e RATE=25 -e DURATION=30s load-tests/webhook.k6.js
+#   docker compose -f docker-compose.yml -f docker-compose.loadtest.yml down -v
+
+services:
+  app:
+    env_file: []
+    environment:
+      DATABASE_URL: postgresql://secureflow:secureflow@db:5432/secureflow
+      DATABASE_POOL_URL: postgresql://secureflow:secureflow@db:5432/secureflow
+      REDIS_URL: redis://redis:6379
+      GROQ_API_KEY: mock-llm-key-load-testing-only
+      MOCK_LLM: "true"
+      MOCK_LLM_LATENCY_MS: ${MOCK_LLM_LATENCY_MS:-0}
+      GITHUB_APP_ID: "1"
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-test-webhook-secret-load-testing-only}
+      GITHUB_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nloadtest-placeholder-key-not-for-production\n-----END PRIVATE KEY-----"
+      GITHUB_CLIENT_ID: loadtest-client-id-placeholder
+      GITHUB_CLIENT_SECRET: loadtest-client-secret-placeholder
+      AUTH_SECRET: loadtest-auth-secret-32-chars-only
+      AUTH_URL: http://localhost:9002
+      NEXT_PUBLIC_APP_URL: http://localhost:9002
+      TRUSTED_PROXY_HOP_COUNT: "1"

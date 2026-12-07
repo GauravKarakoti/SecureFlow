@@ -1170,7 +1170,8 @@ export default function SettingsClient({
                           <div className="space-y-0.5">
                             <span className="text-xs font-semibold">Skip PRs with Skip Label</span>
                             <p className="text-[11px] text-muted-foreground leading-snug">
-                              Skip PRs carrying this label; removing it and pushing triggers a scan.
+                              Skip PRs carrying this label (or <code>secureflow-skip</code>);
+                              removing it and pushing triggers a scan.
                             </p>
                           </div>
                           <Switch

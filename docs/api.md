@@ -450,7 +450,7 @@ Repositories with **Publish findings to GitHub Code Scanning** opted in push sca
 #### Required environment variables
 
 ```
-GITHUB_WEBHOOK_SECRET   # HMAC secret configured in the GitHub App settings
+GITHUB_WEBHOOK_SECRET   # Active HMAC secret (or comma/newline-separated "<new>,<old>" ring during rotation)
 GITHUB_APP_ID           # SecureFlow GitHub App ID
 GITHUB_PRIVATE_KEY      # PEM private key (\n-escaped)
 ```

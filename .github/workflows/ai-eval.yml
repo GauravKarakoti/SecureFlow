@@ -52,6 +52,9 @@ jobs:
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
 
+      - name: Run Deterministic Prompt Eval Suite
+        run: npm run eval:prompts -- --min-precision=0.9 --min-recall=0.9
+
       - name: Run AI Red-Team Evaluation Suite
         run: npm run test:redteam
         env:
