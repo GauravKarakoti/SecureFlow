@@ -124,6 +124,13 @@ function hasRateLimitError(status, errors = []) {
   });
 }
 
+function hasNonNullGraphValue(value) {
+  if (value === null || value === undefined) return false;
+  if (typeof value !== "object") return true;
+  if (Array.isArray(value)) return value.length > 0;
+  return Object.values(value).some((entry) => hasNonNullGraphValue(entry));
+}
+
 /**
  * Execute an Atlassian request with bounded exponential backoff on 429 responses.
  */
@@ -135,10 +142,14 @@ async function executeWithRetry(
     sleep = defaultSleep,
   } = {},
 ) {
+  const safeMaxRetries = Math.max(
+    0,
+    Math.floor(Number.isFinite(Number(maxRetries)) ? Number(maxRetries) : 0),
+  );
   let attempt = 0;
   let lastRateLimitRetryAfter = null;
 
-  while (attempt <= maxRetries) {
+  while (attempt <= safeMaxRetries) {
     const response = await callFn();
     if (response?.status !== 429) {
       return response;
@@ -147,7 +158,7 @@ async function executeWithRetry(
     const retryHeader = response.headers?.get?.("retry-after");
     lastRateLimitRetryAfter = parseRetryAfterSeconds(retryHeader) ?? Math.ceil((attempt + 1) * 2);
 
-    if (attempt === maxRetries) {
+    if (attempt === safeMaxRetries) {
       return {
         ok: false,
         status: 429,
@@ -238,7 +249,11 @@ export async function executeTeamworkGraphQuery(
     }
 
     const errors = Array.isArray(body?.errors) ? body.errors : [];
-    const hasUsableData = Boolean(body?.data && typeof body.data === "object");
+    const hasUsableData = Boolean(
+      body?.data &&
+      typeof body.data === "object" &&
+      (errors.length === 0 || hasNonNullGraphValue(body.data)),
+    );
 
     if (res?.ok !== false && hasUsableData) {
       return {
@@ -929,7 +944,7 @@ async function fetchConfluencePageEnrichment(
  * and Confluence for an issue, Confluence page, or generic entity reference.
  */
 export async function fetchUnifiedTeamworkContext(
-  { entityRef = "", cloudId = "", issueKey = "", issueId = "", pageId = "", spaceId = "" } = {},
+  params = {},
   {
     api = forgeApi,
     kvsClient = kvs,
@@ -937,6 +952,18 @@ export async function fetchUnifiedTeamworkContext(
     env = /** @type {Record<string, string | undefined>} */ (process.env),
   } = {},
 ) {
+  const safeParams = params && typeof params === "object" ? params : {};
+  const {
+    entityRef = "",
+    cloudId = "",
+    issueKey = "",
+    issueId = "",
+    pageId = "",
+    spaceId = "",
+  } = safeParams;
+  const safeEnv = env && typeof env === "object" ? env : {};
+  const cleanEntityRef = String(entityRef ?? "").trim();
+
   const collections = {
     goals: [],
     relatedIssues: [],
@@ -955,8 +982,8 @@ export async function fetchUnifiedTeamworkContext(
   };
 
   let resolvedIssueKey = issueKey || "";
-  if (!resolvedIssueKey && /^[A-Z][A-Z0-9_]+-\d+$/i.test(String(entityRef).trim())) {
-    resolvedIssueKey = String(entityRef).trim().toUpperCase();
+  if (!resolvedIssueKey && /^[A-Z][A-Z0-9_]+-\d+$/i.test(cleanEntityRef)) {
+    resolvedIssueKey = cleanEntityRef.toUpperCase();
   }
 
   let resolvedIssue = null;
@@ -982,7 +1009,7 @@ export async function fetchUnifiedTeamworkContext(
 
   const numericIssueId = issueId || resolvedIssue?.id || "";
   const effectiveSpaceId = spaceId || resolvedPage?.spaceId || "";
-  const effectiveCloudId = cloudId || String(env.ATLASSIAN_CLOUD_ID || "").trim();
+  const effectiveCloudId = cloudId || String(safeEnv.ATLASSIAN_CLOUD_ID || "").trim();
 
   const entityAri = pageId
     ? buildEntityAri({ cloudId: effectiveCloudId, entityType: "confluence-page", entityId: pageId })
@@ -992,11 +1019,11 @@ export async function fetchUnifiedTeamworkContext(
           entityType: "jira-issue",
           entityId: numericIssueId,
         })
-      : String(entityRef).startsWith("ari:")
-        ? String(entityRef)
+      : cleanEntityRef.startsWith("ari:")
+        ? cleanEntityRef
         : "";
 
-  const config = await getSecureFlowConfig({ kvsClient, env });
+  const config = await getSecureFlowConfig({ kvsClient, env: safeEnv });
 
   // 1. Curated Teamwork Graph query on issue ARI (goals + deployments/PR artifacts)
   if (entityAri && (numericIssueId || String(entityAri).includes(":issue/"))) {
@@ -1148,7 +1175,8 @@ export async function fetchUnifiedTeamworkContext(
   const deployments = dedupeByKey(collections.deployments, (d) => d.id || d.name);
   const contributors = dedupeByKey(collections.contributors, (c) => `${c.id}:${c.role}`);
   const storedContextNodes = dedupeByKey(collections.storedContextNodes, (n) => n.id);
-  diagnostics.missingScopes = Array.from(new Set(diagnostics.missingScopes));
+  diagnostics.missingScopes = Array.from(new Set(diagnostics.missingScopes.filter(Boolean)));
+  diagnostics.partialFailures = Array.from(new Set(diagnostics.partialFailures.filter(Boolean)));
 
   const totalNodes =
     goals.length +

@@ -213,9 +213,19 @@ export function analyzeWorkContext(params = {}) {
   const findingsUnavailable = ["error", "rate_limited", "permission_denied"].includes(
     findingsResult.status,
   );
-  const graphDegraded = ["rate_limited", "permission_denied", "partial", "error"].includes(
-    graphContext.status,
+  const graphDiagnostics =
+    graphContext.diagnostics && typeof graphContext.diagnostics === "object"
+      ? graphContext.diagnostics
+      : {};
+  const graphHasDiagnosticsDegradation = Boolean(
+    graphDiagnostics.rateLimited ||
+    (Array.isArray(graphDiagnostics.partialFailures) &&
+      graphDiagnostics.partialFailures.length > 0) ||
+    (Array.isArray(graphDiagnostics.missingScopes) && graphDiagnostics.missingScopes.length > 0),
   );
+  const graphDegraded =
+    ["rate_limited", "permission_denied", "partial", "error"].includes(graphContext.status) ||
+    graphHasDiagnosticsDegradation;
 
   let recommendedGate = "CLEAR_TO_PROCEED";
   if (
@@ -229,14 +239,19 @@ export function analyzeWorkContext(params = {}) {
     recommendedGate = "REQUIRE_REVIEW";
   }
 
-  if (graphContext.status === "rate_limited") {
+  if (graphContext.status === "rate_limited" || graphDiagnostics.rateLimited) {
     reasons.push(
-      `Teamwork Graph rate limit encountered; wait ${graphContext.diagnostics?.retryAfterSeconds ?? "briefly"}s before relying on full graph coverage.`,
+      `Teamwork Graph rate limit encountered; wait ${graphDiagnostics.retryAfterSeconds ?? "briefly"}s before relying on full graph coverage.`,
     );
   }
-  if (graphContext.status === "error") {
+  if (
+    graphContext.status === "error" ||
+    (Array.isArray(graphDiagnostics.partialFailures) &&
+      graphDiagnostics.partialFailures.length > 0 &&
+      graphContext.status === "ok")
+  ) {
     reasons.push(
-      graphContext.diagnostics?.partialFailures?.[0] ||
+      graphDiagnostics.partialFailures?.[0] ||
         "Teamwork Graph query encountered an upstream error; organizational context may be incomplete.",
     );
     nextSteps.push(

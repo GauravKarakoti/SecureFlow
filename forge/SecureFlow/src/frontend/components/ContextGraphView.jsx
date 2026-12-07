@@ -266,7 +266,12 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
   const deployments = filterValidItems(graph.deployments);
   const contributors = filterValidItems(graph.contributors);
   const findings = filterValidItems(findingsState.findings);
-  const analysisReasons = Array.isArray(analysis.reasons) ? analysis.reasons.filter(Boolean) : [];
+  const analysisReasons = Array.isArray(analysis.reasons)
+    ? analysis.reasons.filter((reason) => typeof reason === "string" && reason.trim().length > 0)
+    : [];
+  const analysisNextSteps = Array.isArray(analysis.nextSteps)
+    ? analysis.nextSteps.filter((step) => typeof step === "string" && step.trim().length > 0)
+    : [];
   const partialFailures = Array.isArray(diagnostics.partialFailures)
     ? diagnostics.partialFailures.filter(Boolean)
     : [];
@@ -342,7 +347,7 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
       )}
 
       {/* Rate limit / missing permission / partial degradation / error alerts */}
-      {graph.status === "rate_limited" && (
+      {(graph.status === "rate_limited" || diagnostics.rateLimited === true) && (
         <SectionMessage appearance="warning" title="Atlassian Teamwork Graph rate limit reached">
           <Text>
             Retry in {diagnostics.retryAfterSeconds ?? 5}s. Partial Jira or finding context is shown
@@ -397,7 +402,11 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
           }
         >
           <Text>
-            Targets updated: {pushFeedback.pushedTargets?.join(", ") || "none"}.{" "}
+            Targets updated:{" "}
+            {Array.isArray(pushFeedback.pushedTargets) && pushFeedback.pushedTargets.length > 0
+              ? pushFeedback.pushedTargets.join(", ")
+              : "none"}
+            .{" "}
             {(Array.isArray(pushFeedback.errors)
               ? pushFeedback.errors.filter(Boolean).join(" ")
               : "") ||
@@ -458,11 +467,11 @@ export default function ContextGraphView({ product = "jira", resolverMethod = "g
                 </Stack>
               </SectionMessage>
 
-              {analysis.nextSteps?.length > 0 && (
+              {analysisNextSteps.length > 0 && (
                 <Box>
                   <Stack space="space.075">
                     <Heading size="xsmall">Recommended Actions Before Acting</Heading>
-                    {analysis.nextSteps.map((step, idx) => (
+                    {analysisNextSteps.map((step, idx) => (
                       <Text key={`step-${idx}`}>
                         {idx + 1}. {step}
                       </Text>

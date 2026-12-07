@@ -391,4 +391,57 @@ describe("Forge UI Kit fallback and error states (#2459)", () => {
     expect(await screen.findByText("Recovered child")).toBeInTheDocument();
     spyConsole.mockRestore();
   });
+
+  it("handles partial rateLimited diagnostics, missing findings status, and malformed nextSteps/pushedTargets safely", async () => {
+    mockInvoke.mockImplementation(async (method: string) => {
+      if (method === "pushContextNode") {
+        return { ok: false, pushedTargets: "corrupt-non-array", error: "Partial failure" };
+      }
+      return {
+        ok: true,
+        target: "SEC-701",
+        teamworkGraph: {
+          status: "partial",
+          entityRef: "SEC-701",
+          goals: [],
+          relatedIssues: [
+            { key: "SEC-702", status: "Open", relationship: "blocks", summary: "Blocker" },
+          ],
+          decisionDocs: [],
+          deployments: [],
+          contributors: [],
+          diagnostics: {
+            rateLimited: true,
+            retryAfterSeconds: 12,
+            partialFailures: ["Teamwork Graph throttled (429)"],
+            missingScopes: [],
+          },
+        },
+        securityFindings: { findings: [] },
+        analysis: {
+          recommendedGate: "REQUIRE_REVIEW",
+          riskScore: 20,
+          riskLevel: "MEDIUM",
+          reasons: ["Teamwork Graph partially throttled"],
+          nextSteps: "malformed-string-instead-of-array",
+        },
+      };
+    });
+
+    render(
+      React.createElement(ContextGraphView, { product: "jira", resolverMethod: "getIssueContext" }),
+    );
+
+    expect(
+      await screen.findByText("Atlassian Teamwork Graph rate limit reached"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Retry in 12s/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Security findings status is unavailable or not yet configured."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Push Context to Graph" }));
+    expect(await screen.findByText("Context push completed with warnings")).toBeInTheDocument();
+    expect(screen.getByText(/Targets updated: none\./)).toBeInTheDocument();
+  });
 });

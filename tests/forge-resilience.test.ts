@@ -867,4 +867,104 @@ describe("Forge resilience, validation, and Rovo skill workflows (#2459)", () =>
       expect(missingIssueAssign.errorCode).toBe("NOT_FOUND");
     });
   });
+
+  describe("Issue #2454 failure, partial, and empty state edge cases", () => {
+    it("classifies null-only GraphQL error responses as permission_denied and handles null params cleanly", async () => {
+      const nullDataRes = await executeTeamworkGraphQuery(
+        "query Test { id }",
+        {},
+        {
+          api: {
+            asUser: () => ({
+              requestTeamworkGraph: vi.fn(async () =>
+                makeResponse({
+                  status: 200,
+                  body: {
+                    data: { graphStore: null },
+                    errors: [{ message: "Forbidden goal field", extensions: { statusCode: 403 } }],
+                  },
+                }),
+              ),
+            }),
+          } as never,
+        },
+      );
+      expect(nullDataRes.ok).toBe(false);
+      expect(nullDataRes.kind).toBe("permission_denied");
+
+      const nullParamsCtx = await fetchUnifiedTeamworkContext(null as never, {
+        api: { asUser: () => ({ requestJira: vi.fn(), requestConfluence: vi.fn() }) } as never,
+        env: null as never,
+      });
+      expect(nullParamsCtx.status).toBe("empty");
+      expect(nullParamsCtx.entityAri).toBe("");
+    });
+
+    it("returns explicit unconfigured status in fetchConfiguredSecureFlowFindings when URL is unset or invalid", async () => {
+      const unset = await fetchConfiguredSecureFlowFindings("SEC-1", { env: {} as never });
+      expect(unset.configured).toBe(false);
+      expect(unset.status).toBe("unconfigured");
+
+      const invalidUrl = await fetchConfiguredSecureFlowFindings("SEC-1", {
+        env: { SECUREFLOW_API_URL: "http://unencrypted.example.com" } as never,
+      });
+      expect(invalidUrl.configured).toBe(false);
+      expect(invalidUrl.status).toBe("unconfigured");
+    });
+
+    it("escalates analyzeWorkContext when diagnostics carry partial failures or rate limits despite ok status", () => {
+      const degraded = analyzeWorkContext({
+        target: "SEC-250",
+        graphContext: {
+          status: "ok",
+          diagnostics: {
+            rateLimited: true,
+            retryAfterSeconds: 9,
+            partialFailures: ["Teamwork Graph edge lookup throttled"],
+          },
+        },
+        findingsResult: { status: "empty", findings: [] },
+      });
+      expect(degraded.recommendedGate).toBe("REQUIRE_REVIEW");
+      expect(degraded.reasons.join(" ")).toContain("9s");
+      expect(degraded.reasons.join(" ")).toContain("throttled");
+    });
+
+    it("retains partial Jira context and sets status partial when fallback Teamwork Graph throws 429", async () => {
+      const partialTwgApi = {
+        asUser: () => ({
+          requestJira: vi.fn(async (routeVal: unknown) => {
+            const url = toRouteUrl(routeVal);
+            if (url.includes("/remotelink") || url.includes("/properties/")) {
+              return makeResponse({ status: 404 });
+            }
+            return makeResponse({
+              status: 200,
+              body: {
+                id: "700",
+                key: "SEC-700",
+                fields: { summary: "Rate-limited fallback graph test", status: { name: "Open" } },
+              },
+            });
+          }),
+          requestTeamworkGraph: vi.fn(async () =>
+            makeResponse({ status: 429, headers: { "retry-after": "6" } }),
+          ),
+          requestConfluence: vi.fn(async () =>
+            makeResponse({ status: 200, body: { results: [] } }),
+          ),
+        }),
+      };
+
+      const ctx = await queryTeamworkContext(
+        { payload: { entityRef: "SEC-700" }, context: {} },
+        { forgeApi: partialTwgApi as never },
+      );
+      expect(ctx.ok).toBe(true);
+      expect(ctx.status).toBe("partial");
+      expect(ctx.jiraCount).toBe(1);
+      expect(ctx.teamworkGraph.diagnostics.rateLimited).toBe(true);
+      expect(ctx.teamworkGraph.diagnostics.retryAfterSeconds).toBe(6);
+    });
+  });
 });

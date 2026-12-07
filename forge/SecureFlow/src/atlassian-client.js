@@ -607,14 +607,24 @@ export async function fetchConfiguredSecureFlowFindings(
 ) {
   const baseUrl = trimTrailingSlashes(env?.SECUREFLOW_API_URL ?? "");
   if (!baseUrl) {
-    return { configured: false, findings: [], note: "SECUREFLOW_API_URL is not configured." };
+    return {
+      configured: false,
+      status: "unconfigured",
+      findings: [],
+      note: "SECUREFLOW_API_URL is not configured.",
+    };
   }
 
   let parsedUrl;
   try {
     parsedUrl = new URL(baseUrl);
   } catch {
-    return { configured: false, findings: [], note: "SECUREFLOW_API_URL is not a valid URL." };
+    return {
+      configured: false,
+      status: "unconfigured",
+      findings: [],
+      note: "SECUREFLOW_API_URL is not a valid URL.",
+    };
   }
   if (
     parsedUrl.protocol !== "https:" &&
@@ -623,6 +633,7 @@ export async function fetchConfiguredSecureFlowFindings(
   ) {
     return {
       configured: false,
+      status: "unconfigured",
       findings: [],
       note: "SECUREFLOW_API_URL must use HTTPS outside localhost.",
     };
