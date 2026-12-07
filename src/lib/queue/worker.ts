@@ -118,6 +118,7 @@ import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
 import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { publishVoiceAlert } from "@/lib/voice-alert-events";
+import { publishScanStatusEvent } from "@/lib/scan-status-events";
 import {
   dispatchOutboundWebhooksForUser,
   buildScanCompletedPayload,
@@ -739,6 +740,8 @@ export async function runPullRequestScan({
     requeueJob: () => recoverActiveScanJob(job),
   };
   let releaseSlot: (() => Promise<void>) | null = null;
+  let scanUserId: string | undefined;
+  let scanStartedEmitted = false;
   try {
     if (installationId) {
       releaseSlot = await acquireInstallationScanSlot(installationId);
@@ -1111,6 +1114,18 @@ export async function runPullRequestScan({
           },
         }),
       });
+
+      scanUserId = userId;
+      scanStartedEmitted = true;
+      publishScanStatusEvent(userId, {
+        type: "STARTED",
+        repositoryId: dbRepo?.id ?? "",
+        repositoryFullName: repository.full_name,
+        prNumber: pullRequest.number,
+        pullRequestId: dbPrId ?? null,
+        prTitle: pullRequest.title ?? null,
+        status: "SCANNING",
+      }).catch(() => {});
     }
 
     // Paginated: the endpoint defaults to 30 files per page, so an unpaginated
@@ -1245,6 +1260,19 @@ export async function runPullRequestScan({
           },
         });
         dbPrId = dbPr.id;
+      }
+
+      if (userId) {
+        publishScanStatusEvent(userId, {
+          type: "COMPLETED",
+          repositoryId: dbRepo?.id ?? "",
+          repositoryFullName: repository.full_name,
+          prNumber: pullRequest.number,
+          pullRequestId: dbPrId ?? null,
+          prTitle: pullRequest.title ?? null,
+          status: normalizePrStatusEnum("PASS"),
+          findingsCount: 0,
+        }).catch(() => {});
       }
 
       return { dbRepoId, dbPrId };
@@ -2175,6 +2203,19 @@ export async function runPullRequestScan({
           );
         }
       }
+
+      if (userId) {
+        publishScanStatusEvent(userId, {
+          type: "COMPLETED",
+          repositoryId: dbRepo.id,
+          repositoryFullName: repository.full_name,
+          prNumber: pullRequest.number,
+          pullRequestId: dbPr.id,
+          prTitle: dbPr.title ?? pullRequest.title ?? null,
+          status: normalizePrStatusEnum(decision),
+          findingsCount: enrichedFindings.length,
+        }).catch(() => {});
+      }
     }
 
     if (deliveryId) {
@@ -2236,6 +2277,17 @@ export async function runPullRequestScan({
         reasonCode: WEBHOOK_REASON_CODES.SCAN_FAILED,
         error: err?.message || "Scan execution failed",
       });
+    }
+    if (scanStartedEmitted && scanUserId) {
+      publishScanStatusEvent(scanUserId, {
+        type: "FAILED",
+        repositoryId: dbRepoId ?? "",
+        repositoryFullName: repository.full_name,
+        prNumber: pullRequest.number,
+        pullRequestId: dbPrId ?? null,
+        prTitle: pullRequest.title ?? null,
+        status: "FAILED",
+      }).catch(() => {});
     }
     throw err;
   } finally {
@@ -3160,6 +3212,17 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
     }
     if (deliveryId && !(err instanceof DelayedError)) {
       await releaseWebhookDelivery(deliveryId, { db: prisma as any });
+    }
+    if (scanStartedEmitted && scanUserId) {
+      publishScanStatusEvent(scanUserId, {
+        type: "FAILED",
+        repositoryId: dbRepoId ?? "",
+        repositoryFullName: repository.full_name,
+        prNumber: pullRequest.number,
+        pullRequestId: dbPrId ?? null,
+        prTitle: pullRequest.title ?? null,
+        status: "FAILED",
+      }).catch(() => {});
     }
     throw err;
   } finally {
