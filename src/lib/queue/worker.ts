@@ -88,6 +88,7 @@ import {
 import prisma from "@/lib/prisma";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { isSecureFlowCheckRun, isSecureFlowCheckSuite } from "@/lib/github/webhook-verification";
+import { computeScanDurationMs, normalizeTokenUsageFields } from "@/lib/scans/telemetry";
 import { releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
 import { handlePullRequestSynchronize } from "@/lib/sbom/pull-request-manifests";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
@@ -550,6 +551,7 @@ export async function runPullRequestScan({
   checkRunId,
   parentContext,
 }: RunPullRequestScanParams): Promise<{ dbRepoId?: string; dbPrId?: string }> {
+  const scanStartedAt = new Date();
   let dbRepoId: string | undefined;
   let dbPrId: string | undefined;
 
@@ -1710,6 +1712,9 @@ export async function runPullRequestScan({
             : gateConfig;
 
           assertExecution();
+          const scanCompletedAt = new Date();
+          const durationMs = computeScanDurationMs(scanStartedAt, scanCompletedAt);
+          const usageFields = normalizeTokenUsageFields(scanResult.tokensUsed);
 
           return await prisma.scanResult.create({
             data: {
@@ -1721,6 +1726,12 @@ export async function runPullRequestScan({
                 : {}),
               riskScore,
               policyDecision: normalizePolicyDecisionEnum(decision),
+              startedAt: scanStartedAt,
+              completedAt: scanCompletedAt,
+              durationMs,
+              promptTokens: usageFields.promptTokens,
+              completionTokens: usageFields.completionTokens,
+              totalTokens: usageFields.totalTokens,
               findings: {
                 create: findingsToPersist.map((f: any) => {
                   const encrypted = encryptFinding({

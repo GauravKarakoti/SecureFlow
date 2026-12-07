@@ -13,6 +13,7 @@
 import prisma from "@/lib/prisma";
 import { isFindingOverdue, AGE_TARGETS } from "@/lib/findings/age";
 import { fetchDirectoryHotspots, type RepoHotspotGroup } from "./hotspots";
+import { aggregateScanTelemetry } from "@/lib/scans/telemetry";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -95,6 +96,13 @@ export interface AnalyticsPayload {
     avgResolutionTime: string | null;
     /** Total number of resolved findings. */
     resolvedFindings: number;
+    /** Aggregated scan duration & LLM token usage across scans in the window (#2544). */
+    avgScanDurationMs?: number | null;
+    totalPromptTokens?: number | null;
+    totalCompletionTokens?: number | null;
+    totalTokensUsed?: number | null;
+    scansWithDuration?: number;
+    scansWithTokenUsage?: number;
   };
 }
 
@@ -754,6 +762,37 @@ export async function fetchResolutionMetrics(userId: string): Promise<{
 }
 
 /**
+ * Aggregate per-scan duration and LLM token usage across user's scans in the window (#2544).
+ * Missing telemetry stays `null` so the UI displays `"Unknown"`, never `0`.
+ */
+export async function fetchScanTelemetrySummary(userId: string, days: number = DEFAULT_DAYS) {
+  const dates = generateDateRange(days);
+  if (dates.length === 0) {
+    return aggregateScanTelemetry([]);
+  }
+  const { startDate, endDate } = utcRangeBounds(dates);
+
+  const rows = await prisma.scanResult.findMany({
+    where: {
+      createdAt: { gte: startDate, lte: endDate },
+      pullRequest: {
+        repository: { userId },
+      },
+    },
+    select: {
+      startedAt: true,
+      completedAt: true,
+      durationMs: true,
+      promptTokens: true,
+      completionTokens: true,
+      totalTokens: true,
+    },
+  });
+
+  return aggregateScanTelemetry(Array.isArray(rows) ? rows : []);
+}
+
+/**
  * Compose the full analytics payload in a single call.
  *
  * This is the entry point called by the server component. It runs all
@@ -772,6 +811,7 @@ export async function getAnalyticsPayload(
     summary,
     overdueFindings,
     resolutionMetrics,
+    telemetrySummary,
     hotspots,
   ] = await Promise.all([
     fetchDailyScanMetrics(userId, days),
@@ -782,6 +822,7 @@ export async function getAnalyticsPayload(
     fetchAnalyticsSummary(userId, days),
     fetchOverdueCount(userId),
     fetchResolutionMetrics(userId),
+    fetchScanTelemetrySummary(userId, days),
     fetchDirectoryHotspots(userId),
   ]);
 
@@ -797,6 +838,12 @@ export async function getAnalyticsPayload(
       overdueFindings,
       avgResolutionTime: resolutionMetrics.avgResolutionTime,
       resolvedFindings: resolutionMetrics.resolvedFindings,
+      avgScanDurationMs: telemetrySummary.avgDurationMs,
+      totalPromptTokens: telemetrySummary.totalPromptTokens,
+      totalCompletionTokens: telemetrySummary.totalCompletionTokens,
+      totalTokensUsed: telemetrySummary.totalTokens,
+      scansWithDuration: telemetrySummary.scansWithDuration,
+      scansWithTokenUsage: telemetrySummary.scansWithTokenUsage,
     },
   };
 }

@@ -39,6 +39,11 @@ import {
   isFindingEncryptionEnabled,
 } from "@/lib/security/finding-encryption";
 import { deduplicateFindings } from "./finding-dedup";
+import {
+  computeScanDurationMs,
+  normalizeTokenUsageFields,
+  type RawTokenUsageInput,
+} from "@/lib/scans/telemetry";
 
 /** The `PolicyDecision` members, mirroring `prisma/schema.prisma`. */
 export type StoredPolicyDecision = "PASS" | "REVIEW" | "BLOCK";
@@ -285,6 +290,12 @@ export interface ScanResultCreateData {
   riskScore: number;
   policyDecision: StoredPolicyDecision;
   scanType?: string;
+  startedAt?: Date | null;
+  completedAt?: Date | null;
+  durationMs?: number | null;
+  promptTokens?: number | null;
+  completionTokens?: number | null;
+  totalTokens?: number | null;
   findings: { create: FindingCreateInput[] };
 }
 
@@ -314,7 +325,17 @@ export function scanResultCreateData(args: {
   scoredFindings: readonly EnrichedScanFinding[];
   findingsToPersist: readonly EnrichedScanFinding[];
   scanType?: string;
+  startedAt?: Date | null;
+  completedAt?: Date | null;
+  durationMs?: number | null;
+  tokenUsage?: RawTokenUsageInput | null;
 }): ScanResultCreateData {
+  const durationMs =
+    typeof args.durationMs === "number" && Number.isFinite(args.durationMs) && args.durationMs >= 0
+      ? Math.round(args.durationMs)
+      : computeScanDurationMs(args.startedAt, args.completedAt);
+  const usage = normalizeTokenUsageFields(args.tokenUsage);
+
   return {
     pullRequestId: args.pullRequestId,
     ...(args.headSha ? { headSha: args.headSha } : {}),
@@ -323,6 +344,16 @@ export function scanResultCreateData(args: {
     riskScore: storedRiskScore(args.scoredFindings),
     policyDecision: storedPolicyDecision(args.decision),
     ...(args.scanType ? { scanType: args.scanType } : {}),
+    ...(args.startedAt !== undefined ? { startedAt: args.startedAt } : {}),
+    ...(args.completedAt !== undefined ? { completedAt: args.completedAt } : {}),
+    ...(durationMs !== null ? { durationMs } : {}),
+    ...(args.tokenUsage !== undefined
+      ? {
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+          totalTokens: usage.totalTokens,
+        }
+      : {}),
     findings: { create: args.findingsToPersist.map(findingCreateInput) },
   };
 }
