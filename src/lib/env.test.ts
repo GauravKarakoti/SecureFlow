@@ -351,6 +351,37 @@ describe("environment validation (src/lib/env.ts)", () => {
     });
   });
 
+  describe("MOCK_LLM configuration (#2548)", () => {
+    it("allows MOCK_LLM=true with placeholder GROQ_API_KEY and valid latency", () => {
+      const result = validateEnv({
+        ...validEnv,
+        MOCK_LLM: "true",
+        MOCK_LLM_LATENCY_MS: "15",
+      });
+      expect(result.MOCK_LLM).toBe("true");
+      expect(result.MOCK_LLM_LATENCY_MS).toBe("15");
+    });
+
+    it("rejects MOCK_LLM=true when GROQ_API_KEY resembles a live key", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          MOCK_LLM: "true",
+          GROQ_API_KEY: "gsk_AbCdEfGhIjKlMnOpQrStUvWxYz123456",
+        }),
+      ).toThrowError(/MOCK_LLM cannot be enabled when GROQ_API_KEY looks like a live key/);
+    });
+
+    it("rejects out-of-range MOCK_LLM_LATENCY_MS", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          MOCK_LLM_LATENCY_MS: "20000",
+        }),
+      ).toThrowError(/MOCK_LLM_LATENCY_MS must be an integer between 0 and 10000/);
+    });
+  });
+
   describe("AI_MODEL Groq identifier validation (#2494)", () => {
     it("allows unset AI_MODEL to use default scan/fallback model catalog", () => {
       const parsed = validateEnv(validEnv);

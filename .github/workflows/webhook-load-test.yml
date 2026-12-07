@@ -12,9 +12,17 @@ on:
         required: false
         default: "test-webhook-secret-load-testing-only"
       duration:
-        description: "Custom duration override (e.g. 30s, 1m; leave blank to use ramping stages in webhook.k6.js)"
+        description: "Test duration in rate/smoke mode (e.g. 30s, 1m)"
         required: false
-        default: ""
+        default: "30s"
+      rate:
+        description: "Target pull_request events per second (used when load_mode=rate)"
+        required: false
+        default: "20"
+      load_mode:
+        description: "Load profile mode: rate, ramping, or smoke"
+        required: false
+        default: "rate"
 
 permissions:
   contents: read
@@ -43,6 +51,8 @@ jobs:
           DATABASE_URL=postgresql://secureflow:secureflow@db:5432/secureflow
           DATABASE_POOL_URL=postgresql://secureflow:secureflow@db:5432/secureflow
           GROQ_API_KEY=dummy-key-for-load-test
+          MOCK_LLM=true
+          MOCK_LLM_LATENCY_MS=0
           GITHUB_APP_ID=1
           GITHUB_WEBHOOK_SECRET=$WEBHOOK_SECRET
           GITHUB_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA0Y3y\n-----END RSA PRIVATE KEY-----"
@@ -61,16 +71,17 @@ jobs:
       - name: Run k6 Load Test
         env:
           DURATION: ${{ inputs.duration }}
+          RATE: ${{ inputs.rate }}
+          LOAD_MODE: ${{ inputs.load_mode }}
           TARGET_URL: ${{ inputs.target_url }}
           WEBHOOK_SECRET: ${{ inputs.webhook_secret }}
         run: |
-          EXTRA_ARGS=()
-          if [ -n "$DURATION" ]; then
-            EXTRA_ARGS+=(--duration "$DURATION")
-          fi
-          k6 run "${EXTRA_ARGS[@]}" \
+          k6 run \
             -e TARGET_URL="$TARGET_URL" \
             -e GITHUB_WEBHOOK_SECRET="$WEBHOOK_SECRET" \
+            -e RATE="$RATE" \
+            -e DURATION="$DURATION" \
+            -e LOAD_MODE="$LOAD_MODE" \
             load-tests/webhook.k6.js
 
       - name: Teardown Docker Compose
