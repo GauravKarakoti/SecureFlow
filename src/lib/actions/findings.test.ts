@@ -134,7 +134,7 @@ describe("getUserFindings", () => {
       assignee: null,
       resolvedAt: null,
       resolvedCommitSha: null,
-      ageDays: expect.any(Number),
+      ageDays: 81,
       isOverdue: true,
       complianceTags: [],
       isPostMerge: false,
