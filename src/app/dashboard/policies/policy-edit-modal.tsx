@@ -22,6 +22,12 @@ import {
 import { editPolicy } from "./actions";
 import { useToast } from "@/hooks/use-toast";
 import type { PolicyPreviewImpactResult } from "@/lib/policies/preview-impact";
+import {
+  POLICY_DESCRIPTION_MAX_LENGTH,
+  POLICY_GUIDANCE_MAX_LENGTH,
+  POLICY_HELP_URL_MAX_LENGTH,
+  type PolicyFieldErrors,
+} from "@/lib/policies/versioning";
 import { TestPolicyPanel } from "./test-policy-panel";
 
 const SEVERITY_ROWS = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] as const;
@@ -55,6 +61,7 @@ export function PolicyEditModal({
   const [isSaving, setIsSaving] = useState(false);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [previewResult, setPreviewResult] = useState<PolicyPreviewImpactResult | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<PolicyFieldErrors>({});
   const [showTestPanel, setShowTestPanel] = useState(false);
 
   const handlePreview = async () => {
@@ -101,20 +108,37 @@ export function PolicyEditModal({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!description.trim()) {
-      toast({
-        variant: "destructive",
-        title: "Validation error",
-        description: "Policy description cannot be empty",
-      });
-      return;
+    setFieldErrors({});
+    const trimmedDesc = description.trim();
+    const trimmedHelpUrl = helpUrl.trim();
+    const trimmedGuidance = guidance.trim();
+    const nextErrors: PolicyFieldErrors = {};
+
+    if (!trimmedDesc) {
+      nextErrors.description = "Policy description cannot be empty";
+    } else if (trimmedDesc.length > POLICY_DESCRIPTION_MAX_LENGTH) {
+      nextErrors.description = `Policy description cannot exceed ${POLICY_DESCRIPTION_MAX_LENGTH} characters`;
     }
 
-    if (helpUrl.trim() && !helpUrl.trim().startsWith("https://")) {
+    if (trimmedHelpUrl) {
+      if (trimmedHelpUrl.length > POLICY_HELP_URL_MAX_LENGTH) {
+        nextErrors.helpUrl = `Policy helpUrl cannot exceed ${POLICY_HELP_URL_MAX_LENGTH} characters`;
+      } else if (!trimmedHelpUrl.startsWith("https://")) {
+        nextErrors.helpUrl = "Policy helpUrl must use https:// protocol";
+      }
+    }
+
+    if (trimmedGuidance.length > POLICY_GUIDANCE_MAX_LENGTH) {
+      nextErrors.guidance = `Policy guidance cannot exceed ${POLICY_GUIDANCE_MAX_LENGTH} characters`;
+    }
+
+    const firstError = nextErrors.description ?? nextErrors.helpUrl ?? nextErrors.guidance;
+    if (firstError) {
+      setFieldErrors(nextErrors);
       toast({
         variant: "destructive",
         title: "Validation error",
-        description: "Policy help URL must use https:// protocol",
+        description: firstError,
       });
       return;
     }
@@ -123,13 +147,16 @@ export function PolicyEditModal({
     try {
       const res = await editPolicy({
         templateId: policyId,
-        description: description.trim(),
+        description: trimmedDesc,
         severity,
-        helpUrl: helpUrl.trim() || undefined,
-        guidance: guidance.trim() || undefined,
+        helpUrl: trimmedHelpUrl || undefined,
+        guidance: trimmedGuidance || undefined,
       });
 
       if (!res.ok) {
+        if (res.fieldErrors) {
+          setFieldErrors(res.fieldErrors);
+        }
         throw new Error(res.error || "Failed to update policy");
       }
 
@@ -216,11 +243,29 @@ export function PolicyEditModal({
             <textarea
               rows={4}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (fieldErrors.description) {
+                  setFieldErrors((prev) => ({ ...prev, description: undefined }));
+                }
+              }}
               placeholder="Enter policy description..."
+              aria-invalid={Boolean(fieldErrors.description)}
+              aria-describedby={
+                fieldErrors.description ? "edit-policy-description-error" : undefined
+              }
               className="w-full bg-zinc-900 border border-white/10 rounded-md p-3 text-sm text-white focus:outline-none focus:ring-1 focus:ring-primary resize-y"
               data-testid="edit-policy-description-input"
             />
+            {fieldErrors.description && (
+              <p
+                id="edit-policy-description-error"
+                data-testid="edit-policy-description-error"
+                className="text-xs text-red-400"
+              >
+                {fieldErrors.description}
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -230,11 +275,27 @@ export function PolicyEditModal({
             <input
               type="url"
               value={helpUrl}
-              onChange={(e) => setHelpUrl(e.target.value)}
+              onChange={(e) => {
+                setHelpUrl(e.target.value);
+                if (fieldErrors.helpUrl) {
+                  setFieldErrors((prev) => ({ ...prev, helpUrl: undefined }));
+                }
+              }}
               placeholder="https://..."
+              aria-invalid={Boolean(fieldErrors.helpUrl)}
+              aria-describedby={fieldErrors.helpUrl ? "edit-policy-help-url-error" : undefined}
               className="w-full bg-zinc-900 border border-white/10 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:ring-1 focus:ring-primary"
               data-testid="edit-policy-help-url-input"
             />
+            {fieldErrors.helpUrl && (
+              <p
+                id="edit-policy-help-url-error"
+                data-testid="edit-policy-help-url-error"
+                className="text-xs text-red-400"
+              >
+                {fieldErrors.helpUrl}
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -242,11 +303,27 @@ export function PolicyEditModal({
             <input
               type="text"
               value={guidance}
-              onChange={(e) => setGuidance(e.target.value)}
+              onChange={(e) => {
+                setGuidance(e.target.value);
+                if (fieldErrors.guidance) {
+                  setFieldErrors((prev) => ({ ...prev, guidance: undefined }));
+                }
+              }}
               placeholder="Explain how developers should fix violations..."
+              aria-invalid={Boolean(fieldErrors.guidance)}
+              aria-describedby={fieldErrors.guidance ? "edit-policy-guidance-error" : undefined}
               className="w-full bg-zinc-900 border border-white/10 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:ring-1 focus:ring-primary"
               data-testid="edit-policy-guidance-input"
             />
+            {fieldErrors.guidance && (
+              <p
+                id="edit-policy-guidance-error"
+                data-testid="edit-policy-guidance-error"
+                className="text-xs text-red-400"
+              >
+                {fieldErrors.guidance}
+              </p>
+            )}
           </div>
 
           {/* Impact Preview Section */}

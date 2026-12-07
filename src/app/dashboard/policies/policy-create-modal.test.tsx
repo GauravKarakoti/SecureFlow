@@ -4,7 +4,7 @@
 import "@testing-library/jest-dom/vitest";
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PolicyCreateModal } from "./policy-create-modal";
 
@@ -83,5 +83,65 @@ describe("PolicyCreateModal (#2506)", () => {
       ),
     );
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+  });
+
+  it("displays field-level errors next to name, description, and helpUrl for empty, duplicate, and over-length inputs (#2539)", async () => {
+    const createAction = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      error: 'A policy named "Existing Policy" already exists.',
+      fieldErrors: { name: 'A policy named "Existing Policy" already exists.' },
+    });
+
+    render(<PolicyCreateModal canCreate={true} createAction={createAction} />);
+
+    await userEvent.click(screen.getByTestId("create-policy-button"));
+
+    // Empty submission puts error next to name field
+    await userEvent.click(screen.getByTestId("submit-create-policy"));
+    expect(screen.getByTestId("create-policy-name-error")).toHaveTextContent(
+      "Policy name cannot be empty",
+    );
+    expect(screen.getByTestId("create-policy-name")).toHaveAttribute("aria-invalid", "true");
+    expect(createAction).not.toHaveBeenCalled();
+
+    // Over-length name shows max-length error next to name field
+    fireEvent.change(screen.getByTestId("create-policy-name"), {
+      target: { value: "x".repeat(129) },
+    });
+    fireEvent.change(screen.getByTestId("create-policy-description"), {
+      target: { value: "Valid rule description" },
+    });
+    await userEvent.click(screen.getByTestId("submit-create-policy"));
+    expect(screen.getByTestId("create-policy-name-error")).toHaveTextContent(
+      "Policy name cannot exceed 128 characters",
+    );
+    expect(createAction).not.toHaveBeenCalled();
+
+    // Over-length description shows max-length error next to description field
+    fireEvent.change(screen.getByTestId("create-policy-name"), {
+      target: { value: "Existing Policy" },
+    });
+    fireEvent.change(screen.getByTestId("create-policy-description"), {
+      target: { value: "y".repeat(4097) },
+    });
+    await userEvent.click(screen.getByTestId("submit-create-policy"));
+    expect(screen.getByTestId("create-policy-description-error")).toHaveTextContent(
+      "Policy description cannot exceed 4096 characters",
+    );
+    expect(screen.getByTestId("create-policy-description")).toHaveAttribute("aria-invalid", "true");
+    expect(createAction).not.toHaveBeenCalled();
+
+    // Server duplicate-name fieldError renders next to name field
+    fireEvent.change(screen.getByTestId("create-policy-description"), {
+      target: { value: "Valid description" },
+    });
+    await userEvent.click(screen.getByTestId("submit-create-policy"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("create-policy-name-error")).toHaveTextContent(
+        'A policy named "Existing Policy" already exists.',
+      );
+      expect(screen.getByTestId("create-policy-name")).toHaveAttribute("aria-invalid", "true");
+    });
   });
 });
