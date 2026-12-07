@@ -351,64 +351,34 @@ describe("environment validation (src/lib/env.ts)", () => {
     });
   });
 
-  describe("Groq model validation (#2494)", () => {
-    it("allows unset GROQ_MODEL and GROQ_FALLBACK_MODELS to keep default behavior", () => {
+  describe("AI_MODEL Groq identifier validation (#2494)", () => {
+    it("allows unset AI_MODEL to use default scan/fallback model catalog", () => {
       const parsed = validateEnv(validEnv);
-      expect(parsed.GROQ_MODEL).toBeUndefined();
-      expect(parsed.GROQ_FALLBACK_MODELS).toBeUndefined();
+      expect(parsed.AI_MODEL).toBeUndefined();
     });
 
-    it("accepts valid GROQ_MODEL and comma-separated GROQ_FALLBACK_MODELS", () => {
+    it("accepts valid Groq model identifiers via existing AI_MODEL", () => {
       const parsed = validateEnv({
         ...validEnv,
-        GROQ_MODEL: "llama-3.3-70b-versatile",
-        GROQ_FALLBACK_MODELS: "openai/gpt-oss-120b, qwen/qwen3.6-27b",
+        AI_MODEL: "llama-3.3-70b-versatile",
       });
-      expect(parsed.GROQ_MODEL).toBe("llama-3.3-70b-versatile");
-      expect(parsed.GROQ_FALLBACK_MODELS).toBe("openai/gpt-oss-120b, qwen/qwen3.6-27b");
+      expect(parsed.AI_MODEL).toBe("llama-3.3-70b-versatile");
     });
 
-    it("fails fast on empty or invalid GROQ_MODEL with a clear message", () => {
+    it("fails fast on invalid Groq model identifiers in AI_MODEL", () => {
       expect(() =>
         validateEnv({
           ...validEnv,
-          GROQ_MODEL: "",
+          AI_MODEL: "invalid model name!",
         }),
-      ).toThrowError(/GROQ_MODEL must be a valid model identifier/);
+      ).toThrowError(/AI_MODEL must be a valid model identifier/);
 
       expect(() =>
         validateEnv({
           ...validEnv,
-          GROQ_MODEL: "invalid model name!",
+          AI_MODEL: "https://evil.example.test/model",
         }),
-      ).toThrowError(/GROQ_MODEL must be a valid model identifier/);
-
-      expect(() =>
-        validateEnv({
-          ...validEnv,
-          GROQ_MODEL: "https://evil.example.test/model",
-        }),
-      ).toThrowError(/GROQ_MODEL must be a valid model identifier/);
-    });
-
-    it("fails fast on invalid entries in GROQ_FALLBACK_MODELS", () => {
-      expect(() =>
-        validateEnv({
-          ...validEnv,
-          GROQ_FALLBACK_MODELS: "llama-3.3-70b-versatile, , openai/gpt-oss-120b",
-        }),
-      ).toThrowError(
-        /GROQ_FALLBACK_MODELS must be a comma-separated list of valid model identifiers/,
-      );
-
-      expect(() =>
-        validateEnv({
-          ...validEnv,
-          GROQ_FALLBACK_MODELS: "bad model,openai/gpt-oss-120b",
-        }),
-      ).toThrowError(
-        /GROQ_FALLBACK_MODELS must be a comma-separated list of valid model identifiers/,
-      );
+      ).toThrowError(/AI_MODEL must be a valid model identifier/);
     });
   });
 });

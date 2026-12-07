@@ -104,10 +104,14 @@ const groq = new Groq({
 import {
   DEFAULT_SCAN_MODEL,
   SCAN_FALLBACK_MODELS,
+  SCAN_MODEL_FALLBACK_CATALOG,
   isValidGroqModelName,
   resolveScanModel,
   resolveScanFallbackModels,
   getScanModelChain,
+  markScanModelUnavailable,
+  getUnavailableScanModels,
+  resetUnavailableScanModels,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
@@ -127,10 +131,14 @@ import {
 export {
   DEFAULT_SCAN_MODEL,
   SCAN_FALLBACK_MODELS,
+  SCAN_MODEL_FALLBACK_CATALOG,
   isValidGroqModelName,
   resolveScanModel,
   resolveScanFallbackModels,
   getScanModelChain,
+  markScanModelUnavailable,
+  getUnavailableScanModels,
+  resetUnavailableScanModels,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
@@ -481,6 +489,8 @@ export class ArmorIQScanner {
       maxChunkChars?: number;
       maxChunkTokens?: number;
       concurrency?: number;
+      model?: string;
+      fallbackModels?: readonly string[];
     },
   ): Promise<ScanFinding[]> {
     this.lastTokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
@@ -761,7 +771,11 @@ Format:
 
       let findings: ScanFinding[] = [];
       let success = false;
-      const modelChain = getScanModelChain();
+      const modelChain = getScanModelChain(
+        timeoutOptions?.model,
+        timeoutOptions?.fallbackModels,
+        getUnavailableScanModels(),
+      );
       let lastError: unknown = null;
 
       for (let modelIdx = 0; modelIdx < modelChain.length; modelIdx++) {
@@ -1042,6 +1056,7 @@ CRITICAL RULES:
                 break;
               }
             } else if (isModelUnavailableError(error) && modelIdx < modelChain.length - 1) {
+              markScanModelUnavailable(currentModel);
               console.warn(
                 `🔄 Model [${currentModel}] is unavailable. Switching to fallback model [${modelChain[modelIdx + 1]}]...`,
               );

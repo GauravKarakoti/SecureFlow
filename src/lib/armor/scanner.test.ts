@@ -12,6 +12,8 @@ import {
   resolveScanModel,
   getScanModelChain,
   resolveScanFallbackModels,
+  getUnavailableScanModels,
+  resetUnavailableScanModels,
 } from "./scanner";
 import type { ScanFinding } from "./scanner";
 
@@ -604,28 +606,18 @@ another_placeholder
 
 describe("scan model", () => {
   const original = process.env.AI_MODEL;
-  const originalGroqModel = process.env.GROQ_MODEL;
-  const originalGroqFallbacks = process.env.GROQ_FALLBACK_MODELS;
 
   beforeEach(() => {
     mockCreate.mockClear();
+    resetUnavailableScanModels();
   });
 
   afterEach(() => {
+    resetUnavailableScanModels();
     if (original === undefined) {
       delete process.env.AI_MODEL;
     } else {
       process.env.AI_MODEL = original;
-    }
-    if (originalGroqModel === undefined) {
-      delete process.env.GROQ_MODEL;
-    } else {
-      process.env.GROQ_MODEL = originalGroqModel;
-    }
-    if (originalGroqFallbacks === undefined) {
-      delete process.env.GROQ_FALLBACK_MODELS;
-    } else {
-      process.env.GROQ_FALLBACK_MODELS = originalGroqFallbacks;
     }
   });
 
@@ -650,16 +642,20 @@ describe("scan model", () => {
     expect(scannerInstance.lastModelUsed).toBe("openai/gpt-oss-20b");
   });
 
-  it("uses GROQ_MODEL and GROQ_FALLBACK_MODELS in configured order and records lastModelUsed (#2494)", async () => {
-    process.env.GROQ_MODEL = "llama-3.3-70b-versatile";
-    process.env.GROQ_FALLBACK_MODELS = "fallback-one, fallback-two, llama-3.3-70b-versatile";
+  it("derives fallback chains from SCAN_MODEL_FALLBACK_CATALOG and deprioritizes unavailable models (#2494)", async () => {
+    process.env.AI_MODEL = "llama-3.3-70b-versatile";
 
     expect(getScanModelChain()).toEqual([
       "llama-3.3-70b-versatile",
-      "fallback-one",
-      "fallback-two",
+      "openai/gpt-oss-20b",
+      "openai/gpt-oss-120b",
+      "qwen/qwen3.6-27b",
     ]);
-    expect(resolveScanFallbackModels()).toEqual(["fallback-one", "fallback-two"]);
+    expect(resolveScanFallbackModels()).toEqual([
+      "openai/gpt-oss-20b",
+      "openai/gpt-oss-120b",
+      "qwen/qwen3.6-27b",
+    ]);
 
     const unavailablePrimary = Object.assign(new Error("Service unavailable"), { status: 503 });
     const missingFirstFallback = Object.assign(new Error("model_not_found"), { status: 404 });
@@ -679,17 +675,29 @@ describe("scan model", () => {
 
     expect(mockCreate.mock.calls.map((call) => call[0].model)).toEqual([
       "llama-3.3-70b-versatile",
-      "fallback-one",
-      "fallback-two",
+      "openai/gpt-oss-20b",
+      "openai/gpt-oss-120b",
     ]);
-    expect(scannerInstance.lastModelUsed).toBe("fallback-two");
+    expect(scannerInstance.lastModelUsed).toBe("openai/gpt-oss-120b");
+
+    // Unavailable models remain marked in the cooldown registry so subsequent scans route straight to the healthy fallback
+    expect(getUnavailableScanModels()).toEqual(
+      new Set(["llama-3.3-70b-versatile", "openai/gpt-oss-20b"]),
+    );
+
+    mockCreate.mockClear();
+    mockCreate.mockResolvedValueOnce({
+      choices: [{ message: { content: JSON.stringify({ findings: [] }) } }],
+    });
+    await scannerInstance.scanPullRequest(
+      [{ filename: "src/index.ts", patch: "+const y = 6;" }],
+      [],
+    );
+    expect(mockCreate.mock.calls[0][0].model).toBe("openai/gpt-oss-120b");
+    expect(scannerInstance.lastModelUsed).toBe("openai/gpt-oss-120b");
   });
 
-  it("falls back through default models in order when primary is unavailable and GROQ_* are unset (#2494)", async () => {
-    delete process.env.GROQ_MODEL;
-    delete process.env.GROQ_FALLBACK_MODELS;
-    delete process.env.AI_MODEL;
-
+  it("supports programmatic fallbackModels override without environment variables and records lastModelUsed (#2494)", async () => {
     const gatewayDown = Object.assign(new Error("Bad gateway"), { status: 502 });
     mockCreate.mockRejectedValueOnce(gatewayDown).mockResolvedValueOnce({
       choices: [{ message: { content: JSON.stringify({ findings: [] }) } }],
@@ -699,13 +707,21 @@ describe("scan model", () => {
     await scannerInstance.scanPullRequest(
       [{ filename: "src/index.ts", patch: "+const y = 10;" }],
       [],
+      [],
+      [],
+      "default-repo",
+      undefined,
+      {
+        model: "llama-3.3-70b-versatile",
+        fallbackModels: ["custom-fallback-a", "custom-fallback-b", "llama-3.3-70b-versatile"],
+      },
     );
 
     expect(mockCreate.mock.calls.map((call) => call[0].model)).toEqual([
-      "openai/gpt-oss-20b",
-      "openai/gpt-oss-120b",
+      "llama-3.3-70b-versatile",
+      "custom-fallback-a",
     ]);
-    expect(scannerInstance.lastModelUsed).toBe("openai/gpt-oss-120b");
+    expect(scannerInstance.lastModelUsed).toBe("custom-fallback-a");
   });
 
   it("sends AI_MODEL when it is set", async () => {
@@ -719,64 +735,6 @@ describe("scan model", () => {
 
     expect(mockCreate.mock.calls[0][0].model).toBe("openai/gpt-oss-20b");
     expect(scannerInstance.lastModelUsed).toBe("openai/gpt-oss-20b");
-  });
-
-  it("uses GROQ_MODEL and GROQ_FALLBACK_MODELS in configured order and records lastModelUsed (#2494)", async () => {
-    process.env.GROQ_MODEL = "llama-3.3-70b-versatile";
-    process.env.GROQ_FALLBACK_MODELS = "fallback-one, fallback-two, llama-3.3-70b-versatile";
-
-    expect(getScanModelChain()).toEqual([
-      "llama-3.3-70b-versatile",
-      "fallback-one",
-      "fallback-two",
-    ]);
-    expect(resolveScanFallbackModels()).toEqual(["fallback-one", "fallback-two"]);
-
-    const unavailablePrimary = Object.assign(new Error("Service unavailable"), { status: 503 });
-    const missingFirstFallback = Object.assign(new Error("model_not_found"), { status: 404 });
-
-    mockCreate
-      .mockRejectedValueOnce(unavailablePrimary)
-      .mockRejectedValueOnce(missingFirstFallback)
-      .mockResolvedValueOnce({
-        choices: [{ message: { content: JSON.stringify({ findings: [] }) } }],
-      });
-
-    const scannerInstance = new ArmorIQScanner();
-    await scannerInstance.scanPullRequest(
-      [{ filename: "src/index.ts", patch: "+const x = 5;" }],
-      [],
-    );
-
-    expect(mockCreate.mock.calls.map((call) => call[0].model)).toEqual([
-      "llama-3.3-70b-versatile",
-      "fallback-one",
-      "fallback-two",
-    ]);
-    expect(scannerInstance.lastModelUsed).toBe("fallback-two");
-  });
-
-  it("falls back through default models in order when primary is unavailable and GROQ_* are unset (#2494)", async () => {
-    delete process.env.GROQ_MODEL;
-    delete process.env.GROQ_FALLBACK_MODELS;
-    delete process.env.AI_MODEL;
-
-    const gatewayDown = Object.assign(new Error("Bad gateway"), { status: 502 });
-    mockCreate.mockRejectedValueOnce(gatewayDown).mockResolvedValueOnce({
-      choices: [{ message: { content: JSON.stringify({ findings: [] }) } }],
-    });
-
-    const scannerInstance = new ArmorIQScanner();
-    await scannerInstance.scanPullRequest(
-      [{ filename: "src/index.ts", patch: "+const y = 10;" }],
-      [],
-    );
-
-    expect(mockCreate.mock.calls.map((call) => call[0].model)).toEqual([
-      "openai/gpt-oss-20b",
-      "openai/gpt-oss-120b",
-    ]);
-    expect(scannerInstance.lastModelUsed).toBe("openai/gpt-oss-120b");
   });
 
   it("detects language and framework and passes them as scan context in prompt (#1925)", async () => {

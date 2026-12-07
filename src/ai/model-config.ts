@@ -107,22 +107,8 @@ export function resolveAiConfig(
   }
 
   // 2. Resolve Model Name
-  if (
-    provider === "groq" &&
-    env.GROQ_MODEL !== undefined &&
-    !isValidGroqModelName(env.GROQ_MODEL)
-  ) {
-    throw new AiConfigError(
-      `Invalid GROQ_MODEL "${env.GROQ_MODEL}". Specify a valid Groq model identifier or unset the variable to use the default.`,
-    );
-  }
-
   const rawExplicitModel =
-    (provider === "groq" ? env.GROQ_MODEL : undefined) ??
-    env.AI_MODEL ??
-    env.AI_MODEL_NAME ??
-    env.REMEDIATION_MODEL ??
-    env.REMEDIATION_MODEL_NAME;
+    env.AI_MODEL ?? env.AI_MODEL_NAME ?? env.REMEDIATION_MODEL ?? env.REMEDIATION_MODEL_NAME;
 
   if (rawExplicitModel !== undefined && rawExplicitModel.trim() === "") {
     throw new AiConfigError(
@@ -132,10 +118,16 @@ export function resolveAiConfig(
 
   let model = rawExplicitModel?.trim();
 
+  if (provider === "groq" && model && !isValidGroqModelName(model)) {
+    throw new AiConfigError(
+      `Invalid AI_MODEL "${model}" for groq provider. Specify a valid model identifier or unset the variable to use the default.`,
+    );
+  }
+
   if (!model) {
     switch (provider) {
       case "groq":
-        model = env.GROQ_MODEL?.trim() || env.AI_MODEL?.trim() || DEFAULT_AI_MODEL;
+        model = env.AI_MODEL?.trim() || DEFAULT_AI_MODEL;
         break;
       case "ollama":
         model = env.OLLAMA_MODEL?.trim() || env.LOCAL_AI_MODEL?.trim() || DEFAULT_OLLAMA_MODEL;

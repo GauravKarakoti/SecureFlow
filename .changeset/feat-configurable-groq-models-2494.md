@@ -2,4 +2,4 @@
 "secureflow": minor
 ---
 
-Configure Groq primary/fallback models via GROQ_MODEL and GROQ_FALLBACK_MODELS and record the model used on each scan
+Manage Groq scan fallback chains via a centralized model catalog, programmatic overrides, and availability-aware routing (instead of fallback environment variables), validate Groq `AI_MODEL` names, and record `ScanResult.modelUsed` on completed scans (#2494).
