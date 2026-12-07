@@ -5,6 +5,7 @@ import {
   loadBaseYamlConfig,
   loadTrustedYamlConfig,
   applyYamlPolicyOverrides,
+  applyYamlBlockingSeverity,
   mergeYamlIgnorePaths,
   filterFindingsByMinSeverity,
   formatYamlConfigErrorNotice,
@@ -240,6 +241,49 @@ describe("repository .secureflow.yml configuration (#2356)", () => {
       expect(notice).toContain(".secureflow.yml");
       expect(notice).toContain("fell back to your dashboard policies");
       expect(notice).toContain("minSeverity: Invalid severity (line 2)");
+    });
+
+    it("enables inactive org/custom dashboard policies by name from catalog without mutating defaults (#2509)", () => {
+      const parsed = parseTrustedYamlContent(
+        ["policies:", "  Strict SSRF Guard: enabled"].join("\n"),
+      );
+      expect(parsed.valid).toBe(true);
+
+      const extraCatalog = [
+        {
+          id: "pol-ssrf-org",
+          name: "Strict SSRF Guard",
+          description: "Block internal metadata calls",
+          severity: "CRITICAL",
+          action: "BLOCK",
+          rules: {},
+          isDefault: false,
+          isActive: false,
+        },
+      ];
+
+      const result = applyYamlPolicyOverrides(
+        dashboardPolicies,
+        parsed.config,
+        undefined,
+        extraCatalog,
+      );
+      expect(result.policies.map((p) => p.name)).toContain("Strict SSRF Guard");
+      // Original dashboardPolicies array remains isolated and untouched for other repos
+      expect(dashboardPolicies.map((p) => p.name)).not.toContain("Strict SSRF Guard");
+    });
+
+    it("applies minBlockingSeverity / blockOn onto gate config and ignores absent/invalid config (#2509)", () => {
+      const parsed = parseTrustedYamlContent("version: 1\nminBlockingSeverity: medium\n");
+      expect(parsed.valid).toBe(true);
+      expect(parsed.config?.minBlockingSeverity).toBe("MEDIUM");
+
+      const baseGate = { blockOn: "CRITICAL", reviewOn: "MEDIUM" };
+      expect(applyYamlBlockingSeverity(baseGate, parsed.config)).toEqual({
+        blockOn: "MEDIUM",
+        reviewOn: "MEDIUM",
+      });
+      expect(applyYamlBlockingSeverity(baseGate, null)).toBe(baseGate);
     });
   });
 });

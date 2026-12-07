@@ -39,7 +39,7 @@ import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/gith
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
 import { processScanJob } from "@/lib/scanner/scanEngine";
-import { formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
+import { applyYamlBlockingSeverity, formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { iq } from "@/lib/armor/iq";
@@ -1301,7 +1301,12 @@ export async function runPullRequestScan({
       ...ruleSuppressedFindings,
     ];
 
-    // Base-branch gate configuration was loaded early during PR filtering
+    // Base-branch gate configuration was loaded early during PR filtering;
+    // apply any valid repository .secureflow.yml minimum blocking severity override.
+    gateConfig = applyYamlBlockingSeverity(
+      gateConfig,
+      (scanResult as { yamlConfig?: Parameters<typeof applyYamlBlockingSeverity>[1] }).yamlConfig,
+    );
     const decision = iq.evaluateFindings(activeFindings, gateConfig);
 
     if (userId) {
@@ -1329,8 +1334,13 @@ export async function runPullRequestScan({
     }
 
     const gateSummary = formatGateSummaryLine(gateConfig);
+    const yamlWarningNotice =
+      scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
+        ? "⚠️ Invalid `.secureflow.yml` configuration on the base branch; fell back to dashboard policies."
+        : undefined;
     const combinedNotice =
-      [gateSummary, budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined;
+      [gateSummary, yamlWarningNotice, budgetNotice, coverageNotice].filter(Boolean).join("\n\n") ||
+      undefined;
     const analyzedFilesCount = scanResult.scannedFiles ?? fileChanges.length;
     const zeroReason =
       scanResult.zeroScanReason ||

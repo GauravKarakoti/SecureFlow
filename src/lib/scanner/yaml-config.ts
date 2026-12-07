@@ -15,6 +15,7 @@ import {
   SECUREFLOW_YAML_FILE,
   type NormalizedSecureFlowYamlConfig,
   type ParseSecureFlowYamlResult,
+  type YamlBlockingSeverity,
   type YamlMinSeverity,
   type YamlValidationError,
 } from "secureflow-cli/contracts";
@@ -28,6 +29,7 @@ export {
   parseSecureFlowYaml,
   type NormalizedSecureFlowYamlConfig,
   type ParseSecureFlowYamlResult,
+  type YamlBlockingSeverity,
   type YamlMinSeverity,
   type YamlValidationError,
 };
@@ -235,6 +237,7 @@ export function resolveYamlPolicyOverrides<T extends PolicyLike>(
   dashboardPolicies: readonly T[],
   yamlConfig?: NormalizedSecureFlowYamlConfig | null,
   builtInCatalog: readonly BuiltInPolicyDefinition[] = BUILT_IN_POLICIES,
+  additionalPolicies: readonly PolicyLike[] = [],
 ): {
   activePolicies: T[];
   policies: T[];
@@ -284,6 +287,21 @@ export function resolveYamlPolicyOverrides<T extends PolicyLike>(
     const norm = normalizePolicyKey(rawKey);
     const exact = rawKey.trim().toLowerCase();
     if (presentKeys.has(exact) || presentKeys.has(norm)) {
+      continue;
+    }
+
+    const catalogMatch = additionalPolicies.find((candidate) =>
+      collectPolicyIdentifiers(candidate).some((id) => id === exact || id === norm),
+    );
+    if (catalogMatch) {
+      const added = {
+        ...catalogMatch,
+        isActive: true,
+      } as unknown as T;
+      resolved.push(added);
+      for (const id of collectPolicyIdentifiers(added)) {
+        presentKeys.add(id);
+      }
       continue;
     }
 
@@ -361,6 +379,23 @@ export function filterFindingsByMinSeverity<T extends { severity?: unknown }>(
     return [...findings];
   }
   return findings.filter((f) => isAtLeast(f.severity, threshold));
+}
+
+/**
+ * Applies the repository `.secureflow.yml` minimum blocking severity override
+ * (`minBlockingSeverity` / `blockingSeverity` / `blockOn`) onto a gate config.
+ */
+export function applyYamlBlockingSeverity<T extends { blockOn: unknown }>(
+  gateConfig: T,
+  yamlConfig?: NormalizedSecureFlowYamlConfig | null,
+): T {
+  if (!yamlConfig?.minBlockingSeverity) {
+    return gateConfig;
+  }
+  return {
+    ...gateConfig,
+    blockOn: yamlConfig.minBlockingSeverity,
+  };
 }
 
 /**

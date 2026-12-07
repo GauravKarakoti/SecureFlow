@@ -63,6 +63,7 @@ vi.mock("@/lib/prisma", () => ({
     scanResult: { create: mocks.scanResultCreate },
     auditLog: { create: mocks.auditLogCreate },
     user: { findUnique: vi.fn().mockResolvedValue(null) },
+    policyTemplate: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
 
@@ -303,5 +304,41 @@ describe("processScanJob .secureflow.yml integration (#2356)", () => {
     expect(commentCall.body).toContain("fell back to your dashboard policies");
     expect(commentCall.body).toContain("minSeverity");
     expect(commentCall.body).toContain("bogusField");
+  });
+
+  it("applies minBlockingSeverity only to the repo with .secureflow.yml and leaves absent-config repos on defaults (#2509)", async () => {
+    mocks.getContent.mockImplementation(async ({ repo, path }: { repo: string; path: string }) => {
+      if (repo === "strict-repo" && path === ".secureflow.yml") {
+        return encodeFile("version: 1\nminBlockingSeverity: MEDIUM\n");
+      }
+      throw notFound();
+    });
+
+    const mediumFinding = {
+      type: "Cors",
+      severity: "MEDIUM",
+      description: "Permissive CORS",
+      fileLocation: "src/app.ts",
+      codeSnippet: "cors()",
+    };
+
+    mocks.scanPullRequest.mockResolvedValueOnce([mediumFinding]);
+    const strictResult = await processScanJob(
+      { ...baseJob, repositoryId: "repo-strict", repositoryFullName: "acme/strict-repo" },
+      undefined,
+      { report: false, persist: false, enrich: false },
+    );
+    expect(strictResult.policyDecision).toBe("BLOCK");
+    expect(strictResult.verdict).toBe("BLOCKED");
+    expect(strictResult.yamlConfig?.minBlockingSeverity).toBe("MEDIUM");
+
+    mocks.scanPullRequest.mockResolvedValueOnce([mediumFinding]);
+    const otherRepoResult = await processScanJob(
+      { ...baseJob, repositoryId: "repo-other", repositoryFullName: "acme/other-repo" },
+      undefined,
+      { report: false, persist: false, enrich: false },
+    );
+    expect(otherRepoResult.policyDecision).toBe("REVIEW");
+    expect(otherRepoResult.yamlConfig).toBeUndefined();
   });
 });
