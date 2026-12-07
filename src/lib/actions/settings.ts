@@ -27,6 +27,7 @@ import {
 import { can, assertCan } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { DEFAULT_SKIP_LABEL } from "@/lib/scanner/gate-config";
+import { normalizePrCommentFormat, type PrCommentFormat } from "@/lib/github/scan-report";
 import {
   resolveEffectiveSettings,
   type EffectiveResolvedSettings,
@@ -721,6 +722,46 @@ export async function updateWeeklyDigestPreference(
   revalidatePath("/dashboard/settings");
   revalidatePath("/dashboard/digest");
   return { success: true, enabled: updated.weeklyDigestEnabled };
+}
+
+// ─── PR Comment Format (#2540) ───────────────────────────────────────────────
+
+export async function getPrCommentFormat(): Promise<PrCommentFormat> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) return "detailed";
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { prCommentFormat: true },
+  });
+
+  return normalizePrCommentFormat(user?.prCommentFormat);
+}
+
+export async function updatePrCommentFormat(
+  format: PrCommentFormat,
+): Promise<{ success: boolean; format: PrCommentFormat }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  if (format !== "detailed" && format !== "compact") {
+    throw new Error("PR comment format must be 'detailed' or 'compact'");
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: { prCommentFormat: format },
+    select: { prCommentFormat: true },
+  });
+
+  revalidatePath("/dashboard/settings");
+  return { success: true, format: normalizePrCommentFormat(updated.prCommentFormat) };
 }
 
 // ─── Personal API Tokens (#1867) ─────────────────────────────────────────────

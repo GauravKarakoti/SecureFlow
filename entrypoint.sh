@@ -79,6 +79,8 @@ fi
 
 # -----------------------------------------------------------------------------
 # Execute passed command or start Next.js standalone server
+# `exec` replaces the shell so `node server.js` runs as PID 1 and receives
+# container SIGTERM/SIGINT signals directly for graceful shutdown (#2547).
 # -----------------------------------------------------------------------------
 if [ "$#" -gt 0 ]; then
   exec "$@"

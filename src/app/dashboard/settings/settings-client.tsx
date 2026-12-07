@@ -18,6 +18,7 @@ import {
   updateRepositoryPresets,
   updateRepositoryScanSkipSettings,
   updateWeeklyDigestPreference,
+  updatePrCommentFormat,
 } from "@/lib/actions/settings";
 import { FRAMEWORK_PRESETS } from "@/lib/policies/presets";
 import {
@@ -52,6 +53,7 @@ import type {
   RepoBadgeSetting,
   ApiTokenItem,
   ChatWebhookStatus,
+  PrCommentFormat,
 } from "@/lib/actions/settings-types";
 import { type ChatAlertChannelView } from "@/lib/actions/chat-alert-channels";
 import { updateNotificationPreferences } from "@/lib/actions/notifications";
@@ -115,6 +117,7 @@ export default function SettingsClient({
   initialOutboundWebhooks = [],
   initialChatAlertChannels = [],
   initialWeeklyDigestEnabled = true,
+  initialPrCommentFormat = "detailed",
   initialNotificationPreferences = {
     notifyOnAssignment: true,
     notifyOnMention: true,
@@ -134,6 +137,7 @@ export default function SettingsClient({
   initialOutboundWebhooks?: OutboundWebhookView[];
   initialChatAlertChannels?: ChatAlertChannelView[];
   initialWeeklyDigestEnabled?: boolean;
+  initialPrCommentFormat?: PrCommentFormat;
   initialNotificationPreferences?: NotificationPreferencesDto;
   accountName?: string;
   canManageWebhooks?: boolean;
@@ -183,6 +187,10 @@ export default function SettingsClient({
   // --- Weekly Security Digest state ---
   const [weeklyDigestEnabled, setWeeklyDigestEnabled] = useState(initialWeeklyDigestEnabled);
   const [isDigestPending, startDigestTransition] = useTransition();
+
+  // --- PR Comment Format state (#2540) ---
+  const [prCommentFormat, setPrCommentFormat] = useState<PrCommentFormat>(initialPrCommentFormat);
+  const [isCommentFormatPending, startCommentFormatTransition] = useTransition();
 
   // --- Status badges state ---
   const [repositories, setRepositories] = useState<RepoBadgeSetting[]>(initialRepositories);
@@ -288,6 +296,30 @@ export default function SettingsClient({
       } catch (e: unknown) {
         setWeeklyDigestEnabled(!checked);
         toast.error(e instanceof Error ? e.message : "Failed to update weekly digest preference.");
+      }
+    });
+  };
+
+  const handlePrCommentFormatChange = (nextFormat: PrCommentFormat) => {
+    if (nextFormat === prCommentFormat) return;
+    const previous = prCommentFormat;
+    setPrCommentFormat(nextFormat);
+    startCommentFormatTransition(async () => {
+      try {
+        const res = await updatePrCommentFormat(nextFormat);
+        if (res.success) {
+          toast.success(
+            nextFormat === "compact"
+              ? "PR comments switched to compact summary mode."
+              : "PR comments switched to detailed report mode.",
+          );
+        } else {
+          setPrCommentFormat(previous);
+          toast.error("Failed to update PR comment format.");
+        }
+      } catch (e: unknown) {
+        setPrCommentFormat(previous);
+        toast.error(e instanceof Error ? e.message : "Failed to update PR comment format.");
       }
     });
   };
@@ -837,6 +869,84 @@ export default function SettingsClient({
               disabled={!canEditSettings || isDigestPending}
               aria-label="Enable weekly security digest"
             />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ── PR Comment Format (#2540) ── */}
+      <Card className="glass-card" data-testid="pr-comment-format-card">
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-primary/10 rounded-lg">
+              <MessageSquare className="w-5 h-5 text-primary" />
+            </div>
+            <div>
+              <CardTitle>PR Comment Format</CardTitle>
+              <CardDescription>
+                Choose how SecureFlow posts scan results on GitHub pull requests. Detailed mode is
+                used by default.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div
+            role="radiogroup"
+            aria-label="PR Comment Format"
+            className="grid grid-cols-1 md:grid-cols-2 gap-3"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={prCommentFormat === "detailed"}
+              disabled={!canEditSettings || isCommentFormatPending}
+              data-testid="pr-comment-format-detailed"
+              onClick={() => handlePrCommentFormatChange("detailed")}
+              className={`text-left rounded-lg border p-4 transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${
+                prCommentFormat === "detailed"
+                  ? "border-primary bg-primary/10"
+                  : "border-border hover:border-primary/40"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">Detailed (Default)</span>
+                {prCommentFormat === "detailed" && (
+                  <Badge variant="default" className="text-[10px]">
+                    Active
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Full security report with per-finding explanations, remediation suggestions, and
+                inline PR comments.
+              </p>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={prCommentFormat === "compact"}
+              disabled={!canEditSettings || isCommentFormatPending}
+              data-testid="pr-comment-format-compact"
+              onClick={() => handlePrCommentFormatChange("compact")}
+              className={`text-left rounded-lg border p-4 transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${
+                prCommentFormat === "compact"
+                  ? "border-primary bg-primary/10"
+                  : "border-border hover:border-primary/40"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">Compact</span>
+                {prCommentFormat === "compact" && (
+                  <Badge variant="default" className="text-[10px]">
+                    Active
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Counts per severity, the top finding, and a dashboard link. Never includes code
+                snippets.
+              </p>
+            </button>
           </div>
         </CardContent>
       </Card>

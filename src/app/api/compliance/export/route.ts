@@ -11,7 +11,9 @@ import {
 import { buildComplianceSarifDocument } from "@/lib/compliance/sarif-exporter";
 import { buildComplianceEvidenceBundle } from "@/lib/compliance/control-mapper";
 import { enrichFindingsWithComplianceTags } from "@/lib/policies/compliance-engine";
-import { exportResponse, parseDateParam } from "@/lib/utils/export-response";
+import { exportResponse } from "@/lib/utils/export-response";
+import { validateRequest } from "@/lib/middleware/validate";
+import { complianceExportQuerySchema } from "@/lib/validation/schemas";
 
 /**
  * GET /api/compliance/export
@@ -23,14 +25,20 @@ async function handler(req: NextRequest): Promise<NextResponse> {
     throw new AppError("Unauthorized access to compliance export", 401);
   }
 
-  const { searchParams } = req.nextUrl;
-  const format = (searchParams.get("format") || "json").toLowerCase();
-  const repositoryId = searchParams.get("repositoryId") || undefined;
-  const framework = searchParams.get("framework") || undefined;
-  const from = parseDateParam(searchParams.get("from"), "from");
-  const to = parseDateParam(searchParams.get("to"), "to");
-  const limitParam = searchParams.get("limit");
-  const limit = limitParam ? Math.min(Math.max(1, parseInt(limitParam, 10) || 500), 2000) : 500;
+  const validation = await validateRequest(req, { query: complianceExportQuerySchema });
+  if (!validation.ok) {
+    return validation.response;
+  }
+  const {
+    format = "json",
+    repositoryId,
+    framework,
+    from: fromRaw,
+    to: toRaw,
+    limit = 500,
+  } = validation.data.query;
+  const from = fromRaw ? new Date(fromRaw) : undefined;
+  const to = toRaw ? new Date(toRaw) : undefined;
 
   const filters: ComplianceExportFilters = {
     repositoryId,

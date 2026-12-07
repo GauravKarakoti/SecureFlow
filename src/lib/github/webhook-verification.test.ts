@@ -118,6 +118,37 @@ describe("verifyWebhookSignatureWithRotation", () => {
   it("returns null for malformed or mismatched-length signatures", () => {
     expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, "1234")).toBeNull();
   });
+
+  it("checks both secrets via constant-time comparison even when current matches (#2504)", () => {
+    const currentHex = parseGithubSignature(sign(BODY, SECRET))!;
+    const prevHex = parseGithubSignature(sign(BODY, PREVIOUS_SECRET))!;
+    const wrongHex = parseGithubSignature(sign(BODY, "wrong-secret"))!;
+
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, currentHex)).toBe(
+      "current",
+    );
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, prevHex)).toBe(
+      "previous",
+    );
+    expect(verifyWebhookSignatureWithRotation(BODY, SECRET, PREVIOUS_SECRET, wrongHex)).toBeNull();
+  });
+
+  it("verifies against multiple fallback previous secrets in array form (#2504)", () => {
+    const oldest = "oldest-secret-in-ring";
+    const oldestHex = parseGithubSignature(sign(BODY, oldest))!;
+    const prevHex = parseGithubSignature(sign(BODY, PREVIOUS_SECRET))!;
+    const currentHex = parseGithubSignature(sign(BODY, SECRET))!;
+
+    expect(
+      verifyWebhookSignatureWithRotation(BODY, SECRET, [PREVIOUS_SECRET, oldest], currentHex),
+    ).toBe("current");
+    expect(
+      verifyWebhookSignatureWithRotation(BODY, SECRET, [PREVIOUS_SECRET, oldest], prevHex),
+    ).toBe("previous");
+    expect(
+      verifyWebhookSignatureWithRotation(BODY, SECRET, [PREVIOUS_SECRET, oldest], oldestHex),
+    ).toBe("previous");
+  });
 });
 
 describe("parseMaxWebhookBytes", () => {

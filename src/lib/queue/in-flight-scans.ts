@@ -1,12 +1,14 @@
 import { releaseLock } from "./lock";
-import { postScanCancelledCheckRun } from "../scanner/check-run";
+import { postScanCancelledCheckRun, postScanErrorCheckRun } from "../scanner/check-run";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { App } from "octokit";
+import prisma from "@/lib/prisma";
 
 export interface ActiveScan {
   /** Set before transferring the job so the old processor cannot publish. */
   interrupted?: boolean;
   id: string;
+  scanJobId?: string;
   job?: any;
   repositoryFullName: string;
   owner: string;
@@ -19,10 +21,12 @@ export interface ActiveScan {
   lockToken?: string;
   lockHeartbeat?: { stop: () => void };
   cancelCheckRun?: (reason?: string) => Promise<void>;
+  failCheckRun?: (reason: string) => Promise<void>;
   requeueJob?: () => Promise<void>;
 }
 
 const activeScans = new Map<string, ActiveScan>();
+const drainWaiters = new Set<() => void>();
 let interruptionInProgress: Promise<void> | null = null;
 
 export class ScanInterruptedError extends Error {
@@ -52,11 +56,51 @@ export function registerInFlightScan(scan: ActiveScan): void {
   activeScans.set(scan.id, scan);
 }
 
+function notifyDrainWaitersIfIdle(): void {
+  if (activeScans.size === 0 && drainWaiters.size > 0) {
+    for (const resolve of drainWaiters) {
+      resolve();
+    }
+    drainWaiters.clear();
+  }
+}
+
 /**
  * Unregister a completed or failed scan.
  */
 export function unregisterInFlightScan(id: string): void {
   activeScans.delete(id);
+  notifyDrainWaitersIfIdle();
+}
+
+/**
+ * Wait until all active in-flight scans finish or `timeoutMs` elapses.
+ * Returns `true` if all scans drained cleanly, `false` on timeout.
+ */
+export async function waitForInFlightScansDrain(timeoutMs: number): Promise<boolean> {
+  if (activeScans.size === 0) return true;
+  if (timeoutMs <= 0) return false;
+
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      drainWaiters.delete(onDrained);
+      resolve(activeScans.size === 0);
+    }, timeoutMs);
+
+    const onDrained = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      drainWaiters.delete(onDrained);
+      resolve(true);
+    };
+
+    drainWaiters.add(onDrained);
+  });
 }
 
 /**
@@ -78,12 +122,19 @@ export function getInFlightScanCount(): number {
  */
 export function clearInFlightScans(): void {
   activeScans.clear();
+  notifyDrainWaitersIfIdle();
 }
 
 export interface HandleInterruptedScansOptions {
   markCheckRun?: boolean;
   requeue?: boolean;
-  conclusion?: "neutral" | "cancelled";
+  conclusion?: "neutral" | "cancelled" | "failure";
+  markDbFailed?: boolean;
+  db?: {
+    scanJob?: {
+      updateMany?: (args: any) => Promise<unknown>;
+    };
+  };
 }
 
 /**
@@ -136,10 +187,32 @@ async function recoverInterruptedScans(
         }
       }
 
-      // 3. Mark check run as neutral/cancelled (never left "in progress")
+      // 3. Mark check run as failed/neutral/cancelled (never left "in progress")
+      const conclusion = options.conclusion ?? "neutral";
       if (options.markCheckRun !== false) {
         try {
-          if (scan.cancelCheckRun) {
+          if (conclusion === "failure") {
+            if (scan.failCheckRun) {
+              await scan.failCheckRun(reason);
+            } else if (scan.cancelCheckRun) {
+              await scan.cancelCheckRun(reason);
+            } else if (scan.installationId && scan.owner && scan.repo && scan.headSha) {
+              const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+              const appClient = new App({
+                appId,
+                privateKey,
+                ...(customOctokit ? { Octokit: customOctokit } : {}),
+              });
+              const octokit = await appClient.getInstallationOctokit(Number(scan.installationId));
+              await postScanErrorCheckRun(octokit as any, {
+                owner: scan.owner,
+                repo: scan.repo,
+                headSha: scan.headSha,
+                checkRunId: scan.checkRunId,
+                reason,
+              });
+            }
+          } else if (scan.cancelCheckRun) {
             await scan.cancelCheckRun(reason);
           } else if (scan.installationId && scan.owner && scan.repo && scan.headSha) {
             const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
@@ -155,17 +228,39 @@ async function recoverInterruptedScans(
               headSha: scan.headSha,
               checkRunId: scan.checkRunId,
               reason,
-              conclusion: options.conclusion ?? "neutral",
+              conclusion,
             });
           }
           console.log(
-            `[Shutdown] Marked check run as ${options.conclusion ?? "neutral"} for ${scan.repositoryFullName}#${scan.prNumber}`,
+            `[Shutdown] Marked check run as ${conclusion} for ${scan.repositoryFullName}#${scan.prNumber}`,
           );
         } catch (checkErr) {
           console.error(
             `[Shutdown] Failed to mark check run for ${scan.repositoryFullName}#${scan.prNumber}:`,
             checkErr,
           );
+        }
+      }
+
+      // 3b. Mark unfinished ScanJob rows FAILED when requested so DB never stays RUNNING (#2547)
+      if (options.markDbFailed && scan.scanJobId) {
+        const dbClient = options.db ?? (prisma as any);
+        if (typeof dbClient?.scanJob?.updateMany === "function") {
+          try {
+            await dbClient.scanJob.updateMany({
+              where: {
+                id: scan.scanJobId,
+                status: { in: ["PENDING", "RUNNING"] },
+              },
+              data: {
+                status: "FAILED",
+                error: reason,
+                completedAt: new Date(),
+              },
+            });
+          } catch (dbErr) {
+            console.error(`[Shutdown] Failed to mark ScanJob ${scan.scanJobId} as FAILED:`, dbErr);
+          }
         }
       }
 
@@ -188,7 +283,10 @@ async function recoverInterruptedScans(
         }
       }
     } finally {
-      if (recovered) activeScans.delete(scan.id);
+      if (recovered) {
+        activeScans.delete(scan.id);
+        notifyDrainWaitersIfIdle();
+      }
     }
   }
 }

@@ -1,0 +1,72 @@
+{
+  "action": "created",
+  "installation": {
+    "id": 920001,
+    "client_id": "Iv1.0000000000000000",
+    "account": {
+      "login": "example-org",
+      "id": 900001,
+      "node_id": "MDEyOk9yZ2FuaXphdGlvbjkwMDAwMQ==",
+      "avatar_url": "https://avatars.githubusercontent.com/u/900001?v=4",
+      "type": "Organization"
+    },
+    "repository_selection": "selected",
+    "access_tokens_url": "https://api.github.com/app/installations/920001/access_tokens",
+    "repositories_url": "https://api.github.com/installation/repositories",
+    "html_url": "https://github.com/organizations/example-org/settings/installations/920001",
+    "app_id": 100001,
+    "app_slug": "secureflow-example",
+    "target_id": 900001,
+    "target_type": "Organization",
+    "permissions": {
+      "checks": "write",
+      "contents": "read",
+      "metadata": "read",
+      "pull_requests": "write"
+    },
+    "events": [
+      "pull_request",
+      "installation",
+      "installation_repositories",
+      "check_run",
+      "check_suite",
+      "issue_comment"
+    ],
+    "created_at": "2026-01-15T09:00:00Z",
+    "updated_at": "2026-01-15T09:00:00Z",
+    "suspended_by": null,
+    "suspended_at": null
+  },
+  "repositories": [
+    {
+      "id": 910001,
+      "node_id": "R_kgDOFixture01",
+      "name": "sample-app",
+      "full_name": "example-org/sample-app",
+      "private": false,
+      "owner": {
+        "login": "example-org",
+        "id": 900001,
+        "type": "Organization"
+      }
+    },
+    {
+      "id": 910002,
+      "node_id": "R_kgDOFixture02",
+      "name": "sample-infra",
+      "full_name": "example-org/sample-infra",
+      "private": false,
+      "owner": {
+        "login": "example-org",
+        "id": 900001,
+        "type": "Organization"
+      }
+    }
+  ],
+  "requester": null,
+  "sender": {
+    "login": "octo-dev",
+    "id": 900002,
+    "type": "User"
+  }
+}

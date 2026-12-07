@@ -1,0 +1,36 @@
+{
+  "action": "deleted",
+  "installation": {
+    "id": 920001,
+    "account": {
+      "login": "example-org",
+      "id": 900001,
+      "type": "Organization"
+    },
+    "repository_selection": "selected",
+    "app_id": 100001,
+    "app_slug": "secureflow-example",
+    "target_id": 900001,
+    "target_type": "Organization"
+  },
+  "repositories": [
+    {
+      "id": 910001,
+      "node_id": "R_kgDOFixture01",
+      "name": "sample-app",
+      "full_name": "example-org/sample-app",
+      "private": false,
+      "owner": {
+        "login": "example-org",
+        "id": 900001,
+        "type": "Organization"
+      }
+    }
+  ],
+  "requester": null,
+  "sender": {
+    "login": "octo-dev",
+    "id": 900002,
+    "type": "User"
+  }
+}

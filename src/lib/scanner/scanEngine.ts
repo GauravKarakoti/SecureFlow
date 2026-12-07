@@ -180,9 +180,11 @@ import {
   type StoredHunkHashRecord,
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
-import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
+import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
+import { computeScanDurationMs } from "@/lib/scans/telemetry";
 
 /** Maximum files to process in a single batch before yielding. */
 const CHUNK_SIZE = 10;
@@ -230,11 +232,16 @@ export interface ScanJobResult {
   isPartial?: boolean;
   timedOut?: boolean;
   deterministicOnly?: boolean;
+  modelUsed?: string | null;
   tokensUsed?: {
     promptTokens: number;
     completionTokens: number;
     totalTokens: number;
+    reported?: boolean;
   };
+  startedAt?: string;
+  completedAt?: string;
+  durationMs?: number | null;
 }
 
 export interface ScanProgress {
@@ -272,6 +279,7 @@ export async function processScanJob(
   onProgress: ProgressCallback = () => {},
   options: ProcessScanJobOptions = {},
 ): Promise<ScanJobResult> {
+  const jobStartedAt = new Date();
   const { report = true, persist = true, enrich = true } = options;
   const deterministicOnly = options.deterministicOnly ?? data.deterministicOnly ?? false;
   const {
@@ -598,7 +606,8 @@ export async function processScanJob(
     cachedFiles: 0,
     scannedFiles: 0,
   };
-  const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+  const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reported: false };
+  let scanModelUsed: string | null = null;
 
   const cachedFindings = await getCachedScan(cacheKey);
   if (cachedFindings) {
@@ -791,19 +800,32 @@ export async function processScanJob(
               }
             }
 
+            const chunkModelUsed = (scanner as { lastModelUsed?: string | null }).lastModelUsed;
+            if (!deterministicOnly && chunkModelUsed) {
+              scanModelUsed = chunkModelUsed;
+            }
             const chunkUsage = (
               scanner as {
                 lastTokenUsage?: {
                   promptTokens?: number;
                   completionTokens?: number;
                   totalTokens?: number;
+                  reported?: boolean;
                 };
               }
             ).lastTokenUsage;
             if (!deterministicOnly && chunkUsage) {
-              scanTokens.promptTokens += chunkUsage.promptTokens ?? 0;
-              scanTokens.completionTokens += chunkUsage.completionTokens ?? 0;
-              scanTokens.totalTokens += chunkUsage.totalTokens ?? 0;
+              const hasUsage =
+                chunkUsage.reported === true ||
+                (chunkUsage.promptTokens ?? 0) > 0 ||
+                (chunkUsage.completionTokens ?? 0) > 0 ||
+                (chunkUsage.totalTokens ?? 0) > 0;
+              if (hasUsage) {
+                scanTokens.promptTokens += chunkUsage.promptTokens ?? 0;
+                scanTokens.completionTokens += chunkUsage.completionTokens ?? 0;
+                scanTokens.totalTokens += chunkUsage.totalTokens ?? 0;
+                scanTokens.reported = true;
+              }
             }
 
             for (const f of chunk) {
@@ -1911,6 +1933,7 @@ export async function processScanJob(
           }
         : repositoryGateConfig;
 
+      const persistCompletedAt = new Date();
       options.assertExecution?.();
       assertTrackedHead();
       createdScanResult = await prisma.scanResult.create({
@@ -1922,6 +1945,11 @@ export async function processScanJob(
           decision,
           scoredFindings: activeFindings,
           findingsToPersist,
+          startedAt: jobStartedAt,
+          completedAt: persistCompletedAt,
+          durationMs: computeScanDurationMs(jobStartedAt, persistCompletedAt),
+          tokenUsage: scanTokens.reported ? scanTokens : null,
+          modelUsed: scanModelUsed,
         }),
       });
       await markSupersededPullRequestFindings({
@@ -1966,6 +1994,32 @@ export async function processScanJob(
             });
           });
       }
+
+      await syncFindingLifecycle({
+        repositoryId,
+        pullRequestId: dbPr.id,
+        headSha,
+        currentFindings: allFindings,
+        userId,
+        repoFullName: repositoryFullName,
+      }).catch((err) => {
+        log.warn(`[ScanEngine] Failed to sync finding lifecycle:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+
+      // A resolved secret that is detected again is open again, and any rotation
+      // confirmation no longer holds (#2466).
+      await reopenReintroducedSecrets({
+        repositoryId,
+        currentFindings: allFindings,
+        userId,
+        repoFullName: repositoryFullName,
+      }).catch((err) => {
+        log.warn(`[ScanEngine] Failed to reopen reintroduced secrets:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
 
       await autoResolveFixedFindings({
         repositoryId,
@@ -2111,6 +2165,7 @@ export async function processScanJob(
     throw new ScanPersistenceError(persistenceError);
   }
 
+  const jobCompletedAt = new Date();
   const excludedFilesList = Array.from(excludedFilesSet);
 
   return {
@@ -2127,7 +2182,11 @@ export async function processScanJob(
     isPartial: budgetExceeded || allSkippedFiles.length > 0,
     timedOut: budgetExceeded,
     deterministicOnly,
+    modelUsed: scanModelUsed,
     tokensUsed: scanTokens,
+    startedAt: jobStartedAt.toISOString(),
+    completedAt: jobCompletedAt.toISOString(),
+    durationMs: computeScanDurationMs(jobStartedAt, jobCompletedAt),
     reusedFromCache,
     hunkHashes,
     cacheStats,

@@ -4,6 +4,11 @@ import {
   postScanErrorCheckRun,
   postScanCancelledCheckRun,
   postScanSkippedCheckRun,
+  postQueuedCheckRun,
+  postInProgressCheckRun,
+  postScanTimeoutCheckRun,
+  createCheckRunStageTracker,
+  isTimeoutCheckRunError,
   SCAN_CHECK_NAME,
   mapSeverityToAnnotationLevel,
   findingToAnnotation,
@@ -690,6 +695,137 @@ describe("buildScanCheckRunOutput unscanned/truncated handling (#2359)", () => {
       expect(payload.output.summary).toContain("`src/giant.ts`: oversized");
       expect(payload.output.summary).toContain("`src/minified.js`: truncated");
     });
+  });
+});
+
+describe("Progressive Check Run stage & timeout helpers (#2553)", () => {
+  it("creates a queued Check Run and updates it through in_progress stages until completed", async () => {
+    const o = mk(4242);
+
+    const queued = await postQueuedCheckRun(o, {
+      owner: "o",
+      repo: "r",
+      headSha: "sha-1",
+    });
+
+    expect(queued.checkRunId).toBe(4242);
+    expect(o.rest.checks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: SCAN_CHECK_NAME,
+        head_sha: "sha-1",
+        status: "queued",
+        output: expect.objectContaining({ title: "Scan queued" }),
+      }),
+    );
+
+    await postInProgressCheckRun(o, {
+      owner: "o",
+      repo: "r",
+      headSha: "sha-1",
+      checkRunId: queued.checkRunId,
+      stage: "analyzing",
+      filesCount: 4,
+    });
+
+    expect(o.rest.checks.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        check_run_id: 4242,
+        status: "in_progress",
+        output: expect.objectContaining({
+          title: "Analyzing 4 changed file(s)",
+        }),
+      }),
+    );
+
+    await postScanCheckRun(o, {
+      ...base,
+      decision: "PASS",
+      checkRunId: queued.checkRunId,
+    });
+
+    expect(o.rest.checks.update.mock.calls[1][0]).toMatchObject({
+      check_run_id: 4242,
+      status: "completed",
+      conclusion: "success",
+    });
+  });
+
+  it("concludes an existing Check Run as timed_out with a clear reason", async () => {
+    const o = mk(777);
+
+    await postScanTimeoutCheckRun(o, {
+      owner: "o",
+      repo: "r",
+      headSha: "sha-timeout",
+      checkRunId: 777,
+      reason: "Groq request timed out after 60s",
+    });
+
+    expect(o.rest.checks.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        check_run_id: 777,
+        status: "completed",
+        conclusion: "timed_out",
+        output: expect.objectContaining({
+          title: "Scan timed out",
+          summary: expect.stringContaining("Groq request timed out after 60s"),
+        }),
+      }),
+    );
+
+    expect(
+      isTimeoutCheckRunError(Object.assign(new Error("Request timeout"), { name: "TimeoutError" })),
+    ).toBe(true);
+    expect(
+      isTimeoutCheckRunError(Object.assign(new Error("connect ETIMEDOUT"), { code: "ETIMEDOUT" })),
+    ).toBe(true);
+    expect(isTimeoutCheckRunError(new Error("Database constraint violation"))).toBe(false);
+  });
+
+  it("debounces rapid intermediate stage updates and backs off on GitHub API rate limits", async () => {
+    const updateMock = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { id: 555 }, headers: { "x-ratelimit-remaining": "50" } })
+      .mockRejectedValueOnce(
+        Object.assign(new Error("API rate limit exceeded"), {
+          status: 403,
+          response: { headers: { "retry-after": "30" } },
+        }),
+      );
+
+    const client = {
+      rest: {
+        checks: {
+          create: vi.fn().mockResolvedValue({ data: { id: 555 } }),
+          update: updateMock,
+        },
+      },
+    };
+
+    const tracker = createCheckRunStageTracker(client, {
+      owner: "o",
+      repo: "r",
+      headSha: "sha-rl",
+      checkRunId: 555,
+      minUpdateIntervalMs: 10_000,
+    });
+
+    // First stage update runs
+    await tracker.updateStage("fetching_diff");
+    expect(updateMock).toHaveBeenCalledTimes(1);
+
+    // Rapid second non-forced update within minUpdateIntervalMs is debounced
+    await tracker.updateStage("analyzing", { filesCount: 2 });
+    expect(updateMock).toHaveBeenCalledTimes(1);
+
+    // Forced stage update hits 403 rate limit -> marks tracker rate-limited without throwing
+    await tracker.updateStage("analyzing", { filesCount: 2, force: true });
+    expect(updateMock).toHaveBeenCalledTimes(2);
+    expect(tracker.isRateLimited()).toBe(true);
+
+    // Subsequent forced stage updates skip API calls while rate-limited
+    await tracker.updateStage("finalizing", { force: true });
+    expect(updateMock).toHaveBeenCalledTimes(2);
   });
 });
 

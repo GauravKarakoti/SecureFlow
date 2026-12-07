@@ -103,5 +103,43 @@ describe("ScanDetailPage (/dashboard/scans/[id]) (#1923)", () => {
     expect(screen.getByText(/PR #99/i)).toBeInTheDocument();
     expect(screen.getAllByText("src/server.ts:10").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByTestId("scan-comparison-view")).toBeInTheDocument();
+
+    // Missing timing and token usage render as Unknown, never 0
+    const telemetryBox = screen.getByTestId("scan-telemetry-summary");
+    expect(telemetryBox.textContent).toContain("Unknown");
+  });
+
+  it("displays recorded scan duration and prompt/completion/total token counts (#2544)", async () => {
+    authMock.mockResolvedValueOnce({ user: { id: "user-123" } });
+    scanResultFindFirstMock.mockResolvedValueOnce({
+      id: "scan-3",
+      headSha: "sha3333333",
+      createdAt: new Date("2026-12-07T10:00:00Z"),
+      startedAt: new Date("2026-12-07T10:00:00Z"),
+      completedAt: new Date("2026-12-07T10:00:01.850Z"),
+      durationMs: 1850,
+      promptTokens: 1200,
+      completionTokens: 350,
+      totalTokens: 1550,
+      riskScore: 0,
+      policyDecision: "PASS",
+      findings: [],
+      pullRequest: {
+        id: "pr-1",
+        prNumber: 99,
+        title: "Add auth telemetry",
+        repository: { id: "repo-1", fullName: "acme/api", userId: "user-123" },
+        scans: [{ id: "scan-3", headSha: "sha3333333", createdAt: new Date(), findings: [] }],
+      },
+    });
+
+    const jsx = await ScanDetailPage({ params: Promise.resolve({ id: "scan-3" }) });
+    render(jsx);
+
+    const telemetryBox = screen.getByTestId("scan-telemetry-summary");
+    expect(telemetryBox).toHaveTextContent("1.85s");
+    expect(telemetryBox).toHaveTextContent("1,200");
+    expect(telemetryBox).toHaveTextContent("350");
+    expect(telemetryBox).toHaveTextContent("1,550");
   });
 });

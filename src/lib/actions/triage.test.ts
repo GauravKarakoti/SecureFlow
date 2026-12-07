@@ -228,5 +228,62 @@ describe("setFindingStatuses", () => {
         }),
       }),
     );
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          metadata: expect.objectContaining({
+            bulk: true,
+            affectedCount: 2,
+            skippedCount: 0,
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("filters out unowned repositories and records exact affectedCount and skippedCount (#2549)", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "user-1" } } as never);
+    mockRepoFindMany.mockResolvedValue([{ id: "repo-1", fullName: "acme/app" }] as never);
+    mockTriageUpsert.mockResolvedValue({} as never);
+    mockAuditCreate.mockResolvedValue({} as never);
+
+    const result = await setFindingStatuses({
+      items: [
+        { repositoryId: "repo-1", fingerprint: "a".repeat(64) },
+        { repositoryId: "repo-other-user", fingerprint: "b".repeat(64) },
+      ],
+      status: "RESOLVED",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.updatedCount).toBe(1);
+    expect(result.skippedCount).toBe(1);
+    expect(prisma.findingTriage.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: "user-1",
+          decision: "RESOLVED",
+          metadata: expect.objectContaining({
+            bulk: true,
+            affectedCount: 1,
+            skippedCount: 1,
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("denies bulk triage on the server when user holds VIEWER role (#2549)", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "user-viewer", role: "VIEWER" } } as never);
+
+    const result = await setFindingStatuses({
+      items: [{ repositoryId: "repo-1", fingerprint: "a".repeat(64) }],
+      status: "IGNORED",
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("Permission denied");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

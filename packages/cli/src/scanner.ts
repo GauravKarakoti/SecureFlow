@@ -9,6 +9,7 @@
 
 import { formatSarifJson } from "./sarif.js";
 import { getExporter } from "./exporters.js";
+import { maskSecrets } from "./secret-masker.js";
 import {
   calculateShannonEntropy,
   isBenignSecretCandidate,
@@ -603,7 +604,31 @@ export function formatScanResults(
   },
 ): string {
   if (format === "json") {
-    return JSON.stringify(results, null, 2);
+    // Keep the array-of-files shape, but never write a raw source line (or an
+    // inline suppression justification) to a report.
+    const redact = (violation: Violation): Violation => ({
+      ...violation,
+      text: maskSecrets(violation.text),
+      ...(violation.suppression
+        ? {
+            suppression: {
+              ...violation.suppression,
+              reason: maskSecrets(violation.suppression.reason),
+            },
+          }
+        : {}),
+    });
+    return JSON.stringify(
+      results.map((file) => ({
+        ...file,
+        violations: file.violations.map(redact),
+        ...(file.suppressedViolations
+          ? { suppressedViolations: file.suppressedViolations.map(redact) }
+          : {}),
+      })),
+      null,
+      2,
+    );
   }
 
   if (format === "sarif") {

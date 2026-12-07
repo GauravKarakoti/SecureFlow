@@ -2,6 +2,7 @@ import Groq from "groq-sdk";
 import type { AISecurityExplanationInput } from "./security-explanation-schemas";
 import { isAtLeast } from "@/lib/severity";
 import { env } from "@/lib/env";
+import { isMockLlmEnabled } from "@/lib/scanner/mock-llm";
 
 // Lazy singleton: groq-sdk throws at construction time when GROQ_API_KEY is
 // absent, so a module-level client crashed any context that merely imported
@@ -27,6 +28,9 @@ function getGroqClient(): Groq {
  * (fail-open: the heuristic flag is already set, so the reviewer is already warned).
  */
 async function llmInjectionCheck(text: string): Promise<boolean> {
+  if (isMockLlmEnabled()) {
+    return false;
+  }
   try {
     const response = await getGroqClient().chat.completions.create(
       {

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { authenticateUserOrToken } from "@/lib/auth/api-token";
 import { withRateLimit, TIERS } from "@/lib/middleware/rate-limit";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
+import { validateRequest } from "@/lib/middleware/validate";
+import { policyEffectivenessQuerySchema } from "@/lib/validation/schemas";
 import { fetchPolicyEffectivenessData } from "@/lib/policies/effectiveness";
 import { scoreRulePrecision, type TriageVerdictRecord } from "@/lib/triage/precision-scorer";
 
@@ -16,15 +18,11 @@ async function getHandler(req: NextRequest) {
     throw new AppError(authRes.message, authRes.status);
   }
 
-  const { searchParams } = new URL(req.url);
-  const rawDays = searchParams.get("days");
-  let days = 30;
-  if (rawDays) {
-    const parsed = parseInt(rawDays, 10);
-    if (!Number.isNaN(parsed) && parsed > 0 && parsed <= 365) {
-      days = parsed;
-    }
+  const validation = await validateRequest(req, { query: policyEffectivenessQuerySchema });
+  if (!validation.ok) {
+    return validation.response;
   }
+  const days = validation.data.query.days ?? 30;
 
   const summary = await fetchPolicyEffectivenessData(authRes.userId, days);
   const verdictRecords: TriageVerdictRecord[] = Array.isArray(

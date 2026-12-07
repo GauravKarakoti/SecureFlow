@@ -13,6 +13,7 @@ import {
   getApiTokens,
   getOutboundWebhooks,
   getWeeklyDigestPreference,
+  getPrCommentFormat,
 } from "@/lib/actions/settings";
 import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
 import { getNotificationPreferences } from "@/lib/actions/notifications";
@@ -40,6 +41,7 @@ export default async function SettingsPage() {
     initialApiTokens,
     initialOutboundWebhooks,
     initialWeeklyDigestEnabled,
+    initialPrCommentFormat,
     initialNotificationPreferences,
     initialChatAlertChannels,
   ] = await Promise.all([
@@ -51,6 +53,7 @@ export default async function SettingsPage() {
     getApiTokens(),
     getOutboundWebhooks(),
     getWeeklyDigestPreference(),
+    getPrCommentFormat(),
     getNotificationPreferences(),
     getChatAlertChannels(),
   ]);
@@ -73,6 +76,7 @@ export default async function SettingsPage() {
       initialApiTokens={initialApiTokens}
       initialOutboundWebhooks={initialOutboundWebhooks}
       initialWeeklyDigestEnabled={initialWeeklyDigestEnabled}
+      initialPrCommentFormat={initialPrCommentFormat}
       initialNotificationPreferences={initialNotificationPreferences}
       accountName={accountName}
       canManageWebhooks={canManageWebhooks}

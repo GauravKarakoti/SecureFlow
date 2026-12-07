@@ -1,7 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Edit3, Loader2, Sparkles, AlertCircle, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  Edit3,
+  Loader2,
+  Sparkles,
+  AlertCircle,
+  TrendingDown,
+  TrendingUp,
+  Play,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,6 +28,7 @@ import {
   POLICY_HELP_URL_MAX_LENGTH,
   type PolicyFieldErrors,
 } from "@/lib/policies/versioning";
+import { TestPolicyPanel } from "./test-policy-panel";
 
 const SEVERITY_ROWS = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] as const;
 
@@ -53,6 +62,7 @@ export function PolicyEditModal({
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [previewResult, setPreviewResult] = useState<PolicyPreviewImpactResult | null>(null);
   const [fieldErrors, setFieldErrors] = useState<PolicyFieldErrors>({});
+  const [showTestPanel, setShowTestPanel] = useState(false);
 
   const handlePreview = async () => {
     if (!description.trim()) {
@@ -197,24 +207,38 @@ export function PolicyEditModal({
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex justify-between items-center">
+            <div className="flex justify-between items-center gap-2">
               <label className="text-xs font-semibold text-zinc-300">Description</label>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handlePreview}
-                disabled={isPreviewLoading || isSaving || !description.trim()}
-                data-testid="preview-impact-button"
-                className="min-h-[44px] text-xs gap-1.5 border-primary/30 hover:border-primary/50 text-primary hover:text-primary hover:bg-primary/10 px-3 py-2"
-              >
-                {isPreviewLoading ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5" />
-                )}
-                {isPreviewLoading ? "Replaying Scans..." : "Preview Impact"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowTestPanel((prev) => !prev)}
+                  disabled={isSaving}
+                  data-testid="toggle-editor-test-policy"
+                  className="min-h-[44px] text-xs gap-1.5 border-white/15 hover:border-primary/50 text-zinc-200 hover:text-white px-3 py-2"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  {showTestPanel ? "Hide Test Policy" : "Test Policy"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handlePreview}
+                  disabled={isPreviewLoading || isSaving || !description.trim()}
+                  data-testid="preview-impact-button"
+                  className="min-h-[44px] text-xs gap-1.5 border-primary/30 hover:border-primary/50 text-primary hover:text-primary hover:bg-primary/10 px-3 py-2"
+                >
+                  {isPreviewLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  {isPreviewLoading ? "Replaying Scans..." : "Preview Impact"}
+                </Button>
+              </div>
             </div>
             <textarea
               rows={4}
@@ -515,6 +539,19 @@ export function PolicyEditModal({
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {showTestPanel && (
+            <div data-testid="editor-test-policy-section">
+              <TestPolicyPanel
+                compact
+                draftPolicy={{
+                  name: policyName,
+                  description,
+                  severity,
+                }}
+              />
             </div>
           )}
 

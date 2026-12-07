@@ -180,6 +180,69 @@ describe("PolicyEditModal - Preview Impact (#1892)", () => {
         "Policy description cannot exceed 4096 characters",
       );
     });
+      
+    expect(mockEditPolicy).not.toHaveBeenCalled();
+  });
+    
+  it("opens inline Test Policy panel bound to current draft and renders mocked finding without saving", async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        success: true,
+        persisted: false,
+        githubPosted: false,
+        findingsCount: 1,
+        findings: [
+          {
+            type: "Secret",
+            severity: "HIGH",
+            confidence: "HIGH",
+            description: "Detected hardcoded secret assignment",
+            explanation: "API token literal matched custom draft rule",
+            remediation: "Load credentials from environment variables.",
+            codeSnippet: 'const apiToken = "sec_test_123";',
+            cwe: "CWE-798",
+            fileLocation: "example.ts",
+            lineStart: 1,
+          },
+        ],
+      }),
+    } as Response);
+
+    render(<PolicyEditModal {...defaultProps} />);
+
+    const toggleBtn = screen.getByTestId("toggle-editor-test-policy");
+    await userEvent.click(toggleBtn);
+
+    expect(screen.getByTestId("editor-test-policy-section")).toBeInTheDocument();
+
+    const descTextarea = screen.getByTestId("edit-policy-description-input");
+    await userEvent.clear(descTextarea);
+    await userEvent.type(descTextarea, "Catch hardcoded API tokens in TS files");
+
+    await userEvent.type(screen.getByLabelText("Code snippet"), 'const apiToken = "sec_test_123";');
+    const buttons = screen.getAllByRole("button", { name: /Test Policy/i });
+    await userEvent.click(buttons[buttons.length - 1]);
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        "/api/policies/test",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            policyDescription: "Catch hardcoded API tokens in TS files",
+            snippet: 'const apiToken = "sec_test_123";',
+            filename: "example.ts",
+            policyName: "Block Secrets",
+            policySeverity: "HIGH",
+          }),
+        }),
+      );
+      expect(screen.getByText("Detected hardcoded secret assignment")).toBeInTheDocument();
+      expect(screen.getByText("CWE-798")).toBeInTheDocument();
+      expect(screen.getByText("Load credentials from environment variables.")).toBeInTheDocument();
+    });
+
     expect(mockEditPolicy).not.toHaveBeenCalled();
   });
 });
