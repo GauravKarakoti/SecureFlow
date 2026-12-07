@@ -594,6 +594,7 @@ export async function runPullRequestScan({
   const scanTrackingId = `pr-scan:${repository.full_name}:${pullRequest.number}:${deliveryId || job.id || Date.now()}`;
   const inFlightScan: ActiveScan = {
     id: scanTrackingId,
+    scanJobId: (job.data as any)?.scanJobId,
     job,
     repositoryFullName: repository.full_name,
     owner:
@@ -625,6 +626,28 @@ export async function runPullRequestScan({
         });
       } catch (err: any) {
         log.error("[Worker] Failed to post cancelled check run during shutdown:", {
+          error: err?.message || String(err),
+        });
+      }
+    },
+    failCheckRun: async (reason) => {
+      try {
+        const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+        const appClient = new App({
+          appId,
+          privateKey,
+          ...(customOctokit ? { Octokit: customOctokit } : {}),
+        });
+        const octokitInst = await appClient.getInstallationOctokit(Number(installation.id));
+        await postScanErrorCheckRun(octokitInst as any, {
+          owner: repository.owner.login,
+          repo: repository.name,
+          headSha: pullRequest.head?.sha,
+          checkRunId: inFlightScan.checkRunId,
+          reason,
+        });
+      } catch (err: any) {
+        log.error("[Worker] Failed to post failed check run during shutdown timeout:", {
           error: err?.message || String(err),
         });
       }

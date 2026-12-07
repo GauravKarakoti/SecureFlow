@@ -32,7 +32,7 @@ const privateKeySchema = z
     },
   );
 
-const positiveIntStringSchema = (label: string) =>
+const positiveIntStringSchema = (label: string, unit: string = "days") =>
   z
     .string()
     .optional()
@@ -42,7 +42,7 @@ const positiveIntStringSchema = (label: string) =>
         const n = Number(val.trim());
         return Number.isInteger(n) && n > 0;
       },
-      { message: `${label} must be a positive integer (days)` },
+      { message: `${label} must be a positive integer (${unit})` },
     );
 
 const envSchema = z
@@ -199,6 +199,15 @@ const envSchema = z
     ELEVENLABS_MODEL_ID: z.string().optional(),
     AUDIO_CACHE_TTL_SECONDS: z.string().optional(),
     SCAN_CACHE_TTL_SECONDS: z.string().optional(),
+    SHUTDOWN_GRACE_PERIOD_MS: positiveIntStringSchema("SHUTDOWN_GRACE_PERIOD_MS", "milliseconds"),
+    SERVER_SHUTDOWN_TIMEOUT_MS: positiveIntStringSchema(
+      "SERVER_SHUTDOWN_TIMEOUT_MS",
+      "milliseconds",
+    ),
+    WORKER_SHUTDOWN_TIMEOUT_MS: positiveIntStringSchema(
+      "WORKER_SHUTDOWN_TIMEOUT_MS",
+      "milliseconds",
+    ),
 
     // Finding age targets (days). Must be positive integers when set.
     FINDING_AGE_TARGET_CRITICAL: positiveIntStringSchema("FINDING_AGE_TARGET_CRITICAL"),
