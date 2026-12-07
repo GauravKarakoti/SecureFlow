@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PolicyEditModal } from "./policy-edit-modal";
 
@@ -154,5 +154,32 @@ describe("PolicyEditModal - Preview Impact (#1892)", () => {
     expect(screen.getByText(/8 scans replayed/i)).toBeInTheDocument();
     expect(screen.getByText("Hardcoded production private key in config.ts")).toBeInTheDocument();
     expect(screen.getByText("Old secret format no longer flagged")).toBeInTheDocument();
+  });
+
+  it("shows inline field error next to description when empty or over max length (#2539)", async () => {
+    render(<PolicyEditModal {...defaultProps} currentDescription="" />);
+
+    fireEvent.click(screen.getByTestId("save-policy-edit-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-policy-description-error")).toHaveTextContent(
+        "Policy description cannot be empty",
+      );
+      expect(screen.getByTestId("edit-policy-description-input")).toHaveAttribute(
+        "aria-invalid",
+        "true",
+      );
+    });
+    expect(mockEditPolicy).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("edit-policy-description-input"), {
+      target: { value: "d".repeat(4097) },
+    });
+    fireEvent.click(screen.getByTestId("save-policy-edit-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-policy-description-error")).toHaveTextContent(
+        "Policy description cannot exceed 4096 characters",
+      );
+    });
+    expect(mockEditPolicy).not.toHaveBeenCalled();
   });
 });

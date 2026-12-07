@@ -15,7 +15,9 @@ import {
   createPolicySchema,
   deletePolicySchema,
   editPolicySchema,
+  extractPolicyFieldErrors,
   rollbackPolicySchema,
+  type PolicyFieldErrors,
 } from "@/lib/policies/versioning";
 import { isBuiltInPolicyName } from "@/lib/policies/built-in";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
@@ -163,6 +165,7 @@ export async function togglePolicy(input: unknown): Promise<TogglePolicyResult> 
 export interface CreatePolicyResult {
   ok: boolean;
   error?: string;
+  fieldErrors?: PolicyFieldErrors;
   templateId?: string;
   versionNumber?: number;
 }
@@ -176,7 +179,8 @@ export async function createPolicy(input: unknown): Promise<CreatePolicyResult> 
   if (!session?.user?.id) {
     return { ok: false, error: "Your session has expired. Sign in again to create policies." };
   }
-  if (!can(session.user, null, "policies:edit")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
     return {
       ok: false,
       error: "Permission denied: You do not have permission to create policies.",
@@ -186,7 +190,12 @@ export async function createPolicy(input: unknown): Promise<CreatePolicyResult> 
 
   const parsed = createPolicySchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message || "Invalid policy data." };
+    const fieldErrors = extractPolicyFieldErrors(parsed.error.issues);
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message || "Invalid policy data.",
+      fieldErrors,
+    };
   }
 
   const { name, description, severity, action, rules, enabled, complianceTags, helpUrl, guidance } =
@@ -281,7 +290,12 @@ export async function createPolicy(input: unknown): Promise<CreatePolicyResult> 
     return { ok: true, ...created };
   } catch (err: any) {
     if (err?.message === "POLICY_ALREADY_EXISTS") {
-      return { ok: false, error: `A policy named "${name}" already exists.` };
+      const duplicateMsg = `A policy named "${name}" already exists.`;
+      return {
+        ok: false,
+        error: duplicateMsg,
+        fieldErrors: { name: duplicateMsg },
+      };
     }
     console.error("[Policies] Failed to create policy:", err?.message || err);
     return { ok: false, error: "Failed to create policy. Please try again." };
@@ -374,6 +388,7 @@ export async function deletePolicy(input: unknown): Promise<DeletePolicyResult> 
 export interface EditPolicyResult {
   ok: boolean;
   error?: string;
+  fieldErrors?: PolicyFieldErrors;
   versionNumber?: number;
 }
 
@@ -395,7 +410,12 @@ export async function editPolicy(input: unknown): Promise<EditPolicyResult> {
 
   const parsed = editPolicySchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message || "Invalid policy edit data." };
+    const fieldErrors = extractPolicyFieldErrors(parsed.error.issues);
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message || "Invalid policy edit data.",
+      fieldErrors,
+    };
   }
 
   const { templateId, description, severity, action, helpUrl, guidance } = parsed.data;

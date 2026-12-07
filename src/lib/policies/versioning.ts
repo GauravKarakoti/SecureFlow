@@ -3,31 +3,115 @@ import { STORED_SEVERITIES, type StoredSeverity } from "@/lib/severity";
 
 export const POLICY_SEVERITIES = STORED_SEVERITIES;
 
+export const POLICY_NAME_MAX_LENGTH = 128;
+export const POLICY_DESCRIPTION_MAX_LENGTH = 4096;
+export const POLICY_ACTION_MAX_LENGTH = 64;
+export const POLICY_HELP_URL_MAX_LENGTH = 512;
+export const POLICY_GUIDANCE_MAX_LENGTH = 1024;
+
+export type PolicyFieldName =
+  "name" | "description" | "severity" | "action" | "rules" | "helpUrl" | "guidance";
+
+export type PolicyFieldErrors = Partial<Record<PolicyFieldName, string>>;
+
+/**
+ * Extracts a single actionable message per form field from Zod validation issues.
+ */
+export function extractPolicyFieldErrors(issues: readonly z.ZodIssue[]): PolicyFieldErrors {
+  const errors: PolicyFieldErrors = {};
+  for (const issue of issues) {
+    const key = issue.path[0];
+    if (
+      typeof key === "string" &&
+      (key === "name" ||
+        key === "description" ||
+        key === "severity" ||
+        key === "action" ||
+        key === "rules" ||
+        key === "helpUrl" ||
+        key === "guidance") &&
+      !errors[key]
+    ) {
+      errors[key] = issue.message;
+    }
+  }
+  return errors;
+}
+
 export const editPolicySchema = z.object({
   templateId: z.string().trim().min(1, "Missing policy template ID").max(64),
-  description: z.string().trim().min(1, "Policy description cannot be empty").max(4096),
+  description: z
+    .string()
+    .trim()
+    .min(1, "Policy description cannot be empty")
+    .max(
+      POLICY_DESCRIPTION_MAX_LENGTH,
+      `Policy description cannot exceed ${POLICY_DESCRIPTION_MAX_LENGTH} characters`,
+    ),
   severity: z.enum(STORED_SEVERITIES as unknown as [string, ...string[]]),
-  action: z.string().trim().min(1).max(64).optional(),
+  action: z
+    .string()
+    .trim()
+    .min(1, "Policy action cannot be empty")
+    .max(
+      POLICY_ACTION_MAX_LENGTH,
+      `Policy action cannot exceed ${POLICY_ACTION_MAX_LENGTH} characters`,
+    )
+    .optional(),
   helpUrl: z
     .string()
     .trim()
-    .max(512)
+    .max(
+      POLICY_HELP_URL_MAX_LENGTH,
+      `Policy helpUrl cannot exceed ${POLICY_HELP_URL_MAX_LENGTH} characters`,
+    )
     .optional()
     .nullable()
     .refine((url) => !url || url === "" || url.startsWith("https://"), {
       message: "Policy helpUrl must use https:// protocol",
     }),
-  guidance: z.string().trim().max(1024).optional().nullable(),
+  guidance: z
+    .string()
+    .trim()
+    .max(
+      POLICY_GUIDANCE_MAX_LENGTH,
+      `Policy guidance cannot exceed ${POLICY_GUIDANCE_MAX_LENGTH} characters`,
+    )
+    .optional()
+    .nullable(),
 });
 
 export type EditPolicyInput = z.infer<typeof editPolicySchema>;
 
 export const createPolicySchema = z
   .object({
-    name: z.string().trim().min(1, "Policy name cannot be empty").max(128),
-    description: z.string().trim().min(1, "Policy description cannot be empty").max(4096),
+    name: z
+      .string()
+      .trim()
+      .min(1, "Policy name cannot be empty")
+      .max(
+        POLICY_NAME_MAX_LENGTH,
+        `Policy name cannot exceed ${POLICY_NAME_MAX_LENGTH} characters`,
+      ),
+    description: z
+      .string()
+      .trim()
+      .min(1, "Policy description cannot be empty")
+      .max(
+        POLICY_DESCRIPTION_MAX_LENGTH,
+        `Policy description cannot exceed ${POLICY_DESCRIPTION_MAX_LENGTH} characters`,
+      ),
     severity: z.enum(STORED_SEVERITIES as unknown as [string, ...string[]]),
-    action: z.string().trim().min(1).max(64).optional().default("REVIEW REQUIRED"),
+    action: z
+      .string()
+      .trim()
+      .min(1, "Policy action cannot be empty")
+      .max(
+        POLICY_ACTION_MAX_LENGTH,
+        `Policy action cannot exceed ${POLICY_ACTION_MAX_LENGTH} characters`,
+      )
+      .optional()
+      .default("REVIEW REQUIRED"),
     rules: z
       .union([
         z.array(z.string().trim().max(256)).max(50),
@@ -40,13 +124,24 @@ export const createPolicySchema = z
     helpUrl: z
       .string()
       .trim()
-      .max(512)
+      .max(
+        POLICY_HELP_URL_MAX_LENGTH,
+        `Policy helpUrl cannot exceed ${POLICY_HELP_URL_MAX_LENGTH} characters`,
+      )
       .optional()
       .nullable()
       .refine((url) => !url || url === "" || url.startsWith("https://"), {
         message: "Policy helpUrl must use https:// protocol",
       }),
-    guidance: z.string().trim().max(1024).optional().nullable(),
+    guidance: z
+      .string()
+      .trim()
+      .max(
+        POLICY_GUIDANCE_MAX_LENGTH,
+        `Policy guidance cannot exceed ${POLICY_GUIDANCE_MAX_LENGTH} characters`,
+      )
+      .optional()
+      .nullable(),
   })
   .strict();
 
