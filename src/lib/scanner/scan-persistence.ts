@@ -296,6 +296,7 @@ export interface ScanResultCreateData {
   promptTokens?: number | null;
   completionTokens?: number | null;
   totalTokens?: number | null;
+  modelUsed?: string;
   findings: { create: FindingCreateInput[] };
 }
 
@@ -329,6 +330,7 @@ export function scanResultCreateData(args: {
   completedAt?: Date | null;
   durationMs?: number | null;
   tokenUsage?: RawTokenUsageInput | null;
+  modelUsed?: string | null;
 }): ScanResultCreateData {
   const durationMs =
     typeof args.durationMs === "number" && Number.isFinite(args.durationMs) && args.durationMs >= 0
@@ -354,6 +356,7 @@ export function scanResultCreateData(args: {
           totalTokens: usage.totalTokens,
         }
       : {}),
+    ...(args.modelUsed ? { modelUsed: args.modelUsed } : {}),
     findings: { create: args.findingsToPersist.map(findingCreateInput) },
   };
 }

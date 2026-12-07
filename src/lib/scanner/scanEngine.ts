@@ -19,6 +19,7 @@ import prisma from "@/lib/prisma";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
+import { renderExcludedFilesSection } from "@/lib/github/scan-report";
 import {
   upsertSecureFlowComment,
   SECUREFLOW_COMMENT_MARKER,
@@ -27,7 +28,12 @@ import {
 import { App } from "octokit";
 import { logger } from "@/lib/logger";
 import { postScanCheckRun } from "./check-run";
-import { assertCurrentPullRequestHead } from "./pull-request-head";
+import {
+  assertCurrentPullRequestHead,
+  getLatestPullRequestHeadSync,
+  markSupersededPullRequestFindings,
+  SupersededScanError,
+} from "./pull-request-head";
 import { getZeroScanReason, type ZeroScanReason } from "./zero-scan";
 import {
   allocateScanPhaseBudget,
@@ -111,9 +117,12 @@ import {
   resolveYamlPolicyOverrides,
   mergeYamlIgnoreGlobs,
   filterFindingsByMinSeverity,
+  applyYamlBlockingSeverity,
   formatYamlConfigErrorSection,
   type NormalizedSecureFlowYamlConfig,
+  type PolicyLike,
 } from "./yaml-config";
+import { BUILT_IN_POLICIES } from "@/lib/policies/built-in";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
@@ -171,7 +180,8 @@ import {
   type StoredHunkHashRecord,
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
-import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
+import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
 import { computeScanDurationMs } from "@/lib/scans/telemetry";
@@ -201,6 +211,7 @@ export interface ScanJobResult {
   verdict: string;
   findings: EnrichedScanFinding[];
   skippedFiles?: Array<{ filename: string; reason: string }>;
+  excludedFiles?: string[];
   reusedFromCache?: boolean;
   hunkHashes?: StoredHunkHashRecord[];
   cacheStats?: {
@@ -214,12 +225,14 @@ export interface ScanJobResult {
   appliedPolicyScopes?: AppliedScopeSummary[];
   activePresets?: Array<{ id: string; name: string; framework: string }>;
   yamlConfigErrors?: string[];
+  yamlConfig?: NormalizedSecureFlowYamlConfig | null;
   analyzedFiles?: string[];
   zeroScanReason?: ZeroScanReason;
   defaultSkippedCount?: number;
   isPartial?: boolean;
   timedOut?: boolean;
   deterministicOnly?: boolean;
+  modelUsed?: string | null;
   tokensUsed?: {
     promptTokens: number;
     completionTokens: number;
@@ -306,7 +319,18 @@ export async function processScanJob(
   });
   const octokit = await appClient.getInstallationOctokit(parseInstallationId(installationId));
 
+  const assertTrackedHead = () => {
+    if (!headSha || !repositoryFullName || !prNumber || prNumber <= 0) return;
+    const latestTrackedSha = getLatestPullRequestHeadSync(repositoryFullName, prNumber);
+    if (latestTrackedSha && latestTrackedSha !== headSha) {
+      throw new SupersededScanError(
+        `Scan for commit ${headSha} superseded by newer commit ${latestTrackedSha}`,
+        { expectedSha: headSha, latestSha: latestTrackedSha },
+      );
+    }
+  };
   const assertCurrentHead = async () => {
+    assertTrackedHead();
     const { owner, repo } = splitRepositoryFullName(repositoryFullName);
     await assertCurrentPullRequestHead(
       (coordinates) => octokit.rest.pulls.get(coordinates),
@@ -315,6 +339,7 @@ export async function processScanJob(
     );
   };
   options.assertExecution?.();
+  assertTrackedHead();
   if (report || persist) await assertCurrentHead();
 
   let repositoryGateConfig: GateConfig = { ...DEFAULT_GATE_CONFIG };
@@ -402,6 +427,8 @@ export async function processScanJob(
     });
   }
 
+  repositoryGateConfig = applyYamlBlockingSeverity(repositoryGateConfig, repositoryYamlConfig);
+
   if (repositoryIgnoreConfig.warnings && repositoryIgnoreConfig.warnings.length > 0) {
     for (const warning of repositoryIgnoreConfig.warnings) {
       log.warn(`[ScanEngine] ${warning}`);
@@ -429,9 +456,27 @@ export async function processScanJob(
     name: p.name,
     framework: p.framework,
   }));
+  let additionalCatalogPolicies: PolicyLike[] = [];
+  if (
+    repositoryYamlConfig &&
+    Object.values(repositoryYamlConfig.policyOverrides).some(Boolean) &&
+    typeof (prisma as { policyTemplate?: { findMany?: unknown } })?.policyTemplate?.findMany ===
+      "function"
+  ) {
+    try {
+      additionalCatalogPolicies = (await (
+        prisma as { policyTemplate: { findMany: () => Promise<PolicyLike[]> } }
+      ).policyTemplate.findMany()) as PolicyLike[];
+    } catch {
+      additionalCatalogPolicies = [];
+    }
+  }
+
   const yamlPolicyResolution = resolveYamlPolicyOverrides(
     (activePolicies as any[]) || [],
     repositoryYamlConfig,
+    BUILT_IN_POLICIES,
+    additionalCatalogPolicies,
   );
   const effectiveActivePolicies = [
     ...yamlPolicyResolution.activePolicies,
@@ -535,13 +580,23 @@ export async function processScanJob(
       repositoryGateConfig.policyScopes,
     ).policies;
 
-  const scannableFileChanges = fileChanges.filter(
-    (f) =>
-      Boolean(f.patch?.trim()) &&
-      !skippedByDefault.has(f.filename) &&
-      (exemptSecretFiles.has(f.filename) ||
-        ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions) === null),
-  );
+  const excludedFilesSet = new Set<string>();
+  const scannableFileChanges = fileChanges.filter((f) => {
+    if (!Boolean(f.patch?.trim()) || skippedByDefault.has(f.filename)) {
+      return false;
+    }
+    if (exemptSecretFiles.has(f.filename)) {
+      return true;
+    }
+    const reason = ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions);
+    if (reason !== null) {
+      if (reason === "custom") {
+        excludedFilesSet.add(f.filename);
+      }
+      return false;
+    }
+    return true;
+  });
 
   let hunkHashes: StoredHunkHashRecord[] = [];
   let cacheStats = {
@@ -552,6 +607,7 @@ export async function processScanJob(
     scannedFiles: 0,
   };
   const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reported: false };
+  let scanModelUsed: string | null = null;
 
   const cachedFindings = await getCachedScan(cacheKey);
   if (cachedFindings) {
@@ -677,6 +733,8 @@ export async function processScanJob(
 
       for (const group of fileGroups) {
         for (let i = 0; i < group.files.length; i += CHUNK_SIZE) {
+          options.assertExecution?.();
+          assertTrackedHead();
           const chunk = group.files.slice(i, i + CHUNK_SIZE);
 
           if (budgetExceeded || Date.now() - scanStartedAt >= timeoutBudgetMs) {
@@ -742,6 +800,10 @@ export async function processScanJob(
               }
             }
 
+            const chunkModelUsed = (scanner as { lastModelUsed?: string | null }).lastModelUsed;
+            if (!deterministicOnly && chunkModelUsed) {
+              scanModelUsed = chunkModelUsed;
+            }
             const chunkUsage = (
               scanner as {
                 lastTokenUsage?: {
@@ -772,6 +834,12 @@ export async function processScanJob(
 
             if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
               allSkippedFiles.push(...scanner.lastSkippedFiles);
+            }
+            const scannerExcluded = (scanner as { lastExcludedFiles?: string[] }).lastExcludedFiles;
+            if (Array.isArray(scannerExcluded)) {
+              for (const fn of scannerExcluded) {
+                excludedFilesSet.add(fn);
+              }
             }
             if (scanner.lastAnalyzedFiles && scanner.lastAnalyzedFiles.length > 0) {
               allAnalyzedFiles.push(...scanner.lastAnalyzedFiles);
@@ -1429,6 +1497,8 @@ export async function processScanJob(
   const enrichedFindings: EnrichedScanFinding[] = [];
 
   for (let i = 0; i < activeFindings.length; i += AI_ENRICHMENT_CONCURRENCY) {
+    options.assertExecution?.();
+    assertTrackedHead();
     const batch = activeFindings.slice(i, i + AI_ENRICHMENT_CONCURRENCY);
 
     const batchResults = await Promise.all(
@@ -1595,6 +1665,7 @@ export async function processScanJob(
       }
 
       options.assertExecution?.();
+      assertTrackedHead();
       await postScanCheckRun(octokit as any, {
         owner,
         repo,
@@ -1623,9 +1694,11 @@ export async function processScanJob(
       );
       const hiddenByConfidenceCount = enrichedFindings.length - visibleFindings.length;
 
+      const excludedFilesList = Array.from(excludedFilesSet);
       if (
         enrichedFindings.length > 0 ||
         allSkippedFiles.length > 0 ||
+        excludedFilesList.length > 0 ||
         expiredRules.length > 0 ||
         ruleSuppressedFindings.length > 0 ||
         analyzedFilesCount === 0 ||
@@ -1660,6 +1733,10 @@ export async function processScanJob(
 
         if (defaultSkippedCount > 0) {
           body += `ℹ️ **${defaultSkippedCount} file${defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.\n\n`;
+        }
+
+        if (excludedFilesList.length > 0) {
+          body += renderExcludedFilesSection(excludedFilesList);
         }
 
         if (hiddenByConfidenceCount > 0) {
@@ -1783,6 +1860,7 @@ export async function processScanJob(
         });
 
         options.assertExecution?.();
+        assertTrackedHead();
         await upsertSecureFlowComment(octokit, {
           owner,
           repo,
@@ -1809,6 +1887,9 @@ export async function processScanJob(
         }
       }
     } catch (err) {
+      if (err instanceof SupersededScanError || (err as Error)?.name === "SupersededScanError") {
+        throw err;
+      }
       options.assertExecution?.();
       log.error(`[ScanEngine] Failed to post to GitHub:`, {
         error: err instanceof Error ? err.message : String(err),
@@ -1854,6 +1935,7 @@ export async function processScanJob(
 
       const persistCompletedAt = new Date();
       options.assertExecution?.();
+      assertTrackedHead();
       createdScanResult = await prisma.scanResult.create({
         data: scanResultCreateData({
           pullRequestId: dbPr.id,
@@ -1867,7 +1949,18 @@ export async function processScanJob(
           completedAt: persistCompletedAt,
           durationMs: computeScanDurationMs(jobStartedAt, persistCompletedAt),
           tokenUsage: scanTokens.reported ? scanTokens : null,
+          modelUsed: scanModelUsed,
         }),
+      });
+      await markSupersededPullRequestFindings({
+        db: prisma as any,
+        pullRequestId: dbPr.id,
+        latestHeadSha: headSha,
+        excludeScanResultId: createdScanResult?.id,
+      }).catch((err) => {
+        log.warn("[ScanEngine] Failed to mark superseded PR findings:", {
+          error: err instanceof Error ? err.message : String(err),
+        });
       });
 
       if (
@@ -1901,6 +1994,32 @@ export async function processScanJob(
             });
           });
       }
+
+      await syncFindingLifecycle({
+        repositoryId,
+        pullRequestId: dbPr.id,
+        headSha,
+        currentFindings: allFindings,
+        userId,
+        repoFullName: repositoryFullName,
+      }).catch((err) => {
+        log.warn(`[ScanEngine] Failed to sync finding lifecycle:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+
+      // A resolved secret that is detected again is open again, and any rotation
+      // confirmation no longer holds (#2466).
+      await reopenReintroducedSecrets({
+        repositoryId,
+        currentFindings: allFindings,
+        userId,
+        repoFullName: repositoryFullName,
+      }).catch((err) => {
+        log.warn(`[ScanEngine] Failed to reopen reintroduced secrets:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
 
       await autoResolveFixedFindings({
         repositoryId,
@@ -1949,6 +2068,9 @@ export async function processScanJob(
         });
       }
     } catch (err) {
+      if (err instanceof SupersededScanError || (err as Error)?.name === "SupersededScanError") {
+        throw err;
+      }
       options.assertExecution?.();
       persistenceError = err instanceof Error ? err.message : String(err);
       log.error(`[ScanEngine] Failed to persist results:`, { error: persistenceError });
@@ -2044,6 +2166,8 @@ export async function processScanJob(
   }
 
   const jobCompletedAt = new Date();
+  const excludedFilesList = Array.from(excludedFilesSet);
+
   return {
     scanJobId,
     scannedFiles: analyzedFilesCount,
@@ -2054,9 +2178,11 @@ export async function processScanJob(
     verdict: decision,
     findings: enrichedFindings,
     skippedFiles: allSkippedFiles,
+    ...(excludedFilesList.length > 0 ? { excludedFiles: excludedFilesList } : {}),
     isPartial: budgetExceeded || allSkippedFiles.length > 0,
     timedOut: budgetExceeded,
     deterministicOnly,
+    modelUsed: scanModelUsed,
     tokensUsed: scanTokens,
     startedAt: jobStartedAt.toISOString(),
     completedAt: jobCompletedAt.toISOString(),
@@ -2070,6 +2196,7 @@ export async function processScanJob(
     zeroScanReason,
     defaultSkippedCount,
     ...(yamlConfigErrors.length > 0 ? { yamlConfigErrors } : {}),
+    ...(repositoryYamlConfig ? { yamlConfig: repositoryYamlConfig } : {}),
   };
 }
 

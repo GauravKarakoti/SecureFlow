@@ -448,6 +448,8 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
   return (
     <div
       className="space-y-3 rounded-xl border border-white/5 bg-white/5 p-4"
+      role="region"
+      aria-label="Bulk triage actions"
       data-testid="bulk-triage-bar"
     >
       <div className="flex items-center justify-between gap-2">
@@ -457,6 +459,9 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
         <Badge variant="outline" className="border-white/15 bg-white/5 text-muted-foreground">
           {count} on this page
         </Badge>
+        <span className="sr-only" aria-live="polite">
+          {count} finding{count === 1 ? "" : "s"} selected for bulk triage
+        </span>
       </div>
 
       {!canTriage && (
@@ -466,9 +471,12 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
       )}
 
       <div className="space-y-1.5">
-        <label className="text-xs font-medium text-muted-foreground">Dismissal Expiry</label>
+        <label htmlFor="bulk-triage-expiry" className="text-xs font-medium text-muted-foreground">
+          Dismissal Expiry
+        </label>
         <Select value={expiryDays} onValueChange={setExpiryDays} disabled={!canTriage || isPending}>
           <SelectTrigger
+            id="bulk-triage-expiry"
             className="h-9 text-sm"
             aria-label="Bulk triage dismissal expiry"
             data-testid="bulk-triage-expiry-select"
@@ -487,10 +495,14 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
 
       {expiryDays === "custom" && (
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-muted-foreground">
+          <label
+            htmlFor="bulk-triage-custom-expiry"
+            className="text-xs font-medium text-muted-foreground"
+          >
             Custom Expiry Date (max 1 year)
           </label>
           <Input
+            id="bulk-triage-custom-expiry"
             type="date"
             min={new Date(nowMs).toISOString().slice(0, 10)}
             max={new Date(nowMs + ONE_YEAR_MS).toISOString().slice(0, 10)}
@@ -504,6 +516,8 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
       )}
 
       <Textarea
+        id="bulk-triage-note"
+        aria-label="Optional note for this bulk action"
         value={note}
         onChange={(e) => setNote(e.target.value)}
         placeholder="Optional note for this bulk action"
@@ -512,7 +526,11 @@ export function BulkTriageBar({ targets, onDone }: BulkTriageBarProps) {
         className="text-sm"
       />
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div
+        role="group"
+        aria-label="Bulk triage status actions"
+        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+      >
         <Button
           size="default"
           variant="outline"

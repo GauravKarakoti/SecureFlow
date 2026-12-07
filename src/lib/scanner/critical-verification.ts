@@ -3,6 +3,7 @@ import type { ScanFinding, FileChange } from "@/lib/armor/scanner";
 import type { GateConfig } from "./gate-config";
 import { resolveScanModel } from "@/lib/armor/scanner";
 import { maskFindingText } from "@/lib/armor/secret-masking";
+import { awaitMockLlmLatency, isMockLlmEnabled } from "@/lib/scanner/mock-llm";
 
 /** Default maximum number of verification calls per scan (#2007). */
 export const DEFAULT_MAX_VERIFICATION_CALLS = 5;
@@ -94,6 +95,14 @@ export async function verifySingleCriticalFinding(
     model?: string;
   },
 ): Promise<VerificationResult> {
+  if (!options?.groqClient && isMockLlmEnabled()) {
+    await awaitMockLlmLatency();
+    return {
+      decision: "CONFIRM",
+      reason: "MOCK_LLM enabled: bypassed external critical verification call",
+    };
+  }
+
   const groq =
     options?.groqClient ?? new Groq({ apiKey: process.env.GROQ_API_KEY || "dummy-key-for-build" });
   const model = options?.model ?? resolveScanModel();

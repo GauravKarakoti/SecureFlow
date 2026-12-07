@@ -14,6 +14,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { createLogger } from "@/lib/logger";
+import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
 import {
   parseGitLabToken,
   parseGitLabEvent,
@@ -38,6 +39,10 @@ function resolveMaxBytes(): number {
 }
 
 const handler = withErrorHandler(async function POST(req: NextRequest) {
+  if (isServerShuttingDown()) {
+    return webhookShuttingDownResponse();
+  }
+
   // 1. Validate secret is configured
   const secret = process.env.GITLAB_WEBHOOK_TOKEN?.trim();
   if (!secret) {

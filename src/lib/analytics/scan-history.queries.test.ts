@@ -149,6 +149,47 @@ describe("fetchSeverityTrend", () => {
     expect(await fetchSeverityTrend("user-1", 0)).toEqual([]);
     expect(prismaMock.finding.findMany).not.toHaveBeenCalled();
   });
+
+  it("filters by repositoryId while preserving user ownership scope (#2503)", async () => {
+    prismaMock.finding.findMany.mockResolvedValue([
+      { severity: "CRITICAL", createdAt: new Date("2026-09-18T12:00:00Z") },
+      { severity: "HIGH", createdAt: new Date("2026-09-19T01:00:00Z") },
+    ]);
+
+    const trend = await fetchSeverityTrend("user-1", 7, "repo-42", ["fp-dismissed"]);
+
+    expect(trend).toHaveLength(7);
+    expect(trend[5]).toEqual({ date: "Sep 18", critical: 1, high: 0, medium: 0, low: 0 });
+    expect(trend[6]).toEqual({ date: "Sep 19", critical: 0, high: 1, medium: 0, low: 0 });
+    expect(prismaMock.finding.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          fingerprint: { notIn: ["fp-dismissed"] },
+          scanResult: {
+            pullRequest: {
+              repositoryId: "repo-42",
+              repository: { userId: "user-1" },
+            },
+          },
+        }),
+      }),
+    );
+  });
+
+  it("treats 'all' repository filter as unfiltered across all owned repositories (#2503)", async () => {
+    prismaMock.finding.findMany.mockResolvedValue([]);
+
+    const trend = await fetchSeverityTrend("user-1", 30, "all");
+
+    expect(trend).toHaveLength(30);
+    expect(
+      trend.every((p) => p.critical === 0 && p.high === 0 && p.medium === 0 && p.low === 0),
+    ).toBe(true);
+    const { where } = prismaMock.finding.findMany.mock.calls[0][0];
+    expect(where.scanResult.pullRequest).toEqual({
+      repository: { userId: "user-1" },
+    });
+  });
 });
 
 describe("fetchRepoSummaries", () => {

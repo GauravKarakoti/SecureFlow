@@ -188,6 +188,16 @@ describe("FindingTriageControls bulk actions (#677)", () => {
       }),
     );
   });
+
+  it("exposes semantic regions, status action group, and labeled controls for keyboard & screen reader users (#2549)", () => {
+    render(<FindingTriageControls variant="bulk" targets={targets} />);
+
+    expect(screen.getByRole("region", { name: "Bulk triage actions" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Bulk triage status actions" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Bulk triage dismissal expiry")).toBeInTheDocument();
+    expect(screen.getByLabelText("Optional note for this bulk action")).toBeInTheDocument();
+    expect(screen.getByText("2 findings selected for bulk triage")).toBeInTheDocument();
+  });
 });
 
 describe("Single finding triage controls with dismissal expiry (#1890)", () => {

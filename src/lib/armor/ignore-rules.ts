@@ -311,8 +311,8 @@ export function isSkippedByDefault(
   if (isForceIncluded(filename, options?.forceInclude)) return false;
 
   const forCustom = filename.replace(/\\/g, "/");
-  if (customIgnores.some((pattern) => pattern.test(forCustom))) {
-    return false; // Skipped by custom ignore, not by defaults
+  if (matchesCustomIgnoreRules(forCustom, customIgnores) !== null) {
+    return false; // Handled (skipped or explicitly re-included via !negation) by custom rules
   }
 
   return isDefaultIgnored(filename);
@@ -325,10 +325,8 @@ export function isSkippedByDefault(
  * the scanner's log line can name the rule that fired, which is the difference
  * between diagnosing a false skip in a minute and never noticing it.
  *
- * Custom `.secureflowignore` patterns are still applied as the compiled regular
- * expressions `compileIgnorePatterns` produces, against the normalised path.
- * That behaviour is deliberately unchanged: those patterns are written by the
- * repository's own maintainers, and they are glob-anchored already.
+ * Custom `.secureflowignore` patterns are evaluated in rule order so gitignore-style
+ * negation rules (`!pattern`) can re-include files matched by earlier patterns.
  */
 export function ignoreReasonFor(
   filename: string,
@@ -337,10 +335,14 @@ export function ignoreReasonFor(
 ): IgnoreReason {
   if (typeof filename !== "string" || filename.trim() === "") return null;
 
-  // Custom .secureflowignore rules always take top precedence and work as before
+  // Custom .secureflowignore rules always take top precedence, with last-match-wins negation (!).
   const forCustom = filename.replace(/\\/g, "/");
-  if (customIgnores.some((pattern) => pattern.test(forCustom))) {
+  const customMatch = matchesCustomIgnoreRules(forCustom, customIgnores);
+  if (customMatch === true) {
     return "custom";
+  }
+  if (customMatch === false) {
+    return null;
   }
 
   const includeDefaults = options?.includeDefaults ?? true;
@@ -767,30 +769,76 @@ export function globToRegexSource(glob: string): string {
   return out;
 }
 
+const IGNORE_NEGATED_SYMBOL = Symbol.for("secureflow.ignore.negated");
+
+export type CompiledIgnorePattern = RegExp & {
+  [IGNORE_NEGATED_SYMBOL]?: boolean;
+};
+
+/** Returns true when a compiled pattern came from a `!pattern` negation rule. */
+export function isNegatedIgnorePattern(pattern: RegExp): boolean {
+  return Boolean((pattern as CompiledIgnorePattern)[IGNORE_NEGATED_SYMBOL]);
+}
+
+/**
+ * Evaluate compiled `.secureflowignore` patterns in order using last-match-wins
+ * `.gitignore` semantics:
+ * - `true`: excluded by a positive pattern
+ * - `false`: explicitly re-included by a `!negation` pattern
+ * - `null`: no custom pattern matched
+ */
+export function matchesCustomIgnoreRules(
+  normalizedSlashPath: string,
+  customIgnores: readonly RegExp[],
+): boolean | null {
+  let matched: boolean | null = null;
+  for (const rule of customIgnores) {
+    if (rule.test(normalizedSlashPath)) {
+      matched = !isNegatedIgnorePattern(rule);
+    }
+  }
+  return matched;
+}
+
 export function compileIgnorePatterns(patterns: string[]): RegExp[] {
-  return patterns
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0 && !p.startsWith("#"))
-    .map((p) => {
-      const pattern = p.replace(/\\/g, "/");
-      const hasLeadingSlash = pattern.startsWith("/");
-      const cleanPattern = hasLeadingSlash ? pattern.slice(1) : pattern;
-      const patternWithoutTrailingSlash = cleanPattern.endsWith("/")
-        ? cleanPattern.slice(0, -1)
-        : cleanPattern;
-      const isRootRelative = hasLeadingSlash || patternWithoutTrailingSlash.includes("/");
+  const compiled: RegExp[] = [];
+  for (const raw of patterns) {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
 
-      let glob = cleanPattern;
-      if (glob.endsWith("/")) {
-        glob += "**";
-      }
+    let negated = false;
+    let body = trimmed;
+    if (body.startsWith("!")) {
+      negated = true;
+      body = body.slice(1).trim();
+      if (!body) continue;
+    } else if (body.startsWith("\\!")) {
+      // Gitignore escaped leading `!` matches literal `!` rather than negating.
+      body = body.slice(1);
+    }
 
-      const regexStr = globToRegexSource(glob);
+    const pattern = body.replace(/\\/g, "/");
+    const hasLeadingSlash = pattern.startsWith("/");
+    const cleanPattern = hasLeadingSlash ? pattern.slice(1) : pattern;
+    const patternWithoutTrailingSlash = cleanPattern.endsWith("/")
+      ? cleanPattern.slice(0, -1)
+      : cleanPattern;
+    const isRootRelative = hasLeadingSlash || patternWithoutTrailingSlash.includes("/");
 
-      if (isRootRelative) {
-        return new RegExp(`^${regexStr}$`, "i");
-      } else {
-        return new RegExp(`(^|/)${regexStr}$`, "i");
-      }
-    });
+    let glob = cleanPattern;
+    if (glob.endsWith("/")) {
+      glob += "**";
+    }
+
+    const regexStr = globToRegexSource(glob);
+    const regex: CompiledIgnorePattern = isRootRelative
+      ? new RegExp(`^${regexStr}$`, "i")
+      : new RegExp(`(^|/)${regexStr}$`, "i");
+
+    if (negated) {
+      regex[IGNORE_NEGATED_SYMBOL] = true;
+    }
+    compiled.push(regex);
+  }
+  return compiled;
 }

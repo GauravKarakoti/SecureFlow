@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import CountUp from "react-countup";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -30,12 +31,20 @@ import OnboardingChecklist from "@/components/dashboard/onboarding-checklist";
 import type { OnboardingStatus } from "@/lib/actions/onboarding";
 import { calculateHeistRiskScore, calculateVaultIntegrity } from "@/lib/reports/shareable-report";
 import { useTranslations } from "@/components/i18n-provider";
+import { useScanStatusStream } from "@/hooks/use-scan-status-stream";
+import type { ScanStatusEvent } from "@/lib/scan-status-events";
+import SeverityTrendChart, {
+  type TrendRepositoryOption,
+} from "@/components/dashboard/severity-trend-chart";
+import type { SeverityTrendPoint } from "@/lib/analytics/scan-history";
 
 interface DashboardClientProps {
   stats: { totalScans: number; blockedPRs: number; approvedPRs: number; secretsDetected: number };
   prs: any[];
   chartData: any[];
   distribution: { critical: number; high: number; medium: number; low: number };
+  severityTrend?: SeverityTrendPoint[];
+  repositories?: TrendRepositoryOption[];
   repoCount?: number;
   needsGitHubAppInstall?: boolean;
   githubAppUrl?: string;
@@ -47,6 +56,8 @@ export default function DashboardClient({
   prs,
   chartData,
   distribution,
+  severityTrend = [],
+  repositories = [],
   repoCount = 0,
   needsGitHubAppInstall = false,
   githubAppUrl = "/setup",
@@ -54,7 +65,99 @@ export default function DashboardClient({
 }: DashboardClientProps) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const [sseState, setSseState] = useState<{
+    basePrs: unknown[];
+    overrides: Record<string, { status: string; title?: string }>;
+    added: any[];
+  }>({ basePrs: prs, overrides: {}, added: [] });
+  const router = useRouter();
   const t = useTranslations("dashboard");
+
+  const livePrs = useMemo(() => {
+    const activeOverrides = sseState.basePrs === prs ? sseState.overrides : {};
+    const activeAdded = sseState.basePrs === prs ? sseState.added : [];
+    const merged = prs.map((pr) => {
+      const patch =
+        (pr.id ? activeOverrides[pr.id] : undefined) ??
+        activeOverrides[`${pr.repository?.fullName}#${pr.prNumber}`];
+      return patch
+        ? { ...pr, status: patch.status, ...(patch.title ? { title: patch.title } : {}) }
+        : pr;
+    });
+    const extra = activeAdded.filter(
+      (addedPr) =>
+        !prs.some(
+          (pr) =>
+            pr.id === addedPr.id ||
+            (pr.repository?.fullName === addedPr.repository?.fullName &&
+              pr.prNumber === addedPr.prNumber),
+        ),
+    );
+    return [...extra, ...merged];
+  }, [prs, sseState]);
+
+  const handleScanStatusEvent = useCallback(
+    (event: ScanStatusEvent) => {
+      const repoPrKey = `${event.repositoryFullName}#${event.prNumber}`;
+      setSseState((prev) => {
+        const overrides = prev.basePrs === prs ? { ...prev.overrides } : {};
+        const added = prev.basePrs === prs ? [...prev.added] : [];
+
+        const patch = {
+          status: event.status,
+          ...(event.prTitle ? { title: event.prTitle } : {}),
+        };
+        if (event.pullRequestId) {
+          overrides[event.pullRequestId] = patch;
+        }
+        overrides[repoPrKey] = patch;
+
+        const existsInPrs = prs.some(
+          (pr) =>
+            (event.pullRequestId && pr.id === event.pullRequestId) ||
+            (pr.repository?.fullName === event.repositoryFullName &&
+              pr.prNumber === event.prNumber),
+        );
+
+        if (!existsInPrs && event.pullRequestId) {
+          const existingAddedIdx = added.findIndex(
+            (pr) =>
+              pr.id === event.pullRequestId ||
+              (pr.repository?.fullName === event.repositoryFullName &&
+                pr.prNumber === event.prNumber),
+          );
+          const syntheticPr = {
+            id: event.pullRequestId,
+            prNumber: event.prNumber,
+            title: event.prTitle || `Pull Request #${event.prNumber}`,
+            status: event.status,
+            createdAt: event.timestamp,
+            repository: { fullName: event.repositoryFullName },
+          };
+          if (existingAddedIdx !== -1) {
+            added[existingAddedIdx] = { ...added[existingAddedIdx], ...syntheticPr };
+          } else {
+            added.unshift(syntheticPr);
+          }
+        }
+
+        return {
+          basePrs: prs,
+          overrides,
+          added: added.slice(0, 10),
+        };
+      });
+
+      if (event.type === "COMPLETED" || event.type === "FAILED") {
+        router.refresh();
+      }
+    },
+    [prs, router],
+  );
+
+  const { connectionState, manualRefresh } = useScanStatusStream({
+    onEvent: handleScanStatusEvent,
+  });
 
   const handleSync = async () => {
     setIsSyncing(true);
@@ -406,14 +509,45 @@ export default function DashboardClient({
         </Card>
       </div>
 
+      {/* Findings Severity Trend with Repository Filter (#2503) */}
+      <SeverityTrendChart initialData={severityTrend} repositories={repositories} />
+
       {/* Recent PRs Table */}
       <Card className="glass-card">
-        <CardHeader className="pb-4">
+        <CardHeader className="pb-4 flex flex-row items-center justify-between gap-2">
           <CardTitle className="text-lg font-bold">{t("recentActivityTitle")}</CardTitle>
+          <div className="flex items-center gap-2" data-testid="scan-stream-status">
+            {connectionState === "connected" && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-mono text-emerald-700 dark:text-emerald-400">
+                <span
+                  className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"
+                  aria-hidden="true"
+                />
+                Live
+              </span>
+            )}
+            {connectionState === "reconnecting" && (
+              <span className="text-xs font-mono text-amber-700 dark:text-amber-300">
+                Reconnecting…
+              </span>
+            )}
+            {connectionState === "manual_fallback" && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => manualRefresh(() => router.refresh())}
+                data-testid="scan-stream-manual-refresh"
+                className="text-xs font-mono h-8 px-3"
+              >
+                <RefreshCw className="w-3 h-3 mr-1.5" aria-hidden="true" />
+                Refresh scans
+              </Button>
+            )}
+          </div>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            {prs.length === 0 ? (
+            {livePrs.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-foreground/10 py-14 text-center">
                 <GitPullRequest
                   className="mb-4 h-12 w-12 text-muted-foreground opacity-50"
@@ -428,7 +562,7 @@ export default function DashboardClient({
                 </p>
               </div>
             ) : (
-              prs.map((pr) => (
+              livePrs.map((pr) => (
                 <div
                   key={pr.id}
                   className="group flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-foreground/10 bg-foreground/[0.03] p-4 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:bg-foreground/[0.06] hover:shadow-lg"

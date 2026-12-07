@@ -20,6 +20,7 @@ export interface VerificationResult {
   firstInvalidEntryId?: string;
   expectedHash?: string;
   actualHash?: string;
+  lastVerifiedHash?: string;
   reason?: string;
   nextCursor?: string | null;
   hasMore?: boolean;
@@ -175,9 +176,55 @@ export async function verifyAuditChain(
   return {
     valid: true,
     totalVerified: rowsToVerify.length,
+    lastVerifiedHash: lastVerifiedRow?.entryHash ?? undefined,
     nextCursor,
     hasMore,
   };
+}
+
+/**
+ * Walks all batches of the chained AuditLog from the beginning (or an optional starting cursor),
+ * stopping immediately at the first broken link or tampered entry across the entire ledger.
+ */
+export async function verifyFullAuditChain(
+  dbClient: any = prisma,
+  options: Omit<VerifyAuditChainOptions, "dbClient"> & { singleBatch?: boolean } = {},
+): Promise<VerificationResult> {
+  if (options.singleBatch) {
+    return verifyAuditChain(dbClient, { cursor: options.cursor, limit: options.limit });
+  }
+
+  let cursor = options.cursor ?? undefined;
+  let totalVerified = 0;
+  let lastVerifiedHash: string | undefined;
+
+  while (true) {
+    const batch = await verifyAuditChain(dbClient, { cursor, limit: options.limit });
+    if (!batch.valid) {
+      return {
+        ...batch,
+        totalVerified: totalVerified + batch.totalVerified,
+      };
+    }
+
+    totalVerified += batch.totalVerified;
+    if (batch.lastVerifiedHash) {
+      lastVerifiedHash = batch.lastVerifiedHash;
+    }
+
+    if (!batch.hasMore || !batch.nextCursor) {
+      return {
+        valid: true,
+        totalVerified,
+        lastVerifiedHash,
+        nextCursor: null,
+        hasMore: false,
+        ...(totalVerified === 0 && batch.reason ? { reason: batch.reason } : {}),
+      };
+    }
+
+    cursor = batch.nextCursor;
+  }
 }
 
 /**

@@ -171,8 +171,8 @@ function buildStatefulMockDb() {
         fileLocation: "src/config.ts",
         lineStart: 10,
         lineEnd: 10,
-        codeSnippet: "const token = '[REDACTED]'",
-        explanation: "Hardcoded secret pattern",
+        codeSnippet: "const rawSecret = 'unprefixed-live-password-987654'",
+        explanation: "enc:v1:aes-256-gcm:encrypted-explanation",
         remediation: "Use environment variable",
         fingerprint: "fp-a1",
         cwe: "CWE-798",
@@ -288,10 +288,23 @@ function buildStatefulMockDb() {
       {
         id: "wh-a",
         userId: "user-a",
-        url: "https://hooks.example.com/events",
+        url: "https://hooks.example.com/events?token=secret_query_token",
         secret: "whsec_OUTBOUND_WEBHOOK_SECRET_ALICE",
         events: ["finding.critical"],
         description: "SIEM hook",
+        enabled: true,
+        createdAt: new Date("2026-11-20T00:00:00.000Z"),
+      },
+    ],
+    chatAlertChannels: [
+      {
+        id: "cac-a",
+        userId: "user-a",
+        name: "SecOps Slack",
+        provider: "slack",
+        encryptedUrl: "enc:v1:SECRET_CHANNEL_WEBHOOK_ALICE",
+        maskedUrl: "https://hooks.slack.com/services/T000/.../XXXX",
+        minSeverity: "CRITICAL",
         enabled: true,
         createdAt: new Date("2026-11-20T00:00:00.000Z"),
       },
@@ -379,7 +392,19 @@ function buildStatefulMockDb() {
       { id: "wd-a", deliveryId: "del-a", repository: "alice-dev/app" },
       { id: "wd-b", deliveryId: "del-b", repository: "bob-other/secret-repo" },
     ],
-    suppressionRules: [{ id: "sr-a", createdById: "user-a" }],
+    suppressionRules: [
+      {
+        id: "sr-a",
+        createdById: "user-a",
+        name: "Allow mock fixtures",
+        ruleType: "PATH",
+        pattern: "tests/**",
+        reason: "Test data only",
+        enabled: true,
+        expiresAt: null,
+        createdAt: new Date("2026-11-21T00:00:00.000Z"),
+      },
+    ],
     installationSettings: [{ id: "is-1", updatedBy: "user-a" }],
     idempotencyKeys: [{ id: "ik-a", userId: "user-a" }],
   };
@@ -623,6 +648,9 @@ function buildStatefulMockDb() {
       }),
     },
     suppressionRule: {
+      findMany: vi.fn(async ({ where }: any) =>
+        state.suppressionRules.filter((r) => r.createdById === where.createdById),
+      ),
       updateMany: vi.fn(async ({ where, data }: any) => {
         let count = 0;
         for (const r of state.suppressionRules) {
@@ -632,6 +660,16 @@ function buildStatefulMockDb() {
           }
         }
         return { count };
+      }),
+    },
+    chatAlertChannel: {
+      findMany: vi.fn(async ({ where }: any) =>
+        state.chatAlertChannels.filter((c) => c.userId === where.userId),
+      ),
+      deleteMany: vi.fn(async ({ where }: any) => {
+        const before = state.chatAlertChannels.length;
+        state.chatAlertChannels = state.chatAlertChannels.filter((c) => c.userId !== where.userId);
+        return { count: before - state.chatAlertChannels.length };
       }),
     },
     installationSettings: {
@@ -687,10 +725,18 @@ describe("Account Privacy Export & Deletion (#2409)", () => {
     expect(archive!.auditEntries.map((a) => a.id)).toEqual(["aud-a"]);
     expect(archive!.apiTokens.map((t) => t.id)).toEqual(["tok-a"]);
     expect(archive!.outboundWebhooks.map((w) => w.id)).toEqual(["wh-a"]);
+    expect(archive!.chatAlertChannels.map((c) => c.id)).toEqual(["cac-a"]);
+    expect(archive!.suppressionRules.map((s) => s.id)).toEqual(["sr-a"]);
+    expect(archive!.findings[0].codeSnippet).toBe("[REDACTED_SECRET]");
+    expect(archive!.findings[0].explanation).toBeNull();
 
     // Never leaks user-b data or any secrets
     const serialized = JSON.stringify(archive);
     expect(serialized).not.toContain("bob-other");
+    expect(serialized).not.toContain("unprefixed-live-password-987654");
+    expect(serialized).not.toContain("encrypted-explanation");
+    expect(serialized).not.toContain("SECRET_CHANNEL_WEBHOOK_ALICE");
+    expect(serialized).not.toContain("secret_query_token");
     expect(serialized).not.toContain("SECRET_ALICE_SLACK");
     expect(serialized).not.toContain("SECRET_ALICE_CHAT");
     expect(serialized).not.toContain("SECRET_ALICE_TEAMS");
@@ -754,6 +800,7 @@ describe("Account Privacy Export & Deletion (#2409)", () => {
     expect(state.pullRequests.map((p) => p.id)).toEqual(["pr-b"]);
     expect(state.findings.map((f) => f.id)).toEqual(["find-b"]);
     expect(state.outboundWebhooks).toHaveLength(0);
+    expect(state.chatAlertChannels).toHaveLength(0);
     expect(state.savedViews).toHaveLength(0);
     expect(state.notifications).toHaveLength(0);
     expect(state.securityDigests).toHaveLength(0);

@@ -230,6 +230,20 @@ describe("FindingsClient bulk triage (#732)", () => {
     expect(bar).toBeInTheDocument();
     expect(bar).toHaveTextContent("Bulk bar: 2");
   });
+
+  it("toggles row selection from keyboard using the x shortcut in bulk mode (#2549)", () => {
+    render(<FindingsClient {...defaultProps} />);
+    fireEvent.click(screen.getByText("Bulk select"));
+
+    const rowTriggers = document.querySelectorAll('[data-finding-row-trigger="true"]');
+    expect(rowTriggers.length).toBeGreaterThan(0);
+
+    fireEvent.keyDown(rowTriggers[0], { key: "x" });
+    expect(screen.getByTestId("bulk-triage-bar")).toHaveTextContent("Bulk bar: 1");
+
+    fireEvent.keyDown(rowTriggers[0], { key: "x" });
+    expect(screen.queryByTestId("bulk-triage-bar")).not.toBeInTheDocument();
+  });
 });
 
 describe("FindingsClient bulk remediation (#814)", () => {
@@ -249,6 +263,9 @@ describe("FindingsClient bulk remediation (#814)", () => {
 
     // Select both findings (one SECRET, one VULNERABILITY)
     fireEvent.click(screen.getByLabelText("Select all findings on this page"));
+
+    expect(screen.getByRole("region", { name: "Bulk selection controls" })).toBeInTheDocument();
+    expect(screen.getByText("2 findings selected on this page")).toBeInTheDocument();
 
     // Both bars should render
     expect(screen.getByTestId("bulk-triage-bar")).toHaveTextContent("Bulk bar: 2");

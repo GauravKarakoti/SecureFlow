@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveMaxWebhookBodyBytes, withWebhookGuard } from "@/lib/security/webhookGuard";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { createLogger } from "@/lib/logger";
+import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
 
 /** Events the endpoint answers specifically. Anything else is acknowledged. */
 export type KnownWebhookEvent = "ping" | "alert" | "notification";
@@ -151,7 +152,7 @@ export function processPayload(
 export function createInboundWebhookHandler(config: InboundWebhookConfig) {
   const log = createLogger({ context: { component: config.logComponent } });
 
-  return withErrorHandler(
+  const guardedHandler = withErrorHandler(
     withWebhookGuard(
       async function POST(req: NextRequest, payload: string): Promise<NextResponse> {
         if (!config.readSecret()) {
@@ -191,4 +192,11 @@ export function createInboundWebhookHandler(config: InboundWebhookConfig) {
       },
     ),
   );
+
+  return async function POST(req: NextRequest): Promise<NextResponse> {
+    if (isServerShuttingDown()) {
+      return webhookShuttingDownResponse();
+    }
+    return guardedHandler(req);
+  };
 }
