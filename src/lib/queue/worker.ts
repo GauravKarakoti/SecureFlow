@@ -56,7 +56,7 @@ import {
   findMatchingSkipLabel,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
-import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
 import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { formatAppliedScopesSection } from "@/lib/scanner/policy-scopes";
@@ -1979,6 +1979,19 @@ export async function runPullRequestScan({
         },
         { parentContext },
       );
+
+      await syncFindingLifecycle({
+        repositoryId: (dbRepo?.id || repository.id).toString(),
+        pullRequestId: dbPr.id,
+        headSha: pullRequest.head?.sha,
+        currentFindings: findings,
+        userId,
+        repoFullName: repository.full_name,
+      }).catch((err: any) => {
+        log.warn(
+          `[WORKER] Failed to sync finding lifecycle: ${sanitize(err?.message || String(err))}`,
+        );
+      });
 
       // A resolved secret that is detected again is open again, and any rotation
       // confirmation no longer holds (#2466).

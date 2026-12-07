@@ -664,8 +664,11 @@ export function buildFindingsWhere(
 
     for (const status of query.status) {
       if (status === "OPEN") {
-        // OPEN is the implicit default: a finding with no triage row at all.
+        // OPEN applies both to findings with no triage row and findings explicitly in OPEN state.
         includesOpen = true;
+        if ((fingerprintsByStatus.OPEN?.length ?? 0) > 0) {
+          explicit.push(...(fingerprintsByStatus.OPEN ?? []));
+        }
         continue;
       }
       explicit.push(...(fingerprintsByStatus[status] ?? []));

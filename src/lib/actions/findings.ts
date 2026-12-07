@@ -77,6 +77,10 @@ export interface FindingRow {
   triageExpiresAt?: Date | null;
   resolvedAt?: Date | null;
   resolvedCommitSha?: string | null;
+  firstSeenCommitSha?: string | null;
+  lastSeenCommitSha?: string | null;
+  firstSeenAt?: Date | null;
+  lastSeenAt?: Date | null;
   /** Set once a person confirmed the secret was rotated (#2466). */
   rotationConfirmedAt?: Date | null;
   rotationConfirmedById?: string | null;
@@ -367,6 +371,10 @@ export async function getUserFindings(
       triageExpiresAt: triage?.expiresAt ?? null,
       resolvedAt: triage?.resolvedAt ?? null,
       resolvedCommitSha: triage?.resolvedCommitSha ?? null,
+      firstSeenCommitSha: triage?.firstSeenCommitSha ?? null,
+      lastSeenCommitSha: triage?.lastSeenCommitSha ?? null,
+      firstSeenAt: triage?.firstSeenAt ?? null,
+      lastSeenAt: triage?.lastSeenAt ?? null,
       rotationConfirmedAt: triage?.rotationConfirmedAt ?? null,
       rotationConfirmedById: triage?.rotationConfirmedById ?? null,
       rotationNote: triage?.rotationNote ?? null,

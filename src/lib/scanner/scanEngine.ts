@@ -180,7 +180,7 @@ import {
   type StoredHunkHashRecord,
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
-import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
 import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
@@ -1974,6 +1974,19 @@ export async function processScanJob(
             });
           });
       }
+
+      await syncFindingLifecycle({
+        repositoryId,
+        pullRequestId: dbPr.id,
+        headSha,
+        currentFindings: allFindings,
+        userId,
+        repoFullName: repositoryFullName,
+      }).catch((err) => {
+        log.warn(`[ScanEngine] Failed to sync finding lifecycle:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
 
       // A resolved secret that is detected again is open again, and any rotation
       // confirmation no longer holds (#2466).
