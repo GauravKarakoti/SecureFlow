@@ -489,6 +489,21 @@ function FindingsClientInner({
 
       let nextIndex: number | null = null;
       switch (e.key) {
+        case "x":
+        case "X": {
+          if (bulkMode && currentIndex >= 0 && currentIndex < displayedFindings.length) {
+            const focusedFinding = displayedFindings[currentIndex];
+            const isSelectable = Boolean(
+              focusedFinding?.repositoryId && focusedFinding?.fingerprint,
+            );
+            if (isSelectable) {
+              e.preventDefault();
+              e.stopPropagation();
+              toggleOne(focusedFinding.id);
+            }
+          }
+          return;
+        }
         case "ArrowDown":
           nextIndex = Math.min(displayedFindings.length - 1, currentIndex + 1);
           break;
@@ -518,7 +533,7 @@ function FindingsClientInner({
       setFocusedRowIndex(nextIndex);
       rowVirtualizer.scrollToIndex(nextIndex, { align: "auto" });
     },
-    [displayedFindings.length, focusedRowIndex, rowVirtualizer],
+    [bulkMode, displayedFindings, focusedRowIndex, rowVirtualizer],
   );
 
   const t = useTranslations("findings");
@@ -927,14 +942,21 @@ function FindingsClientInner({
           ) : (
             <div className="space-y-4">
               {bulkMode && (
-                <div className="space-y-3">
+                <div className="space-y-3" role="region" aria-label="Bulk selection controls">
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Checkbox
+                      id="findings-select-all"
                       checked={allSelected}
                       onCheckedChange={toggleAll}
                       aria-label="Select all findings on this page"
                     />
-                    <span>{allSelected ? "Deselect all" : "Select all on this page"}</span>
+                    <label htmlFor="findings-select-all" className="cursor-pointer select-none">
+                      {allSelected ? "Deselect all" : "Select all on this page"}
+                    </label>
+                    <span className="sr-only" aria-live="polite">
+                      {bulkTargets.length} finding{bulkTargets.length === 1 ? "" : "s"} selected on
+                      this page
+                    </span>
                   </div>
                   {bulkTargets.length > 0 && (
                     <div className="space-y-4">
