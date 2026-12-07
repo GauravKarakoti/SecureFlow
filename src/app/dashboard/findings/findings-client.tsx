@@ -1218,6 +1218,26 @@ function FindingsClientInner({
                                         </span>
                                       </Badge>
                                     )}
+                                  {finding.rotationState && (
+                                    <Badge
+                                      variant="outline"
+                                      data-testid="finding-rotation-badge"
+                                      className={
+                                        finding.rotationState === "confirmed"
+                                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 font-mono text-[10px] shrink-0"
+                                          : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-mono text-[10px] shrink-0"
+                                      }
+                                      title={
+                                        finding.rotationState === "confirmed"
+                                          ? "A triager confirmed the credential was rotated"
+                                          : "Removed from code, but the credential is not confirmed rotated"
+                                      }
+                                    >
+                                      {finding.rotationState === "confirmed"
+                                        ? "Rotation confirmed"
+                                        : "Rotation pending"}
+                                    </Badge>
+                                  )}
                                   {expiryDate && (
                                     <Badge
                                       variant="outline"

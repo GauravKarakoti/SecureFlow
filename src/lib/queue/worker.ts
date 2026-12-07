@@ -57,6 +57,7 @@ import {
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { formatAppliedScopesSection } from "@/lib/scanner/policy-scopes";
 import type { IgnoreConfigClient } from "@/lib/scanner/ignore-config";
@@ -1967,6 +1968,19 @@ export async function runPullRequestScan({
         },
         { parentContext },
       );
+
+      // A resolved secret that is detected again is open again, and any rotation
+      // confirmation no longer holds (#2466).
+      await reopenReintroducedSecrets({
+        repositoryId: (dbRepo?.id || repository.id).toString(),
+        currentFindings: findings,
+        userId,
+        repoFullName: repository.full_name,
+      }).catch((err: any) => {
+        log.warn(
+          `[WORKER] Failed to reopen reintroduced secrets: ${sanitize(err?.message || String(err))}`,
+        );
+      });
 
       // Auto-resolve open findings from earlier scans of this PR that are now gone (#1869)
       await autoResolveFixedFindings({
