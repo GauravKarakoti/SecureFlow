@@ -116,9 +116,12 @@ import {
   resolveYamlPolicyOverrides,
   mergeYamlIgnoreGlobs,
   filterFindingsByMinSeverity,
+  applyYamlBlockingSeverity,
   formatYamlConfigErrorSection,
   type NormalizedSecureFlowYamlConfig,
+  type PolicyLike,
 } from "./yaml-config";
+import { BUILT_IN_POLICIES } from "@/lib/policies/built-in";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
@@ -218,6 +221,7 @@ export interface ScanJobResult {
   appliedPolicyScopes?: AppliedScopeSummary[];
   activePresets?: Array<{ id: string; name: string; framework: string }>;
   yamlConfigErrors?: string[];
+  yamlConfig?: NormalizedSecureFlowYamlConfig | null;
   analyzedFiles?: string[];
   zeroScanReason?: ZeroScanReason;
   defaultSkippedCount?: number;
@@ -413,6 +417,8 @@ export async function processScanJob(
     });
   }
 
+  repositoryGateConfig = applyYamlBlockingSeverity(repositoryGateConfig, repositoryYamlConfig);
+
   if (repositoryIgnoreConfig.warnings && repositoryIgnoreConfig.warnings.length > 0) {
     for (const warning of repositoryIgnoreConfig.warnings) {
       log.warn(`[ScanEngine] ${warning}`);
@@ -440,9 +446,27 @@ export async function processScanJob(
     name: p.name,
     framework: p.framework,
   }));
+  let additionalCatalogPolicies: PolicyLike[] = [];
+  if (
+    repositoryYamlConfig &&
+    Object.values(repositoryYamlConfig.policyOverrides).some(Boolean) &&
+    typeof (prisma as { policyTemplate?: { findMany?: unknown } })?.policyTemplate?.findMany ===
+      "function"
+  ) {
+    try {
+      additionalCatalogPolicies = (await (
+        prisma as { policyTemplate: { findMany: () => Promise<PolicyLike[]> } }
+      ).policyTemplate.findMany()) as PolicyLike[];
+    } catch {
+      additionalCatalogPolicies = [];
+    }
+  }
+
   const yamlPolicyResolution = resolveYamlPolicyOverrides(
     (activePolicies as any[]) || [],
     repositoryYamlConfig,
+    BUILT_IN_POLICIES,
+    additionalCatalogPolicies,
   );
   const effectiveActivePolicies = [
     ...yamlPolicyResolution.activePolicies,
@@ -2086,6 +2110,7 @@ export async function processScanJob(
     zeroScanReason,
     defaultSkippedCount,
     ...(yamlConfigErrors.length > 0 ? { yamlConfigErrors } : {}),
+    ...(repositoryYamlConfig ? { yamlConfig: repositoryYamlConfig } : {}),
   };
 }
 
