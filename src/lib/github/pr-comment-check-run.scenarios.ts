@@ -84,6 +84,15 @@ export const PR_COMMENT_AND_CHECK_RUN_SCENARIOS = {
       scanTime: SNAPSHOT_FIXED_TIME,
     });
 
+    const compactComment = renderScanReportSummary({
+      findings,
+      totalFindings: findings.length,
+      inlineCount: 0,
+      commitSha: SNAPSHOT_FIXED_COMMIT,
+      scanTime: SNAPSHOT_FIXED_TIME,
+      commentFormat: "compact",
+    });
+
     const checkRun = buildScanCheckRunOutput({
       decision: "BLOCKED",
       findingsCount: findings.length,
@@ -127,7 +136,7 @@ export const PR_COMMENT_AND_CHECK_RUN_SCENARIOS = {
       ],
     });
 
-    return { comment, checkRun };
+    return { comment, compactComment, checkRun };
   },
 
   buildBlocked() {

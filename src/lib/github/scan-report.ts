@@ -1,4 +1,4 @@
-import { parseSeverity, severityBadge } from "@/lib/severity";
+import { parseSeverity, SEVERITY_ORDER, severityBadge, severityRank } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
@@ -11,6 +11,21 @@ import {
 import { SECUREFLOW_COMMENT_MARKER, formatScanMetadata } from "./sticky-comment";
 
 export { SECUREFLOW_COMMENT_MARKER, formatScanMetadata };
+
+export type PrCommentFormat = "detailed" | "compact";
+
+export const DEFAULT_PR_COMMENT_FORMAT: PrCommentFormat = "detailed";
+
+/**
+ * Normalizes a persisted or user-supplied PR comment format setting, keeping
+ * `"detailed"` as the safe default for empty or unknown values.
+ */
+export function normalizePrCommentFormat(value: unknown): PrCommentFormat {
+  if (typeof value === "string" && value.trim().toLowerCase() === "compact") {
+    return "compact";
+  }
+  return "detailed";
+}
 
 /** Hard byte limit enforced by GitHub PR issue comments (64 KiB). */
 export const MAX_PR_COMMENT_BYTES = 65_536;
@@ -138,6 +153,8 @@ export interface ScanReportSummaryInput {
   allFindings?: readonly ScanReportFinding[];
   /** Fingerprints of CRITICAL findings already notified on prior scans of this PR. */
   previouslyNotifiedCriticalFingerprints?: ReadonlySet<string>;
+  /** Output verbosity mode ("detailed" [default] or "compact"). */
+  commentFormat?: PrCommentFormat;
 }
 
 export interface PriorCriticalFindingLookupClient {
@@ -215,6 +232,7 @@ export interface CleanScanCommentOptions {
   coverageNotice?: string | null;
   unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
   excludedFiles?: readonly string[];
+  commentFormat?: PrCommentFormat;
 }
 
 /**
@@ -299,17 +317,22 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
     ? `⚠️ **Partial scan completed:** No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed file(s), but **${options.unscannedFiles.length}** file(s) were skipped or truncated.`
     : `✅ Scan completed successfully. No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed files.`;
 
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
+  const format = normalizePrCommentFormat(options.commentFormat);
+  const compactDashboardLink =
+    format === "compact"
+      ? `\n\n🔗 [View Full Report in Dashboard](${appUrl}/dashboard/findings)`
+      : "";
+
   const body =
     `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
     formatScanMetadata({ commitSha: options.commitSha, scanTime: options.scanTime }) +
     summaryLine +
-    unscannedSection +
-    excludedSection +
-    dismissedNotice +
-    ruleNotice +
-    expiredNotice +
-    defaultSkippedNotice +
-    (options.coverageNotice ? `\n\n${options.coverageNotice}` : "");
+    (format === "compact"
+      ? `${compactDashboardLink}${dismissedNotice}${ruleNotice}`
+      : `${unscannedSection}${excludedSection}${dismissedNotice}${ruleNotice}${expiredNotice}${defaultSkippedNotice}${
+          options.coverageNotice ? `\n\n${options.coverageNotice}` : ""
+        }`);
 
   return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
 }
@@ -440,6 +463,107 @@ export function renderCriticalAttentionNotice({
   return `> 🚨 **Critical Finding Alert:** ${countLabel} immediate attention — ${mentions.join(", ")}.\n\n`;
 }
 
+const SEVERITY_LABELS: Readonly<Record<(typeof SEVERITY_ORDER)[number], string>> = {
+  CRITICAL: "Critical",
+  HIGH: "High",
+  MEDIUM: "Medium",
+  LOW: "Low",
+  NONE: "None",
+};
+
+function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
+  const candidates = input.allFindings ?? input.findings;
+  const counts = new Map<(typeof SEVERITY_ORDER)[number], number>();
+  for (const level of SEVERITY_ORDER) {
+    counts.set(level, 0);
+  }
+  for (const finding of candidates) {
+    const level = parseSeverity(finding.severity) ?? "NONE";
+    counts.set(level, (counts.get(level) ?? 0) + 1);
+  }
+
+  let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
+  body += formatScanMetadata({ commitSha: input.commitSha, scanTime: input.scanTime });
+
+  if (input.override?.isOverridden) {
+    const expiry =
+      input.override.expiresAt instanceof Date
+        ? input.override.expiresAt.toISOString()
+        : input.override.expiresAt || "in 2 hours";
+    const reason = maskFindingText(input.override.reason || "Emergency release override").replace(
+      /```+/g,
+      "",
+    );
+    body += `> ⚠️ **SECURITY GATE OVERRIDDEN** by @${input.override.actor || "authorized-user"} — ${reason} (expires ${expiry})\n\n`;
+  }
+
+  body += `⚠️ Detected **${input.totalFindings}** potential issue${input.totalFindings === 1 ? "" : "s"} matching your code policies.\n\n`;
+
+  body += renderCriticalAttentionNotice({
+    findings: input.findings,
+    allFindings: input.allFindings,
+    ownership: input.ownership,
+    prAuthor: input.prAuthor,
+    previouslyNotifiedCriticalFingerprints: input.previouslyNotifiedCriticalFingerprints,
+  });
+
+  // Severity summary table (non-zero counts)
+  const nonZeroLevels = SEVERITY_ORDER.filter((level) => (counts.get(level) ?? 0) > 0);
+  if (nonZeroLevels.length > 0) {
+    body += `| Severity | Count |\n| --- | ---: |\n`;
+    for (const level of nonZeroLevels) {
+      const emoji = severityBadge(level).split(" ")[0] ?? "";
+      body += `| ${emoji} ${SEVERITY_LABELS[level]} | ${counts.get(level) ?? 0} |\n`;
+    }
+    body += `\n`;
+  }
+
+  // Top finding metadata only (no code snippets, diffs, or multi-line explanations)
+  if (candidates.length > 0) {
+    let topFinding = candidates[0]!;
+    let topRank = severityRank(parseSeverity(topFinding.severity));
+    for (let i = 1; i < candidates.length; i++) {
+      const candidate = candidates[i]!;
+      const rank = severityRank(parseSeverity(candidate.severity));
+      if (rank < topRank) {
+        topFinding = candidate;
+        topRank = rank;
+      }
+    }
+    const cleanType = maskFindingText(topFinding.type)
+      .replace(/[`\r\n]/g, "")
+      .trim();
+    const findingLink = topFinding.id
+      ? ` ([View Finding](${appUrl}/dashboard/findings/${topFinding.id}))`
+      : "";
+    body += `**Top finding:** ${severityBadge(topFinding.severity)} — **${cleanType}** in ${toCodeSpan(topFinding.fileLocation)}${findingLink}\n\n`;
+  }
+
+  const conciseNotes: string[] = [];
+  if (input.previouslyDismissedCount && input.previouslyDismissedCount > 0) {
+    conciseNotes.push(`${input.previouslyDismissedCount} previously dismissed`);
+  }
+  if (input.ruleSuppressedCount && input.ruleSuppressedCount > 0) {
+    conciseNotes.push(`${input.ruleSuppressedCount} suppressed by rule`);
+  }
+  if (input.suppressedFindings && input.suppressedFindings.length > 0) {
+    conciseNotes.push(`${input.suppressedFindings.length} suppressed inline`);
+  }
+  if (input.unscannedFiles && input.unscannedFiles.length > 0) {
+    conciseNotes.push(`${input.unscannedFiles.length} unscanned`);
+  }
+  if (input.excludedFiles && input.excludedFiles.length > 0) {
+    conciseNotes.push(`${input.excludedFiles.length} excluded by .secureflowignore`);
+  }
+  if (conciseNotes.length > 0) {
+    body += `ℹ️ ${conciseNotes.join(" · ")}\n\n`;
+  }
+
+  body += `🔗 [View Full Report in Dashboard](${appUrl}/dashboard/findings)\n`;
+  return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
+}
+
 export function renderScanReportSummary({
   findings,
   totalFindings,
@@ -463,7 +587,35 @@ export function renderScanReportSummary({
   prAuthor,
   allFindings,
   previouslyNotifiedCriticalFingerprints,
+  commentFormat,
 }: ScanReportSummaryInput): string {
+  if (normalizePrCommentFormat(commentFormat) === "compact") {
+    return renderCompactScanReportSummary({
+      findings,
+      totalFindings,
+      inlineCount,
+      coverageNotice,
+      suppressedFindings,
+      rejectedSuppressions,
+      previouslyDismissedCount,
+      ruleSuppressedCount,
+      commitSha,
+      scanTime,
+      expiredIgnoreRules,
+      appliedPolicyScopes,
+      activePresets,
+      defaultSkippedCount,
+      budgetNotice,
+      unscannedFiles,
+      excludedFiles,
+      override,
+      ownership,
+      prAuthor,
+      allFindings,
+      previouslyNotifiedCriticalFingerprints,
+      commentFormat,
+    });
+  }
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
   let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
 

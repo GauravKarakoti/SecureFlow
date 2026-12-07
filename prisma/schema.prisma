@@ -105,6 +105,7 @@ model User {
    */
   weeklyDigestEnabled Boolean @default(true)
   preferredLocale     String  @default("en")
+  prCommentFormat     String  @default("detailed")
 
   organizationMembership OrganizationMember?
   digests                SecurityDigest[]

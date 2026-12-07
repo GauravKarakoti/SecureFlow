@@ -15,6 +15,7 @@ const {
   updateRepositoryPublicBadgeMock,
   updateWeeklyDigestPreferenceMock,
   updateRepositoryScanSkipSettingsMock,
+  updatePrCommentFormatMock,
 } = vi.hoisted(() => ({
   toastSuccessMock: vi.fn(),
   toastErrorMock: vi.fn(),
@@ -25,6 +26,7 @@ const {
   updateRepositoryPublicBadgeMock: vi.fn(),
   updateWeeklyDigestPreferenceMock: vi.fn(),
   updateRepositoryScanSkipSettingsMock: vi.fn(),
+  updatePrCommentFormatMock: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -45,6 +47,7 @@ vi.mock("@/lib/actions/settings", () => ({
   updateRepositoryCodeScanning: vi.fn(),
   updateRepositoryPresets: vi.fn(),
   updateRepositoryScanSkipSettings: updateRepositoryScanSkipSettingsMock,
+  updatePrCommentFormat: updatePrCommentFormatMock,
 }));
 
 vi.mock("@/lib/actions/baseline", () => ({
@@ -464,5 +467,26 @@ describe("SettingsClient component (#1333)", () => {
     ) as HTMLButtonElement;
     expect(toggle.disabled).toBe(true);
     expect(screen.getByText("Locked")).toBeDefined();
+  });
+
+  it("defaults PR comment format to detailed and allows switching to compact (#2540)", async () => {
+    updatePrCommentFormatMock.mockResolvedValueOnce({ success: true, format: "compact" });
+
+    render(<SettingsClient initialWebhookUrl="" initialVoiceAlertsEnabled={false} />);
+
+    const detailedBtn = screen.getByTestId("pr-comment-format-detailed");
+    const compactBtn = screen.getByTestId("pr-comment-format-compact");
+    expect(detailedBtn).toHaveAttribute("aria-checked", "true");
+    expect(compactBtn).toHaveAttribute("aria-checked", "false");
+
+    fireEvent.click(compactBtn);
+
+    await waitFor(() => {
+      expect(updatePrCommentFormatMock).toHaveBeenCalledWith("compact");
+      expect(compactBtn).toHaveAttribute("aria-checked", "true");
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "PR comments switched to compact summary mode.",
+      );
+    });
   });
 });

@@ -50,6 +50,52 @@ describe("PR comment and check-run snapshot suite (#2140)", () => {
     );
   });
 
+  it("matches reviewed snapshot for compact PR comment format (#2540)", async () => {
+    const { compactComment } = PR_COMMENT_AND_CHECK_RUN_SCENARIOS.buildAllSeverities();
+    await expect(compactComment).toMatchFileSnapshot(
+      snap("pr-comment-compact-all-severities.snap.md"),
+    );
+  });
+
+  it("never includes code snippets in compact comment format (#2540)", () => {
+    const comment = renderScanReportSummary({
+      commentFormat: "compact",
+      commitSha: SNAPSHOT_FIXED_COMMIT,
+      scanTime: SNAPSHOT_FIXED_TIME,
+      totalFindings: 2,
+      inlineCount: 1,
+      findings: [
+        {
+          id: "f-sql",
+          severity: "HIGH",
+          type: "SQL Injection",
+          fileLocation: "src/db/users.ts",
+          explanation:
+            "Interpolated query:\n```ts\ndb.query('SELECT * FROM users WHERE id=' + id);\n```",
+          remediation:
+            "Use prepared queries:\n```ts\ndb.query('SELECT * FROM users WHERE id = $1', [id]);\n```",
+          patchNote: "```diff\n- db.query(raw)\n+ db.query(safe)\n```",
+        },
+        {
+          id: "f-low",
+          severity: "LOW",
+          type: "Logging",
+          fileLocation: "src/app.ts",
+          explanation: "Debug log output",
+          remediation: "Trim debug output",
+        },
+      ],
+    });
+
+    expect(comment).not.toContain("```");
+    expect(comment).not.toContain("SELECT * FROM users");
+    expect(comment).not.toContain("View Remediation Suggestions");
+    expect(comment).toContain("| 🟠 High | 1 |");
+    expect(comment).toContain("| 🔵 Low | 1 |");
+    expect(comment).toContain("**Top finding:**");
+    expect(comment).toContain("[View Full Report in Dashboard](/dashboard/findings)");
+  });
+
   it("matches reviewed snapshot for blocked gate decision", async () => {
     const { comment, checkRun } = PR_COMMENT_AND_CHECK_RUN_SCENARIOS.buildBlocked();
     await expect(comment).toMatchFileSnapshot(snap("pr-comment-blocked.snap.md"));

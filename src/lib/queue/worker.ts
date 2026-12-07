@@ -66,6 +66,8 @@ import { developerReceivesAISecurityExplanations } from "@/ai/flows/developer-re
 import { App } from "octokit";
 import { fetchPullRequestFiles, formatCoverageNotice } from "@/lib/github/pull-request-files";
 import {
+  DEFAULT_PR_COMMENT_FORMAT,
+  normalizePrCommentFormat,
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
   renderCleanScanComment,
@@ -73,6 +75,7 @@ import {
   renderUnscannedFilesSection,
   loadPreviouslyNotifiedCriticalFingerprints,
   SECUREFLOW_COMMENT_MARKER,
+  type PrCommentFormat,
   type ScanReportFinding,
 } from "@/lib/github/scan-report";
 import { upsertSecureFlowComment, formatScanMetadata } from "@/lib/github/sticky-comment";
@@ -1616,6 +1619,19 @@ export async function runPullRequestScan({
       );
     }
 
+    let prCommentFormat: PrCommentFormat = DEFAULT_PR_COMMENT_FORMAT;
+    if (userId && typeof (prisma as any)?.user?.findUnique === "function") {
+      try {
+        const userPref = await (prisma as any).user.findUnique({
+          where: { id: userId },
+          select: { prCommentFormat: true },
+        });
+        prCommentFormat = normalizePrCommentFormat(userPref?.prCommentFormat);
+      } catch {
+        // Keep safe default ("detailed") if user preference lookup fails
+      }
+    }
+
     if (enrichedFindings.length > 0) {
       // Badge rendering comes from `@/lib/severity`. The previous inline
       // ternary only special-cased CRITICAL and HIGH, so LOW and NONE findings
@@ -1653,7 +1669,8 @@ export async function runPullRequestScan({
       const summaryInput = (findings: ScanReportFinding[], includeCriticalMentions = true) => ({
         findings,
         totalFindings: enrichedFindings.length,
-        inlineCount: inlineComments.length,
+        inlineCount: prCommentFormat === "compact" ? 0 : inlineComments.length,
+        commentFormat: prCommentFormat,
         coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
         unscannedFiles: unscannedFilesList,
         excludedFiles: excludedFilesList.length > 0 ? excludedFilesList : undefined,
@@ -1679,7 +1696,7 @@ export async function runPullRequestScan({
       // (e.g. a line slipped past the guard), fall back to a summary comment
       // that contains every finding so a bad line never breaks the webhook.
       let inlinePosted = false;
-      if (inlineComments.length > 0) {
+      if (inlineComments.length > 0 && prCommentFormat !== "compact") {
         try {
           await assertLatestHead();
           const reviewResult = await postSuggestedChangesReview(octokit, {
@@ -1835,6 +1852,7 @@ export async function runPullRequestScan({
         analyzedFilesCount,
         commitSha: pullRequest.head?.sha,
         scanTime,
+        commentFormat: prCommentFormat,
         previouslyDismissedCount: suppressedFindings.length,
         ruleSuppressedCount: ruleSuppressedFindings.length,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
