@@ -50,7 +50,7 @@ import {
   findMatchingSkipLabel,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
-import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { formatAppliedScopesSection } from "@/lib/scanner/policy-scopes";
 import type { IgnoreConfigClient } from "@/lib/scanner/ignore-config";
@@ -1750,6 +1750,19 @@ export async function runPullRequestScan({
         },
         { parentContext },
       );
+
+      await syncFindingLifecycle({
+        repositoryId: (dbRepo?.id || repository.id).toString(),
+        pullRequestId: dbPr.id,
+        headSha: pullRequest.head?.sha,
+        currentFindings: findings,
+        userId,
+        repoFullName: repository.full_name,
+      }).catch((err: any) => {
+        log.warn(
+          `[WORKER] Failed to sync finding lifecycle: ${sanitize(err?.message || String(err))}`,
+        );
+      });
 
       // Auto-resolve open findings from earlier scans of this PR that are now gone (#1869)
       await autoResolveFixedFindings({

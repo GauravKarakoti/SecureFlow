@@ -67,6 +67,228 @@ export interface AutoResolveResult {
   deletedResolvedCount?: number;
 }
 
+export interface SyncFindingLifecycleOptions {
+  repositoryId: string;
+  pullRequestId?: string;
+  headSha?: string | null;
+  /** Findings detected in the current scan */
+  currentFindings: Array<{ fingerprint?: string; fileLocation?: string }>;
+  userId?: string;
+  repoFullName?: string;
+  /** Injected db client for testing */
+  db?: typeof prisma;
+}
+
+export interface SyncFindingLifecycleResult {
+  trackedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  reopenedCount: number;
+  reopenedFingerprints: string[];
+}
+
+/**
+ * Records first-seen and last-seen commit metadata for every unique finding
+ * fingerprint in a scan, and reopens previously RESOLVED findings if the same
+ * fingerprint reappears in a later push (#2555).
+ */
+export async function syncFindingLifecycle(
+  options: SyncFindingLifecycleOptions,
+): Promise<SyncFindingLifecycleResult> {
+  const {
+    repositoryId,
+    pullRequestId,
+    headSha,
+    currentFindings = [],
+    userId,
+    repoFullName = "",
+    db = prisma,
+  } = options;
+
+  if (!repositoryId || !headSha || currentFindings.length === 0) {
+    return {
+      trackedCount: 0,
+      createdCount: 0,
+      updatedCount: 0,
+      reopenedCount: 0,
+      reopenedFingerprints: [],
+    };
+  }
+
+  const byFingerprint = new Map<string, { fingerprint: string; fileLocation?: string }>();
+  for (const finding of currentFindings) {
+    if (finding.fingerprint && !byFingerprint.has(finding.fingerprint)) {
+      byFingerprint.set(finding.fingerprint, {
+        fingerprint: finding.fingerprint,
+        fileLocation: finding.fileLocation,
+      });
+    }
+  }
+
+  const uniqueFingerprints = Array.from(byFingerprint.keys());
+  if (uniqueFingerprints.length === 0) {
+    return {
+      trackedCount: 0,
+      createdCount: 0,
+      updatedCount: 0,
+      reopenedCount: 0,
+      reopenedFingerprints: [],
+    };
+  }
+
+  const existingRows = (await db.findingTriage.findMany({
+    where: {
+      repositoryId,
+      fingerprint: { in: uniqueFingerprints },
+    },
+    select: {
+      fingerprint: true,
+      status: true,
+      firstSeenCommitSha: true,
+      firstSeenAt: true,
+      createdAt: true,
+    },
+  })) as Array<{
+    fingerprint: string;
+    status: string;
+    firstSeenCommitSha?: string | null;
+    firstSeenAt?: Date | null;
+    createdAt?: Date | null;
+  }>;
+
+  const existingByFingerprint = new Map(existingRows.map((row) => [row.fingerprint, row]));
+  const now = new Date();
+  const shortSha = headSha.slice(0, 7);
+
+  let createdCount = 0;
+  let updatedCount = 0;
+  const reopenedFingerprints: string[] = [];
+
+  for (const [fingerprint, item] of byFingerprint) {
+    const existing = existingByFingerprint.get(fingerprint);
+
+    if (!existing) {
+      await db.findingTriage.upsert({
+        where: {
+          repositoryId_fingerprint: {
+            repositoryId,
+            fingerprint,
+          },
+        },
+        create: {
+          repositoryId,
+          fingerprint,
+          status: "OPEN",
+          firstSeenCommitSha: headSha,
+          lastSeenCommitSha: headSha,
+          firstSeenAt: now,
+          lastSeenAt: now,
+        },
+        update: {
+          lastSeenCommitSha: headSha,
+          lastSeenAt: now,
+        },
+      });
+      createdCount++;
+      continue;
+    }
+
+    const firstSeenCommitSha = existing.firstSeenCommitSha ?? headSha;
+    const firstSeenAt = existing.firstSeenAt ?? existing.createdAt ?? now;
+
+    if (existing.status === "RESOLVED") {
+      await db.findingTriage.upsert({
+        where: {
+          repositoryId_fingerprint: {
+            repositoryId,
+            fingerprint,
+          },
+        },
+        create: {
+          repositoryId,
+          fingerprint,
+          status: "OPEN",
+          firstSeenCommitSha,
+          lastSeenCommitSha: headSha,
+          firstSeenAt,
+          lastSeenAt: now,
+          note: `Reopened in commit ${shortSha}`,
+        },
+        update: {
+          status: "OPEN",
+          resolvedAt: null,
+          resolvedCommitSha: null,
+          firstSeenCommitSha,
+          lastSeenCommitSha: headSha,
+          firstSeenAt,
+          lastSeenAt: now,
+          note: `Reopened in commit ${shortSha}`,
+        },
+      });
+      reopenedFingerprints.push(fingerprint);
+
+      if (userId) {
+        await db.auditLog.create({
+          data: sanitizeAuditLogInput({
+            userId,
+            action: "Finding Reopened",
+            resource: `${repoFullName || repositoryId}:${fingerprint.slice(0, 12)}`,
+            decision: "OPEN",
+            metadata: {
+              repositoryId,
+              fingerprint,
+              ...(pullRequestId ? { pullRequestId } : {}),
+              ...(item.fileLocation ? { fileLocation: item.fileLocation } : {}),
+              firstSeenCommitSha,
+              lastSeenCommitSha: headSha,
+              previousStatus: "RESOLVED",
+              reopenedAt: now.toISOString(),
+            },
+          }),
+        });
+      }
+      continue;
+    }
+
+    await db.findingTriage.upsert({
+      where: {
+        repositoryId_fingerprint: {
+          repositoryId,
+          fingerprint,
+        },
+      },
+      create: {
+        repositoryId,
+        fingerprint,
+        status: existing.status as any,
+        firstSeenCommitSha,
+        lastSeenCommitSha: headSha,
+        firstSeenAt,
+        lastSeenAt: now,
+      },
+      update: {
+        firstSeenCommitSha,
+        lastSeenCommitSha: headSha,
+        firstSeenAt,
+        lastSeenAt: now,
+      },
+    });
+    updatedCount++;
+  }
+
+  if (userId && reopenedFingerprints.length > 0) {
+    invalidateCachedUserFilters(userId);
+  }
+
+  return {
+    trackedCount: uniqueFingerprints.length,
+    createdCount,
+    updatedCount,
+    reopenedCount: reopenedFingerprints.length,
+    reopenedFingerprints,
+  };
+}
+
 /**
  * Normalizes a file path for comparison by removing line numbers, leading `./`, and Windows backslashes.
  */

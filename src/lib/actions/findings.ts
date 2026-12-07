@@ -76,6 +76,10 @@ export interface FindingRow {
   triageExpiresAt?: Date | null;
   resolvedAt?: Date | null;
   resolvedCommitSha?: string | null;
+  firstSeenCommitSha?: string | null;
+  lastSeenCommitSha?: string | null;
+  firstSeenAt?: Date | null;
+  lastSeenAt?: Date | null;
   assigneeId?: string | null;
   assignee?: {
     id: string;
@@ -360,6 +364,10 @@ export async function getUserFindings(
       triageExpiresAt: triage?.expiresAt ?? null,
       resolvedAt: triage?.resolvedAt ?? null,
       resolvedCommitSha: triage?.resolvedCommitSha ?? null,
+      firstSeenCommitSha: triage?.firstSeenCommitSha ?? null,
+      lastSeenCommitSha: triage?.lastSeenCommitSha ?? null,
+      firstSeenAt: triage?.firstSeenAt ?? null,
+      lastSeenAt: triage?.lastSeenAt ?? null,
       assigneeId: triage?.assigneeId ?? null,
       assignee: triage?.assignee ?? null,
       ageDays: findingAgeDays(finding.createdAt),
