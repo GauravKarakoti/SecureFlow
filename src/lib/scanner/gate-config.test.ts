@@ -842,7 +842,14 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
       expect(findMatchingSkipLabel([{ name: "enhancement" }, { name: "Skip-SecureFlow" }])).toBe(
         "Skip-SecureFlow",
       );
+      expect(findMatchingSkipLabel([{ name: "secureflow-skip" }])).toBe("secureflow-skip");
+      expect(
+        findMatchingSkipLabel([{ name: "SecureFlow-Skip" }], {
+          repoSkipLabel: "skip-secureflow",
+        }),
+      ).toBe("SecureFlow-Skip");
       expect(findMatchingSkipLabel([{ name: "skip-secureflow" }], { enabled: false })).toBeNull();
+      expect(findMatchingSkipLabel([{ name: "secureflow-skip" }], { enabled: false })).toBeNull();
       expect(
         findMatchingSkipLabel([{ name: "custom-skip" }], {
           repoSkipLabel: "custom-skip",

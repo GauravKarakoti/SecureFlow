@@ -44,10 +44,22 @@ export interface FilterBaselineResult {
   newCount: number;
 }
 
+export interface BaselineCoverageEntry {
+  path: string;
+  status: "scanned" | "skipped" | "failed" | "deleted";
+  reason?: string;
+}
+export interface BaselineUpdateOptions {
+  gitCommit?: string | undefined;
+  toolVersion?: string | undefined;
+  /** Deletion is opt-in; omitted paths never imply successful scanning. */
+  coverage?: BaselineCoverageEntry[] | undefined;
+}
 export interface UpdateBaselineResult {
   updatedBaseline: BaselineFile;
   addedCount: number;
   removedCount: number;
+  retainedUnscannedCount: number;
 }
 
 /**
@@ -122,6 +134,39 @@ export function createBaselineFromResults(
   };
 }
 
+const MAX_BASELINE_BYTES = 5 * 1024 * 1024;
+function isBaseline(value: unknown): value is BaselineFile {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const data = value as BaselineFile;
+  if (
+    (data.version !== 1 && data.version !== "1.0.0") ||
+    !Array.isArray(data.violations) ||
+    data.violations.length > 50000
+  )
+    return false;
+  return data.violations.every(
+    (entry) =>
+      entry &&
+      typeof entry === "object" &&
+      typeof entry.fingerprint === "string" &&
+      entry.fingerprint.length > 0 &&
+      typeof entry.path === "string" &&
+      entry.path.length > 0 &&
+      !path.isAbsolute(entry.path) &&
+      !entry.path.replaceAll("\\", "/").split("/").includes("..") &&
+      Number.isSafeInteger(entry.line) &&
+      entry.line >= 1 &&
+      typeof entry.reason === "string" &&
+      entry.reason.trim().length > 0 &&
+      typeof entry.snippet === "string" &&
+      typeof entry.snippetHash === "string" &&
+      entry.snippetHash === computeSnippetHash(entry.snippet) &&
+      (entry.ruleId === undefined || typeof entry.ruleId === "string") &&
+      (entry.severity === undefined ||
+        ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"].includes(entry.severity)),
+  );
+}
+
 /**
  * Loads and validates a baseline file from disk.
  * Returns null if file does not exist or is invalid JSON/schema.
@@ -140,19 +185,11 @@ export function loadBaseline(
   }
 
   try {
+    if (fs.statSync(targetPath).size > MAX_BASELINE_BYTES) return null;
     const raw = fs.readFileSync(targetPath, "utf-8");
-    const data = JSON.parse(raw);
-
-    if (
-      !data ||
-      typeof data !== "object" ||
-      (data.version !== 1 && data.version !== "1.0.0") ||
-      !Array.isArray(data.violations)
-    ) {
-      return null;
-    }
-
-    return data as BaselineFile;
+    if (Buffer.byteLength(raw) > MAX_BASELINE_BYTES) return null;
+    const data: unknown = JSON.parse(raw);
+    return isBaseline(data) ? data : null;
   } catch {
     return null;
   }
@@ -176,7 +213,23 @@ export function saveBaseline(
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  fs.writeFileSync(targetPath, JSON.stringify(baseline, null, 2) + "\n", "utf-8");
+  if (!isBaseline(baseline))
+    throw new Error("Invalid baseline document; existing file was not changed");
+  const serialized = JSON.stringify(baseline, null, 2) + "\n";
+  if (Buffer.byteLength(serialized) > MAX_BASELINE_BYTES) throw new Error("Baseline exceeds 5 MiB");
+  const temporary = path.join(dir, `.${path.basename(targetPath)}.${crypto.randomUUID()}.tmp`);
+  let descriptor: number | undefined;
+  try {
+    descriptor = fs.openSync(temporary, "wx", 0o600);
+    fs.writeFileSync(descriptor, serialized, "utf-8");
+    fs.fsyncSync(descriptor);
+    fs.closeSync(descriptor);
+    descriptor = undefined;
+    fs.renameSync(temporary, targetPath);
+  } finally {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
+    if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
+  }
   return targetPath;
 }
 
@@ -198,25 +251,21 @@ export function matchViolationAgainstBaseline(
     violation.ruleId,
   );
 
-  // Strategy 1: Exact deterministic fingerprint match
-  for (const b of baselineViolations) {
-    if (b.fingerprint === fingerprint) {
-      return b;
-    }
-  }
-
-  // Strategy 2: Same file + snippet text/hash match (resilient to line number shifts)
-  for (const b of baselineViolations) {
-    if (b.path === normPath && (b.snippet === snippet || b.snippetHash === snippetHash)) {
-      return b;
-    }
-  }
-
-  // Strategy 3: Same file + exact line + reason match (fallback)
-  for (const b of baselineViolations) {
-    if (b.path === normPath && b.line === violation.line && b.reason === violation.reason) {
-      return b;
-    }
+  for (const entry of baselineViolations) {
+    if (normalizeScanPath(entry.path) !== normPath) continue;
+    const currentRule = violation.ruleId?.trim(),
+      oldRule = entry.ruleId?.trim();
+    const sameRule =
+      currentRule || oldRule
+        ? currentRule === oldRule
+        : entry.reason.trim() === violation.reason.trim();
+    if (!sameRule) continue;
+    // A line shift is harmless; a changed snippet or a different rule is new evidence.
+    if (
+      entry.fingerprint === fingerprint ||
+      (entry.snippet.trim() === snippet && entry.snippetHash === snippetHash)
+    )
+      return entry;
   }
 
   return null;
@@ -288,43 +337,87 @@ export function filterResultsWithBaseline(
 export function updateBaselineWithResults(
   existingBaseline: BaselineFile | null,
   results: FileScanResult[],
-  options?: { gitCommit?: string | undefined; toolVersion?: string | undefined },
+  options: BaselineUpdateOptions = {},
 ): UpdateBaselineResult {
-  const newBaseline = createBaselineFromResults(results, options);
-
-  if (!existingBaseline || existingBaseline.violations.length === 0) {
-    return {
-      updatedBaseline: newBaseline,
-      addedCount: newBaseline.violations.length,
-      removedCount: 0,
-    };
+  if (existingBaseline && !isBaseline(existingBaseline))
+    throw new Error("Invalid existing baseline");
+  const coverage = new Map<string, BaselineCoverageEntry["status"]>();
+  for (const result of results) {
+    const key = normalizeScanPath(result.path);
+    const status = result.skipped ? "skipped" : "scanned";
+    // Any partial/failed view must take precedence over a successful view.
+    if (coverage.get(key) !== "skipped") coverage.set(key, status);
   }
-
-  const existingMap = new Map<string, BaselineViolation>(
-    existingBaseline.violations.map((v) => [v.fingerprint, v]),
+  for (const entry of options.coverage ?? []) {
+    if (!["scanned", "skipped", "failed", "deleted"].includes(entry.status))
+      throw new Error("Invalid coverage status");
+    const key = normalizeScanPath(entry.path);
+    const matching = results.filter((result) => normalizeScanPath(result.path) === key);
+    if (
+      entry.status === "scanned" &&
+      (!matching.length || matching.some((result) => result.skipped))
+    )
+      throw new Error("Successful coverage requires complete scan results");
+    if (entry.status === "deleted" && matching.length)
+      throw new Error("A deleted file cannot also have scan results");
+    const previous = coverage.get(key);
+    coverage.set(key, previous === "failed" || previous === "skipped" ? previous : entry.status);
+  }
+  const scanned = results.filter(
+    (result) => coverage.get(normalizeScanPath(result.path)) === "scanned",
   );
-  const currentMap = new Map<string, BaselineViolation>(
-    newBaseline.violations.map((v) => [v.fingerprint, v]),
-  );
-
-  let addedCount = 0;
-  let removedCount = 0;
-
-  for (const [fp] of currentMap) {
-    if (!existingMap.has(fp)) {
-      addedCount++;
+  const current = createBaselineFromResults(scanned, options);
+  const retained: BaselineViolation[] = [];
+  let removedCount = 0,
+    retainedUnscannedCount = 0;
+  for (const entry of existingBaseline?.violations ?? []) {
+    const status = coverage.get(normalizeScanPath(entry.path));
+    if (status !== "scanned" && status !== "deleted") {
+      retained.push(entry);
+      retainedUnscannedCount++;
+      continue;
     }
+    const stillPresent = scanned.some(
+      (result) =>
+        normalizeScanPath(result.path) === normalizeScanPath(entry.path) &&
+        result.violations.some((violation) =>
+          matchViolationAgainstBaseline(violation, result.path, [entry]),
+        ),
+    );
+    if (!stillPresent) removedCount++;
   }
-
-  for (const [fp] of existingMap) {
-    if (!currentMap.has(fp)) {
-      removedCount++;
-    }
-  }
-
-  return {
-    updatedBaseline: newBaseline,
-    addedCount,
-    removedCount,
+  const addedCount = current.violations.filter(
+    (entry) =>
+      !matchViolationAgainstBaseline(
+        {
+          line: entry.line,
+          text: entry.snippet,
+          reason: entry.reason,
+          ...(entry.ruleId ? { ruleId: entry.ruleId } : {}),
+        },
+        entry.path,
+        existingBaseline?.violations ?? [],
+      ),
+  ).length;
+  const merged = new Map<string, BaselineViolation>();
+  for (const entry of [...retained, ...current.violations])
+    merged.set(
+      JSON.stringify([
+        normalizeScanPath(entry.path),
+        entry.ruleId?.trim() || entry.reason.trim(),
+        entry.snippetHash,
+      ]),
+      entry,
+    );
+  const updatedBaseline: BaselineFile = {
+    ...existingBaseline,
+    ...current,
+    violations: [...merged.values()].sort(
+      (a, b) =>
+        a.path.localeCompare(b.path) ||
+        a.line - b.line ||
+        a.fingerprint.localeCompare(b.fingerprint),
+    ),
   };
+  return { updatedBaseline, addedCount, removedCount, retainedUnscannedCount };
 }

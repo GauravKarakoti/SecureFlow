@@ -47,6 +47,9 @@ export interface TriageEntry {
   lastSeenCommitSha?: string | null;
   firstSeenAt?: Date | null;
   lastSeenAt?: Date | null;
+  rotationConfirmedAt?: Date | null;
+  rotationConfirmedById?: string | null;
+  rotationNote?: string | null;
   assigneeId?: string | null;
   assignee?: TriageAssignee | null;
 }
@@ -126,6 +129,9 @@ export async function getUserTriage(userId: string): Promise<UserTriage> {
       lastSeenCommitSha: true,
       firstSeenAt: true,
       lastSeenAt: true,
+      rotationConfirmedAt: true,
+      rotationConfirmedById: true,
+      rotationNote: true,
       assigneeId: true,
       assignee: {
         select: {
@@ -160,6 +166,9 @@ export async function getUserTriage(userId: string): Promise<UserTriage> {
       lastSeenCommitSha: row.lastSeenCommitSha,
       firstSeenAt: row.firstSeenAt,
       lastSeenAt: row.lastSeenAt,
+      rotationConfirmedAt: row.rotationConfirmedAt,
+      rotationConfirmedById: row.rotationConfirmedById,
+      rotationNote: row.rotationNote,
       assigneeId: row.assigneeId,
       assignee: row.assignee,
     });

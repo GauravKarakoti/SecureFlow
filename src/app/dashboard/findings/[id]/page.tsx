@@ -27,6 +27,10 @@ import CodeContextViewer from "@/components/findings/code-context-viewer";
 import RemediationGuidanceCard from "@/components/findings/remediation-guidance-card";
 import ShareFindingButton from "@/components/findings/share-finding-button";
 import FindingActions from "./finding-actions";
+import { RotationConfirmation } from "./rotation-confirmation";
+import { getRotationState } from "@/lib/findings/secret-rotation";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import FindingNotesThread from "../finding-notes-thread";
 import FindingAssigneeSelect from "../finding-assignee-select";
 import type { TriageStatus } from "@/lib/triage/statuses";
@@ -103,6 +107,29 @@ export default async function FindingDetailPage({
       },
     },
   });
+
+  // Secret rotation state (#2466): derived from type + status, never stored.
+  const rotationState = getRotationState({
+    type: finding.type,
+    status: triage?.status ?? "OPEN",
+    rotationConfirmedAt: triage?.rotationConfirmedAt,
+  });
+  let rotationConfirmedBy: string | null = null;
+  let canConfirmRotation = false;
+  if (rotationState) {
+    canConfirmRotation = can(
+      await resolveUserWithOrgRole(session.user),
+      repo.id,
+      "findings:restore",
+    );
+    if (triage?.rotationConfirmedById) {
+      const confirmer = await prisma.user.findUnique({
+        where: { id: triage.rotationConfirmedById },
+        select: { name: true, email: true },
+      });
+      rotationConfirmedBy = confirmer?.name ?? confirmer?.email ?? null;
+    }
+  }
 
   // Fetch status history / audit trail for this finding
   const auditLogs = await prisma.auditLog.findMany({
@@ -228,6 +255,19 @@ export default async function FindingDetailPage({
                 {finding.promptInjectionSuspected && (
                   <Badge className="bg-yellow-500 text-black">⚠️ Verify manually</Badge>
                 )}
+                {rotationState && (
+                  <Badge
+                    variant="outline"
+                    className={
+                      rotationState === "confirmed"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-xs gap-1"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono text-xs gap-1"
+                    }
+                    data-testid="finding-detail-rotation-badge"
+                  >
+                    {rotationState === "confirmed" ? "Rotation confirmed" : "Rotation pending"}
+                  </Badge>
+                )}
                 {triage?.status === "RESOLVED" && (
                   <Badge
                     variant="outline"
@@ -329,6 +369,18 @@ export default async function FindingDetailPage({
             initialTriageStatus={(triage?.status as TriageStatus) ?? "OPEN"}
             initialNote={triage?.note ?? ""}
           />
+
+          {rotationState && (
+            <RotationConfirmation
+              repositoryId={repo.id}
+              fingerprint={finding.fingerprint}
+              state={rotationState}
+              canTriage={canConfirmRotation}
+              confirmedAt={triage?.rotationConfirmedAt?.toISOString() ?? null}
+              confirmedBy={rotationConfirmedBy}
+              note={triage?.rotationNote ?? null}
+            />
+          )}
 
           {/* Finding Assignee Card / Action (#1921) */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-white/10 bg-white/[0.02] gap-3">

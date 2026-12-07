@@ -31,6 +31,7 @@ import { findingAgeDays, isFindingOverdue, AGE_TARGETS } from "@/lib/findings/ag
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { decryptFinding } from "@/lib/security/finding-encryption";
+import { getRotationState, type RotationState } from "@/lib/findings/secret-rotation";
 
 /**
  * Server actions for the Security Findings dashboard (#561).
@@ -80,6 +81,12 @@ export interface FindingRow {
   lastSeenCommitSha?: string | null;
   firstSeenAt?: Date | null;
   lastSeenAt?: Date | null;
+  /** Set once a person confirmed the secret was rotated (#2466). */
+  rotationConfirmedAt?: Date | null;
+  rotationConfirmedById?: string | null;
+  rotationNote?: string | null;
+  /** `pending` for a resolved secret with no confirmation, `confirmed` after one (#2466). */
+  rotationState?: RotationState;
   assigneeId?: string | null;
   assignee?: {
     id: string;
@@ -368,6 +375,14 @@ export async function getUserFindings(
       lastSeenCommitSha: triage?.lastSeenCommitSha ?? null,
       firstSeenAt: triage?.firstSeenAt ?? null,
       lastSeenAt: triage?.lastSeenAt ?? null,
+      rotationConfirmedAt: triage?.rotationConfirmedAt ?? null,
+      rotationConfirmedById: triage?.rotationConfirmedById ?? null,
+      rotationNote: triage?.rotationNote ?? null,
+      rotationState: getRotationState({
+        type: finding.type,
+        status: triageStatus,
+        rotationConfirmedAt: triage?.rotationConfirmedAt,
+      }),
       assigneeId: triage?.assigneeId ?? null,
       assignee: triage?.assignee ?? null,
       ageDays: findingAgeDays(finding.createdAt),

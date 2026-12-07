@@ -285,6 +285,7 @@ export interface ScanResultCreateData {
   riskScore: number;
   policyDecision: StoredPolicyDecision;
   scanType?: string;
+  modelUsed?: string;
   findings: { create: FindingCreateInput[] };
 }
 
@@ -314,6 +315,7 @@ export function scanResultCreateData(args: {
   scoredFindings: readonly EnrichedScanFinding[];
   findingsToPersist: readonly EnrichedScanFinding[];
   scanType?: string;
+  modelUsed?: string | null;
 }): ScanResultCreateData {
   return {
     pullRequestId: args.pullRequestId,
@@ -323,6 +325,7 @@ export function scanResultCreateData(args: {
     riskScore: storedRiskScore(args.scoredFindings),
     policyDecision: storedPolicyDecision(args.decision),
     ...(args.scanType ? { scanType: args.scanType } : {}),
+    ...(args.modelUsed ? { modelUsed: args.modelUsed } : {}),
     findings: { create: args.findingsToPersist.map(findingCreateInput) },
   };
 }

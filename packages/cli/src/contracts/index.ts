@@ -1523,11 +1523,14 @@ export interface YamlValidationError {
 }
 
 export type YamlMinSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+export type YamlBlockingSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "NONE";
 
 export interface NormalizedSecureFlowYamlConfig {
   version: 1;
   ignore: string[];
   minSeverity?: YamlMinSeverity | undefined;
+  /** Minimum severity that blocks the PR check (from `minBlockingSeverity`, `blockingSeverity`, or `blockOn`). */
+  minBlockingSeverity?: YamlBlockingSeverity | undefined;
   /** Per-policy overrides mapped by identifier -> enabled (`true`) or disabled (`false`). */
   policyOverrides: Record<string, boolean>;
 }
@@ -1582,6 +1585,7 @@ const yamlGlobSchema = z
   });
 
 const VALID_SEVERITIES = new Set(["CRITICAL", "HIGH", "MEDIUM", "LOW"]);
+const VALID_BLOCKING_SEVERITIES = new Set(["CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"]);
 
 const yamlSeveritySchema = z
   .string({
@@ -1590,6 +1594,15 @@ const yamlSeveritySchema = z
   .transform((val) => val.trim().toUpperCase())
   .refine((val): val is YamlMinSeverity => VALID_SEVERITIES.has(val), {
     message: "Invalid minSeverity; expected one of CRITICAL, HIGH, MEDIUM, or LOW",
+  });
+
+const yamlBlockingSeveritySchema = z
+  .string({
+    message: "minBlockingSeverity must be one of CRITICAL, HIGH, MEDIUM, LOW, or NONE",
+  })
+  .transform((val) => val.trim().toUpperCase())
+  .refine((val): val is YamlBlockingSeverity => VALID_BLOCKING_SEVERITIES.has(val), {
+    message: "Invalid blocking severity; expected one of CRITICAL, HIGH, MEDIUM, LOW, or NONE",
   });
 
 const policyOverrideEntrySchema = z.union([
@@ -1629,6 +1642,9 @@ export const secureFlowYamlSchema = z
       .array(yamlGlobSchema, { message: "'ignorePaths' must be an array of glob strings" })
       .optional(),
     minSeverity: yamlSeveritySchema.optional(),
+    minBlockingSeverity: yamlBlockingSeveritySchema.optional(),
+    blockingSeverity: yamlBlockingSeveritySchema.optional(),
+    blockOn: yamlBlockingSeveritySchema.optional(),
     policies: z
       .union([
         policyListOverridesSchema,
@@ -2108,7 +2124,14 @@ function parseYamlDocument(content: string): {
 function classifyZodIssueCode(issue: z.core.$ZodIssue): YamlValidationErrorCode {
   if (issue.code === "unrecognized_keys") return "UNKNOWN_KEY";
   const joined = issue.path.map(String).join(".");
-  if (joined === "minSeverity") return "INVALID_SEVERITY";
+  if (
+    joined === "minSeverity" ||
+    joined === "minBlockingSeverity" ||
+    joined === "blockingSeverity" ||
+    joined === "blockOn"
+  ) {
+    return "INVALID_SEVERITY";
+  }
   if (joined.startsWith("ignore.") || joined.startsWith("ignorePaths.")) return "INVALID_GLOB";
   return "INVALID_TYPE";
 }
@@ -2149,10 +2172,16 @@ function normalizeParsedYamlConfig(
     }
   }
 
+  const resolvedMinBlockingSeverity =
+    parsed.minBlockingSeverity ?? parsed.blockingSeverity ?? parsed.blockOn;
+
   return {
     version: 1,
     ignore: Array.from(ignoreSet),
     ...(parsed.minSeverity !== undefined ? { minSeverity: parsed.minSeverity } : {}),
+    ...(resolvedMinBlockingSeverity !== undefined
+      ? { minBlockingSeverity: resolvedMinBlockingSeverity }
+      : {}),
     policyOverrides,
   };
 }
