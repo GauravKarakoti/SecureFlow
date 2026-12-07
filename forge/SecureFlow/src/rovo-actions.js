@@ -631,12 +631,41 @@ export async function queryTeamworkContext(event, deps = {}) {
             ? `ari:cloud:confluence::page/${graphContext.confluencePage.id}`
             : null);
 
+    const initialJiraIssues = graphContext.jiraIssue
+      ? [graphContext.jiraIssue, ...(graphContext.relatedIssues ?? [])]
+      : (graphContext.relatedIssues ?? []);
+
     let fallbackGraph = { available: graphContext.status === "ok", edges: [], note: null };
     const ranCuratedGraph =
       Array.isArray(graphContext.diagnostics?.sourcesQueried) &&
       graphContext.diagnostics.sourcesQueried.includes("teamwork_graph_curated_issue");
     if (includeGraphRelations && !ranCuratedGraph) {
-      fallbackGraph = await queryTeamworkGraphRelations(entityRef, { resolvedAri, forgeApi });
+      try {
+        fallbackGraph = await queryTeamworkGraphRelations(entityRef, { resolvedAri, forgeApi });
+      } catch (graphErr) {
+        if (!(graphErr instanceof AtlassianApiError)) {
+          throw graphErr;
+        }
+        if (initialJiraIssues.length === 0) {
+          throw graphErr;
+        }
+        fallbackGraph = { available: false, edges: [], note: graphErr.message };
+        if (graphErr instanceof RateLimitError) {
+          graphContext.diagnostics.rateLimited = true;
+          graphContext.diagnostics.retryAfterSeconds =
+            graphContext.diagnostics.retryAfterSeconds ?? graphErr.retryAfterSeconds ?? 5;
+        } else if (graphErr.status === 403) {
+          graphContext.diagnostics.missingScopes.push("read:graph:issue:jira");
+        }
+      }
+      if (!fallbackGraph.available && fallbackGraph.note) {
+        graphContext.diagnostics.partialFailures = Array.from(
+          new Set([...(graphContext.diagnostics.partialFailures ?? []), fallbackGraph.note]),
+        );
+        if (graphContext.status === "empty" || graphContext.status === "ok") {
+          graphContext.status = initialJiraIssues.length > 0 ? "partial" : "error";
+        }
+      }
     }
 
     let confluencePages = [];
@@ -651,9 +680,7 @@ export async function queryTeamworkContext(event, deps = {}) {
       }
     }
 
-    const jiraIssues = graphContext.jiraIssue
-      ? [graphContext.jiraIssue, ...(graphContext.relatedIssues ?? [])]
-      : (graphContext.relatedIssues ?? []);
+    const jiraIssues = initialJiraIssues;
     const confluenceCount = Math.max(
       confluencePages.length,
       graphContext.decisionDocs?.length ?? 0,
@@ -927,9 +954,19 @@ export async function evaluateReleaseReadiness(event, deps = {}) {
       riskScore += 15;
     }
 
-    if (!graphContext.ok) {
+    const graphDiagnostics = graphContext.teamworkGraph?.diagnostics ?? {};
+    const graphDegraded =
+      !graphContext.ok ||
+      ["rate_limited", "permission_denied", "partial", "error"].includes(graphContext.status) ||
+      Boolean(graphDiagnostics.rateLimited) ||
+      (Array.isArray(graphDiagnostics.partialFailures) &&
+        graphDiagnostics.partialFailures.length > 0) ||
+      (Array.isArray(graphDiagnostics.missingScopes) && graphDiagnostics.missingScopes.length > 0);
+    if (graphDegraded) {
+      const detail =
+        graphContext.error || graphDiagnostics.partialFailures?.[0] || graphContext.contextSummary;
       warnings.push(
-        `Teamwork Graph correlation incomplete (${graphContext.errorCode ?? graphContext.status ?? "ERROR"}): ${graphContext.error ?? graphContext.contextSummary}`,
+        `Teamwork Graph correlation incomplete (${graphContext.errorCode ?? graphContext.status ?? "ERROR"}): ${detail}`,
       );
       riskScore += 35;
     }
