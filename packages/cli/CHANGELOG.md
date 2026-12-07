@@ -1,5 +1,42 @@
 # secureflow-cli
 
+## 3.26.0
+
+### Minor Changes
+
+- 05d374e: Add shared Zod request schemas (`src/lib/validation/schemas.ts`) and unified multi-source validation (`validateRequest` in `src/lib/middleware/validate.ts`) returning standard HTTP `400 BAD_REQUEST` errors with field-level `details` across migrated public API routes, with consistent strict unknown-field handling documented in `docs/api.md` (#2546).
+- adcf691: Add deterministic hunk-hash cache and incremental diff change detector (`src/lib/armor/hunk-cache.ts`) wired into `src/lib/armor/diff.ts`.
+- 9dcd9ed: Add deterministic CWE-to-OWASP Top 10 and MITRE ATT&CK taxonomy enricher (`src/lib/armor/taxonomy-enricher.ts`) wired into `src/lib/cwe.ts`.
+- 382b224: Record `affectedCount` / `skippedCount` and a `BULK_FINDING_TRIAGE` summary entry in Vault Logs (`AuditLog`), enforce per-repository RBAC permissions in `setFindingStatuses`, and improve keyboard & screen reader accessibility for bulk finding selection and triage actions (`#2549`).
+- 5415f12: Add `secureflow completion <bash|zsh|fish>` command generating shell completion scripts for all registered commands, subcommands, and flags, and document per-shell installation in `packages/cli/README.md`.
+- 3e9bac9: Add a per-user `prCommentFormat` setting (`"detailed"` [default] or `"compact"`) persisted on `User` and configurable in Dashboard Settings. In compact mode, SecureFlow skips inline code-suggestion review comments and posts a concise summary comment with severity counts, top finding, and a dashboard link without code snippets.
+- 9ac74b8: Manage Groq scan fallback chains via a centralized model catalog, programmatic overrides, and availability-aware routing (instead of fallback environment variables), validate Groq `AI_MODEL` names, and record `ScanResult.modelUsed` on completed scans (#2494).
+- 390fa24: Record first-seen and last-seen commit metadata per finding fingerprint and reopen resolved findings that reappear on later pushes
+- 9454938: Add deterministic PR sticky-comment severity renderer and 64KB size-budgeter (`src/lib/github/comment-budgeter.ts`) wired into `src/lib/github/sticky-comment.ts`.
+- 22dc87e: Handle `SIGTERM`/`SIGINT` in the server entrypoint (`instrumentation.ts` + `src/lib/server/shutdown.ts`): reject new webhooks and `/api/ready` with `503` (`Retry-After: 30`), wait for running scans up to configurable `SHUTDOWN_GRACE_PERIOD_MS`, and mark unfinished Check Runs (`conclusion: "failure"`) and `ScanJob` rows as failed so no scan stays stuck in-progress (#2547).
+- cc99668: Enforce custom policy name uniqueness (case-insensitive) and explicit server-side max-length limits (`POLICY_NAME_MAX_LENGTH=128`, `POLICY_DESCRIPTION_MAX_LENGTH=4096`) in `createPolicy`/`editPolicy`, returning structured `fieldErrors` displayed inline next to each relevant field in `PolicyCreateModal` and `PolicyEditModal`.
+- 5544eae: Record per-stage scan durations (`diffFetchMs`, `llmMs`, `postingMs`, `totalMs`) in `ScanResult.gateConfig.stageTimings`, extract them via `src/lib/scans/stage-timings.ts`, and display scan history with empty state and stage timings on `/dashboard/pull-requests/[id]` (`#2550`).
+- ef28614: Create a `queued` GitHub Check Run upon webhook acceptance, update it through `in_progress` scan stages with rate-limit backoff/debouncing, and conclude with clear messages on completion, failure, or timeout (#2553).
+- 5ae9f44: Add deterministic recorded-response prompt precision/recall evaluator (`scripts/eval-prompts.ts` and `src/lib/armor/prompt-eval.ts`) with per-category metrics, synthetic secret validation, CI workflow integration, and documented manual live mode (`#2552`).
+- c33cc65: Add deterministic webhook scan job coalescer and stale-SHA supersede evaluator (`src/lib/queue/job-coalescer.ts`) wired into `src/lib/queue/webhook-scan-job.ts`.
+- 37fdccf: Add guard rails to AI remediation patch generation (#1709): secrets are masked and input size is bounded before anything reaches the provider, hostile code or descriptions and sensitive target paths (`.env`, CI, keys, VCS) fail closed without a model call, and generated patches are rejected unless they are a small single-file unified diff for the finding's own file (`src/lib/patch/remediation-guard.ts`).
+- 570dce3: Add deterministic Semver range matcher and dependency upgrade-path advisor (`src/lib/rules/semver-advisor.ts`) wired into `src/lib/rules/dependency-cve-rules.ts`.
+- ba66786: Store per-scan `startedAt`, `completedAt`, `durationMs`, and nullable provider-reported `promptTokens`, `completionTokens`, and `totalTokens` on `ScanResult` with a Prisma migration, surface scan duration and token usage on Scan Details (`/dashboard/scans/[id]`) and Analytics (`/dashboard/analytics`), and display missing usage as `"Unknown"` instead of `0` (#2544).
+- 8bf9e42: Add authenticated user-scoped SSE scan status stream (`/api/scans/stream`), worker lifecycle event publishing, and live dashboard updates with per-tab singleton connection management, exponential backoff reconnects, and manual refresh fallback (#2554).
+- 11659f7: Distinguish a secret removed from code from one confirmed rotated (#2466). A resolved SECRET finding now shows "Rotation pending" until a triager confirms rotation (who, when, and a redacted note, stored on `FindingTriage` and audit logged). Detecting the same fingerprint again reopens the finding and clears the confirmation, in both the queue worker and the scan engine.
+- 74293ae: Add automatic idle session timeout (`SESSION_IDLE_TIMEOUT_SECONDS` / `SESSION_IDLE_WARNING_SECONDS`) across dashboard routes with cross-tab activity synchronization and a keyboard-accessible warning countdown dialog.
+- 5de1c34: Integrate the in-memory Test Policy playground into the policy editor modal and enrich playground results with full finding fields (`confidence`, `confidenceReason`, `cwe`, `codeSnippet`, `remediation`).
+- b3ad404: Harden user privacy data export secret scrubbing (`SECRET` finding snippets, encrypted-at-rest fields, webhook query parameters, chat alert channels, suppression rules), complete `chatAlertChannel` transaction deletion cleanup, and add settings UI tests (`#2551`).
+- f5c877b: Add sanitized sample GitHub webhook JSON fixtures under `src/app/api/webhooks/github/__fixtures__/` (`pull_request` opened/synchronize/reopened/closed/unknown-action and `installation` created/deleted/unknown-action) along with a refresh README and route/worker fixture test suites.
+- c34abe6: Support configurable PR arrival rates in the k6 webhook load test (`load-tests/webhook.k6.js`), add a fail-safe `MOCK_LLM` mode with Docker Compose load-test override (`docker-compose.loadtest.yml`), and document baseline throughput results in `docs/load-testing.md` (#2548).
+- 8aab01e: feat(webhooks): support zero-downtime GitHub webhook secret rotation without additional environment variables via comma/newline-separated secret rings in `GITHUB_WEBHOOK_SECRET` / `GITHUB_WEBHOOK_SECRET_FILE`, automatic Redis grace-window syncing, constant-time multi-secret verification, and warn-level `previous` audit logging (#2504).
+
+### Patch Changes
+
+- dca1966: Document pinned base image digest updates in `Dockerfile`, strip static source maps before copying into `runner`, optimize non-root ownership and `--chmod=0755` `COPY` layers across `migrator` and `runner`, and exclude non-runtime directories/artifacts from `.dockerignore` (#2537).
+- d6dfe82: fix(cli): close secret-redaction gaps in report output (#2453). `--format json` now masks source lines and suppression justifications, SARIF masks suppression justifications and fix text, and the masker also covers encrypted, PGP and truncated private keys, Stripe webhook secrets, Slack app tokens and passwords inside URLs.
+- 6f6a4be: Add `scripts/backup.sh`, `scripts/restore.sh`, and `docs/backup-restore.md` (linked from `README.md`) covering Docker Compose and managed Postgres (Neon/Supabase) backups, credential-safe `pg_dump`/`pg_restore`, empty-database restores, and post-restore Prisma migration handling (#2536).
+
 ## 3.25.0
 
 ### Minor Changes
