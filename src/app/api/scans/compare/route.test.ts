@@ -45,7 +45,11 @@ describe("GET /api/scans/compare (#1923)", () => {
     const res = await GET(makeRequest("/api/scans/compare"));
     expect(res.status).toBe(400);
     const json = await res.json();
-    expect(json.error).toContain("required");
+    expect(json.success).toBe(false);
+    expect(json.error).toBe("BAD_REQUEST");
+    expect(json.message).toContain("required");
+    expect(Array.isArray(json.details)).toBe(true);
+    expect(json.details[0]).toMatchObject({ location: "query" });
   });
 
   it("returns 404 when pull request is not found", async () => {

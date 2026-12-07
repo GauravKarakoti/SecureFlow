@@ -3,6 +3,8 @@ import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { compareScans, type ComparableScanInput } from "@/lib/scans/comparison";
 import { computeDeterministicScanDiff } from "@/lib/scans/scan-diff";
+import { validateRequest } from "@/lib/middleware/validate";
+import { scansCompareQuerySchema } from "@/lib/validation/schemas";
 
 export const dynamic = "force-dynamic";
 
@@ -71,17 +73,11 @@ export async function GET(req: NextRequest) {
     }
     const userId = session.user.id;
 
-    const { searchParams } = new URL(req.url);
-    const pullRequestId = searchParams.get("pullRequestId")?.trim();
-    const baseScanId = searchParams.get("baseScanId")?.trim();
-    const targetScanId = searchParams.get("targetScanId")?.trim();
-
-    if (!pullRequestId && (!baseScanId || !targetScanId)) {
-      return NextResponse.json(
-        { error: "Either pullRequestId or both baseScanId and targetScanId are required" },
-        { status: 400 },
-      );
+    const validation = await validateRequest(req, { query: scansCompareQuerySchema });
+    if (!validation.ok) {
+      return validation.response;
     }
+    const { pullRequestId, baseScanId, targetScanId } = validation.data.query;
 
     // Branch A: Querying by pullRequestId
     if (pullRequestId) {
