@@ -1642,6 +1642,92 @@ export interface paths {
       };
     };
   };
+  "/api/baseline/rerun": {
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            repositoryId: string;
+            defaultBranch?: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              ok?: boolean;
+              scanResultId?: string;
+              status?: string;
+              scannedFiles?: number;
+              findingsFound?: number;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "404": {
+        };
+        "429": {
+        };
+      };
+    };
+  };
+  "/api/privacy/export": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              schemaVersion?: string;
+              exportedAt?: string;
+              userId?: string;
+            };
+          };
+        };
+        "401": {
+        };
+        "404": {
+        };
+        "429": {
+        };
+      };
+    };
+  };
+  "/api/privacy/account": {
+    "delete": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            confirmation: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              deleted?: boolean;
+              alreadyDeleted?: boolean;
+              tokensRevoked?: number;
+              repositoriesRemoved?: number;
+              auditEntriesAnonymized?: number;
+              externalOAuthRevoked?: boolean;
+              installationDisconnected?: boolean;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "429": {
+        };
+      };
+    };
+  };
 }
 
 export interface components {
@@ -1783,4 +1869,7 @@ export interface operations {
   "listApiTokens": paths["/api/tokens"]["get"];
   "createApiToken": paths["/api/tokens"]["post"];
   "bulkDismissFindings": paths["/api/findings/bulk-dismiss"]["post"];
+  "rerunBaselineScan": paths["/api/baseline/rerun"]["post"];
+  "exportPrivacyArchive": paths["/api/privacy/export"]["get"];
+  "deletePrivacyAccount": paths["/api/privacy/account"]["delete"];
 }
