@@ -119,6 +119,8 @@ export interface ScanReportSummaryInput {
   budgetNotice?: string | null;
   /** Files omitted from scanning due to size or timeout limits (#2140). */
   unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
+  /** Files explicitly excluded from scanning by `.secureflowignore` (#2499). */
+  excludedFiles?: readonly string[];
   /** Break-glass override banner details when a blocked gate is overridden (#2140). */
   override?: {
     isOverridden?: boolean;
@@ -212,6 +214,24 @@ export interface CleanScanCommentOptions {
   defaultSkippedCount?: number;
   coverageNotice?: string | null;
   unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
+  excludedFiles?: readonly string[];
+}
+
+/**
+ * Formats files excluded by `.secureflowignore` cleanly for PR comments (#2499).
+ */
+export function renderExcludedFilesSection(excludedFiles?: readonly string[]): string {
+  if (!excludedFiles || excludedFiles.length === 0) return "";
+
+  let section = `> 🙈 **${excludedFiles.length} file${excludedFiles.length === 1 ? "" : "s"} excluded** by \`.secureflowignore\`:\n`;
+  for (const filename of excludedFiles.slice(0, 25)) {
+    section += `> - ${toCodeSpan(filename)}\n`;
+  }
+  if (excludedFiles.length > 25) {
+    section += `> - *...and ${excludedFiles.length - 25} more excluded file(s)*\n`;
+  }
+  section += `\n`;
+  return section;
 }
 
 /**
@@ -271,6 +291,10 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
     ? `\n\n${renderUnscannedFilesSection(options.unscannedFiles).trimEnd()}`
     : "";
 
+  const excludedSection = options.excludedFiles?.length
+    ? `\n\n${renderExcludedFilesSection(options.excludedFiles).trimEnd()}`
+    : "";
+
   const summaryLine = options.unscannedFiles?.length
     ? `⚠️ **Partial scan completed:** No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed file(s), but **${options.unscannedFiles.length}** file(s) were skipped or truncated.`
     : `✅ Scan completed successfully. No vulnerabilities found in the **${options.analyzedFilesCount}** analyzed files.`;
@@ -280,6 +304,7 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
     formatScanMetadata({ commitSha: options.commitSha, scanTime: options.scanTime }) +
     summaryLine +
     unscannedSection +
+    excludedSection +
     dismissedNotice +
     ruleNotice +
     expiredNotice +
@@ -432,6 +457,7 @@ export function renderScanReportSummary({
   defaultSkippedCount = 0,
   budgetNotice,
   unscannedFiles = [],
+  excludedFiles = [],
   override,
   ownership,
   prAuthor,
@@ -467,6 +493,7 @@ export function renderScanReportSummary({
   });
 
   body += renderUnscannedFilesSection(unscannedFiles);
+  body += renderExcludedFilesSection(excludedFiles);
 
   if (defaultSkippedCount > 0) {
     body += `ℹ️ **${defaultSkippedCount} file${defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.\n\n`;

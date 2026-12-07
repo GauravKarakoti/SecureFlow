@@ -69,6 +69,7 @@ import {
   renderScanReportSummary,
   renderScanReportWithBaseOwners,
   renderCleanScanComment,
+  renderExcludedFilesSection,
   renderUnscannedFilesSection,
   loadPreviouslyNotifiedCriticalFingerprints,
   SECUREFLOW_COMMENT_MARKER,
@@ -1532,6 +1533,12 @@ export async function runPullRequestScan({
       Boolean((scanResult as any).timedOut) ||
       workerSkippedFiles.length > 0;
     const unscannedFilesList = workerSkippedFiles.length > 0 ? workerSkippedFiles : undefined;
+    const excludedFilesList = Array.from(
+      new Set([
+        ...((scanResult as { excludedFiles?: string[] }).excludedFiles ?? []),
+        ...(scanner.lastExcludedFiles ?? []),
+      ]),
+    );
 
     await withSpan(
       "check_run.update",
@@ -1649,6 +1656,7 @@ export async function runPullRequestScan({
         inlineCount: inlineComments.length,
         coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
         unscannedFiles: unscannedFilesList,
+        excludedFiles: excludedFilesList.length > 0 ? excludedFilesList : undefined,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
         rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         previouslyDismissedCount: suppressedFindings.length,
@@ -1769,6 +1777,10 @@ export async function runPullRequestScan({
         unscannedFilesList && unscannedFilesList.length > 0
           ? renderUnscannedFilesSection(unscannedFilesList).trimEnd()
           : null;
+      const excludedSummary =
+        excludedFilesList.length > 0
+          ? renderExcludedFilesSection(excludedFilesList).trimEnd()
+          : null;
 
       const yamlConfigErrorNotice =
         scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
@@ -1785,7 +1797,13 @@ export async function runPullRequestScan({
             ? `ℹ️ **${scanResult.defaultSkippedCount} file${scanResult.defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.`
             : undefined,
         coverageNotice:
-          [budgetNotice, coverageNotice, unscannedSummary, yamlConfigErrorNotice || null]
+          [
+            budgetNotice,
+            coverageNotice,
+            unscannedSummary,
+            excludedSummary,
+            yamlConfigErrorNotice || null,
+          ]
             .filter(Boolean)
             .join("\n\n") || undefined,
       });
@@ -1822,6 +1840,7 @@ export async function runPullRequestScan({
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         defaultSkippedCount: scanResult.defaultSkippedCount,
         unscannedFiles: unscannedFilesList,
+        excludedFiles: excludedFilesList.length > 0 ? excludedFilesList : undefined,
         // A clean result on a partial scan must say so — this is exactly the
         // case where silent truncation was most misleading.
         coverageNotice:
