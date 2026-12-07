@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import defaultPrisma from "@/lib/prisma";
+import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
 
 export const DEFAULT_SCAN_JOB_MAX_ATTEMPTS = 3;
 export const DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -254,6 +255,16 @@ export async function enqueueWebhookScanJob(
   const db = input.db ?? (defaultPrisma as unknown as ScanJobDbClient);
   const now = new Date((input.now ?? Date.now)());
   const target = extractWebhookCommitTarget(input.event, input.payload ?? null);
+
+  if (
+    target.commitKey &&
+    target.repositoryFullName &&
+    target.prNumber &&
+    target.headSha &&
+    !target.isRerun
+  ) {
+    await recordLatestPullRequestHead(target.repositoryFullName, target.prNumber, target.headSha);
+  }
 
   if (target.commitKey) {
     const dedupStatuses: WebhookScanJobStatus[] = target.isRerun

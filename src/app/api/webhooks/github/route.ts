@@ -28,6 +28,7 @@ import { env } from "@/lib/env";
 import prisma from "@/lib/prisma";
 import { withSpan, injectTraceContext } from "@/lib/tracing";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
 import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
 import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
 
@@ -532,6 +533,17 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       }
       if (action) {
         span.setAttribute("secureflow.action", action);
+      }
+      if (
+        event === "pull_request" &&
+        repo?.full_name &&
+        typeof pr?.number === "number" &&
+        typeof pr?.head?.sha === "string" &&
+        ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"].includes(
+          action,
+        )
+      ) {
+        await recordLatestPullRequestHead(repo.full_name, pr.number, pr.head.sha);
       }
     }
 
