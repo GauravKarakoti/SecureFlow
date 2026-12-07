@@ -1,16 +1,106 @@
 /** Shared by detection and cache identity; no provider clients are constructed here. */
 export const DEFAULT_SCAN_MODEL = "openai/gpt-oss-20b";
-export const SCAN_FALLBACK_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.6-27b"] as const;
+export const SCAN_FALLBACK_MODELS = [
+  "openai/gpt-oss-120b",
+  "qwen/qwen3.6-27b",
+  "llama-3.3-70b-versatile",
+] as const;
+
+/**
+ * In-code ordered fallback chains keyed by primary scan model (#2494).
+ * Managed centrally in application code rather than environment variables.
+ */
+export const SCAN_MODEL_FALLBACK_CATALOG: Readonly<Record<string, readonly string[]>> = {
+  "openai/gpt-oss-20b": ["openai/gpt-oss-120b", "qwen/qwen3.6-27b", "llama-3.3-70b-versatile"],
+  "openai/gpt-oss-120b": ["openai/gpt-oss-20b", "qwen/qwen3.6-27b", "llama-3.3-70b-versatile"],
+  "qwen/qwen3.6-27b": ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.3-70b-versatile"],
+  "llama-3.3-70b-versatile": ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.6-27b"],
+  "llama-3.1-8b-instant": ["openai/gpt-oss-20b", "llama-3.3-70b-versatile", "qwen/qwen3.6-27b"],
+};
+
+export const DEFAULT_MODEL_UNAVAILABLE_COOLDOWN_MS = 5 * 60_000;
+const unavailableModelUntil = new Map<string, number>();
+
 /** Bump whenever the scanner LLM system or user prompt semantics change (#2368). */
 export const SCANNER_PROMPT_VERSION = "2026-12-02.1";
 
-export function resolveScanModel(configured: string | undefined = process.env.AI_MODEL): string {
-  return configured?.trim() || DEFAULT_SCAN_MODEL;
+const VALID_GROQ_MODEL_NAME =
+  /^[a-z0-9](?:[a-z0-9._:-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._:-]*[a-z0-9])?)*$/i;
+
+/** Validate a Groq model identifier (no whitespace, empty segments, or URL schemes). */
+export function isValidGroqModelName(model: string): boolean {
+  const trimmed = model.trim();
+  if (!trimmed || trimmed.length > 128) return false;
+  if (/^https?:/i.test(trimmed)) return false;
+  return VALID_GROQ_MODEL_NAME.test(trimmed);
 }
 
-export function getScanModelChain(configured?: string): string[] {
-  const primary = resolveScanModel(configured);
-  return [primary, ...SCAN_FALLBACK_MODELS.filter((model) => model !== primary)];
+export function resolveScanModel(configured?: string): string {
+  if (configured !== undefined) {
+    return configured.trim() || DEFAULT_SCAN_MODEL;
+  }
+  return process.env.AI_MODEL?.trim() || DEFAULT_SCAN_MODEL;
+}
+
+export function resolveScanFallbackModels(
+  primary: string = resolveScanModel(),
+  explicitFallbacks?: readonly string[],
+): string[] {
+  const candidates =
+    explicitFallbacks !== undefined && explicitFallbacks.length > 0
+      ? explicitFallbacks
+      : (SCAN_MODEL_FALLBACK_CATALOG[primary] ?? SCAN_FALLBACK_MODELS);
+
+  const seen = new Set<string>([primary]);
+  const models: string[] = [];
+  for (const raw of candidates) {
+    const model = raw.trim();
+    if (model && !seen.has(model)) {
+      seen.add(model);
+      models.push(model);
+    }
+  }
+  return models;
+}
+
+export function markScanModelUnavailable(
+  model: string,
+  cooldownMs: number = DEFAULT_MODEL_UNAVAILABLE_COOLDOWN_MS,
+): void {
+  const trimmed = model.trim();
+  if (!trimmed || cooldownMs <= 0) return;
+  unavailableModelUntil.set(trimmed, Date.now() + cooldownMs);
+}
+
+export function getUnavailableScanModels(now: number = Date.now()): Set<string> {
+  const unavailable = new Set<string>();
+  for (const [model, until] of unavailableModelUntil.entries()) {
+    if (until > now) {
+      unavailable.add(model);
+    } else {
+      unavailableModelUntil.delete(model);
+    }
+  }
+  return unavailable;
+}
+
+export function resetUnavailableScanModels(): void {
+  unavailableModelUntil.clear();
+}
+
+export function getScanModelChain(
+  configuredPrimary?: string,
+  explicitFallbacks?: readonly string[],
+  unhealthyModels?: ReadonlySet<string>,
+): string[] {
+  const primary = resolveScanModel(configuredPrimary);
+  const fullChain = [primary, ...resolveScanFallbackModels(primary, explicitFallbacks)];
+  if (!unhealthyModels || unhealthyModels.size === 0) {
+    return fullChain;
+  }
+  const healthy = fullChain.filter((m) => !unhealthyModels.has(m));
+  const degraded = fullChain.filter((m) => unhealthyModels.has(m));
+  return [...healthy, ...degraded];
 }
 
 export const DEFAULT_DIFF_FILE_MAX_CHARS = 50_000;

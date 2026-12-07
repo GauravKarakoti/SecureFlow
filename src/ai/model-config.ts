@@ -13,6 +13,8 @@
  *   Values: HTTP/HTTPS endpoint URL (e.g. "http://localhost:11434/v1")
  */
 
+import { isValidGroqModelName } from "@/lib/scanner/detection-limits";
+
 /**
  * Normalizes an AI endpoint URL to guarantee a valid path (appends /v1 if no path).
  */
@@ -115,6 +117,12 @@ export function resolveAiConfig(
   }
 
   let model = rawExplicitModel?.trim();
+
+  if (provider === "groq" && model && !isValidGroqModelName(model)) {
+    throw new AiConfigError(
+      `Invalid AI_MODEL "${model}" for groq provider. Specify a valid model identifier or unset the variable to use the default.`,
+    );
+  }
 
   if (!model) {
     switch (provider) {

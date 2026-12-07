@@ -1493,6 +1493,10 @@ export async function runPullRequestScan({
             cacheHit: scanResult.reusedFromCache ?? false,
             cacheStatus: scanResult.reusedFromCache ? "reused from cache" : "fresh scan",
             trigger: isRerun ? "manual_rerun" : "webhook",
+            modelUsed:
+              (scanResult as { modelUsed?: string | null }).modelUsed ??
+              scanner.lastModelUsed ??
+              null,
           },
         }),
       });
@@ -1939,6 +1943,13 @@ export async function runPullRequestScan({
                 : {}),
               riskScore,
               policyDecision: normalizePolicyDecisionEnum(decision),
+              ...(((scanResult as { modelUsed?: string | null }).modelUsed ?? scanner.lastModelUsed)
+                ? {
+                    modelUsed:
+                      (scanResult as { modelUsed?: string | null }).modelUsed ??
+                      scanner.lastModelUsed,
+                  }
+                : {}),
               findings: {
                 create: findingsToPersist.map((f: any) => {
                   const encrypted = encryptFinding({

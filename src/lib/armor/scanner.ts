@@ -104,8 +104,14 @@ const groq = new Groq({
 import {
   DEFAULT_SCAN_MODEL,
   SCAN_FALLBACK_MODELS,
+  SCAN_MODEL_FALLBACK_CATALOG,
+  isValidGroqModelName,
   resolveScanModel,
+  resolveScanFallbackModels,
   getScanModelChain,
+  markScanModelUnavailable,
+  getUnavailableScanModels,
+  resetUnavailableScanModels,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
@@ -125,8 +131,14 @@ import {
 export {
   DEFAULT_SCAN_MODEL,
   SCAN_FALLBACK_MODELS,
+  SCAN_MODEL_FALLBACK_CATALOG,
+  isValidGroqModelName,
   resolveScanModel,
+  resolveScanFallbackModels,
   getScanModelChain,
+  markScanModelUnavailable,
+  getUnavailableScanModels,
+  resetUnavailableScanModels,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
@@ -148,6 +160,36 @@ export interface SkippedFile {
 const MAX_RETRY_WAIT_MS = 15_000;
 const MAX_SANITIZE_ITERATIONS = 5;
 const MAX_SANITIZED_LENGTH = 100_000;
+
+function isModelUnavailableError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as {
+    status?: number;
+    code?: string;
+    name?: string;
+    message?: string;
+  };
+  if (
+    err.status === 404 ||
+    err.status === 500 ||
+    err.status === 502 ||
+    err.status === 503 ||
+    err.status === 504
+  ) {
+    return true;
+  }
+  if (err.name === "APIConnectionError") return true;
+  const codeOrMessage = `${err.code ?? ""} ${err.message ?? ""}`.toLowerCase();
+  return (
+    codeOrMessage.includes("model_not_found") ||
+    codeOrMessage.includes("model_decommissioned") ||
+    codeOrMessage.includes("does not exist") ||
+    codeOrMessage.includes("unavailable") ||
+    codeOrMessage.includes("overloaded") ||
+    codeOrMessage.includes("econnrefused") ||
+    codeOrMessage.includes("enotfound")
+  );
+}
 
 import {
   IGNORED_EXTENSIONS,
@@ -426,6 +468,7 @@ export class ArmorIQScanner {
   public lastAnalyzedFiles: string[] = [];
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
+  public lastModelUsed: string | null = null;
   public lastTokenUsage: { promptTokens: number; completionTokens: number; totalTokens: number } = {
     promptTokens: 0,
     completionTokens: 0,
@@ -447,9 +490,12 @@ export class ArmorIQScanner {
       maxChunkChars?: number;
       maxChunkTokens?: number;
       concurrency?: number;
+      model?: string;
+      fallbackModels?: readonly string[];
     },
   ): Promise<ScanFinding[]> {
     this.lastTokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    this.lastModelUsed = null;
     this.lastExcludedFiles = [];
     const deterministicOnly = timeoutOptions?.deterministicOnly === true;
     const scanStartedAt = Date.now();
@@ -731,7 +777,11 @@ Format:
 
       let findings: ScanFinding[] = [];
       let success = false;
-      const modelChain = getScanModelChain();
+      const modelChain = getScanModelChain(
+        timeoutOptions?.model,
+        timeoutOptions?.fallbackModels,
+        getUnavailableScanModels(),
+      );
       let lastError: unknown = null;
 
       for (let modelIdx = 0; modelIdx < modelChain.length; modelIdx++) {
@@ -933,6 +983,7 @@ CRITICAL RULES:
               })),
               files,
             );
+            this.lastModelUsed = currentModel;
             success = true;
           } catch (error: unknown) {
             lastError = error;
@@ -1010,6 +1061,12 @@ CRITICAL RULES:
                 );
                 break;
               }
+            } else if (isModelUnavailableError(error) && modelIdx < modelChain.length - 1) {
+              markScanModelUnavailable(currentModel);
+              console.warn(
+                `🔄 Model [${currentModel}] is unavailable. Switching to fallback model [${modelChain[modelIdx + 1]}]...`,
+              );
+              break;
             } else {
               console.error(`❌ Consolidated scan failed completely:`, error);
               throw error;
