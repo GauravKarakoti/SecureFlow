@@ -31,6 +31,7 @@ import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/deli
 import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
 import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
 import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
+import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
 import { ensureWebhookQueuedCheckRun } from "@/lib/github/queued-check-run";
 import { parseIssueCommentRescanPayload } from "@/lib/github/rescan-command";
 
@@ -94,6 +95,10 @@ export async function handleBranchProtectionMutation(
 }
 
 const handler = withErrorHandler(async function POST(req: NextRequest) {
+  if (isServerShuttingDown()) {
+    return webhookShuttingDownResponse();
+  }
+
   // 1. Resolve delivery and correlation IDs first (#1537)
   const rawDeliveryId = req.headers.get("x-github-delivery");
   const deliveryId = normalizeDeliveryId(rawDeliveryId);

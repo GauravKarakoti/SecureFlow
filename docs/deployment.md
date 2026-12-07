@@ -229,34 +229,36 @@ helm upgrade --install secureflow ./helm/secureflow -f production-values.yaml
 
 For step-by-step instructions on applying database migrations, pulling updated container images, verifying `/api/health` and `/api/version`, and rolling back safely in production, see the **[Safe Upgrade Guide](./upgrade.md)**.
 
-## 7. Worker Graceful Shutdown & Kubernetes Lifecycle
+## 7. Server & Worker Graceful Shutdown & Kubernetes Lifecycle (#1894, #2547)
 
-During deployments, horizontal pod autoscaling scale-down, or Kubernetes node drains, queue worker pods receive a termination sequence:
+During deployments, horizontal pod autoscaling scale-down, or Kubernetes node drains, both the Next.js server (`entrypoint.sh` running `exec node server.js` as PID 1 + `instrumentation.ts`) and queue worker pods (`scripts/start-worker.ts`) handle `SIGTERM` and `SIGINT` gracefully:
 
 1. **PreStop Hook (`sleep 2`)**:
-   Allows Kubernetes `kube-proxy` and ingress controllers to remove the terminating worker pod's endpoints from traffic routing before application shutdown begins.
+   Allows Kubernetes `kube-proxy` and ingress controllers to remove the terminating pod's endpoints from traffic routing before application shutdown begins.
 
-2. **SIGTERM Signal & Graceful Worker Shutdown**:
-   Upon receiving `SIGTERM` or `SIGINT`, the SecureFlow worker immediately:
-   - Stops pulling new jobs from BullMQ queues.
-   - Waits for active in-flight scans to finish within a configurable grace period (`WORKER_SHUTDOWN_TIMEOUT_MS`, default: **25 seconds**).
+2. **SIGTERM Signal & Immediate `503` Draining**:
+   Upon receiving `SIGTERM` or `SIGINT`:
+   - **Web Server (`src/lib/server/shutdown.ts`)**: Immediately flags the instance as shutting down. Inbound webhook routes (`/api/webhooks/github`, `/api/webhooks/gitlab`, `/api/webhooks/bitbucket`, `/api/webhooks`, `/api/webhooks/generic`) immediately respond with **`503 Service Unavailable`** (`Retry-After: 30`) so GitHub and callers retry deliveries on healthy instances, and `GET /api/ready` returns `503` (`status: "shutting_down"`).
+   - **Workers (`src/lib/queue/shutdown.ts`)**: Pause BullMQ workers to stop pulling new jobs from Redis queues.
+   - **Configurable Grace Period**: Waits for running in-flight scans to finish within `SHUTDOWN_GRACE_PERIOD_MS` / `SERVER_SHUTDOWN_TIMEOUT_MS` / `WORKER_SHUTDOWN_TIMEOUT_MS` (default: **25 seconds**).
 
-3. **Interrupted Scan Recovery**:
-   If an in-flight scan cannot complete before the shutdown grace period expires:
-   - Its GitHub Check Run is immediately updated to `status: completed` and `conclusion: neutral` (or `cancelled`) with a clear explanatory notice, preventing PRs from becoming permanently stuck in "in progress".
-   - The distributed per-PR Redis lock is released.
-   - The job is re-queued with queue-level deduplication so another active worker can complete the scan without creating duplicate runs.
+3. **Unfinished Scan & Check Run Cleanup**:
+   If a running scan does not complete before the shutdown grace period expires:
+   - **Server Shutdown (`SIGTERM` timeout)**: Marks any unfinished in-flight scan's GitHub Check Run as `status: completed` and `conclusion: failure` with a clear shutdown message (via `postScanErrorCheckRun`), marks active `ScanJob` records as `FAILED`, and releases distributed per-PR Redis locks so scans are never left stuck as `in_progress`.
+   - **Worker Pool Recovery**: Re-queues interrupted BullMQ worker jobs and releases distributed locks so another active worker can pick them up cleanly.
 
 4. **Pod Termination Grace Period (`terminationGracePeriodSeconds: 35`)**:
-   Configured in `helm/secureflow/values.yaml` with a default of **35 seconds** (or higher in custom deployments), providing a 10-second buffer over the worker's 25-second internal grace period before Kubernetes issues `SIGKILL`.
+   Configured in `helm/secureflow/values.yaml` with a default of **35 seconds** (or higher in custom deployments), providing a 10-second buffer over the 25-second internal grace period before Kubernetes issues `SIGKILL`.
 
 ### Configuration Settings
 
-| Setting                                | Type    | Default                                       | Description                                                                                     |
-| -------------------------------------- | ------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `worker.terminationGracePeriodSeconds` | Integer | `35`                                          | Kubernetes pod termination grace period in seconds.                                             |
-| `worker.lifecycle.preStop`             | Object  | `exec: command: ["/bin/sh", "-c", "sleep 2"]` | Container lifecycle preStop command.                                                            |
-| `WORKER_SHUTDOWN_TIMEOUT_MS`           | Env Var | `25000`                                       | Worker internal grace period (ms) to wait for in-flight scans before handling interrupted jobs. |
+| Setting                                | Type    | Default                                       | Description                                                                                                          |
+| -------------------------------------- | ------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `SHUTDOWN_GRACE_PERIOD_MS`             | Env Var | `25000`                                       | Primary server graceful shutdown grace period (ms) to wait for running scans before marking unfinished scans failed. |
+| `SERVER_SHUTDOWN_TIMEOUT_MS`           | Env Var | `25000`                                       | Fallback server shutdown timeout (ms) when `SHUTDOWN_GRACE_PERIOD_MS` is unset.                                      |
+| `WORKER_SHUTDOWN_TIMEOUT_MS`           | Env Var | `25000`                                       | Worker internal grace period (ms) to wait for in-flight scans before handling interrupted jobs.                      |
+| `worker.terminationGracePeriodSeconds` | Integer | `35`                                          | Kubernetes pod termination grace period in seconds.                                                                  |
+| `worker.lifecycle.preStop`             | Object  | `exec: command: ["/bin/sh", "-c", "sleep 2"]` | Container lifecycle preStop command.                                                                                 |
 
 ---
 

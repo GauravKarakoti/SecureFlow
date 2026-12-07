@@ -351,6 +351,29 @@ describe("environment validation (src/lib/env.ts)", () => {
     });
   });
 
+  describe("Graceful shutdown timeout configuration (#2547)", () => {
+    it("accepts positive integer SHUTDOWN_GRACE_PERIOD_MS and WORKER_SHUTDOWN_TIMEOUT_MS", () => {
+      const result = validateEnv({
+        ...validEnv,
+        SHUTDOWN_GRACE_PERIOD_MS: "15000",
+        SERVER_SHUTDOWN_TIMEOUT_MS: "20000",
+        WORKER_SHUTDOWN_TIMEOUT_MS: "25000",
+      });
+      expect(result.SHUTDOWN_GRACE_PERIOD_MS).toBe("15000");
+      expect(result.SERVER_SHUTDOWN_TIMEOUT_MS).toBe("20000");
+      expect(result.WORKER_SHUTDOWN_TIMEOUT_MS).toBe("25000");
+    });
+
+    it("rejects non-positive SHUTDOWN_GRACE_PERIOD_MS", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          SHUTDOWN_GRACE_PERIOD_MS: "0",
+        }),
+      ).toThrowError(/SHUTDOWN_GRACE_PERIOD_MS must be a positive integer \(milliseconds\)/);
+    });
+  });
+
   describe("MOCK_LLM configuration (#2548)", () => {
     it("allows MOCK_LLM=true with placeholder GROQ_API_KEY and valid latency", () => {
       const result = validateEnv({

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveSecretValue } from "@/lib/secret-config";
+import { isServerShuttingDown } from "@/lib/server/shutdown";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +64,23 @@ async function checkDatabase(): Promise<boolean> {
  * Never exposes secrets, versions, hostnames, or connection strings.
  */
 export async function GET() {
+  if (isServerShuttingDown()) {
+    return NextResponse.json(
+      {
+        status: "shutting_down",
+        checks: {
+          server: "draining",
+        },
+      },
+      {
+        status: 503,
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
+      },
+    );
+  }
+
   const { envOk, hasDatabaseUrl } = checkRequiredEnv();
   const dbOk = hasDatabaseUrl ? await checkDatabase() : false;
   const ready = envOk && dbOk;
