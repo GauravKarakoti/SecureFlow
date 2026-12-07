@@ -19,6 +19,7 @@ import prisma from "@/lib/prisma";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
+import { renderExcludedFilesSection } from "@/lib/github/scan-report";
 import {
   upsertSecureFlowComment,
   SECUREFLOW_COMMENT_MARKER,
@@ -200,6 +201,7 @@ export interface ScanJobResult {
   verdict: string;
   findings: EnrichedScanFinding[];
   skippedFiles?: Array<{ filename: string; reason: string }>;
+  excludedFiles?: string[];
   reusedFromCache?: boolean;
   hunkHashes?: StoredHunkHashRecord[];
   cacheStats?: {
@@ -529,13 +531,23 @@ export async function processScanJob(
       repositoryGateConfig.policyScopes,
     ).policies;
 
-  const scannableFileChanges = fileChanges.filter(
-    (f) =>
-      Boolean(f.patch?.trim()) &&
-      !skippedByDefault.has(f.filename) &&
-      (exemptSecretFiles.has(f.filename) ||
-        ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions) === null),
-  );
+  const excludedFilesSet = new Set<string>();
+  const scannableFileChanges = fileChanges.filter((f) => {
+    if (!Boolean(f.patch?.trim()) || skippedByDefault.has(f.filename)) {
+      return false;
+    }
+    if (exemptSecretFiles.has(f.filename)) {
+      return true;
+    }
+    const reason = ignoreReasonFor(f.filename, compiledCustomIgnores, ignoreOptions);
+    if (reason !== null) {
+      if (reason === "custom") {
+        excludedFilesSet.add(f.filename);
+      }
+      return false;
+    }
+    return true;
+  });
 
   let hunkHashes: StoredHunkHashRecord[] = [];
   let cacheStats = {
@@ -757,6 +769,12 @@ export async function processScanJob(
 
             if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
               allSkippedFiles.push(...scanner.lastSkippedFiles);
+            }
+            const scannerExcluded = (scanner as { lastExcludedFiles?: string[] }).lastExcludedFiles;
+            if (Array.isArray(scannerExcluded)) {
+              for (const fn of scannerExcluded) {
+                excludedFilesSet.add(fn);
+              }
             }
             if (scanner.lastAnalyzedFiles && scanner.lastAnalyzedFiles.length > 0) {
               allAnalyzedFiles.push(...scanner.lastAnalyzedFiles);
@@ -1608,9 +1626,11 @@ export async function processScanJob(
       );
       const hiddenByConfidenceCount = enrichedFindings.length - visibleFindings.length;
 
+      const excludedFilesList = Array.from(excludedFilesSet);
       if (
         enrichedFindings.length > 0 ||
         allSkippedFiles.length > 0 ||
+        excludedFilesList.length > 0 ||
         expiredRules.length > 0 ||
         ruleSuppressedFindings.length > 0 ||
         analyzedFilesCount === 0 ||
@@ -1645,6 +1665,10 @@ export async function processScanJob(
 
         if (defaultSkippedCount > 0) {
           body += `ℹ️ **${defaultSkippedCount} file${defaultSkippedCount === 1 ? "" : "s"}** skipped by default ignore patterns.\n\n`;
+        }
+
+        if (excludedFilesList.length > 0) {
+          body += renderExcludedFilesSection(excludedFilesList);
         }
 
         if (hiddenByConfidenceCount > 0) {
@@ -2023,6 +2047,8 @@ export async function processScanJob(
     throw new ScanPersistenceError(persistenceError);
   }
 
+  const excludedFilesList = Array.from(excludedFilesSet);
+
   return {
     scanJobId,
     scannedFiles: analyzedFilesCount,
@@ -2033,6 +2059,7 @@ export async function processScanJob(
     verdict: decision,
     findings: enrichedFindings,
     skippedFiles: allSkippedFiles,
+    ...(excludedFilesList.length > 0 ? { excludedFiles: excludedFilesList } : {}),
     isPartial: budgetExceeded || allSkippedFiles.length > 0,
     timedOut: budgetExceeded,
     deterministicOnly,

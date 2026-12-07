@@ -411,4 +411,25 @@ describe("renderScanReportSummary", () => {
     expect(body).toContain("`src/huge.ts` (oversized)");
     expect(body).toContain("`src/partial.ts` (truncated)");
   });
+
+  it("lists .secureflowignore-excluded files in both finding and clean PR comments (#2499)", () => {
+    const withFindings = renderScanReportSummary({
+      findings: [finding()],
+      totalFindings: 1,
+      inlineCount: 0,
+      excludedFiles: ["fixtures/sample.ts", "vendor/legacy.js"],
+    });
+    expect(withFindings).toContain("2 files excluded");
+    expect(withFindings).toContain(".secureflowignore");
+    expect(withFindings).toContain("`fixtures/sample.ts`");
+    expect(withFindings).toContain("`vendor/legacy.js`");
+
+    const clean = renderCleanScanComment({
+      analyzedFilesCount: 2,
+      excludedFiles: ["generated/schema.ts"],
+    });
+    expect(clean).toContain("Scan completed successfully");
+    expect(clean).toContain("1 file excluded");
+    expect(clean).toContain("`generated/schema.ts`");
+  });
 });
