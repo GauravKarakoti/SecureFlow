@@ -299,15 +299,23 @@ model ScanResult {
   headSha        String?
   gateConfig     Json?
   hunkHashes     Json?
-  riskScore      Int
-  policyDecision PolicyDecision @default(REVIEW)
-  scanType       String         @default("PR")
-  createdAt      DateTime       @default(now())
+  riskScore        Int
+  policyDecision   PolicyDecision @default(REVIEW)
+  scanType         String         @default("PR")
+  startedAt        DateTime?
+  completedAt      DateTime?
+  durationMs       Int?
+  promptTokens     Int?
+  completionTokens Int?
+  totalTokens      Int?
+  modelUsed      String?
+  createdAt        DateTime       @default(now())
 
   @@index([pullRequestId])
   @@index([pullRequestId, createdAt(sort: Desc)])
   @@index([policyDecision])
   @@index([createdAt(sort: Desc)])
+  @@index([completedAt])
   @@index([pullRequestId, policyDecision])
   @@index([riskScore])
   @@index([policyDecision, createdAt(sort: Desc)])
@@ -468,10 +476,17 @@ model FindingTriage {
   assigneeId        String?
   assignee          User?               @relation("FindingTriageAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   note              String?
-  resolvedById      String?
-  resolvedAt        DateTime?
-  resolvedCommitSha String?
-  expiresAt         DateTime?
+  resolvedById       String?
+  resolvedAt         DateTime?
+  resolvedCommitSha  String?
+  firstSeenCommitSha String?
+  lastSeenCommitSha  String?
+  firstSeenAt        DateTime?
+  lastSeenAt         DateTime?
+  rotationConfirmedAt   DateTime?
+  rotationConfirmedById String?
+  rotationNote          String?
+  expiresAt          DateTime?
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 

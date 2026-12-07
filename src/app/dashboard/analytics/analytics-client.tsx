@@ -55,6 +55,7 @@ import {
 } from "recharts";
 import { ANALYTICS_RANGES, DEFAULT_ANALYTICS_RANGE } from "@/lib/analytics/range";
 import { useTranslations } from "@/components/i18n-provider";
+import { formatScanDuration, formatTokenCount } from "@/lib/scans/telemetry";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -112,6 +113,13 @@ interface AnalyticsSummary {
   avgResolutionTime?: string | null;
   /** Count of resolved findings. */
   resolvedFindings?: number;
+  /** Aggregated scan duration & LLM token usage (#2544). */
+  avgScanDurationMs?: number | null;
+  totalPromptTokens?: number | null;
+  totalCompletionTokens?: number | null;
+  totalTokensUsed?: number | null;
+  scansWithDuration?: number;
+  scansWithTokenUsage?: number;
 }
 
 interface AnalyticsClientProps {
@@ -415,6 +423,37 @@ export default function AnalyticsClient({
               title="Avg Resolution"
               value={summary.avgResolutionTime ?? "N/A"}
               icon={<Clock className="w-5 h-5 text-emerald-400" />}
+              color="green"
+            />
+          </div>
+
+          {/* Aggregated Scan Duration & LLM Token Usage (#2544) */}
+          <div
+            data-testid="aggregated-scan-telemetry"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+          >
+            <SummaryCard
+              title="Avg Scan Duration"
+              value={formatScanDuration(summary.avgScanDurationMs)}
+              icon={<Clock className="w-5 h-5 text-cyan-400" />}
+              color="blue"
+            />
+            <SummaryCard
+              title="Total Tokens Used"
+              value={formatTokenCount(summary.totalTokensUsed)}
+              icon={<Layers className="w-5 h-5 text-violet-400" />}
+              color="primary"
+            />
+            <SummaryCard
+              title="Prompt Tokens"
+              value={formatTokenCount(summary.totalPromptTokens)}
+              icon={<Activity className="w-5 h-5 text-blue-400" />}
+              color="blue"
+            />
+            <SummaryCard
+              title="Completion Tokens"
+              value={formatTokenCount(summary.totalCompletionTokens)}
+              icon={<Activity className="w-5 h-5 text-emerald-400" />}
               color="green"
             />
           </div>

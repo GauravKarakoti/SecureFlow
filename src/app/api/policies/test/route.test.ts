@@ -303,4 +303,59 @@ describe("POST /api/policies/test", () => {
       [],
     );
   });
+
+  it("returns full finding fields (confidence, cwe, codeSnippet, remediation) with secret masking and persisted/githubPosted false", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    mockAuth.mockResolvedValueOnce({ user: { id: "user-123" } });
+    mockScannerScanPullRequest.mockResolvedValueOnce([
+      {
+        type: "Vulnerability",
+        severity: "CRITICAL",
+        confidence: "HIGH",
+        confidenceReason: "Direct template interpolation into SQL query",
+        description: "Unsanitized user input passed to raw SQL query",
+        explanation: "Attacker-controlled email parameter reaches db.$queryRawUnsafe",
+        remediation: "Use parameterized Prisma.sql tagged template queries instead.",
+        codeSnippet:
+          "const rows = await db.$queryRawUnsafe(`SELECT * FROM users WHERE email = '${email}'`);",
+        cwe: "CWE-89",
+        fileLocation: "src/users.ts",
+        lineStart: 14,
+        lineEnd: 16,
+      },
+    ]);
+
+    const res = await POST(
+      createRequest({
+        snippet:
+          "const rows = await db.$queryRawUnsafe(`SELECT * FROM users WHERE email = '${email}'`);",
+        policyDescription: "Disallow raw SQL string interpolation",
+        filename: "src/users.ts",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.persisted).toBe(false);
+    expect(json.githubPosted).toBe(false);
+    expect(json.findingsCount).toBe(1);
+    expect(json.findings[0]).toEqual({
+      type: "Vulnerability",
+      severity: "CRITICAL",
+      confidence: "HIGH",
+      confidenceReason: "Direct template interpolation into SQL query",
+      description: "Unsanitized user input passed to raw SQL query",
+      explanation: "Attacker-controlled email parameter reaches db.$queryRawUnsafe",
+      remediation: "Use parameterized Prisma.sql tagged template queries instead.",
+      codeSnippet:
+        "const rows = await db.$queryRawUnsafe(`SELECT * FROM users WHERE email = '${email}'`);",
+      cwe: "CWE-89",
+      fileLocation: "src/users.ts",
+      lineStart: 14,
+      lineEnd: 16,
+    });
+    expect(mockPrisma.finding.create).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
 });

@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import defaultPrisma from "@/lib/prisma";
 import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
+import { evaluateScanJobCoalescing } from "./job-coalescer";
+export { evaluateScanJobCoalescing } from "./job-coalescer";
 
 export const DEFAULT_SCAN_JOB_MAX_ATTEMPTS = 3;
 export const DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -295,11 +297,23 @@ export async function enqueueWebhookScanJob(
     });
 
     if (existingForCommit) {
-      return {
-        scanJob: existingForCommit,
-        created: false,
-        commitDeduplicated: true,
-      };
+      const coalesced = evaluateScanJobCoalescing(target, [
+        {
+          id: existingForCommit.id,
+          repositoryFullName: existingForCommit.repositoryFullName,
+          prNumber: existingForCommit.prNumber,
+          headSha: existingForCommit.headSha,
+          status: existingForCommit.status,
+          queuedAtMs: existingForCommit.queuedAt?.getTime(),
+        },
+      ]);
+      if (coalesced.decision === "COALESCE_EXISTING" || !target.isRerun) {
+        return {
+          scanJob: existingForCommit,
+          created: false,
+          commitDeduplicated: true,
+        };
+      }
     }
   }
 

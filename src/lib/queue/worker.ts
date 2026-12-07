@@ -5,6 +5,10 @@ import {
   postScanErrorCheckRun,
   postScanCancelledCheckRun,
   postScanSkippedCheckRun,
+  postScanTimeoutCheckRun,
+  createCheckRunStageTracker,
+  isTimeoutCheckRunError,
+  type CheckRunStageTracker,
 } from "../scanner/check-run";
 import { getZeroScanReason, formatZeroScanComment } from "@/lib/scanner/zero-scan";
 import {
@@ -56,7 +60,8 @@ import {
   findMatchingSkipLabel,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
-import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
+import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { formatAppliedScopesSection } from "@/lib/scanner/policy-scopes";
 import type { IgnoreConfigClient } from "@/lib/scanner/ignore-config";
@@ -96,6 +101,7 @@ import {
 import prisma from "@/lib/prisma";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { isSecureFlowCheckRun, isSecureFlowCheckSuite } from "@/lib/github/webhook-verification";
+import { computeScanDurationMs, normalizeTokenUsageFields } from "@/lib/scans/telemetry";
 import { releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
 import { handlePullRequestSynchronize } from "@/lib/sbom/pull-request-manifests";
 import {
@@ -117,6 +123,7 @@ import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
 import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
 import { publishVoiceAlert } from "@/lib/voice-alert-events";
+import { publishScanStatusEvent } from "@/lib/scan-status-events";
 import {
   dispatchOutboundWebhooksForUser,
   buildScanCompletedPayload,
@@ -629,6 +636,7 @@ export async function runPullRequestScan({
   dbPrId?: string;
   superseded?: boolean;
 }> {
+  const scanStartedAt = new Date();
   let dbRepoId: string | undefined;
   let dbPrId: string | undefined;
   const expectedHeadSha =
@@ -700,6 +708,7 @@ export async function runPullRequestScan({
   const scanTrackingId = `pr-scan:${repository.full_name}:${pullRequest.number}:${deliveryId || job.id || Date.now()}`;
   const inFlightScan: ActiveScan = {
     id: scanTrackingId,
+    scanJobId: (job.data as any)?.scanJobId,
     job,
     repositoryFullName: repository.full_name,
     owner:
@@ -735,9 +744,37 @@ export async function runPullRequestScan({
         });
       }
     },
+    failCheckRun: async (reason) => {
+      try {
+        const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+        const appClient = new App({
+          appId,
+          privateKey,
+          ...(customOctokit ? { Octokit: customOctokit } : {}),
+        });
+        const octokitInst = await appClient.getInstallationOctokit(Number(installation.id));
+        await postScanErrorCheckRun(octokitInst as any, {
+          owner: repository.owner.login,
+          repo: repository.name,
+          headSha: pullRequest.head?.sha,
+          checkRunId: inFlightScan.checkRunId,
+          reason,
+        });
+      } catch (err: any) {
+        log.error("[Worker] Failed to post failed check run during shutdown timeout:", {
+          error: err?.message || String(err),
+        });
+      }
+    },
     requeueJob: () => recoverActiveScanJob(job),
   };
   let releaseSlot: (() => Promise<void>) | null = null;
+  const scanPipelineStartedAt = Date.now();
+  let activeOctokit: any;
+  let activeCheckRunId: number | undefined = checkRunId;
+  let stageTracker: CheckRunStageTracker | undefined;
+  let scanUserId: string | undefined;
+  let scanStartedEmitted = false;
   try {
     if (installationId) {
       releaseSlot = await acquireInstallationScanSlot(installationId);
@@ -830,6 +867,20 @@ export async function runPullRequestScan({
       ...(customOctokit ? { Octokit: customOctokit } : {}),
     });
     const octokit = await appClient.getInstallationOctokit(installation.id);
+    activeOctokit = octokit;
+    stageTracker =
+      typeof createCheckRunStageTracker === "function"
+        ? createCheckRunStageTracker(octokit as any, {
+            owner: repository.owner.login,
+            repo: repository.name,
+            headSha: pullRequest.head?.sha,
+            checkRunId: activeCheckRunId,
+            onCheckRunId: (id) => {
+              activeCheckRunId = id;
+              inFlightScan.checkRunId = id;
+            },
+          })
+        : undefined;
     octokitRef = octokit;
     await assertLatestHead();
 
@@ -1110,11 +1161,28 @@ export async function runPullRequestScan({
           },
         }),
       });
+
+      scanUserId = userId;
+      scanStartedEmitted = true;
+      publishScanStatusEvent(userId, {
+        type: "STARTED",
+        repositoryId: dbRepo?.id ?? "",
+        repositoryFullName: repository.full_name,
+        prNumber: pullRequest.number,
+        pullRequestId: dbPrId ?? null,
+        prTitle: pullRequest.title ?? null,
+        status: "SCANNING",
+      }).catch(() => {});
+    }
+
+    if (stageTracker) {
+      await stageTracker.updateStage("fetching_diff", { force: true });
     }
 
     // Paginated: the endpoint defaults to 30 files per page, so an unpaginated
     // call left every file past the 30th unscanned while still reporting a
     // policy decision as though the whole PR had been reviewed.
+    const diffFetchStartedAt = Date.now();
     const pullRequestFilesResult = await withSpan(
       "diff.fetch",
       async (span) => {
@@ -1137,6 +1205,7 @@ export async function runPullRequestScan({
       },
       { parentContext },
     );
+    const diffFetchMs = Math.max(0, Date.now() - diffFetchStartedAt);
 
     const coverageNotice = formatCoverageNotice(pullRequestFilesResult);
     if (coverageNotice) {
@@ -1163,7 +1232,7 @@ export async function runPullRequestScan({
           span.setAttribute("secureflow.repository_id", repository.full_name);
           span.setAttribute("secureflow.pr_number", pullRequest.number);
           if (pullRequest.head?.sha) span.setAttribute("secureflow.head_sha", pullRequest.head.sha);
-          if (checkRunId) span.setAttribute("secureflow.check_run_id", checkRunId);
+          if (activeCheckRunId) span.setAttribute("secureflow.check_run_id", activeCheckRunId);
           span.setAttribute("secureflow.decision", "PASS");
           span.setAttribute("secureflow.findings_count", 0);
           span.setAttribute("secureflow.files_scanned", 0);
@@ -1179,10 +1248,11 @@ export async function runPullRequestScan({
             emptyReason: zeroReason,
             notice: combinedNotice,
             findings: [],
-            checkRunId,
+            checkRunId: activeCheckRunId,
           });
           const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;
           if (returnedRunId && typeof returnedRunId === "number") {
+            activeCheckRunId = returnedRunId;
             inFlightScan.checkRunId = returnedRunId;
           }
           return checkRunResult;
@@ -1246,6 +1316,19 @@ export async function runPullRequestScan({
         dbPrId = dbPr.id;
       }
 
+      if (userId) {
+        publishScanStatusEvent(userId, {
+          type: "COMPLETED",
+          repositoryId: dbRepo?.id ?? "",
+          repositoryFullName: repository.full_name,
+          prNumber: pullRequest.number,
+          pullRequestId: dbPrId ?? null,
+          prTitle: pullRequest.title ?? null,
+          status: normalizePrStatusEnum("PASS"),
+          findingsCount: 0,
+        }).catch(() => {});
+      }
+
       return { dbRepoId, dbPrId };
     }
 
@@ -1293,11 +1376,16 @@ export async function runPullRequestScan({
       deliveryId: deliveryId ?? null,
       skippedFiles: pullRequestFilesResult.unscannedFiles,
     };
+    if (stageTracker) {
+      await stageTracker.updateStage("analyzing", { filesCount: fileChanges.length, force: true });
+    }
+
     // Scanning only. This function posts its own check run and pull request
     // comment below, writes its own AuditLog row and creates its own
     // ScanResult, so letting the engine do the same would duplicate all four
     // (#747). It also requests the AI explanations itself, below, so the
     // engine must not request them first.
+    const scanExecuteStartedAt = Date.now();
     await assertLatestHead();
 
     const scanResult = await withSpan(
@@ -1323,6 +1411,7 @@ export async function runPullRequestScan({
       },
       { parentContext },
     );
+    const scanExecuteMs = Math.max(0, Date.now() - scanExecuteStartedAt);
     const findings = scanResult.findings;
 
     // Attach a stable content fingerprint to every finding so triage decisions
@@ -1399,6 +1488,7 @@ export async function runPullRequestScan({
     // spend) nor re-posted as a PR comment on every re-scan.
     // When monthly token budget is exhausted in deterministic-only mode (#2135),
     // skip AI explanation calls and retain masked deterministic descriptions/guidance.
+    const llmEnrichStartedAt = Date.now();
     await assertLatestHead();
     const enrichedFindings = deterministicOnlyMode
       ? activeFindings.map((finding: any) => ({
@@ -1456,6 +1546,7 @@ export async function runPullRequestScan({
     // can show dismissed items via the triage left-join. Dismissed findings
     // are stored as-is (no AI enrichment) — enrichment is reserved for the
     // active findings above.
+    const llmMs = scanExecuteMs + Math.max(0, Date.now() - llmEnrichStartedAt);
     const suppressedFindings = findings.filter((f: any) =>
       suppressedFingerprints.has(f.fingerprint),
     );
@@ -1492,6 +1583,10 @@ export async function runPullRequestScan({
             cacheHit: scanResult.reusedFromCache ?? false,
             cacheStatus: scanResult.reusedFromCache ? "reused from cache" : "fresh scan",
             trigger: isRerun ? "manual_rerun" : "webhook",
+            modelUsed:
+              (scanResult as { modelUsed?: string | null }).modelUsed ??
+              scanner.lastModelUsed ??
+              null,
           },
         }),
       });
@@ -1540,6 +1635,11 @@ export async function runPullRequestScan({
       ]),
     );
 
+    if (stageTracker) {
+      await stageTracker.updateStage("finalizing");
+    }
+
+    const postingStartedAt = Date.now();
     await withSpan(
       "check_run.update",
       async (span) => {
@@ -1547,7 +1647,7 @@ export async function runPullRequestScan({
         span.setAttribute("secureflow.repository_id", repository.full_name);
         span.setAttribute("secureflow.pr_number", pullRequest.number);
         if (pullRequest.head?.sha) span.setAttribute("secureflow.head_sha", pullRequest.head.sha);
-        if (checkRunId) span.setAttribute("secureflow.check_run_id", checkRunId);
+        if (activeCheckRunId) span.setAttribute("secureflow.check_run_id", activeCheckRunId);
         span.setAttribute("secureflow.decision", String(decision));
         span.setAttribute("secureflow.findings_count", activeFindings.length);
 
@@ -1564,13 +1664,14 @@ export async function runPullRequestScan({
           notice: combinedNotice,
           findings: enrichedFindings,
           commentableLinesByFile: commentableLines,
-          checkRunId,
+          checkRunId: activeCheckRunId,
           isPartial: isPartialScan,
           unscannedFiles: unscannedFilesList,
           conclusion: isPartialScan ? "neutral" : undefined,
         });
         const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;
         if (returnedRunId && typeof returnedRunId === "number") {
+          activeCheckRunId = returnedRunId;
           inFlightScan.checkRunId = returnedRunId;
         }
         return checkRunResult;
@@ -1865,6 +1966,8 @@ export async function runPullRequestScan({
       });
     }
 
+    const postingMs = Math.max(0, Date.now() - postingStartedAt);
+
     if (dbRepo) {
       await assertLatestHead();
       // Authorship is written on both halves. `create` is the obvious one;
@@ -1915,6 +2018,12 @@ export async function runPullRequestScan({
           span.setAttribute("secureflow.risk_score", riskScore);
           span.setAttribute("secureflow.policy_decision", normalizePolicyDecisionEnum(decision));
 
+          const stageTimings = {
+            diffFetchMs,
+            llmMs,
+            postingMs,
+            totalMs: Math.max(0, Date.now() - scanPipelineStartedAt),
+          };
           const scanGateConfig = isPartialScan
             ? {
                 ...gateConfig,
@@ -1923,9 +2032,17 @@ export async function runPullRequestScan({
                 skippedFiles: workerSkippedFiles.map((f: any) =>
                   typeof f === "string" ? f : f.filename,
                 ),
+                stageTimings,
               }
-            : gateConfig;
+            : {
+                ...gateConfig,
+                stageTimings,
+              };
 
+          assertExecution();
+          const scanCompletedAt = new Date();
+          const durationMs = computeScanDurationMs(scanStartedAt, scanCompletedAt);
+          const usageFields = normalizeTokenUsageFields(scanResult.tokensUsed);
           await assertLatestHead();
 
           return await prisma.scanResult.create({
@@ -1938,6 +2055,19 @@ export async function runPullRequestScan({
                 : {}),
               riskScore,
               policyDecision: normalizePolicyDecisionEnum(decision),
+              startedAt: scanStartedAt,
+              completedAt: scanCompletedAt,
+              durationMs,
+              promptTokens: usageFields.promptTokens,
+              completionTokens: usageFields.completionTokens,
+              totalTokens: usageFields.totalTokens,
+              ...(((scanResult as { modelUsed?: string | null }).modelUsed ?? scanner.lastModelUsed)
+                ? {
+                    modelUsed:
+                      (scanResult as { modelUsed?: string | null }).modelUsed ??
+                      scanner.lastModelUsed,
+                  }
+                : {}),
               findings: {
                 create: findingsToPersist.map((f: any) => {
                   const encrypted = encryptFinding({
@@ -1967,6 +2097,32 @@ export async function runPullRequestScan({
         },
         { parentContext },
       );
+
+      await syncFindingLifecycle({
+        repositoryId: (dbRepo?.id || repository.id).toString(),
+        pullRequestId: dbPr.id,
+        headSha: pullRequest.head?.sha,
+        currentFindings: findings,
+        userId,
+        repoFullName: repository.full_name,
+      }).catch((err: any) => {
+        log.warn(
+          `[WORKER] Failed to sync finding lifecycle: ${sanitize(err?.message || String(err))}`,
+        );
+      });
+
+      // A resolved secret that is detected again is open again, and any rotation
+      // confirmation no longer holds (#2466).
+      await reopenReintroducedSecrets({
+        repositoryId: (dbRepo?.id || repository.id).toString(),
+        currentFindings: findings,
+        userId,
+        repoFullName: repository.full_name,
+      }).catch((err: any) => {
+        log.warn(
+          `[WORKER] Failed to reopen reintroduced secrets: ${sanitize(err?.message || String(err))}`,
+        );
+      });
 
       // Auto-resolve open findings from earlier scans of this PR that are now gone (#1869)
       await autoResolveFixedFindings({
@@ -2137,6 +2293,19 @@ export async function runPullRequestScan({
           );
         }
       }
+
+      if (userId) {
+        publishScanStatusEvent(userId, {
+          type: "COMPLETED",
+          repositoryId: dbRepo.id,
+          repositoryFullName: repository.full_name,
+          prNumber: pullRequest.number,
+          pullRequestId: dbPr.id,
+          prTitle: dbPr.title ?? pullRequest.title ?? null,
+          status: normalizePrStatusEnum(decision),
+          findingsCount: enrichedFindings.length,
+        }).catch(() => {});
+      }
     }
 
     if (deliveryId) {
@@ -2150,6 +2319,14 @@ export async function runPullRequestScan({
       });
     }
   } catch (err: any) {
+    assertExecution();
+    if (
+      err instanceof DelayedError ||
+      err?.name === "ScanLeaseLostError" ||
+      err?.name === "ScanInterruptedError"
+    ) {
+      throw err;
+    }
     let activeErr = err;
     try {
       assertExecution();
@@ -2198,6 +2375,65 @@ export async function runPullRequestScan({
         reasonCode: WEBHOOK_REASON_CODES.SCAN_FAILED,
         error: err?.message || "Scan execution failed",
       });
+    }
+
+    const attemptsSoFar = (job?.attemptsMade ?? 0) + 1;
+    const maxAttempts = job?.opts?.attempts || 3;
+    const isFinalAttempt = attemptsSoFar >= maxAttempts || (!job?.opts && !job?.moveToDelayed);
+
+    const isRateLimitedErr =
+      typeof isGitHubApiRateLimitError === "function" && isGitHubApiRateLimitError(err);
+
+    if (activeOctokit && !isRateLimitedErr) {
+      if (isFinalAttempt) {
+        try {
+          if (
+            typeof isTimeoutCheckRunError === "function" &&
+            isTimeoutCheckRunError(err) &&
+            typeof postScanTimeoutCheckRun === "function"
+          ) {
+            await postScanTimeoutCheckRun(activeOctokit as any, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              headSha: pullRequest.head?.sha,
+              reason:
+                "The security scan timed out before completion. Push a new commit or click Re-run to try again.",
+              checkRunId: activeCheckRunId,
+            });
+          } else {
+            await postScanErrorCheckRun(activeOctokit as any, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              headSha: pullRequest.head?.sha,
+              reason:
+                "An internal error interrupted the scan. Re-run it by pushing a new commit or clicking Re-run.",
+              checkRunId: activeCheckRunId,
+            });
+          }
+          (err as any).__checkRunConcluded = true;
+        } catch (checkErr: any) {
+          log.warn("[Worker] Failed to conclude Check Run after scan error:", {
+            error: checkErr?.message ?? String(checkErr),
+          });
+        }
+      } else if (stageTracker && activeCheckRunId !== undefined) {
+        await stageTracker.updateStage("analyzing", {
+          title: "Scan interrupted — retrying",
+          summary: `Attempt ${attemptsSoFar}/${maxAttempts} encountered a transient error. Retrying scan automatically...`,
+        });
+      }
+    }
+    
+    if (scanStartedEmitted && scanUserId) {
+      publishScanStatusEvent(scanUserId, {
+        type: "FAILED",
+        repositoryId: dbRepoId ?? "",
+        repositoryFullName: repository.full_name,
+        prNumber: pullRequest.number,
+        pullRequestId: dbPrId ?? null,
+        prTitle: pullRequest.title ?? null,
+        status: "FAILED",
+      }).catch(() => {});
     }
     throw err;
   } finally {
@@ -2557,6 +2793,7 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
           correlationId,
           log,
           isRerun: false,
+          checkRunId: job.data?.checkRunId,
           parentContext,
         });
         if (resultIds.dbRepoId) dbRepoId = resultIds.dbRepoId;
@@ -2948,6 +3185,7 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
           notice,
           findings: findingsToReport,
           commentableLinesByFile: mergeGroupCommentableLines,
+          checkRunId: job.data?.checkRunId,
         });
 
         if (userId) {
@@ -3123,6 +3361,17 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
     if (deliveryId && !(err instanceof DelayedError)) {
       await releaseWebhookDelivery(deliveryId, { db: prisma as any });
     }
+    if (scanStartedEmitted && scanUserId) {
+      publishScanStatusEvent(scanUserId, {
+        type: "FAILED",
+        repositoryId: dbRepoId ?? "",
+        repositoryFullName: repository.full_name,
+        prNumber: pullRequest.number,
+        pullRequestId: dbPrId ?? null,
+        prTitle: pullRequest.title ?? null,
+        status: "FAILED",
+      }).catch(() => {});
+    }
     throw err;
   } finally {
     if (leaseHeartbeatTimer) {
@@ -3198,6 +3447,7 @@ export const worker: Worker<WebhookJobData> = isInlineWebhookWorkerEnabled()
 export async function postScanFailureCheck(
   data: WebhookJobData | undefined,
   correlationId?: string,
+  err?: unknown,
 ): Promise<void> {
   const effectiveCorrelationId = correlationId || data?.correlationId;
   const log = effectiveCorrelationId
@@ -3233,7 +3483,7 @@ export async function postScanFailureCheck(
     let ownerLogin: string | undefined;
     let repoName: string | undefined;
     let headSha: string | undefined;
-    let checkRunId: number | undefined;
+    let checkRunId: number | undefined = data.checkRunId;
 
     if (data.event === "pull_request") {
       const ctx = assertPullRequestContext(payload);
@@ -3294,14 +3544,29 @@ export async function postScanFailureCheck(
     });
     const octokit = await appClient.getInstallationOctokit(Number(installationId));
 
-    await postScanErrorCheckRun(octokit as any, {
-      owner: ownerLogin,
-      repo: repoName,
-      headSha,
-      reason:
-        "An internal error interrupted the scan. Re-run it by pushing a new commit or clicking Re-run.",
-      checkRunId,
-    });
+    if (
+      typeof isTimeoutCheckRunError === "function" &&
+      isTimeoutCheckRunError(err) &&
+      typeof postScanTimeoutCheckRun === "function"
+    ) {
+      await postScanTimeoutCheckRun(octokit as any, {
+        owner: ownerLogin,
+        repo: repoName,
+        headSha,
+        reason:
+          "The security scan timed out before completion. Re-run it by pushing a new commit or clicking Re-run.",
+        checkRunId,
+      });
+    } else {
+      await postScanErrorCheckRun(octokit as any, {
+        owner: ownerLogin,
+        repo: repoName,
+        headSha,
+        reason:
+          "An internal error interrupted the scan. Re-run it by pushing a new commit or clicking Re-run.",
+        checkRunId,
+      });
+    }
   } catch (checkErr: any) {
     log.error("[QUEUE] Could not post fail-closed check run:", {
       error: checkErr?.message ?? String(checkErr),
@@ -3459,9 +3724,10 @@ worker.on("failed", async (job: Job | undefined, err: Error) => {
     if (
       err.name !== "ScanLeaseLostError" &&
       err.name !== "ScanInterruptedError" &&
+      !(err as any).__checkRunConcluded &&
       err.name !== "SupersededScanError"
     ) {
-      await postScanFailureCheck(job.data, correlationId);
+      await postScanFailureCheck(job.data, correlationId, err);
     }
   } else {
     log.warn(

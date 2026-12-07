@@ -2,23 +2,18 @@ import { auth } from "@/auth";
 import { redirect, notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  GitPullRequest,
-  Shield,
-  Clock,
-  User,
-  History,
-  CheckCircle2,
-  AlertOctagon,
-  Layers,
-} from "lucide-react";
+import { ArrowLeft, GitPullRequest, Shield, Clock, User, Layers } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { TimeAgo } from "@/components/time-ago";
 import { ScanComparisonView, type ScanOption } from "@/components/scans/scan-comparison-view";
+import {
+  PullRequestScanHistory,
+  type PullRequestScanHistoryItem,
+} from "@/components/scans/pr-scan-history";
 import { compareScans, type ComparableScanInput } from "@/lib/scans/comparison";
+import { extractStageTimings } from "@/lib/scans/stage-timings";
 
 export const dynamic = "force-dynamic";
 
@@ -85,6 +80,17 @@ export default async function PullRequestDetailPage({
     policyDecision: s.policyDecision,
     findingsCount: s.findings.length,
     isPartial: isGateConfigPartial(s.gateConfig),
+  }));
+
+  const historyItems: PullRequestScanHistoryItem[] = pr.scans.map((s: any) => ({
+    id: s.id,
+    headSha: s.headSha,
+    createdAt: s.createdAt,
+    riskScore: s.riskScore,
+    policyDecision: s.policyDecision,
+    findingsCount: s.findings.length,
+    isPartial: isGateConfigPartial(s.gateConfig),
+    stageTimings: extractStageTimings(s),
   }));
 
   let initialComparison = null;
@@ -175,65 +181,7 @@ export default async function PullRequestDetailPage({
       />
 
       {/* History of All Scans for this PR */}
-      <Card className="border-border/60 bg-card/60 backdrop-blur-md">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-bold flex items-center gap-2">
-            <History className="w-4 h-4 text-muted-foreground" />
-            Scan History ({pr.scans.length})
-          </CardTitle>
-          <CardDescription>
-            All recorded security scans triggered by push events on this pull request.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="divide-y divide-border/40">
-            {pr.scans.map((scan: any, idx: number) => (
-              <div
-                key={scan.id}
-                className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-sm"
-              >
-                <div className="flex items-center gap-3">
-                  <Badge variant="outline" className="font-mono text-xs">
-                    {scan.headSha ? scan.headSha.slice(0, 7) : "unknown"}
-                  </Badge>
-                  <div>
-                    <span className="font-medium text-xs">
-                      {idx === 0 ? "Latest push" : `Push #${pr.scans.length - idx}`}
-                    </span>
-                    <span className="text-muted-foreground text-xs ml-2">
-                      <TimeAgo date={scan.createdAt} />
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 text-xs">
-                  <span className="text-muted-foreground">
-                    Findings: <strong>{scan.findings.length}</strong>
-                  </span>
-                  <Badge
-                    variant="outline"
-                    className={
-                      scan.policyDecision === "PASS"
-                        ? "text-emerald-400 border-emerald-500/30"
-                        : scan.policyDecision === "BLOCK"
-                          ? "text-red-400 border-red-500/30"
-                          : "text-yellow-400 border-yellow-500/30"
-                    }
-                  >
-                    {scan.policyDecision || "REVIEW"}
-                  </Badge>
-                  <Link
-                    href={`/dashboard/scans/${scan.id}`}
-                    className="text-primary hover:underline font-medium text-xs ml-1"
-                  >
-                    View scan →
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <PullRequestScanHistory scans={historyItems} />
     </div>
   );
 }

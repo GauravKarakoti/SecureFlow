@@ -3,6 +3,8 @@ import { generateBadgeSvg, type BadgeState } from "@/lib/badge";
 import { withErrorHandler } from "@/lib/middleware/error-handler";
 import { withRateLimit, TIERS } from "@/lib/middleware/rate-limit";
 import { logger } from "@/lib/logger";
+import { validateRequest } from "@/lib/middleware/validate";
+import { badgeParamsSchema, badgeQuerySchema } from "@/lib/validation/schemas";
 
 export const dynamic = "force-dynamic";
 
@@ -32,8 +34,16 @@ interface RouteParams {
   params: Promise<{ owner: string; repo: string }>;
 }
 
-async function handler(_req: NextRequest, context: RouteParams): Promise<NextResponse> {
-  const { owner, repo } = await context.params;
+async function handler(req: NextRequest, context: RouteParams): Promise<NextResponse> {
+  const validation = await validateRequest(
+    req,
+    { params: badgeParamsSchema, query: badgeQuerySchema },
+    context,
+  );
+  if (!validation.ok) {
+    return validation.response;
+  }
+  const { owner, repo } = validation.data.params;
   const fullName = `${owner}/${repo}`;
   let state: BadgeState = "unknown";
   let unavailable = false;

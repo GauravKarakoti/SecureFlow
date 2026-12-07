@@ -8,6 +8,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
+import { validateRequest } from "@/lib/middleware/validate";
+import { findingsIssueBodySchema, idParamsSchema } from "@/lib/validation/schemas";
 import { getFindingIssuePrefill, createIssueForFinding } from "@/lib/actions/finding-issues";
 import {
   IDEMPOTENCY_KEY_HEADER,
@@ -17,8 +19,12 @@ import {
 export const dynamic = "force-dynamic";
 
 export const GET = withErrorHandler(
-  async (_req: NextRequest, context: { params: Promise<{ id: string }> }) => {
-    const { id } = await context.params;
+  async (req: NextRequest, context: { params: Promise<{ id: string }> }) => {
+    const validation = await validateRequest(req, { params: idParamsSchema }, context);
+    if (!validation.ok) {
+      return validation.response;
+    }
+    const { id } = validation.data.params;
     const result = await getFindingIssuePrefill(id);
 
     if (!result.ok) {
@@ -33,15 +39,20 @@ export const GET = withErrorHandler(
 
 export const POST = withErrorHandler(
   async (req: NextRequest, context: { params: Promise<{ id: string }> }) => {
-    const { id } = await context.params;
-
-    let body: { title?: string; body?: string } | undefined;
-    try {
-      body = await req.json();
-    } catch {
-      // Empty or invalid body is accepted as using default template
-      body = undefined;
+    const validation = await validateRequest(
+      req,
+      {
+        params: idParamsSchema,
+        body: findingsIssueBodySchema.optional(),
+        allowEmptyBody: true,
+      },
+      context,
+    );
+    if (!validation.ok) {
+      return validation.response;
     }
+    const { id } = validation.data.params;
+    const body = validation.data.body;
 
     const executeCreate = async (): Promise<{ status: number; body: unknown }> => {
       const result = await createIssueForFinding(id, body);

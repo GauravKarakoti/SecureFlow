@@ -20,7 +20,7 @@ import {
   payloadByteLength,
   verifySignature,
   verifyWebhookSignatureWithRotation,
-  resolveWebhookSecrets,
+  resolveWebhookSecretCandidates,
   webhookJobId,
 } from "@/lib/github/webhook-verification";
 import { claimPersistentWebhookDelivery, releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
@@ -31,6 +31,8 @@ import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/deli
 import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
 import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
 import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
+import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
+import { ensureWebhookQueuedCheckRun } from "@/lib/github/queued-check-run";
 import { parseIssueCommentRescanPayload } from "@/lib/github/rescan-command";
 
 /**
@@ -93,6 +95,10 @@ export async function handleBranchProtectionMutation(
 }
 
 const handler = withErrorHandler(async function POST(req: NextRequest) {
+  if (isServerShuttingDown()) {
+    return webhookShuttingDownResponse();
+  }
+
   // 1. Resolve delivery and correlation IDs first (#1537)
   const rawDeliveryId = req.headers.get("x-github-delivery");
   const deliveryId = normalizeDeliveryId(rawDeliveryId);
@@ -249,15 +255,16 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     }
 
     // 5. Signature, before the body is interpreted in any way.
-    // Supports zero-downtime secret rotation: checks active secret first, and if a previous
-    // secret is within its grace period (e.g. from Redis or comma-separated configuration), checks it too.
-    const { current: currentSecret, previous: previousSecret } =
-      await resolveWebhookSecrets(secret);
+    // Supports zero-downtime secret rotation without extra env vars: evaluates the active
+    // secret and any fallback secrets from Redis grace period or comma/newline-separated
+    // GITHUB_WEBHOOK_SECRET / GITHUB_WEBHOOK_SECRET_FILE entries.
+    const { current: currentSecret, previousSecrets } =
+      await resolveWebhookSecretCandidates(secret);
 
     const matchedSecret = verifyWebhookSignatureWithRotation(
       rawPayloadText,
       currentSecret,
-      previousSecret,
+      previousSecrets,
       signatureHex,
     );
 
@@ -275,10 +282,17 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       throw new AppError("Invalid GitHub webhook signature", 401);
     }
 
-    log.info(`GitHub webhook signature verified using ${matchedSecret} secret`, {
-      deliveryId,
-      matchedSecret,
-    });
+    if (matchedSecret === "previous") {
+      log.warn("GitHub webhook signature verified using previous secret", {
+        deliveryId,
+        matchedSecret,
+      });
+    } else {
+      log.info("GitHub webhook signature verified using current secret", {
+        deliveryId,
+        matchedSecret,
+      });
+    }
 
     // 5. Deduplication: GitHub retries webhook deliveries and users can redeliver
     // them from app settings. Deduplicate using an atomic set-if-absent in Redis
@@ -607,12 +621,19 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       }
     }
 
+    const checkRunId = await ensureWebhookQueuedCheckRun(
+      event,
+      parsed.payload as Record<string, unknown>,
+      { log },
+    );
+
     const jobData = {
       payload: parsed.payload,
       deliveryId,
       event,
       correlationId,
       ...(scanJobId ? { scanJobId } : {}),
+      ...(checkRunId !== undefined ? { checkRunId } : {}),
       traceContext,
     };
 

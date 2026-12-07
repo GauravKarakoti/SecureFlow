@@ -320,6 +320,18 @@ describe("scanResultCreateData", () => {
       findings: { create: [] },
     });
   });
+
+  it("records modelUsed when supplied (#2494)", () => {
+    const data = scanResultCreateData({
+      pullRequestId: "pr-42",
+      decision: "PASS",
+      scoredFindings: [],
+      findingsToPersist: [],
+      modelUsed: "llama-3.3-70b-versatile",
+    });
+
+    expect(data.modelUsed).toBe("llama-3.3-70b-versatile");
+  });
 });
 
 describe("scanJobCompletion", () => {

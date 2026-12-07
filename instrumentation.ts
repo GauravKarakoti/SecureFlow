@@ -6,5 +6,10 @@ export async function register() {
 
     const { initTracing } = await import("./src/lib/tracing");
     await initTracing();
+
+    if (process.env.NODE_ENV !== "test") {
+      const { setupServerSignalHandlers } = await import("./src/lib/server/shutdown");
+      setupServerSignalHandlers();
+    }
   }
 }

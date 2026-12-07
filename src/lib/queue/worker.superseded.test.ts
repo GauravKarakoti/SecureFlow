@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   scanResultFindMany: vi.fn(),
   findingUpdateMany: vi.fn(),
   pullRequestUpsert: vi.fn(),
+  reopenReintroducedSecrets: vi.fn().mockResolvedValue({ reopenedCount: 0 }),
 }));
 
 vi.mock("@/lib/github/throttling", () => ({ ThrottledOctokit: class {} }));
@@ -162,6 +163,10 @@ vi.mock("@/lib/policies/policy-cache", () => ({
 
 vi.mock("@/lib/findings/auto-resolve", () => ({
   autoResolveFixedFindings: vi.fn().mockResolvedValue({ resolvedCount: 0 }),
+}));
+
+vi.mock("@/lib/findings/secret-rotation", () => ({
+  reopenReintroducedSecrets: mocks.reopenReintroducedSecrets,
 }));
 
 vi.mock("@/lib/repositories/health-service", () => ({
@@ -330,6 +335,8 @@ describe("worker out-of-order synchronize scan fencing (#2507)", () => {
       expect.objectContaining({ headSha: "sha-2" }),
     );
     expect(mocks.scanResultCreate).toHaveBeenCalledTimes(1);
+    // The worker checks for reintroduced secrets once, for the persisted scan only (#2466)
+    expect(mocks.reopenReintroducedSecrets).toHaveBeenCalledTimes(1);
     expect(mocks.findingUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({

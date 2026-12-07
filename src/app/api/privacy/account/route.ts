@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { auth } from "@/auth";
 import { AccountDeletionConfirmationError, deleteMyAccount } from "@/lib/privacy/account-privacy";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { createLogger } from "@/lib/logger";
+import { validateRequest } from "@/lib/middleware/validate";
+import { privacyAccountDeleteBodySchema } from "@/lib/validation/schemas";
 
 export const dynamic = "force-dynamic";
 
@@ -18,11 +19,6 @@ const SESSION_COOKIE_NAMES = [
   "mock-session",
 ] as const;
 
-const deleteAccountSchema = z
-  .object({
-    confirmation: z.string().trim().min(1, "Please type your account name to confirm deletion."),
-  })
-  .strict();
 
 function clearAuthCookies(response: NextResponse) {
   for (const name of SESSION_COOKIE_NAMES) {
@@ -51,28 +47,20 @@ async function handler(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE });
   }
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid JSON request body" },
-      { status: 400, headers: NO_STORE },
-    );
-  }
-
-  const parsed = deleteAccountSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid confirmation payload" },
-      { status: 400, headers: NO_STORE },
-    );
+  const validation = await validateRequest(
+    req,
+    { body: privacyAccountDeleteBodySchema },
+    undefined,
+    NO_STORE,
+  );
+  if (!validation.ok) {
+    return validation.response;
   }
 
   try {
     const result = await deleteMyAccount({
       userId,
-      confirmation: parsed.data.confirmation,
+      confirmation: validation.data.body.confirmation,
     });
 
     const response = NextResponse.json(result, { status: 200, headers: NO_STORE });
