@@ -96,6 +96,7 @@ export {
   type InlineSuppressionResult,
 } from "./inline-suppression";
 import { applyInlineSuppression, type InlineSuppressionResult } from "./inline-suppression";
+import { awaitMockLlmLatency, isMockLlmEnabled } from "@/lib/scanner/mock-llm";
 
 const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY || "dummy-key-for-build",
@@ -724,6 +725,11 @@ Format:
 }`;
 
       let findings: ScanFinding[] = [];
+      if (isMockLlmEnabled()) {
+        await awaitMockLlmLatency();
+        return findings;
+      }
+
       let success = false;
       const modelChain = getScanModelChain();
       let lastError: unknown = null;

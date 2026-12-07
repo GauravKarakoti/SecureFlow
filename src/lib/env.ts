@@ -199,6 +199,18 @@ const envSchema = z
     ELEVENLABS_MODEL_ID: z.string().optional(),
     AUDIO_CACHE_TTL_SECONDS: z.string().optional(),
     SCAN_CACHE_TTL_SECONDS: z.string().optional(),
+    MOCK_LLM: z.string().optional(),
+    MOCK_LLM_LATENCY_MS: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const n = Number(val.trim());
+          return Number.isInteger(n) && n >= 0 && n <= 10_000;
+        },
+        { message: "MOCK_LLM_LATENCY_MS must be an integer between 0 and 10000" },
+      ),
 
     // Finding age targets (days). Must be positive integers when set.
     FINDING_AGE_TARGET_CRITICAL: positiveIntStringSchema("FINDING_AGE_TARGET_CRITICAL"),
@@ -257,6 +269,17 @@ const envSchema = z
         path: ["ENCRYPTION_KEY"],
         message:
           "ENCRYPTION_KEY is required when encryption is enabled (ENCRYPTION_ENABLED=true). Specify ENCRYPTION_KEY or ENCRYPTION_KEY_FILE.",
+      });
+    }
+
+    const mockLlmEnabled =
+      data.MOCK_LLM?.trim().toLowerCase() === "true" || data.MOCK_LLM?.trim() === "1";
+    if (mockLlmEnabled && /^gsk_[a-zA-Z0-9]{24,}$/.test(data.GROQ_API_KEY?.trim() ?? "")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["MOCK_LLM"],
+        message:
+          "MOCK_LLM cannot be enabled when GROQ_API_KEY looks like a live key. Use a synthetic placeholder key for load testing.",
       });
     }
 

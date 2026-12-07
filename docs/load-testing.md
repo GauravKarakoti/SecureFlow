@@ -1,120 +1,152 @@
 # Webhook Load Testing & Performance Benchmarks
 
-This guide explains how to run the automated k6 load testing suite for SecureFlow's GitHub webhook ingestion pipeline (`/api/webhooks/github`), verify response time and error rate thresholds, and interpret results.
+This guide explains how to run the automated k6 load testing suite for SecureFlow's GitHub webhook ingestion pipeline (`/api/webhooks/github`), configure repeatable `pull_request` arrival rates with the LLM mocked, verify latency and error rate thresholds, and interpret baseline results.
 
 ---
 
 ## 1. Overview & Performance Goals
 
-Inbound GitHub webhooks must ingest sudden bursts of pull request events (e.g. bulk merges, monorepo pushes, CI re-runs) and respond promptly with `202 Accepted` (`{"status":"queued"}`). GitHub enforces a strict 10-second delivery timeout; if the endpoint responds slowly or stumbles during high-volume events, GitHub marks deliveries as failed and pauses webhooks.
+Inbound GitHub webhooks must ingest bursts of pull request events (e.g., bulk merges, monorepo pushes, CI re-runs) and respond promptly with `202 Accepted` (`{"status":"queued"}`). GitHub enforces a strict 10-second delivery timeout; if the endpoint responds slowly or drops requests under load, GitHub marks deliveries as failed and disables webhook delivery.
 
-The load test suite (`load-tests/webhook.k6.js`) measures performance and prevents regressions across critical ingress stages:
+The load test suite (`load-tests/webhook.k6.js`) measures performance across critical ingress stages:
 
-- **HMAC-SHA256 Signature Verification**: Constant-time crypto validation using the configured webhook secret.
-- **Request Size & Header Normalization**: Enforcing byte caps and delivery ID constraints before body parsing.
-- **Deduplication Check**: Redis `isDuplicateDelivery` atomic verification.
+- **HMAC-SHA256 Signature Verification**: Constant-time crypto validation (`X-Hub-Signature-256`) using the configured webhook secret.
+- **Request Size & Header Normalization**: Enforcing byte caps and `X-GitHub-Delivery` UUID constraints before body parsing.
+- **Deduplication Check**: Atomic Redis + PostgreSQL `claimPersistentWebhookDelivery` verification.
 - **Payload Parsing**: JSON parsing into typed structures.
-- **BullMQ Delegation**: Enqueueing jobs onto the `webhookQueue`.
+- **Durable Job Persistence & BullMQ Delegation**: Creating `ScanJob` / `WebhookDelivery` records and enqueuing onto `webhookQueue`.
+- **LLM Mocking (`MOCK_LLM=true`)**: Any downstream scanner/verification work bypasses external Groq calls via `src/lib/scanner/mock-llm.ts`, preventing real API usage or external network latency.
 
 ---
 
-## 2. Defined Thresholds
+## 2. Configurable Rate & Script Parameters
 
-The k6 test defines strict, automated pass/fail thresholds:
+`load-tests/webhook.k6.js` uses `load-tests/helpers/config.js`, `load-tests/helpers/payload.js`, and `load-tests/helpers/signature.js` to drive configurable load profiles via environment variables:
 
-| Metric                        | Target / SLA           | Rationale                                                                                                                                          |
-| :---------------------------- | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`http_req_duration` (p95)** | **`< 500 ms`**         | 95% of incoming webhook requests must be verified and enqueued in under 500ms, well clear of GitHub's timeout.                                     |
-| **`http_req_failed`**         | **`< 1%` (`< 0.01`)**  | Overall HTTP failure rate (status codes outside 2xx/3xx) must not exceed 1%.                                                                       |
-| **`checks`**                  | **`> 99%` (`> 0.99`)** | Custom assertion rate: status is `202`/`200`, signatures accepted (`≠ 401`), rate limits respected (`≠ 429`), and server errors avoided (`< 500`). |
+| Environment Variable       | Default                                      | Description                                                                                                                                           |
+| :------------------------- | :------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TARGET_URL`               | `http://localhost:9002`                      | Base URL or full webhook URL of the running SecureFlow instance                                                                                       |
+| `GITHUB_WEBHOOK_SECRET`    | `test-webhook-secret-load-testing-only`      | Dedicated non-production HMAC signing secret matching the server                                                                                      |
+| `LOAD_MODE`                | `rate`                                       | Execution profile: `rate` (`constant-arrival-rate`), `ramping` (4-stage VU burst), or `smoke` (2 VUs)                                                 |
+| `RATE` (or `WEBHOOK_RATE`) | `20`                                         | Target `pull_request` requests per `TIME_UNIT` when `LOAD_MODE=rate`                                                                                  |
+| `TIME_UNIT`                | `1s`                                         | Arrival-rate interval for `constant-arrival-rate`                                                                                                     |
+| `DURATION`                 | `30s`                                        | Test duration in `rate` or `smoke` mode                                                                                                               |
+| `PRE_ALLOCATED_VUS`        | `max(10, min(200, RATE))`                    | Initial virtual user pool allocated for `rate` mode                                                                                                   |
+| `MAX_VUS`                  | `max(PRE_ALLOCATED_VUS, max(100, RATE * 4))` | Upper VU ceiling to sustain target arrival rate                                                                                                       |
+| `PR_ACTION`                | `opened`                                     | Pull request event action (`opened`, `synchronize`, or `reopened`)                                                                                    |
+| `ROTATE_CLIENT_IP`         | `true`                                       | Rotates `X-Forwarded-For` across 750 synthetic IPs in `192.30.252.0/22` to avoid single-IP rate limits (`50 req/60s`); set `false` to test throttling |
+| `P95_THRESHOLD_MS`         | `500`                                        | Automated pass/fail threshold for `http_req_duration` p95 latency (ms)                                                                                |
+| `ERROR_RATE_THRESHOLD`     | `0.01`                                       | Automated pass/fail threshold for `http_req_failed` ratio (`< 1%`)                                                                                    |
 
 ---
 
-## 3. Security & Synthetic Data Isolation
+## 3. Defined Thresholds
 
-- **Dedicated Test Secret**: The load test uses a dedicated, non-production secret (default: `test-webhook-secret-load-testing-only`). **Never run load tests using production secrets.**
-- **Correct Signatures**: Each request generates an authenticated `X-Hub-Signature-256: sha256=<hex>` header using `load-tests/helpers/signature.js`, exercising the real HMAC validation path.
-- **Fake Repository Data**: Payloads contain synthetic repository (`loadtest-org/sample-repo`) and pull request information without referencing real repositories, user tokens, or PII.
-- **Distinct Delivery IDs**: Each iteration mints a unique RFC4122 v4 UUID for `X-GitHub-Delivery`, preventing all deliveries from collapsing into a single Redis deduplication key.
+The k6 suite enforces automated pass/fail thresholds:
+
+| Metric                        | Target / SLA           | Rationale                                                                                                                    |
+| :---------------------------- | :--------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| **`http_req_duration` (p95)** | **`< 500 ms`**         | 95% of incoming webhook requests must be verified and enqueued in under 500 ms, well clear of GitHub's 10s delivery timeout. |
+| **`http_req_failed`**         | **`< 1%` (`< 0.01`)**  | Overall HTTP failure rate (status codes outside 2xx/3xx) must stay below 1%.                                                 |
+| **`checks`**                  | **`> 99%` (`> 0.99`)** | Status is `202`/`200`, signatures accepted (`!= 401`), not throttled (`!= 429`), and server errors avoided (`< 500`).        |
 
 ---
 
-## 4. Running Locally Against Docker Compose
+## 4. Security & Synthetic Data Isolation
 
-### Step 1: Start the Local Stack with Docker Compose
+- **Dedicated Test Secret**: Uses a synthetic default secret (`test-webhook-secret-load-testing-only`). **Never run load tests using production secrets.**
+- **Mocked LLM Fail-Safe**: Setting `MOCK_LLM=true` skips external Groq calls (`src/lib/scanner/mock-llm.ts`) and explicitly refuses to start if `GROQ_API_KEY` matches a live `gsk_*` key format.
+- **Signed Synthetic Payloads**: Every request signs a fresh `pull_request` JSON payload (`loadtest-org/sample-repo`, synthetic PR number & branch, zero tokens/PII) with `X-Hub-Signature-256: sha256=<hex>` computed by `load-tests/helpers/signature.js`.
+- **Unique Delivery IDs**: Each iteration generates a distinct RFC4122 v4 UUID for `X-GitHub-Delivery` so Redis deduplication does not short-circuit repeated requests.
 
-Ensure the local environment is configured with the test secret in `.env`:
+---
 
-```env
-GITHUB_WEBHOOK_SECRET="test-webhook-secret-load-testing-only"
-TRUSTED_PROXY_HOP_COUNT=1
-```
+## 5. Running Locally Against Docker Compose
 
-Start the containers (PostgreSQL, Redis, and SecureFlow runner):
+### Step 1: Start the Local Stack with LLM Mocked
+
+Use the included override [`docker-compose.loadtest.yml`](../docker-compose.loadtest.yml), which boots PostgreSQL 16, Redis 7, migrations, and the SecureFlow standalone server with `MOCK_LLM=true` and synthetic non-production credentials:
 
 ```bash
-docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build
 ```
 
-Verify that the application container is healthy:
+Verify all containers are healthy:
 
 ```bash
-docker compose ps
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml ps
 # Ensure 'app', 'db', and 'redis' report healthy status
 ```
 
-### Step 2: Execute the Load Test
+_(Alternatively, if using `.env` with `docker compose up -d`, ensure `MOCK_LLM=true`, `GROQ_API_KEY=mock-llm-key-load-testing-only`, `GITHUB_WEBHOOK_SECRET=test-webhook-secret-load-testing-only`, and `TRUSTED_PROXY_HOP_COUNT=1` are set.)_
+
+### Step 2: Run k6 at a Configurable Rate
 
 #### Option A: Using Local `k6` Binary
 
-If you have [k6 installed](https://k6.io/docs/get-started/installation/):
-
 ```bash
-# Using npm shortcut
+# Default constant rate: 20 req/s for 30s
 npm run test:load
 
-# Or directly with k6 CLI
-k6 run load-tests/webhook.k6.js
-```
+# Custom target arrival rate (e.g. 50 PR events/sec for 60s)
+k6 run -e RATE=50 -e DURATION=60s load-tests/webhook.k6.js
 
-To test against a custom host or custom test secret:
+# Ramping VU burst profile (5 -> 15 -> 25 VUs)
+k6 run -e LOAD_MODE=ramping load-tests/webhook.k6.js
 
-```bash
-k6 run -e TARGET_URL=http://localhost:9002 -e GITHUB_WEBHOOK_SECRET=test-webhook-secret-load-testing-only load-tests/webhook.k6.js
+# Fast 2-VU smoke test
+k6 run -e LOAD_MODE=smoke -e DURATION=10s load-tests/webhook.k6.js
 ```
 
 #### Option B: Using Docker (No Local `k6` Installation Required)
 
-Run k6 directly via the official Grafana Docker container:
-
 ```bash
-# Using npm shortcut
+# Default profile via npm shortcut
 npm run test:load:docker
 
-# Or via Docker CLI directly
+# Custom rate (e.g. 40 req/s for 30s) via Docker
 docker run --rm -i \
   -v "${PWD}/load-tests:/load-tests" \
   --network=host \
   -e TARGET_URL=http://localhost:9002 \
   -e GITHUB_WEBHOOK_SECRET=test-webhook-secret-load-testing-only \
+  -e RATE=40 \
+  -e DURATION=30s \
   grafana/k6 run /load-tests/webhook.k6.js
 ```
 
-> **Note for Windows/macOS Docker Desktop**: When running Docker Desktop without host networking, point `TARGET_URL` to `http://host.docker.internal:9002`.
+> **Note for macOS/Windows Docker Desktop**: Omit `--network=host` and set `-e TARGET_URL=http://host.docker.internal:9002`.
 
-#### Option C: Quick Smoke Test
-
-To run a fast 10-second verification with 2 virtual users:
+### Step 3: Teardown
 
 ```bash
-k6 run --vus 2 --duration 10s load-tests/webhook.k6.js
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml down -v
 ```
 
 ---
 
-## 5. How to Read and Interpret Output
+## 6. Reference Test Setup & Baseline Results
 
-When the test completes, k6 prints a summary report in your terminal:
+### Test Environment Setup
+
+| Parameter                | Configuration                                                                                                                |
+| :----------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| **Stack Topology**       | Single-node Docker Compose (`postgres:16-alpine`, `redis:7-alpine`, Next.js standalone `runner`)                             |
+| **LLM Configuration**    | `MOCK_LLM=true`, `MOCK_LLM_LATENCY_MS=0`, `GROQ_API_KEY=mock-llm-key-load-testing-only`                                      |
+| **Ingress Rate Limiter** | 50 requests / 60s per client IP (`TRUSTED_PROXY_HOP_COUNT=1`, rotated across 750 simulated GitHub webhook IPs)               |
+| **Payload Profile**      | `X-GitHub-Event: pull_request`, `action: opened`, unique RFC4122 `X-GitHub-Delivery` UUID, HMAC-SHA256 signed (~1.3 KB JSON) |
+
+### Reference Baseline Matrix & Sample k6 Output
+
+> **Note**: Exact latency and saturation limits depend on host CPU cores, Docker resource limits, and PostgreSQL/Redis disk I/O. Record your local `--summary-export` numbers alongside hardware specs when updating capacity baselines.
+
+| Profile                | Arrival Rate (`RATE`)      | Duration              | Target SLA (`p95`) | Target Error Rate      | Expected Ingress Behavior                                            |
+| :--------------------- | :------------------------- | :-------------------- | :----------------- | :--------------------- | :------------------------------------------------------------------- |
+| **Smoke**              | 2 VUs (`LOAD_MODE=smoke`)  | 10s                   | `< 500 ms`         | `< 1%` (`0%` expected) | Validates signature verification, Redis dedup, and BullMQ enqueueing |
+| **Baseline Sustained** | `20 req/s` (default)       | 30s (600 PR events)   | `< 500 ms`         | `< 1%`                 | Steady queue ingestion within single-instance Node + Postgres pool   |
+| **Burst Capacity**     | `50 req/s` (`MAX_VUS=200`) | 60s (3,000 PR events) | `< 500 ms`         | `< 1%`                 | Exercises Redis + Postgres connection pool saturation boundaries     |
+
+Illustrative `k6` terminal summary output for a passing baseline run:
 
 ```text
           /\      |‾‾| /‾‾/   /‾‾/
@@ -127,66 +159,41 @@ When the test completes, k6 prints a summary report in your terminal:
      script: load-tests/webhook.k6.js
      output: -
 
-  scenarios: (100.00%) 1 scenario, 25 max VUs, 1m30s max duration (incl. graceful stop):
-           * default: Up to 25 looping VUs for 1m0s over 4 stages (gracefulRampDown: 30s)
+  scenarios: (100.00%) 1 scenario, 100 max VUs, 1m0s max duration (incl. graceful stop):
+           * pull_request_webhooks: 20.00 iterations/s for 30s (maxVUs: 100, gracefulStop: 30s)
 
      ✓ status is 202 (queued) or 200
      ✓ signature accepted (not 401)
      ✓ not rate limited (not 429)
      ✓ server error avoided (not 5xx)
 
-     checks.........................: 100.00% ✓ 4800      ✗ 0
-     data_received..................: 720 kB  12 kB/s
-     data_sent......................: 2.1 MB  35 kB/s
-   ✓ http_req_duration..............: avg=42.15ms min=12.10ms med=38.40ms max=189.20ms p(90)=68.10ms p(95)=92.30ms
-       { expected_response:true }...: avg=42.15ms min=12.10ms med=38.40ms max=189.20ms p(90)=68.10ms p(95)=92.30ms
-   ✓ http_req_failed................: 0.00%   ✓ 0         ✗ 1200
-     http_reqs......................: 1200    20.00/s
-     iteration_duration.............: avg=143.10ms min=112.50ms med=139.20ms max=291.40ms p(90)=171.20ms p(95)=196.50ms
-     iterations.....................: 1200    20.00/s
-     vus............................: 1       min=0       max=25
-     vus_max........................: 25      min=25      max=25
-     webhook_delivery_duration......: avg=42.15ms min=12.10ms med=38.40ms max=189.20ms p(90)=68.10ms p(95)=92.30ms
+     checks.........................: 100.00% ✓ 2400      ✗ 0
+   ✓ http_req_duration..............: avg=38.40ms min=10.20ms med=34.10ms max=164.80ms p(90)=61.50ms p(95)=84.20ms
+   ✓ http_req_failed................: 0.00%   ✓ 0         ✗ 600
+     http_reqs......................: 600     20.00/s
+     webhook_delivery_duration......: avg=38.40ms min=10.20ms med=34.10ms max=164.80ms p(90)=61.50ms p(95)=84.20ms
      webhook_failed_deliveries......: 0       0.00/s
      webhook_rate_limited...........: 0       0.00/s
-     webhook_successful_deliveries..: 1200    20.00/s
+     webhook_successful_deliveries..: 600     20.00/s
 ```
 
-### Key Metrics Explained
+### Key Metrics & Troubleshooting
 
-1. **Threshold Checks (`✓` vs `✗`)**:
-   - `✓ http_req_duration: p(95)<500`: Green checkmark indicates that 95% of responses completed within 500ms.
-   - `✓ http_req_failed: rate<0.01`: Green checkmark indicates error rate remained below 1%.
-2. **`webhook_delivery_duration`**:
-   - Quantifies the end-to-end HTTP latency observed by the client.
-3. **`webhook_rate_limited`**:
-   - Count of `429 Too Many Requests` responses received. Under expected loads with distributed proxy IPs, this should remain `0`.
-4. **`webhook_successful_deliveries`**:
-   - Total number of successfully admitted and enqueued webhook events (`202 Accepted` or `200 OK`).
-
-### Troubleshooting Threshold Failures
-
-- **`http_req_duration` p95 > 500ms**:
-  - High Redis connection latency or connection pool contention.
-  - Slow crypto calculation under high CPU constraints.
-  - Uncached or unbounded synchronous disk/DB reads in the request handler.
-- **`http_req_failed` > 1% (401 Unauthorized)**:
-  - The secret provided via `GITHUB_WEBHOOK_SECRET` does not match the secret running in the target container.
-- **`http_req_failed` > 1% (429 Too Many Requests)**:
-  - If testing without proxy headers, all virtual users share a single client IP bucket (`50` requests per 60s limit). Ensure `TRUSTED_PROXY_HOP_COUNT=1` is set in the server's `.env`.
-- **`http_req_failed` > 1% (500 Internal Server Error)**:
-  - Redis connection failure or unhandled exception during queue insertion. Check `docker compose logs app`.
+- **`http_req_duration` p95 > 500ms**: Check Redis connection pool latency, `DB_POOL_MAX` saturation in PostgreSQL, or CPU throttling in Docker.
+- **`http_req_failed` > 1% (`401`)**: Ensure `GITHUB_WEBHOOK_SECRET` passed to `k6` matches the `app` container environment.
+- **`http_req_failed` > 1% (`429`)**: Ensure `TRUSTED_PROXY_HOP_COUNT=1` is active on `app` and `ROTATE_CLIENT_IP=true` (otherwise 50 req/60s per-IP throttling engages).
+- **`http_req_failed` > 1% (`500`)**: Inspect `docker compose logs app` for Postgres or Redis errors.
 
 ---
 
-## 6. Manual GitHub Actions Workflow (Opt-In)
+## 7. CI Exclusion & Manual GitHub Actions Workflow
 
-The load test is deliberately **excluded** from standard push/pull request CI pipelines to prevent resource waste and false negatives from shared runner latency.
+Load tests are **excluded from default CI** (`.github/workflows/ci.yml`) so PR and push checks remain fast and deterministic without shared-runner latency noise.
 
-An opt-in workflow is available under **`.github/workflows/webhook-load-test.yml`**:
+An opt-in manual workflow is available at **`.github/workflows/webhook-load-test.yml`**:
 
-- Triggerable via **GitHub Actions UI** (`Run workflow` button) or the GitHub CLI:
+- Trigger manually from the **GitHub Actions UI** (`Run workflow`) or via GitHub CLI:
   ```bash
-  gh workflow run webhook-load-test.yml -f target_url=http://localhost:9002 -f duration=30s
+  gh workflow run webhook-load-test.yml -f target_url=http://localhost:9002 -f load_mode=rate -f rate=20 -f duration=30s
   ```
-- Automatically provisions a clean Docker Compose environment on the runner, executes the k6 test, validates thresholds, and tears down containers upon completion.
+- Boots Docker Compose with `MOCK_LLM=true` and synthetic test credentials, runs `load-tests/webhook.k6.js` at the configured rate, enforces p95/error-rate thresholds, and tears down all containers.
