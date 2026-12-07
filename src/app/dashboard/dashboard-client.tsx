@@ -33,12 +33,18 @@ import { calculateHeistRiskScore, calculateVaultIntegrity } from "@/lib/reports/
 import { useTranslations } from "@/components/i18n-provider";
 import { useScanStatusStream } from "@/hooks/use-scan-status-stream";
 import type { ScanStatusEvent } from "@/lib/scan-status-events";
+import SeverityTrendChart, {
+  type TrendRepositoryOption,
+} from "@/components/dashboard/severity-trend-chart";
+import type { SeverityTrendPoint } from "@/lib/analytics/scan-history";
 
 interface DashboardClientProps {
   stats: { totalScans: number; blockedPRs: number; approvedPRs: number; secretsDetected: number };
   prs: any[];
   chartData: any[];
   distribution: { critical: number; high: number; medium: number; low: number };
+  severityTrend?: SeverityTrendPoint[];
+  repositories?: TrendRepositoryOption[];
   repoCount?: number;
   needsGitHubAppInstall?: boolean;
   githubAppUrl?: string;
@@ -50,6 +56,8 @@ export default function DashboardClient({
   prs,
   chartData,
   distribution,
+  severityTrend = [],
+  repositories = [],
   repoCount = 0,
   needsGitHubAppInstall = false,
   githubAppUrl = "/setup",
@@ -500,6 +508,9 @@ export default function DashboardClient({
           </CardContent>
         </Card>
       </div>
+
+      {/* Findings Severity Trend with Repository Filter (#2503) */}
+      <SeverityTrendChart initialData={severityTrend} repositories={repositories} />
 
       {/* Recent PRs Table */}
       <Card className="glass-card">

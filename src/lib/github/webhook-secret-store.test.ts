@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  parseWebhookSecretList,
+  resolveWebhookSecretCandidates,
   resolveWebhookSecrets,
   recordWebhookSecretRotation,
   resetInMemoryWebhookSecretStore,
@@ -56,6 +58,42 @@ describe("webhook-secret-store", () => {
     it("returns empty string and null for empty configured secret", async () => {
       const result = await resolveWebhookSecrets("", null);
       expect(result).toEqual({ current: "", previous: null });
+    });
+
+    it("parses comma- and newline-separated secret rings from a single env/file value and deduplicates (#2504)", async () => {
+      expect(
+        parseWebhookSecretList("  new-secret , old-secret \n oldest-secret , new-secret "),
+      ).toEqual(["new-secret", "old-secret", "oldest-secret"]);
+
+      const multiline = await resolveWebhookSecretCandidates(
+        "new-file-secret\nprev-file-secret\nolder-file-secret\n",
+        null,
+      );
+      expect(multiline).toEqual({
+        current: "new-file-secret",
+        previous: "prev-file-secret",
+        previousSecrets: ["prev-file-secret", "older-file-secret"],
+      });
+    });
+
+    it("syncs multi-secret ring to Redis so removing the pinned old secret keeps the grace window (#2504)", async () => {
+      const store = new Map<string, string>();
+      const mockRedis = {
+        get: vi.fn().mockImplementation(async (k: string) => store.get(k) ?? null),
+        set: vi.fn().mockImplementation(async (k: string, v: string) => {
+          store.set(k, v);
+          return "OK";
+        }),
+      };
+
+      const ring = await resolveWebhookSecretCandidates("s2,s1", mockRedis as any, 3600);
+      expect(ring).toEqual({ current: "s2", previous: "s1", previousSecrets: ["s1"] });
+      expect(store.get(WEBHOOK_SECRET_CURRENT_KEY)).toBe("s2");
+      expect(store.get(WEBHOOK_SECRET_PREVIOUS_KEY)).toBe("s1");
+
+      // After removing ",s1" in next deploy, Redis still keeps s1 in grace window
+      const afterUnpin = await resolveWebhookSecretCandidates("s2", mockRedis as any, 3600);
+      expect(afterUnpin).toEqual({ current: "s2", previous: "s1", previousSecrets: ["s1"] });
     });
   });
 

@@ -8,6 +8,7 @@ const mockLoadTrustedGateConfig = vi.hoisted(() => vi.fn());
 const mockFetchPullRequestFiles = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ files: [], truncated: false, totalCount: 0 }),
 );
+const mockIssuesListEvents = vi.hoisted(() => vi.fn().mockResolvedValue({ data: [] }));
 
 vi.mock("bullmq", () => ({
   Worker: vi.fn().mockImplementation(function (this: any) {
@@ -84,6 +85,9 @@ vi.mock("octokit", () => {
           checks: {
             create: vi.fn().mockResolvedValue({ data: { id: 101 } }),
             update: vi.fn().mockResolvedValue({ data: { id: 101 } }),
+          },
+          issues: {
+            listEvents: mockIssuesListEvents,
           },
         },
       });
@@ -553,6 +557,149 @@ describe("Draft PR and Bot Author skipping (#1982)", () => {
 
       expect(mockPostScanSkippedCheckRun).not.toHaveBeenCalled();
       expect(mockFetchPullRequestFiles).toHaveBeenCalled();
+    });
+
+    it("skips PR carrying secureflow-skip label, posts neutral check run, and writes Vault Log with label actor and timestamp (#2501)", async () => {
+      vi.mocked(prisma.repository.findUnique).mockResolvedValueOnce({
+        id: "repo-1",
+        userId: "owner-user-1",
+        fullName: "owner/repo",
+        owner: "owner",
+        isActive: true,
+        skipLabelEnabled: true,
+        skipLabel: "skip-secureflow",
+      } as never);
+      mockLoadTrustedGateConfig.mockResolvedValueOnce({
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+      });
+      mockIssuesListEvents.mockResolvedValueOnce({
+        data: [
+          {
+            event: "labeled",
+            label: { name: "secureflow-skip" },
+            actor: { login: "security-reviewer" },
+            created_at: "2026-12-06T12:34:56Z",
+          },
+        ],
+      });
+
+      const labeledPr = {
+        id: 305,
+        number: 305,
+        draft: false,
+        labels: [{ name: "secureflow-skip" }],
+        head: { sha: "head305" },
+        base: { ref: "main" },
+        user: { login: "pr-author" },
+      };
+
+      const result = await runPullRequestScan({
+        job: defaultJob,
+        payload: {
+          action: "synchronize",
+          sender: { login: "pusher-bot" },
+          pull_request: labeledPr,
+        },
+        pullRequest: labeledPr,
+        repository: defaultRepo,
+        installation: defaultInstallation,
+        event: "pull_request",
+        action: "synchronize",
+        deliveryId: "del-secureflow-skip",
+        correlationId: "corr-secureflow-skip",
+        log: defaultLog,
+      });
+
+      expect(result).toEqual({ dbRepoId: "repo-1" });
+      expect(mockFetchPullRequestFiles).not.toHaveBeenCalled();
+      expect(mockPostScanSkippedCheckRun).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          owner: "owner",
+          repo: "repo",
+          headSha: "head305",
+          reason: expect.stringContaining("secureflow-skip"),
+        }),
+      );
+      expect(prisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: "owner-user-1",
+          action: "PR SCAN SKIPPED (LABEL BYPASS)",
+          resource: "owner/repo#305",
+          decision: "SKIPPED",
+          timestamp: expect.any(Date),
+          metadata: expect.objectContaining({
+            label: "secureflow-skip",
+            actor: "security-reviewer",
+            labelAppliedBy: "security-reviewer",
+            labelAppliedAt: "2026-12-06T12:34:56Z",
+            skippedAt: expect.any(String),
+          }),
+        }),
+      });
+    });
+
+    it("records Vault Log entry with actor and timestamp when skipping a draft PR (#2501)", async () => {
+      vi.mocked(prisma.repository.findUnique).mockResolvedValueOnce({
+        id: "repo-1",
+        userId: "owner-user-1",
+        fullName: "owner/repo",
+        owner: "owner",
+        isActive: true,
+        skipDrafts: true,
+      } as never);
+      mockLoadTrustedGateConfig.mockResolvedValueOnce({
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+      });
+
+      const draftPr = {
+        id: 306,
+        number: 306,
+        draft: true,
+        head: { sha: "head306" },
+        base: { ref: "main" },
+        user: { login: "draft-author" },
+      };
+
+      await runPullRequestScan({
+        job: defaultJob,
+        payload: {
+          action: "opened",
+          sender: { login: "draft-author" },
+          pull_request: draftPr,
+        },
+        pullRequest: draftPr,
+        repository: defaultRepo,
+        installation: defaultInstallation,
+        event: "pull_request",
+        action: "opened",
+        deliveryId: "del-draft-audit",
+        correlationId: "corr-draft-audit",
+        log: defaultLog,
+      });
+
+      expect(mockPostScanSkippedCheckRun).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          reason: expect.stringContaining("draft"),
+        }),
+      );
+      expect(prisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: "owner-user-1",
+          action: "PR SCAN SKIPPED (DRAFT)",
+          resource: "owner/repo#306",
+          decision: "SKIPPED",
+          timestamp: expect.any(Date),
+          metadata: expect.objectContaining({
+            actor: "draft-author",
+            isDraft: true,
+            skippedAt: expect.any(String),
+          }),
+        }),
+      });
     });
   });
 });

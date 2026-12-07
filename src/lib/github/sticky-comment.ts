@@ -15,6 +15,11 @@
  */
 
 export const SECUREFLOW_COMMENT_MARKER = "<!-- secureflow-report -->";
+import {
+  enforceCommentSizeBudget,
+  renderSeverityGroupedComment,
+} from "./comment-budgeter";
+export { enforceCommentSizeBudget, renderSeverityGroupedComment };
 
 export interface StickyCommentOctokit {
   rest: {
@@ -292,7 +297,7 @@ export async function replaceSecureFlowComment(
     });
     rawBody = meta + rawBody;
   }
-  const body = ensureSecureFlowMarker(rawBody);
+  const body = enforceCommentSizeBudget(ensureSecureFlowMarker(rawBody));
   const existingComments = await findAllSecureFlowComments(octokit, {
     owner: params.owner,
     repo: params.repo,
@@ -357,7 +362,7 @@ export async function upsertSecureFlowComment(
     });
     rawBody = meta + rawBody;
   }
-  const body = ensureSecureFlowMarker(rawBody);
+  const body = enforceCommentSizeBudget(ensureSecureFlowMarker(rawBody));
   let targetCommentId = params.commentId;
 
   // When commentId is not provided, query comments to find target and minimize any extra stale comments

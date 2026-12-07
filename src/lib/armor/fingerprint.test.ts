@@ -200,4 +200,17 @@ describe("Dynamic Security Payload Fingerprinting", () => {
     );
     expect(res.matchedSignatures[0].id).toBe("SIG-SCANNER-01");
   });
+
+  it("never stores raw secret values inside the fingerprint digest (#2555)", () => {
+    const rawSecret = "sk-live-secret-token-value-987654321";
+    const fp = computeFingerprint(
+      "repo-1",
+      "src/secrets.ts",
+      "Secret",
+      `const apiKey = "${rawSecret}";`,
+    );
+    expect(fp).toMatch(/^[0-9a-f]{64}$/);
+    expect(fp).not.toContain(rawSecret);
+    expect(fp).not.toContain("apiKey");
+  });
 });

@@ -27,40 +27,91 @@ export interface ResolvedWebhookSecrets {
   previous: string | null;
 }
 
+export interface ResolvedWebhookSecretCandidates extends ResolvedWebhookSecrets {
+  previousSecrets: string[];
+}
+
 /**
- * Resolves current and previous webhook secrets without maintaining two separate env vars.
- *
- * 1. If `configuredSecret` contains comma-separated values (e.g. "new_sec,old_sec"),
- *    the first value is used as current and the second as previous.
- * 2. Otherwise, compares `configuredSecret` with the recorded current secret in Redis (or in-memory).
- *    If a rotation is detected (configuredSecret differs from recorded current):
- *    - The previous active secret is preserved under `webhook:github:previous_secret` with a 24h grace-period TTL.
- *    - The new secret is recorded under `webhook:github:current_secret`.
- * 3. Returns `{ current, previous }`.
+ * Parses a single-env webhook secret configuration (`GITHUB_WEBHOOK_SECRET` or
+ * `GITHUB_WEBHOOK_SECRET_FILE`) into an ordered, deduplicated list of secrets.
+ * Supports comma-separated values (`new_sec,old_sec`) and newline-separated
+ * entries (`new_sec\nold_sec`).
  */
-export async function resolveWebhookSecrets(
+export function parseWebhookSecretList(configuredSecret?: string | null): string[] {
+  const secretStr = configuredSecret?.trim() ?? "";
+  if (!secretStr) return [];
+
+  const rawParts =
+    secretStr.includes(",") || /[\r\n]/.test(secretStr) ? secretStr.split(/[,\r\n]+/) : [secretStr];
+
+  const seen = new Set<string>();
+  const secrets: string[] = [];
+  for (const part of rawParts) {
+    const trimmed = part.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    secrets.push(trimmed);
+  }
+  return secrets;
+}
+
+/**
+ * Resolves current and fallback webhook secrets without adding extra env vars:
+ * 1. Multi-secret pinning in `GITHUB_WEBHOOK_SECRET` / `GITHUB_WEBHOOK_SECRET_FILE`
+ *    via comma-separated or newline-separated values (e.g. `"new_sec,old_sec"`).
+ * 2. Automatic Redis (or in-memory fallback) rotation detection with a 24h grace-period TTL.
+ */
+export async function resolveWebhookSecretCandidates(
   configuredSecret?: string | null,
   client?: RedisLike | null,
   gracePeriodSeconds: number = DEFAULT_WEBHOOK_SECRET_GRACE_PERIOD_SECONDS,
-): Promise<ResolvedWebhookSecrets> {
-  const secretStr = configuredSecret?.trim() ?? "";
-  if (!secretStr) {
-    return { current: "", previous: null };
-  }
-
-  // 1. Support comma-separated secret list if an operator pins multiple secrets in GITHUB_WEBHOOK_SECRET
-  if (secretStr.includes(",")) {
-    const parts = secretStr
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    return {
-      current: parts[0] ?? "",
-      previous: parts.length > 1 ? parts[1] : null,
-    };
+): Promise<ResolvedWebhookSecretCandidates> {
+  const secretList = parseWebhookSecretList(configuredSecret);
+  if (secretList.length === 0) {
+    return { current: "", previous: null, previousSecrets: [] };
   }
 
   const redisClient = client !== undefined ? client : redis;
+
+  // 1. Multi-secret ring configured directly in GITHUB_WEBHOOK_SECRET / *_FILE
+  if (secretList.length > 1) {
+    const [current, ...previousSecrets] = secretList;
+    if (
+      redisClient &&
+      typeof redisClient.get === "function" &&
+      typeof redisClient.set === "function"
+    ) {
+      try {
+        const recordedCurrent = await redisClient.get(WEBHOOK_SECRET_CURRENT_KEY);
+        if (recordedCurrent !== current) {
+          await redisClient.set(
+            WEBHOOK_SECRET_PREVIOUS_KEY,
+            previousSecrets[0],
+            "EX",
+            gracePeriodSeconds,
+          );
+          await redisClient.set(WEBHOOK_SECRET_CURRENT_KEY, current);
+        }
+      } catch (err) {
+        log.warn(
+          "[WEBHOOK_SECRET_STORE] Redis error syncing multi-secret rotation ring; continuing with configured secrets",
+          { error: err },
+        );
+      }
+    }
+    inMemoryCurrentSecret = current;
+    inMemoryPreviousSecret = {
+      secret: previousSecrets[0],
+      expiresAt: Date.now() + gracePeriodSeconds * 1000,
+    };
+    return {
+      current,
+      previous: previousSecrets[0] ?? null,
+      previousSecrets,
+    };
+  }
+
+  const secretStr = secretList[0];
 
   // 2. Redis-backed grace period store
   if (
@@ -75,7 +126,11 @@ export async function resolveWebhookSecrets(
         // First run or initial secret setup
         await redisClient.set(WEBHOOK_SECRET_CURRENT_KEY, secretStr);
         const previous = await redisClient.get(WEBHOOK_SECRET_PREVIOUS_KEY);
-        return { current: secretStr, previous: previous ?? null };
+        return {
+          current: secretStr,
+          previous: previous ?? null,
+          previousSecrets: previous ? [previous] : [],
+        };
       }
 
       if (recordedCurrent !== secretStr) {
@@ -91,12 +146,20 @@ export async function resolveWebhookSecrets(
           "[WEBHOOK_SECRET_STORE] Webhook secret rotation detected; previous secret cached for grace period",
           { gracePeriodSeconds },
         );
-        return { current: secretStr, previous: recordedCurrent };
+        return {
+          current: secretStr,
+          previous: recordedCurrent,
+          previousSecrets: [recordedCurrent],
+        };
       }
 
       // No rotation; retrieve active previous secret if within grace period
       const previous = await redisClient.get(WEBHOOK_SECRET_PREVIOUS_KEY);
-      return { current: secretStr, previous: previous ?? null };
+      return {
+        current: secretStr,
+        previous: previous ?? null,
+        previousSecrets: previous ? [previous] : [],
+      };
     } catch (err) {
       log.warn(
         "[WEBHOOK_SECRET_STORE] Redis error resolving webhook secrets; falling back to memory store",
@@ -113,7 +176,7 @@ export async function resolveWebhookSecrets(
       inMemoryPreviousSecret && inMemoryPreviousSecret.expiresAt > now
         ? inMemoryPreviousSecret.secret
         : null;
-    return { current: secretStr, previous: prev };
+    return { current: secretStr, previous: prev, previousSecrets: prev ? [prev] : [] };
   }
 
   if (inMemoryCurrentSecret !== secretStr) {
@@ -126,7 +189,11 @@ export async function resolveWebhookSecrets(
       "[WEBHOOK_SECRET_STORE] In-memory secret rotation detected; previous secret cached for grace period",
       { gracePeriodSeconds },
     );
-    return { current: secretStr, previous: inMemoryPreviousSecret.secret };
+    return {
+      current: secretStr,
+      previous: inMemoryPreviousSecret.secret,
+      previousSecrets: [inMemoryPreviousSecret.secret],
+    };
   }
 
   const prev =
@@ -134,7 +201,24 @@ export async function resolveWebhookSecrets(
       ? inMemoryPreviousSecret.secret
       : null;
 
-  return { current: secretStr, previous: prev };
+  return { current: secretStr, previous: prev, previousSecrets: prev ? [prev] : [] };
+}
+
+/**
+ * Resolves current and previous webhook secrets (`{ current, previous }`) without
+ * maintaining a separate previous-secret environment variable.
+ */
+export async function resolveWebhookSecrets(
+  configuredSecret?: string | null,
+  client?: RedisLike | null,
+  gracePeriodSeconds: number = DEFAULT_WEBHOOK_SECRET_GRACE_PERIOD_SECONDS,
+): Promise<ResolvedWebhookSecrets> {
+  const { current, previous } = await resolveWebhookSecretCandidates(
+    configuredSecret,
+    client,
+    gracePeriodSeconds,
+  );
+  return { current, previous };
 }
 
 /**

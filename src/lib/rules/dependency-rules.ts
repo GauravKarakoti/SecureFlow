@@ -221,7 +221,8 @@ export function isDependencyManifest(filename: string): boolean {
     basename === "package-lock.json" ||
     basename === "npm-shrinkwrap.json" ||
     basename === "yarn.lock" ||
-    basename === "pnpm-lock.yaml"
+    basename === "pnpm-lock.yaml" ||
+    basename === "pnpm-lock.yml"
   ) {
     return true;
   }
@@ -397,6 +398,99 @@ export function extractManifestLines(patchOrContent: string): ManifestLine[] {
   }));
 }
 
+const CONTAINER_JSON_KEYS = new Set([
+  "packages",
+  "dependencies",
+  "devdependencies",
+  "optionaldependencies",
+  "peerdependencies",
+  "bundleddependencies",
+  "bundledependencies",
+  "overrides",
+  "resolutions",
+]);
+
+const METADATA_JSON_KEYS = new Set([
+  "scripts",
+  "engines",
+  "bin",
+  "funding",
+  "directories",
+  "bugs",
+  "repository",
+  "author",
+  "contributors",
+  "exports",
+  "imports",
+  "workspaces",
+  "peerdependenciesmeta",
+  "dependenciesmeta",
+  "dev",
+  "optional",
+  "os",
+  "cpu",
+  "libc",
+]);
+
+const PNPM_NON_PACKAGE_KEYS = new Set([
+  "lockfileversion",
+  "settings",
+  "importers",
+  "packages",
+  "snapshots",
+  "dependencies",
+  "devdependencies",
+  "optionaldependencies",
+  "peerdependencies",
+  "resolution",
+  "engines",
+  "transitivepeerdependencies",
+  "bundleddependencies",
+  "peerdependenciesmeta",
+  "dependenciesmeta",
+  "overrides",
+  "patcheddependencies",
+  "scripts",
+  "os",
+  "cpu",
+  "libc",
+]);
+
+function extractPackageNameFromPnpmHeader(trimmed: string): string | null {
+  const headerMatch = trimmed.match(/^(?:['"])?(\/?@?[^'"\s:]+)(?:['"])?\s*:\s*$/);
+  if (!headerMatch) return null;
+
+  let raw = headerMatch[1].replace(/^\/+/, "");
+  if (!raw || PNPM_NON_PACKAGE_KEYS.has(raw.toLowerCase())) return null;
+
+  // Strip peer dependency suffixes such as (react@18.2.0)
+  const parenIdx = raw.indexOf("(");
+  if (parenIdx !== -1) raw = raw.slice(0, parenIdx);
+
+  // Scoped package: @scope/name@1.2.3 or @scope/name/1.2.3
+  if (raw.startsWith("@")) {
+    const slashIdx = raw.indexOf("/");
+    if (slashIdx === -1) return null;
+    const afterScope = raw.slice(slashIdx + 1);
+    const atIdx = afterScope.indexOf("@");
+    if (atIdx !== -1) {
+      return raw.slice(0, slashIdx + 1 + atIdx);
+    }
+    const verSlashIdx = afterScope.indexOf("/");
+    if (verSlashIdx !== -1) {
+      return raw.slice(0, slashIdx + 1 + verSlashIdx);
+    }
+    return null;
+  }
+
+  // Unscoped package: pkg@1.2.3 or pkg/1.2.3
+  const atIdx = raw.indexOf("@");
+  if (atIdx > 0) return raw.slice(0, atIdx);
+  const slashIdx = raw.indexOf("/");
+  if (slashIdx > 0) return raw.slice(0, slashIdx);
+  return null;
+}
+
 /**
  * Scans package.json changes for typosquats, git/tarballs, and lifecycle scripts.
  */
@@ -409,6 +503,10 @@ export function scanPackageJson(filename: string, lines: ManifestLine[]): Depend
   let inScriptsBlock = false;
   let inDepsBlock = false;
   let blockIndent = -1;
+  let manifestPkgName: string | undefined;
+  let nestedDepName: string | null = null;
+  let nestedDepIndent = -1;
+  let nestedScriptsIndent = -1;
 
   for (const line of lines) {
     const trimmed = line.content.trim();
@@ -417,9 +515,30 @@ export function scanPackageJson(filename: string, lines: ManifestLine[]): Depend
     const indentMatch = line.content.match(/^(\s*)/);
     const indent = indentMatch ? indentMatch[1].length : 0;
 
+    // Capture package name if declared at manifest level (not inside nested sections)
+    if (!inDepsBlock && !inScriptsBlock && !nestedDepName) {
+      const nameMatch = trimmed.match(/^"name"\s*:\s*"([^"]+)"/);
+      if (nameMatch) {
+        manifestPkgName = nameMatch[1];
+      }
+    }
+
+    if (nestedDepName && trimmed.startsWith("}")) {
+      if (nestedScriptsIndent !== -1 && indent <= nestedScriptsIndent) {
+        nestedScriptsIndent = -1;
+        continue;
+      }
+      if (indent <= nestedDepIndent) {
+        nestedDepName = null;
+        nestedDepIndent = -1;
+        nestedScriptsIndent = -1;
+        continue;
+      }
+    }
+
     // Detect section transitions
     if (
-      /^"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{/i.test(
+      /^"(?:dependencies|devDependencies|peerDependencies|optionalDependencies|overrides|resolutions)"\s*:\s*\{/i.test(
         trimmed,
       )
     ) {
@@ -430,10 +549,22 @@ export function scanPackageJson(filename: string, lines: ManifestLine[]): Depend
     }
 
     if (/^"scripts"\s*:\s*\{/i.test(trimmed)) {
-      inScriptsBlock = true;
-      inDepsBlock = false;
-      blockIndent = indent;
+      if (nestedDepName && indent > nestedDepIndent) {
+        nestedScriptsIndent = indent;
+      } else {
+        inScriptsBlock = true;
+        inDepsBlock = false;
+        blockIndent = indent;
+      }
       continue;
+    }
+
+    if (inDepsBlock && !nestedDepName && indent > blockIndent) {
+      const nestedPkgMatch = trimmed.match(/^"(@?[a-zA-Z0-9_\-\.\/]+)"\s*:\s*\{/);
+      if (nestedPkgMatch && !METADATA_JSON_KEYS.has(nestedPkgMatch[1].toLowerCase())) {
+        nestedDepName = nestedPkgMatch[1];
+        nestedDepIndent = indent;
+      }
     }
 
     if ((inDepsBlock || inScriptsBlock) && trimmed.startsWith("}")) {
@@ -447,9 +578,10 @@ export function scanPackageJson(filename: string, lines: ManifestLine[]): Depend
     // Only inspect lines that were newly added in this diff
     if (!line.isAdded) continue;
 
-    // 1. Check for lifecycle scripts in scripts block or general scripts declaration
+    // 1. Check for lifecycle scripts in scripts block, nested dependency block, or hasInstallScript flag
     if (
       inScriptsBlock ||
+      nestedScriptsIndent !== -1 ||
       trimmed.includes('"preinstall"') ||
       trimmed.includes('"postinstall"') ||
       trimmed.includes('"install"')
@@ -458,7 +590,8 @@ export function scanPackageJson(filename: string, lines: ManifestLine[]): Depend
         /^"(preinstall|postinstall|install|preuninstall|postuninstall)"\s*:\s*("[^"]*")/i,
       );
       if (scriptMatch) {
-        const scriptName = scriptMatch[1];
+        const scriptName = scriptMatch[1].toLowerCase();
+        const targetPkg = nestedDepName ?? manifestPkgName;
         findings.push({
           ruleId: lifecycleDef.id,
           ruleName: lifecycleDef.name,
@@ -468,11 +601,29 @@ export function scanPackageJson(filename: string, lines: ManifestLine[]): Depend
           lineStart: line.number,
           lineEnd: line.number,
           codeSnippet: trimmed,
-          description: `Manifest adds high-risk '${scriptName}' install script which executes code automatically on install.`,
+          description: targetPkg
+            ? `Package '${targetPkg}' declares high-risk '${scriptName}' install script which executes code automatically on install.`
+            : `Manifest adds high-risk '${scriptName}' install script which executes code automatically on install.`,
           oneLineFix: lifecycleDef.oneLineFix,
-          packageName: scriptName,
+          packageName: targetPkg ?? scriptName,
         });
       }
+    }
+
+    if (nestedDepName && /"hasInstallScript"\s*:\s*true\b/i.test(trimmed)) {
+      findings.push({
+        ruleId: lifecycleDef.id,
+        ruleName: lifecycleDef.name,
+        severity: lifecycleDef.severity,
+        type: lifecycleDef.type,
+        fileLocation: filename,
+        lineStart: line.number,
+        lineEnd: line.number,
+        codeSnippet: trimmed,
+        description: `Added dependency '${nestedDepName}' declares an install lifecycle script (hasInstallScript: true) which executes code automatically on install.`,
+        oneLineFix: lifecycleDef.oneLineFix,
+        packageName: nestedDepName,
+      });
     }
 
     // 2. Check for dependencies (typosquats, git URLs, tarballs)
@@ -480,6 +631,9 @@ export function scanPackageJson(filename: string, lines: ManifestLine[]): Depend
     if (depMatch) {
       const pkgName = depMatch[1];
       const specifier = depMatch[2];
+
+      // Skip package metadata strings if outside deps or inside scripts
+      if (inScriptsBlock || nestedScriptsIndent !== -1) continue;
 
       // A. Git URL or Tarball dependency
       if (isGitOrTarballSpecifier(specifier)) {
@@ -522,41 +676,352 @@ export function scanPackageJson(filename: string, lines: ManifestLine[]): Depend
 }
 
 /**
- * Scans npm lockfiles (package-lock.json, yarn.lock, pnpm-lock.yaml) for risky dependencies.
+ * Scans npm/yarn/pnpm lockfiles (package-lock.json, yarn.lock, pnpm-lock.yaml)
+ * for typosquats, untrusted sources, and newly added install scripts.
  */
 export function scanLockfile(filename: string, lines: ManifestLine[]): DependencyRuleFinding[] {
   const findings: DependencyRuleFinding[] = [];
   const typosquatDef = DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.TYPOSQUAT];
   const gitTarballDef = DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.GIT_OR_TARBALL];
+  const lifecycleDef = DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.LIFECYCLE_SCRIPT];
+
+  const normalized = filename.replace(/\\/g, "/").toLowerCase();
+  const basename = normalized.split("/").pop() || "";
+  const isJsonLockfile = basename === "package-lock.json" || basename === "npm-shrinkwrap.json";
+  const isPnpmLockfile = basename === "pnpm-lock.yaml" || basename === "pnpm-lock.yml";
+  const isYarnLockfile = basename === "yarn.lock";
+
+  // Stack state for JSON lockfiles (handles v1 "dependencies", v2/v3 "packages", and fragment diffs)
+  const jsonStack: Array<{
+    indent: number;
+    kind: "deps-map" | "package" | "scripts" | "other";
+    pkgName?: string;
+    isAdded: boolean;
+  }> = [];
+
+  // Indent-tracked package context for YAML/text lockfiles (pnpm / yarn)
+  let currentYamlPkg: string | null = null;
+  let currentYamlPkgIndent = -1;
+  let currentYamlPkgAdded = false;
+  let inYamlScriptsIndent = -1;
 
   for (const line of lines) {
-    if (!line.isAdded) continue;
     const trimmed = line.content.trim();
     if (!trimmed) continue;
 
-    // Package-lock.json / shrinkwrap
-    // e.g. "node_modules/lodashs": { or "resolved": "https://evil.com/payload.tgz"
-    const lockPackageMatch = trimmed.match(/"(?:node_modules\/)?(@?[a-zA-Z0-9_\-\.\/]+)"\s*:\s*\{/);
-    if (lockPackageMatch) {
-      const rawName = lockPackageMatch[1];
-      const pkgName = rawName.replace(/^.*node_modules\//, "");
-      const typoCheck = detectTyposquat(pkgName, POPULAR_NPM_PACKAGES);
-      if (typoCheck.isTyposquat && typoCheck.target) {
+    const indentMatch = line.content.match(/^(\s*)/);
+    const indent = indentMatch ? indentMatch[1].length : 0;
+
+    if (isJsonLockfile) {
+      if (trimmed.startsWith("}")) {
+        while (jsonStack.length > 0 && indent <= jsonStack[jsonStack.length - 1].indent) {
+          jsonStack.pop();
+        }
+        continue;
+      }
+
+      const keyMatch = trimmed.match(/^"([^"]*)"\s*:\s*\{/);
+      if (keyMatch) {
+        const rawKey = keyMatch[1];
+        const lowerKey = rawKey.toLowerCase();
+        const top = jsonStack[jsonStack.length - 1];
+
+        let pkgEntryName: string | null = null;
+        if (rawKey.includes("node_modules/")) {
+          const stripped = rawKey.replace(/^.*node_modules\//, "");
+          if (stripped) pkgEntryName = stripped;
+        } else if (
+          rawKey !== "" &&
+          !CONTAINER_JSON_KEYS.has(lowerKey) &&
+          !METADATA_JSON_KEYS.has(lowerKey) &&
+          top?.kind === "deps-map"
+        ) {
+          pkgEntryName = rawKey;
+        }
+
+        if (pkgEntryName) {
+          jsonStack.push({
+            indent,
+            kind: "package",
+            pkgName: pkgEntryName,
+            isAdded: line.isAdded,
+          });
+
+          if (line.isAdded) {
+            const typoCheck = detectTyposquat(pkgEntryName, POPULAR_NPM_PACKAGES);
+            if (typoCheck.isTyposquat && typoCheck.target) {
+              findings.push({
+                ruleId: typosquatDef.id,
+                ruleName: typosquatDef.name,
+                severity: typosquatDef.severity,
+                type: typosquatDef.type,
+                fileLocation: filename,
+                lineStart: line.number,
+                lineEnd: line.number,
+                codeSnippet: trimmed,
+                description: `Lockfile adds potential typosquatted package '${pkgEntryName}' targeting '${typoCheck.target}'.`,
+                oneLineFix: typosquatDef.oneLineFix,
+                packageName: pkgEntryName,
+              });
+            }
+          }
+          // Check inline same-line install script attributes (e.g. single-line JSON entry)
+          if (line.isAdded && /"hasInstallScript"\s*:\s*true\b/i.test(trimmed)) {
+            findings.push({
+              ruleId: lifecycleDef.id,
+              ruleName: lifecycleDef.name,
+              severity: lifecycleDef.severity,
+              type: lifecycleDef.type,
+              fileLocation: filename,
+              lineStart: line.number,
+              lineEnd: line.number,
+              codeSnippet: trimmed,
+              description: `Added dependency '${pkgEntryName}' declares an install script (hasInstallScript: true) in ${basename}.`,
+              oneLineFix: lifecycleDef.oneLineFix,
+              packageName: pkgEntryName,
+            });
+          }
+          const inlineScriptMatch = trimmed.match(
+            /"(preinstall|install|postinstall)"\s*:\s*"([^"]*)"/i,
+          );
+          if (line.isAdded && inlineScriptMatch) {
+            const scriptName = inlineScriptMatch[1].toLowerCase();
+            findings.push({
+              ruleId: lifecycleDef.id,
+              ruleName: lifecycleDef.name,
+              severity: lifecycleDef.severity,
+              type: lifecycleDef.type,
+              fileLocation: filename,
+              lineStart: line.number,
+              lineEnd: line.number,
+              codeSnippet: trimmed,
+              description: `Added dependency '${pkgEntryName}' declares '${scriptName}' install script in ${basename}.`,
+              oneLineFix: lifecycleDef.oneLineFix,
+              packageName: pkgEntryName,
+            });
+          }
+
+          if (trimmed.includes("}")) {
+            jsonStack.pop();
+          }
+          continue;
+        }
+
+        if (CONTAINER_JSON_KEYS.has(lowerKey)) {
+          jsonStack.push({ indent, kind: "deps-map", isAdded: line.isAdded });
+        } else if (lowerKey === "scripts") {
+          const ownerPkg = [...jsonStack].reverse().find((s) => s.kind === "package");
+          jsonStack.push({
+            indent,
+            kind: "scripts",
+            pkgName: ownerPkg?.pkgName,
+            isAdded: line.isAdded,
+          });
+        } else {
+          jsonStack.push({ indent, kind: "other", isAdded: line.isAdded });
+        }
+
+        if (trimmed.includes("}")) {
+          jsonStack.pop();
+        }
+        continue;
+      }
+
+      if (!line.isAdded) continue;
+
+      const activePkg = [...jsonStack].reverse().find((s) => s.kind === "package");
+      const activeTop = jsonStack[jsonStack.length - 1];
+
+      // Detect hasInstallScript: true on added package block or added line
+      if (activePkg?.pkgName && /^"hasInstallScript"\s*:\s*true\b/i.test(trimmed)) {
         findings.push({
-          ruleId: typosquatDef.id,
-          ruleName: typosquatDef.name,
-          severity: typosquatDef.severity,
-          type: typosquatDef.type,
+          ruleId: lifecycleDef.id,
+          ruleName: lifecycleDef.name,
+          severity: lifecycleDef.severity,
+          type: lifecycleDef.type,
           fileLocation: filename,
           lineStart: line.number,
           lineEnd: line.number,
           codeSnippet: trimmed,
-          description: `Lockfile adds potential typosquatted package '${pkgName}' targeting '${typoCheck.target}'.`,
-          oneLineFix: typosquatDef.oneLineFix,
-          packageName: pkgName,
+          description: `Added dependency '${activePkg.pkgName}' declares an install script (hasInstallScript: true) in ${basename}.`,
+          oneLineFix: lifecycleDef.oneLineFix,
+          packageName: activePkg.pkgName,
         });
+        continue;
+      }
+
+      // Detect preinstall / install / postinstall inside a lockfile package scripts object
+      if (activeTop?.kind === "scripts" && activeTop.pkgName) {
+        const scriptMatch = trimmed.match(/^"(preinstall|install|postinstall)"\s*:\s*"[^"]*"/i);
+        if (scriptMatch) {
+          const scriptName = scriptMatch[1].toLowerCase();
+          findings.push({
+            ruleId: lifecycleDef.id,
+            ruleName: lifecycleDef.name,
+            severity: lifecycleDef.severity,
+            type: lifecycleDef.type,
+            fileLocation: filename,
+            lineStart: line.number,
+            lineEnd: line.number,
+            codeSnippet: trimmed,
+            description: `Added dependency '${activeTop.pkgName}' declares '${scriptName}' install script in ${basename}.`,
+            oneLineFix: lifecycleDef.oneLineFix,
+            packageName: activeTop.pkgName,
+          });
+          continue;
+        }
+      }
+    } else if (isPnpmLockfile) {
+      if (currentYamlPkg && indent <= currentYamlPkgIndent) {
+        currentYamlPkg = null;
+        currentYamlPkgIndent = -1;
+        currentYamlPkgAdded = false;
+        inYamlScriptsIndent = -1;
+      }
+      if (inYamlScriptsIndent !== -1 && indent <= inYamlScriptsIndent) {
+        inYamlScriptsIndent = -1;
+      }
+
+      const pnpmPkg = extractPackageNameFromPnpmHeader(trimmed);
+      if (pnpmPkg) {
+        currentYamlPkg = pnpmPkg;
+        currentYamlPkgIndent = indent;
+        currentYamlPkgAdded = line.isAdded;
+        inYamlScriptsIndent = -1;
+
+        if (line.isAdded) {
+          const typoCheck = detectTyposquat(pnpmPkg, POPULAR_NPM_PACKAGES);
+          if (typoCheck.isTyposquat && typoCheck.target) {
+            findings.push({
+              ruleId: typosquatDef.id,
+              ruleName: typosquatDef.name,
+              severity: typosquatDef.severity,
+              type: typosquatDef.type,
+              fileLocation: filename,
+              lineStart: line.number,
+              lineEnd: line.number,
+              codeSnippet: trimmed,
+              description: `pnpm lockfile adds potential typosquatted package '${pnpmPkg}' targeting '${typoCheck.target}'.`,
+              oneLineFix: typosquatDef.oneLineFix,
+              packageName: pnpmPkg,
+            });
+          }
+        }
+        continue;
+      }
+
+      if (currentYamlPkg && /^scripts\s*:\s*$/i.test(trimmed)) {
+        inYamlScriptsIndent = indent;
+        continue;
+      }
+
+      if (!line.isAdded) continue;
+
+      if (
+        currentYamlPkg &&
+        (currentYamlPkgAdded || /^requiresBuild\s*:\s*true\b/i.test(trimmed)) &&
+        (/^(?:requiresBuild|hasInstallScript)\s*:\s*true\b/i.test(trimmed) ||
+          /^(?:preinstall|install|postinstall)\s*:\s*.+$/i.test(trimmed))
+      ) {
+        const scriptMatch = trimmed.match(/^(preinstall|install|postinstall)\s*:/i);
+        const detail = scriptMatch
+          ? `'${scriptMatch[1].toLowerCase()}' install script`
+          : trimmed.startsWith("requiresBuild")
+            ? "install build script (requiresBuild: true)"
+            : "install script (hasInstallScript: true)";
+        findings.push({
+          ruleId: lifecycleDef.id,
+          ruleName: lifecycleDef.name,
+          severity: lifecycleDef.severity,
+          type: lifecycleDef.type,
+          fileLocation: filename,
+          lineStart: line.number,
+          lineEnd: line.number,
+          codeSnippet: trimmed,
+          description: `Added dependency '${currentYamlPkg}' declares ${detail} in ${basename}.`,
+          oneLineFix: lifecycleDef.oneLineFix,
+          packageName: currentYamlPkg,
+        });
+        continue;
+      }
+    } else if (isYarnLockfile) {
+      if (currentYamlPkg && indent <= currentYamlPkgIndent) {
+        currentYamlPkg = null;
+        currentYamlPkgIndent = -1;
+        currentYamlPkgAdded = false;
+        inYamlScriptsIndent = -1;
+      }
+      if (inYamlScriptsIndent !== -1 && indent <= inYamlScriptsIndent) {
+        inYamlScriptsIndent = -1;
+      }
+
+      // Yarn lock header (Classic & Berry): e.g. "lodashs@^4.17.21": or "evil-pkg@npm:^1.0.0":
+      const yarnMatch = trimmed.match(
+        /^(?:"(@?[a-zA-Z0-9_\-\.\/]+)@[^"]+"|(@?[a-zA-Z0-9_\-\.\/]+)@[^:\s]+):\s*$/,
+      );
+      if (yarnMatch) {
+        const pkgName = yarnMatch[1] || yarnMatch[2];
+        currentYamlPkg = pkgName;
+        currentYamlPkgIndent = indent;
+        currentYamlPkgAdded = line.isAdded;
+        inYamlScriptsIndent = -1;
+
+        if (line.isAdded) {
+          const typoCheck = detectTyposquat(pkgName, POPULAR_NPM_PACKAGES);
+          if (typoCheck.isTyposquat && typoCheck.target) {
+            findings.push({
+              ruleId: typosquatDef.id,
+              ruleName: typosquatDef.name,
+              severity: typosquatDef.severity,
+              type: typosquatDef.type,
+              fileLocation: filename,
+              lineStart: line.number,
+              lineEnd: line.number,
+              codeSnippet: trimmed,
+              description: `Yarn lockfile adds potential typosquatted package '${pkgName}' targeting '${typoCheck.target}'.`,
+              oneLineFix: typosquatDef.oneLineFix,
+              packageName: pkgName,
+            });
+          }
+        }
+        continue;
+      }
+
+      if (currentYamlPkg && /^scripts\s*:\s*$/i.test(trimmed)) {
+        inYamlScriptsIndent = indent;
+        continue;
+      }
+
+      if (!line.isAdded) continue;
+
+      if (
+        currentYamlPkg &&
+        (currentYamlPkgAdded || /^hasInstallScript\s*:\s*true\b/i.test(trimmed)) &&
+        (/^(?:hasInstallScript|requiresBuild)\s*:\s*true\b/i.test(trimmed) ||
+          /^(?:preinstall|install|postinstall)\s*:\s*.+$/i.test(trimmed))
+      ) {
+        const scriptMatch = trimmed.match(/^(preinstall|install|postinstall)\s*:/i);
+        const detail = scriptMatch
+          ? `'${scriptMatch[1].toLowerCase()}' install script`
+          : "install script metadata";
+        findings.push({
+          ruleId: lifecycleDef.id,
+          ruleName: lifecycleDef.name,
+          severity: lifecycleDef.severity,
+          type: lifecycleDef.type,
+          fileLocation: filename,
+          lineStart: line.number,
+          lineEnd: line.number,
+          codeSnippet: trimmed,
+          description: `Added dependency '${currentYamlPkg}' declares ${detail} in ${basename}.`,
+          oneLineFix: lifecycleDef.oneLineFix,
+          packageName: currentYamlPkg,
+        });
+        continue;
       }
     }
+
+    if (!line.isAdded) continue;
 
     const resolvedMatch = trimmed.match(
       /"resolved"\s*:\s*"([^"]+)"|resolved\s+"([^"]+)"|tarball:\s*([^\s]+)/i,
@@ -580,28 +1045,6 @@ export function scanLockfile(filename: string, lines: ManifestLine[]): Dependenc
           codeSnippet: trimmed,
           description: `Lockfile resolves dependency from untrusted source (${resolvedUrl}).`,
           oneLineFix: gitTarballDef.oneLineFix,
-        });
-      }
-    }
-
-    // Yarn lock header: e.g. "lodashs@^4.17.21": or lodashs@^4.17.21:
-    const yarnMatch = trimmed.match(/^"?(@?[a-zA-Z0-9_\-\.\/]+)@[^:"]+"?:\s*$/);
-    if (yarnMatch) {
-      const pkgName = yarnMatch[1];
-      const typoCheck = detectTyposquat(pkgName, POPULAR_NPM_PACKAGES);
-      if (typoCheck.isTyposquat && typoCheck.target) {
-        findings.push({
-          ruleId: typosquatDef.id,
-          ruleName: typosquatDef.name,
-          severity: typosquatDef.severity,
-          type: typosquatDef.type,
-          fileLocation: filename,
-          lineStart: line.number,
-          lineEnd: line.number,
-          codeSnippet: trimmed,
-          description: `Yarn lockfile adds potential typosquatted package '${pkgName}' targeting '${typoCheck.target}'.`,
-          oneLineFix: typosquatDef.oneLineFix,
-          packageName: pkgName,
         });
       }
     }
@@ -745,7 +1188,8 @@ export function scanDependencyManifest(
     basename === "package-lock.json" ||
     basename === "npm-shrinkwrap.json" ||
     basename === "yarn.lock" ||
-    basename === "pnpm-lock.yaml"
+    basename === "pnpm-lock.yaml" ||
+    basename === "pnpm-lock.yml"
   ) {
     rawFindings = scanLockfile(filename, lines);
   } else if (

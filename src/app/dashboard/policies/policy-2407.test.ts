@@ -62,6 +62,11 @@ vi.mock("@/lib/prisma", () => {
         mockTemplates.set(where.id, updated);
         return updated;
       }),
+      delete: vi.fn(async ({ where }: any) => {
+        const existing = mockTemplates.get(where.id);
+        mockTemplates.delete(where.id);
+        return existing;
+      }),
     },
     userPolicyToggle: {
       findMany: vi.fn(async ({ where }: any) =>
@@ -119,6 +124,7 @@ import { GET as exportPolicies } from "@/app/api/policies/export/route";
 import { POST as importPolicies } from "@/app/api/policies/import/route";
 import {
   createPolicy,
+  deletePolicy,
   editPolicy,
   getPolicyVersions,
   rollbackPolicy,
@@ -318,5 +324,36 @@ describe("Policy Export/Import, Conflict Handling, Versioning & Restore (#2407)"
     expect(mockTemplates.get(templateId).description).toBe("V1 safe rule");
     expect(mockToggles.get(`user-org-a:${templateId}`).isActive).toBe(true);
     expect(mockAuditLogs.some((l) => l.action === "POLICY_ROLLBACK")).toBe(true);
+  });
+
+  it("deletes custom policies and protects built-in templates (#2506)", async () => {
+    const created = await createPolicy({
+      name: "Temporary Custom Guardrail",
+      description: "Temporary policy for deletion test",
+      severity: "MEDIUM",
+      enabled: true,
+    });
+    expect(created.ok).toBe(true);
+    const customId = created.templateId!;
+
+    const deleted = await deletePolicy({ templateId: customId });
+    expect(deleted).toEqual({ ok: true });
+    expect(mockTemplates.has(customId)).toBe(false);
+    expect(mockAuditLogs.some((l) => l.action === "POLICY_DELETE")).toBe(true);
+
+    const builtIn = await createPolicy({
+      name: "Enforce Parameterized Queries",
+      description: "Built-in rule",
+      severity: "HIGH",
+      enabled: true,
+    });
+    const builtInAttempt = await deletePolicy({ templateId: builtIn.templateId! });
+    expect(builtInAttempt.ok).toBe(false);
+    expect(builtInAttempt.error).toContain("Built-in");
+    expect(mockTemplates.has(builtIn.templateId!)).toBe(true);
+
+    const missing = await deletePolicy({ templateId: "non-existent-id" });
+    expect(missing.ok).toBe(false);
+    expect(missing.error).toContain("no longer exists");
   });
 });

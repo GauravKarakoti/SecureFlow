@@ -25,6 +25,17 @@ vi.mock("recharts", () => ({
     </svg>
   ),
   Area: () => <g data-testid="area-series" />,
+  BarChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => (
+    <svg data-testid="severity-bar-chart" data-count={data?.length}>
+      {children}
+    </svg>
+  ),
+  Bar: ({ dataKey }: { dataKey: string }) => <g data-testid={`bar-${dataKey}`} />,
+  CartesianGrid: () => <g data-testid="cartesian-grid" />,
+  XAxis: () => <g data-testid="x-axis" />,
+  YAxis: () => <g data-testid="y-axis" />,
+  Tooltip: () => <div data-testid="chart-tooltip" />,
+  Legend: () => <div data-testid="chart-legend" />,
 }));
 
 // Mock next/link
@@ -416,6 +427,28 @@ describe("DashboardClient component (#1446)", () => {
         vi.useRealTimers();
         delete (globalThis as any).EventSource;
       }
+    });
+  });
+    
+  describe("Findings Trend by Severity (#2503)", () => {
+    it("renders stacked severity trend chart with repository filter when data is supplied", () => {
+      render(
+        <DashboardClient
+          {...defaultProps}
+          repositories={[{ id: "repo-1", fullName: "acme-corp/api-gateway" }]}
+          severityTrend={[{ date: "Sep 19", critical: 1, high: 2, medium: 0, low: 1 }]}
+        />,
+      );
+
+      expect(screen.getByText("Findings Trend by Severity")).toBeInTheDocument();
+      expect(screen.getByLabelText("Filter findings trend by repository")).toBeInTheDocument();
+      expect(screen.getByTestId("severity-bar-chart")).toHaveAttribute("data-count", "1");
+    });
+
+    it("renders empty state when severityTrend has no findings", () => {
+      render(<DashboardClient {...defaultProps} severityTrend={[]} />);
+
+      expect(screen.getByText("No Findings Trend Data")).toBeInTheDocument();
     });
   });
 });
