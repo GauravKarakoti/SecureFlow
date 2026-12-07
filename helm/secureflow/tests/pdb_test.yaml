@@ -1,0 +1,76 @@
+suite: test pod disruption budget templates
+templates:
+  - app-pdb.yaml
+  - worker-pdb.yaml
+  - postgresql-pdb.yaml
+  - redis-pdb.yaml
+
+values:
+  - ../values.yaml
+
+tests:
+  - it: should not render any PodDisruptionBudget by default
+    set:
+      secrets.authSecret: local-test-only
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render app PodDisruptionBudget when app.podDisruptionBudget.enabled is true
+    template: app-pdb.yaml
+    set:
+      secrets.authSecret: local-test-only
+      app.podDisruptionBudget.enabled: true
+      app.podDisruptionBudget.minAvailable: 2
+    asserts:
+      - isKind:
+          of: PodDisruptionBudget
+      - isAPIVersion:
+          of: policy/v1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-secureflow-app
+      - equal:
+          path: spec.minAvailable
+          value: 2
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: app
+
+  - it: should render worker PodDisruptionBudget when worker.podDisruptionBudget.enabled is true
+    template: worker-pdb.yaml
+    set:
+      secrets.authSecret: local-test-only
+      worker.podDisruptionBudget.enabled: true
+    asserts:
+      - isKind:
+          of: PodDisruptionBudget
+      - isAPIVersion:
+          of: policy/v1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-secureflow-worker
+      - equal:
+          path: spec.minAvailable
+          value: 1
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: worker
+
+  - it: should render postgresql and redis PodDisruptionBudgets when enabled
+    templates:
+      - postgresql-pdb.yaml
+      - redis-pdb.yaml
+    set:
+      secrets.authSecret: local-test-only
+      postgresql.podDisruptionBudget.enabled: true
+      redis.podDisruptionBudget.enabled: true
+    asserts:
+      - containsDocument:
+          kind: PodDisruptionBudget
+          apiVersion: policy/v1
+          name: RELEASE-NAME-secureflow-postgresql
+      - containsDocument:
+          kind: PodDisruptionBudget
+          apiVersion: policy/v1
+          name: RELEASE-NAME-secureflow-redis

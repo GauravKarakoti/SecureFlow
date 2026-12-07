@@ -105,6 +105,63 @@ for np_enabled in false true; do
     --set networkPolicy.enabled="$np_enabled" > /dev/null
 done
 
+# Verify PodDisruptionBudget templates with both disabled (default) and enabled (#2505)
+default_pdb_render="$("$helm_bin" template check "$chart_dir" \
+  --set secrets.authSecret=local-test-only)"
+if grep -Fq 'kind: PodDisruptionBudget' <<< "$default_pdb_render"; then
+  echo 'Default render must not include PodDisruptionBudget resources when disabled by default' >&2
+  exit 1
+fi
+if grep -Fq 'kind: NetworkPolicy' <<< "$default_pdb_render"; then
+  echo 'Default render must not include NetworkPolicy resources when disabled by default' >&2
+  exit 1
+fi
+
+for pdb_enabled in false true; do
+  "$helm_bin" lint "$chart_dir" \
+    --set secrets.authSecret=local-test-only \
+    --set app.podDisruptionBudget.enabled="$pdb_enabled" \
+    --set worker.podDisruptionBudget.enabled="$pdb_enabled" \
+    --set postgresql.podDisruptionBudget.enabled="$pdb_enabled" \
+    --set redis.podDisruptionBudget.enabled="$pdb_enabled"
+  "$helm_bin" template check "$chart_dir" \
+    --set secrets.authSecret=local-test-only \
+    --set app.podDisruptionBudget.enabled="$pdb_enabled" \
+    --set worker.podDisruptionBudget.enabled="$pdb_enabled" \
+    --set postgresql.podDisruptionBudget.enabled="$pdb_enabled" \
+    --set redis.podDisruptionBudget.enabled="$pdb_enabled" > /dev/null
+done
+
+# Verify DB, GitHub, and Groq egress CIDRs render for worker-egress and app-egress (#2505)
+scoped_egress="$("$helm_bin" template check "$chart_dir" \
+  --show-only templates/networkpolicy.yaml \
+  --set secrets.authSecret=local-test-only \
+  --set networkPolicy.enabled=true \
+  --set 'networkPolicy.egress.dbCIDRs[0]=10.0.10.0/24' \
+  --set 'networkPolicy.egress.githubCIDRs[0]=140.82.112.0/20' \
+  --set 'networkPolicy.egress.groqCIDRs[0]=104.18.0.0/20')"
+grep -Fq 'name: check-secureflow-app-egress' <<< "$scoped_egress"
+grep -Fq 'cidr: "10.0.10.0/24"' <<< "$scoped_egress"
+grep -Fq 'cidr: "140.82.112.0/20"' <<< "$scoped_egress"
+grep -Fq 'cidr: "104.18.0.0/20"' <<< "$scoped_egress"
+
+for bad_pub in 169.254.169.254/32 10.0.0.0/8 192.168.1.0/24; do
+  if "$helm_bin" template check "$chart_dir" \
+    --set secrets.authSecret=local-test-only \
+    --set networkPolicy.enabled=true \
+    --set "networkPolicy.egress.githubCIDRs[0]=$bad_pub" >/dev/null 2>&1; then
+    echo "Accepted unsafe CIDR in networkPolicy.egress.githubCIDRs: $bad_pub" >&2
+    exit 1
+  fi
+  if "$helm_bin" template check "$chart_dir" \
+    --set secrets.authSecret=local-test-only \
+    --set networkPolicy.enabled=true \
+    --set "networkPolicy.egress.groqCIDRs[0]=$bad_pub" >/dev/null 2>&1; then
+    echo "Accepted unsafe CIDR in networkPolicy.egress.groqCIDRs: $bad_pub" >&2
+    exit 1
+  fi
+done
+
 network_policies="$("$helm_bin" template check "$chart_dir" \
   --show-only templates/networkpolicy.yaml \
   --set secrets.authSecret=local-test-only \
