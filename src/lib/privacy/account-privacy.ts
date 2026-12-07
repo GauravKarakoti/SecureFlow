@@ -3,6 +3,8 @@ import prisma from "@/lib/prisma";
 import { createGitHubAppClient, getGitHubApiUrl } from "@/lib/github/app-auth";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { scrubSensitiveData } from "@/lib/redaction";
+import { maskFindingText } from "@/lib/armor/secret-masking";
+import { ENCRYPTION_PREFIX } from "@/lib/security/finding-encryption";
 import { markUserSessionRevoked } from "./session-revocation";
 
 export const PRIVACY_EXPORT_SCHEMA_VERSION = "1.0";
@@ -185,6 +187,25 @@ export interface PrivacyExportArchive {
     sentAt: string | null;
     createdAt: string;
   }>;
+  chatAlertChannels: Array<{
+    id: string;
+    name: string;
+    provider: string;
+    maskedUrl: string;
+    minSeverity: string;
+    enabled: boolean;
+    createdAt: string;
+  }>;
+  suppressionRules: Array<{
+    id: string;
+    name: string;
+    ruleType: string;
+    pattern: string;
+    reason: string | null;
+    enabled: boolean;
+    expiresAt: string | null;
+    createdAt: string;
+  }>;
 }
 
 function toIso(value: Date | string | null | undefined): string | null {
@@ -194,6 +215,8 @@ function toIso(value: Date | string | null | undefined): string | null {
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
 }
 
+const SENSITIVE_QUERY_PARAM = /(?:secret|token|password|passwd|apikey|api_key|key|auth|signature)/i;
+
 function scrubWebhookUrlCredentials(url: string): string {
   try {
     const parsed = new URL(url);
@@ -201,10 +224,27 @@ function scrubWebhookUrlCredentials(url: string): string {
       parsed.username = "[REDACTED]";
       parsed.password = "";
     }
+    for (const [param] of Array.from(parsed.searchParams.entries())) {
+      if (SENSITIVE_QUERY_PARAM.test(param)) {
+        parsed.searchParams.set(param, "[REDACTED]");
+      }
+    }
     return parsed.toString();
   } catch {
     return scrubSensitiveData(url);
   }
+}
+
+function sanitizeExportFindingText(
+  value: unknown,
+  options: { findingType?: unknown; isCodeSnippet?: boolean } = {},
+): string | null {
+  if (typeof value !== "string" || value.length === 0) return null;
+  if (value.startsWith(ENCRYPTION_PREFIX)) return null;
+  if (options.isCodeSnippet && String(options.findingType || "").toUpperCase() === "SECRET") {
+    return "[REDACTED_SECRET]";
+  }
+  return scrubSensitiveData(maskFindingText(value));
 }
 
 function stripSecretsFromMetadata(metadata: unknown): unknown {
@@ -221,11 +261,17 @@ function stripSecretsFromMetadata(metadata: unknown): unknown {
       lower.includes("privatekey") ||
       lower.includes("private_key") ||
       lower.includes("apikey") ||
-      lower.includes("api_key")
+      lower.includes("api_key") ||
+      lower.includes("webhook") ||
+      lower.includes("credential") ||
+      lower.includes("authorization") ||
+      lower.includes("cookie") ||
+      lower.includes("bearer") ||
+      lower.includes("encrypted")
     ) {
       out[k] = "[REDACTED]";
     } else if (typeof v === "string") {
-      out[k] = scrubSensitiveData(v);
+      out[k] = scrubSensitiveData(maskFindingText(v));
     } else if (v && typeof v === "object") {
       out[k] = stripSecretsFromMetadata(v);
     } else {
@@ -323,6 +369,8 @@ export async function exportUserPrivacyArchive(
     findingNotes,
     notifications,
     securityDigests,
+    chatAlertChannels,
+    suppressionRules,
   ] = await Promise.all([
     safeQuery(
       () =>
@@ -454,6 +502,41 @@ export async function exportUserPrivacyArchive(
         }),
       [],
     ),
+    safeQuery(
+      () =>
+        db.chatAlertChannel?.findMany?.({
+          where: { userId },
+          select: {
+            id: true,
+            name: true,
+            provider: true,
+            maskedUrl: true,
+            minSeverity: true,
+            enabled: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+      [],
+    ),
+    safeQuery(
+      () =>
+        db.suppressionRule?.findMany?.({
+          where: { createdById: userId },
+          select: {
+            id: true,
+            name: true,
+            ruleType: true,
+            pattern: true,
+            reason: true,
+            enabled: true,
+            expiresAt: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+      [],
+    ),
   ]);
 
   return {
@@ -535,9 +618,12 @@ export async function exportUserPrivacyArchive(
       fileLocation: f.fileLocation,
       lineStart: f.lineStart ?? null,
       lineEnd: f.lineEnd ?? null,
-      codeSnippet: f.codeSnippet ? scrubSensitiveData(f.codeSnippet) : null,
-      explanation: f.explanation ? scrubSensitiveData(f.explanation) : null,
-      remediation: f.remediation ? scrubSensitiveData(f.remediation) : null,
+      codeSnippet: sanitizeExportFindingText(f.codeSnippet, {
+        findingType: f.type,
+        isCodeSnippet: true,
+      }),
+      explanation: sanitizeExportFindingText(f.explanation),
+      remediation: sanitizeExportFindingText(f.remediation),
       fingerprint: f.fingerprint ?? "",
       cwe: f.cwe ?? null,
       complianceTags: Array.isArray(f.complianceTags) ? f.complianceTags : [],
@@ -637,6 +723,25 @@ export async function exportUserPrivacyArchive(
       blockedPrsCount: Number(sd.blockedPrsCount ?? 0),
       sentAt: toIso(sd.sentAt),
       createdAt: toIso(sd.createdAt) || "",
+    })),
+    chatAlertChannels: (chatAlertChannels as any[]).map((ch) => ({
+      id: ch.id,
+      name: ch.name,
+      provider: ch.provider,
+      maskedUrl: ch.maskedUrl,
+      minSeverity: ch.minSeverity,
+      enabled: Boolean(ch.enabled),
+      createdAt: toIso(ch.createdAt) || "",
+    })),
+    suppressionRules: (suppressionRules as any[]).map((sr) => ({
+      id: sr.id,
+      name: sr.name,
+      ruleType: sr.ruleType,
+      pattern: sr.pattern,
+      reason: sr.reason ?? null,
+      enabled: Boolean(sr.enabled),
+      expiresAt: toIso(sr.expiresAt),
+      createdAt: toIso(sr.createdAt) || "",
     })),
   };
 }
@@ -796,6 +901,7 @@ export async function deleteMyAccount(
       tx.session?.deleteMany?.({ where: { userId } }) ?? Promise.resolve({ count: 0 }),
       tx.account?.deleteMany?.({ where: { userId } }) ?? Promise.resolve({ count: 0 }),
       tx.outboundWebhook?.deleteMany?.({ where: { userId } }) ?? Promise.resolve({ count: 0 }),
+      tx.chatAlertChannel?.deleteMany?.({ where: { userId } }) ?? Promise.resolve({ count: 0 }),
       tx.savedView?.deleteMany?.({ where: { userId } }) ?? Promise.resolve({ count: 0 }),
       tx.notification?.deleteMany?.({ where: { userId } }) ?? Promise.resolve({ count: 0 }),
       tx.securityDigest?.deleteMany?.({ where: { userId } }) ?? Promise.resolve({ count: 0 }),
