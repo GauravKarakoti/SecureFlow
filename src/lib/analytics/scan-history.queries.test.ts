@@ -384,5 +384,41 @@ describe("fetchAnalyticsSummary and getAnalyticsPayload", () => {
     expect(payload.repoSummaries).toEqual([]);
     expect(payload.topFindingTypes).toEqual([]);
     expect(payload.summary.totalScans).toBe(8);
+    expect(payload.summary.avgScanDurationMs).toBeNull();
+    expect(payload.summary.totalTokensUsed).toBeNull();
+  });
+
+  it("aggregates scan duration and token usage across scans in getAnalyticsPayload (#2544)", async () => {
+    stubAggregates(15);
+    prismaMock.scanResult.findMany.mockResolvedValue([
+      {
+        createdAt: new Date("2026-09-18T10:00:00Z"),
+        policyDecision: "PASS",
+        riskScore: 10,
+        findings: [],
+        durationMs: 1400,
+        promptTokens: 500,
+        completionTokens: 120,
+        totalTokens: 620,
+      },
+      {
+        createdAt: new Date("2026-09-19T10:00:00Z"),
+        policyDecision: "PASS",
+        riskScore: 20,
+        findings: [],
+        durationMs: 2600,
+        promptTokens: 800,
+        completionTokens: 200,
+        totalTokens: 1000,
+      },
+    ]);
+
+    const payload = await getAnalyticsPayload("user-1", 2);
+    expect(payload.summary.avgScanDurationMs).toBe(2000);
+    expect(payload.summary.totalPromptTokens).toBe(1300);
+    expect(payload.summary.totalCompletionTokens).toBe(320);
+    expect(payload.summary.totalTokensUsed).toBe(1620);
+    expect(payload.summary.scansWithDuration).toBe(2);
+    expect(payload.summary.scansWithTokenUsage).toBe(2);
   });
 });

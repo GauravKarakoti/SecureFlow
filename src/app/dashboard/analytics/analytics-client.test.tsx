@@ -279,4 +279,33 @@ describe("AnalyticsClient", () => {
       expect(screen.getByText("No Hotspots Found")).toBeTruthy();
     });
   });
+
+  describe("Aggregated Scan Duration & Token Usage (#2544)", () => {
+    it("displays Unknown for missing scan duration and token usage metrics", () => {
+      render(<AnalyticsClient {...mockProps} />);
+      const telemetrySection = screen.getByTestId("aggregated-scan-telemetry");
+      expect(telemetrySection.textContent).toContain("Avg Scan Duration");
+      expect(telemetrySection.textContent).toContain("Total Tokens Used");
+      expect(telemetrySection.textContent).toContain("Unknown");
+    });
+
+    it("displays formatted duration and token counts when telemetry is recorded", () => {
+      const propsWithTelemetry = {
+        ...mockProps,
+        summary: {
+          ...mockProps.summary,
+          avgScanDurationMs: 1850,
+          totalTokensUsed: 4200,
+          totalPromptTokens: 3100,
+          totalCompletionTokens: 1100,
+        },
+      };
+      render(<AnalyticsClient {...propsWithTelemetry} />);
+      const telemetrySection = screen.getByTestId("aggregated-scan-telemetry");
+      expect(telemetrySection.textContent).toContain("1.85s");
+      expect(telemetrySection.textContent).toContain("4,200");
+      expect(telemetrySection.textContent).toContain("3,100");
+      expect(telemetrySection.textContent).toContain("1,100");
+    });
+  });
 });

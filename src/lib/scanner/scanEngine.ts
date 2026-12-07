@@ -184,6 +184,7 @@ import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/a
 import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
+import { computeScanDurationMs } from "@/lib/scans/telemetry";
 
 /** Maximum files to process in a single batch before yielding. */
 const CHUNK_SIZE = 10;
@@ -236,7 +237,11 @@ export interface ScanJobResult {
     promptTokens: number;
     completionTokens: number;
     totalTokens: number;
+    reported?: boolean;
   };
+  startedAt?: string;
+  completedAt?: string;
+  durationMs?: number | null;
 }
 
 export interface ScanProgress {
@@ -274,6 +279,7 @@ export async function processScanJob(
   onProgress: ProgressCallback = () => {},
   options: ProcessScanJobOptions = {},
 ): Promise<ScanJobResult> {
+  const jobStartedAt = new Date();
   const { report = true, persist = true, enrich = true } = options;
   const deterministicOnly = options.deterministicOnly ?? data.deterministicOnly ?? false;
   const {
@@ -600,7 +606,7 @@ export async function processScanJob(
     cachedFiles: 0,
     scannedFiles: 0,
   };
-  const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+  const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reported: false };
   let scanModelUsed: string | null = null;
 
   const cachedFindings = await getCachedScan(cacheKey);
@@ -804,13 +810,22 @@ export async function processScanJob(
                   promptTokens?: number;
                   completionTokens?: number;
                   totalTokens?: number;
+                  reported?: boolean;
                 };
               }
             ).lastTokenUsage;
             if (!deterministicOnly && chunkUsage) {
-              scanTokens.promptTokens += chunkUsage.promptTokens ?? 0;
-              scanTokens.completionTokens += chunkUsage.completionTokens ?? 0;
-              scanTokens.totalTokens += chunkUsage.totalTokens ?? 0;
+              const hasUsage =
+                chunkUsage.reported === true ||
+                (chunkUsage.promptTokens ?? 0) > 0 ||
+                (chunkUsage.completionTokens ?? 0) > 0 ||
+                (chunkUsage.totalTokens ?? 0) > 0;
+              if (hasUsage) {
+                scanTokens.promptTokens += chunkUsage.promptTokens ?? 0;
+                scanTokens.completionTokens += chunkUsage.completionTokens ?? 0;
+                scanTokens.totalTokens += chunkUsage.totalTokens ?? 0;
+                scanTokens.reported = true;
+              }
             }
 
             for (const f of chunk) {
@@ -1918,6 +1933,7 @@ export async function processScanJob(
           }
         : repositoryGateConfig;
 
+      const persistCompletedAt = new Date();
       options.assertExecution?.();
       assertTrackedHead();
       createdScanResult = await prisma.scanResult.create({
@@ -1929,6 +1945,10 @@ export async function processScanJob(
           decision,
           scoredFindings: activeFindings,
           findingsToPersist,
+          startedAt: jobStartedAt,
+          completedAt: persistCompletedAt,
+          durationMs: computeScanDurationMs(jobStartedAt, persistCompletedAt),
+          tokenUsage: scanTokens.reported ? scanTokens : null,
           modelUsed: scanModelUsed,
         }),
       });
@@ -2145,6 +2165,7 @@ export async function processScanJob(
     throw new ScanPersistenceError(persistenceError);
   }
 
+  const jobCompletedAt = new Date();
   const excludedFilesList = Array.from(excludedFilesSet);
 
   return {
@@ -2163,6 +2184,9 @@ export async function processScanJob(
     deterministicOnly,
     modelUsed: scanModelUsed,
     tokensUsed: scanTokens,
+    startedAt: jobStartedAt.toISOString(),
+    completedAt: jobCompletedAt.toISOString(),
+    durationMs: computeScanDurationMs(jobStartedAt, jobCompletedAt),
     reusedFromCache,
     hunkHashes,
     cacheStats,

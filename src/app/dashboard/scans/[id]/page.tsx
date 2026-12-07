@@ -18,6 +18,7 @@ import { SeverityBadge } from "@/components/ui/severity-badge";
 import { TimeAgo } from "@/components/time-ago";
 import { ScanComparisonView, type ScanOption } from "@/components/scans/scan-comparison-view";
 import { compareScans, type ComparableScanInput } from "@/lib/scans/comparison";
+import { computeScanDurationMs, formatScanDuration, formatTokenCount } from "@/lib/scans/telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +80,13 @@ export default async function ScanDetailPage({ params }: { params: Promise<{ id:
 
   const pr = scan.pullRequest;
   const allPrScans = pr.scans;
+  const resolvedDurationMs =
+    typeof (scan as any).durationMs === "number"
+      ? (scan as any).durationMs
+      : computeScanDurationMs((scan as any).startedAt, (scan as any).completedAt);
+  const promptTokensValue = (scan as any).promptTokens as number | null | undefined;
+  const completionTokensValue = (scan as any).completionTokens as number | null | undefined;
+  const totalTokensValue = (scan as any).totalTokens as number | null | undefined;
 
   const scanOptions: ScanOption[] = allPrScans.map((s: any) => ({
     id: s.id,
@@ -175,6 +183,35 @@ export default async function ScanDetailPage({ params }: { params: Promise<{ id:
                   <Layers className="w-3.5 h-3.5" />
                   {scan.findings.length} findings
                 </span>
+              </div>
+            </div>
+          </div>
+          <div
+            data-testid="scan-telemetry-summary"
+            className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 mt-4 border-t border-border/40 text-xs"
+          >
+            <div className="rounded-lg bg-muted/30 px-3 py-2">
+              <div className="text-muted-foreground">Scan Duration</div>
+              <div className="font-mono font-semibold text-foreground mt-0.5">
+                {formatScanDuration(resolvedDurationMs)}
+              </div>
+            </div>
+            <div className="rounded-lg bg-muted/30 px-3 py-2">
+              <div className="text-muted-foreground">Prompt Tokens</div>
+              <div className="font-mono font-semibold text-foreground mt-0.5">
+                {formatTokenCount(promptTokensValue)}
+              </div>
+            </div>
+            <div className="rounded-lg bg-muted/30 px-3 py-2">
+              <div className="text-muted-foreground">Completion Tokens</div>
+              <div className="font-mono font-semibold text-foreground mt-0.5">
+                {formatTokenCount(completionTokensValue)}
+              </div>
+            </div>
+            <div className="rounded-lg bg-muted/30 px-3 py-2">
+              <div className="text-muted-foreground">Total Tokens</div>
+              <div className="font-mono font-semibold text-foreground mt-0.5">
+                {formatTokenCount(totalTokensValue)}
               </div>
             </div>
           </div>

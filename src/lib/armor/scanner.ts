@@ -470,10 +470,16 @@ export class ArmorIQScanner {
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
   public lastModelUsed: string | null = null;
-  public lastTokenUsage: { promptTokens: number; completionTokens: number; totalTokens: number } = {
+  public lastTokenUsage: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    reported: boolean;
+  } = {
     promptTokens: 0,
     completionTokens: 0,
     totalTokens: 0,
+    reported: false,
   };
 
   async scanPullRequest(
@@ -495,7 +501,12 @@ export class ArmorIQScanner {
       fallbackModels?: readonly string[];
     },
   ): Promise<ScanFinding[]> {
-    this.lastTokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    this.lastTokenUsage = {
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      reported: false,
+    };
     this.lastModelUsed = null;
     this.lastExcludedFiles = [];
     const deterministicOnly = timeoutOptions?.deterministicOnly === true;
@@ -864,12 +875,19 @@ CRITICAL RULES:
               }
             )?.usage;
             if (rawUsage) {
-              const promptTok = Number(rawUsage.prompt_tokens ?? 0) || 0;
-              const completionTok = Number(rawUsage.completion_tokens ?? 0) || 0;
-              const totalTok = Number(rawUsage.total_tokens ?? promptTok + completionTok) || 0;
-              this.lastTokenUsage.promptTokens += promptTok;
-              this.lastTokenUsage.completionTokens += completionTok;
-              this.lastTokenUsage.totalTokens += totalTok;
+              const hasNumericUsage =
+                typeof rawUsage.prompt_tokens === "number" ||
+                typeof rawUsage.completion_tokens === "number" ||
+                typeof rawUsage.total_tokens === "number";
+              if (hasNumericUsage) {
+                const promptTok = Number(rawUsage.prompt_tokens ?? 0) || 0;
+                const completionTok = Number(rawUsage.completion_tokens ?? 0) || 0;
+                const totalTok = Number(rawUsage.total_tokens ?? promptTok + completionTok) || 0;
+                this.lastTokenUsage.promptTokens += promptTok;
+                this.lastTokenUsage.completionTokens += completionTok;
+                this.lastTokenUsage.totalTokens += totalTok;
+                this.lastTokenUsage.reported = true;
+              }
             }
 
             const responseText = chatCompletion.choices[0]?.message?.content || '{"findings": []}';
