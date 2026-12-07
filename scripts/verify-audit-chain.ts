@@ -1,23 +1,50 @@
 import prisma from "../src/lib/prisma";
-import { verifyAuditChain } from "../src/lib/audit/verify-chain";
+import { verifyFullAuditChain, type VerificationResult } from "../src/lib/audit/verify-chain";
+
+export interface VerifyAuditCliArgs {
+  cursor?: string;
+  limit?: number;
+  singleBatch?: boolean;
+}
+
+export function parseVerifyAuditArgs(argv: readonly string[]): VerifyAuditCliArgs {
+  let cursor: string | undefined;
+  let limit: number | undefined;
+  let singleBatch = false;
+
+  for (const arg of argv) {
+    if (arg.startsWith("--cursor=")) {
+      cursor = arg.slice("--cursor=".length);
+    } else if (arg.startsWith("--limit=")) {
+      const parsed = parseInt(arg.slice("--limit=".length), 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        limit = parsed;
+      }
+    } else if (arg === "--single-batch") {
+      singleBatch = true;
+    }
+  }
+
+  return { cursor, limit, singleBatch };
+}
+
+export async function runAuditChainVerification(
+  dbClient: any,
+  args: VerifyAuditCliArgs = {},
+): Promise<VerificationResult> {
+  return verifyFullAuditChain(dbClient, {
+    cursor: args.cursor,
+    limit: args.limit,
+    singleBatch: args.singleBatch,
+  });
+}
 
 async function main() {
   console.log("🔒 Verifying SecureFlow Audit Log cryptographic hash chain...");
 
   try {
-    const args = process.argv.slice(2);
-    let cursor: string | undefined;
-    let limit: number | undefined;
-
-    for (const arg of args) {
-      if (arg.startsWith("--cursor=")) {
-        cursor = arg.slice("--cursor=".length);
-      } else if (arg.startsWith("--limit=")) {
-        limit = parseInt(arg.slice("--limit=".length), 10);
-      }
-    }
-
-    const result = await verifyAuditChain(prisma, { cursor, limit });
+    const cliArgs = parseVerifyAuditArgs(process.argv.slice(2));
+    const result = await runAuditChainVerification(prisma, cliArgs);
 
     if (result.valid) {
       console.log(`✅ Audit log chain is valid! Verified ${result.totalVerified} entries.`);
@@ -42,4 +69,7 @@ async function main() {
   }
 }
 
-main();
+const isTestEnv = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
+if (!isTestEnv) {
+  void main();
+}

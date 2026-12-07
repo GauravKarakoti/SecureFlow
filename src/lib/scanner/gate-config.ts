@@ -28,6 +28,9 @@ export const SECUREFLOW_CONFIG_FILE = ".secureflow.json";
 /** Default PR label that skips SecureFlow scanning when present (#2369). */
 export const DEFAULT_SKIP_LABEL = "skip-secureflow";
 
+/** Default PR skip label aliases accepted unless overridden (#2369, #2501). */
+export const DEFAULT_SKIP_LABELS = [DEFAULT_SKIP_LABEL, "secureflow-skip"] as const;
+
 /** Default scan timeout budget in seconds (#1981). */
 export const DEFAULT_SCAN_TIMEOUT_BUDGET_SECONDS = 120;
 
@@ -2429,8 +2432,14 @@ export function findMatchingSkipLabel(
 
   const targets = new Set<string>();
   const repoLabel = options?.repoSkipLabel?.trim();
+  const hasExplicitSkipLabels = Array.isArray(options?.skipLabels) && options.skipLabels.length > 0;
   if (repoLabel) {
     targets.add(repoLabel.toLowerCase());
+    if (!hasExplicitSkipLabels && repoLabel.toLowerCase() === DEFAULT_SKIP_LABEL) {
+      for (const alias of DEFAULT_SKIP_LABELS) {
+        targets.add(alias.toLowerCase());
+      }
+    }
   }
   if (Array.isArray(options?.skipLabels)) {
     for (const lbl of options.skipLabels) {
@@ -2440,7 +2449,9 @@ export function findMatchingSkipLabel(
     }
   }
   if (targets.size === 0) {
-    targets.add(DEFAULT_SKIP_LABEL);
+    for (const alias of DEFAULT_SKIP_LABELS) {
+      targets.add(alias.toLowerCase());
+    }
   }
 
   for (const label of labels) {

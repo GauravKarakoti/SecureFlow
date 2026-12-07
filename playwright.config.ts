@@ -67,17 +67,29 @@ export default defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: ["**/visual-regression.spec.ts", "**/webhook-pr-pipeline.spec.ts"],
+      testIgnore: [
+        "**/visual-regression.spec.ts",
+        "**/webhook-pr-pipeline.spec.ts",
+        "**/policies-postgres.spec.ts",
+      ],
     },
     {
       name: "Mobile Safari",
       use: { ...devices["Mobile Safari"] },
-      testIgnore: ["**/visual-regression.spec.ts", "**/webhook-pr-pipeline.spec.ts"],
+      testIgnore: [
+        "**/visual-regression.spec.ts",
+        "**/webhook-pr-pipeline.spec.ts",
+        "**/policies-postgres.spec.ts",
+      ],
     },
     {
       name: "Pixel 5",
       use: { ...devices["Pixel 5"] },
-      testIgnore: ["**/visual-regression.spec.ts", "**/webhook-pr-pipeline.spec.ts"],
+      testIgnore: [
+        "**/visual-regression.spec.ts",
+        "**/webhook-pr-pipeline.spec.ts",
+        "**/policies-postgres.spec.ts",
+      ],
     },
     {
       name: "visual",

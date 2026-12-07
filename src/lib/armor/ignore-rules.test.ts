@@ -602,5 +602,40 @@ describe("parseSecureFlowIgnore and entry expiration (#1811)", () => {
         expect(result.skippedByDefault.has("package-lock.json")).toBe(true);
       });
     });
+
+    describe("gitignore-style negation rules (!pattern) (#2499)", () => {
+      it("re-includes files matched by an earlier ignore pattern when negated with !", () => {
+        const compiled = compileIgnorePatterns([
+          "fixtures/**",
+          "!fixtures/critical.ts",
+          "vendor/",
+          "!vendor/security-check.ts",
+        ]);
+
+        expect(shouldIgnorePath("fixtures/mock.ts", compiled)).toBe(true);
+        expect(ignoreReasonFor("fixtures/mock.ts", compiled)).toBe("custom");
+        expect(shouldIgnorePath("fixtures/critical.ts", compiled)).toBe(false);
+        expect(ignoreReasonFor("fixtures/critical.ts", compiled)).toBeNull();
+
+        expect(shouldIgnorePath("vendor/other.js", compiled)).toBe(true);
+        // Negation also overrides built-in vendor/ default ignores when explicitly re-included
+        expect(shouldIgnorePath("vendor/security-check.ts", compiled)).toBe(false);
+        expect(ignoreReasonFor("vendor/security-check.ts", compiled)).toBeNull();
+        expect(isSkippedByDefault("vendor/security-check.ts", compiled)).toBe(false);
+      });
+
+      it("applies last-match-wins order and escaped literal exclamation marks", () => {
+        const compiled = compileIgnorePatterns([
+          "*.generated.ts",
+          "!keep.generated.ts",
+          "keep.generated.ts",
+          "\\!literal.txt",
+        ]);
+
+        expect(shouldIgnorePath("keep.generated.ts", compiled)).toBe(true);
+        expect(shouldIgnorePath("!literal.txt", compiled)).toBe(true);
+        expect(shouldIgnorePath("literal.txt", compiled)).toBe(false);
+      });
+    });
   });
 });

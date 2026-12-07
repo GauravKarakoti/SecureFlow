@@ -34,6 +34,7 @@ import {
   type StoredSeverity,
 } from "@/lib/severity";
 import { SUPPRESSED_STATUSES, TRIAGE_STATUSES, type TriageStatus } from "@/lib/triage/statuses";
+import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 
 /**
  * Triage states a finding can be filtered by, and the ones that hide it from
@@ -572,7 +573,7 @@ export function buildFindingsWhereContext(
 export function buildFindingsWhere(
   context: FindingsWhereContext,
   query: NormalizedFindingsQuery,
-  options: { includeDismissed?: boolean } = {},
+  options: { includeDismissed?: boolean; includeSuperseded?: boolean } = {},
 ): Record<string, unknown> {
   const { userId, dismissedFingerprints, fingerprintsByStatus = {} } = context;
 
@@ -589,6 +590,9 @@ export function buildFindingsWhere(
         },
       },
     },
+    ...(options.includeSuperseded
+      ? {}
+      : { NOT: { suppressionStatus: SUPERSEDED_SUPPRESSION_STATUS } }),
   };
 
   if (!includeDismissed && dismissedFingerprints.length > 0) {
@@ -660,8 +664,11 @@ export function buildFindingsWhere(
 
     for (const status of query.status) {
       if (status === "OPEN") {
-        // OPEN is the implicit default: a finding with no triage row at all.
+        // OPEN applies both to findings with no triage row and findings explicitly in OPEN state.
         includesOpen = true;
+        if ((fingerprintsByStatus.OPEN?.length ?? 0) > 0) {
+          explicit.push(...(fingerprintsByStatus.OPEN ?? []));
+        }
         continue;
       }
       explicit.push(...(fingerprintsByStatus[status] ?? []));
