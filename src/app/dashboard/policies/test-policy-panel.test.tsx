@@ -224,4 +224,76 @@ describe("TestPolicyPanel Component", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("exceeds maximum length");
   });
+
+  it("renders all real finding fields and supports draftPolicy mode for policy editor", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        success: true,
+        persisted: false,
+        githubPosted: false,
+        findingsCount: 1,
+        findings: [
+          {
+            type: "Vulnerability",
+            severity: "CRITICAL",
+            confidence: "HIGH",
+            confidenceReason: "Direct sink reachability",
+            description: "Raw SQL query built from request input",
+            explanation: "User-supplied parameter flows directly into execute()",
+            remediation: "Use prepared statements with bound parameters.",
+            codeSnippet: "db.execute(`SELECT * FROM orders WHERE id=${id}`)",
+            cwe: "CWE-89",
+            fileLocation: "orders.ts",
+            lineStart: 9,
+            lineEnd: 11,
+          },
+        ],
+      }),
+    } as any);
+
+    render(
+      <TestPolicyPanel
+        compact
+        draftPolicy={{
+          name: "SQL Injection Guard",
+          description: "Block unparameterized SQL interpolation",
+          severity: "CRITICAL",
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/Testing draft policy: SQL Injection Guard/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Code snippet"), {
+      target: { value: "db.execute(`SELECT * FROM orders WHERE id=${id}`)" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Test Policy/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/policies/test",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            policyDescription: "Block unparameterized SQL interpolation",
+            snippet: "db.execute(`SELECT * FROM orders WHERE id=${id}`)",
+            filename: "example.ts",
+            policyName: "SQL Injection Guard",
+            policySeverity: "CRITICAL",
+          }),
+        }),
+      );
+      expect(screen.getByText("Confidence: HIGH")).toBeInTheDocument();
+      expect(screen.getByText("CWE-89")).toBeInTheDocument();
+      expect(screen.getByText("Raw SQL query built from request input")).toBeInTheDocument();
+      expect(
+        screen.getByText("User-supplied parameter flows directly into execute()"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Direct sink reachability")).toBeInTheDocument();
+      expect(
+        screen.getByText("Use prepared statements with bound parameters."),
+      ).toBeInTheDocument();
+    });
+  });
 });
