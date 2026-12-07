@@ -17,6 +17,7 @@ import prisma from "@/lib/prisma";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { invalidateCachedUserFilters } from "@/lib/audit/user-filter-cache";
 import { SUPPRESSED_STATUSES } from "@/lib/triage/statuses";
+import { CLEAR_ROTATION_FIELDS } from "@/lib/findings/secret-rotation";
 import { extractDiffFileMetadata, type FileRename } from "@/lib/armor/diff";
 
 export interface AutoResolveCandidate {
@@ -339,6 +340,8 @@ export async function autoResolveFixedFindings(
         resolvedAt: now,
         resolvedCommitSha: headSha,
         note: resolutionNote,
+        // Removed from code is not rotated: any earlier confirmation is void (#2466).
+        ...CLEAR_ROTATION_FIELDS,
       },
     });
 

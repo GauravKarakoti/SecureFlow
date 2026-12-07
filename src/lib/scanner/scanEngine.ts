@@ -181,6 +181,7 @@ import {
 } from "./scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
 import { autoResolveFixedFindings } from "@/lib/findings/auto-resolve";
+import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { isConfidenceAtLeast } from "@/lib/confidence";
 
@@ -1966,6 +1967,19 @@ export async function processScanJob(
             });
           });
       }
+
+      // A resolved secret that is detected again is open again, and any rotation
+      // confirmation no longer holds (#2466).
+      await reopenReintroducedSecrets({
+        repositoryId,
+        currentFindings: allFindings,
+        userId,
+        repoFullName: repositoryFullName,
+      }).catch((err) => {
+        log.warn(`[ScanEngine] Failed to reopen reintroduced secrets:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
 
       await autoResolveFixedFindings({
         repositoryId,

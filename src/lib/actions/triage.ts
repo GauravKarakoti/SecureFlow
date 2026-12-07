@@ -20,6 +20,7 @@ import {
   buildFindingDismissedPayload,
 } from "@/lib/webhooks/outbound-dispatcher";
 import { can } from "@/lib/auth/permissions";
+import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 export type TriageStatus = SharedTriageStatus;
@@ -139,6 +140,7 @@ export async function setFindingStatus(
       dismissalReason,
       dismissedAt,
       dismissedById,
+      ...rotationFieldsForStatus(status),
     },
     create: {
       repositoryId,
@@ -339,6 +341,7 @@ export async function setFindingStatuses(
           dismissalReason,
           dismissedAt,
           dismissedById,
+          ...rotationFieldsForStatus(status),
         },
         create: {
           repositoryId: item.repositoryId,
