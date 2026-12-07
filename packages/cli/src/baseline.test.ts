@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import os from "os";
@@ -270,7 +270,7 @@ describe("CLI Findings Baseline (#2060)", () => {
 
     const { updatedBaseline, addedCount, removedCount } = updateBaselineWithResults(
       existingBaseline,
-      newScanResults,
+      [...newScanResults, { path: "src/fixed.ts", violations: [] }],
     );
 
     expect(removedCount).toBe(1); // src/fixed.ts was fixed
@@ -326,5 +326,85 @@ describe("CLI Findings Baseline (#2060)", () => {
     expect(existingResult).toBeDefined();
     expect(existingResult?.suppressions).toBeDefined();
     expect(existingResult?.suppressions?.[0].justification).toBe("Matched baseline entry");
+  });
+  it("preserves unscanned, failed and skipped files while removing successfully scanned clean findings", () => {
+    const finding = (path: string) => ({
+      path,
+      violations: [{ line: 1, text: "console.log(token);", reason: "token" }],
+    });
+    const baseline = createBaselineFromResults(["a.ts", "b.ts", "c.ts", "d.ts"].map(finding));
+    const result = updateBaselineWithResults(
+      baseline,
+      [
+        { path: "a.ts", violations: [] },
+        { path: "c.ts", violations: [], skipped: "binary" },
+      ],
+      { coverage: [{ path: "b.ts", status: "failed" }] },
+    );
+    expect(result.updatedBaseline.violations.map((entry) => entry.path)).toEqual([
+      "b.ts",
+      "c.ts",
+      "d.ts",
+    ]);
+    expect(result.removedCount).toBe(1);
+    expect(result.retainedUnscannedCount).toBe(3);
+    const deleted = updateBaselineWithResults(result.updatedBaseline, [], {
+      coverage: [{ path: "d.ts", status: "deleted" }],
+    });
+    expect(deleted.updatedBaseline.violations.map((entry) => entry.path)).toEqual(["b.ts", "c.ts"]);
+    expect(() =>
+      updateBaselineWithResults(baseline, [], { coverage: [{ path: "a.ts", status: "scanned" }] }),
+    ).toThrow(/complete scan/);
+  });
+  it("does not suppress another rule or changed snippet at the same line", () => {
+    const baseline = createBaselineFromResults([
+      {
+        path: "a.ts",
+        violations: [{ line: 1, text: "console.log(token)", reason: "token", ruleId: "rule-a" }],
+      },
+    ]);
+    expect(
+      matchViolationAgainstBaseline(
+        { line: 8, text: "console.log(token)", reason: "token", ruleId: "rule-b" },
+        "a.ts",
+        baseline.violations,
+      ),
+    ).toBeNull();
+    expect(
+      matchViolationAgainstBaseline(
+        { line: 1, text: "console.log(newToken)", reason: "token", ruleId: "rule-a" },
+        "a.ts",
+        baseline.violations,
+      ),
+    ).toBeNull();
+    expect(
+      matchViolationAgainstBaseline(
+        { line: 80, text: "console.log(token)", reason: "token", ruleId: "rule-a" },
+        "a.ts",
+        baseline.violations,
+      ),
+    ).not.toBeNull();
+  });
+  it("rejects malformed legacy entries and preserves the original file on interrupted promotion", () => {
+    const target = path.join(tmpDir, "baseline.json");
+    const baseline = createBaselineFromResults([
+      { path: "a.ts", violations: [{ line: 1, text: "console.log(token)", reason: "token" }] },
+    ]);
+    saveBaseline(baseline, target);
+    const original = fs.readFileSync(target, "utf8");
+    const rename = vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw new Error("interrupted rename");
+    });
+    try {
+      expect(() => saveBaseline({ ...baseline, generatedAt: "changed" }, target)).toThrow(
+        "interrupted rename",
+      );
+    } finally {
+      rename.mockRestore();
+    }
+    expect(fs.readFileSync(target, "utf8")).toBe(original);
+    expect(fs.readdirSync(tmpDir)).toEqual(["baseline.json"]);
+    fs.writeFileSync(target, JSON.stringify({ version: "1.0.0", violations: [{ path: "a.ts" }] }));
+    expect(loadBaseline(target)).toBeNull();
   });
 });
