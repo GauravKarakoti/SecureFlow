@@ -666,7 +666,12 @@ export function generateSarifReport(
       const redactedText = maskSecrets(violation.text);
       const fixKey = `${normalizedPath}:${violation.line}`;
       const replacement = options?.remediations?.[fixKey] || options?.remediations?.[fingerprint];
-      const fix = buildSarifFix(normalizedPath, violation.line, replacement);
+      // A patch must not write a credential back into the file it is fixing.
+      const fix = buildSarifFix(
+        normalizedPath,
+        violation.line,
+        replacement ? maskSecrets(replacement) : replacement,
+      );
 
       const messageText = isCustom
         ? `[SecureFlow] [Custom Rule: ${violation.ruleId || "custom"}] ${violation.reason}: "${redactedText}"`
@@ -706,7 +711,7 @@ export function generateSarifReport(
               suppressions: [
                 {
                   kind: "inSource" as const,
-                  justification: violation.suppression.reason,
+                  justification: maskSecrets(violation.suppression.reason),
                   status: "accepted" as const,
                 },
               ],

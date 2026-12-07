@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
 import defaultPrisma from "@/lib/prisma";
+import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
+import { evaluateScanJobCoalescing } from "./job-coalescer";
+export { evaluateScanJobCoalescing } from "./job-coalescer";
 
 export const DEFAULT_SCAN_JOB_MAX_ATTEMPTS = 3;
 export const DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -222,6 +225,21 @@ export function extractWebhookCommitTarget(
     };
   }
 
+  if (event === "issue_comment" && payload?.action === "created" && payload?.issue?.pull_request) {
+    const rawPrNumber = payload?.issue?.number;
+    const prNumber =
+      typeof rawPrNumber === "number" && Number.isFinite(rawPrNumber)
+        ? Math.trunc(rawPrNumber)
+        : null;
+    return {
+      repositoryFullName: repoFullName,
+      prNumber,
+      headSha: null,
+      commitKey: null,
+      isRerun: true,
+    };
+  }
+
   return {
     repositoryFullName: repoFullName,
     prNumber: null,
@@ -255,6 +273,16 @@ export async function enqueueWebhookScanJob(
   const now = new Date((input.now ?? Date.now)());
   const target = extractWebhookCommitTarget(input.event, input.payload ?? null);
 
+  if (
+    target.commitKey &&
+    target.repositoryFullName &&
+    target.prNumber &&
+    target.headSha &&
+    !target.isRerun
+  ) {
+    await recordLatestPullRequestHead(target.repositoryFullName, target.prNumber, target.headSha);
+  }
+
   if (target.commitKey) {
     const dedupStatuses: WebhookScanJobStatus[] = target.isRerun
       ? ["PENDING", "RUNNING"]
@@ -269,11 +297,23 @@ export async function enqueueWebhookScanJob(
     });
 
     if (existingForCommit) {
-      return {
-        scanJob: existingForCommit,
-        created: false,
-        commitDeduplicated: true,
-      };
+      const coalesced = evaluateScanJobCoalescing(target, [
+        {
+          id: existingForCommit.id,
+          repositoryFullName: existingForCommit.repositoryFullName,
+          prNumber: existingForCommit.prNumber,
+          headSha: existingForCommit.headSha,
+          status: existingForCommit.status,
+          queuedAtMs: existingForCommit.queuedAt?.getTime(),
+        },
+      ]);
+      if (coalesced.decision === "COALESCE_EXISTING" || !target.isRerun) {
+        return {
+          scanJob: existingForCommit,
+          created: false,
+          commitDeduplicated: true,
+        };
+      }
     }
   }
 

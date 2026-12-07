@@ -34,11 +34,12 @@ const {
 }));
 
 const logWarnMock = vi.hoisted(() => vi.fn());
+const logInfoMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/logger", () => {
   const logger = {
     warn: (...args: unknown[]) => logWarnMock(...args),
-    info: vi.fn(),
+    info: (...args: unknown[]) => logInfoMock(...args),
     error: vi.fn(),
     debug: vi.fn(),
     child: () => logger,
@@ -395,6 +396,66 @@ describe("GitHub webhook route", () => {
       expect(addWebhookJob).toHaveBeenCalledOnce();
     });
 
+    it("verifies comma/newline multi-secret ring in GITHUB_WEBHOOK_SECRET, logs match without leaking secrets, and rejects invalid signatures (#2504)", async () => {
+      const currentSecret = "rotated-primary-secret-value";
+      const previousSecret = "rotated-previous-secret-value";
+      const olderSecret = "rotated-older-secret-value";
+      process.env.GITHUB_WEBHOOK_SECRET = `${currentSecret}\n${previousSecret},${olderSecret}`;
+
+      // 1. Current secret verifies and logs matchedSecret="current" without leaking secrets
+      const currentSig =
+        "sha256=" + createHmac("sha256", currentSecret).update(minimalPRPayload).digest("hex");
+      const currentRes = await POST(
+        makeRequest(minimalPRPayload, {
+          "x-hub-signature-256": currentSig,
+          "x-github-delivery": "delivery-current-2504",
+        }),
+      );
+      expect(currentRes.status).toBe(202);
+      expect(logInfoMock).toHaveBeenCalledWith(
+        "GitHub webhook signature verified using current secret",
+        expect.objectContaining({
+          deliveryId: "delivery-current-2504",
+          matchedSecret: "current",
+        }),
+      );
+
+      // 2. Previous/older secret in ring verifies and logs warning without leaking secret values
+      const olderSig =
+        "sha256=" + createHmac("sha256", olderSecret).update(minimalPRPayload).digest("hex");
+      const prevRes = await POST(
+        makeRequest(minimalPRPayload, {
+          "x-hub-signature-256": olderSig,
+          "x-github-delivery": "delivery-previous-2504",
+        }),
+      );
+      expect(prevRes.status).toBe(202);
+      expect(logWarnMock).toHaveBeenCalledWith(
+        "GitHub webhook signature verified using previous secret",
+        expect.objectContaining({
+          deliveryId: "delivery-previous-2504",
+          matchedSecret: "previous",
+        }),
+      );
+
+      const allLoggedText = JSON.stringify([...logInfoMock.mock.calls, ...logWarnMock.mock.calls]);
+      expect(allLoggedText).not.toContain(currentSecret);
+      expect(allLoggedText).not.toContain(previousSecret);
+      expect(allLoggedText).not.toContain(olderSecret);
+
+      // 3. Invalid signature signed with an unrelated secret is still rejected with 401
+      const badSig =
+        "sha256=" + createHmac("sha256", "unknown-secret").update(minimalPRPayload).digest("hex");
+      const badRes = await POST(
+        makeRequest(minimalPRPayload, {
+          "x-hub-signature-256": badSig,
+          "x-github-delivery": "delivery-bad-2504",
+        }),
+      );
+      expect(badRes.status).toBe(401);
+      expect(addWebhookJob).toHaveBeenCalledTimes(2);
+    });
+
     it("accepts delivery signed with previous secret when comma-separated in GITHUB_WEBHOOK_SECRET", async () => {
       const oldSecret = "old-pinned-secret";
       const newSecret = "new-pinned-secret";
@@ -689,6 +750,39 @@ describe("GitHub webhook route", () => {
       expect(mockPrismaWebhookEvent.deleteMany).toHaveBeenCalledWith({
         where: { deliveryId: "delivery-enqueue-fail", processedAt: null },
       });
+    });
+
+    it("stores processed delivery ID once and short-circuits redelivered events with 200 without creating a second scan (#2498)", async () => {
+      const seenDeliveryIds = new Set<string>();
+      mockRedisSet.mockRejectedValue(new Error("Redis disabled"));
+      mockPrismaWebhookEvent.create.mockImplementation(async (args: any) => {
+        const id = args?.data?.deliveryId;
+        if (seenDeliveryIds.has(id)) {
+          throw Object.assign(new Error("Unique constraint failed on deliveryId"), {
+            code: "P2002",
+          });
+        }
+        seenDeliveryIds.add(id);
+        return { id: "we-persisted", deliveryId: id };
+      });
+
+      const firstRes = await POST(
+        makeRequest(minimalPRPayload, { "x-github-delivery": "delivery-idempotent-2498" }),
+      );
+      expect(firstRes.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledTimes(1);
+      expect(seenDeliveryIds.has("delivery-idempotent-2498")).toBe(true);
+
+      const redeliveryRes = await POST(
+        makeRequest(minimalPRPayload, { "x-github-delivery": "delivery-idempotent-2498" }),
+      );
+      expect(redeliveryRes.status).toBe(200);
+      expect(await redeliveryRes.json()).toEqual({
+        status: "duplicate",
+        message: "Duplicate webhook delivery ignored",
+        deliveryId: "delivery-idempotent-2498",
+      });
+      expect(addWebhookJob).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1510,5 +1604,67 @@ describe("GitHub webhook route", () => {
         );
       },
     );
+  });
+
+  describe("issue_comment /secureflow rescan pre-filtering (#2500)", () => {
+    it("enqueues a job for PR issue_comment created with /secureflow rescan", async () => {
+      const payload = JSON.stringify({
+        action: "created",
+        issue: {
+          number: 88,
+          pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+        },
+        comment: { id: 901, body: "/secureflow rescan", user: { login: "alice", type: "User" } },
+        repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+        installation: { id: 111 },
+      });
+
+      const res = await POST(makeRequest(payload, {}, "issue_comment"));
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        "plain issue without pull_request",
+        {
+          action: "created",
+          issue: { number: 88 },
+          comment: { id: 902, body: "/secureflow rescan", user: { login: "alice" } },
+          repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "unrelated comment body",
+        {
+          action: "created",
+          issue: {
+            number: 88,
+            pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+          },
+          comment: { id: 903, body: "LGTM!", user: { login: "alice" } },
+          repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+          installation: { id: 111 },
+        },
+      ],
+      [
+        "edited action",
+        {
+          action: "edited",
+          issue: {
+            number: 88,
+            pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+          },
+          comment: { id: 904, body: "/secureflow rescan", user: { login: "alice" } },
+          repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+          installation: { id: 111 },
+        },
+      ],
+    ])("acknowledges with 200 without enqueuing for %s", async (_label, bodyObj) => {
+      const res = await POST(makeRequest(JSON.stringify(bodyObj), {}, "issue_comment"));
+      expect(res.status).toBe(200);
+      expect(addWebhookJob).not.toHaveBeenCalled();
+    });
   });
 });

@@ -17,7 +17,7 @@ const LEVEL_PRIORITY: Record<CheckAnnotation["annotation_level"], number> = {
   notice: 2,
 };
 
-function maskAnnotationText(text: string): string {
+export function maskAnnotationText(text: string): string {
   return maskFindingText(text).replace(
     /\b((?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b/g,
     (m) => `${m.slice(0, 4)}...[MASKED]`,

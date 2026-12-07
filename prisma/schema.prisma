@@ -472,6 +472,11 @@ model FindingTriage {
   resolvedById      String?
   resolvedAt        DateTime?
   resolvedCommitSha String?
+  // Secret rotation confirmation (#2466). Only meaningful on a RESOLVED SECRET
+  // finding; cleared when the finding is reopened or detected again.
+  rotationConfirmedAt   DateTime?
+  rotationConfirmedById String?
+  rotationNote          String?
   expiresAt         DateTime?
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt

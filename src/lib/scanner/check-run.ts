@@ -1,7 +1,7 @@
 import { checkRunConclusion } from "./scan-persistence";
 import { parseSeverity, storedSeverityRank } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
-import { batchCheckAnnotations } from "@/lib/github/check-annotation-batcher";
+import { batchCheckAnnotations, maskAnnotationText } from "@/lib/github/check-annotation-batcher";
 
 /** Branch protection matches on this exact name. Do not rename. */
 export const SCAN_CHECK_NAME = "SecureFlow Scan";
@@ -219,6 +219,77 @@ export interface BuildCheckAnnotationsOptions {
   commentableLinesByFile?: DiffLinesByFile;
 }
 
+interface PartitionedAnnotations {
+  annotations: CheckAnnotation[];
+  unannotated: unknown[];
+}
+
+function partitionCheckAnnotations(
+  findings?: readonly unknown[] | null,
+  options?: BuildCheckAnnotationsOptions,
+): PartitionedAnnotations {
+  if (!Array.isArray(findings)) return { annotations: [], unannotated: [] };
+
+  const annotatedEntries: Array<{ annotation: CheckAnnotation; rank: number; index: number }> = [];
+  const unannotatedEntries: Array<{ finding: unknown; rank: number; index: number }> = [];
+
+  for (let i = 0; i < findings.length; i++) {
+    const finding = findings[i];
+    const rank = storedSeverityRank((finding as Record<string, unknown> | null)?.severity);
+    const annotation = findingToAnnotation(finding, options?.commentableLinesByFile);
+    if (annotation) {
+      annotatedEntries.push({ annotation, rank, index: i });
+    } else {
+      unannotatedEntries.push({ finding, rank, index: i });
+    }
+  }
+
+  annotatedEntries.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  unannotatedEntries.sort((a, b) => a.rank - b.rank || a.index - b.index);
+
+  return {
+    annotations: annotatedEntries.map((e) => e.annotation),
+    unannotated: unannotatedEntries.map((e) => e.finding),
+  };
+}
+
+const MAX_SUMMARY_FINDING_DESC_CHARS = 200;
+
+function formatUnannotatedFindingLine(finding: unknown): string {
+  if (!finding || typeof finding !== "object") {
+    return "- **[MEDIUM]** Security finding (missing file/line information)\n";
+  }
+
+  const f = finding as Record<string, unknown>;
+  const severity = parseSeverity(f.severity);
+  const titleRaw = f.type ?? f.title;
+  const label =
+    typeof titleRaw === "string" && titleRaw.trim()
+      ? maskAnnotationText(titleRaw.trim())
+      : "Security Finding";
+
+  const path = normalizePath(f.fileLocation ?? f.path ?? f.file ?? f.filename);
+  const rawStart = f.lineStart ?? f.startLine ?? f.start_line ?? f.line;
+  const line = parsePositiveInteger(rawStart);
+  const location = path ? ` (\`${path}${line !== null ? `:${line}` : ""}\`)` : "";
+
+  const rawDesc =
+    typeof f.description === "string"
+      ? f.description
+      : typeof f.message === "string"
+        ? f.message
+        : typeof f.explanation === "string"
+          ? f.explanation
+          : "";
+  const maskedDesc = rawDesc ? maskAnnotationText(rawDesc).replace(/\s+/g, " ").trim() : "";
+  const clippedDesc =
+    maskedDesc.length > MAX_SUMMARY_FINDING_DESC_CHARS
+      ? `${maskedDesc.slice(0, MAX_SUMMARY_FINDING_DESC_CHARS - 1)}…`
+      : maskedDesc;
+
+  return `- **[${severity}]** ${label}${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
+}
+
 /**
  * Converts findings to Check Run annotations filtered by optional diff line bounds
  * and ordered highest severity first (CRITICAL -> HIGH -> MEDIUM -> LOW -> INFO/NONE).
@@ -227,20 +298,7 @@ export function buildCheckAnnotations(
   findings?: readonly unknown[] | null,
   options?: BuildCheckAnnotationsOptions,
 ): CheckAnnotation[] {
-  if (!Array.isArray(findings)) return [];
-
-  const entries: Array<{ annotation: CheckAnnotation; rank: number; index: number }> = [];
-  for (let i = 0; i < findings.length; i++) {
-    const finding = findings[i];
-    const annotation = findingToAnnotation(finding, options?.commentableLinesByFile);
-    if (annotation) {
-      const rank = storedSeverityRank((finding as Record<string, unknown> | null)?.severity);
-      entries.push({ annotation, rank, index: i });
-    }
-  }
-
-  entries.sort((a, b) => a.rank - b.rank || a.index - b.index);
-  return entries.map((e) => e.annotation);
+  return partitionCheckAnnotations(findings, options).annotations;
 }
 
 export function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
@@ -285,11 +343,10 @@ export function buildScanCheckRunOutput(
   const safeNotice = p.notice ? maskFindingText(p.notice) : undefined;
   const safeOverrideReason = p.overrideReason ? maskFindingText(p.overrideReason) : undefined;
 
-  const totalFindingsInput = Array.isArray(p.findings) ? p.findings.length : 0;
-  const annotations = buildCheckAnnotations(p.findings, {
+  const { annotations, unannotated } = partitionCheckAnnotations(p.findings, {
     commentableLinesByFile: p.commentableLinesByFile,
   });
-  const unannotatedCount = Math.max(0, totalFindingsInput - annotations.length);
+  const unannotatedCount = unannotated.length;
   const batchedAnnotations = batchCheckAnnotations(annotations, {
     maxBatchSize: ANNOTATION_BATCH_SIZE,
   });
@@ -301,7 +358,17 @@ export function buildScanCheckRunOutput(
       (safeNotice ? `\n\n${safeNotice}` : "");
 
   if (unannotatedCount > 0) {
-    summary += `\n\nℹ️ ${unannotatedCount} finding(s) could not be annotated inline (missing file/line information or outside the PR diff).`;
+    summary += `\n\nℹ️ ${unannotatedCount} finding(s) could not be annotated inline (missing file/line information or outside the PR diff):\n`;
+    const reserveForOverflow = 128;
+    for (let i = 0; i < unannotated.length; i++) {
+      const line = formatUnannotatedFindingLine(unannotated[i]);
+      if (summary.length + line.length + reserveForOverflow > MAX_CHECK_RUN_SUMMARY_CHARS) {
+        const remaining = unannotated.length - i;
+        summary += `- *...and ${remaining} more finding(s)*\n`;
+        break;
+      }
+      summary += line;
+    }
   }
 
   if (isPartial && p.unscannedFiles && p.unscannedFiles.length > 0) {

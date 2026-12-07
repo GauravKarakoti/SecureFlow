@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { AUDIT_LOG_GENESIS_HASH, computeAuditEntryHash, writeChainedAuditLog } from "./audit-chain";
+import { prepareChainedAuditCreate, prepareChainedAuditCreateMany } from "./hash-utils";
 import { verifyAuditChain } from "./verify-chain";
 
 describe("Tamper-Evident Audit Log Hash Chain", () => {
@@ -318,5 +319,44 @@ describe("Tamper-Evident Audit Log Hash Chain", () => {
     expect(result.expectedHash).toBeDefined();
     expect(result.actualHash).toBe("tampered_corrupted_hash");
     expect(result.reason).toContain("Tampered entry detected");
+  });
+
+  it("chains direct audit create and createMany payloads via prepareChained helpers (#2511)", async () => {
+    const row1 = await prepareChainedAuditCreate(mockDb, {
+      userId: "user-1",
+      action: "EXPORT_PRIVACY_DATA",
+      resource: "user:user-1",
+      decision: "ALLOW",
+      timestamp: new Date("2026-11-15T10:00:00.000Z"),
+    });
+    await mockDb.auditLog.create({ data: row1 });
+
+    const batch = await prepareChainedAuditCreateMany(mockDb, [
+      {
+        userId: "user-2",
+        action: "POLICY_IMPORT",
+        resource: "policies",
+        decision: "ALLOW",
+        timestamp: new Date("2026-11-15T10:01:00.000Z"),
+      },
+      {
+        userId: "user-2",
+        action: "TOKEN_REVOKED",
+        resource: "token:1",
+        decision: "ALLOW",
+        timestamp: new Date("2026-11-15T10:02:00.000Z"),
+      },
+    ]);
+    for (const item of batch) {
+      await mockDb.auditLog.create({ data: item });
+    }
+
+    expect(storedLogs[0].previousHash).toBe(AUDIT_LOG_GENESIS_HASH);
+    expect(storedLogs[1].previousHash).toBe(storedLogs[0].entryHash);
+    expect(storedLogs[2].previousHash).toBe(storedLogs[1].entryHash);
+
+    const check = await verifyAuditChain(mockDb);
+    expect(check.valid).toBe(true);
+    expect(check.totalVerified).toBe(3);
   });
 });

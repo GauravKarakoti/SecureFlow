@@ -464,6 +464,7 @@ export class ArmorIQScanner {
 
   public lastSuppressionResult: InlineSuppressionResult | null = null;
   public lastSkippedFiles: SkippedFile[] = [];
+  public lastExcludedFiles: string[] = [];
   public lastAnalyzedFiles: string[] = [];
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
@@ -495,6 +496,7 @@ export class ArmorIQScanner {
   ): Promise<ScanFinding[]> {
     this.lastTokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     this.lastModelUsed = null;
+    this.lastExcludedFiles = [];
     const deterministicOnly = timeoutOptions?.deterministicOnly === true;
     const scanStartedAt = Date.now();
     const effectiveTotalScanMs = timeoutOptions?.timeoutBudgetMs ?? resolveScanTimeoutBudgetMs();
@@ -505,6 +507,7 @@ export class ArmorIQScanner {
 
     const allFindings: ScanFinding[] = [];
     const skippedFiles: SkippedFile[] = [];
+    const excludedFiles: string[] = [];
     const analyzedFiles: string[] = [];
     const detectedFileMap = new Map<string, { language: string; framework?: string }>();
     const ABSOLUTE_MAX_FILE_SIZE = resolveDiffFileMaxChars();
@@ -634,6 +637,9 @@ export class ArmorIQScanner {
         const ignoreReason = ignoreReasonFor(file.filename, compiledCustomIgnores, ignoreOptions);
         if (ignoreReason) {
           console.log(`🛡️ Skipping ignored file (${ignoreReason}): ${file.filename}`);
+          if (ignoreReason === "custom" && !excludedFiles.includes(file.filename)) {
+            excludedFiles.push(file.filename);
+          }
           continue;
         }
       }
@@ -1147,6 +1153,7 @@ CRITICAL RULES:
     const suppressionResult = applyInlineSuppression(combinedFindings, files);
     this.lastSuppressionResult = suppressionResult;
     this.lastSkippedFiles = skippedFiles;
+    this.lastExcludedFiles = excludedFiles;
     this.lastAnalyzedFiles = analyzedFiles;
 
     return suppressionResult.activeFindings;

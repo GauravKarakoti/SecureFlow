@@ -24,6 +24,7 @@ export const TRACKED_EVENTS = [
   "branch_protection_rule",
   "check_run",
   "check_suite",
+  "issue_comment",
 ] as const;
 
 export type TrackedEvent = (typeof TRACKED_EVENTS)[number];
@@ -112,15 +113,29 @@ export type WebhookSecretMatch = "current" | "previous" | null;
 export function verifyWebhookSignatureWithRotation(
   payload: string | Buffer | Uint8Array,
   currentSecret: string,
-  previousSecret: string | null | undefined,
+  previousSecret: string | readonly string[] | null | undefined,
   signatureHex: string,
 ): WebhookSecretMatch {
-  if (verifySignature(payload, currentSecret, signatureHex)) {
+  const currentMatched = verifySignature(payload, currentSecret, signatureHex);
+  const candidates = Array.isArray(previousSecret)
+    ? previousSecret
+    : previousSecret
+      ? [previousSecret]
+      : [];
+
+  let previousMatched = false;
+  for (const candidate of candidates) {
+    const trimmed = typeof candidate === "string" ? candidate.trim() : "";
+    if (trimmed && verifySignature(payload, trimmed, signatureHex)) {
+      previousMatched = true;
+    }
+  }
+
+  if (currentMatched) {
     return "current";
   }
 
-  const trimmedPrevious = previousSecret?.trim();
-  if (trimmedPrevious && verifySignature(payload, trimmedPrevious, signatureHex)) {
+  if (previousMatched) {
     return "previous";
   }
 
@@ -423,6 +438,8 @@ export function admitWebhook(options: {
 }
 
 export {
+  parseWebhookSecretList,
+  resolveWebhookSecretCandidates,
   resolveWebhookSecrets,
   recordWebhookSecretRotation,
   DEFAULT_WEBHOOK_SECRET_GRACE_PERIOD_SECONDS,

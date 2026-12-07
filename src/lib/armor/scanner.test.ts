@@ -599,6 +599,30 @@ another_placeholder
       expect(promptContent).not.toContain("package-lock.json");
       expect(scannerInstance.lastDefaultSkippedCount).toBe(1);
     });
+
+    it("excludes .secureflowignore files from the LLM diff, respects !negation, and records excluded files (#2499)", async () => {
+      const scannerInstance = new ArmorIQScanner();
+      const files = [
+        { filename: "fixtures/sample.ts", patch: "+ const a = 1;" },
+        { filename: "fixtures/critical.ts", patch: "+ const b = 2;" },
+        { filename: "src/main.ts", patch: "+ const c = 3;" },
+      ];
+
+      await scannerInstance.scanPullRequest(
+        files,
+        [],
+        ["fixtures/**", "!fixtures/critical.ts"],
+        [],
+        "test-repo",
+      );
+
+      expect(mockCreate).toHaveBeenCalledTimes(1);
+      const promptContent = mockCreate.mock.calls[0][0].messages[1].content;
+      expect(promptContent).not.toContain("fixtures/sample.ts");
+      expect(promptContent).toContain("fixtures/critical.ts");
+      expect(promptContent).toContain("src/main.ts");
+      expect(scannerInstance.lastExcludedFiles).toEqual(["fixtures/sample.ts"]);
+    });
   });
 });
 

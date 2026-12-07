@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   pullsGet: vi.fn(),
   scanResultCreate: vi.fn(),
   autoResolveFixedFindings: vi.fn(),
+  reopenReintroducedSecrets: vi.fn(),
 }));
 
 vi.mock("@/lib/armor/scanner", async (importOriginal) => {
@@ -75,6 +76,10 @@ vi.mock("@/lib/findings/auto-resolve", () => ({
   autoResolveFixedFindings: mocks.autoResolveFixedFindings,
 }));
 
+vi.mock("@/lib/findings/secret-rotation", () => ({
+  reopenReintroducedSecrets: mocks.reopenReintroducedSecrets,
+}));
+
 vi.mock("octokit", () => ({
   App: class {
     async getInstallationOctokit() {
@@ -132,6 +137,7 @@ describe("processScanJob timeout budget and partial results (#1981)", () => {
     });
     mocks.scanResultCreate.mockResolvedValue({ id: "scan-result-1" });
     mocks.autoResolveFixedFindings.mockResolvedValue({ resolvedCount: 0 });
+    mocks.reopenReintroducedSecrets.mockResolvedValue({ reopenedCount: 0 });
     mocks.checksCreate.mockResolvedValue({ data: { id: 101 } });
     mocks.getContent.mockRejectedValue(new Error("Not found")); // default gate config
   });
@@ -281,6 +287,14 @@ describe("processScanJob timeout budget and partial results (#1981)", () => {
     // GateConfig in DB does not have partial flag
     const scanResultData = mocks.scanResultCreate.mock.calls[0][0].data;
     expect(scanResultData.gateConfig.isPartialScan).toBeUndefined();
+
+    // A detected secret is passed to the reintroduction check (#2466)
+    expect(mocks.reopenReintroducedSecrets).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repositoryId: expect.any(String),
+        currentFindings: [expect.objectContaining({ type: "Hardcoded Secret" })],
+      }),
+    );
 
     // autoResolveFixedFindings called with isPartialScan: false
     expect(mocks.autoResolveFixedFindings).toHaveBeenCalledWith(

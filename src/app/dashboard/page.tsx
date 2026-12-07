@@ -8,9 +8,11 @@ import { syncUserRepositories } from "@/lib/github/sync-user-repos";
 import { getOnboardingStatus } from "@/lib/actions/onboarding";
 import {
   bucketScansByUtcDay,
+  fetchSeverityTrend,
   generateDateRange,
   utcRangeBounds,
 } from "@/lib/analytics/scan-history";
+import { DEFAULT_ANALYTICS_RANGE } from "@/lib/analytics/range";
 
 export const dynamic = "force-dynamic";
 
@@ -123,6 +125,16 @@ export default async function OverviewPage() {
     7,
   );
 
+  // 5. Fetch 30-day findings trend per severity + repository filter options (#2503)
+  const [repositories, severityTrend] = await Promise.all([
+    prisma.repository.findMany({
+      where: { userId, isActive: true },
+      select: { id: true, fullName: true },
+      orderBy: { fullName: "asc" },
+    }),
+    fetchSeverityTrend(userId, DEFAULT_ANALYTICS_RANGE, undefined, suppressedFingerprints),
+  ]);
+
   const stats = { totalScans, blockedPRs, approvedPRs, secretsDetected };
   const distribution = { critical, high, medium, low };
 
@@ -139,6 +151,8 @@ export default async function OverviewPage() {
       prs={recentPRs}
       distribution={distribution}
       chartData={chartData}
+      severityTrend={severityTrend}
+      repositories={repositories}
       repoCount={repoCount}
       needsGitHubAppInstall={needsGitHubAppInstall}
       githubAppUrl={process.env.GITHUB_APP_URL || "/setup"}

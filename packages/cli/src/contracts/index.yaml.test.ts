@@ -107,4 +107,18 @@ describe("yaml-config contract parser & Zod validator (#2356)", () => {
     expect(listRoot.valid).toBe(false);
     expect(listRoot.validationErrors[0]?.code).toBe("INVALID_TYPE");
   });
+
+  it("parses and validates minBlockingSeverity / blockOn (#2509)", () => {
+    const validRes = parseSecureFlowYaml("version: 1\nminBlockingSeverity: medium\n");
+    expect(validRes.valid).toBe(true);
+    expect(validRes.config?.minBlockingSeverity).toBe("MEDIUM");
+
+    const aliasRes = parseSecureFlowYaml("blockOn: high\n");
+    expect(aliasRes.valid).toBe(true);
+    expect(aliasRes.config?.minBlockingSeverity).toBe("HIGH");
+
+    const badRes = parseSecureFlowYaml("minBlockingSeverity: EXTREME\n");
+    expect(badRes.valid).toBe(false);
+    expect(badRes.validationErrors[0]?.code).toBe("INVALID_SEVERITY");
+  });
 });
