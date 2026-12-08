@@ -41,7 +41,7 @@ export interface RemediateDeps {
   ) => Promise<RemediationPatchResponse>;
   applyPatch?: (patchDiff: string, cwd: string) => void;
   cwd?: string;
-  env?: NodeJS.ProcessEnv;
+  env?: Record<string, string | undefined>;
 }
 
 export interface RemediateResult {
