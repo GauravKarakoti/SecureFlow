@@ -30,6 +30,12 @@ export function normalizePrCommentFormat(value: unknown): PrCommentFormat {
 /** Hard byte limit enforced by GitHub PR issue comments (64 KiB). */
 export const MAX_PR_COMMENT_BYTES = 65_536;
 
+/** Safety margin kept below GitHub's 65,536-byte limit so metadata/encoding overhead never trips the API cap (#2588). */
+export const PR_COMMENT_SAFE_MARGIN_BYTES = 1_536;
+
+/** Default safe byte budget enforced on generated PR comments (#2588). */
+export const SAFE_PR_COMMENT_BYTES = MAX_PR_COMMENT_BYTES - PR_COMMENT_SAFE_MARGIN_BYTES;
+
 /**
  * The summary comment the webhook worker posts on a pull request.
  *
@@ -155,6 +161,8 @@ export interface ScanReportSummaryInput {
   previouslyNotifiedCriticalFingerprints?: ReadonlySet<string>;
   /** Output verbosity mode ("detailed" [default] or "compact"). */
   commentFormat?: PrCommentFormat;
+  /** Optional byte budget override for testing; defaults to SAFE_PR_COMMENT_BYTES (64,000). */
+  maxBytes?: number;
 }
 
 export interface PriorCriticalFindingLookupClient {
@@ -207,11 +215,18 @@ export async function loadPreviouslyNotifiedCriticalFingerprints(
  * Truncates a UTF-8 Markdown body cleanly at `maxBytes` without splitting
  * multibyte characters.
  */
-export function truncateMarkdownToBytes(text: string, maxBytes: number): string {
+export function truncateMarkdownToBytes(
+  text: string,
+  maxBytes: number,
+  dashboardUrl?: string,
+): string {
   if (Buffer.byteLength(text, "utf8") <= maxBytes) {
     return text;
   }
-  const notice = "\n\n> ⚠️ **Output truncated to stay within GitHub size limits.**\n";
+  const dashboardSuffix = dashboardUrl
+    ? ` [Inspect all findings in the SecureFlow dashboard](${dashboardUrl}).`
+    : "";
+  const notice = `\n\n> ⚠️ **Output truncated to stay within GitHub size limits.**${dashboardSuffix}\n`;
   const target = Math.max(0, maxBytes - Buffer.byteLength(notice, "utf8"));
   let cut = Buffer.from(text, "utf8").subarray(0, target).toString("utf8");
   // Drop a potentially split trailing replacement character from multibyte boundary
@@ -219,6 +234,54 @@ export function truncateMarkdownToBytes(text: string, maxBytes: number): string 
     cut = cut.slice(0, -1);
   }
   return cut + notice;
+}
+
+function buildTruncationNotice(omittedCount: number, dashboardUrl: string): string {
+  return `> ⚠️ **Report truncated to stay within GitHub's 65,536-byte comment limit.** (${omittedCount} additional finding(s) omitted — [inspect all findings in the SecureFlow dashboard](${dashboardUrl}).)\n\n`;
+}
+
+function resolveEffectiveCommentBytes(maxBytes?: number): number {
+  if (typeof maxBytes === "number" && Number.isFinite(maxBytes)) {
+    return Math.min(MAX_PR_COMMENT_BYTES, Math.max(256, Math.floor(maxBytes)));
+  }
+  return SAFE_PR_COMMENT_BYTES;
+}
+
+function renderFindingBlock(
+  f: ScanReportFinding,
+  appUrl: string,
+  ownership?: ScanReportSummaryInput["ownership"],
+): string {
+  let block = `#### ${severityBadge(f.severity)} | **${f.type}** in ${toCodeSpan(f.fileLocation)}\n`;
+  const presetName = f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
+  if (presetName) {
+    block += `**Preset:** ${presetName}${f.policyName ? ` — \`${f.policyName}\`` : ""}\n\n`;
+  }
+  if (ownership) block += `**Owners:** ${formatOwners(ownership.byPath.get(f.fileLocation))}\n\n`;
+  if (f.id) {
+    block += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${f.id})\n\n`;
+  }
+  const policyInfo = resolvePolicyGuidance(f);
+  const helpUrl = f.helpUrl || policyInfo.helpUrl;
+  const guidance = f.guidance || policyInfo.guidance;
+  if (helpUrl) {
+    block += `📖 [How to fix](${helpUrl})${guidance ? ` — ${guidance}` : ""}\n\n`;
+  }
+  if (f.promptInjectionSuspected) {
+    block += INJECTION_WARNING(f.severity);
+  }
+  const safeExplanation = maskFindingText(f.explanation ?? "");
+  const safeRemediation = maskFindingText(f.remediation ?? "");
+  block += `${toBlockquote(safeExplanation)}\n\n`;
+  const patchBadge = f.verifiedPatch ? " (Verified Ready Fix)" : "";
+  block += `<details>\n<summary><b>🛠️ View Remediation Suggestions${patchBadge}</b></summary>\n\n`;
+  block += `${safeRemediation}\n\n`;
+  if (f.patchNote) {
+    block += `> ℹ️ ${maskFindingText(f.patchNote)}\n\n`;
+  }
+  block += `</details>\n\n`;
+  block += `---\n\n`;
+  return block;
 }
 
 export interface CleanScanCommentOptions {
@@ -334,7 +397,7 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
           options.coverageNotice ? `\n\n${options.coverageNotice}` : ""
         }`);
 
-  return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
+  return truncateMarkdownToBytes(body, SAFE_PR_COMMENT_BYTES);
 }
 
 /** Quote every line of `text`, so a multi-paragraph value stays one blockquote. */
@@ -561,7 +624,11 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
   }
 
   body += `🔗 [View Full Report in Dashboard](${appUrl}/dashboard/findings)\n`;
-  return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
+  return truncateMarkdownToBytes(
+    body,
+    resolveEffectiveCommentBytes(input.maxBytes),
+    `${appUrl}/dashboard/findings`,
+  );
 }
 
 export function renderScanReportSummary({
@@ -588,6 +655,7 @@ export function renderScanReportSummary({
   allFindings,
   previouslyNotifiedCriticalFingerprints,
   commentFormat,
+  maxBytes,
 }: ScanReportSummaryInput): string {
   if (normalizePrCommentFormat(commentFormat) === "compact") {
     return renderCompactScanReportSummary({
@@ -614,9 +682,12 @@ export function renderScanReportSummary({
       allFindings,
       previouslyNotifiedCriticalFingerprints,
       commentFormat,
+      maxBytes,
     });
   }
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
+  const dashboardUrl = `${appUrl}/dashboard/findings`;
+  const effectiveMaxBytes = resolveEffectiveCommentBytes(maxBytes);
   let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
 
   body += formatScanMetadata({ commitSha, scanTime });
@@ -732,58 +803,50 @@ export function renderScanReportSummary({
     footer += `\n`;
   }
 
-  const truncationReserveBytes = 320;
-  const maxBodyBeforeFindings =
-    MAX_PR_COMMENT_BYTES - Buffer.byteLength(footer, "utf8") - truncationReserveBytes;
+  const orderedFindings = [...findings].sort(
+    (a, b) => severityRank(parseSeverity(a.severity)) - severityRank(parseSeverity(b.severity)),
+  );
+  const findingBlocks = orderedFindings.map((f) => renderFindingBlock(f, appUrl, ownership));
 
-  let omittedCount = 0;
-  for (let i = 0; i < findings.length; i++) {
-    const f = findings[i];
-    let block = `#### ${severityBadge(f.severity)} | **${f.type}** in ${toCodeSpan(f.fileLocation)}\n`;
-    const presetName =
-      f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
-    if (presetName) {
-      block += `**Preset:** ${presetName}${f.policyName ? ` — \`${f.policyName}\`` : ""}\n\n`;
-    }
-    if (ownership) block += `**Owners:** ${formatOwners(ownership.byPath.get(f.fileLocation))}\n\n`;
-    if (f.id) {
-      block += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${f.id})\n\n`;
-    }
-    const policyInfo = resolvePolicyGuidance(f);
-    const helpUrl = f.helpUrl || policyInfo.helpUrl;
-    const guidance = f.guidance || policyInfo.guidance;
-    if (helpUrl) {
-      block += `📖 [How to fix](${helpUrl})${guidance ? ` — ${guidance}` : ""}\n\n`;
-    }
-    if (f.promptInjectionSuspected) {
-      block += INJECTION_WARNING(f.severity);
-    }
-    const safeExplanation = maskFindingText(f.explanation ?? "");
-    const safeRemediation = maskFindingText(f.remediation ?? "");
-    block += `${toBlockquote(safeExplanation)}\n\n`;
-    const patchBadge = f.verifiedPatch ? " (Verified Ready Fix)" : "";
-    block += `<details>\n<summary><b>🛠️ View Remediation Suggestions${patchBadge}</b></summary>\n\n`;
-    block += `${safeRemediation}\n\n`;
-    if (f.patchNote) {
-      block += `> ℹ️ ${maskFindingText(f.patchNote)}\n\n`;
-    }
-    block += `</details>\n\n`;
-    block += `---\n\n`;
-
-    if (findings.length > 1 && Buffer.byteLength(body + block, "utf8") > maxBodyBeforeFindings) {
-      omittedCount = findings.length - i;
-      break;
-    }
-    body += block;
+  // Fast path: when header + all findings + footer fit within the safe budget,
+  // return the exact comment without adding any truncation notice.
+  const fullBody = body + findingBlocks.join("") + footer;
+  if (Buffer.byteLength(fullBody, "utf8") <= effectiveMaxBytes) {
+    return fullBody;
   }
 
+  // Over limit: keep the summary header and highest-severity findings first, measuring
+  // exact UTF-8 byte length including the omission notice, dashboard link, and footer.
+  const footerBytes = Buffer.byteLength(footer, "utf8");
+  let currentBytes = Buffer.byteLength(body, "utf8");
+  let includedCount = 0;
+
+  for (let i = 0; i < findingBlocks.length; i++) {
+    const block = findingBlocks[i]!;
+    const blockBytes = Buffer.byteLength(block, "utf8");
+    const remainingAfterThis = findingBlocks.length - (i + 1);
+    const noticeBytes =
+      remainingAfterThis > 0
+        ? Buffer.byteLength(buildTruncationNotice(remainingAfterThis, dashboardUrl), "utf8")
+        : 0;
+
+    if (currentBytes + blockBytes + noticeBytes + footerBytes > effectiveMaxBytes) {
+      break;
+    }
+
+    body += block;
+    currentBytes += blockBytes;
+    includedCount = i + 1;
+  }
+
+  const omittedCount = findingBlocks.length - includedCount;
   if (omittedCount > 0) {
-    body += `> ⚠️ **Report truncated to stay within GitHub's 65,536-byte comment limit.** (${omittedCount} additional finding(s) omitted — inspect all findings in the SecureFlow dashboard.)\n\n`;
+    body += buildTruncationNotice(omittedCount, dashboardUrl);
   }
 
   body += footer;
 
-  return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
+  return truncateMarkdownToBytes(body, effectiveMaxBytes, dashboardUrl);
 }
 
 export async function renderScanReportWithBaseOwners(
@@ -802,6 +865,16 @@ export async function renderScanReportWithBaseOwners(
   ]);
   const byPath = new Map([...paths].map((path) => [path, ownersForPath(rules, path)]));
   const annotated = renderScanReportSummary({ ...input, ownership: { byPath, inlinePaths } });
-  // Keep the existing report usable if the optional labels exceed the GitHub body limit.
-  return Buffer.byteLength(annotated) <= 65_536 ? annotated : renderScanReportSummary(input);
+  const effectiveLimit = resolveEffectiveCommentBytes(input.maxBytes);
+  // Keep the existing report usable if the optional labels exceed the safe budget or forced truncation.
+  if (Buffer.byteLength(annotated, "utf8") > effectiveLimit) {
+    return renderScanReportSummary(input);
+  }
+  if (annotated.includes("truncated to stay within GitHub")) {
+    const baseline = renderScanReportSummary(input);
+    if (!baseline.includes("truncated to stay within GitHub")) {
+      return baseline;
+    }
+  }
+  return annotated;
 }

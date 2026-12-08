@@ -2,6 +2,7 @@ import { maskFindingText } from "@/lib/armor/secret-masking";
 import { severityRank } from "@/lib/severity";
 
 export const GITHUB_MAX_COMMENT_CHARS = 65_535;
+export const SAFE_COMMENT_MAX_BYTES = 64_000;
 export const COMMENT_MARKER = "<!-- secureflow-report -->";
 
 export interface CommentFindingItem {
@@ -14,30 +15,49 @@ export interface CommentFindingItem {
   remediation?: string | null;
 }
 
+function truncateUtf8Safe(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes && text.length <= maxBytes) {
+    return text;
+  }
+  let cut = Buffer.from(text, "utf8").subarray(0, Math.max(0, maxBytes)).toString("utf8");
+  if (cut.endsWith("\uFFFD")) {
+    cut = cut.slice(0, -1);
+  }
+  return cut.length > maxBytes ? cut.slice(0, maxBytes) : cut;
+}
+
 export function enforceCommentSizeBudget(
   body: string,
-  maxChars: number = GITHUB_MAX_COMMENT_CHARS,
+  maxChars: number = SAFE_COMMENT_MAX_BYTES,
   marker: string = COMMENT_MARKER,
 ): string {
-  if (body.length <= maxChars) return body;
+  const limit = Math.min(GITHUB_MAX_COMMENT_CHARS, Math.max(128, Math.floor(maxChars)));
+  if (body.length <= limit && Buffer.byteLength(body, "utf8") <= limit) return body;
 
   const hasMarker = body.includes(marker);
-  const footer = "\n\n---\n*Output truncated to fit GitHub's 65,535-character comment limit.*";
+  const footer =
+    "\n\n---\n*Output truncated to stay within GitHub's comment size limit — view the full report in the SecureFlow dashboard.*";
   const prefix = hasMarker && !body.startsWith(marker) ? `${marker}\n\n` : "";
-  const available = Math.max(0, maxChars - prefix.length - footer.length);
+  const available = Math.max(
+    0,
+    limit - Buffer.byteLength(prefix, "utf8") - Buffer.byteLength(footer, "utf8"),
+  );
 
-  let slice = body.slice(0, available);
+  let slice = truncateUtf8Safe(body, available);
   if (prefix && slice.includes(marker)) {
     slice = slice.replace(marker, "").trimStart();
   }
-  return `${prefix}${slice}${footer}`.slice(0, maxChars);
+  return truncateUtf8Safe(`${prefix}${slice}${footer}`, limit);
 }
 
 export function renderSeverityGroupedComment(
   findings: readonly CommentFindingItem[],
   options: { maxChars?: number; title?: string; marker?: string } = {},
 ): string {
-  const maxChars = Math.max(512, Math.floor(options.maxChars ?? GITHUB_MAX_COMMENT_CHARS));
+  const maxChars = Math.min(
+    GITHUB_MAX_COMMENT_CHARS,
+    Math.max(512, Math.floor(options.maxChars ?? SAFE_COMMENT_MAX_BYTES)),
+  );
   const marker = options.marker ?? COMMENT_MARKER;
   const heading = options.title ?? "### SecureFlow Security Report";
 

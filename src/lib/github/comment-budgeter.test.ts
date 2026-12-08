@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COMMENT_MARKER,
+  SAFE_COMMENT_MAX_BYTES,
   enforceCommentSizeBudget,
   renderSeverityGroupedComment,
 } from "./comment-budgeter";
@@ -32,10 +33,12 @@ describe("comment-budgeter (#2518)", () => {
   });
 
   it("preserves marker when truncating arbitrary oversized comment bodies", () => {
-    const oversized = `${COMMENT_MARKER}\n\n${"x".repeat(70_000)}`;
+    const oversized = `${COMMENT_MARKER}\n\n${"🛡️".repeat(25_000)}`;
     const bounded = enforceCommentSizeBudget(oversized);
-    expect(bounded.length).toBeLessThanOrEqual(65_535);
+    expect(bounded.length).toBeLessThanOrEqual(SAFE_COMMENT_MAX_BYTES);
+    expect(Buffer.byteLength(bounded, "utf8")).toBeLessThanOrEqual(SAFE_COMMENT_MAX_BYTES);
     expect(bounded).toContain(COMMENT_MARKER);
     expect(bounded).toContain("Output truncated");
+    expect(bounded).toContain("SecureFlow dashboard");
   });
 });
