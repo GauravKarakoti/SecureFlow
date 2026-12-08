@@ -64,6 +64,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: "Local Setup Guide", link: "/setup" },
+          { text: "Environment Variables", link: "/environment-variables" },
           { text: "Deployment & Egress Hardening", link: "/deployment" },
           { text: "Safe Upgrade Guide", link: "/upgrade" },
           { text: "Safe Database Migrations", link: "/safe-migrations" },

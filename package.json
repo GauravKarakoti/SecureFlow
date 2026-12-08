@@ -82,6 +82,8 @@
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "docs:check-links": "vitepress build docs",
+    "env:check": "tsx scripts/check-env-docs.ts",
+    "env:docs": "tsx scripts/check-env-docs.ts --write",
     "forge:deploy": "npm run --workspace=forge/SecureFlow deploy",
     "forge:install": "npm run --workspace=forge/SecureFlow install:upgrade"
   },
