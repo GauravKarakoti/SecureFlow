@@ -19,21 +19,62 @@ import { ignoreReasonFor } from "@/lib/armor/ignore-rules";
 /** GitHub's maximum page size for this endpoint. */
 export const PR_FILES_PAGE_SIZE = 100;
 
+/** Maximum files GitHub returns through the PR files API (30 pages of 100). */
+export const GITHUB_PR_FILES_LIMIT = 3000;
+
 /**
  * Ceiling on how many files a single scan will pull.
  *
- * A pull request can legitimately contain thousands of files (a lockfile refresh,
- * a generated-code drop, a vendored dependency bump). Fetching them all would
- * exhaust the installation's API budget and the worker's memory, so the fetch is
- * bounded — but unlike the old behaviour the bound is reported to the caller
- * rather than applied silently.
- *
- * GitHub itself caps this endpoint at 3000 files, so a higher value buys nothing.
+ * Fetches every available page up to GitHub's 3000-file PR files API ceiling
+ * while flagging partial coverage whenever the limit is hit.
  */
-export const DEFAULT_MAX_PR_FILES = 300;
+export const DEFAULT_MAX_PR_FILES = GITHUB_PR_FILES_LIMIT;
+
+/** Default number of retries per page when fetching PR files fails transiently. */
+export const DEFAULT_PAGINATION_RETRIES = 2;
+
+/** Default base delay (ms) between pagination retries. */
+export const DEFAULT_PAGINATION_RETRY_DELAY_MS = 250;
 
 /** GitHub single-diff file limit before GitHub diff endpoint refuses or truncates (#2015). */
 export const GITHUB_SINGLE_DIFF_FILE_LIMIT = 300;
+
+/**
+ * Thrown when paginated PR file retrieval fails even after retries are exhausted,
+ * so callers can report the failure rather than silently analysing partial input.
+ */
+export class PullRequestFilesPaginationError extends Error {
+  readonly page: number;
+  readonly fetched: number;
+  readonly attempts: number;
+  readonly causeError?: unknown;
+
+  constructor(params: {
+    message: string;
+    page: number;
+    fetched: number;
+    attempts: number;
+    cause?: unknown;
+  }) {
+    super(params.message);
+    this.name = "PullRequestFilesPaginationError";
+    this.page = params.page;
+    this.fetched = params.fetched;
+    this.attempts = params.attempts;
+    this.causeError = params.cause;
+  }
+}
+
+export function isPullRequestFilesPaginationError(
+  error: unknown,
+): error is PullRequestFilesPaginationError {
+  return (
+    error instanceof PullRequestFilesPaginationError ||
+    (typeof error === "object" &&
+      error !== null &&
+      (error as { name?: unknown }).name === "PullRequestFilesPaginationError")
+  );
+}
 
 export interface PullRequestFile {
   filename: string;
@@ -54,6 +95,11 @@ export interface PullRequestFilesResult {
   fetched: number;
   /** True when the PR changed more files than were retrieved. */
   truncated: boolean;
+  /**
+   * True when GitHub's 3,000-file Pull Request Files API ceiling was reached and
+   * additional files could not be retrieved.
+   */
+  limitReached?: boolean;
   /**
    * Total files the PR changed, when GitHub told us. Null when the caller did not
    * supply `changedFiles` and pagination stopped at the cap, since in that case we
@@ -76,7 +122,15 @@ export interface PullRequestFilesClient {
   };
   rest: {
     pulls: {
-      listFiles: unknown;
+      listFiles:
+        | ((params: {
+            owner: string;
+            repo: string;
+            pull_number: number;
+            per_page?: number;
+            page?: number;
+          }) => Promise<{ data?: PullRequestFile[] }>)
+        | unknown;
       get?: (params: {
         owner: string;
         repo: string;
@@ -109,6 +163,10 @@ export interface FetchPullRequestFilesOptions {
    * On 406 / diff-too-large / truncated response, falls back to paginated listFiles (#2015).
    */
   preferDiff?: boolean;
+  /** Maximum retries per failed page request before throwing `PullRequestFilesPaginationError`. */
+  maxRetries?: number;
+  /** Base delay in milliseconds before retrying a failed page request (linear backoff). */
+  retryDelayMs?: number;
 }
 
 /**
@@ -251,12 +309,33 @@ export function parseMultiFileUnifiedDiff(rawDiff: string): PullRequestFile[] {
  * or exceeds the single-diff file limit, falls back to paginated `pulls.listFiles`.
  * Files without patches are recorded as unscanned with a reason (#2015).
  */
+function isRetryablePaginationError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return true;
+  const err = error as Record<string, unknown>;
+  const status = err.status ?? err.statusCode;
+  return status !== 401 && status !== 404;
+}
+
+function formatPaginationErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object" && "message" in error) {
+    return String((error as { message: unknown }).message);
+  }
+  return String(error);
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
 export async function fetchPullRequestFiles(
   octokit: PullRequestFilesClient,
   options: FetchPullRequestFilesOptions,
 ): Promise<PullRequestFilesResult> {
   const { owner, repo, pullNumber } = options;
   const maxFiles = Math.max(1, options.maxFiles ?? DEFAULT_MAX_PR_FILES);
+  const maxRetries = Math.max(0, options.maxRetries ?? DEFAULT_PAGINATION_RETRIES);
+  const retryDelayMs = Math.max(0, options.retryDelayMs ?? DEFAULT_PAGINATION_RETRY_DELAY_MS);
   const declaredTotal =
     typeof options.changedFiles === "number" && options.changedFiles >= 0
       ? options.changedFiles
@@ -326,6 +405,7 @@ export async function fetchPullRequestFiles(
       files: singleDiffFiles,
       fetched: singleDiffFiles.length,
       truncated,
+      limitReached: false,
       totalChanged: declaredTotal ?? (truncated ? null : singleDiffFiles.length),
       unscannedFiles: unscanned,
       usedFallback: false,
@@ -336,31 +416,119 @@ export async function fetchPullRequestFiles(
   const files: PullRequestFile[] = [];
   let hitCap = false;
 
-  const pages = octokit.paginate.iterator(octokit.rest.pulls.listFiles, {
-    owner,
-    repo,
-    pull_number: pullNumber,
-    per_page: PR_FILES_PAGE_SIZE,
-  });
+  const listFilesFn = octokit.rest?.pulls?.listFiles;
+  if (typeof listFilesFn === "function") {
+    for (let pageNumber = 1; ; pageNumber++) {
+      let pageData: PullRequestFile[] | undefined;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const response = await (
+            listFilesFn as (params: {
+              owner: string;
+              repo: string;
+              pull_number: number;
+              per_page: number;
+              page: number;
+            }) => Promise<{ data?: PullRequestFile[] }>
+          )({
+            owner,
+            repo,
+            pull_number: pullNumber,
+            per_page: PR_FILES_PAGE_SIZE,
+            page: pageNumber,
+          });
+          pageData = response?.data ?? [];
+          break;
+        } catch (err) {
+          if (!isRetryablePaginationError(err) || attempt >= maxRetries) {
+            throw new PullRequestFilesPaginationError({
+              message: `Failed to fetch PR files page ${pageNumber} after ${attempt + 1} attempt(s) (${files.length} file(s) retrieved so far): ${formatPaginationErrorMessage(err)}`,
+              page: pageNumber,
+              fetched: files.length,
+              attempts: attempt + 1,
+              cause: err,
+            });
+          }
+          await sleepMs(retryDelayMs * (attempt + 1));
+        }
+      }
 
-  for await (const page of pages) {
-    for (const file of page.data ?? []) {
-      if (files.length >= maxFiles) {
-        hitCap = true;
+      for (const file of pageData) {
+        if (files.length >= maxFiles) {
+          hitCap = true;
+          break;
+        }
+        files.push(file);
+      }
+      if (hitCap) break;
+
+      if (pageData.length === 0 || pageData.length < PR_FILES_PAGE_SIZE) {
         break;
       }
-      files.push(file);
+
+      if (files.length >= maxFiles) {
+        if (declaredTotal !== null) {
+          hitCap = declaredTotal > files.length;
+          break;
+        }
+      }
     }
-    if (hitCap) break;
+  } else {
+    let completedPages = 0;
+    for (let attempt = 0; ; attempt++) {
+      let currentPageIndex = 0;
+      try {
+        const pages = octokit.paginate.iterator(octokit.rest.pulls.listFiles, {
+          owner,
+          repo,
+          pull_number: pullNumber,
+          per_page: PR_FILES_PAGE_SIZE,
+        });
+
+        for await (const page of pages) {
+          if (currentPageIndex < completedPages) {
+            currentPageIndex++;
+            continue;
+          }
+          for (const file of page.data ?? []) {
+            if (files.length >= maxFiles) {
+              hitCap = true;
+              break;
+            }
+            files.push(file);
+          }
+          completedPages++;
+          currentPageIndex++;
+          if (hitCap) break;
+        }
+        break;
+      } catch (err) {
+        if (!isRetryablePaginationError(err) || attempt >= maxRetries) {
+          const failedPage = currentPageIndex + 1;
+          throw new PullRequestFilesPaginationError({
+            message: `Failed to fetch PR files page ${failedPage} after ${attempt + 1} attempt(s) (${files.length} file(s) retrieved so far): ${formatPaginationErrorMessage(err)}`,
+            page: failedPage,
+            fetched: files.length,
+            attempts: attempt + 1,
+            cause: err,
+          });
+        }
+        await sleepMs(retryDelayMs * (attempt + 1));
+      }
+    }
   }
 
   const truncated = hitCap || (declaredTotal !== null && declaredTotal > files.length);
+  const limitReached =
+    files.length >= GITHUB_PR_FILES_LIMIT &&
+    (hitCap || (declaredTotal !== null && declaredTotal > GITHUB_PR_FILES_LIMIT));
   const unscanned = getUnscannedFiles(files);
 
   return {
     files,
     fetched: files.length,
     truncated,
+    limitReached,
     totalChanged: declaredTotal ?? (truncated ? null : files.length),
     unscannedFiles: unscanned,
     usedFallback: trySingleDiff || exceedsSingleDiffLimit,
@@ -409,13 +577,23 @@ export function formatCoverageNotice(result: PullRequestFilesResult): string | n
 
   if (result.truncated) {
     const total = result.totalChanged;
-    const scope = total === null ? "the first" : `${result.fetched} of ${total}`;
 
-    notices.push(
-      total === null
-        ? `⚠️ This pull request changed more files than SecureFlow analyses in a single scan. Only ${scope} ${result.fetched} files were reviewed — findings in the remaining files are **not** reflected below.`
-        : `⚠️ Only ${scope} changed files were analysed. Findings in the remaining ${total - result.fetched} file(s) are **not** reflected below.`,
-    );
+    if (result.limitReached) {
+      const apiLimit = GITHUB_PR_FILES_LIMIT.toLocaleString("en-US");
+      notices.push(
+        total === null
+          ? `⚠️ Partial scan: GitHub's Pull Request Files API returns at most ${apiLimit} files per pull request. This pull request exceeded that limit, so only the first ${result.fetched} files were reviewed — some files could not be scanned and findings in them are **not** reflected below.`
+          : `⚠️ Partial scan: GitHub's Pull Request Files API returns at most ${apiLimit} files per pull request. Only ${result.fetched} of ${total} changed files were analysed — ${total - result.fetched} remaining file(s) could not be scanned and are **not** reflected below.`,
+      );
+    } else {
+      const scope = total === null ? "the first" : `${result.fetched} of ${total}`;
+
+      notices.push(
+        total === null
+          ? `⚠️ Partial scan: this pull request changed more files than SecureFlow analyses in a single scan. Only ${scope} ${result.fetched} files were reviewed — findings in the remaining files are **not** reflected below.`
+          : `⚠️ Partial scan: only ${scope} changed files were analysed. Findings in the remaining ${total - result.fetched} file(s) are **not** reflected below.`,
+      );
+    }
   }
 
   const undiffed = undiffedFiles(result.files ?? []);

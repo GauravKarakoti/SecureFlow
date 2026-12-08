@@ -111,7 +111,7 @@ export async function handlePullRequestSynchronize(
     // only GitHub's first page of 30, so a manifest further down a larger pull
     // request was never scanned. The worker's PR scan already reads files
     // through this helper for the same reason.
-    const { files, truncated, fetched, totalChanged } = await fetchPullRequestFiles(
+    const { files, truncated, limitReached, fetched, totalChanged } = await fetchPullRequestFiles(
       octokit as never,
       {
         owner,
@@ -122,7 +122,11 @@ export async function handlePullRequestSynchronize(
       },
     );
 
-    if (truncated) {
+    if (limitReached) {
+      console.warn(
+        `[SBOM] PR #${pull_request.number} hit GitHub's PR files limit (${fetched} of ${totalChanged ?? `${fetched}+`} files); checking manifests in the first ${fetched} only.`,
+      );
+    } else if (truncated) {
       console.warn(
         `[SBOM] PR #${pull_request.number} changed ${totalChanged ?? "more than " + fetched} files; checking manifests in the first ${fetched} only.`,
       );

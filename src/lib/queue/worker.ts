@@ -69,7 +69,11 @@ import { computeFingerprint } from "@/lib/armor/fingerprint";
 import { commentableLineNumbers, parseUnifiedPatch } from "@/lib/armor/diff";
 import { developerReceivesAISecurityExplanations } from "@/ai/flows/developer-receives-ai-security-explanations";
 import { App } from "octokit";
-import { fetchPullRequestFiles, formatCoverageNotice } from "@/lib/github/pull-request-files";
+import {
+  fetchPullRequestFiles,
+  formatCoverageNotice,
+  isPullRequestFilesPaginationError,
+} from "@/lib/github/pull-request-files";
 import {
   DEFAULT_PR_COMMENT_FORMAT,
   normalizePrCommentFormat,
@@ -1250,6 +1254,10 @@ export async function runPullRequestScan({
             fileCount: 0,
             emptyReason: zeroReason,
             notice: combinedNotice,
+            isPartial:
+              pullRequestFilesResult.truncated ||
+              (pullRequestFilesResult.unscannedFiles?.length ?? 0) > 0,
+            unscannedFiles: pullRequestFilesResult.unscannedFiles,
             findings: [],
             checkRunId: activeCheckRunId,
           });
@@ -2401,6 +2409,10 @@ export async function runPullRequestScan({
 
     const isRateLimitedErr =
       typeof isGitHubApiRateLimitError === "function" && isGitHubApiRateLimitError(err);
+    const isPaginationErr =
+      (typeof isPullRequestFilesPaginationError === "function" &&
+        isPullRequestFilesPaginationError(err)) ||
+      (err as any)?.name === "PullRequestFilesPaginationError";
 
     if (activeOctokit && !isRateLimitedErr) {
       if (isFinalAttempt) {
@@ -2419,12 +2431,16 @@ export async function runPullRequestScan({
               checkRunId: activeCheckRunId,
             });
           } else {
+            const checkRunReason = isPaginationErr
+              ? `Failed to retrieve all pull request files from GitHub (${sanitize(
+                  err?.message || "pagination error",
+                )}). Re-run the scan once GitHub API requests succeed.`
+              : "An internal error interrupted the scan. Re-run it by pushing a new commit or clicking Re-run.";
             await postScanErrorCheckRun(activeOctokit as any, {
               owner: repository.owner.login,
               repo: repository.name,
               headSha: pullRequest.head?.sha,
-              reason:
-                "An internal error interrupted the scan. Re-run it by pushing a new commit or clicking Re-run.",
+              reason: checkRunReason,
               checkRunId: activeCheckRunId,
             });
           }
@@ -2434,6 +2450,26 @@ export async function runPullRequestScan({
             error: checkErr?.message ?? String(checkErr),
           });
         }
+
+        if (isPaginationErr && typeof upsertSecureFlowComment === "function") {
+          try {
+            const paginationFailureBody =
+              `## ⚠️ SecureFlow Scan Incomplete\n\n` +
+              `SecureFlow could not retrieve all changed files from GitHub after retrying failed page requests:\n\n` +
+              `- ${sanitize(err?.message || "Failed to paginate pull request files")}\n\n` +
+              `No security pass/fail decision could be made reliably. Push a new commit or click **Re-run** on the Check Run to retry.`;
+            await upsertSecureFlowComment(activeOctokit, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              issueNumber: pullRequest.number,
+              body: paginationFailureBody,
+            });
+          } catch (commentErr: any) {
+            log.warn("[Worker] Failed to post PR comment after pagination error:", {
+              error: commentErr?.message ?? String(commentErr),
+            });
+          }
+        }
       } else if (stageTracker && activeCheckRunId !== undefined) {
         await stageTracker.updateStage("analyzing", {
           title: "Scan interrupted — retrying",
@@ -2441,7 +2477,7 @@ export async function runPullRequestScan({
         });
       }
     }
-    
+
     if (scanStartedEmitted && scanUserId) {
       publishScanStatusEvent(scanUserId, {
         type: "FAILED",
