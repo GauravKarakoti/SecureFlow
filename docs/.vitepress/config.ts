@@ -94,6 +94,7 @@ export default defineConfig({
           { text: "Dependency Vulnerability Triage", link: "/security/dependency-triage" },
           { text: "Finding Encryption at Rest", link: "/security/finding-encryption" },
           { text: "Prompt Injection Defense", link: "/security/prompt-injection" },
+          { text: "Fork Pull Request Security", link: "/fork-pull-requests" },
           { text: "HTTP Response Headers", link: "/security/response-headers" },
           { text: "Outbound Webhook Dispatch", link: "/security/outbound-webhooks" },
         ],

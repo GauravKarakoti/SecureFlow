@@ -417,6 +417,39 @@ export function repositoryIdentity(repo: { full_name: string; owner?: unknown })
   };
 }
 
+/**
+ * Returns true when a `pull_request` webhook payload originates from a fork
+ * repository (`head.repo.fork === true` or mismatched head vs. base repo identity).
+ * External fork senders must never be allowed to claim unlinked base repositories.
+ */
+export function isForkPullRequest(payload: Record<string, any> | null | undefined): boolean {
+  const pr = payload?.pull_request;
+  if (!pr || typeof pr !== "object") return false;
+  if (pr.head?.repo?.fork === true) return true;
+
+  const headRepoId = pr.head?.repo?.id;
+  const baseRepoId = pr.base?.repo?.id ?? payload?.repository?.id;
+  if (
+    headRepoId !== undefined &&
+    baseRepoId !== undefined &&
+    String(headRepoId) !== String(baseRepoId)
+  ) {
+    return true;
+  }
+
+  const headFullName =
+    typeof pr.head?.repo?.full_name === "string" ? pr.head.repo.full_name.trim().toLowerCase() : "";
+  const baseFullName =
+    typeof (pr.base?.repo?.full_name ?? payload?.repository?.full_name) === "string"
+      ? (pr.base?.repo?.full_name ?? payload?.repository?.full_name).trim().toLowerCase()
+      : "";
+  if (headFullName && baseFullName && headFullName !== baseFullName) {
+    return true;
+  }
+
+  return false;
+}
+
 export interface PullRequestContext {
   pullRequest: Record<string, any>;
   repository: Record<string, any>;
@@ -878,8 +911,10 @@ export async function runPullRequestScan({
       where: { githubId: BigInt(repository.id) },
     });
 
-    // FIX: Lazy-link the repository if it was missed during the initial installation
-    if (!dbRepo) {
+    // FIX: Lazy-link the repository if it was missed during the initial installation,
+    // but never allow an external fork PR sender to claim ownership of a base repository (#2597).
+    const isForkPr = isForkPullRequest(payload);
+    if (!dbRepo && !isForkPr) {
       const senderId = payload.sender?.id?.toString();
       const account = await prisma.account.findFirst({
         where: { provider: "github", providerAccountId: senderId },

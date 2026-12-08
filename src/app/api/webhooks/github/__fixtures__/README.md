@@ -5,6 +5,7 @@ Sanitized sample payloads captured from real GitHub App webhook deliveries (`pul
 ## Files
 
 - `pull_request.opened.json` — PR opened (`action: "opened"`, triggers PR scan & head recording)
+- `pull_request.fork.opened.json` — Fork PR opened from `fork-dev/sample-app` (`action: "opened"`, `head.repo.fork: true`, tests untrusted fork isolation & base-repo reporting)
 - `pull_request.synchronize.json` — new commit pushed to PR head (`action: "synchronize"`, triggers PR + manifest scan)
 - `pull_request.reopened.json` — closed PR reopened (`action: "reopened"`, triggers PR scan & head recording)
 - `pull_request.closed.json` — merged PR closed (`action: "closed"`, `merged: true`, updates PR state metadata without running LLM scan)
