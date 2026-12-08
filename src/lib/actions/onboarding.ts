@@ -13,6 +13,7 @@ export interface OnboardingStatus {
   policyEnabled: boolean;
   firstScanCompleted: boolean;
   allComplete: boolean;
+  dismissed?: boolean;
   permissionsValid?: boolean;
   missingPermissions?: string[];
   extraPermissions?: string[];
@@ -96,6 +97,29 @@ export async function getOnboardingStatus(
     // If GitHub App credentials aren't set or network unavailable, leave undefined
   }
 
+  let dismissed = false;
+  try {
+    const findUser = (
+      prisma as {
+        user?: {
+          findUnique?: (args: {
+            where: { id: string };
+            select: { onboardingDismissed: true };
+          }) => Promise<{ onboardingDismissed?: boolean } | null>;
+        };
+      }
+    )?.user?.findUnique;
+    if (typeof findUser === "function") {
+      const userRecord = await findUser({
+        where: { id: userId },
+        select: { onboardingDismissed: true },
+      });
+      dismissed = Boolean(userRecord?.onboardingDismissed);
+    }
+  } catch {
+    // Non-fatal in partial test mocks or pre-migration environments
+  }
+
   return {
     appInstalled,
     repoConnected,
@@ -103,10 +127,34 @@ export async function getOnboardingStatus(
     policyEnabled,
     firstScanCompleted,
     allComplete,
+    ...(dismissed ? { dismissed: true } : {}),
     ...(permissionsValid !== undefined
       ? { permissionsValid, missingPermissions, extraPermissions }
       : {}),
   };
+}
+
+/**
+ * Permanently dismiss the onboarding checklist for the signed-in user (#2598).
+ */
+export async function dismissOnboardingChecklist(): Promise<{ ok: boolean; error?: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    return { ok: false, error: "Authentication Required." };
+  }
+
+  try {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { onboardingDismissed: true },
+    });
+    revalidatePath("/dashboard");
+    return { ok: true };
+  } catch (err: unknown) {
+    console.error("[Onboarding] Failed to dismiss checklist:", (err as Error)?.message);
+    return { ok: false, error: "Failed to persist onboarding dismissal." };
+  }
 }
 
 /**
