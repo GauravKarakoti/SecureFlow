@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  MAX_PR_COMMENT_BYTES,
+  PR_COMMENT_SAFE_MARGIN_BYTES,
+  SAFE_PR_COMMENT_BYTES,
   SECUREFLOW_COMMENT_MARKER,
   loadPreviouslyNotifiedCriticalFingerprints,
   renderCleanScanComment,
@@ -652,5 +655,134 @@ describe("sanitizing LLM-generated PR comment text (#2587)", () => {
     // Wrapper <details> around remediation suggestions stays intact
     expect(body).toContain("<details>\n<summary><b>🛠️ View Remediation Suggestions</b></summary>");
     expect(body.match(/<\/details>/g)).toHaveLength(1);
+  });
+});
+
+describe("PR comment size budget, safe margin, and severity-prioritized truncation (#2588)", () => {
+  it("keeps below-limit comments untouched without any truncation notice", () => {
+    const items = [
+      finding({ severity: "LOW", fileLocation: "src/low.ts" }),
+      finding({ severity: "CRITICAL", fileLocation: "src/crit.ts" }),
+    ];
+
+    const body = renderScanReportSummary({
+      findings: items,
+      totalFindings: 2,
+      inlineCount: 0,
+      commitSha: "abc123",
+    });
+
+    expect(Buffer.byteLength(body, "utf8")).toBeLessThan(SAFE_PR_COMMENT_BYTES);
+    expect(body).toContain("`src/crit.ts`");
+    expect(body).toContain("`src/low.ts`");
+    expect(body).not.toContain("truncated");
+    expect(body).not.toContain("omitted");
+  });
+
+  it("preserves exact at-limit bodies without truncating and truncates cleanly when 1 byte over limit", () => {
+    const items = [
+      finding({
+        id: "crit-1",
+        severity: "CRITICAL",
+        fileLocation: "src/auth.ts",
+        explanation: "Critical issue explanation.",
+        remediation: "Fix auth.",
+      }),
+      finding({
+        id: "low-1",
+        severity: "LOW",
+        fileLocation: "src/helper.ts",
+        explanation: "Low issue explanation.",
+        remediation: "Fix helper.",
+      }),
+    ];
+
+    const full = renderScanReportSummary({
+      findings: items,
+      totalFindings: 2,
+      inlineCount: 0,
+    });
+    const exactBytes = Buffer.byteLength(full, "utf8");
+
+    const atLimit = renderScanReportSummary({
+      findings: items,
+      totalFindings: 2,
+      inlineCount: 0,
+      maxBytes: exactBytes,
+    });
+    expect(atLimit).toBe(full);
+    expect(Buffer.byteLength(atLimit, "utf8")).toBe(exactBytes);
+    expect(atLimit).not.toContain("omitted");
+
+    const oneByteOver = renderScanReportSummary({
+      findings: items,
+      totalFindings: 2,
+      inlineCount: 0,
+      maxBytes: exactBytes - 1,
+    });
+    expect(Buffer.byteLength(oneByteOver, "utf8")).toBeLessThanOrEqual(exactBytes - 1);
+    expect(oneByteOver).toContain("`src/auth.ts`");
+    expect(oneByteOver).not.toContain("`src/helper.ts`");
+    expect(oneByteOver).toContain("1 additional finding(s) omitted");
+    expect(oneByteOver).toContain(
+      "[inspect all findings in the SecureFlow dashboard](/dashboard/findings)",
+    );
+  });
+
+  it("prioritizes CRITICAL and HIGH findings first on far-over-limit bodies while staying safely within GitHub's 65,536-byte limit", () => {
+    // Place hundreds of LOW/MEDIUM findings BEFORE CRITICAL and HIGH so naive
+    // input-order truncation would drop the highest-severity issues.
+    const lowAndMedium = Array.from({ length: 320 }, (_, i) =>
+      finding({
+        id: `low-${i}`,
+        severity: i % 2 === 0 ? "LOW" : "MEDIUM",
+        type: "Verbose Finding",
+        fileLocation: `src/services/service-${i}/file-${i}.ts`,
+        explanation: `Detailed finding explanation #${i}: `.padEnd(450, "x"),
+        remediation: `Remediation steps #${i}: `.padEnd(250, "y"),
+      }),
+    );
+    const highTail = finding({
+      id: "high-tail",
+      severity: "HIGH",
+      type: "SSRF",
+      fileLocation: "src/network/fetch-proxy.ts",
+      explanation: "Unvalidated server-side request URL.",
+      remediation: "Enforce URL allowlist.",
+    });
+    const critTail = finding({
+      id: "crit-tail",
+      severity: "CRITICAL",
+      type: "RCE",
+      fileLocation: "src/exec/runner.ts",
+      explanation: "Command injection via shell interpolation.",
+      remediation: "Use execFile without shell.",
+    });
+
+    const all = [...lowAndMedium, highTail, critTail];
+    const body = renderScanReportSummary({
+      findings: all,
+      totalFindings: all.length,
+      inlineCount: 0,
+      commitSha: "deadbeef",
+    });
+
+    const finalBytes = Buffer.byteLength(body, "utf8");
+    expect(finalBytes).toBeLessThanOrEqual(SAFE_PR_COMMENT_BYTES);
+    expect(MAX_PR_COMMENT_BYTES - finalBytes).toBeGreaterThanOrEqual(PR_COMMENT_SAFE_MARGIN_BYTES);
+
+    // Summary header + CRITICAL/HIGH retained despite being at the tail of input
+    expect(body).toContain("Detected **322** potential issues");
+    expect(body).toContain("`src/exec/runner.ts`");
+    expect(body).toContain("`src/network/fetch-proxy.ts`");
+
+    // Notice reports the exact omitted finding count + dashboard link
+    const renderedFindingHeaders = body.match(/^#### /gm)?.length ?? 0;
+    const expectedOmitted = all.length - renderedFindingHeaders;
+    expect(expectedOmitted).toBeGreaterThan(0);
+    expect(body).toContain(`${expectedOmitted} additional finding(s) omitted`);
+    expect(body).toContain(
+      "[inspect all findings in the SecureFlow dashboard](/dashboard/findings)",
+    );
   });
 });

@@ -34,6 +34,7 @@ import {
 } from "@/lib/scanner/installation-settings";
 import { normalizePresetIds } from "@/lib/policies/presets";
 import { getInstallationSettings } from "@/lib/actions/installation-settings";
+import { isValidTimeZone, normalizePreferredTimezone } from "@/lib/timezone";
 
 export interface ChatWebhookStatus {
   isConfigured: boolean;
@@ -762,6 +763,49 @@ export async function updatePrCommentFormat(
 
   revalidatePath("/dashboard/settings");
   return { success: true, format: normalizePrCommentFormat(updated.prCommentFormat) };
+}
+
+// ─── Display Timezone Preference (#2590) ──────────────────────────────────────
+
+export async function getTimezonePreference(): Promise<string | null> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) return null;
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { preferredTimezone: true },
+  });
+
+  return normalizePreferredTimezone(user?.preferredTimezone);
+}
+
+export async function updateTimezonePreference(
+  timezone: string | null,
+): Promise<{ success: boolean; timezone: string | null }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  if (timezone !== null && timezone !== "" && !isValidTimeZone(timezone)) {
+    throw new Error("Invalid timezone identifier");
+  }
+
+  const normalized = normalizePreferredTimezone(timezone);
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: { preferredTimezone: normalized },
+    select: { preferredTimezone: true },
+  });
+
+  revalidatePath("/dashboard", "layout");
+  revalidatePath("/dashboard/settings");
+  return { success: true, timezone: normalizePreferredTimezone(updated.preferredTimezone) };
 }
 
 // ─── Personal API Tokens (#1867) ─────────────────────────────────────────────

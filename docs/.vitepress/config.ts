@@ -64,6 +64,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: "Local Setup Guide", link: "/setup" },
+          { text: "Environment Variables", link: "/environment-variables" },
           { text: "Deployment & Egress Hardening", link: "/deployment" },
           { text: "Safe Upgrade Guide", link: "/upgrade" },
           { text: "Safe Database Migrations", link: "/safe-migrations" },
@@ -94,6 +95,7 @@ export default defineConfig({
           { text: "Dependency Vulnerability Triage", link: "/security/dependency-triage" },
           { text: "Finding Encryption at Rest", link: "/security/finding-encryption" },
           { text: "Prompt Injection Defense", link: "/security/prompt-injection" },
+          { text: "Fork Pull Request Security", link: "/fork-pull-requests" },
           { text: "HTTP Response Headers", link: "/security/response-headers" },
           { text: "Outbound Webhook Dispatch", link: "/security/outbound-webhooks" },
         ],

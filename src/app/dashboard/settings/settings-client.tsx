@@ -19,6 +19,7 @@ import {
   updateRepositoryScanSkipSettings,
   updateWeeklyDigestPreference,
   updatePrCommentFormat,
+  updateTimezonePreference,
 } from "@/lib/actions/settings";
 import { FRAMEWORK_PRESETS } from "@/lib/policies/presets";
 import {
@@ -36,6 +37,7 @@ import {
   Lock,
   Sliders,
   GitBranch,
+  Globe,
 } from "lucide-react";
 import {
   updateRepositoryBaselineConfig,
@@ -47,6 +49,9 @@ import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
 import PrivacyCard from "@/components/settings/privacy-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useTranslations } from "@/components/i18n-provider";
+import { useTimezone } from "@/components/timezone-provider";
+import { TimeAgo } from "@/components/time-ago";
+import { AUTO_TIMEZONE, COMMON_TIMEZONES, normalizePreferredTimezone } from "@/lib/timezone";
 import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
 import type {
   OutboundWebhookView,
@@ -118,6 +123,7 @@ export default function SettingsClient({
   initialChatAlertChannels = [],
   initialWeeklyDigestEnabled = true,
   initialPrCommentFormat = "detailed",
+  initialTimezone = null,
   initialNotificationPreferences = {
     notifyOnAssignment: true,
     notifyOnMention: true,
@@ -138,6 +144,7 @@ export default function SettingsClient({
   initialChatAlertChannels?: ChatAlertChannelView[];
   initialWeeklyDigestEnabled?: boolean;
   initialPrCommentFormat?: PrCommentFormat;
+  initialTimezone?: string | null;
   initialNotificationPreferences?: NotificationPreferencesDto;
   accountName?: string;
   canManageWebhooks?: boolean;
@@ -191,6 +198,13 @@ export default function SettingsClient({
   // --- PR Comment Format state (#2540) ---
   const [prCommentFormat, setPrCommentFormat] = useState<PrCommentFormat>(initialPrCommentFormat);
   const [isCommentFormatPending, startCommentFormatTransition] = useTransition();
+
+  // --- Display Timezone state (#2590) ---
+  const { browserTimezone, setPreferredTimezone: setContextTimezone } = useTimezone();
+  const [selectedTimezone, setSelectedTimezone] = useState<string>(
+    () => normalizePreferredTimezone(initialTimezone) ?? AUTO_TIMEZONE,
+  );
+  const [isTimezonePending, startTimezoneTransition] = useTransition();
 
   // --- Status badges state ---
   const [repositories, setRepositories] = useState<RepoBadgeSetting[]>(initialRepositories);
@@ -320,6 +334,38 @@ export default function SettingsClient({
       } catch (e: unknown) {
         setPrCommentFormat(previous);
         toast.error(e instanceof Error ? e.message : "Failed to update PR comment format.");
+      }
+    });
+  };
+
+  const handleTimezoneChange = (nextValue: string) => {
+    const previous = selectedTimezone;
+    const normalized = nextValue === AUTO_TIMEZONE ? null : normalizePreferredTimezone(nextValue);
+    const nextStateValue = normalized ?? AUTO_TIMEZONE;
+    setSelectedTimezone(nextStateValue);
+    setContextTimezone(normalized);
+
+    startTimezoneTransition(async () => {
+      try {
+        const res = await updateTimezonePreference(normalized);
+        if (res.success) {
+          const saved = res.timezone ?? AUTO_TIMEZONE;
+          setSelectedTimezone(saved);
+          setContextTimezone(res.timezone);
+          toast.success(
+            res.timezone
+              ? `Display timezone updated to ${res.timezone}.`
+              : `Display timezone reset to browser default (${browserTimezone}).`,
+          );
+        } else {
+          setSelectedTimezone(previous);
+          setContextTimezone(previous === AUTO_TIMEZONE ? null : previous);
+          toast.error("Failed to update display timezone.");
+        }
+      } catch (e: unknown) {
+        setSelectedTimezone(previous);
+        setContextTimezone(previous === AUTO_TIMEZONE ? null : previous);
+        toast.error(e instanceof Error ? e.message : "Failed to update display timezone.");
       }
     });
   };
@@ -951,6 +997,51 @@ export default function SettingsClient({
         </CardContent>
       </Card>
 
+      {/* ── Display Timezone Preference (#2590) ── */}
+      <Card className="glass-card">
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-primary/10 rounded-lg">
+              <Globe className="w-5 h-5 text-primary" />
+            </div>
+            <div>
+              <CardTitle>Display Timezone</CardTitle>
+              <CardDescription>
+                Choose the timezone used in timestamp tooltips across scans and Vault Logs. Defaults
+                to your browser timezone ({browserTimezone}).
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <label htmlFor="timezone-preference-select" className="text-sm font-medium shrink-0">
+              Timezone
+            </label>
+            <select
+              id="timezone-preference-select"
+              data-testid="timezone-select"
+              aria-label="Display Timezone"
+              value={selectedTimezone}
+              disabled={!canEditSettings || isTimezonePending}
+              onChange={(e) => handleTimezoneChange(e.target.value)}
+              className="w-full sm:max-w-md rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              <option value={AUTO_TIMEZONE}>Auto (Browser default: {browserTimezone})</option>
+              {selectedTimezone !== AUTO_TIMEZONE &&
+                !COMMON_TIMEZONES.some((tz) => tz.value === selectedTimezone) && (
+                  <option value={selectedTimezone}>{selectedTimezone}</option>
+                )}
+              {COMMON_TIMEZONES.map((tz) => (
+                <option key={tz.value} value={tz.value}>
+                  {tz.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* ── In-App Notifications Preferences (#1979) ── */}
       <Card className="glass-card">
         <CardHeader>
@@ -1205,9 +1296,13 @@ export default function SettingsClient({
                           <div className="text-muted-foreground flex items-center gap-1.5">
                             <Calendar className="w-3.5 h-3.5 text-primary" />
                             <span>
-                              {repo.lastBaselineScanAt
-                                ? `Last scanned: ${new Date(repo.lastBaselineScanAt).toLocaleDateString()}`
-                                : "Never scanned"}
+                              {repo.lastBaselineScanAt ? (
+                                <>
+                                  Last scanned: <TimeAgo date={repo.lastBaselineScanAt} />
+                                </>
+                              ) : (
+                                "Never scanned"
+                              )}
                             </span>
                             {repo.lastBaselineScanStatus && (
                               <Badge variant="outline" className="text-[10px] py-0 px-1">

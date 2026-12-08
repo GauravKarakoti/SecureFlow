@@ -168,6 +168,7 @@ vi.mock("@/lib/prisma", () => ({
 
 import {
   assertPullRequestContext,
+  isForkPullRequest,
   payloadSchema,
   processWebhookJobData,
   selectRepositoryList,
@@ -204,35 +205,63 @@ describe("Webhook Worker Routing with Sanitized GitHub Fixtures (#2541)", () => 
   });
 
   it.each([
-    { file: "pull_request.opened.json", expectedSync: false },
-    { file: "pull_request.synchronize.json", expectedSync: true },
-    { file: "pull_request.reopened.json", expectedSync: false },
-  ])("routes scannable fixture $file into PR scan execution", async ({ file, expectedSync }) => {
-    const payload = loadFixture(file);
-    const ctx = assertPullRequestContext(payload);
-    expect(ctx.ownerLogin).toBe("example-org");
-    expect(ctx.repoName).toBe("sample-app");
-    expect(ctx.prNumber).toBe(101);
-    expect(ctx.headSha).toBe(payload.pull_request.head.sha);
+    { file: "pull_request.opened.json", expectedSync: false, expectedNumber: 101 },
+    { file: "pull_request.fork.opened.json", expectedSync: false, expectedNumber: 102 },
+    { file: "pull_request.synchronize.json", expectedSync: true, expectedNumber: 101 },
+    { file: "pull_request.reopened.json", expectedSync: false, expectedNumber: 101 },
+  ])(
+    "routes scannable fixture $file into PR scan execution",
+    async ({ file, expectedSync, expectedNumber }) => {
+      const payload = loadFixture(file);
+      const ctx = assertPullRequestContext(payload);
+      expect(ctx.ownerLogin).toBe("example-org");
+      expect(ctx.repoName).toBe("sample-app");
+      expect(ctx.prNumber).toBe(expectedNumber);
+      expect(ctx.headSha).toBe(payload.pull_request.head.sha);
+
+      await processWebhookJobData(
+        {
+          event: "pull_request",
+          payload,
+          deliveryId: `del-${file}`,
+          correlationId: `corr-${file}`,
+        },
+        `job-${file}`,
+      );
+
+      expect(mockAcquireSlot).toHaveBeenCalledWith("920001");
+      expect(mockReleaseSlot).toHaveBeenCalled();
+      expect(mockPrismaRepo.findUnique).toHaveBeenCalled();
+      if (expectedSync) {
+        expect(mockHandlePullRequestSynchronize).toHaveBeenCalledTimes(1);
+      } else {
+        expect(mockHandlePullRequestSynchronize).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("identifies fork pull requests and prevents external fork senders from claiming unlinked repositories (#2597)", async () => {
+    const sameRepoPayload = loadFixture("pull_request.opened.json");
+    const forkPayload = loadFixture("pull_request.fork.opened.json");
+
+    expect(isForkPullRequest(sameRepoPayload)).toBe(false);
+    expect(isForkPullRequest(forkPayload)).toBe(true);
+
+    // Simulate unlinked repository + an external fork sender who happens to have a GitHub account row
+    mockPrismaRepo.findUnique.mockResolvedValueOnce(null);
+    mockPrismaAccount.findFirst.mockResolvedValueOnce({ userId: "external-fork-user" });
 
     await processWebhookJobData(
       {
         event: "pull_request",
-        payload,
-        deliveryId: `del-${file}`,
-        correlationId: `corr-${file}`,
+        payload: forkPayload,
+        deliveryId: "del-fork-unlinked",
+        correlationId: "corr-fork-unlinked",
       },
-      `job-${file}`,
+      "job-fork-unlinked",
     );
 
-    expect(mockAcquireSlot).toHaveBeenCalledWith("920001");
-    expect(mockReleaseSlot).toHaveBeenCalled();
-    expect(mockPrismaRepo.findUnique).toHaveBeenCalled();
-    if (expectedSync) {
-      expect(mockHandlePullRequestSynchronize).toHaveBeenCalledTimes(1);
-    } else {
-      expect(mockHandlePullRequestSynchronize).not.toHaveBeenCalled();
-    }
+    expect(mockPrismaRepo.create).not.toHaveBeenCalled();
   });
 
   it("routes pull_request.closed.json to metadata update without running PR scan", async () => {

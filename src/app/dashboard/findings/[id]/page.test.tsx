@@ -3,7 +3,7 @@
  */
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const {
   authMock,
@@ -392,5 +392,43 @@ describe("FindingDetailPage server component (#1372, #1465)", () => {
     const scanLink = screen.getByTestId("finding-scan-link");
     expect(scanLink).toHaveAttribute("href", "/dashboard/scans/scan-99");
     expect(scanLink).toHaveTextContent("Scan deadbee");
+  });
+
+  it("renders Copy Summary button on the finding overview card excluding snippet by default (#2589)", async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      await renderPage();
+
+      const copyBtn = screen.getByRole("button", {
+        name: "Copy summary for SQL Injection in src/api/users.ts",
+      });
+      fireEvent.click(copyBtn);
+
+      await waitFor(() => {
+        const statusEl = screen.getByTestId("copy-finding-summary-status");
+        expect(statusEl).toHaveAttribute("role", "status");
+        expect(statusEl).toHaveAttribute("aria-live", "polite");
+        expect(statusEl).toHaveTextContent("Finding summary copied to clipboard.");
+      });
+
+      const copiedText = writeText.mock.calls[0]?.[0] as string;
+      expect(copiedText).toContain("Policy: SQL Injection");
+      expect(copiedText).toContain("File: src/api/users.ts");
+      expect(copiedText).toContain("Severity: CRITICAL");
+      expect(copiedText).toContain("Remediation: Use parameterized queries.");
+      expect(copiedText).not.toContain("db.query(sql + id)");
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(navigator, "clipboard", originalDescriptor);
+      } else {
+        delete (navigator as { clipboard?: unknown }).clipboard;
+      }
+    }
   });
 });

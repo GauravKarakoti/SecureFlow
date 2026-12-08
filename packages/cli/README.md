@@ -191,6 +191,7 @@ Usage:
   secureflow mcp [options]
   secureflow sbom <file> [options]
   secureflow explain --web3 [options]
+  secureflow remediate <finding-id> [--apply]
   secureflow completion <bash|zsh|fish>
 
 Commands:
@@ -202,6 +203,7 @@ Commands:
   mcp                    Start the Threat Intelligence Model Context Protocol (MCP) server over stdio
   sbom <file>            Scan software bill of materials (package.json, requirements.txt) for vulnerabilities
   explain --web3         Generate AI security analysis and remediation for Web3 / Smart Contract findings
+  remediate <finding-id> Show an AI-generated fix as a diff (suggest-only; --apply writes it after review)
   completion <shell>     Print shell completion script for bash, zsh, or fish
 ```
 
@@ -255,6 +257,16 @@ secureflow sbom requirements.txt --poll
 ```
 
 ---
+
+### Suggest-only remediation (`secureflow remediate`)
+
+```bash
+export SECUREFLOW_API_TOKEN=...
+secureflow remediate <finding-id>           # prints the diff, changes nothing
+secureflow remediate <finding-id> --apply   # explicit opt-in: git apply after review
+```
+
+The patch is rejected unless it touches one existing file inside the working directory, stays within 5 hunks and 60 changed lines, avoids sensitive paths (`.env`, `.git`, keys, `node_modules`) and adds nothing that looks like a secret. `--apply` runs `git apply --check` first and never executes generated code. Review the diff before applying it.
 
 ### 🧠 Web3 Security Explanations (`secureflow explain --web3`)
 

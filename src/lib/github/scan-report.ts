@@ -31,188 +31,21 @@ export function normalizePrCommentFormat(value: unknown): PrCommentFormat {
 /** Hard byte limit enforced by GitHub PR issue comments (64 KiB). */
 export const MAX_PR_COMMENT_BYTES = 65_536;
 
+/** Safety margin kept below GitHub's 65,536-byte limit so metadata/encoding overhead never trips the API cap (#2588). */
+export const PR_COMMENT_SAFE_MARGIN_BYTES = 1_536;
+
+/** Default safe byte budget enforced on generated PR comments (#2588). */
+export const SAFE_PR_COMMENT_BYTES = MAX_PR_COMMENT_BYTES - PR_COMMENT_SAFE_MARGIN_BYTES;
+
 /**
  * The summary comment the webhook worker posts on a pull request.
  *
  * Moved out of the worker's job handler, where it was an inline closure that
  * no test could reach, to fix two rendering defects:
  *
- *  - The explanation was quoted as `> ${explanation}`. A Markdown blockquote
- *    ends at the first blank line, and the model's explanations are usually
- *    several paragraphs, so only the first paragraph was quoted and the rest
- *    ran on as ordinary text, visually merged with the heading of the next
- *    finding.
- *  - The file path was wrapped in a fixed pair of backticks, so a path
- *    containing one (legal in git) closed the code span early.
- */
-
-export interface ScanReportFinding {
-  id?: string;
-  fingerprint?: string | null;
-  severity: unknown;
-  type: string;
-  fileLocation: string;
-  explanation?: string | null;
-  remediation?: string | null;
-  promptInjectionSuspected?: boolean;
-  verifiedPatch?: boolean;
-  readyFix?: boolean;
-  patchNote?: string;
-  policyName?: string | null;
-  presetName?: string | null;
-  complianceTags?: readonly string[];
-  helpUrl?: string | null;
-  guidance?: string | null;
-}
-
-export interface ActivePresetReport {
-  id: string;
-  name: string;
-  framework: string;
-}
-
-export interface SuppressedFindingReport {
-  severity: unknown;
-  type: string;
-  fileLocation: string;
-  line?: number;
-  reason: string;
-  expires?: string;
-}
-
-export interface RejectedSuppressionReport {
-  fileLocation: string;
-  line?: number;
-  reason: string;
-  findingType?: string;
-  severity?: unknown;
-}
-
-export interface ExpiredIgnoreRuleReport {
-  pattern: string;
-  expires: string;
-  reason?: string;
-}
-
-export interface AppliedPolicyScopeReport {
-  paths: string[];
-  enable?: string[];
-  disable?: string[];
-  matchedFiles?: string[];
-  fileCount?: number;
-}
-
-export interface ScanReportSummaryInput {
-  /** The findings to write out in this comment. */
-  findings: readonly ScanReportFinding[];
-  /** Every finding reported on the PR, including those annotated inline. */
-  totalFindings: number;
-  /** How many findings were posted as inline review comments. */
-  inlineCount: number;
-  /** Partial-coverage notice from `formatCoverageNotice`, if any. */
-  coverageNotice?: string | null;
-  /** Findings suppressed via inline directives. */
-  suppressedFindings?: readonly SuppressedFindingReport[];
-  /** Inline suppression directives that were rejected or ignored. */
-  rejectedSuppressions?: readonly RejectedSuppressionReport[];
-  /** Previously triaged/dismissed findings on this repository suppressed during the scan. */
-  previouslyDismissedCount?: number;
-  /** Findings suppressed by installation-wide suppression rules (#1891). */
-  ruleSuppressedCount?: number;
-  /** Scanned commit SHA to show in the report. */
-  commitSha?: string | null;
-  /** Scan timestamp to show in the report. */
-  scanTime?: string | Date | null;
-  /** Ignore rules (.secureflowignore) that have expired. */
-  expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[];
-  /** Policy scopes applied to changed files (#1868). */
-  appliedPolicyScopes?: readonly AppliedPolicyScopeReport[];
-  /** Active framework policy presets evaluated on this scan (#2166). */
-  activePresets?: readonly ActivePresetReport[];
-  /** Number of files skipped by built-in default ignore patterns (#1983). */
-  defaultSkippedCount?: number;
-  /** Optional token budget or low-cost mode notice (#2135). */
-  budgetNotice?: string | null;
-  /** Files omitted from scanning due to size or timeout limits (#2140). */
-  unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
-  /** Files explicitly excluded from scanning by `.secureflowignore` (#2499). */
-  excludedFiles?: readonly string[];
-  /** Break-glass override banner details when a blocked gate is overridden (#2140). */
-  override?: {
-    isOverridden?: boolean;
-    actor?: string | null;
-    reason?: string | null;
-    expiresAt?: string | Date | null;
-  };
-  ownership?: {
-    byPath: ReadonlyMap<string, readonly string[]>;
-    inlinePaths: readonly string[];
-  };
-  /** GitHub login of the pull request author for CRITICAL finding notices. */
-  prAuthor?: string | null;
-  /** Full set of active findings (including inline ones) for CRITICAL notice checks. */
-  allFindings?: readonly ScanReportFinding[];
-  /** Fingerprints of CRITICAL findings already notified on prior scans of this PR. */
-  previouslyNotifiedCriticalFingerprints?: ReadonlySet<string>;
-  /** Output verbosity mode ("detailed" [default] or "compact"). */
-  commentFormat?: PrCommentFormat;
-}
-
-export interface PriorCriticalFindingLookupClient {
-  finding?: {
-    findMany?: (args: {
-      where: {
-        severity: "CRITICAL";
-        scanResult: { pullRequest: { githubId: bigint } };
-      };
-      select: { fingerprint: true };
-    }) => Promise<ReadonlyArray<{ fingerprint?: string | null }>>;
-  };
-}
-
-/**
- * Look up fingerprints of CRITICAL findings already reported on earlier scans
- * of this pull request so rescans do not re-ping authors or CODEOWNERS.
- */
-export async function loadPreviouslyNotifiedCriticalFingerprints(
-  prismaClient: PriorCriticalFindingLookupClient | null | undefined,
-  pullRequestGithubId: number | bigint | null | undefined,
-  findings: readonly ScanReportFinding[],
-): Promise<Set<string> | undefined> {
-  const hasCritical = findings.some((finding) => parseSeverity(finding.severity) === "CRITICAL");
-  if (!hasCritical || pullRequestGithubId == null) return undefined;
-
-  const findMany = prismaClient?.finding?.findMany;
-  if (typeof findMany !== "function") return undefined;
-
-  const rows = await findMany({
-    where: {
-      severity: "CRITICAL",
-      scanResult: {
-        pullRequest: {
-          githubId: BigInt(pullRequestGithubId),
-        },
-      },
-    },
-    select: { fingerprint: true },
-  });
-
-  return new Set(
-    rows
-      .map((row) => row.fingerprint)
-      .filter((fp): fp is string => typeof fp === "string" && fp.length > 0),
-  );
-}
-
-/**
- * Truncates a UTF-8 Markdown body cleanly at `maxBytes` without splitting
- * multibyte characters.
- */
-export function truncateMarkdownToBytes(text: string, maxBytes: number): string {
-  if (Buffer.byteLength(text, "utf8") <= maxBytes) {
-    return text;
-  }
-  const notice = "\n\n> ⚠️ **Output truncated to stay within GitHub size limits.**\n";
+ *  - The explanation was quoted as `> ${explanation}`. A Markdown blockquote *    ends at the first blank line, and the model's explanations are usually *    several paragraphs, so only the first paragraph was quoted and the rest *    ran on as ordinary text, visually merged with the heading of the next *    finding. *  - The file path was wrapped in a fixed pair of backticks, so a path *    containing one (legal in git) closed the code span early. */  export interface ScanReportFinding { id?: string; fingerprint?: string \vert{} null; severity: unknown; type: string; fileLocation: string; explanation?: string \vert{} null; remediation?: string \vert{} null; promptInjectionSuspected?: boolean; verifiedPatch?: boolean; readyFix?: boolean; patchNote?: string; policyName?: string \vert{} null; presetName?: string \vert{} null; complianceTags?: readonly string[]; helpUrl?: string \vert{} null; guidance?: string \vert{} null; }  export interface ActivePresetReport { id: string; name: string; framework: string; }  export interface SuppressedFindingReport { severity: unknown; type: string; fileLocation: string; line?: number; reason: string; expires?: string; }  export interface RejectedSuppressionReport { fileLocation: string; line?: number; reason: string; findingType?: string; severity?: unknown; }  export interface ExpiredIgnoreRuleReport { pattern: string; expires: string; reason?: string; }  export interface AppliedPolicyScopeReport { paths: string[]; enable?: string[]; disable?: string[]; matchedFiles?: string[]; fileCount?: number; }  export interface ScanReportSummaryInput { /** The findings to write out in this comment. */ findings: readonly ScanReportFinding[]; /** Every finding reported on the PR, including those annotated inline. */ totalFindings: number; /** How many findings were posted as inline review comments. */ inlineCount: number; /** Partial-coverage notice from `formatCoverageNotice`, if any. */ coverageNotice?: string \vert{} null; /** Findings suppressed via inline directives. */ suppressedFindings?: readonly SuppressedFindingReport[]; /** Inline suppression directives that were rejected or ignored. */ rejectedSuppressions?: readonly RejectedSuppressionReport[]; /** Previously triaged/dismissed findings on this repository suppressed during the scan. */ previouslyDismissedCount?: number; /** Findings suppressed by installation-wide suppression rules (#1891). */ ruleSuppressedCount?: number; /** Scanned commit SHA to show in the report. */ commitSha?: string \vert{} null; /** Scan timestamp to show in the report. */ scanTime?: string \vert{} Date \vert{} null; /** Ignore rules (.secureflowignore) that have expired. */ expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[]; /** Policy scopes applied to changed files (#1868). */ appliedPolicyScopes?: readonly AppliedPolicyScopeReport[]; /** Active framework policy presets evaluated on this scan (#2166). */ activePresets?: readonly ActivePresetReport[]; /** Number of files skipped by built-in default ignore patterns (#1983). */ defaultSkippedCount?: number; /** Optional token budget or low-cost mode notice (#2135). */ budgetNotice?: string \vert{} null; /** Files omitted from scanning due to size or timeout limits (#2140). */ unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } \vert{} string>; /** Files explicitly excluded from scanning by `.secureflowignore` (#2499). */ excludedFiles?: readonly string[]; /** Break-glass override banner details when a blocked gate is overridden (#2140). */ override?: { isOverridden?: boolean; actor?: string \vert{} null; reason?: string \vert{} null; expiresAt?: string \vert{} Date \vert{} null; }; ownership?: { byPath: ReadonlyMap<string, readonly string[]>; inlinePaths: readonly string[]; }; /** GitHub login of the pull request author for CRITICAL finding notices. */ prAuthor?: string \vert{} null; /** Full set of active findings (including inline ones) for CRITICAL notice checks. */ allFindings?: readonly ScanReportFinding[]; /** Fingerprints of CRITICAL findings already notified on prior scans of this PR. */ previouslyNotifiedCriticalFingerprints?: ReadonlySet<string>; /** Output verbosity mode ("detailed" [default] or "compact"). */ commentFormat?: PrCommentFormat; /** Optional byte budget override for testing; defaults to SAFE_PR_COMMENT_BYTES (64,000). */ maxBytes?: number; }  export interface PriorCriticalFindingLookupClient { finding?: { findMany?: (args: { where: { severity: "CRITICAL"; scanResult: { pullRequest: { githubId: bigint } }; }; select: { fingerprint: true }; }) => Promise<ReadonlyArray<{ fingerprint?: string \vert{} null }>>; }; }  /** * Look up fingerprints of CRITICAL findings already reported on earlier scans * of this pull request so rescans do not re-ping authors or CODEOWNERS. */ export async function loadPreviouslyNotifiedCriticalFingerprints( prismaClient: PriorCriticalFindingLookupClient \vert{} null \vert{} undefined, pullRequestGithubId: number \vert{} bigint \vert{} null \vert{} undefined, findings: readonly ScanReportFinding[], ): Promise<Set<string> \vert{} undefined> { const hasCritical = findings.some((finding) => parseSeverity(finding.severity) === "CRITICAL"); if (!hasCritical \vert{}\vert{} pullRequestGithubId == null) return undefined;  const findMany = prismaClient?.finding?.findMany; if (typeof findMany !== "function") return undefined;  const rows = await findMany({ where: { severity: "CRITICAL", scanResult: { pullRequest: { githubId: BigInt(pullRequestGithubId), }, }, }, select: { fingerprint: true }, });  return new Set( rows .map((row) => row.fingerprint) .filter((fp): fp is string => typeof fp === "string" && fp.length > 0), ); }  /** * Truncates a UTF-8 Markdown body cleanly at `maxBytes` without splitting * multibyte characters. */ export function truncateMarkdownToBytes( text: string, maxBytes: number, dashboardUrl?: string, ): string { if (Buffer.byteLength(text, "utf8") <= maxBytes) { return text; } const dashboardSuffix = dashboardUrl ? ` [Inspect all findings in the SecureFlow dashboard](${dashboardUrl}).`
+    : "";
+  const notice = `\n\n> ⚠️ **Output truncated to stay within GitHub size limits.**${dashboardSuffix}\n`;
   const target = Math.max(0, maxBytes - Buffer.byteLength(notice, "utf8"));
   let cut = Buffer.from(text, "utf8").subarray(0, target).toString("utf8");
   // Drop a potentially split trailing replacement character from multibyte boundary
@@ -220,6 +53,59 @@ export function truncateMarkdownToBytes(text: string, maxBytes: number): string 
     cut = cut.slice(0, -1);
   }
   return cut + notice;
+}
+
+function buildTruncationNotice(omittedCount: number, dashboardUrl: string): string {
+  return `> ⚠️ **Report truncated to stay within GitHub's 65,536-byte comment limit.** (${omittedCount} additional finding(s) omitted — [inspect all findings in the SecureFlow dashboard](${dashboardUrl}).)\n\n`;
+}
+
+function resolveEffectiveCommentBytes(maxBytes?: number): number {
+  if (typeof maxBytes === "number" && Number.isFinite(maxBytes)) {
+    return Math.min(MAX_PR_COMMENT_BYTES, Math.max(256, Math.floor(maxBytes)));
+  }
+  return SAFE_PR_COMMENT_BYTES;
+}
+
+function renderFindingBlock(
+  f: ScanReportFinding,
+  appUrl: string,
+  ownership?: ScanReportSummaryInput["ownership"],
+): string {
+  const cleanType = sanitizeModelCommentMarkdown(maskFindingText(f.type))
+    .replace(/[`\r\n]/g, "")
+    .trim();
+  let block = `#### ${severityBadge(f.severity)} | **${cleanType}** in ${toCodeSpan(f.fileLocation)}\n`;
+  const presetName = f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
+  if (presetName) {
+    block += `**Preset:** ${presetName}${f.policyName ? ` — \`${f.policyName}\`` : ""}\n\n`;
+  }
+  if (ownership) block += `**Owners:** ${formatOwners(ownership.byPath.get(f.fileLocation))}\n\n`;
+  if (f.id) {
+    block += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${f.id})\n\n`;
+  }
+  const policyInfo = resolvePolicyGuidance(f);
+  const helpUrl = f.helpUrl ? sanitizeHttpsUrl(f.helpUrl) : policyInfo.helpUrl;
+  const guidance = f.guidance
+    ? sanitizeModelCommentMarkdown(maskFindingText(f.guidance))
+    : policyInfo.guidance;
+  if (helpUrl) {
+    block += `📖 [How to fix](${helpUrl})${guidance ? ` — ${guidance}` : ""}\n\n`;
+  }
+  if (f.promptInjectionSuspected) {
+    block += INJECTION_WARNING(f.severity);
+  }
+  const safeExplanation = sanitizeModelCommentMarkdown(maskFindingText(f.explanation ?? ""));
+  const safeRemediation = sanitizeModelCommentMarkdown(maskFindingText(f.remediation ?? ""));
+  block += `${toBlockquote(safeExplanation)}\n\n`;
+  const patchBadge = f.verifiedPatch ? " (Verified Ready Fix)" : "";
+  block += `<details>\n<summary><b>🛠️ View Remediation Suggestions${patchBadge}</b></summary>\n\n`;
+  block += `${safeRemediation}\n\n`;
+  if (f.patchNote) {
+    block += `> ℹ️ ${sanitizeModelCommentMarkdown(maskFindingText(f.patchNote))}\n\n`;
+  }
+  block += `</details>\n\n`;
+  block += `---\n\n`;
+  return block;
 }
 
 export interface CleanScanCommentOptions {
@@ -335,7 +221,7 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
           options.coverageNotice ? `\n\n${options.coverageNotice}` : ""
         }`);
 
-  return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
+  return truncateMarkdownToBytes(body, SAFE_PR_COMMENT_BYTES);
 }
 
 /** Quote every line of `text`, so a multi-paragraph value stays one blockquote. */
@@ -562,7 +448,11 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
   }
 
   body += `🔗 [View Full Report in Dashboard](${appUrl}/dashboard/findings)\n`;
-  return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
+  return truncateMarkdownToBytes(
+    body,
+    resolveEffectiveCommentBytes(input.maxBytes),
+    `${appUrl}/dashboard/findings`,
+  );
 }
 
 export function renderScanReportSummary({
@@ -589,6 +479,7 @@ export function renderScanReportSummary({
   allFindings,
   previouslyNotifiedCriticalFingerprints,
   commentFormat,
+  maxBytes,
 }: ScanReportSummaryInput): string {
   if (normalizePrCommentFormat(commentFormat) === "compact") {
     return renderCompactScanReportSummary({
@@ -615,9 +506,12 @@ export function renderScanReportSummary({
       allFindings,
       previouslyNotifiedCriticalFingerprints,
       commentFormat,
+      maxBytes,
     });
   }
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
+  const dashboardUrl = `${appUrl}/dashboard/findings`;
+  const effectiveMaxBytes = resolveEffectiveCommentBytes(maxBytes);
   let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
 
   body += formatScanMetadata({ commitSha, scanTime });
@@ -733,63 +627,50 @@ export function renderScanReportSummary({
     footer += `\n`;
   }
 
-  const truncationReserveBytes = 320;
-  const maxBodyBeforeFindings =
-    MAX_PR_COMMENT_BYTES - Buffer.byteLength(footer, "utf8") - truncationReserveBytes;
+  const orderedFindings = [...findings].sort(
+    (a, b) => severityRank(parseSeverity(a.severity)) - severityRank(parseSeverity(b.severity)),
+  );
+  const findingBlocks = orderedFindings.map((f) => renderFindingBlock(f, appUrl, ownership));
 
-  let omittedCount = 0;
-  for (let i = 0; i < findings.length; i++) {
-    const f = findings[i];
-    const cleanType = sanitizeModelCommentMarkdown(maskFindingText(f.type))
-      .replace(/[`\r\n]/g, "")
-      .trim();
-    let block = `#### ${severityBadge(f.severity)} | **${cleanType}** in ${toCodeSpan(f.fileLocation)}\n`;
-    const presetName =
-      f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
-    if (presetName) {
-      block += `**Preset:** ${presetName}${f.policyName ? ` — \`${f.policyName}\`` : ""}\n\n`;
-    }
-    if (ownership) block += `**Owners:** ${formatOwners(ownership.byPath.get(f.fileLocation))}\n\n`;
-    if (f.id) {
-      block += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${f.id})\n\n`;
-    }
-    const policyInfo = resolvePolicyGuidance(f);
-    const helpUrl = f.helpUrl ? sanitizeHttpsUrl(f.helpUrl) : policyInfo.helpUrl;
-    const guidance = f.guidance
-      ? sanitizeModelCommentMarkdown(maskFindingText(f.guidance))
-      : policyInfo.guidance;
-    if (helpUrl) {
-      block += `📖 [How to fix](${helpUrl})${guidance ? ` — ${guidance}` : ""}\n\n`;
-    }
-    if (f.promptInjectionSuspected) {
-      block += INJECTION_WARNING(f.severity);
-    }
-    const safeExplanation = sanitizeModelCommentMarkdown(maskFindingText(f.explanation ?? ""));
-    const safeRemediation = sanitizeModelCommentMarkdown(maskFindingText(f.remediation ?? ""));
-    block += `${toBlockquote(safeExplanation)}\n\n`;
-    const patchBadge = f.verifiedPatch ? " (Verified Ready Fix)" : "";
-    block += `<details>\n<summary><b>🛠️ View Remediation Suggestions${patchBadge}</b></summary>\n\n`;
-    block += `${safeRemediation}\n\n`;
-    if (f.patchNote) {
-      block += `> ℹ️ ${sanitizeModelCommentMarkdown(maskFindingText(f.patchNote))}\n\n`;
-    }
-    block += `</details>\n\n`;
-    block += `---\n\n`;
-
-    if (findings.length > 1 && Buffer.byteLength(body + block, "utf8") > maxBodyBeforeFindings) {
-      omittedCount = findings.length - i;
-      break;
-    }
-    body += block;
+  // Fast path: when header + all findings + footer fit within the safe budget,
+  // return the exact comment without adding any truncation notice.
+  const fullBody = body + findingBlocks.join("") + footer;
+  if (Buffer.byteLength(fullBody, "utf8") <= effectiveMaxBytes) {
+    return fullBody;
   }
 
+  // Over limit: keep the summary header and highest-severity findings first, measuring
+  // exact UTF-8 byte length including the omission notice, dashboard link, and footer.
+  const footerBytes = Buffer.byteLength(footer, "utf8");
+  let currentBytes = Buffer.byteLength(body, "utf8");
+  let includedCount = 0;
+
+  for (let i = 0; i < findingBlocks.length; i++) {
+    const block = findingBlocks[i]!;
+    const blockBytes = Buffer.byteLength(block, "utf8");
+    const remainingAfterThis = findingBlocks.length - (i + 1);
+    const noticeBytes =
+      remainingAfterThis > 0
+        ? Buffer.byteLength(buildTruncationNotice(remainingAfterThis, dashboardUrl), "utf8")
+        : 0;
+
+    if (currentBytes + blockBytes + noticeBytes + footerBytes > effectiveMaxBytes) {
+      break;
+    }
+
+    body += block;
+    currentBytes += blockBytes;
+    includedCount = i + 1;
+  }
+
+  const omittedCount = findingBlocks.length - includedCount;
   if (omittedCount > 0) {
-    body += `> ⚠️ **Report truncated to stay within GitHub's 65,536-byte comment limit.** (${omittedCount} additional finding(s) omitted — inspect all findings in the SecureFlow dashboard.)\n\n`;
+    body += buildTruncationNotice(omittedCount, dashboardUrl);
   }
 
   body += footer;
 
-  return truncateMarkdownToBytes(body, MAX_PR_COMMENT_BYTES);
+  return truncateMarkdownToBytes(body, effectiveMaxBytes, dashboardUrl);
 }
 
 export async function renderScanReportWithBaseOwners(
@@ -808,6 +689,16 @@ export async function renderScanReportWithBaseOwners(
   ]);
   const byPath = new Map([...paths].map((path) => [path, ownersForPath(rules, path)]));
   const annotated = renderScanReportSummary({ ...input, ownership: { byPath, inlinePaths } });
-  // Keep the existing report usable if the optional labels exceed the GitHub body limit.
-  return Buffer.byteLength(annotated) <= 65_536 ? annotated : renderScanReportSummary(input);
+  const effectiveLimit = resolveEffectiveCommentBytes(input.maxBytes);
+  // Keep the existing report usable if the optional labels exceed the safe budget or forced truncation.
+  if (Buffer.byteLength(annotated, "utf8") > effectiveLimit) {
+    return renderScanReportSummary(input);
+  }
+  if (annotated.includes("truncated to stay within GitHub")) {
+    const baseline = renderScanReportSummary(input);
+    if (!baseline.includes("truncated to stay within GitHub")) {
+      return baseline;
+    }
+  }
+  return annotated;
 }

@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { TrendSparkline } from "@/components/repositories/trend-sparkline";
 import { SecurityGradeBadge } from "@/components/repositories/security-grade-badge";
 import { ConnectRepositoryWizard } from "@/components/repositories/connect-repository-wizard";
+import { TimeAgo } from "@/components/time-ago";
 import { HEALTH_SCORE_FORMULA_DOCS } from "@/lib/repositories/health-score";
 import type { RepositoryHealthItem, RepositoriesOverviewData } from "@/lib/repositories/types";
 
@@ -487,9 +488,13 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
                           <span>{repo.fullName}</span>
                         </Link>
                         <span className="text-[10px] text-zinc-500 block pl-6">
-                          {repo.hasScans && repo.lastScanAt
-                            ? `Last scanned ${new Date(repo.lastScanAt).toLocaleDateString()}`
-                            : "No scans recorded"}
+                          {repo.hasScans && repo.lastScanAt ? (
+                            <>
+                              Last scanned <TimeAgo date={repo.lastScanAt} />
+                            </>
+                          ) : (
+                            "No scans recorded"
+                          )}
                         </span>
                       </td>
 

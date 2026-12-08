@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { getOnboardingStatus, sendTestWebhookEvent } from "./onboarding";
+import {
+  dismissOnboardingChecklist,
+  getOnboardingStatus,
+  sendTestWebhookEvent,
+} from "./onboarding";
 
 const {
   authMock,
@@ -9,6 +13,8 @@ const {
   prismaPolicyTemplateFindManyMock,
   prismaUserPolicyToggleFindManyMock,
   prismaRepositoryFindFirstMock,
+  prismaUserFindUniqueMock,
+  prismaUserUpdateMock,
 } = vi.hoisted(() => ({
   authMock: vi.fn(),
   revalidatePathMock: vi.fn(),
@@ -17,6 +23,8 @@ const {
   prismaPolicyTemplateFindManyMock: vi.fn(),
   prismaUserPolicyToggleFindManyMock: vi.fn(),
   prismaRepositoryFindFirstMock: vi.fn(),
+  prismaUserFindUniqueMock: vi.fn(),
+  prismaUserUpdateMock: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({
@@ -41,6 +49,10 @@ vi.mock("@/lib/prisma", () => ({
     },
     repository: {
       findFirst: prismaRepositoryFindFirstMock,
+    },
+    user: {
+      findUnique: prismaUserFindUniqueMock,
+      update: prismaUserUpdateMock,
     },
   },
 }));
@@ -108,6 +120,51 @@ describe("src/lib/actions/onboarding.ts (#1787)", () => {
 
       expect(status.policyEnabled).toBe(false);
       expect(status.allComplete).toBe(false);
+    });
+
+    it("includes dismissed: true when user has permanently dismissed onboarding", async () => {
+      prismaWebhookEventCountMock.mockResolvedValueOnce(0);
+      prismaPolicyTemplateFindManyMock.mockResolvedValueOnce([]);
+      prismaUserPolicyToggleFindManyMock.mockResolvedValueOnce([]);
+      prismaUserFindUniqueMock.mockResolvedValueOnce({ onboardingDismissed: true });
+
+      const status = await getOnboardingStatus("usr-dismissed", false, 0, 0);
+
+      expect(status.dismissed).toBe(true);
+      expect(status.allComplete).toBe(false);
+    });
+  });
+
+  describe("dismissOnboardingChecklist", () => {
+    it("rejects unauthenticated callers without writing to the database", async () => {
+      authMock.mockResolvedValueOnce(null);
+
+      const res = await dismissOnboardingChecklist();
+      expect(res).toEqual({ ok: false, error: "Authentication Required." });
+      expect(prismaUserUpdateMock).not.toHaveBeenCalled();
+    });
+
+    it("persists onboardingDismissed on User and revalidates /dashboard", async () => {
+      authMock.mockResolvedValueOnce({ user: { id: "user-123" } });
+      prismaUserUpdateMock.mockResolvedValueOnce({ id: "user-123", onboardingDismissed: true });
+
+      const res = await dismissOnboardingChecklist();
+
+      expect(res).toEqual({ ok: true });
+      expect(prismaUserUpdateMock).toHaveBeenCalledWith({
+        where: { id: "user-123" },
+        data: { onboardingDismissed: true },
+      });
+      expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard");
+    });
+
+    it("returns an error object when database update fails", async () => {
+      authMock.mockResolvedValueOnce({ user: { id: "user-123" } });
+      prismaUserUpdateMock.mockRejectedValueOnce(new Error("db error"));
+
+      const res = await dismissOnboardingChecklist();
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain("Failed to persist");
     });
   });
 

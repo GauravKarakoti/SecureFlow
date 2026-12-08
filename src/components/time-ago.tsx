@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useTimezone } from "@/components/timezone-provider";
+import { resolveEffectiveTimeZone } from "@/lib/timezone";
 
 /**
  * Format a date into relative time text (e.g., "just now", "5 minutes ago", "2 days ago").
@@ -80,15 +82,40 @@ export function formatTimestamp(date: Date | string | number, now?: Date | numbe
 }
 
 /**
- * Format date in full date and time according to user's local timezone.
+ * Format date in full date and time according to the specified or browser local timezone,
+ * including an explicit timezone abbreviation (e.g. "Nov 15, 2026, 6:00:45 PM IST").
  */
-export function formatLocalTime(date: Date | string | number, locale?: string): string {
+export function formatLocalTime(
+  date: Date | string | number,
+  locale?: string,
+  timeZone?: string,
+): string {
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "Invalid date";
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    timeStyle: "medium",
-  }).format(d);
+
+  const resolvedTz = resolveEffectiveTimeZone(timeZone);
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      timeZone: resolvedTz,
+      timeZoneName: "short",
+    }).format(d);
+  } catch {
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      timeZone: resolvedTz,
+    }).format(d);
+  }
 }
 
 /**
@@ -111,6 +138,7 @@ export interface TimeAgoProps {
   className?: string;
   updateIntervalMs?: number;
   showTooltip?: boolean;
+  timeZone?: string;
 }
 
 /**
@@ -133,7 +161,14 @@ function useIsMounted(): boolean {
   );
 }
 
-export function TimeAgo({ date, className, updateIntervalMs, showTooltip = true }: TimeAgoProps) {
+export function TimeAgo({
+  date,
+  className,
+  updateIntervalMs,
+  showTooltip = true,
+  timeZone,
+}: TimeAgoProps) {
+  const { effectiveTimezone } = useTimezone();
   const dateObj = useMemo(() => {
     return date instanceof Date ? date : new Date(date);
   }, [date]);
@@ -162,18 +197,22 @@ export function TimeAgo({ date, className, updateIntervalMs, showTooltip = true 
     return <span className={className}>Invalid date</span>;
   }
 
+  const resolvedTz = timeZone ? resolveEffectiveTimeZone(timeZone) : effectiveTimezone;
   const relativeText = formatRelativeTime(dateObj, now);
-  const localFormatted = mounted ? formatLocalTime(dateObj) : formatUtcTime(dateObj);
+  const localFormatted = mounted
+    ? formatLocalTime(dateObj, undefined, resolvedTz)
+    : formatUtcTime(dateObj);
   const utcFormatted = formatUtcTime(dateObj);
-  const tooltipTitle = `Local: ${localFormatted}\nUTC: ${utcFormatted}`;
+  const tooltipTitle = `Local: ${localFormatted} (${resolvedTz})\nUTC: ${utcFormatted}`;
 
   const timeElement = (
     <time
       dateTime={dateObj.toISOString()}
       suppressHydrationWarning
+      tabIndex={showTooltip ? 0 : undefined}
       title={mounted ? tooltipTitle : undefined}
       className={cn(
-        "cursor-default underline decoration-dotted decoration-muted-foreground/30 underline-offset-2",
+        "cursor-default underline decoration-dotted decoration-muted-foreground/30 underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 rounded-sm",
         className,
       )}
     >
@@ -193,6 +232,10 @@ export function TimeAgo({ date, className, updateIntervalMs, showTooltip = true 
           <div className="flex items-center gap-1.5">
             <span className="font-semibold text-muted-foreground">Local:</span>
             <span>{localFormatted}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="font-semibold text-muted-foreground">Timezone:</span>
+            <span className="font-mono text-[11px]">{resolvedTz}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="font-semibold text-muted-foreground">UTC:</span>

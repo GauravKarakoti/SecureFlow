@@ -17,6 +17,9 @@
     "start": "next start",
     "lint": "eslint .",
     "lint:i18n": "tsx scripts/check-i18n-keys.ts",
+    "lint:docs-links": "node scripts/check-docs-links.mjs --internal-only",
+    "lint:docs-links:all": "node scripts/check-docs-links.mjs",
+    "lint:pr-title": "node scripts/validate-pr-title.mjs",
     "typecheck": "tsc --noEmit",
     "test": "cross-env GROQ_API_KEY=test-key npx vitest run -u",
     "test:coverage": "vitest run --coverage",
@@ -82,6 +85,8 @@
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "docs:check-links": "vitepress build docs",
+    "env:check": "tsx scripts/check-env-docs.ts",
+    "env:docs": "tsx scripts/check-env-docs.ts --write",
     "forge:deploy": "npm run --workspace=forge/SecureFlow deploy",
     "forge:install": "npm run --workspace=forge/SecureFlow install:upgrade"
   },

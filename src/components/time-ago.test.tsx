@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from "vitest";
 import React from "react";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import {
   TimeAgo,
   formatRelativeTime,
@@ -11,6 +11,7 @@ import {
   formatLocalTime,
   formatUtcTime,
 } from "./time-ago";
+import { TimezoneProvider } from "./timezone-provider";
 
 beforeAll(() => {
   global.ResizeObserver = class ResizeObserver {
@@ -122,9 +123,14 @@ describe("formatUtcTime and formatLocalTime", () => {
     expect(formatUtcTime("invalid")).toBe("Invalid date");
   });
 
-  it("formats local time using Intl formatting", () => {
-    const local = formatLocalTime(date, "en-US");
+  it("formats local time using Intl formatting and explicit timezone (#2590)", () => {
+    const local = formatLocalTime(date, "en-US", "America/New_York");
     expect(local).toContain("2026");
+    expect(local).toContain("7:30:45 AM");
+    expect(local).toMatch(/EST|GMT-5/);
+
+    const tokyo = formatLocalTime(date, "en-US", "Asia/Tokyo");
+    expect(tokyo).toContain("9:30:45 PM");
     expect(formatLocalTime("invalid")).toBe("Invalid date");
   });
 });
@@ -193,5 +199,52 @@ describe("<TimeAgo /> Component", () => {
     render(<TimeAgo date={now} className="custom-test-class" />);
     const timeEl = screen.getByText("just now");
     expect(timeEl).toHaveClass("custom-test-class");
+  });
+});
+
+describe("<TimeAgo /> keyboard accessibility & timezone (#2590)", () => {
+  it("makes the tooltip keyboard accessible on focus and uses TimezoneProvider timezone", async () => {
+    const now = new Date();
+
+    render(
+      <TimezoneProvider initialTimezone="Asia/Tokyo">
+        <TimeAgo date={now} />
+      </TimezoneProvider>,
+    );
+
+    const timeEl = screen.getByText("just now");
+    expect(timeEl).toHaveAttribute("tabindex", "0");
+    expect(timeEl.getAttribute("title")).toContain("Asia/Tokyo");
+    expect(timeEl.getAttribute("title")).toMatch(/GMT\+9|JST/);
+
+    act(() => {
+      fireEvent.focus(timeEl);
+    });
+
+    await waitFor(() => {
+      const tooltips = screen.getAllByText(/Asia\/Tokyo/);
+      expect(tooltips.length).toBeGreaterThan(0);
+    });
+  });
+
+  it("prefers explicit timeZone prop over TimezoneProvider context", () => {
+    const now = new Date();
+
+    render(
+      <TimezoneProvider initialTimezone="Asia/Tokyo">
+        <TimeAgo date={now} timeZone="America/New_York" />
+      </TimezoneProvider>,
+    );
+
+    const timeEl = screen.getByText("just now");
+    expect(timeEl.getAttribute("title")).toContain("America/New_York");
+  });
+
+  it("omits tabIndex when showTooltip is false", () => {
+    const now = new Date();
+
+    render(<TimeAgo date={now} showTooltip={false} />);
+    const timeEl = screen.getByText("just now");
+    expect(timeEl).not.toHaveAttribute("tabindex");
   });
 });

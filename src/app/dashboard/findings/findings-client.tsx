@@ -26,6 +26,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import CreateIssueDialog from "@/components/findings/create-issue-dialog";
+import CopyFindingSummaryButton from "@/components/findings/copy-finding-summary-button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -1389,6 +1390,9 @@ function FindingsClientInner({
                               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                               <span className="hidden sm:inline">Details</span>
                             </Link>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <CopyFindingSummaryButton finding={finding} compact />
+                            </div>
                             <div className="hidden sm:flex items-center gap-1.5 shrink-0 pr-2">
                               <CreateIssueDialog
                                 findingId={finding.id}
