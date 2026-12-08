@@ -574,16 +574,27 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
 
                       {/* Action Link */}
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <Link href={`/dashboard/findings?repo=${repo.id}`}>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2.5 text-xs font-mono text-primary hover:text-primary hover:bg-primary/10 gap-1"
-                          >
-                            Findings
-                            <ExternalLink className="w-3 h-3" />
-                          </Button>
-                        </Link>
+                        <div className="inline-flex items-center gap-1.5">
+                          <Link href={`/dashboard/repositories/${repo.id}`}>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2.5 text-xs font-mono border-white/10 hover:border-primary/40 hover:text-primary"
+                            >
+                              Overview
+                            </Button>
+                          </Link>
+                          <Link href={`/dashboard/findings?repo=${repo.id}`}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2.5 text-xs font-mono text-primary hover:text-primary hover:bg-primary/10 gap-1"
+                            >
+                              Findings
+                              <ExternalLink className="w-3 h-3" />
+                            </Button>
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}
