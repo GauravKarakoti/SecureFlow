@@ -97,7 +97,7 @@ class ScanWorkerPool {
    */
   start(concurrency?: number): void {
     if (this.running) {
-      console.warn("[WorkerPool] Already running");
+      logger.warn("[WorkerPool] Already running");
       return;
     }
 
@@ -148,16 +148,12 @@ class ScanWorkerPool {
         .info(
           `[WorkerPool] Job ${job.id} completed for ${job.data.repositoryFullName}#${job.data.prNumber}`,
         );
-      console.log(
-        `[WorkerPool] Job ${job.id} completed for ${job.data.repositoryFullName}#${job.data.prNumber}`,
-      );
     });
 
     this.worker.on("failed", async (job, err) => {
       const correlationId = job?.data?.correlationId || job?.data?.scanJobId || job?.id;
       const log = logger.child({ correlationId, scanJobId: job?.data?.scanJobId, jobId: job?.id });
       log.error(`[WorkerPool] Job ${job?.id} failed: ${err.message}`, { error: err.message });
-      console.error(`[WorkerPool] Job ${job?.id} failed:`, err.message);
 
       // Route to DLQ on permanent failure. `processJob` throws UnrecoverableError
       // for a persistence failure or a bad installation id, and BullMQ then fails
@@ -166,9 +162,6 @@ class ScanWorkerPool {
       // Same rule as `outboundWorker` and `sbomWorker`.
       if (job && isFinalFailure(job, err)) {
         log.warn(`[WorkerPool] Routing job ${job.id} to DLQ after ${job.attemptsMade} attempts`);
-        console.warn(
-          `[WorkerPool] Routing job ${job.id} to DLQ after ${job.attemptsMade} attempts`,
-        );
         try {
           await scanDLQ.add("failed-scan", {
             ...job.data,
@@ -183,17 +176,16 @@ class ScanWorkerPool {
           log.error(`[WorkerPool] Failed to route job ${job.id} to DLQ:`, {
             error: String(dlqErr),
           });
-          console.error(`[WorkerPool] Failed to route job ${job.id} to DLQ:`, dlqErr);
         }
       }
     });
 
     this.worker.on("error", (err) => {
-      console.error("[WorkerPool] Worker error:", err);
+      logger.error("[WorkerPool] Worker error", { error: err });
     });
 
     this.running = true;
-    console.log(`[WorkerPool] Started with concurrency=${this.concurrency}`);
+    logger.info(`[WorkerPool] Started with concurrency=${this.concurrency}`);
   }
 
   /**
@@ -206,11 +198,11 @@ class ScanWorkerPool {
       return;
     }
 
-    console.log("[WorkerPool] Stopping...");
+    logger.info("[WorkerPool] Stopping...");
     await this.worker.close();
     this.worker = null;
     this.running = false;
-    console.log("[WorkerPool] Stopped");
+    logger.info("[WorkerPool] Stopped");
   }
 
   /**
@@ -239,9 +231,6 @@ class ScanWorkerPool {
     const log = logger.child({ correlationId, scanJobId, jobId: job.id });
 
     log.info(
-      `[WorkerPool] Processing scan job ${job.id} (${job.data.repositoryFullName}#${job.data.prNumber})`,
-    );
-    console.log(
       `[WorkerPool] Processing scan job ${job.id} (${job.data.repositoryFullName}#${job.data.prNumber})`,
     );
 

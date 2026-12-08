@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import { redis, closeQueueRedis } from "./redis";
 import { getInFlightScanCount, handleInterruptedScans } from "./in-flight-scans";
+import { logger } from "@/lib/logger";
 
 /**
  * Default internal worker shutdown grace period in milliseconds (#1894).
@@ -84,13 +85,13 @@ export async function gracefulShutdown(
   options: GracefulShutdownOptions = {},
 ): Promise<void> {
   if (isShuttingDown) {
-    console.log(`[Shutdown] Shutdown already in progress. Ignoring duplicate signal (${signal}).`);
+    logger.info(`[Shutdown] Shutdown already in progress. Ignoring duplicate signal (${signal}).`);
     return;
   }
 
   isShuttingDown = true;
   const timeoutMs = resolveShutdownTimeoutMs(options.timeoutMs);
-  console.log(
+  logger.info(
     `[Shutdown] Received ${signal}. Starting graceful worker shutdown (grace period: ${timeoutMs}ms)...`,
   );
 
@@ -103,7 +104,7 @@ export async function gracefulShutdown(
 
   // Step 1: Stop accepting new jobs immediately across all BullMQ workers
   if (workers.length > 0) {
-    console.log(
+    logger.info(
       `[Shutdown] Step 1/4: Pausing ${workers.length} queue worker(s) to stop taking new jobs...`,
     );
     await Promise.allSettled(
@@ -121,7 +122,7 @@ export async function gracefulShutdown(
 
   // Step 2: Wait for in-flight scans and active jobs to finish within the grace period
   const activeCount = getInFlightScanCount();
-  console.log(
+  logger.info(
     `[Shutdown] Step 2/4: Waiting for in-flight jobs to complete (${activeCount} scan(s) in-flight)...`,
   );
 
@@ -131,7 +132,7 @@ export async function gracefulShutdown(
   const timeoutPromise = new Promise<void>((resolve) => {
     timeoutHandle = setTimeout(() => {
       timedOut = true;
-      console.warn(
+      logger.warn(
         `[Shutdown] Graceful shutdown grace period timed out after ${timeoutMs}ms with in-flight jobs still active.`,
       );
       resolve();
@@ -146,7 +147,7 @@ export async function gracefulShutdown(
           await w.close();
         }
       } catch (err: any) {
-        console.error(`[Shutdown] Error closing worker:`, err?.message || err);
+        logger.error(`[Shutdown] Error closing worker:`, { error: err?.message || err });
       }
     });
 
@@ -157,7 +158,7 @@ export async function gracefulShutdown(
           await stop();
         }
       } catch (err: any) {
-        console.error("[Shutdown] Error draining worker:", err?.message || err);
+        logger.error("[Shutdown] Error draining worker:", { error: err?.message || err });
       }
     });
 
@@ -173,31 +174,31 @@ export async function gracefulShutdown(
   // Step 3: Handle any interrupted in-flight scans that could not finish in time
   const remainingInFlight = getInFlightScanCount();
   if (timedOut || remainingInFlight > 0) {
-    console.log(
+    logger.info(
       `[Shutdown] Step 3/4: Handling ${remainingInFlight} interrupted in-flight scan(s)...`,
     );
     const interruptHandler = customHandleInterrupted ?? handleInterruptedScans;
     await interruptHandler(
       "Worker container was terminated (deployment, restart, or node drain) before the scan could complete. The scan has been re-queued.",
     );
-    console.log(
+    logger.info(
       "[Shutdown] Interrupted scans handled (check runs updated to neutral/cancelled, locks released, jobs re-queued).",
     );
   } else {
-    console.log(
+    logger.info(
       "[Shutdown] Step 3/4: All in-flight scans and jobs completed successfully within grace period.",
     );
   }
 
   // Step 4: Close Redis connections
-  console.log("[Shutdown] Step 4/4: Closing Redis connections...");
+  logger.info("[Shutdown] Step 4/4: Closing Redis connections...");
   await closeQueueRedis();
-  console.log("[Shutdown] Redis connections closed.");
+  logger.info("[Shutdown] Redis connections closed.");
 
   if (onShutdownComplete) {
     onShutdownComplete();
   }
-  console.log("[Shutdown] Graceful shutdown sequence completed.");
+  logger.info("[Shutdown] Graceful shutdown sequence completed.");
 }
 
 /**

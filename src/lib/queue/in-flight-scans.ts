@@ -3,6 +3,7 @@ import { postScanCancelledCheckRun, postScanErrorCheckRun } from "../scanner/che
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { App } from "octokit";
 import prisma from "@/lib/prisma";
+import { logger } from "@/lib/logger";
 
 export interface ActiveScan {
   /** Set before transferring the job so the old processor cannot publish. */
@@ -166,9 +167,14 @@ async function recoverInterruptedScans(
   const scans = getInFlightScans();
   if (scans.length === 0) return;
 
-  console.log(`[Shutdown] Handling ${scans.length} interrupted in-flight scan(s)...`);
+  logger.info(`[Shutdown] Handling ${scans.length} interrupted in-flight scan(s)...`);
 
   for (const scan of scans) {
+    const scanLog = logger.child({
+      scanJobId: scan.scanJobId,
+      repository: scan.repositoryFullName,
+      prNumber: scan.prNumber,
+    });
     scan.interrupted = true;
     let recovered = options.requeue === false;
     try {
@@ -181,9 +187,9 @@ async function recoverInterruptedScans(
       if (scan.lockKey && scan.lockToken) {
         try {
           await releaseLock(scan.lockKey, scan.lockToken);
-          console.log(`[Shutdown] Released lock ${scan.lockKey} for PR #${scan.prNumber}`);
+          scanLog.info(`[Shutdown] Released lock ${scan.lockKey} for PR #${scan.prNumber}`);
         } catch (lockErr) {
-          console.error(`[Shutdown] Failed to release lock ${scan.lockKey}:`, lockErr);
+          scanLog.error(`[Shutdown] Failed to release lock ${scan.lockKey}`, { error: lockErr });
         }
       }
 
@@ -231,13 +237,13 @@ async function recoverInterruptedScans(
               conclusion,
             });
           }
-          console.log(
+          scanLog.info(
             `[Shutdown] Marked check run as ${conclusion} for ${scan.repositoryFullName}#${scan.prNumber}`,
           );
         } catch (checkErr) {
-          console.error(
-            `[Shutdown] Failed to mark check run for ${scan.repositoryFullName}#${scan.prNumber}:`,
-            checkErr,
+          scanLog.error(
+            `[Shutdown] Failed to mark check run for ${scan.repositoryFullName}#${scan.prNumber}`,
+            { error: checkErr },
           );
         }
       }
@@ -259,7 +265,9 @@ async function recoverInterruptedScans(
               },
             });
           } catch (dbErr) {
-            console.error(`[Shutdown] Failed to mark ScanJob ${scan.scanJobId} as FAILED:`, dbErr);
+            scanLog.error(`[Shutdown] Failed to mark ScanJob ${scan.scanJobId} as FAILED`, {
+              error: dbErr,
+            });
           }
         }
       }
@@ -272,13 +280,13 @@ async function recoverInterruptedScans(
           } else if (scan.job) await recoverActiveScanJob(scan.job);
           else throw new Error("Interrupted scan has no recoverable queue job");
           recovered = true;
-          console.log(
+          scanLog.info(
             `[Shutdown] Re-queued scan job for ${scan.repositoryFullName}#${scan.prNumber}`,
           );
         } catch (requeueErr) {
-          console.error(
-            `[Shutdown] Failed to re-queue job for ${scan.repositoryFullName}#${scan.prNumber}:`,
-            requeueErr,
+          scanLog.error(
+            `[Shutdown] Failed to re-queue job for ${scan.repositoryFullName}#${scan.prNumber}`,
+            { error: requeueErr },
           );
         }
       }

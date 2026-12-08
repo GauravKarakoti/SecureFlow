@@ -301,7 +301,6 @@ export async function processScanJob(
   const log = logger.child({ correlationId, scanJobId: data.scanJobId });
 
   log.info(`[ScanEngine] Starting scan for ${repositoryFullName}#${prNumber}`);
-  console.log(`[ScanEngine] Starting scan for ${repositoryFullName}#${prNumber}`);
 
   onProgress({
     phase: "starting",
@@ -516,7 +515,6 @@ export async function processScanJob(
 
   const totalFiles = fileChanges.length;
   log.info(`[ScanEngine] Scanning ${totalFiles} files`);
-  console.log(`[ScanEngine] Scanning ${totalFiles} files`);
 
   let policyVersion = "1.0.0";
   if (userId) {
@@ -643,9 +641,6 @@ export async function processScanJob(
     log.info(
       `[ScanEngine] Reusing ${allFindings.length} scan findings from cache for ${repositoryFullName}#${prNumber}`,
     );
-    console.log(
-      `[ScanEngine] Reusing ${allFindings.length} scan findings from cache for ${repositoryFullName}#${prNumber}`,
-    );
 
     onProgress({
       phase: "scanning",
@@ -696,7 +691,7 @@ export async function processScanJob(
       });
 
       await setCachedScan(cacheKey, allFindings).catch((err) => {
-        console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
+        log.warn("[ScanEngine] Failed to save findings to scan cache", { error: err });
       });
     } else {
       const filesToScan =
@@ -871,10 +866,6 @@ export async function processScanJob(
                   error: err instanceof Error ? err.message : String(err),
                 },
               );
-              console.warn(
-                `[ScanEngine] Scan timeout budget exceeded for chunk ${i}-${i + chunk.length}:`,
-                err,
-              );
               for (const f of chunk) {
                 allSkippedFiles.push({
                   filename: f.filename,
@@ -887,7 +878,6 @@ export async function processScanJob(
             log.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, {
               error: err instanceof Error ? err.message : String(err),
             });
-            console.error(`[ScanEngine] Error scanning chunk ${i}-${i + chunk.length}:`, err);
             throw new ScanIncompleteError(
               chunk.map((file) => file.filename),
               err,
@@ -931,7 +921,7 @@ export async function processScanJob(
             hunkWrites.push(
               setCachedHunk(desc.cacheKey, attributed.get(desc.hunk.hunkIndex) ?? []).catch(
                 (err) => {
-                  console.warn("[ScanEngine] Failed to save hunk cache entry:", err);
+                  log.warn("[ScanEngine] Failed to save hunk cache entry", { error: err });
                 },
               ),
             );
@@ -941,7 +931,7 @@ export async function processScanJob(
       }
 
       await setCachedScan(cacheKey, allFindings).catch((err) => {
-        console.warn("[ScanEngine] Failed to save findings to scan cache:", err);
+        log.warn("[ScanEngine] Failed to save findings to scan cache", { error: err });
       });
     }
   }
@@ -1622,7 +1612,7 @@ export async function processScanJob(
         });
       }
     } catch (overrideErr) {
-      console.warn("[ScanEngine] Error evaluating break-glass override:", overrideErr);
+      log.warn("[ScanEngine] Error evaluating break-glass override", { error: overrideErr });
     }
   }
 
@@ -2117,7 +2107,6 @@ export async function processScanJob(
       log.error(`[ScanEngine] Slack notification step failed:`, {
         error: err instanceof Error ? err.message : String(err),
       });
-      console.error(`[ScanEngine] Slack notification step failed:`, err);
     }
 
     const isBlockedDecision = decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
@@ -2139,7 +2128,6 @@ export async function processScanJob(
         log.error(`[ScanEngine] Blocked scan notification failed:`, {
           error: err instanceof Error ? err.message : String(err),
         });
-        console.error(`[ScanEngine] Blocked scan notification failed:`, err);
       }
     }
   }
@@ -2155,9 +2143,6 @@ export async function processScanJob(
   const riskScore = storedRiskScore(activeFindings);
 
   log.info(
-    `[ScanEngine] Scan complete: ${enrichedFindings.length} findings, risk=${riskScore}, decision=${decision}`,
-  );
-  console.log(
     `[ScanEngine] Scan complete: ${enrichedFindings.length} findings, risk=${riskScore}, decision=${decision}`,
   );
 
