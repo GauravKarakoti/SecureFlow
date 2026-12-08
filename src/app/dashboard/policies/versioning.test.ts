@@ -76,7 +76,7 @@ describe("Policy Versioning, History, and Rollback", () => {
   });
 
   describe("editPolicy", () => {
-    it("updates policy template and creates an immutable version entry", async () => {
+    it("snapshots pre-edit state as baseline v1 and creates v2 EDIT when unversioned", async () => {
       const result = await editPolicy({
         templateId: "tpl-1",
         description: "Updated description text",
@@ -84,7 +84,7 @@ describe("Policy Versioning, History, and Rollback", () => {
       });
 
       expect(result.ok).toBe(true);
-      expect(result.versionNumber).toBe(1);
+      expect(result.versionNumber).toBe(2);
 
       expect(mockUpdateTemplate).toHaveBeenCalledWith({
         where: { id: "tpl-1" },
@@ -94,16 +94,32 @@ describe("Policy Versioning, History, and Rollback", () => {
         },
       });
 
-      expect(mockCreateVersion).toHaveBeenCalledWith({
+      expect(mockCreateVersion).toHaveBeenCalledTimes(2);
+      expect(mockCreateVersion.mock.calls[0]?.[0]).toEqual({
         data: {
           policyTemplateId: "tpl-1",
           userId: "user-1",
           versionNumber: 1,
           name: template.name,
+          description: "Initial description",
+          severity: "HIGH",
+          action: "REVIEW REQUIRED",
+          rules: template.rules,
+          changeType: "BASELINE",
+        },
+      });
+
+      expect(mockCreateVersion.mock.calls[1]?.[0]).toEqual({
+        data: {
+          policyTemplateId: "tpl-1",
+          userId: "user-1",
+          versionNumber: 2,
+          name: template.name,
           description: "Updated description text",
           severity: "CRITICAL",
           action: "REVIEW REQUIRED",
           rules: template.rules,
+          changeType: "EDIT",
         },
       });
 
@@ -130,9 +146,10 @@ describe("Policy Versioning, History, and Rollback", () => {
 
       expect(result.ok).toBe(true);
       expect(result.versionNumber).toBe(4);
+      expect(mockCreateVersion).toHaveBeenCalledTimes(1);
       expect(mockCreateVersion).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ versionNumber: 4 }),
+          data: expect.objectContaining({ versionNumber: 4, changeType: "EDIT" }),
         }),
       );
     });
@@ -229,7 +246,7 @@ describe("Policy Versioning, History, and Rollback", () => {
         },
       });
 
-      // New version row created
+      // New version row created with changeType RESTORE
       expect(mockCreateVersion).toHaveBeenCalledWith({
         data: {
           policyTemplateId: "tpl-1",
@@ -240,6 +257,7 @@ describe("Policy Versioning, History, and Rollback", () => {
           severity: "HIGH",
           action: "REVIEW REQUIRED",
           rules: ["db/*"],
+          changeType: "RESTORE",
         },
       });
 
