@@ -64,7 +64,7 @@ Featured in Nexus Spring of Code
 
 ---
 
-SecureFlow reviews changes to GitHub pull requests before merge. Its GitHub App receives webhook events, runs deterministic security checks and AI-assisted analysis, and reports findings on the pull request and in the Mission Control dashboard. See the [architecture guide](./docs/architecture.md) for the scan pipeline.
+SecureFlow reviews changes to GitHub pull requests before merge. Its GitHub App receives webhook events, runs deterministic security checks and AI-assisted analysis, and reports findings on the pull request and in the Mission Control dashboard. See the [architecture guide](./docs/ARCHITECTURE.md) for the scan pipeline.
 
 Think of every Pull Request as a member of the crew trying to get into **The Vault** (your codebase). The Professor checks their credentials at the door — no leaked keys, no sloppy code, no breaches on his watch.
 
@@ -988,7 +988,7 @@ SecureFlow links local developer workflows, automated CI/CD pipelines, and pull 
 - **Mission Control Dashboard (`src/app/dashboard/`)**: Next.js App Router command center for repository monitoring, findings triage, policy management, and audit logs.
 - **Database**: PostgreSQL with Prisma ORM for persistent scan telemetry and cryptographic audit ledgers.
 
-> 📐 For the complete architecture, interactive Mermaid diagrams of data flow from scan to dashboard, and step-by-step contributor guides on adding rules, AI providers, and dashboard pages, see the **[Architecture & Contributor Guide](./docs/architecture.md)**.
+> 📐 For the complete architecture, interactive Mermaid diagrams of data flow from scan to dashboard, and step-by-step contributor guides on adding rules, AI providers, and dashboard pages, see the **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)**.
 
 ---
 
@@ -996,7 +996,7 @@ SecureFlow links local developer workflows, automated CI/CD pipelines, and pull 
 
 For more in-depth details about the architecture, developer API, and security practices of SecureFlow, check out:
 
-- **[Architecture & Contributor Guide](./docs/architecture.md)**: Comprehensive architectural blueprint explaining how **Next.js**, **Prisma**, **Groq**, **Genkit**, **Octokit**, and **ArmorIQ** connect, including Mermaid component, webhook-to-comment sequence, and Prisma ER diagrams, failure-path handling, and contributor extension guides.
+- **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)**: Comprehensive architectural blueprint explaining how **Next.js**, **Prisma**, **Groq**, **Genkit**, **Octokit**, and **ArmorIQ** connect, including Mermaid component, webhook-to-comment sequence, and Prisma ER diagrams, failure-path handling, and contributor extension guides.
 - **[Safe Upgrade Guide](./docs/upgrade.md)**: Standardized step-by-step operator checklist for upgrading SecureFlow releases, applying Prisma migrations, verifying `/api/health` and `/api/version`, and executing zero-data-loss rollbacks.
 - **[Backup & Restore Guide (Shell Scripts & Managed Postgres)](./docs/backup-restore.md)**: Step-by-step `pg_dump` / `pg_restore` backup and restore workflows using `scripts/backup.sh` and `scripts/restore.sh` for Docker Compose, Neon, and Supabase, including post-restore Prisma migration handling.
 - **[Database Backup, Restore & Verification Guide](./docs/database-backup-restore.md)**: Procedures for compressed PostgreSQL dumps (`pg_dump`), safe restores with non-empty database safety guards, ephemeral database verification, Linux `cron`, and Kubernetes `CronJob` scheduling.
@@ -1038,7 +1038,7 @@ The badge reflects the latest scan: **passing** (green), **review required** (ye
 
 Every good heist needs a crew! Contributions are welcome from developers of all skill levels.
 
-For a comprehensive, self-contained guide covering prerequisites, running the CLI and dashboard locally, running tests with zero cloud credentials, and our full PR checklist, please read **[CONTRIBUTING.md](./CONTRIBUTING.md)**. To understand how the CLI, GitHub Action, Dashboard, and AI layer connect, explore the **[Architecture & Contributor Guide](./docs/architecture.md)**.
+For a comprehensive, self-contained guide covering prerequisites, running the CLI and dashboard locally, running tests with zero cloud credentials, and our full PR checklist, please read **[CONTRIBUTING.md](./CONTRIBUTING.md)**. To understand how the CLI, GitHub Action, Dashboard, and AI layer connect, explore the **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)**.
 
 ### 🎯 Issue Difficulty Labels
 
