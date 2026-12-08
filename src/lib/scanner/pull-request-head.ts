@@ -31,15 +31,17 @@ export interface SupersedePullRequestFindingsDb {
 export class SupersededScanError extends Error {
   readonly expectedSha?: string;
   readonly latestSha?: string;
+  readonly archived?: boolean;
 
   constructor(
     message = "Scan superseded by a changed or closed pull request",
-    details?: { expectedSha?: string; latestSha?: string },
+    details?: { expectedSha?: string; latestSha?: string; archived?: boolean },
   ) {
     super(message);
     this.name = "SupersededScanError";
     this.expectedSha = details?.expectedSha;
     this.latestSha = details?.latestSha;
+    this.archived = details?.archived;
   }
 }
 

@@ -35,6 +35,7 @@ describe("CLI shell completion (#2538)", () => {
       "mcp",
       "sbom",
       "explain",
+      "remediate",
       "baseline",
       "cache-clear",
       "cache-prune",

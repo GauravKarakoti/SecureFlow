@@ -81,6 +81,12 @@ export function scrubCredentials(text: string, options?: { configuredSecrets?: s
     "$1 [REDACTED_TOKEN]",
   );
 
+  // Explicit sensitive HTTP headers printed in raw request/error dumps.
+  sanitized = sanitized.replace(
+    /\b(authorization|proxy-authorization|x-api-key|x-hub-signature(?:-256)?|cookie|set-cookie)\s*:(?!\s*(?:Bearer|Basic|Token)\s+\[REDACTED_TOKEN\])\s*[^\r\n,;]+/gi,
+    "$1: [REDACTED_SECRET]",
+  );
+
   // Configured secrets from process.env or options
   const secrets = options?.configuredSecrets ?? getConfiguredSecretValues();
   for (const secret of secrets) {

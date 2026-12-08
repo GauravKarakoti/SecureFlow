@@ -20,6 +20,15 @@ import {
   type PolicyFieldErrors,
 } from "@/lib/policies/versioning";
 import { isBuiltInPolicyName } from "@/lib/policies/built-in";
+import {
+  POLICY_SEVERITY_OVERRIDE_ACTION,
+  POLICY_SEVERITY_RESET_ACTION,
+  overridePolicySeveritySchema,
+  resetPolicySeveritySchema,
+  resolveEffectivePolicySeverity,
+  type PolicySeverityOverrideResult,
+} from "@/lib/policies/severity-override";
+import { toStoredSeverity, type StoredSeverity } from "@/lib/severity";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
 /**
@@ -430,14 +439,37 @@ export async function editPolicy(input: unknown): Promise<EditPolicyResult> {
         throw new Error("POLICY_NOT_FOUND");
       }
 
-      // Determine next version number for this template
+      // Determine next version number for this template. If an older/seeded template has no
+      // version history yet, preserve the pre-edit snapshot as version 1 before saving the edit.
       const latestVersion = await tx.policyVersion.findFirst({
         where: { policyTemplateId: templateId },
         orderBy: { versionNumber: "desc" },
         select: { versionNumber: true },
       });
 
-      const nextVersionNumber = (latestVersion?.versionNumber ?? 0) + 1;
+      let nextVersionNumber = (latestVersion?.versionNumber ?? 0) + 1;
+
+      if (!latestVersion) {
+        await tx.policyVersion.create({
+          data: {
+            policyTemplateId: templateId,
+            userId,
+            versionNumber: 1,
+            name: template.name,
+            description: template.description,
+            severity: template.severity as any,
+            action: template.action,
+            rules: template.rules,
+            ...(template.helpUrl !== undefined ? { helpUrl: template.helpUrl } : {}),
+            ...(template.guidance !== undefined ? { guidance: template.guidance } : {}),
+            changeType: "BASELINE",
+          },
+        });
+        nextVersionNumber = 2;
+      }
+
+      const resolvedHelpUrl = helpUrl !== undefined ? helpUrl : template.helpUrl;
+      const resolvedGuidance = guidance !== undefined ? guidance : template.guidance;
 
       // Update the template
       await tx.policyTemplate.update({
@@ -451,7 +483,7 @@ export async function editPolicy(input: unknown): Promise<EditPolicyResult> {
         },
       });
 
-      // Record immutable version
+      // Record immutable edit version
       await tx.policyVersion.create({
         data: {
           policyTemplateId: templateId,
@@ -462,8 +494,9 @@ export async function editPolicy(input: unknown): Promise<EditPolicyResult> {
           severity: severity as any,
           action: action || template.action,
           rules: template.rules,
-          helpUrl: helpUrl !== undefined ? helpUrl : template.helpUrl,
-          guidance: guidance !== undefined ? guidance : template.guidance,
+          ...(resolvedHelpUrl !== undefined ? { helpUrl: resolvedHelpUrl } : {}),
+          ...(resolvedGuidance !== undefined ? { guidance: resolvedGuidance } : {}),
+          changeType: "EDIT",
         },
       });
 
@@ -586,8 +619,8 @@ export async function rollbackPolicy(input: unknown): Promise<RollbackPolicyResu
           severity: targetVersion.severity,
           action: targetVersion.action,
           rules: targetVersion.rules,
-          helpUrl: targetVersion.helpUrl,
-          guidance: targetVersion.guidance,
+          ...(targetVersion.helpUrl !== undefined ? { helpUrl: targetVersion.helpUrl } : {}),
+          ...(targetVersion.guidance !== undefined ? { guidance: targetVersion.guidance } : {}),
         },
       });
 
@@ -605,8 +638,9 @@ export async function rollbackPolicy(input: unknown): Promise<RollbackPolicyResu
           ...(targetVersion.helpUrl !== undefined ? { helpUrl: targetVersion.helpUrl } : {}),
           ...(targetVersion.guidance !== undefined ? { guidance: targetVersion.guidance } : {}),
           ...(typeof targetVersion.isActive === "boolean"
-            ? { isActive: targetVersion.isActive, changeType: "RESTORE" }
+            ? { isActive: targetVersion.isActive }
             : {}),
+          changeType: "RESTORE",
         },
       });
 
@@ -677,7 +711,8 @@ export async function getPolicyVersions(templateId: string) {
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
-  if (!can(session.user, null, "policies:read")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:read")) {
     throw new Error("Permission denied: You do not have permission to view policy versions.");
   }
   const userId = session.user.id;
@@ -735,4 +770,195 @@ export async function getPolicyVersions(templateId: string) {
     createdAt: v.createdAt.toISOString(),
     editor: v.editor,
   }));
+}
+
+async function applyUserPolicySeverityOverride(
+  templateId: string,
+  targetSeverity: StoredSeverity | null,
+): Promise<PolicySeverityOverrideResult> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return {
+      ok: false,
+      error: "Your session has expired. Sign in again to update policy severity.",
+    };
+  }
+
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:edit")) {
+    return {
+      ok: false,
+      error: "Permission denied: You do not have permission to modify policy severity.",
+    };
+  }
+  const userId = session.user.id;
+
+  const template = await prisma.policyTemplate.findUnique({
+    where: { id: templateId },
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      severity: true,
+      action: true,
+      rules: true,
+      isDefault: true,
+      helpUrl: true,
+      guidance: true,
+    },
+  });
+
+  if (!template) {
+    return { ok: false, error: "That policy no longer exists." };
+  }
+
+  const defaultSeverity = toStoredSeverity(template.severity);
+  const nextOverride: StoredSeverity | null =
+    targetSeverity === null || targetSeverity === defaultSeverity ? null : targetSeverity;
+  const effectiveSeverity = resolveEffectivePolicySeverity(defaultSeverity, nextOverride);
+  const isReset = nextOverride === null;
+
+  try {
+    await prisma.$transaction(async (tx: any) => {
+      let existingToggle: { isActive?: boolean; severityOverride?: string | null } | null = null;
+      if (typeof tx.userPolicyToggle?.findUnique === "function") {
+        existingToggle = await tx.userPolicyToggle.findUnique({
+          where: {
+            userId_policyTemplateId: {
+              userId,
+              policyTemplateId: templateId,
+            },
+          },
+          select: { isActive: true, severityOverride: true },
+        });
+      } else if (typeof tx.userPolicyToggle?.findFirst === "function") {
+        existingToggle = await tx.userPolicyToggle.findFirst({
+          where: { userId, policyTemplateId: templateId },
+          select: { isActive: true, severityOverride: true },
+        });
+      }
+
+      const previousSeverity = resolveEffectivePolicySeverity(
+        defaultSeverity,
+        existingToggle?.severityOverride,
+      );
+
+      await tx.userPolicyToggle.upsert({
+        where: {
+          userId_policyTemplateId: {
+            userId,
+            policyTemplateId: templateId,
+          },
+        },
+        update: {
+          severityOverride: nextOverride as any,
+        },
+        create: {
+          userId,
+          policyTemplateId: templateId,
+          isActive: Boolean(existingToggle?.isActive ?? template.isDefault),
+          severityOverride: nextOverride as any,
+        },
+      });
+
+      if (tx.auditLog && typeof tx.auditLog.create === "function") {
+        await tx.auditLog.create({
+          data: sanitizeAuditLogInput({
+            userId,
+            action: isReset ? POLICY_SEVERITY_RESET_ACTION : POLICY_SEVERITY_OVERRIDE_ACTION,
+            resource: `policy:${template.name}`,
+            decision: isReset ? "RESET" : "OVERRIDDEN",
+            metadata: {
+              policyTemplateId: template.id,
+              policyName: template.name,
+              defaultSeverity,
+              previousSeverity,
+              newSeverity: effectiveSeverity,
+              severityOverride: nextOverride,
+            },
+          }),
+        });
+      }
+
+      if (tx.policyVersion && typeof tx.policyVersion.create === "function") {
+        const latestVersion =
+          typeof tx.policyVersion.findFirst === "function"
+            ? await tx.policyVersion.findFirst({
+                where: { policyTemplateId: templateId },
+                orderBy: { versionNumber: "desc" },
+                select: { versionNumber: true },
+              })
+            : null;
+        const nextVersionNumber = (latestVersion?.versionNumber ?? 0) + 1;
+        await tx.policyVersion.create({
+          data: {
+            policyTemplateId: templateId,
+            userId,
+            versionNumber: nextVersionNumber,
+            name: template.name,
+            description: template.description ?? "",
+            severity: effectiveSeverity as any,
+            action: template.action ?? "REVIEW REQUIRED",
+            rules: template.rules ?? [],
+            ...(template.helpUrl !== undefined ? { helpUrl: template.helpUrl } : {}),
+            ...(template.guidance !== undefined ? { guidance: template.guidance } : {}),
+            isActive: Boolean(existingToggle?.isActive ?? template.isDefault),
+            changeType: isReset ? "SEVERITY_RESET" : "SEVERITY_OVERRIDE",
+          },
+        });
+      }
+    });
+  } catch (err) {
+    console.error("[Policies] Failed to update policy severity override:", (err as Error)?.message);
+    return { ok: false, error: "Failed to update policy severity. Please try again." };
+  }
+
+  revalidatePath("/dashboard/policies");
+  revalidatePath("/dashboard/audit");
+  revalidatePath("/dashboard");
+  await invalidatePolicyCache(userId);
+
+  return {
+    ok: true,
+    effectiveSeverity,
+    defaultSeverity,
+    isOverridden: nextOverride !== null,
+  };
+}
+
+/**
+ * Set a per-user / organization effective severity override for a built-in or
+ * custom policy without mutating the global PolicyTemplate default (#2603).
+ */
+export async function overridePolicySeverity(
+  input: unknown,
+): Promise<PolicySeverityOverrideResult> {
+  const parsed = overridePolicySeveritySchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message || "Invalid severity override input.",
+    };
+  }
+
+  return applyUserPolicySeverityOverride(
+    parsed.data.templateId,
+    toStoredSeverity(parsed.data.severity),
+  );
+}
+
+/**
+ * Reset a user's/organization's policy severity override back to the template
+ * default and record the reset in Vault Logs (#2603).
+ */
+export async function resetPolicySeverity(input: unknown): Promise<PolicySeverityOverrideResult> {
+  const parsed = resetPolicySeveritySchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message || "Invalid severity reset input.",
+    };
+  }
+
+  return applyUserPolicySeverityOverride(parsed.data.templateId, null);
 }

@@ -58,6 +58,7 @@ import {
 import type { SbomScanResult } from "@/types/sbom"; // [NEW] Import SBOM Type
 import { TimeAgo } from "@/components/time-ago";
 import { formatAgeDays } from "@/lib/findings/age";
+import { maskSecrets } from "@/lib/armor/secret-masking";
 import { parseSort } from "@/lib/findings/query";
 import type { SavedViewDto } from "@/lib/actions/saved-views";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
@@ -1510,7 +1511,9 @@ function FindingsClientInner({
                                   </Link>
                                 </div>
                                 <div className="rounded-xl border border-primary/20 bg-black/60 p-6 font-mono text-[11px] text-primary overflow-x-auto whitespace-pre shadow-inner">
-                                  {finding.codeSnippet || "Code snippet unavailable."}
+                                  {finding.codeSnippet
+                                    ? maskSecrets(finding.codeSnippet)
+                                    : "Code snippet unavailable."}
                                 </div>
                               </div>
                             </div>

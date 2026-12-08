@@ -642,9 +642,22 @@ We enforce the [Conventional Commits](https://www.conventionalcommits.org/) spec
 <type>(<optional-scope>): <description>
 ```
 
-- **Type**: Must be one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `ci`, `chore`, `security`.
-- **Scope**: _(Optional)_ The module, component, or package being touched (e.g., `cli`, `a11y`, `auth`, `findings`).
-- **Description**: Use imperative, present tense ("add", not "added" or "adds"). Lowercase, no ending period.
+- **Type**: Must be one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `ci`, `chore`, `build`, `ops`, `security`, `revert`.
+- **Scope**: _(Optional)_ Must match an allowed module or domain scope configured in [`.github/conventional-commits.json`](.github/conventional-commits.json) (comma-separated scopes such as `feat(settings,pr): ...` are supported).
+- **Breaking Changes**: Append `!` before `:` (for example `feat(api)!: ...`) when introducing a breaking change.
+- **Description**: Use imperative, present tense ("add", not "added" or "adds") immediately after `: ` with at least 3 characters and no ending period.
+
+### Pull Request Title Validation (CI)
+
+Every Pull Request title is automatically validated in CI by [`.github/workflows/pr-title.yml`](.github/workflows/pr-title.yml) using `node scripts/validate-pr-title.mjs` and the single configuration file [`.github/conventional-commits.json`](.github/conventional-commits.json).
+
+- **Same format as commits**: `<type>(<optional-scope>): <description>` (for example `feat(scanner): add paginated PR file lookup`).
+- **Allowed types and scopes**: Managed centrally in [`.github/conventional-commits.json`](.github/conventional-commits.json). If you add a new domain/package scope, include it there in the same PR.
+- **Dependabot exemption**: Automated Dependabot PRs (`dependabot[bot]` and `Bump <pkg> from <old> to <new>` / grouped update titles) are accepted automatically.
+- **Local check**:
+  ```bash
+  PR_TITLE="feat(cli): add output flag" npm run lint:pr-title
+  ```
 
 ### Commit Types & Examples
 
@@ -711,6 +724,7 @@ npm run cli:typecheck
 # 3. Check linting and formatting
 npm run lint
 npm run format:check
+PR_TITLE="feat(scope): describe change" npm run lint:pr-title
 
 # 4. Verify database schema synchronization and migration safety (if touched schema.prisma or migrations)
 npm run db:check-drift
@@ -866,11 +880,14 @@ SecureFlow stores localized UI copy in JSON catalogs under `messages/` (`message
 
 ---
 
-## 🛡️ Database Migrations & The Expand-and-Contract Pattern
+## 🛡️ Database Migrations, Schema Drift & Expand-and-Contract
 
-Database migrations in production run against live databases during rolling zero-downtime deployments. Unsafe DDL operations (such as `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN ... TYPE`, or renames) can destroy data or break running application instances that still expect the old schema.
+Database migrations in production run against live databases during rolling zero-downtime deployments. Unmigrated `prisma/schema.prisma` changes cause schema drift at deploy time, and unsafe DDL operations (such as `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN ... TYPE`, or renames) can destroy data or break running application instances that still expect the old schema.
 
-SecureFlow automatically validates new migrations in CI using `npm run db:check-migration-safety`.
+SecureFlow enforces two automated checks in the CI `prisma-drift-check` job:
+
+1. **Schema drift detection (`npm run db:check-drift`)**: Runs `prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code` against a throwaway PostgreSQL 16 service and shadow database (`SHADOW_DATABASE_URL` in `prisma.config.ts`). If you modify `prisma/schema.prisma`, generate and commit the migration via `npx prisma migrate dev --name <change>` or CI will fail.
+2. **Destructive DDL check (`npm run db:check-migration-safety`)**: Flags `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN ... TYPE` / `SET DATA TYPE`, and renames in new or modified migration files unless an explicit allow marker comment is included.
 
 ### 🔄 The Expand-and-Contract Pattern
 

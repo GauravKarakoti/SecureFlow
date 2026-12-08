@@ -193,6 +193,15 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     ],
   },
   {
+    name: "remediate",
+    description: "Show an AI-generated fix for a finding (suggest-only by default)",
+    flags: [
+      { long: "--apply", description: "Apply the reviewed patch to the working tree" },
+      { long: "--base-url", description: "SecureFlow API base URL" },
+      { long: "--json", description: "Print the result as JSON" },
+    ],
+  },
+  {
     name: "baseline",
     description: "Create or update findings baseline files (.secureflow-baseline.json)",
     subcommands: [

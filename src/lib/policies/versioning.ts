@@ -187,46 +187,92 @@ export interface DiffLine {
   content: string;
 }
 
+export interface PolicyMetadataFieldChange {
+  field: "Severity" | "Action" | "Guidance" | "Help URL";
+  from: string;
+  to: string;
+}
+
 /**
- * Computes a basic line-by-line diff between two text strings for side-by-side or unified view.
+ * Compares structured policy attributes between two versions so UI diff views
+ * highlight non-description edits (severity, enforcement action, guidance, help URL).
+ */
+export function computePolicyMetadataChanges(
+  oldVersion: {
+    severity?: string | null;
+    action?: string | null;
+    guidance?: string | null;
+    helpUrl?: string | null;
+  },
+  newVersion: {
+    severity?: string | null;
+    action?: string | null;
+    guidance?: string | null;
+    helpUrl?: string | null;
+  },
+): PolicyMetadataFieldChange[] {
+  const changes: PolicyMetadataFieldChange[] = [];
+  const pairs: Array<[PolicyMetadataFieldChange["field"], string, string]> = [
+    ["Severity", oldVersion.severity || "—", newVersion.severity || "—"],
+    ["Action", oldVersion.action || "—", newVersion.action || "—"],
+    ["Guidance", oldVersion.guidance || "—", newVersion.guidance || "—"],
+    ["Help URL", oldVersion.helpUrl || "—", newVersion.helpUrl || "—"],
+  ];
+
+  for (const [field, from, to] of pairs) {
+    if (from !== to) {
+      changes.push({ field, from, to });
+    }
+  }
+  return changes;
+}
+
+/**
+ * Computes an LCS-based line-by-line diff between two text strings.
  */
 export function computeTextDiff(oldText: string, newText: string): DiffLine[] {
   const oldLines = oldText.split("\n");
   const newLines = newText.split("\n");
+  const m = oldLines.length;
+  const n = newLines.length;
+
+  // Build bottom-up LCS table so repeated or inserted lines align accurately
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (oldLines[i] === newLines[j]) {
+        dp[i]![j] = 1 + dp[i + 1]![j + 1]!;
+      } else {
+        dp[i]![j] = Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+      }
+    }
+  }
 
   const diff: DiffLine[] = [];
   let i = 0;
   let j = 0;
 
-  while (i < oldLines.length && j < newLines.length) {
+  while (i < m && j < n) {
     if (oldLines[i] === newLines[j]) {
-      diff.push({ type: "unchanged", content: oldLines[i] });
+      diff.push({ type: "unchanged", content: oldLines[i]! });
       i++;
       j++;
+    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
+      diff.push({ type: "removed", content: oldLines[i]! });
+      i++;
     } else {
-      // Simple lookahead
-      if (oldLines.slice(i + 1).includes(newLines[j])) {
-        diff.push({ type: "removed", content: oldLines[i] });
-        i++;
-      } else if (newLines.slice(j + 1).includes(oldLines[i])) {
-        diff.push({ type: "added", content: newLines[j] });
-        j++;
-      } else {
-        diff.push({ type: "removed", content: oldLines[i] });
-        diff.push({ type: "added", content: newLines[j] });
-        i++;
-        j++;
-      }
+      diff.push({ type: "added", content: newLines[j]! });
+      j++;
     }
   }
 
-  while (i < oldLines.length) {
-    diff.push({ type: "removed", content: oldLines[i] });
+  while (i < m) {
+    diff.push({ type: "removed", content: oldLines[i]! });
     i++;
   }
 
-  while (j < newLines.length) {
-    diff.push({ type: "added", content: newLines[j] });
+  while (j < n) {
+    diff.push({ type: "added", content: newLines[j]! });
     j++;
   }
 

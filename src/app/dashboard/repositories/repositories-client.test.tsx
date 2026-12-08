@@ -183,12 +183,20 @@ describe("RepositoriesClient Component (#1870)", () => {
     expect(screen.getByText(/72 \/ 100 · Needs Attention/)).toBeDefined();
     expect(screen.getAllByText("Unranked (No Scans)").length).toBeGreaterThanOrEqual(1);
 
-    // Verify link to findings table pre-filtered by repo id
+    // Verify link to findings table pre-filtered by repo id and link to repository overview page
     const links = screen.getAllByRole("link");
     const alphaLinks = links.filter((l) =>
       l.getAttribute("href")?.includes("/dashboard/findings?repo=repo-alpha"),
     );
     expect(alphaLinks.length).toBeGreaterThan(0);
+
+    const alphaOverviewLinks = links.filter(
+      (l) => l.getAttribute("href") === "/dashboard/repositories/repo-alpha",
+    );
+    expect(alphaOverviewLinks.length).toBeGreaterThanOrEqual(2);
+    expect(links.some((l) => l.getAttribute("href") === "/dashboard/repositories/repo-gamma")).toBe(
+      true,
+    );
   });
 
   it("toggles scoring formula documentation section", () => {

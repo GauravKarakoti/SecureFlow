@@ -5,6 +5,7 @@ import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { createLogger } from "@/lib/logger";
 import { validateRequest } from "@/lib/middleware/validate";
 import { privacyAccountDeleteBodySchema } from "@/lib/validation/schemas";
+import { shouldUseSecureAuthCookies } from "@/lib/security/auth-cookies";
 
 export const dynamic = "force-dynamic";
 
@@ -19,21 +20,24 @@ const SESSION_COOKIE_NAMES = [
   "mock-session",
 ] as const;
 
-
 function clearAuthCookies(response: NextResponse) {
+  const defaultSecure = shouldUseSecureAuthCookies();
   for (const name of SESSION_COOKIE_NAMES) {
+    const secure = name.startsWith("__Secure-") || defaultSecure;
     if (typeof response.cookies?.set === "function") {
       response.cookies.set(name, "", {
         path: "/",
         maxAge: 0,
         httpOnly: name !== "mock-session",
         sameSite: "lax",
+        secure,
       });
     } else {
       const httpOnlyPart = name !== "mock-session" ? "; HttpOnly" : "";
+      const securePart = secure ? "; Secure" : "";
       response.headers.append(
         "Set-Cookie",
-        `${name}=; Path=/; Max-Age=0; SameSite=Lax${httpOnlyPart}`,
+        `${name}=; Path=/; Max-Age=0; SameSite=Lax${httpOnlyPart}${securePart}`,
       );
     }
   }

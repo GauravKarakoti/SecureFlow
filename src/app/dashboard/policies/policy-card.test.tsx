@@ -165,4 +165,50 @@ describe("PolicyCard toggle (#660)", () => {
     await userEvent.click(historyBtn);
     expect(screen.getByRole("heading", { name: /Version History:/i })).toBeInTheDocument();
   });
+
+  it("displays overridden severity badge, allows overriding via selector, and resets to default (#2603)", async () => {
+    const overrideSeverityAction = vi.fn(async () => ({
+      ok: true,
+      effectiveSeverity: "INFO",
+      defaultSeverity: "CRITICAL",
+      isOverridden: true,
+    }));
+    const resetSeverityAction = vi.fn(async () => ({
+      ok: true,
+      effectiveSeverity: "CRITICAL",
+      defaultSeverity: "CRITICAL",
+      isOverridden: false,
+    }));
+
+    renderCard({
+      id: "tpl-override",
+      title: "Prevent PII Logging",
+      severity: "INFO",
+      defaultSeverity: "CRITICAL",
+      severityOverride: "INFO",
+      overrideSeverityAction,
+      resetSeverityAction,
+    });
+
+    expect(screen.getByTestId("policy-severity-label-tpl-override")).toHaveTextContent("INFO");
+    expect(screen.getByTestId("policy-severity-overridden-tpl-override")).toHaveTextContent(
+      "Overridden (default CRITICAL)",
+    );
+
+    const select = screen.getByTestId("policy-severity-select-tpl-override");
+    await userEvent.selectOptions(select, "MEDIUM");
+    await waitFor(() =>
+      expect(overrideSeverityAction).toHaveBeenCalledWith({
+        templateId: "tpl-override",
+        severity: "MEDIUM",
+      }),
+    );
+
+    const resetBtn = screen.getByTestId("reset-policy-severity-tpl-override");
+    await userEvent.click(resetBtn);
+    await waitFor(() =>
+      expect(resetSeverityAction).toHaveBeenCalledWith({ templateId: "tpl-override" }),
+    );
+    expect(screen.getByTestId("policy-severity-label-tpl-override")).toHaveTextContent("CRITICAL");
+  });
 });

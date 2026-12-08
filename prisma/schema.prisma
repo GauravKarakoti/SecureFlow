@@ -117,6 +117,7 @@ model User {
   notifyOnAssignment      Boolean        @default(true)
   notifyOnMention         Boolean        @default(true)
   notifyOnDismissalExpiry Boolean        @default(true)
+  onboardingDismissed     Boolean        @default(false)
   notifications           Notification[]
 
   createdAt DateTime @default(now())
@@ -224,10 +225,11 @@ model PolicyTemplate {
 }
 
 model UserPolicyToggle {
-  id               String  @id @default(cuid())
+  id               String           @id @default(cuid())
   userId           String
   policyTemplateId String
-  isActive         Boolean @default(true)
+  isActive         Boolean          @default(true)
+  severityOverride FindingSeverity?
 
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   template  PolicyTemplate @relation(fields: [policyTemplateId], references: [id], onDelete: Cascade)
@@ -309,11 +311,14 @@ model ScanResult {
   promptTokens     Int?
   completionTokens Int?
   totalTokens      Int?
-  modelUsed      String?
+  modelUsed        String?
+  archivedAt       DateTime?
   createdAt        DateTime       @default(now())
 
   @@index([pullRequestId])
   @@index([pullRequestId, createdAt(sort: Desc)])
+  @@index([archivedAt])
+  @@index([pullRequestId, archivedAt])
   @@index([policyDecision])
   @@index([createdAt(sort: Desc)])
   @@index([completedAt])

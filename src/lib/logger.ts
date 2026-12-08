@@ -81,6 +81,15 @@ const REDACTED_KEY_PATTERNS = [
   "email",
   "codesnippet",
   "code_snippet",
+  "diffcontent",
+  "diff_content",
+  "rawdiff",
+  "raw_diff",
+  "filecontent",
+  "file_content",
+  "sourcecode",
+  "source_code",
+  "hunk",
   "patch",
   "payload",
 ] as const;
@@ -117,6 +126,23 @@ const MAX_ARRAY_ENTRIES = 50;
  * line terminators too. Tabs are kept -- they are not record separators, and
  * they preserve readability in a stack trace.
  */
+export const REDACTED_DIFF_MARKER = "[REDACTED_DIFF]";
+
+/**
+ * Redact unified diff blocks (`diff --git ...` or `--- a/... +++ b/... @@ ...`)
+ * so source code hunks or patched secrets do not leak into log streams (#2595).
+ */
+export function scrubDiffContent(text: string): string {
+  if (!text) return text;
+  let sanitized = text;
+  sanitized = sanitized.replace(/diff --git [^\r\n]+[\r\n][\s\S]*/g, REDACTED_DIFF_MARKER);
+  sanitized = sanitized.replace(
+    /^---\s+[^\r\n]+[\r\n]+\+\+\+\s+[^\r\n]+[\r\n]+@@[^\r\n]*@@[\s\S]*/gm,
+    REDACTED_DIFF_MARKER,
+  );
+  return sanitized;
+}
+
 export function sanitizeLogValue(value: unknown): string {
   return String(value ?? "").replace(/[\r\n\u2028\u2029]+/g, " ");
 }
@@ -143,7 +169,7 @@ export function redactValue(value: unknown, depth: number = 0, seen?: WeakSet<ob
   if (value === null || value === undefined) return value;
 
   if (typeof value === "string") {
-    const scrubbed = scrubCredentials(sanitizeLogValue(value));
+    const scrubbed = scrubCredentials(sanitizeLogValue(scrubDiffContent(value)));
     return scrubbed.length > MAX_VALUE_LENGTH
       ? `${scrubbed.slice(0, MAX_VALUE_LENGTH)}… [TRUNCATED]`
       : scrubbed;
@@ -159,8 +185,10 @@ export function redactValue(value: unknown, depth: number = 0, seen?: WeakSet<ob
   if (value instanceof Error) {
     return {
       name: value.name,
-      message: scrubCredentials(sanitizeLogValue(value.message)),
-      stack: value.stack ? scrubCredentials(sanitizeLogValue(value.stack)) : undefined,
+      message: scrubCredentials(sanitizeLogValue(scrubDiffContent(value.message))),
+      stack: value.stack
+        ? scrubCredentials(sanitizeLogValue(scrubDiffContent(value.stack)))
+        : undefined,
     };
   }
 
@@ -237,7 +265,7 @@ export function buildRecord(
   context: Record<string, unknown>,
   now: () => Date = () => new Date(),
 ): LogRecord {
-  const text = scrubCredentials(sanitizeLogValue(message));
+  const text = scrubCredentials(sanitizeLogValue(scrubDiffContent(message)));
 
   return {
     timestamp: now().toISOString(),
@@ -299,9 +327,16 @@ export interface LoggerOptions {
 function defaultSink(level: EmittableLevel, line: string): void {
   // `console.error` for warn and error so they land on stderr, which is what
   // Render and Docker use to separate the two streams.
-  if (level === "error" || level === "warn") console.error(line);
-  else if (level === "debug") console.debug(line);
-  else console.info(line);
+  if (level === "error" || level === "warn") {
+    // eslint-disable-next-line no-console
+    console.error(line);
+  } else if (level === "debug") {
+    // eslint-disable-next-line no-console
+    console.debug(line);
+  } else {
+    // eslint-disable-next-line no-console
+    console.info(line);
+  }
 }
 
 /**

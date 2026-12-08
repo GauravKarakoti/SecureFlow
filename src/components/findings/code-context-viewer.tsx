@@ -60,7 +60,8 @@ export function CodeContextViewer({
     typeof lineEnd === "number" && lineEnd >= startLineNum ? lineEnd : startLineNum;
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(codeSnippet);
+    // Copy the masked snippet so raw secret tokens never enter the clipboard.
+    navigator.clipboard.writeText(maskedSnippet);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

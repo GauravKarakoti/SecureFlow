@@ -52,6 +52,7 @@ export interface UserAuditLogQuery {
   action?: string;
   decision?: string;
   search?: string;
+  mergedCriticalOnly?: boolean;
   sort?: "newest" | "oldest";
   page?: number;
   pageSize?: number;
@@ -62,14 +63,23 @@ export interface UserAuditLogQuery {
   endDate?: Date;
 }
 
+const MERGED_CRITICAL_ACTION = "MERGED_WITH_CRITICAL_FINDINGS";
+
 function buildUserAuditLogWhere(
   userId: string,
-  query: Pick<UserAuditLogQuery, "action" | "decision" | "search" | "startDate" | "endDate">,
+  query: Pick<
+    UserAuditLogQuery,
+    "action" | "decision" | "search" | "mergedCriticalOnly" | "startDate" | "endDate"
+  >,
 ) {
-  const { action, decision, search, startDate, endDate } = query;
+  const { action, decision, search, mergedCriticalOnly, startDate, endDate } = query;
 
   const where: any = { userId };
-  if (action) where.action = action;
+  if (mergedCriticalOnly) {
+    where.action = MERGED_CRITICAL_ACTION;
+  } else if (action) {
+    where.action = action;
+  }
   if (decision) where.decision = decision;
   if (search) {
     where.OR = [
@@ -129,7 +139,12 @@ export async function getUserAuditLogs(query: UserAuditLogQuery = {}): Promise<U
 
   const countAuditEfficiently = async (): Promise<{ total: number; isApproximate: boolean }> => {
     const hasNarrowFilter = Boolean(
-      query.action || query.decision || query.search || query.startDate || query.endDate,
+      query.action ||
+      query.decision ||
+      query.search ||
+      query.mergedCriticalOnly ||
+      query.startDate ||
+      query.endDate,
     );
     if (!hasNarrowFilter && typeof (prisma as { $queryRaw?: unknown }).$queryRaw === "function") {
       try {
@@ -230,7 +245,10 @@ export async function getUserAuditLogs(query: UserAuditLogQuery = {}): Promise<U
  * only export async functions.
  */
 export async function getUserAuditLogsForExport(
-  query: Pick<UserAuditLogQuery, "action" | "decision" | "search" | "startDate" | "endDate"> = {},
+  query: Pick<
+    UserAuditLogQuery,
+    "action" | "decision" | "search" | "mergedCriticalOnly" | "startDate" | "endDate"
+  > = {},
 ): Promise<UserAuditLogExport> {
   const userId = await requireUser();
   const where = buildUserAuditLogWhere(userId, query);

@@ -42,6 +42,7 @@ export default async function AuditPage({
     action?: string;
     decision?: string;
     search?: string;
+    mergedCriticalOnly?: boolean;
     startDate?: Date;
     endDate?: Date;
     sort?: "newest" | "oldest";
@@ -63,6 +64,8 @@ export default async function AuditPage({
     const to = firstParam(resolvedParams.to)?.trim() ?? "";
     const armoriqRaw = firstParam(resolvedParams.armoriq);
     const armoriqOnly = armoriqRaw === "1" || armoriqRaw === "true";
+    const mergedCriticalRaw = firstParam(resolvedParams.mergedCritical);
+    const mergedCriticalOnly = mergedCriticalRaw === "1" || mergedCriticalRaw === "true";
     const sort: "newest" | "oldest" =
       firstParam(resolvedParams.sort) === "oldest" ? "oldest" : "newest";
     const rawPageSize = Number(
@@ -78,6 +81,7 @@ export default async function AuditPage({
       action: action || undefined,
       decision: decision || undefined,
       search: q || undefined,
+      ...(mergedCriticalOnly ? { mergedCriticalOnly: true } : {}),
       startDate: parseValidDate(from || undefined, false),
       endDate: parseValidDate(to || undefined, true),
       sort,
@@ -94,6 +98,7 @@ export default async function AuditPage({
       dateFrom: from,
       dateTo: to,
       armoriqOnly,
+      mergedCriticalOnly,
       sort,
       pageSize,
       cursor,

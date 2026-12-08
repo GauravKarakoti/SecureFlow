@@ -1,3 +1,4 @@
+import "../src/lib/env";
 import { worker } from "../src/lib/queue/worker";
 import { outboundWorker } from "../src/lib/queue/outboundWorker";
 import { sbomWorker } from "../src/lib/queue/sbomWorker";

@@ -9,6 +9,7 @@
 
 import { App, Octokit } from "octokit";
 import { ThrottledOctokit, createThrottleConfig } from "./throttling";
+import { getEnv, type Env } from "@/lib/env";
 
 /**
  * A problem with the deployment itself rather than with the delivery.
@@ -35,7 +36,7 @@ export const DEFAULT_GITHUB_WEB_URL = "https://github.com";
  * Enforces HTTPS in production mode (`NODE_ENV === "production"`).
  */
 export function getGitHubApiUrl(
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> | Env = getEnv(),
 ): string {
   const rawApiUrl = env.GITHUB_API_URL?.trim() || DEFAULT_GITHUB_API_URL;
 
@@ -46,7 +47,7 @@ export function getGitHubApiUrl(
     throw new WebhookConfigurationError(`Invalid GITHUB_API_URL: "${rawApiUrl}"`);
   }
 
-  const isProduction = (env.NODE_ENV ?? process.env.NODE_ENV) === "production";
+  const isProduction = (env.NODE_ENV ?? getEnv().NODE_ENV) === "production";
   if (isProduction && parsed.protocol !== "https:") {
     const isLoopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(
       parsed.hostname.toLowerCase(),
@@ -69,7 +70,7 @@ export function getGitHubApiUrl(
  * Enforces HTTPS in production mode (`NODE_ENV === "production"`).
  */
 export function getGitHubWebUrl(
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> | Env = getEnv(),
 ): string {
   const rawWebUrl = env.GITHUB_WEB_URL?.trim();
   const rawApiUrl = env.GITHUB_API_URL?.trim();
@@ -100,7 +101,7 @@ export function getGitHubWebUrl(
     throw new WebhookConfigurationError(`Invalid GITHUB_WEB_URL: "${resolvedUrl}"`);
   }
 
-  const isProduction = (env.NODE_ENV ?? process.env.NODE_ENV) === "production";
+  const isProduction = (env.NODE_ENV ?? getEnv().NODE_ENV) === "production";
   if (isProduction && parsed.protocol !== "https:") {
     throw new WebhookConfigurationError("GITHUB_WEB_URL must use HTTPS in production.");
   }
@@ -112,7 +113,7 @@ export function getGitHubWebUrl(
  * Read and validate the GitHub App credentials and configured URLs.
  */
 export function getGitHubAppCredentials(
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> | Env = getEnv(),
 ): {
   appId: string;
   privateKey: string;
@@ -167,7 +168,7 @@ export interface GitHubAppClientOptions {
  */
 export function createGitHubAppClient(
   options: GitHubAppClientOptions = {},
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> | Env = getEnv(),
 ): App {
   let defaultAppId: string | undefined;
   let defaultPrivateKey: string | undefined;

@@ -208,7 +208,7 @@ describe("src/ai/model-config.ts (Configurable Remediation & Explanation Models)
     });
 
     it("logs active model when VERBOSE=true or LOG_LEVEL=verbose", () => {
-      const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const spy = vi.spyOn(console, "info").mockImplementation(() => {});
 
       logActiveModelIfVerbose(
         { provider: "groq", model: "openai/gpt-oss-20b" },
@@ -240,7 +240,7 @@ describe("src/ai/model-config.ts (Configurable Remediation & Explanation Models)
     });
 
     it("validates and logs startup in validateAndLogAiConfigStartup", () => {
-      const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const spy = vi.spyOn(console, "info").mockImplementation(() => {});
 
       const config = validateAndLogAiConfigStartup({
         AI_PROVIDER: "ollama",

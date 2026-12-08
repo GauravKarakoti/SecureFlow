@@ -1,6 +1,7 @@
 import Redis from "ioredis";
 import { CircuitBreaker } from "./utils/circuit-breaker";
 import { TokenBucketRateLimiter } from "./rate-limit/token-bucket";
+import { env } from "@/lib/env";
 
 // Not the same key as the queue client in `src/lib/queue/redis.ts`, which is
 // configured for BullMQ (see the note there).
@@ -16,10 +17,10 @@ export const redisCircuitBreaker = new CircuitBreaker({
 // Use an in-memory fallback if REDIS_URL is not provided (useful for local dev without Docker)
 let redisInstance: Redis | null = null;
 
-if (process.env.REDIS_URL && process.env.REDIS_URL.trim() !== "") {
+if (env.REDIS_URL && env.REDIS_URL.trim() !== "") {
   redisInstance =
     globalForRedis.rateLimitRedis ??
-    new Redis(process.env.REDIS_URL, {
+    new Redis(env.REDIS_URL, {
       retryStrategy(times) {
         const delay = Math.min(times * 50, 2000);
         return delay; // Reconnect after a slight delay
@@ -27,7 +28,7 @@ if (process.env.REDIS_URL && process.env.REDIS_URL.trim() !== "") {
       maxRetriesPerRequest: 3,
     });
 
-  if (process.env.NODE_ENV !== "production") globalForRedis.rateLimitRedis = redisInstance;
+  if (env.NODE_ENV !== "production") globalForRedis.rateLimitRedis = redisInstance;
 } else {
   console.warn(
     "⚠️ REDIS_URL is not set. Rate limiting will fall back to an in-memory Map (not suitable for production multi-instance).",

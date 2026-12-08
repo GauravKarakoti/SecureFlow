@@ -12,17 +12,18 @@
 
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/queue/redis";
-import { countBySeverity, type Severity } from "@/lib/severity";
+import { countBySeverity, type Severity, type StoredSeverity } from "@/lib/severity";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { getGitHubWebUrl } from "@/lib/github/app-auth";
 import { sendSlackAlert, type SlackMessage } from "./slack";
 import { sendTeamsAlert, buildTeamsAlert, type TeamsFindingSummary } from "./teams";
+import { logger } from "@/lib/logger";
 
 export const NOTIFICATION_DEDUPE_TTL_SECONDS = 86_400; // 24 hours
 export const NOTIFICATION_DEDUPE_PREFIX = "notification:scan:blocked:";
 
 export interface BlockedScanFinding {
-  severity: Severity;
+  severity: Severity | StoredSeverity;
   type?: string;
 }
 
@@ -63,7 +64,9 @@ export async function claimNotificationDispatch(
     const res = await redisClient.set(key, "1", "EX", NOTIFICATION_DEDUPE_TTL_SECONDS, "NX");
     return res === "OK";
   } catch (err) {
-    console.warn(`[NotificationDispatch] Redis dedupe check failed; continuing safely:`, err);
+    logger.warn(`[NotificationDispatch] Redis dedupe check failed; continuing safely`, {
+      error: err,
+    });
     return true;
   }
 }
@@ -144,12 +147,20 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
     return { slackSent: false, teamsSent: false, deduplicated: false };
   }
 
+  const log = logger.child({
+    correlationId: params.correlationId,
+    scanJobId: params.scanJobId,
+    deliveryId: params.deliveryId,
+    repository: params.repositoryFullName,
+    prNumber: params.prNumber,
+  });
+
   // Deduplication check: deliveryId is preferred, falling back to scanJobId
   const dedupeIdentifier = params.deliveryId || params.scanJobId;
   if (dedupeIdentifier) {
     const isFirstClaim = await claimNotificationDispatch(dedupeIdentifier);
     if (!isFirstClaim) {
-      console.log(
+      log.info(
         `[NotificationDispatch] Skipping duplicate notification for scan ${dedupeIdentifier}`,
       );
       return { slackSent: false, teamsSent: false, deduplicated: true };
@@ -168,7 +179,7 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
       slackWebhookUrl = user?.slackWebhookUrl || null;
       teamsWebhookUrl = user?.teamsWebhookUrl || null;
     } catch (err) {
-      console.error("[NotificationDispatch] Failed to fetch user webhook settings:", err);
+      log.error("[NotificationDispatch] Failed to fetch user webhook settings", { error: err });
     }
   }
 
@@ -185,7 +196,7 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
       );
       slackSent = await sendSlackAlert(slackWebhookUrl.trim(), slackMsg);
     } catch (err) {
-      console.error("[NotificationDispatch] Slack dispatch error:", err);
+      log.error("[NotificationDispatch] Slack dispatch error", { error: err });
     }
 
     // Audit log attempt
@@ -207,10 +218,9 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
           }),
         });
       } catch (logErr) {
-        console.error(
-          "[NotificationDispatch] Failed to log Slack notification to audit log:",
-          logErr,
-        );
+        log.error("[NotificationDispatch] Failed to log Slack notification to audit log", {
+          error: logErr,
+        });
       }
     }
   }
@@ -225,7 +235,7 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
       });
       teamsSent = await sendTeamsAlert(teamsWebhookUrl.trim(), teamsCard);
     } catch (err) {
-      console.error("[NotificationDispatch] Teams dispatch error:", err);
+      log.error("[NotificationDispatch] Teams dispatch error", { error: err });
     }
 
     // Audit log attempt
@@ -247,10 +257,9 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
           }),
         });
       } catch (logErr) {
-        console.error(
-          "[NotificationDispatch] Failed to log Teams notification to audit log:",
-          logErr,
-        );
+        log.error("[NotificationDispatch] Failed to log Teams notification to audit log", {
+          error: logErr,
+        });
       }
     }
   }

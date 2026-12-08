@@ -1,0 +1,106 @@
+{
+  "action": "opened",
+  "number": 102,
+  "pull_request": {
+    "url": "https://api.github.com/repos/example-org/sample-app/pulls/102",
+    "id": 930102,
+    "node_id": "PR_kwDOFixture102",
+    "html_url": "https://github.com/example-org/sample-app/pull/102",
+    "diff_url": "https://github.com/example-org/sample-app/pull/102.diff",
+    "patch_url": "https://github.com/example-org/sample-app/pull/102.patch",
+    "number": 102,
+    "state": "open",
+    "locked": false,
+    "title": "feat: external fork contribution",
+    "user": {
+      "login": "fork-dev",
+      "id": 900099,
+      "node_id": "MDQ6VXNlcjkwMDA5OQ==",
+      "avatar_url": "https://avatars.githubusercontent.com/u/900099?v=4",
+      "type": "User",
+      "site_admin": false
+    },
+    "body": "Contributes input validation update from an external fork.",
+    "created_at": "2026-01-16T10:00:00Z",
+    "updated_at": "2026-01-16T10:00:00Z",
+    "closed_at": null,
+    "merged_at": null,
+    "merge_commit_sha": null,
+    "labels": [],
+    "draft": false,
+    "head": {
+      "label": "fork-dev:main",
+      "ref": "main",
+      "sha": "f04c1234567890abcdef1234567890abcdef1234",
+      "user": {
+        "login": "fork-dev",
+        "id": 900099,
+        "type": "User"
+      },
+      "repo": {
+        "id": 910099,
+        "name": "sample-app",
+        "full_name": "fork-dev/sample-app",
+        "fork": true,
+        "private": false,
+        "default_branch": "main",
+        "owner": {
+          "login": "fork-dev",
+          "id": 900099,
+          "type": "User"
+        }
+      }
+    },
+    "base": {
+      "label": "example-org:main",
+      "ref": "main",
+      "sha": "0000000000000000000000000000000000000001",
+      "user": {
+        "login": "example-org",
+        "id": 900001,
+        "type": "Organization"
+      },
+      "repo": {
+        "id": 910001,
+        "name": "sample-app",
+        "full_name": "example-org/sample-app",
+        "fork": false,
+        "private": false,
+        "default_branch": "main",
+        "owner": {
+          "login": "example-org",
+          "id": 900001,
+          "type": "Organization"
+        }
+      }
+    },
+    "merged": false,
+    "commits": 1,
+    "additions": 12,
+    "deletions": 2,
+    "changed_files": 1
+  },
+  "repository": {
+    "id": 910001,
+    "node_id": "R_kgDOFixture01",
+    "name": "sample-app",
+    "full_name": "example-org/sample-app",
+    "private": false,
+    "owner": {
+      "login": "example-org",
+      "id": 900001,
+      "type": "Organization"
+    },
+    "html_url": "https://github.com/example-org/sample-app",
+    "default_branch": "main"
+  },
+  "sender": {
+    "login": "fork-dev",
+    "id": 900099,
+    "type": "User"
+  },
+  "installation": {
+    "id": 920001,
+    "node_id": "MDIzOkludGVncmF0aW9uOTIwMDAx"
+  }
+}

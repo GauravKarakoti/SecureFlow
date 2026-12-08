@@ -389,6 +389,8 @@ export function buildScanCheckRunOutput(
       }
       summary += line;
     }
+  } else if (isPartial && (!safeNotice || !/partial\s+scan/i.test(safeNotice))) {
+    summary += `\n\n### ⚠️ Partial Scan\nSome changed files could not be scanned; findings above reflect only the retrieved subset.\n`;
   }
 
   const rawTitle = p.isOverridden

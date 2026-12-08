@@ -256,34 +256,46 @@ describe("GitHub Webhook Fixtures (#2541)", () => {
       expectedAction: "opened",
       expectedClassification: "scan",
       shouldRecordHead: true,
+      expectedNumber: 101,
+    },
+    {
+      file: "pull_request.fork.opened.json",
+      expectedAction: "opened",
+      expectedClassification: "scan",
+      shouldRecordHead: true,
+      expectedNumber: 102,
     },
     {
       file: "pull_request.synchronize.json",
       expectedAction: "synchronize",
       expectedClassification: "scan",
       shouldRecordHead: true,
+      expectedNumber: 101,
     },
     {
       file: "pull_request.reopened.json",
       expectedAction: "reopened",
       expectedClassification: "scan",
       shouldRecordHead: true,
+      expectedNumber: 101,
     },
     {
       file: "pull_request.closed.json",
       expectedAction: "closed",
       expectedClassification: "metadata",
       shouldRecordHead: false,
+      expectedNumber: 101,
     },
     {
       file: "pull_request.unknown-action.json",
       expectedAction: "labeled",
       expectedClassification: "ignore",
       shouldRecordHead: false,
+      expectedNumber: 101,
     },
   ])(
     "routes pull_request fixture $file ($expectedAction) cleanly without errors",
-    async ({ file, expectedAction, expectedClassification, shouldRecordHead }) => {
+    async ({ file, expectedAction, expectedClassification, shouldRecordHead, expectedNumber }) => {
       const raw = loadFixtureRaw(file);
       const parsed = loadFixtureJson(file);
 
@@ -319,7 +331,7 @@ describe("GitHub Webhook Fixtures (#2541)", () => {
       if (shouldRecordHead) {
         expect(mockRecordLatestPullRequestHead).toHaveBeenCalledWith(
           "example-org/sample-app",
-          101,
+          expectedNumber,
           parsed.pull_request.head.sha,
         );
       } else {

@@ -74,12 +74,24 @@ describe("CodeContextViewer Component", () => {
     expect(rows[3]).toHaveAttribute("data-highlighted", "false"); // line 23
   });
 
-  it("masks secrets in the displayed code snippet", () => {
-    const code = 'const token = "sk-ant-api03-abcdef1234567890abcdef12345678901234";';
+  it("masks secrets in the displayed code snippet and copies only the masked value", async () => {
+    const rawSecret = "sk-ant-api03-abcdef1234567890abcdef12345678901234";
+    const code = `const token = "${rawSecret}";`;
     render(<CodeContextViewer codeSnippet={code} fileLocation="src/keys.ts" />);
 
     expect(screen.queryByText(/sk-ant-api03/)).not.toBeInTheDocument();
     expect(screen.getByText(/REDACTED/i)).toBeInTheDocument();
+
+    const copyBtn = screen.getByRole("button", { name: "Copy source code snippet" });
+    await act(async () => {
+      fireEvent.click(copyBtn);
+    });
+
+    expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
+    const copiedText = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock
+      .calls[0]?.[0];
+    expect(copiedText).not.toContain(rawSecret);
+    expect(copiedText).toContain("REDACTED");
   });
 
   it("copies source code snippet on copy button click", async () => {

@@ -47,6 +47,8 @@ export function PolicyCard({
   description,
   isActive,
   severity,
+  defaultSeverity,
+  severityOverride,
   action,
   rules,
   helpUrl,
@@ -56,7 +58,17 @@ export function PolicyCard({
   isBuiltIn = true,
   toggleAction,
   deleteAction,
+  overrideSeverityAction,
+  resetSeverityAction,
 }: any) {
+  const baseDefaultSeverity = defaultSeverity || severity;
+  const [effectiveSeverity, setEffectiveSeverity] = useState<string>(severity);
+  const [isSeverityUpdating, setIsSeverityUpdating] = useState(false);
+  const isSeverityOverridden = Boolean(
+    baseDefaultSeverity &&
+    effectiveSeverity !== baseDefaultSeverity &&
+    (severityOverride || defaultSeverity),
+  );
   const policyGuidance = resolvePolicyGuidance({ name: title, helpUrl, guidance });
   const effectiveHelpUrl = helpUrl || policyGuidance.helpUrl;
   const effectiveGuidance = guidance || policyGuidance.guidance;
@@ -143,6 +155,67 @@ export function PolicyCard({
       });
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleSeverityChange = async (nextSeverity: string) => {
+    if (!canEdit || typeof overrideSeverityAction !== "function") return;
+    const prev = effectiveSeverity;
+    setEffectiveSeverity(nextSeverity);
+    setIsSeverityUpdating(true);
+    try {
+      const result = await overrideSeverityAction({
+        templateId: id,
+        severity: nextSeverity,
+      });
+      if (!result?.ok) {
+        setEffectiveSeverity(prev);
+        toast({
+          variant: "destructive",
+          title: "Severity update failed",
+          description: result?.error ?? "Could not update policy severity.",
+        });
+      } else {
+        setEffectiveSeverity(result.effectiveSeverity ?? nextSeverity);
+      }
+    } catch (err: any) {
+      setEffectiveSeverity(prev);
+      toast({
+        variant: "destructive",
+        title: "Severity update failed",
+        description: err?.message ?? "Could not update policy severity.",
+      });
+    } finally {
+      setIsSeverityUpdating(false);
+    }
+  };
+
+  const handleResetSeverity = async () => {
+    if (!canEdit || typeof resetSeverityAction !== "function") return;
+    const prev = effectiveSeverity;
+    setEffectiveSeverity(baseDefaultSeverity);
+    setIsSeverityUpdating(true);
+    try {
+      const result = await resetSeverityAction({ templateId: id });
+      if (!result?.ok) {
+        setEffectiveSeverity(prev);
+        toast({
+          variant: "destructive",
+          title: "Reset failed",
+          description: result?.error ?? "Could not restore default policy severity.",
+        });
+      } else {
+        setEffectiveSeverity(result.effectiveSeverity ?? baseDefaultSeverity);
+      }
+    } catch (err: any) {
+      setEffectiveSeverity(prev);
+      toast({
+        variant: "destructive",
+        title: "Reset failed",
+        description: err?.message ?? "Could not restore default policy severity.",
+      });
+    } finally {
+      setIsSeverityUpdating(false);
     }
   };
 
@@ -283,24 +356,63 @@ export function PolicyCard({
         )}
       </CardContent>
 
-      <CardFooter className="relative z-[1] pt-3 pb-3 flex items-center justify-between border-t border-foreground/10 text-[10px] font-bold uppercase tracking-wider text-muted-foreground mt-auto bg-background/30">
-        <div className="flex items-center gap-1.5">
-          {severity === "CRITICAL" ? (
+      <CardFooter className="relative z-[1] pt-3 pb-3 flex flex-wrap items-center justify-between gap-2 border-t border-foreground/10 text-[10px] font-bold uppercase tracking-wider text-muted-foreground mt-auto bg-background/30">
+        <div className="flex items-center flex-wrap gap-1.5">
+          {effectiveSeverity === "CRITICAL" ? (
             <AlertOctagon
               className={`w-3.5 h-3.5 ${optimisticActive ? "text-red-700 dark:text-red-400" : ""}`}
               aria-hidden="true"
             />
-          ) : severity === "HIGH" ? (
+          ) : effectiveSeverity === "HIGH" ? (
             <AlertTriangle
               className={`w-3.5 h-3.5 ${optimisticActive ? "text-orange-700 dark:text-orange-400" : ""}`}
               aria-hidden="true"
             />
-          ) : severity === "MEDIUM" ? (
+          ) : effectiveSeverity === "MEDIUM" ? (
             <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
           ) : (
             <Info className="w-3.5 h-3.5" aria-hidden="true" />
           )}
-          <span>{severity}</span>
+          <span data-testid={`policy-severity-label-${id}`}>{effectiveSeverity}</span>
+          {canEdit && typeof overrideSeverityAction === "function" && (
+            <select
+              aria-label={`Override severity for ${title}`}
+              data-testid={`policy-severity-select-${id}`}
+              value={effectiveSeverity}
+              disabled={isSeverityUpdating}
+              onChange={(e) => void handleSeverityChange(e.target.value)}
+              className="ml-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-mono uppercase text-foreground"
+            >
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="HIGH">HIGH</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="LOW">LOW</option>
+              <option value="INFO">INFO</option>
+            </select>
+          )}
+          {isSeverityOverridden && (
+            <Badge
+              variant="outline"
+              data-testid={`policy-severity-overridden-${id}`}
+              className="text-[9px] px-1.5 py-0 border-amber-500/40 text-amber-700 dark:text-amber-300"
+              title={`Default severity: ${baseDefaultSeverity}`}
+            >
+              Overridden (default {baseDefaultSeverity})
+            </Badge>
+          )}
+          {isSeverityOverridden && canEdit && typeof resetSeverityAction === "function" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isSeverityUpdating}
+              onClick={() => void handleResetSeverity()}
+              data-testid={`reset-policy-severity-${id}`}
+              className="h-6 px-2 text-[10px] font-mono uppercase text-primary hover:bg-primary/10"
+            >
+              Reset
+            </Button>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           <Button
@@ -389,7 +501,7 @@ export function PolicyCard({
         policyId={id}
         policyName={title}
         currentDescription={description}
-        currentSeverity={severity}
+        currentSeverity={effectiveSeverity}
         currentHelpUrl={effectiveHelpUrl}
         currentGuidance={effectiveGuidance}
         isOpen={isEditOpen}
@@ -400,7 +512,10 @@ export function PolicyCard({
         policyId={id}
         policyName={title}
         currentDescription={description}
-        currentSeverity={severity}
+        currentSeverity={effectiveSeverity}
+        currentAction={action}
+        currentHelpUrl={effectiveHelpUrl}
+        currentGuidance={effectiveGuidance}
         isOpen={isHistoryOpen}
         onClose={() => setIsHistoryOpen(false)}
       />
