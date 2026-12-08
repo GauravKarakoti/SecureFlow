@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidGroqModelName } from "./scanner/detection-limits";
+import { scrubCredentials } from "./redaction";
 import {
   DEFAULT_SECRET_VARS,
   resolveFileSecrets,
@@ -12,12 +13,21 @@ export const SECRET_ENV_VARS = new Set([
   ...DEFAULT_SECRET_VARS.map((v) => `${v}_FILE`),
 ]);
 
+const SECRET_KEY_NAME_REGEX =
+  /secret|key|token|password|pass|database_url|database_pool_url|redis_url|encryption/i;
+
+export function isSecretEnvVar(varName: string): boolean {
+  return (
+    SECRET_ENV_VARS.has(varName) || varName.endsWith("_FILE") || SECRET_KEY_NAME_REGEX.test(varName)
+  );
+}
+
 /**
  * Validates a PEM private key format with standard header and footer markers
  * and basic structure checks to catch corrupted or broken newlines early.
  */
 const privateKeySchema = z
-  .string()
+  .string({ error: "GITHUB_PRIVATE_KEY is required" })
   .min(1, "GITHUB_PRIVATE_KEY is required")
   .refine(
     (val) => {
@@ -33,6 +43,71 @@ const privateKeySchema = z
     },
   );
 
+const requiredNonEmptyString = (name: string) =>
+  z
+    .string({ error: `${name} is required` })
+    .min(1, `${name} is required`)
+    .refine((val) => val.trim().length > 0, {
+      message: `${name} is required`,
+    });
+
+const databaseUrlSchema = (name: string) =>
+  requiredNonEmptyString(name).refine(
+    (val) => {
+      try {
+        const parsed = new URL(val.trim());
+        return (
+          (parsed.protocol === "postgres:" || parsed.protocol === "postgresql:") &&
+          parsed.hostname.length > 0
+        );
+      } catch {
+        return false;
+      }
+    },
+    {
+      message: `${name} must be a valid PostgreSQL connection URL (postgresql:// or postgres://)`,
+    },
+  );
+
+const optionalUrlSchema = (name: string, allowedProtocols?: readonly string[]) =>
+  z
+    .string()
+    .optional()
+    .transform((val) => (val && val.trim() !== "" ? val.trim() : undefined))
+    .refine(
+      (val) => {
+        if (!val) return true;
+        try {
+          const parsed = new URL(val);
+          if (allowedProtocols && !allowedProtocols.includes(parsed.protocol)) {
+            return false;
+          }
+          return parsed.hostname.length > 0;
+        } catch {
+          return false;
+        }
+      },
+      {
+        message: allowedProtocols
+          ? `${name} must be a valid URL (${allowedProtocols.join(" or ")})`
+          : `${name} must be a valid URL`,
+      },
+    );
+
+const optionalBooleanStringSchema = (name: string) =>
+  z
+    .string()
+    .optional()
+    .refine(
+      (val) => {
+        if (val === undefined || val.trim() === "") return true;
+        return ["true", "false", "1", "0"].includes(val.trim().toLowerCase());
+      },
+      {
+        message: `${name} must be a boolean string (true, false, 1, or 0)`,
+      },
+    );
+
 const positiveIntStringSchema = (label: string, unit: string = "days") =>
   z
     .string()
@@ -46,22 +121,28 @@ const positiveIntStringSchema = (label: string, unit: string = "days") =>
       { message: `${label} must be a positive integer (${unit})` },
     );
 
-const envSchema = z
+export const envSchema = z
   .object({
     // Required
-    DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
-    DATABASE_POOL_URL: z.string().min(1, "DATABASE_POOL_URL is required"),
-    GROQ_API_KEY: z.string().min(1, "GROQ_API_KEY is required"),
+    DATABASE_URL: databaseUrlSchema("DATABASE_URL"),
+    DATABASE_POOL_URL: databaseUrlSchema("DATABASE_POOL_URL"),
+    GROQ_API_KEY: requiredNonEmptyString("GROQ_API_KEY"),
 
-    GITHUB_APP_ID: z.string().min(1, "GITHUB_APP_ID is required"),
-    GITHUB_WEBHOOK_SECRET: z.string().min(1, "GITHUB_WEBHOOK_SECRET is required"),
+    GITHUB_APP_ID: requiredNonEmptyString("GITHUB_APP_ID"),
+    GITHUB_WEBHOOK_SECRET: requiredNonEmptyString("GITHUB_WEBHOOK_SECRET"),
     GITHUB_PRIVATE_KEY: privateKeySchema,
-    GITHUB_CLIENT_ID: z.string().min(1, "GITHUB_CLIENT_ID is required"),
-    GITHUB_CLIENT_SECRET: z.string().min(1, "GITHUB_CLIENT_SECRET is required"),
+    GITHUB_CLIENT_ID: requiredNonEmptyString("GITHUB_CLIENT_ID"),
+    GITHUB_CLIENT_SECRET: requiredNonEmptyString("GITHUB_CLIENT_SECRET"),
 
-    AUTH_SECRET: z.string().min(1, "AUTH_SECRET is required"),
-    AUTH_URL: z.string().url("AUTH_URL must be a valid URL"),
-    NEXT_PUBLIC_APP_URL: z.string().url("NEXT_PUBLIC_APP_URL must be a valid URL"),
+    AUTH_SECRET: requiredNonEmptyString("AUTH_SECRET"),
+    AUTH_URL: z
+      .string({ error: "AUTH_URL is required" })
+      .min(1, "AUTH_URL is required")
+      .url("AUTH_URL must be a valid URL"),
+    NEXT_PUBLIC_APP_URL: z
+      .string({ error: "NEXT_PUBLIC_APP_URL is required" })
+      .min(1, "NEXT_PUBLIC_APP_URL is required")
+      .url("NEXT_PUBLIC_APP_URL must be a valid URL"),
 
     NODE_ENV: z.string().optional(),
     GITHUB_API_URL: z
@@ -74,13 +155,18 @@ const envSchema = z
       .optional()
       .transform((val) => (val && val.trim() !== "" ? val.trim() : undefined))
       .pipe(z.string().url("GITHUB_WEB_URL must be a valid URL").optional()),
+    ALLOW_INSECURE_LOCAL_GITHUB_API: optionalBooleanStringSchema("ALLOW_INSECURE_LOCAL_GITHUB_API"),
 
     // Optional
-    DB_POOL_MAX: z.string().optional(),
-    GITHUB_WEBHOOK_MAX_BYTES: z.string().optional(),
-    WEBHOOK_MAX_BYTES: z.string().optional(),
-    WEBHOOK_ALLOW_UNBOUND_LEGACY_SIGNATURES: z.string().optional(),
-    GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED: z.string().optional(),
+    DB_POOL_MAX: positiveIntStringSchema("DB_POOL_MAX", "connections"),
+    GITHUB_WEBHOOK_MAX_BYTES: positiveIntStringSchema("GITHUB_WEBHOOK_MAX_BYTES", "bytes"),
+    WEBHOOK_MAX_BYTES: positiveIntStringSchema("WEBHOOK_MAX_BYTES", "bytes"),
+    WEBHOOK_ALLOW_UNBOUND_LEGACY_SIGNATURES: optionalBooleanStringSchema(
+      "WEBHOOK_ALLOW_UNBOUND_LEGACY_SIGNATURES",
+    ),
+    GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED: optionalBooleanStringSchema(
+      "GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED",
+    ),
     GITHUB_WEBHOOK_META_URL: z
       .string()
       .optional()
@@ -111,16 +197,17 @@ const envSchema = z
           message: "GITHUB_WEBHOOK_IP_REFRESH_INTERVAL_SECONDS must be an integer >= 60",
         },
       ),
-    GITHUB_APP_URL: z.string().url().optional(),
+    GITHUB_APP_URL: optionalUrlSchema("GITHUB_APP_URL", ["http:", "https:"]),
     ARMORIQ_API_KEY: z.string().optional(),
+    ARMORIQ_PROOF_SIGNING_KEY: z.string().optional(),
     USER_ID: z.string().optional(),
     AGENT_ID: z.string().optional(),
 
-    CSP_REPORT_ONLY: z.string().optional(),
-    CSP_REPORT_URI: z.string().optional(),
+    CSP_REPORT_ONLY: optionalBooleanStringSchema("CSP_REPORT_ONLY"),
+    CSP_REPORT_URI: optionalUrlSchema("CSP_REPORT_URI", ["http:", "https:"]),
 
-    REDIS_URL: z.string().url().optional(),
-    UPSTASH_REDIS_REST_URL: z.string().url().optional(),
+    REDIS_URL: optionalUrlSchema("REDIS_URL", ["redis:", "rediss:"]),
+    UPSTASH_REDIS_REST_URL: optionalUrlSchema("UPSTASH_REDIS_REST_URL", ["http:", "https:"]),
     UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
 
     TRUSTED_PROXY_HOP_COUNT: z
@@ -177,29 +264,56 @@ const envSchema = z
       ),
     REMEDIATION_PROVIDER: z.string().optional(),
     REMEDIATION_MODEL: z.string().optional(),
-    REMEDIATION_BASE_URL: z.string().optional(),
+    REMEDIATION_BASE_URL: optionalUrlSchema("REMEDIATION_BASE_URL", ["http:", "https:"]),
+    LOCAL_AI_URL: optionalUrlSchema("LOCAL_AI_URL", ["http:", "https:"]),
+    LOCAL_AI_MODEL: z.string().optional(),
+    LOCAL_AI_FALLBACK_MODELS: z.string().optional(),
 
-    DIFF_CHUNK_MAX_CHARS: z.string().optional(),
-    DIFF_FILE_MAX_CHARS: z.string().optional(),
-    FINDING_SNIPPET_REDACT_DAYS: z.string().optional(),
-    WEBHOOK_EVENT_RETENTION_DAYS: z.string().optional(),
-    SCAN_RESULT_RETENTION_DAYS: z.string().optional(),
-    AUDIT_LOG_RETENTION_DAYS: z.string().optional(),
-    DATA_RETENTION_DAYS: z.string().optional(),
-    LOG_LEVEL: z.string().optional(),
+    DIFF_CHUNK_MAX_CHARS: positiveIntStringSchema("DIFF_CHUNK_MAX_CHARS", "characters"),
+    DIFF_FILE_MAX_CHARS: positiveIntStringSchema("DIFF_FILE_MAX_CHARS", "characters"),
+    FINDING_SNIPPET_REDACT_DAYS: positiveIntStringSchema("FINDING_SNIPPET_REDACT_DAYS"),
+    WEBHOOK_EVENT_RETENTION_DAYS: positiveIntStringSchema("WEBHOOK_EVENT_RETENTION_DAYS"),
+    SCAN_RESULT_RETENTION_DAYS: positiveIntStringSchema("SCAN_RESULT_RETENTION_DAYS"),
+    AUDIT_LOG_RETENTION_DAYS: positiveIntStringSchema("AUDIT_LOG_RETENTION_DAYS"),
+    DATA_RETENTION_DAYS: positiveIntStringSchema("DATA_RETENTION_DAYS"),
+    LOG_LEVEL: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (!val || val.trim() === "") return true;
+          return ["debug", "info", "warn", "error", "silent", "verbose"].includes(
+            val.trim().toLowerCase(),
+          );
+        },
+        { message: "LOG_LEVEL must be one of: debug, info, warn, error, silent, verbose" },
+      ),
 
-    OUTBOUND_WEBHOOK_TIMEOUT_MS: z.string().optional(),
-    OUTBOUND_WEBHOOK_MAX_RESPONSE_BYTES: z.string().optional(),
+    OUTBOUND_WEBHOOK_TIMEOUT_MS: positiveIntStringSchema(
+      "OUTBOUND_WEBHOOK_TIMEOUT_MS",
+      "milliseconds",
+    ),
+    OUTBOUND_WEBHOOK_MAX_RESPONSE_BYTES: positiveIntStringSchema(
+      "OUTBOUND_WEBHOOK_MAX_RESPONSE_BYTES",
+      "bytes",
+    ),
     OUTBOUND_WEBHOOK_ALLOWED_HOSTS: z.string().optional(),
-    OUTBOUND_WEBHOOK_ALLOW_INSECURE_HTTP: z.string().optional(),
-    OUTBOUND_WEBHOOK_ALLOW_PRIVATE_NETWORKS: z.string().optional(),
+    OUTBOUND_WEBHOOK_ALLOW_INSECURE_HTTP: optionalBooleanStringSchema(
+      "OUTBOUND_WEBHOOK_ALLOW_INSECURE_HTTP",
+    ),
+    OUTBOUND_WEBHOOK_ALLOW_PRIVATE_NETWORKS: optionalBooleanStringSchema(
+      "OUTBOUND_WEBHOOK_ALLOW_PRIVATE_NETWORKS",
+    ),
     ELEVENLABS_API_KEY: z.string().optional(),
     ELEVENLABS_VOICE_ID_DEFAULT: z.string().optional(),
     ELEVENLABS_VOICE_ID_ALERT: z.string().optional(),
     ELEVENLABS_VOICE_ID_HEIST: z.string().optional(),
     ELEVENLABS_MODEL_ID: z.string().optional(),
-    AUDIO_CACHE_TTL_SECONDS: z.string().optional(),
-    SCAN_CACHE_TTL_SECONDS: z.string().optional(),
+    AUDIO_CACHE_TTL_SECONDS: positiveIntStringSchema("AUDIO_CACHE_TTL_SECONDS", "seconds"),
+    SCAN_CACHE_TTL_SECONDS: positiveIntStringSchema("SCAN_CACHE_TTL_SECONDS", "seconds"),
+    LLM_CACHE_TTL_SECONDS: positiveIntStringSchema("LLM_CACHE_TTL_SECONDS", "seconds"),
+    NEXT_PUBLIC_MOCK_AUTH: optionalBooleanStringSchema("NEXT_PUBLIC_MOCK_AUTH"),
+    ALLOW_MOCK_AUTH: optionalBooleanStringSchema("ALLOW_MOCK_AUTH"),
     SESSION_IDLE_TIMEOUT_SECONDS: z
       .string()
       .optional()
@@ -231,7 +345,7 @@ const envSchema = z
       "WORKER_SHUTDOWN_TIMEOUT_MS",
       "milliseconds",
     ),
-    MOCK_LLM: z.string().optional(),
+    MOCK_LLM: optionalBooleanStringSchema("MOCK_LLM"),
     MOCK_LLM_LATENCY_MS: z
       .string()
       .optional()
@@ -257,11 +371,11 @@ const envSchema = z
     BREVO_SENDER_NAME: z.string().optional(),
     WEEKLY_DIGEST_SCHEDULE: z.string().optional(),
     SMTP_HOST: z.string().optional(),
-    SMTP_PORT: z.string().optional(),
+    SMTP_PORT: positiveIntStringSchema("SMTP_PORT", "port"),
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
     SMTP_FROM: z.string().optional(),
-    SMTP_SECURE: z.string().optional(),
+    SMTP_SECURE: optionalBooleanStringSchema("SMTP_SECURE"),
 
     // File-based secret variants (#1893)
     DATABASE_URL_FILE: z.string().optional(),
@@ -366,25 +480,63 @@ const envSchema = z
 
 export type Env = z.infer<typeof envSchema>;
 
+export const ENV_SCHEMA_KEYS = Object.keys(envSchema.shape) as ReadonlyArray<keyof Env>;
+
+function scrubIssueMessage(message: string, source: Record<string, string | undefined>): string {
+  const secretValues: string[] = [];
+  for (const [key, val] of Object.entries(source)) {
+    if (typeof val === "string" && val.trim().length >= 4 && isSecretEnvVar(key)) {
+      secretValues.push(val.trim());
+    }
+  }
+  return scrubCredentials(message, { configuredSecrets: secretValues });
+}
+
 /**
- * Format validation issues into a human-readable list without ever printing secret values.
+ * Format validation issues into grouped missing vs malformed sections without ever printing secret values.
  */
 export function formatEnvErrors(
   issues: z.ZodIssue[],
   source: Record<string, string | undefined>,
 ): string {
-  return issues
-    .map((issue) => {
-      const varName = issue.path.join(".");
-      const isSecret = SECRET_ENV_VARS.has(varName) || varName.endsWith("_FILE");
+  const missingLines: string[] = [];
+  const invalidLines: string[] = [];
+  const seen = new Set<string>();
 
-      if (isSecret) {
-        return `  - ${varName}: ${issue.message} [value redacted]`;
-      }
+  for (const issue of issues) {
+    const varName = issue.path.join(".") || "ENV";
+    const dedupeKey = `${varName}:${issue.message}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
 
-      return `  - ${varName}: ${issue.message}`;
-    })
-    .join("\n");
+    const rawValue = source[varName];
+    const isEmpty = rawValue === undefined || rawValue.trim() === "";
+    const isMissing =
+      isEmpty &&
+      (issue.code === "invalid_type" ||
+        issue.code === "too_small" ||
+        /is required/i.test(issue.message));
+
+    const safeMessage = scrubIssueMessage(issue.message, source);
+    const line = isSecretEnvVar(varName)
+      ? `  - ${varName}: ${safeMessage} [value redacted]`
+      : `  - ${varName}: ${safeMessage}`;
+
+    if (isMissing) {
+      missingLines.push(line);
+    } else {
+      invalidLines.push(line);
+    }
+  }
+
+  const sections: string[] = [];
+  if (missingLines.length > 0) {
+    sections.push(`Missing required variables:\n${missingLines.join("\n")}`);
+  }
+  if (invalidLines.length > 0) {
+    sections.push(`Invalid or malformed variables:\n${invalidLines.join("\n")}`);
+  }
+  return sections.join("\n\n");
 }
 
 export function validateEnv(source: Record<string, string | undefined> = process.env): Env {
@@ -397,7 +549,10 @@ export function validateEnv(source: Record<string, string | undefined> = process
 
   if (!result.success) {
     const errorDetails = formatEnvErrors(result.error.issues, source);
-    const message = `❌ Invalid environment configuration. The server failed to start because the following environment variables are missing or malformed:\n${errorDetails}\n\nPlease check your .env file or environment settings.`;
+    const message = scrubIssueMessage(
+      `❌ Invalid environment configuration. The server failed to start because the following environment variables are missing or malformed:\n${errorDetails}\n\nPlease check your .env file or environment settings.`,
+      source,
+    );
 
     // Ensure error output never leaks secrets
     throw new Error(message);
@@ -408,6 +563,13 @@ export function validateEnv(source: Record<string, string | undefined> = process
 
 export { DEFAULT_SECRET_VARS, resolveFileSecrets, resolveSecretValue, trimTrailingNewline };
 
-const isTest = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
+const isTest =
+  process.env.NODE_ENV === "test" ||
+  process.env.VITEST === "true" ||
+  process.env.SKIP_ENV_VALIDATION === "true";
 
 export const env: Env = isTest ? (process.env as unknown as Env) : validateEnv();
+
+export function getEnv(): Env {
+  return env;
+}

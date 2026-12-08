@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { describe, expect, it } from "vitest";
-import { formatEnvErrors, validateEnv } from "./env";
+import { ENV_SCHEMA_KEYS, formatEnvErrors, isSecretEnvVar, validateEnv } from "./env";
+import { ENV_VAR_DOCS, checkEnvExampleMatchesSchema, generateEnvDocsMarkdown } from "./env-docs";
 
 const validPrivateKey = `-----BEGIN RSA PRIVATE KEY-----
 MIIEowIBAAKCAQEA0Y3y
@@ -39,8 +40,8 @@ describe("environment validation (src/lib/env.ts)", () => {
   it("fails fast on missing required variables with a clear message naming them", () => {
     const { GROQ_API_KEY, DATABASE_URL, ...incompleteEnv } = validEnv;
 
-    expect(() => validateEnv(incompleteEnv)).toThrowError(/DATABASE_URL/);
-    expect(() => validateEnv(incompleteEnv)).toThrowError(/GROQ_API_KEY/);
+    expect(() => validateEnv(incompleteEnv)).toThrow(/DATABASE_URL/);
+    expect(() => validateEnv(incompleteEnv)).toThrow(/GROQ_API_KEY/);
   });
 
   it("rejects invalid or malformed private keys (e.g. missing header/footer)", () => {
@@ -49,7 +50,7 @@ describe("environment validation (src/lib/env.ts)", () => {
       GITHUB_PRIVATE_KEY: "broken-private-key-without-header-or-footer",
     };
 
-    expect(() => validateEnv(invalidKeyEnv)).toThrowError(/Invalid private key format/);
+    expect(() => validateEnv(invalidKeyEnv)).toThrow(/Invalid private key format/);
   });
 
   it("rejects negative or non-numeric TRUSTED_PROXY_HOP_COUNT", () => {
@@ -57,7 +58,7 @@ describe("environment validation (src/lib/env.ts)", () => {
       ...validEnv,
       TRUSTED_PROXY_HOP_COUNT: "-1",
     };
-    expect(() => validateEnv(negativeHopEnv)).toThrowError(
+    expect(() => validateEnv(negativeHopEnv)).toThrow(
       /TRUSTED_PROXY_HOP_COUNT must be a non-negative integer/,
     );
 
@@ -65,7 +66,7 @@ describe("environment validation (src/lib/env.ts)", () => {
       ...validEnv,
       TRUSTED_PROXY_HOP_COUNT: "invalid_hops",
     };
-    expect(() => validateEnv(nonNumericHopEnv)).toThrowError(
+    expect(() => validateEnv(nonNumericHopEnv)).toThrow(
       /TRUSTED_PROXY_HOP_COUNT must be a non-negative integer/,
     );
 
@@ -73,7 +74,7 @@ describe("environment validation (src/lib/env.ts)", () => {
       ...validEnv,
       TRUSTED_PROXY_HOP_COUNT: "1.5",
     };
-    expect(() => validateEnv(floatHopEnv)).toThrowError(
+    expect(() => validateEnv(floatHopEnv)).toThrow(
       /TRUSTED_PROXY_HOP_COUNT must be a non-negative integer/,
     );
   });
@@ -91,7 +92,7 @@ describe("environment validation (src/lib/env.ts)", () => {
       ...validEnv,
       AUTH_URL: "not-a-valid-url",
     };
-    expect(() => validateEnv(badUrlEnv)).toThrowError(/AUTH_URL must be a valid URL/);
+    expect(() => validateEnv(badUrlEnv)).toThrow(/AUTH_URL must be a valid URL/);
   });
 
   it("never prints secret values in error messages", () => {
@@ -153,7 +154,7 @@ describe("environment validation (src/lib/env.ts)", () => {
       ...validEnv,
       AI_PROVIDER: "invalid_provider",
     };
-    expect(() => validateEnv(invalidAiEnv)).toThrowError(
+    expect(() => validateEnv(invalidAiEnv)).toThrow(
       /AI_PROVIDER must be one of: groq, ollama, vllm, openai, custom/,
     );
   });
@@ -163,7 +164,7 @@ describe("environment validation (src/lib/env.ts)", () => {
       ...validEnv,
       AI_BASE_URL: "not-a-valid-http-url",
     };
-    expect(() => validateEnv(badBaseUrlEnv)).toThrowError(
+    expect(() => validateEnv(badBaseUrlEnv)).toThrow(
       /AI_BASE_URL must be a valid HTTP or HTTPS URL/,
     );
 
@@ -179,7 +180,7 @@ describe("environment validation (src/lib/env.ts)", () => {
       ...validEnv,
       AI_MODEL: "",
     };
-    expect(() => validateEnv(emptyModelEnv)).toThrowError(/AI_MODEL cannot be empty if specified/);
+    expect(() => validateEnv(emptyModelEnv)).toThrow(/AI_MODEL cannot be empty if specified/);
 
     const validModelEnv = {
       ...validEnv,
@@ -212,7 +213,7 @@ describe("environment validation (src/lib/env.ts)", () => {
           NODE_ENV: "production",
           GITHUB_API_URL: "http://ghe.mycorp.com/api/v3",
         }),
-      ).toThrowError(/GITHUB_API_URL must use HTTPS in production/);
+      ).toThrow(/GITHUB_API_URL must use HTTPS in production/);
     });
 
     it("rejects non-HTTPS GITHUB_WEB_URL in production mode", () => {
@@ -222,7 +223,7 @@ describe("environment validation (src/lib/env.ts)", () => {
           NODE_ENV: "production",
           GITHUB_WEB_URL: "http://ghe.mycorp.com",
         }),
-      ).toThrowError(/GITHUB_WEB_URL must use HTTPS in production/);
+      ).toThrow(/GITHUB_WEB_URL must use HTTPS in production/);
     });
 
     it("allows non-HTTPS GITHUB_API_URL in development mode", () => {
@@ -240,7 +241,7 @@ describe("environment validation (src/lib/env.ts)", () => {
           ...validEnv,
           GITHUB_API_URL: "not-a-valid-url",
         }),
-      ).toThrowError(/GITHUB_API_URL must be a valid URL/);
+      ).toThrow(/GITHUB_API_URL must be a valid URL/);
     });
   });
 
@@ -285,7 +286,7 @@ describe("environment validation (src/lib/env.ts)", () => {
           DATABASE_URL_FILE: dbFile,
         };
 
-        expect(() => validateEnv(envWithBoth)).toThrowError(
+        expect(() => validateEnv(envWithBoth)).toThrow(
           /Cannot specify both DATABASE_URL and DATABASE_URL_FILE/,
         );
       } finally {
@@ -300,7 +301,7 @@ describe("environment validation (src/lib/env.ts)", () => {
         GROQ_API_KEY_FILE: "/path/that/does/not/exist/at/all/secret.txt",
       };
 
-      expect(() => validateEnv(envWithMissing)).toThrowError(
+      expect(() => validateEnv(envWithMissing)).toThrow(
         /Failed to read secret for GROQ_API_KEY from GROQ_API_KEY_FILE/,
       );
     });
@@ -311,7 +312,7 @@ describe("environment validation (src/lib/env.ts)", () => {
         ENCRYPTION_ENABLED: "true",
       };
 
-      expect(() => validateEnv(envWithEncryptionNoKey)).toThrowError(
+      expect(() => validateEnv(envWithEncryptionNoKey)).toThrow(
         /ENCRYPTION_KEY is required when encryption is enabled/,
       );
     });
@@ -370,7 +371,7 @@ describe("environment validation (src/lib/env.ts)", () => {
           ...validEnv,
           SHUTDOWN_GRACE_PERIOD_MS: "0",
         }),
-      ).toThrowError(/SHUTDOWN_GRACE_PERIOD_MS must be a positive integer \(milliseconds\)/);
+      ).toThrow(/SHUTDOWN_GRACE_PERIOD_MS must be a positive integer \(milliseconds\)/);
     });
   });
 
@@ -392,7 +393,7 @@ describe("environment validation (src/lib/env.ts)", () => {
           MOCK_LLM: "true",
           GROQ_API_KEY: "gsk_AbCdEfGhIjKlMnOpQrStUvWxYz123456",
         }),
-      ).toThrowError(/MOCK_LLM cannot be enabled when GROQ_API_KEY looks like a live key/);
+      ).toThrow(/MOCK_LLM cannot be enabled when GROQ_API_KEY looks like a live key/);
     });
 
     it("rejects out-of-range MOCK_LLM_LATENCY_MS", () => {
@@ -401,7 +402,7 @@ describe("environment validation (src/lib/env.ts)", () => {
           ...validEnv,
           MOCK_LLM_LATENCY_MS: "20000",
         }),
-      ).toThrowError(/MOCK_LLM_LATENCY_MS must be an integer between 0 and 10000/);
+      ).toThrow(/MOCK_LLM_LATENCY_MS must be an integer between 0 and 10000/);
     });
   });
 
@@ -425,14 +426,128 @@ describe("environment validation (src/lib/env.ts)", () => {
           ...validEnv,
           AI_MODEL: "invalid model name!",
         }),
-      ).toThrowError(/AI_MODEL must be a valid model identifier/);
+      ).toThrow(/AI_MODEL must be a valid model identifier/);
 
       expect(() =>
         validateEnv({
           ...validEnv,
           AI_MODEL: "https://evil.example.test/model",
         }),
-      ).toThrowError(/AI_MODEL must be a valid model identifier/);
+      ).toThrow(/AI_MODEL must be a valid model identifier/);
+    });
+  });
+
+  describe("database, redis, grouping, and schema-docs synchronization (#2594)", () => {
+    it("rejects malformed DATABASE_URL and DATABASE_POOL_URL without leaking credentials", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          DATABASE_URL: "not-a-postgres-url",
+        }),
+      ).toThrow(/DATABASE_URL must be a valid PostgreSQL connection URL/);
+
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          DATABASE_POOL_URL: "mysql://user:topsecretpassword@db.example.com:3306/app",
+        }),
+      ).toThrow(/DATABASE_POOL_URL must be a valid PostgreSQL connection URL/);
+
+      const formatted = formatEnvErrors(
+        [
+          {
+            code: "custom" as const,
+            path: ["DATABASE_URL"],
+            message: "Invalid postgres://admin:supersecretpw99@host/db",
+          } as never,
+        ],
+        {
+          DATABASE_URL: "postgres://admin:supersecretpw99@host/db",
+        },
+      );
+      expect(formatted).not.toContain("supersecretpw99");
+      expect(formatted).toContain("[value redacted]");
+    });
+
+    it("rejects whitespace-only webhook secret and validates optional URL/enum fields", () => {
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          GITHUB_WEBHOOK_SECRET: "   ",
+        }),
+      ).toThrow(/GITHUB_WEBHOOK_SECRET is required/);
+
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          REDIS_URL: "http://not-redis-protocol:6379",
+        }),
+      ).toThrow(/REDIS_URL must be a valid URL/);
+
+      expect(() =>
+        validateEnv({
+          ...validEnv,
+          LOG_LEVEL: "loudest",
+        }),
+      ).toThrow(/LOG_LEVEL must be one of/);
+
+      const withEmptyOptionals = validateEnv({
+        ...validEnv,
+        REDIS_URL: "",
+        UPSTASH_REDIS_REST_URL: "",
+        GITHUB_APP_URL: "",
+        DB_POOL_MAX: "15",
+        LOG_LEVEL: "info",
+      });
+      expect(withEmptyOptionals.REDIS_URL).toBeUndefined();
+      expect(withEmptyOptionals.UPSTASH_REDIS_REST_URL).toBeUndefined();
+      expect(withEmptyOptionals.GITHUB_APP_URL).toBeUndefined();
+      expect(withEmptyOptionals.DB_POOL_MAX).toBe("15");
+    });
+
+    it("groups missing required variables separately from malformed variables", () => {
+      const rest = { ...validEnv } as Record<string, string | undefined>;
+      delete rest.GITHUB_WEBHOOK_SECRET;
+      try {
+        validateEnv({
+          ...rest,
+          AUTH_URL: "invalid-url",
+        });
+        expect.fail("Should have thrown");
+      } catch (err) {
+        const msg = (err as Error).message;
+        expect(msg).toContain("Missing required variables:");
+        expect(msg).toContain("GITHUB_WEBHOOK_SECRET");
+        expect(msg).toContain("Invalid or malformed variables:");
+        expect(msg).toContain("AUTH_URL");
+      }
+    });
+
+    it("marks sensitive environment variable names consistently", () => {
+      expect(isSecretEnvVar("GITHUB_WEBHOOK_SECRET")).toBe(true);
+      expect(isSecretEnvVar("DATABASE_URL")).toBe(true);
+      expect(isSecretEnvVar("REDIS_URL")).toBe(true);
+      expect(isSecretEnvVar("AUTH_URL")).toBe(false);
+    });
+
+    it("keeps .env.example and docs/environment-variables.md in sync with envSchema", () => {
+      for (const key of ENV_SCHEMA_KEYS) {
+        expect(ENV_VAR_DOCS[key]).toBeDefined();
+      }
+
+      const repoRoot = path.resolve(__dirname, "../..");
+      const envExampleContent = fs.readFileSync(path.join(repoRoot, ".env.example"), "utf8");
+      const { missingInExample, unknownInExample } =
+        checkEnvExampleMatchesSchema(envExampleContent);
+
+      expect(missingInExample).toEqual([]);
+      expect(unknownInExample).toEqual([]);
+
+      const docsContent = fs.readFileSync(
+        path.join(repoRoot, "docs/environment-variables.md"),
+        "utf8",
+      );
+      expect(docsContent).toBe(generateEnvDocsMarkdown());
     });
   });
 });

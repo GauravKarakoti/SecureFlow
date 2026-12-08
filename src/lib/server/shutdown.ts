@@ -6,6 +6,7 @@ import {
   waitForInFlightScansDrain,
 } from "@/lib/queue/in-flight-scans";
 import { isWorkerShuttingDown } from "@/lib/queue/shutdown";
+import { env } from "@/lib/env";
 
 export const DEFAULT_SERVER_SHUTDOWN_TIMEOUT_MS = 25_000;
 export const DEFAULT_WEBHOOK_RETRY_AFTER_SECONDS = "30";
@@ -74,7 +75,7 @@ export function resolveServerShutdownTimeoutMs(explicitTimeout?: number): number
     "SERVER_SHUTDOWN_TIMEOUT_MS",
     "WORKER_SHUTDOWN_TIMEOUT_MS",
   ] as const) {
-    const raw = process.env[key]?.trim();
+    const raw = env[key]?.trim();
     if (!raw) continue;
     const parsed = Number.parseInt(raw, 10);
     if (Number.isFinite(parsed) && parsed > 0) {

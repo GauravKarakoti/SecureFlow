@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import { redis, closeQueueRedis } from "./redis";
 import { getInFlightScanCount, handleInterruptedScans } from "./in-flight-scans";
+import { env } from "@/lib/env";
 
 /**
  * Default internal worker shutdown grace period in milliseconds (#1894).
@@ -21,7 +22,7 @@ export function resolveShutdownTimeoutMs(explicitTimeout?: number): number {
   ) {
     return explicitTimeout;
   }
-  const envVal = process.env.WORKER_SHUTDOWN_TIMEOUT_MS;
+  const envVal = env.WORKER_SHUTDOWN_TIMEOUT_MS;
   if (envVal) {
     const parsed = parseInt(envVal, 10);
     if (!Number.isNaN(parsed) && parsed > 0) {
