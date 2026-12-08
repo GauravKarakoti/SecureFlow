@@ -2,6 +2,7 @@ import { parseSeverity, SEVERITY_ORDER, severityBadge, severityRank } from "@/li
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
+import { sanitizeHttpsUrl, sanitizeModelCommentMarkdown } from "./sanitize-comment-markdown";
 import {
   loadBaseCodeOwners,
   ownersForPath,
@@ -531,7 +532,7 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
         topRank = rank;
       }
     }
-    const cleanType = maskFindingText(topFinding.type)
+    const cleanType = sanitizeModelCommentMarkdown(maskFindingText(topFinding.type))
       .replace(/[`\r\n]/g, "")
       .trim();
     const findingLink = topFinding.id
@@ -739,7 +740,10 @@ export function renderScanReportSummary({
   let omittedCount = 0;
   for (let i = 0; i < findings.length; i++) {
     const f = findings[i];
-    let block = `#### ${severityBadge(f.severity)} | **${f.type}** in ${toCodeSpan(f.fileLocation)}\n`;
+    const cleanType = sanitizeModelCommentMarkdown(maskFindingText(f.type))
+      .replace(/[`\r\n]/g, "")
+      .trim();
+    let block = `#### ${severityBadge(f.severity)} | **${cleanType}** in ${toCodeSpan(f.fileLocation)}\n`;
     const presetName =
       f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
     if (presetName) {
@@ -750,22 +754,24 @@ export function renderScanReportSummary({
       block += `🔗 [View Finding Details](${appUrl}/dashboard/findings/${f.id})\n\n`;
     }
     const policyInfo = resolvePolicyGuidance(f);
-    const helpUrl = f.helpUrl || policyInfo.helpUrl;
-    const guidance = f.guidance || policyInfo.guidance;
+    const helpUrl = f.helpUrl ? sanitizeHttpsUrl(f.helpUrl) : policyInfo.helpUrl;
+    const guidance = f.guidance
+      ? sanitizeModelCommentMarkdown(maskFindingText(f.guidance))
+      : policyInfo.guidance;
     if (helpUrl) {
       block += `📖 [How to fix](${helpUrl})${guidance ? ` — ${guidance}` : ""}\n\n`;
     }
     if (f.promptInjectionSuspected) {
       block += INJECTION_WARNING(f.severity);
     }
-    const safeExplanation = maskFindingText(f.explanation ?? "");
-    const safeRemediation = maskFindingText(f.remediation ?? "");
+    const safeExplanation = sanitizeModelCommentMarkdown(maskFindingText(f.explanation ?? ""));
+    const safeRemediation = sanitizeModelCommentMarkdown(maskFindingText(f.remediation ?? ""));
     block += `${toBlockquote(safeExplanation)}\n\n`;
     const patchBadge = f.verifiedPatch ? " (Verified Ready Fix)" : "";
     block += `<details>\n<summary><b>🛠️ View Remediation Suggestions${patchBadge}</b></summary>\n\n`;
     block += `${safeRemediation}\n\n`;
     if (f.patchNote) {
-      block += `> ℹ️ ${maskFindingText(f.patchNote)}\n\n`;
+      block += `> ℹ️ ${sanitizeModelCommentMarkdown(maskFindingText(f.patchNote))}\n\n`;
     }
     block += `</details>\n\n`;
     block += `---\n\n`;

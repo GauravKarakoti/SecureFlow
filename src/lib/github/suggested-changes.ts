@@ -16,6 +16,8 @@
 import { severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { SECRET_FAMILIES } from "@/lib/armor/secret-detector";
+import { maskFindingText } from "@/lib/armor/secret-masking";
+import { sanitizeHttpsUrl, sanitizeModelCommentMarkdown } from "./sanitize-comment-markdown";
 import type { ScanFinding } from "@/lib/armor/scanner";
 import type { EnrichedScanFinding } from "@/lib/scanner/scan-persistence";
 import {
@@ -300,9 +302,12 @@ export function formatInlineCommentBody(
 ): string {
   const badge = severityBadge(finding.severity as any);
   const anyFinding = finding as any;
-  const title = anyFinding.title || finding.type || "Security Finding";
+  const rawTitle = anyFinding.title || finding.type || "Security Finding";
+  const title = sanitizeModelCommentMarkdown(maskFindingText(String(rawTitle)))
+    .replace(/[`\r\n]/g, "")
+    .trim();
   const fingerprint =
-    anyFinding.fingerprint || `${finding.fileLocation}:${finding.lineStart}:${finding.type}`;
+    anyFinding.fingerprint || `${finding.fileLocation}:${finding.lineStart}:${title}`;
 
   let body = `**${badge} · ${title}**\n\n`;
   body += `${SECUREFLOW_INLINE_COMMENT_MARKER}\n${getInlineFindingMarker(fingerprint)}\n\n`;
@@ -313,12 +318,15 @@ export function formatInlineCommentBody(
 
   const narrative = anyFinding.explanation ?? finding.description;
   if (narrative) {
-    body += `**Explanation:**\n${narrative}\n\n`;
+    const safeNarrative = sanitizeModelCommentMarkdown(maskFindingText(String(narrative)));
+    body += `**Explanation:**\n${safeNarrative}\n\n`;
   }
 
   const policyInfo = resolvePolicyGuidance(finding);
-  const helpUrl = (finding as any).helpUrl || policyInfo.helpUrl;
-  const guidance = (finding as any).guidance || policyInfo.guidance;
+  const helpUrl = anyFinding.helpUrl ? sanitizeHttpsUrl(anyFinding.helpUrl) : policyInfo.helpUrl;
+  const guidance = anyFinding.guidance
+    ? sanitizeModelCommentMarkdown(maskFindingText(String(anyFinding.guidance)))
+    : policyInfo.guidance;
   if (helpUrl) {
     body += `📖 [How to fix](${helpUrl})${guidance ? ` — ${guidance}` : ""}\n\n`;
   }
@@ -326,14 +334,14 @@ export function formatInlineCommentBody(
   if (suggestion) {
     body += `**Suggested Fix:**\n${formatSuggestionBlock(suggestion)}\n\n`;
   } else if (finding.remediation) {
-    const sanitizedRemediation = finding.remediation
+    const sanitizedRemediation = sanitizeModelCommentMarkdown(maskFindingText(finding.remediation))
       .replace(/```suggestion\r?\n/gi, "```\n")
       .trim();
     body += `**Suggested Fix:**\n${sanitizedRemediation}\n\n`;
   }
 
   if (finding.remediation && suggestion) {
-    const sanitizedRemediation = finding.remediation
+    const sanitizedRemediation = sanitizeModelCommentMarkdown(maskFindingText(finding.remediation))
       .replace(/```suggestion\r?\n/gi, "```\n")
       .trim();
     body += `<details>\n<summary><b>🛠️ View Remediation Suggestions</b></summary>\n\n${sanitizedRemediation}\n\n</details>`;
@@ -406,8 +414,11 @@ export function isDuplicateInlineComment(
   const endLine = typeof anchor === "number" ? anchor : anchor.endLine;
 
   const anyFinding = finding as any;
+  const fallbackType = sanitizeModelCommentMarkdown(maskFindingText(String(finding.type || "")))
+    .replace(/[`\r\n]/g, "")
+    .trim();
   const fingerprint =
-    anyFinding.fingerprint || `${finding.fileLocation}:${finding.lineStart}:${finding.type}`;
+    anyFinding.fingerprint || `${finding.fileLocation}:${finding.lineStart}:${fallbackType}`;
   const findingMarker = getInlineFindingMarker(fingerprint);
 
   for (const comment of existingComments) {
