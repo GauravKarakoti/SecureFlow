@@ -6,6 +6,7 @@ import {
   setupWorkerSignalHandlers,
 } from "./shutdown";
 import * as queueRedis from "./redis";
+import { logger } from "@/lib/logger";
 
 describe("Graceful Shutdown for Redis Queue Workers (#453)", () => {
   beforeEach(() => {
@@ -112,7 +113,7 @@ describe("Graceful Shutdown for Redis Queue Workers (#453)", () => {
 
   it("does not leave the timeout pending, or warn about it, after a shutdown that finished in time", async () => {
     vi.useFakeTimers();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     vi.spyOn(queueRedis, "closeQueueRedis").mockResolvedValue(undefined);
 
     try {
@@ -129,7 +130,7 @@ describe("Graceful Shutdown for Redis Queue Workers (#453)", () => {
 
   it("still gives up after timeoutMs when a worker hangs", async () => {
     vi.useFakeTimers();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const hanging = { close: vi.fn(() => new Promise<void>(() => {})) };
 
     try {

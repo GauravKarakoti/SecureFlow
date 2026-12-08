@@ -14,6 +14,7 @@
  */
 
 import { isValidGroqModelName } from "@/lib/scanner/detection-limits";
+import { createLogger } from "@/lib/logger";
 
 /**
  * Normalizes an AI endpoint URL to guarantee a valid path (appends /v1 if no path).
@@ -249,7 +250,7 @@ export function logActiveModelIfVerbose(
     (typeof process !== "undefined" && process.argv?.includes("--verbose"));
 
   if (isVerbose) {
-    console.log(
+    createLogger({ level: "info" }).info(
       `[AI Startup] Active model for remediation & explanations: ${describeAiConfig(config)}`,
     );
   }

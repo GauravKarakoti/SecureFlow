@@ -34,6 +34,7 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { type ConfidenceLevel, normalizeConfidence, DEFAULT_CONFIDENCE } from "@/lib/confidence";
 import {
@@ -358,7 +359,7 @@ export function filterFindingsToChangedLines(
           }
         }
       }
-      console.log(
+      logger.debug(
         `🛡️ Filtered finding on unchanged context line ${finding.lineStart} in ${finding.fileLocation}: only changed lines are reported (#2006).`,
       );
       return false;
@@ -406,14 +407,14 @@ export function filterFalsePositives(
 
     if (lowerFile.includes(".env.example") || lowerFile.includes(".env.sample")) {
       if (combinedPlaceholders.some((safeWord) => lowerSnippet.includes(safeWord))) {
-        console.log(
+        logger.debug(
           `🧹 Filtered false positive in ${finding.fileLocation}: Contained mock placeholder syntax.`,
         );
         return false;
       }
 
       if (/=\s*(""|''|)$/.test(lowerSnippet)) {
-        console.log(`🧹 Filtered false positive in ${finding.fileLocation}: Value is empty.`);
+        logger.debug(`🧹 Filtered false positive in ${finding.fileLocation}: Value is empty.`);
         return false;
       }
     }
@@ -452,9 +453,9 @@ export class ArmorIQScanner {
     const report = ensureExpandedSignaturesLoaded();
 
     if (report.error) {
-      console.error(`[Scanner] Expanded signature registry was not loaded: ${report.error}`);
+      logger.error(`[Scanner] Expanded signature registry was not loaded: ${report.error}`);
     } else if (report.loaded) {
-      console.log(`[Scanner] Loaded ${report.count} expanded signatures`);
+      logger.info(`[Scanner] Loaded ${report.count} expanded signatures`);
     }
   }
 
@@ -650,14 +651,14 @@ export class ArmorIQScanner {
       }
 
       if (skippedByDefault.has(file.filename)) {
-        console.log(`🛡️ Skipping default-ignored file: ${file.filename}`);
+        logger.debug(`🛡️ Skipping default-ignored file: ${file.filename}`);
         continue;
       }
 
       if (!exemptSecretFiles.has(file.filename)) {
         const ignoreReason = ignoreReasonFor(file.filename, compiledCustomIgnores, ignoreOptions);
         if (ignoreReason) {
-          console.log(`🛡️ Skipping ignored file (${ignoreReason}): ${file.filename}`);
+          logger.debug(`🛡️ Skipping ignored file (${ignoreReason}): ${file.filename}`);
           if (ignoreReason === "custom" && !excludedFiles.includes(file.filename)) {
             excludedFiles.push(file.filename);
           }
@@ -817,7 +818,7 @@ Format:
 
         while (!success && retries > 0) {
           try {
-            console.log(
+            logger.info(
               `🔍 Triggering consolidated security scan using [${currentModel}] for files: [${batchFiles.join(", ")}]...`,
             );
 

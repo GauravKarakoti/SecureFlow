@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   LOG_LEVELS,
+  REDACTED_DIFF_MARKER,
   REDACTED_PLACEHOLDER,
   buildRecord,
   createLogger,
@@ -10,6 +11,7 @@ import {
   redactValue,
   resolveLogLevel,
   sanitizeLogValue,
+  scrubDiffContent,
   shouldLog,
   type EmittableLevel,
 } from "./logger";
@@ -64,6 +66,10 @@ describe("isSensitiveKey", () => {
     "privateKey",
     "email",
     "codeSnippet",
+    "diffContent",
+    "rawDiff",
+    "sourceCode",
+    "fileContent",
     "patch",
   ])("flags %s", (key) => {
     expect(isSensitiveKey(key)).toBe(true);
@@ -496,6 +502,44 @@ describe("logger error path redaction & secret formats (#2102)", () => {
     const output = lines[0].line;
     expect(output).not.toContain("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9");
     expect(output).toContain("Bearer [REDACTED_TOKEN]");
+
+    const headerLines = capture();
+    headerLines.logger.error("Request rejected", {
+      detail: "x-api-key: supersecretapikey123, x-hub-signature-256: sha256=deadbeef1234",
+    });
+    const headerOut = headerLines.lines[0].line;
+    expect(headerOut).not.toContain("supersecretapikey123");
+    expect(headerOut).not.toContain("deadbeef1234");
+    expect(headerOut).toContain("[REDACTED_SECRET]");
+  });
+
+  it("redacts unified diff content in messages and generic metadata fields (#2595)", () => {
+    const rawUnifiedDiff = [
+      "diff --git a/src/auth.ts b/src/auth.ts",
+      "index 111111..222222 100644",
+      "--- a/src/auth.ts",
+      "+++ b/src/auth.ts",
+      "@@ -1,2 +1,3 @@",
+      "+const internalSecret = 'top-secret-snippet';",
+    ].join("\n");
+
+    expect(scrubDiffContent(rawUnifiedDiff)).toBe(REDACTED_DIFF_MARKER);
+
+    const { logger, records } = capture();
+    logger.info(`Diff processing failed: ${rawUnifiedDiff}`, {
+      diffContent: rawUnifiedDiff,
+      rawDiff: rawUnifiedDiff,
+      sourceCode: "export const key = '1234';",
+      detail: rawUnifiedDiff,
+    });
+
+    const record = records()[0];
+    expect(record.message).not.toContain("top-secret-snippet");
+    expect(record.message).toContain(REDACTED_DIFF_MARKER);
+    expect(record.diffContent).toBe(REDACTED_PLACEHOLDER);
+    expect(record.rawDiff).toBe(REDACTED_PLACEHOLDER);
+    expect(record.sourceCode).toBe(REDACTED_PLACEHOLDER);
+    expect(record.detail).toBe(REDACTED_DIFF_MARKER);
   });
 
   it("redacts PEM private key blocks from captured logs", () => {
@@ -565,25 +609,24 @@ describe("logger error path redaction & secret formats (#2102)", () => {
     expect(record.diff).toContain("[TRUNCATED]");
   });
 
-  it("verifies direct console usage is rejected by lint configuration", async () => {
+  it("rejects console.log and warns on console.* in server code via repo eslint.config.mjs (#2595)", async () => {
     const { ESLint } = await import("eslint");
-    const linter = new ESLint({
-      overrideConfigFile: true,
-      overrideConfig: [
-        {
-          files: ["**/*.ts", "**/*.tsx"],
-          rules: {
-            "no-console": "error",
-          },
-        },
-      ],
-    });
+    const linter = new ESLint();
 
-    const [result] = await linter.lintText("console.log('leaked credential');", {
-      filePath: "src/sample-bypass.ts",
+    const [logResult] = await linter.lintText("console.log('leaked credential');\n", {
+      filePath: "src/lib/sample-bypass.ts",
     });
+    expect(logResult.errorCount).toBeGreaterThan(0);
+    expect(
+      logResult.messages.some(
+        (m) => m.ruleId === "no-restricted-syntax" && m.message.includes("@/lib/logger"),
+      ),
+    ).toBe(true);
 
-    expect(result.errorCount).toBeGreaterThan(0);
-    expect(result.messages.some((m) => m.ruleId === "no-console")).toBe(true);
+    const [warnResult] = await linter.lintText("console.warn('unstructured warning');\n", {
+      filePath: "src/lib/sample-bypass.ts",
+    });
+    expect(warnResult.warningCount).toBeGreaterThan(0);
+    expect(warnResult.messages.some((m) => m.ruleId === "no-console")).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import { App, Octokit } from "octokit";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { enqueueSbomScan } from "@/lib/queue/sbomQueue";
 import { fetchPullRequestFiles } from "@/lib/github/pull-request-files";
+import { logger } from "@/lib/logger";
 
 /**
  * Dependency (SBOM) scanning of the manifests a pull request push changes.
@@ -29,7 +30,7 @@ async function fetchFileContent(
     }
     return null;
   } catch (error) {
-    console.error(`[SBOM] Failed to fetch ${path}:`, error);
+    logger.error(`[SBOM] Failed to fetch ${path}`, { error });
     return null;
   }
 }
@@ -46,15 +47,22 @@ export async function handlePullRequestSynchronize(
   const repoName = payload.repository?.full_name;
   const headSha = payload.pull_request?.head?.sha;
 
-  console.log(
-    `[PR_SYNC] New code pushed to PR #${prNumber} on repo ${repoName}. Head SHA: ${headSha}`,
-  );
+  const sbomLog = logger.child({
+    deliveryId,
+    correlationId,
+    repository: repoName,
+    prNumber,
+  });
+
+  sbomLog.info(`[PR_SYNC] New code pushed to PR #${prNumber} on repo ${repoName}`, {
+    headSha,
+  });
 
   // Extract necessary fields for SBOM scanning
   const { pull_request, repository, installation } = payload;
 
   if (!pull_request || !repository || !installation) {
-    console.warn("[PR_SYNC] Missing required fields for SBOM processing");
+    sbomLog.warn("[PR_SYNC] Missing required fields for SBOM processing");
     return;
   }
 
@@ -65,7 +73,7 @@ export async function handlePullRequestSynchronize(
     });
 
     if (!dbRepo || !dbRepo.userId) {
-      console.warn(
+      sbomLog.warn(
         `[PR_SYNC] Repository ${repository.full_name} (${repository.id}) not found or unowned in SecureFlow database. Skipping SBOM scan.`,
       );
       return;
@@ -123,22 +131,22 @@ export async function handlePullRequestSynchronize(
     );
 
     if (limitReached) {
-      console.warn(
+      sbomLog.warn(
         `[SBOM] PR #${pull_request.number} hit GitHub's PR files limit (${fetched} of ${totalChanged ?? `${fetched}+`} files); checking manifests in the first ${fetched} only.`,
       );
     } else if (truncated) {
-      console.warn(
+      sbomLog.warn(
         `[SBOM] PR #${pull_request.number} changed ${totalChanged ?? "more than " + fetched} files; checking manifests in the first ${fetched} only.`,
       );
     }
 
     // 4. SBOM Dependency Scan Integration
-    console.log(`[SBOM] Checking ${files.length} files for manifests...`);
+    sbomLog.info(`[SBOM] Checking ${files.length} files for manifests...`);
 
     for (const file of files) {
       // Detect manifest files
       if (file.filename.endsWith("package.json") || file.filename.endsWith("requirements.txt")) {
-        console.log(`[SBOM] Detected manifest: ${file.filename}`);
+        sbomLog.info(`[SBOM] Detected manifest: ${file.filename}`);
 
         // Fetch the manifest at the PR's head commit. `head.ref` is a branch
         // name in the head repository: for a pull request from a fork that
@@ -176,12 +184,12 @@ export async function handlePullRequestSynchronize(
               correlationId,
             },
           );
-          console.log(`[SBOM] Enqueued asynchronous SBOM scan for manifest: ${file.filename}`);
+          sbomLog.info(`[SBOM] Enqueued asynchronous SBOM scan for manifest: ${file.filename}`);
         }
       }
     }
   } catch (error) {
-    console.error("[PR_SYNC] Error during SBOM processing:", error);
+    sbomLog.error("[PR_SYNC] Error during SBOM processing", { error });
     // Don't throw - we still want to queue the job even if SBOM fails
   }
 }

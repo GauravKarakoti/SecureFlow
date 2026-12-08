@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { Client } from "pg";
 import { scrubCredentials } from "@/lib/redaction";
 import { resolveConnectionString } from "@/lib/db/pool-config";
+import { logger as appLogger } from "@/lib/logger";
 
 const execFileAsync = promisify(execFile);
 
@@ -26,9 +27,9 @@ export interface Logger {
 }
 
 const defaultLogger: Logger = {
-  info: (msg: string) => console.log(formatSafeLog(msg)),
-  warn: (msg: string) => console.warn(formatSafeLog(msg)),
-  error: (msg: string) => console.error(formatSafeLog(msg)),
+  info: (msg: string) => appLogger.info(formatSafeLog(msg)),
+  warn: (msg: string) => appLogger.warn(formatSafeLog(msg)),
+  error: (msg: string) => appLogger.error(formatSafeLog(msg)),
 };
 
 /**
