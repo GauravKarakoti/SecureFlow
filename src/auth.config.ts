@@ -1,8 +1,13 @@
 import type { NextAuthConfig } from "next-auth";
 import GitHub from "next-auth/providers/github";
+import { buildAuthCookieConfigFromEnv } from "@/lib/security/auth-cookies";
+
+const authCookieConfig = buildAuthCookieConfigFromEnv();
 
 export default {
   trustHost: true,
+  useSecureCookies: authCookieConfig.useSecureCookies,
+  cookies: authCookieConfig.cookies,
   providers: [
     GitHub({
       clientId: process.env.GITHUB_CLIENT_ID,
