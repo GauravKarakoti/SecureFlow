@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useTransition } from "react";
+import React, { useState, useTransition } from "react";
 import {
   Webhook,
   CheckCircle,
@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { WebhookDeliveryStats } from "@/lib/webhooks/delivery-recorder";
+import { TimeAgo } from "@/components/time-ago";
 
 export interface DeliveryItem {
   id: string;
@@ -47,18 +48,6 @@ interface DeliveriesClientProps {
   initialRepositories: string[];
 }
 
-function formatTimeAgo(dateInput: string | Date, nowMs: number) {
-  const date = new Date(dateInput);
-  const seconds = Math.floor((nowMs - date.getTime()) / 1000);
-  if (seconds < 60) return `${Math.max(seconds, 0)}s ago`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
-
 export function DeliveriesClient({
   initialDeliveries,
   initialTotal,
@@ -69,7 +58,6 @@ export function DeliveriesClient({
   const [total, setTotal] = useState(initialTotal);
   const [stats, setStats] = useState(initialStats);
   const [repositories] = useState(initialRepositories);
-  const [nowMs, setNowMs] = useState<number>(() => new Date(0).getTime());
 
   const [selectedOutcome, setSelectedOutcome] = useState<string>("ALL");
   const [selectedRepo, setSelectedRepo] = useState<string>("ALL");
@@ -119,13 +107,6 @@ export function DeliveriesClient({
     }
   };
 
-  useEffect(() => {
-    const syncClock = () => setNowMs(Date.now());
-    syncClock();
-    const timer = window.setInterval(syncClock, 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   const fetchDeliveries = (
     newPage = 0,
     outcome = selectedOutcome,
@@ -148,7 +129,6 @@ export function DeliveriesClient({
           setTotal(data.total || 0);
           if (data.stats) setStats(data.stats);
           setPage(newPage);
-          setNowMs(Date.now());
         }
       } catch (err) {
         console.error("Failed to load webhook deliveries", err);
@@ -521,12 +501,7 @@ export function DeliveriesClient({
 
                       {/* Time */}
                       <td className="py-3 px-4 text-right font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                        <time
-                          dateTime={new Date(delivery.createdAt).toISOString()}
-                          title={new Date(delivery.createdAt).toLocaleString()}
-                        >
-                          {formatTimeAgo(delivery.createdAt, nowMs)}
-                        </time>
+                        <TimeAgo date={delivery.createdAt} />
                       </td>
 
                       {/* Actions / Redeliver */}
@@ -576,12 +551,10 @@ export function DeliveriesClient({
                       {getOutcomeBadge(delivery.outcome)}
                       {getReasonCodeBadge(delivery.reasonCode)}
                     </div>
-                    <time
-                      dateTime={new Date(delivery.createdAt).toISOString()}
+                    <TimeAgo
+                      date={delivery.createdAt}
                       className="text-[11px] font-mono text-muted-foreground"
-                    >
-                      {formatTimeAgo(delivery.createdAt, nowMs)}
-                    </time>
+                    />
                   </div>
 
                   <div className="flex items-start justify-between gap-2">

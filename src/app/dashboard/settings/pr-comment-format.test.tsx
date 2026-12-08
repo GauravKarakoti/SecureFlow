@@ -32,6 +32,7 @@ vi.mock("@/lib/actions/settings", () => ({
   updateRepositoryPresets: vi.fn(),
   updateRepositoryScanSkipSettings: vi.fn(),
   updatePrCommentFormat: updatePrCommentFormatMock,
+  updateTimezonePreference: vi.fn(),
 }));
 
 vi.mock("@/lib/actions/baseline", () => ({

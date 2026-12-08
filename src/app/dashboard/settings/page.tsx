@@ -14,6 +14,7 @@ import {
   getOutboundWebhooks,
   getWeeklyDigestPreference,
   getPrCommentFormat,
+  getTimezonePreference,
 } from "@/lib/actions/settings";
 import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
 import { getNotificationPreferences } from "@/lib/actions/notifications";
@@ -42,6 +43,7 @@ export default async function SettingsPage() {
     initialOutboundWebhooks,
     initialWeeklyDigestEnabled,
     initialPrCommentFormat,
+    initialTimezone,
     initialNotificationPreferences,
     initialChatAlertChannels,
   ] = await Promise.all([
@@ -54,6 +56,7 @@ export default async function SettingsPage() {
     getOutboundWebhooks(),
     getWeeklyDigestPreference(),
     getPrCommentFormat(),
+    getTimezonePreference(),
     getNotificationPreferences(),
     getChatAlertChannels(),
   ]);
@@ -77,6 +80,7 @@ export default async function SettingsPage() {
       initialOutboundWebhooks={initialOutboundWebhooks}
       initialWeeklyDigestEnabled={initialWeeklyDigestEnabled}
       initialPrCommentFormat={initialPrCommentFormat}
+      initialTimezone={initialTimezone}
       initialNotificationPreferences={initialNotificationPreferences}
       accountName={accountName}
       canManageWebhooks={canManageWebhooks}

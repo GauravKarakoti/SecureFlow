@@ -16,6 +16,7 @@ const {
   updateWeeklyDigestPreferenceMock,
   updateRepositoryScanSkipSettingsMock,
   updatePrCommentFormatMock,
+  updateTimezonePreferenceMock,
 } = vi.hoisted(() => ({
   toastSuccessMock: vi.fn(),
   toastErrorMock: vi.fn(),
@@ -27,6 +28,7 @@ const {
   updateWeeklyDigestPreferenceMock: vi.fn(),
   updateRepositoryScanSkipSettingsMock: vi.fn(),
   updatePrCommentFormatMock: vi.fn(),
+  updateTimezonePreferenceMock: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -48,6 +50,7 @@ vi.mock("@/lib/actions/settings", () => ({
   updateRepositoryPresets: vi.fn(),
   updateRepositoryScanSkipSettings: updateRepositoryScanSkipSettingsMock,
   updatePrCommentFormat: updatePrCommentFormatMock,
+  updateTimezonePreference: updateTimezonePreferenceMock,
 }));
 
 vi.mock("@/lib/actions/baseline", () => ({
@@ -487,6 +490,26 @@ describe("SettingsClient component (#1333)", () => {
       expect(toastSuccessMock).toHaveBeenCalledWith(
         "PR comments switched to compact summary mode.",
       );
+    });
+  });
+
+  it("defaults display timezone to auto and saves explicit IANA selection (#2590)", async () => {
+    updateTimezonePreferenceMock.mockResolvedValueOnce({
+      success: true,
+      timezone: "Asia/Kolkata",
+    });
+
+    render(<SettingsClient initialWebhookUrl="" initialVoiceAlertsEnabled={false} />);
+
+    const select = screen.getByTestId("timezone-select") as HTMLSelectElement;
+    expect(select.value).toBe("auto");
+
+    fireEvent.change(select, { target: { value: "Asia/Kolkata" } });
+
+    await waitFor(() => {
+      expect(updateTimezonePreferenceMock).toHaveBeenCalledWith("Asia/Kolkata");
+      expect(select.value).toBe("Asia/Kolkata");
+      expect(toastSuccessMock).toHaveBeenCalledWith("Display timezone updated to Asia/Kolkata.");
     });
   });
 });
