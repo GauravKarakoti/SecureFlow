@@ -1,9 +1,26 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { fetchRepositoryDetailData } from "@/lib/repositories/health-service";
+import { fetchRepositoryOverview } from "@/lib/repositories/detail-service";
 import RepositoryDetailClient from "./repository-detail-client";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { title: "Repository Overview | SecureFlow" };
+  }
+  const { id } = await params;
+  const overview = await fetchRepositoryOverview(session.user.id, id);
+  return {
+    title: overview ? `${overview.repository.fullName} | SecureFlow` : "Repository | SecureFlow",
+  };
+}
 
 export default async function RepositoryDetailPage({
   params,
@@ -16,11 +33,11 @@ export default async function RepositoryDetailPage({
   }
 
   const { id } = await params;
-  const repo = await fetchRepositoryDetailData(session.user.id, id);
+  const overview = await fetchRepositoryOverview(session.user.id, id);
 
-  if (!repo) {
+  if (!overview) {
     notFound();
   }
 
-  return <RepositoryDetailClient repository={repo} />;
+  return <RepositoryDetailClient overview={overview} />;
 }

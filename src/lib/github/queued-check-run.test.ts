@@ -36,6 +36,15 @@ describe("extractQueuedCheckRunTarget (#2553)", () => {
         pull_request: { number: 12, head: { sha: "abc123" } },
       }),
     ).toBeNull();
+
+    expect(
+      extractQueuedCheckRunTarget("pull_request", {
+        action: "synchronize",
+        installation: { id: 99 },
+        repository: { full_name: "acme/app" },
+        pull_request: { number: 12, state: "closed", merged: true, head: { sha: "abc123" } },
+      }),
+    ).toBeNull();
   });
 
   it("extracts existing checkRunId for check_run rerequested", () => {

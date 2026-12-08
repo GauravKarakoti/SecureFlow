@@ -86,6 +86,7 @@ export default async function PullRequestDetailPage({
     id: s.id,
     headSha: s.headSha,
     createdAt: s.createdAt,
+    archivedAt: s.archivedAt ?? null,
     riskScore: s.riskScore,
     policyDecision: s.policyDecision,
     findingsCount: s.findings.length,
@@ -131,6 +132,21 @@ export default async function PullRequestDetailPage({
                 <Badge variant="secondary" className="font-mono text-xs">
                   #{pr.prNumber}
                 </Badge>
+                {pr.state && (
+                  <Badge
+                    variant="outline"
+                    data-testid="pr-state-badge"
+                    className={
+                      pr.state === "MERGED"
+                        ? "border-purple-500/30 text-purple-400 bg-purple-500/10"
+                        : pr.state === "CLOSED"
+                          ? "border-zinc-500/30 text-zinc-400 bg-zinc-500/10"
+                          : "border-emerald-500/30 text-emerald-400 bg-emerald-500/10"
+                    }
+                  >
+                    {pr.state}
+                  </Badge>
+                )}
                 <Badge
                   variant="outline"
                   className={

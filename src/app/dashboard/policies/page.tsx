@@ -12,9 +12,10 @@ import { TestPolicyPanel } from "./test-policy-panel";
 import { PolicyExportImport } from "./policy-export-import";
 import { PolicyCreateModal } from "./policy-create-modal";
 import { PolicyEffectivenessCard } from "./policy-effectiveness-card";
-import { deletePolicy, togglePolicy } from "./actions";
+import { deletePolicy, overridePolicySeverity, resetPolicySeverity, togglePolicy } from "./actions";
 import { getTranslations } from "@/lib/i18n/server";
 import { BUILT_IN_POLICIES, isBuiltInPolicyName } from "@/lib/policies/built-in";
+import { resolveEffectivePolicySeverity } from "@/lib/policies/severity-override";
 
 export const dynamic = "force-dynamic";
 
@@ -40,12 +41,21 @@ export default async function PoliciesPage() {
     where: { userId },
   });
 
-  const toggleMap = new Map(userToggles.map((t: any) => [t.policyTemplateId, t.isActive]));
+  const toggleMap = new Map<string, any>(userToggles.map((t: any) => [t.policyTemplateId, t]));
 
   const policiesToRender = templates.map((template: any) => {
-    const isActive = toggleMap.has(template.id) ? toggleMap.get(template.id) : template.isDefault;
+    const toggle = toggleMap.get(template.id);
+    const isActive = toggle ? toggle.isActive : template.isDefault;
+    const severityOverride = toggle?.severityOverride ?? null;
+    const effectiveSeverity = resolveEffectivePolicySeverity(template.severity, severityOverride);
 
-    return { ...template, isActive };
+    return {
+      ...template,
+      isActive,
+      severity: effectiveSeverity,
+      defaultSeverity: template.severity,
+      severityOverride,
+    };
   });
 
   // ArmorIQ cloud client is optional: when ARMORIQ_API_KEY is unset, getClient()
@@ -153,6 +163,8 @@ export default async function PoliciesPage() {
               description={policy.description}
               isActive={policy.isActive}
               severity={policy.severity}
+              defaultSeverity={policy.defaultSeverity}
+              severityOverride={policy.severityOverride}
               action={policy.action}
               rules={conditions}
               helpUrl={policy.helpUrl}
@@ -162,6 +174,8 @@ export default async function PoliciesPage() {
               isBuiltIn={isBuiltInPolicyName(policy.name)}
               toggleAction={togglePolicy} // <-- Pass the Server Action here
               deleteAction={deletePolicy}
+              overrideSeverityAction={overridePolicySeverity}
+              resetSeverityAction={resetPolicySeverity}
             />
           );
         })}

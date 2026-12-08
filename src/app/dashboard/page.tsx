@@ -126,14 +126,67 @@ export default async function OverviewPage() {
   );
 
   // 5. Fetch 30-day findings trend per severity + repository filter options (#2503)
-  const [repositories, severityTrend] = await Promise.all([
+  // 6. Fetch PRs merged with open CRITICAL findings for the dashboard report/filter (#2605)
+  const [repositories, severityTrend, rawMergedCriticalLogs] = await Promise.all([
     prisma.repository.findMany({
       where: { userId, isActive: true },
       select: { id: true, fullName: true },
       orderBy: { fullName: "asc" },
     }),
     fetchSeverityTrend(userId, DEFAULT_ANALYTICS_RANGE, undefined, suppressedFingerprints),
+    typeof prisma.auditLog?.findMany === "function"
+      ? prisma.auditLog.findMany({
+          where: { userId, action: "MERGED_WITH_CRITICAL_FINDINGS" },
+          orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+          take: 10,
+          select: {
+            id: true,
+            resource: true,
+            timestamp: true,
+            metadata: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
+
+  const mergedCriticalReports = (rawMergedCriticalLogs ?? []).map((entry: any) => {
+    const meta = (entry.metadata as Record<string, unknown>) || {};
+    return {
+      id: String(entry.id),
+      pullRequestId: typeof meta.pullRequestId === "string" ? meta.pullRequestId : null,
+      prNumber: typeof meta.prNumber === "number" ? meta.prNumber : null,
+      prTitle: typeof meta.prTitle === "string" ? meta.prTitle : String(entry.resource || "PR"),
+      repositoryFullName:
+        typeof meta.repositoryFullName === "string"
+          ? meta.repositoryFullName
+          : String(entry.resource || "").split("#")[0] || "unknown/repo",
+      commitSha: typeof meta.commitSha === "string" ? meta.commitSha : null,
+      criticalCount: typeof meta.criticalCount === "number" ? meta.criticalCount : 1,
+      mergedAt:
+        typeof meta.mergedAt === "string"
+          ? meta.mergedAt
+          : entry.timestamp instanceof Date
+            ? entry.timestamp.toISOString()
+            : String(entry.timestamp),
+    };
+  });
+
+  const mergedCriticalByPrId = new Map<string, (typeof mergedCriticalReports)[number]>(
+    mergedCriticalReports
+      .filter((r: (typeof mergedCriticalReports)[number]) => Boolean(r.pullRequestId))
+      .map((r: (typeof mergedCriticalReports)[number]) => [r.pullRequestId!, r]),
+  );
+  const annotatedPRs = recentPRs.map((pr: any) => {
+    const criticalReport = mergedCriticalByPrId.get(pr.id);
+    return criticalReport
+      ? {
+          ...pr,
+          mergedWithCritical: true,
+          criticalCount: criticalReport.criticalCount,
+          commitSha: criticalReport.commitSha,
+        }
+      : pr;
+  });
 
   const stats = { totalScans, blockedPRs, approvedPRs, secretsDetected };
   const distribution = { critical, high, medium, low };
@@ -148,7 +201,8 @@ export default async function OverviewPage() {
   return (
     <DashboardClient
       stats={stats}
-      prs={recentPRs}
+      prs={annotatedPRs}
+      mergedCriticalReports={mergedCriticalReports}
       distribution={distribution}
       chartData={chartData}
       severityTrend={severityTrend}

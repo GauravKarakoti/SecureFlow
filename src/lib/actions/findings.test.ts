@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeCursor } from "@/lib/pagination/cursor";
 
 /**
@@ -74,6 +74,9 @@ function stubCounts(total: number, tiles: [number, number, number, number] = [1,
   for (const value of tiles) prismaMock.finding.count.mockResolvedValueOnce(value);
 }
 
+// 81 days after the fixture's createdAt (2026-09-01), so ageDays stays stable
+const FIXED_NOW = new Date("2026-11-21T00:00:00Z");
+
 beforeEach(() => {
   session = { user: { id: "user-1" } };
   vi.clearAllMocks();
@@ -82,6 +85,13 @@ beforeEach(() => {
   prismaMock.finding.groupBy.mockReset();
   prismaMock.repository.findMany.mockReset();
   mockGetUserTriage.mockResolvedValue(triage());
+  // Only fake Date so promises and async mocks keep working
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(FIXED_NOW);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("getUserFindings", () => {
@@ -124,8 +134,12 @@ describe("getUserFindings", () => {
       assignee: null,
       resolvedAt: null,
       resolvedCommitSha: null,
-      ageDays: expect.any(Number),
+      ageDays: 81,
       isOverdue: true,
+      complianceTags: [],
+      isPostMerge: false,
+      presetId: null,
+      presetName: null,
       noteCount: 0,
       issueUrl: null,
       tag: null,

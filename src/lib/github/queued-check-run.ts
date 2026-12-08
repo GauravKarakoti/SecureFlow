@@ -1,5 +1,5 @@
 import { createGitHubAppClient } from "@/lib/github/app-auth";
-import { classifyPullRequestAction } from "@/lib/github/pull-request-facts";
+import { classifyPullRequestAction, isMergedPayload } from "@/lib/github/pull-request-facts";
 import { isGitHubApiRateLimitError } from "@/lib/github/throttling";
 import { postQueuedCheckRun, type ChecksClient } from "@/lib/scanner/check-run";
 
@@ -45,7 +45,9 @@ export function extractQueuedCheckRunTarget(
 
   if (event === "pull_request") {
     if (classifyPullRequestAction(payload.action) !== "scan") return null;
-    const headSha = payload.pull_request?.head?.sha;
+    const pr = payload.pull_request;
+    if (pr?.state === "closed" || isMergedPayload(pr)) return null;
+    const headSha = pr?.head?.sha;
     if (typeof headSha !== "string" || !headSha) return null;
     return { installationId, owner, repo: name, headSha };
   }

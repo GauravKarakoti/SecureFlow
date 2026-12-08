@@ -857,11 +857,14 @@ SecureFlow stores localized UI copy in JSON catalogs under `messages/` (`message
 
 ---
 
-## 🛡️ Database Migrations & The Expand-and-Contract Pattern
+## 🛡️ Database Migrations, Schema Drift & Expand-and-Contract
 
-Database migrations in production run against live databases during rolling zero-downtime deployments. Unsafe DDL operations (such as `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN ... TYPE`, or renames) can destroy data or break running application instances that still expect the old schema.
+Database migrations in production run against live databases during rolling zero-downtime deployments. Unmigrated `prisma/schema.prisma` changes cause schema drift at deploy time, and unsafe DDL operations (such as `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN ... TYPE`, or renames) can destroy data or break running application instances that still expect the old schema.
 
-SecureFlow automatically validates new migrations in CI using `npm run db:check-migration-safety`.
+SecureFlow enforces two automated checks in the CI `prisma-drift-check` job:
+
+1. **Schema drift detection (`npm run db:check-drift`)**: Runs `prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code` against a throwaway PostgreSQL 16 service and shadow database (`SHADOW_DATABASE_URL` in `prisma.config.ts`). If you modify `prisma/schema.prisma`, generate and commit the migration via `npx prisma migrate dev --name <change>` or CI will fail.
+2. **Destructive DDL check (`npm run db:check-migration-safety`)**: Flags `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN ... TYPE` / `SET DATA TYPE`, and renames in new or modified migration files unless an explicit allow marker comment is included.
 
 ### 🔄 The Expand-and-Contract Pattern
 

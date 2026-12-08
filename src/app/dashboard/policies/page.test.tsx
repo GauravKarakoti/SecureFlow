@@ -79,6 +79,9 @@ vi.mock("./policy-card", () => ({
 
 vi.mock("./actions", () => ({
   togglePolicy: vi.fn(),
+  deletePolicy: vi.fn(),
+  overridePolicySeverity: vi.fn(),
+  resetPolicySeverity: vi.fn(),
 }));
 
 describe("PoliciesPage Server Component", () => {
@@ -303,6 +306,28 @@ describe("PoliciesPage Server Component", () => {
 
     expect(screen.getByTestId("policy-card-policy-empty-rules")).toBeInTheDocument();
     expect(screen.getByTestId("policy-rules-count-policy-empty-rules")).toHaveTextContent("0");
+  });
+
+  it("resolves per-user severityOverride in the policy list (#2603)", async () => {
+    vi.mocked(authModule.auth).mockResolvedValueOnce({
+      user: { id: "user-7", email: "team@secureflow.io" },
+    } as any);
+
+    vi.mocked(prisma.policyTemplate.findMany).mockResolvedValueOnce(mockTemplates as any);
+    vi.mocked(prisma.userPolicyToggle.findMany).mockResolvedValueOnce([
+      { policyTemplateId: "policy-1", isActive: true, severityOverride: "INFO" },
+      { policyTemplateId: "policy-2", isActive: true, severityOverride: "CRITICAL" },
+    ] as any);
+
+    vi.mocked(ArmorIQService.getClient).mockReturnValue(null);
+    vi.mocked(ArmorIQService.isConfigured).mockReturnValue(false);
+    vi.mocked(ArmorIQService.compileToArmorIQPolicy).mockReturnValue({} as any);
+
+    const jsx = await PoliciesPage();
+    render(jsx);
+
+    expect(screen.getByTestId("policy-severity-policy-1")).toHaveTextContent("INFO");
+    expect(screen.getByTestId("policy-severity-policy-2")).toHaveTextContent("CRITICAL");
   });
 });
 

@@ -40,3 +40,43 @@ export interface RepositoriesOverviewData {
   totalBlockedPrs30Days: number;
   cachedAt: number;
 }
+
+export interface RepositoryRecentScanItem {
+  id: string;
+  pullRequestId: string;
+  prNumber: number;
+  prTitle: string;
+  prStatus: string;
+  headSha: string | null;
+  policyDecision: string;
+  riskScore: number;
+  scanType: string;
+  findingsCount: number;
+  durationMs: number | null;
+  createdAt: string;
+}
+
+export interface RepositoryTriggeredPolicyItem {
+  id: string;
+  name: string;
+  severity: string;
+  triggerCount: number;
+  openCount: number;
+  fixedCount: number;
+}
+
+export interface RepositoryOpenVsFixedCounts {
+  open: number;
+  fixed: number;
+  dismissed: number;
+  total: number;
+  fixRate: number;
+}
+
+export interface RepositoryDetailData {
+  repository: RepositoryHealthItem;
+  recentScans: RepositoryRecentScanItem[];
+  openVsFixed: RepositoryOpenVsFixedCounts;
+  triggeredPolicies: RepositoryTriggeredPolicyItem[];
+  totalScans: number;
+}

@@ -169,4 +169,57 @@ describe("AuditLogTable component", () => {
     const jsonUrl = buildAuditExportHref({ action: "ALL", decision: "ALL" }, "json");
     expect(jsonUrl).toBe("/api/audit/export?format=json");
   });
+
+  it("filters and displays MERGED_WITH_CRITICAL_FINDINGS reports with commit SHA (#2605)", () => {
+    mockReplace.mockClear();
+
+    const criticalMergeResult: UserAuditLogResult = {
+      logs: [
+        {
+          id: "log-crit-merge-1",
+          action: "MERGED_WITH_CRITICAL_FINDINGS",
+          resource: "acme/api#42",
+          decision: "CRITICAL_OPEN",
+          timestamp: new Date("2026-12-08T04:00:00Z"),
+          userId: "user-1",
+          metadata: {
+            pullRequestId: "pr-db-1",
+            prNumber: 42,
+            commitSha: "mergecommit999111222",
+            mergedBy: "alice",
+            criticalCount: 2,
+            findings: [
+              {
+                id: "f-1",
+                title: "SQL Injection in login",
+                fileLocation: "src/auth/login.ts",
+                lineStart: 48,
+              },
+            ],
+          },
+        },
+      ],
+      total: 1,
+      totalPages: 1,
+      page: 1,
+      pageSize: 25,
+    };
+
+    render(
+      React.createElement(AuditLogTable, {
+        initialResult: criticalMergeResult,
+        actions: ["MERGED_WITH_CRITICAL_FINDINGS"],
+        decisions: ["CRITICAL_OPEN"],
+        ownName: "Test User",
+      }),
+    );
+
+    expect(screen.getByText(/2 open CRITICAL findings/i)).toBeTruthy();
+    expect(screen.getByText("mergecommit999111222")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("filter-merged-critical-btn"));
+    expect(mockReplace).toHaveBeenCalledWith("/dashboard/audit?mergedCritical=1", {
+      scroll: false,
+    });
+  });
 });
