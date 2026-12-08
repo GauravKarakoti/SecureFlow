@@ -8,7 +8,8 @@ import {
   PayloadSignature,
 } from "./fingerprint";
 import { normalizeFindingTypeLabel } from "@/lib/finding-taxonomy";
-import { normalizeSeverity, type Severity } from "@/lib/severity";
+import { normalizeSeverity, type Severity, type StoredSeverity } from "@/lib/severity";
+import { applyPolicySeverityOverrides } from "@/lib/policies/severity-override";
 import {
   parseUnifiedPatch,
   renderNumberedLines,
@@ -46,7 +47,7 @@ export { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 
 export type ScanFinding = {
   type: string;
-  severity: Severity;
+  severity: Severity | StoredSeverity;
   description: string;
   fileLocation: string;
   codeSnippet: string;
@@ -436,6 +437,12 @@ export function filterFalsePositives(
 }
 
 export interface ScannerPolicy {
+  id?: string;
+  name?: string;
+  severity?: string;
+  defaultSeverity?: string;
+  severityOverride?: string | null;
+  rules?: unknown;
   description: string;
   [key: string]: unknown;
 }
@@ -557,7 +564,9 @@ export class ArmorIQScanner {
     if (activePolicies && activePolicies.length > 0) {
       policyInstructions += `\n\nCUSTOM POLICIES TO ENFORCE:\n`;
       activePolicies.forEach((policy, index) => {
-        policyInstructions += `- Rule ${index + 1}: ${policy.description}\n`;
+        const label = policy.name ? `${policy.name}` : `Policy ${index + 1}`;
+        const sevLabel = policy.severity ? ` (Effective Severity: ${policy.severity})` : "";
+        policyInstructions += `- Rule ${index + 1} [${label}]${sevLabel}: ${policy.description}\n`;
       });
     } else {
       policyInstructions += `\n\nCRITICAL: DO NOT focus on or flag general vulnerabilities like SQL injection, XSS, or logic flaws. ONLY FOCUS ON THE DEFAULT SECRET-RELATED ISSUES ABOVE.`;
@@ -775,7 +784,8 @@ Format:
     {
       "reasoning": "Step 1: Explain exactly why this snippet is an executable vulnerability. If it is just a string description, a safe mock variable, or a schema type, do not flag it.",
       "type": "Secret | Vulnerability | Misconfig",
-      "severity": "CRITICAL | HIGH | MEDIUM | LOW",
+      "severity": "CRITICAL | HIGH | MEDIUM | LOW | INFO",
+      "policyName": "Matching configured policy name if triggered, otherwise omit",
       "confidence": "HIGH | MEDIUM | LOW",
       "confidenceReason": "One-line reason for the assigned confidence score.",
       "description": "Detailed explanation.",
@@ -973,6 +983,9 @@ CRITICAL RULES:
               return {
                 type: findingType,
                 severity: normalizeSeverity(f.severity),
+                ...(typeof (f as any).policyName === "string" && (f as any).policyName.trim()
+                  ? { policyName: (f as any).policyName.trim() }
+                  : {}),
                 confidence,
                 ...(confidenceReason ? { confidenceReason } : {}),
                 description: String(f.description || "No description provided."),
@@ -1173,7 +1186,10 @@ CRITICAL RULES:
       );
     }
 
-    const combinedFindings = mergePrecheckWithLlmFindings(allDeterministicFindings, allFindings);
+    const combinedFindings = applyPolicySeverityOverrides(
+      mergePrecheckWithLlmFindings(allDeterministicFindings, allFindings),
+      activePolicies,
+    );
     const suppressionResult = applyInlineSuppression(combinedFindings, files);
     this.lastSuppressionResult = suppressionResult;
     this.lastSkippedFiles = skippedFiles;

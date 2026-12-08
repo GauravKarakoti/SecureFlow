@@ -16,29 +16,36 @@ vi.mock("next/cache", () => ({
 
 const mockFindUnique = vi.hoisted(() => vi.fn());
 const mockUpsert = vi.hoisted(() => vi.fn());
+const mockToggleFindUnique = vi.hoisted(() => vi.fn());
 const mockAuditCreate = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/prisma", () => {
   const db: any = {
     $transaction: vi.fn(async (cb: any) => cb(db)),
     policyTemplate: { findUnique: mockFindUnique },
-    userPolicyToggle: { upsert: mockUpsert },
+    userPolicyToggle: { upsert: mockUpsert, findUnique: mockToggleFindUnique },
     auditLog: { create: mockAuditCreate },
   };
   return { default: db };
 });
 
-import { togglePolicy } from "./actions";
+import { overridePolicySeverity, resetPolicySeverity, togglePolicy } from "./actions";
 import { TOGGLE_ERRORS } from "@/lib/policies/toggle";
 import { revalidatePath } from "next/cache";
 
-const TEMPLATE = { id: "tpl-1", name: "Block Hardcoded Secrets", severity: "CRITICAL" };
+const TEMPLATE = {
+  id: "tpl-1",
+  name: "Block Hardcoded Secrets",
+  severity: "CRITICAL",
+  isDefault: true,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
   session = { user: { id: "user-1" } };
   mockFindUnique.mockResolvedValue(TEMPLATE);
   mockUpsert.mockResolvedValue({});
+  mockToggleFindUnique.mockResolvedValue(null);
   mockAuditCreate.mockResolvedValue({});
 });
 
@@ -169,5 +176,91 @@ describe("togglePolicy — audit trail (#660)", () => {
     await togglePolicy({ templateId: "tpl-1", isActive: true });
 
     expect(mockAuditCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("overridePolicySeverity & resetPolicySeverity (#2603)", () => {
+  it("stores per-user severityOverride, writes Vault Logs, and preserves isActive", async () => {
+    mockToggleFindUnique.mockResolvedValue({ isActive: false, severityOverride: null });
+
+    const res = await overridePolicySeverity({ templateId: "tpl-1", severity: "INFO" });
+
+    expect(res).toEqual({
+      ok: true,
+      effectiveSeverity: "INFO",
+      defaultSeverity: "CRITICAL",
+      isOverridden: true,
+    });
+    expect(mockUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId_policyTemplateId: { userId: "user-1", policyTemplateId: "tpl-1" } },
+        update: { severityOverride: "INFO" },
+        create: expect.objectContaining({
+          userId: "user-1",
+          policyTemplateId: "tpl-1",
+          isActive: false,
+          severityOverride: "INFO",
+        }),
+      }),
+    );
+    expect(mockAuditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: "user-1",
+          action: "POLICY_SEVERITY_OVERRIDE",
+          decision: "OVERRIDDEN",
+          resource: "policy:Block Hardcoded Secrets",
+          metadata: expect.objectContaining({
+            policyTemplateId: "tpl-1",
+            defaultSeverity: "CRITICAL",
+            previousSeverity: "CRITICAL",
+            newSeverity: "INFO",
+          }),
+        }),
+      }),
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard/policies");
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard/audit");
+  });
+
+  it("resets severityOverride to null and records POLICY_SEVERITY_RESET in Vault Logs", async () => {
+    mockToggleFindUnique.mockResolvedValue({ isActive: true, severityOverride: "INFO" });
+
+    const res = await resetPolicySeverity({ templateId: "tpl-1" });
+
+    expect(res).toEqual({
+      ok: true,
+      effectiveSeverity: "CRITICAL",
+      defaultSeverity: "CRITICAL",
+      isOverridden: false,
+    });
+    expect(mockUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: { severityOverride: null },
+      }),
+    );
+    expect(mockAuditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: "POLICY_SEVERITY_RESET",
+          decision: "RESET",
+          metadata: expect.objectContaining({
+            defaultSeverity: "CRITICAL",
+            previousSeverity: "INFO",
+            newSeverity: "CRITICAL",
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("returns error when template does not exist or session is unauthenticated", async () => {
+    mockFindUnique.mockResolvedValue(null);
+    const missing = await overridePolicySeverity({ templateId: "missing", severity: "HIGH" });
+    expect(missing.ok).toBe(false);
+
+    session = null;
+    const unauth = await resetPolicySeverity({ templateId: "tpl-1" });
+    expect(unauth.ok).toBe(false);
   });
 });
