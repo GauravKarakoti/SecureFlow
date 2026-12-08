@@ -3,8 +3,11 @@ import {
   MAX_LISTED_UNDIFFED_FILES,
   undiffedFiles,
   DEFAULT_MAX_PR_FILES,
+  GITHUB_PR_FILES_LIMIT,
   PR_FILES_PAGE_SIZE,
   GITHUB_SINGLE_DIFF_FILE_LIMIT,
+  PullRequestFilesPaginationError,
+  isPullRequestFilesPaginationError,
   fetchPullRequestFiles,
   formatCoverageNotice,
   isDiffTooLargeError,
@@ -168,18 +171,184 @@ describe("fetchPullRequestFiles", () => {
     expect(result.totalChanged).toBe(20);
   });
 
-  it("defaults maxFiles to DEFAULT_MAX_PR_FILES", async () => {
-    const { octokit } = makeOctokit([
-      makeFiles(100, 0),
-      makeFiles(100, 100),
-      makeFiles(100, 200),
-      makeFiles(100, 300),
-    ]);
+  it("defaults maxFiles to DEFAULT_MAX_PR_FILES (3,000 GitHub limit)", async () => {
+    const pages = Array.from({ length: 31 }, (_, i) => makeFiles(100, i * 100));
+    const { octokit } = makeOctokit(pages);
 
     const result = await fetchPullRequestFiles(octokit, baseOptions);
 
+    expect(DEFAULT_MAX_PR_FILES).toBe(GITHUB_PR_FILES_LIMIT);
     expect(result.fetched).toBe(DEFAULT_MAX_PR_FILES);
     expect(result.truncated).toBe(true);
+    expect(result.limitReached).toBe(true);
+  });
+
+  it("fetches all 30 pages up to GitHub's 3,000-file limit when pulls.listFiles is callable", async () => {
+    const pages = Array.from({ length: 30 }, (_, i) => makeFiles(100, i * 100));
+    const listFiles = vi.fn(async (params: { page?: number }) => ({
+      data: pages[(params.page ?? 1) - 1] ?? [],
+    }));
+    const octokit = {
+      paginate: { iterator: vi.fn() },
+      rest: { pulls: { listFiles } },
+    } as never;
+
+    const result = await fetchPullRequestFiles(octokit, {
+      ...baseOptions,
+      changedFiles: 3000,
+    });
+
+    expect(listFiles).toHaveBeenCalledTimes(30);
+    expect(result.fetched).toBe(3000);
+    expect(result.truncated).toBe(false);
+    expect(result.limitReached).toBe(false);
+    expect(result.totalChanged).toBe(3000);
+  });
+
+  it("flags limitReached and formats partial scan notice when PR exceeds 3,000 files", async () => {
+    const pages = Array.from({ length: 30 }, (_, i) => makeFiles(100, i * 100));
+    const listFiles = vi.fn(async (params: { page?: number }) => ({
+      data: pages[(params.page ?? 1) - 1] ?? [],
+    }));
+    const octokit = {
+      paginate: { iterator: vi.fn() },
+      rest: { pulls: { listFiles } },
+    } as never;
+
+    const result = await fetchPullRequestFiles(octokit, {
+      ...baseOptions,
+      changedFiles: 3450,
+    });
+
+    expect(listFiles).toHaveBeenCalledTimes(30);
+    expect(result.fetched).toBe(3000);
+    expect(result.truncated).toBe(true);
+    expect(result.limitReached).toBe(true);
+    expect(result.totalChanged).toBe(3450);
+
+    const notice = formatCoverageNotice(result);
+    expect(notice).toContain("Partial scan");
+    expect(notice).toContain("3,000");
+    expect(notice).toContain("3000 of 3450");
+    expect(notice).toContain("450 remaining file(s)");
+  });
+
+  it("retries transient page failures and completes pagination when retry succeeds", async () => {
+    const page1 = makeFiles(100, 0);
+    const page2 = makeFiles(25, 100);
+    let page2Attempts = 0;
+
+    const listFiles = vi.fn(async (params: { page?: number }) => {
+      if (params.page === 1) return { data: page1 };
+      if (params.page === 2) {
+        page2Attempts += 1;
+        if (page2Attempts < 3) {
+          const err = new Error("Service Unavailable") as Error & { status?: number };
+          err.status = 503;
+          throw err;
+        }
+        return { data: page2 };
+      }
+      return { data: [] };
+    });
+
+    const octokit = {
+      paginate: { iterator: vi.fn() },
+      rest: { pulls: { listFiles } },
+    } as never;
+
+    const result = await fetchPullRequestFiles(octokit, {
+      ...baseOptions,
+      maxRetries: 2,
+      retryDelayMs: 0,
+    });
+
+    expect(page2Attempts).toBe(3);
+    expect(listFiles).toHaveBeenCalledTimes(4);
+    expect(result.fetched).toBe(125);
+    expect(result.files[0].filename).toBe("src/file-0.ts");
+    expect(result.files[124].filename).toBe("src/file-124.ts");
+  });
+
+  it("retries paginate.iterator failures without duplicating previously fetched pages", async () => {
+    let iteratorCalls = 0;
+    const iterator = vi.fn(async function* () {
+      iteratorCalls += 1;
+      yield { data: makeFiles(100, 0) };
+      if (iteratorCalls === 1) {
+        throw new Error("Transient stream reset");
+      }
+      yield { data: makeFiles(15, 100) };
+    });
+
+    const octokit = {
+      paginate: { iterator },
+      rest: { pulls: { listFiles: "GET /repos/{owner}/{repo}/pulls/{pull_number}/files" } },
+    } as never;
+
+    const result = await fetchPullRequestFiles(octokit, {
+      ...baseOptions,
+      maxRetries: 1,
+      retryDelayMs: 0,
+    });
+
+    expect(iteratorCalls).toBe(2);
+    expect(result.fetched).toBe(115);
+  });
+
+  it("throws PullRequestFilesPaginationError after retries are exhausted", async () => {
+    const listFiles = vi.fn(async (params: { page?: number }) => {
+      if (params.page === 1) return { data: makeFiles(100, 0) };
+      const err = new Error("Gateway Timeout") as Error & { status?: number };
+      err.status = 504;
+      throw err;
+    });
+
+    const octokit = {
+      paginate: { iterator: vi.fn() },
+      rest: { pulls: { listFiles } },
+    } as never;
+
+    let caught: unknown;
+    try {
+      await fetchPullRequestFiles(octokit, {
+        ...baseOptions,
+        maxRetries: 2,
+        retryDelayMs: 0,
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(isPullRequestFilesPaginationError(caught)).toBe(true);
+    const paginationErr = caught as PullRequestFilesPaginationError;
+    expect(paginationErr.page).toBe(2);
+    expect(paginationErr.fetched).toBe(100);
+    expect(paginationErr.attempts).toBe(3);
+    expect(paginationErr.message).toContain("page 2");
+    expect(listFiles).toHaveBeenCalledTimes(4); // 1 for page 1 + 3 attempts for page 2
+  });
+
+  it("does not retry permanent 404 pagination errors", async () => {
+    const listFiles = vi.fn(async () => {
+      const err = new Error("Not Found") as Error & { status?: number };
+      err.status = 404;
+      throw err;
+    });
+
+    const octokit = {
+      paginate: { iterator: vi.fn() },
+      rest: { pulls: { listFiles } },
+    } as never;
+
+    await expect(
+      fetchPullRequestFiles(octokit, {
+        ...baseOptions,
+        maxRetries: 2,
+        retryDelayMs: 0,
+      }),
+    ).rejects.toThrow(/page 1 after 1 attempt/);
+    expect(listFiles).toHaveBeenCalledTimes(1);
   });
 
   it("treats a non-positive maxFiles as one file rather than fetching nothing", async () => {
