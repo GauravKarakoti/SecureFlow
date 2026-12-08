@@ -130,7 +130,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export function generateDateRange(days: number = DEFAULT_DAYS): string[] {
   const dates: string[] = [];
-  const now = new Date();
+  const fixedIso = process.env.SECUREFLOW_FIXED_CLOCK_ISO;
+  const parsedFixed = fixedIso ? Date.parse(fixedIso) : Number.NaN;
+  const now = !Number.isNaN(parsedFixed) ? new Date(parsedFixed) : new Date();
   const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
 
   for (let i = days - 1; i >= 0; i--) {

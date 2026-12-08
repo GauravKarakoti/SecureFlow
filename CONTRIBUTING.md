@@ -469,13 +469,13 @@ SecureFlow uses Playwright visual comparison tests (`toHaveScreenshot`) to catch
 
 #### Guaranteed Determinism
 
-To avoid test flakiness and pixel jitter, visual tests execute with:
+Visual regression tests (`e2e/visual-regression.spec.ts`) capture **Mission Control** (`/dashboard`), **Findings** (`/dashboard/findings`), **Defense Strategy** (`/dashboard/policies`), and **Vault Logs** (`/dashboard/audit`) in both **dark** and **light** themes under `e2e/__screenshots__/`. To avoid test flakiness and pixel jitter, runs execute with:
 
-- **Standardized Viewport**: Fixed 1280×900 desktop viewport.
-- **Fixed System Clock**: Frozen to a deterministic UTC timestamp (`2026-01-15T12:00:00.000Z`).
-- **Disabled Animations**: Global CSS overrides disabling CSS transitions, animations, and blinking carets.
-- **Font Settlement**: Pre-waited `document.fonts.ready` before capturing screenshots.
-- **Masked Dynamic Regions**: Timestamps (`<time>`, `.time-ago`), user avatars, and animated spinners/pulse indicators are masked.
+- **Standardized Viewport & Locale**: Fixed 1280×900 desktop viewport, `UTC` timezone, and `en-US` locale.
+- **Frozen System & Mock Server Clock**: Both browser (`page.clock.setFixedTime`) and mock database seed data (`SECUREFLOW_FIXED_CLOCK_ISO=2026-01-15T12:00:00.000Z`) are pinned to the same UTC timestamp.
+- **Disabled Animations**: Reduced motion emulation (`reducedMotion: "reduce"`) plus global CSS overrides disabling transitions, animations, and blinking carets.
+- **Deterministic Themes**: Applied before page hydration via `localStorage("secureflow-theme")` and `emulateMedia({ colorScheme })`.
+- **Font Settlement & Masked Dynamic Regions**: Pre-waited `document.fonts.ready`, stubbed external images, and masked `<time>`, `.time-ago`, avatars, and spinner indicators.
 - **Strict Diff Threshold**: Snapshot assertions enforce `maxDiffPixelRatio: 0.02`.
 
 #### Running Tests Locally
@@ -485,16 +485,19 @@ To avoid test flakiness and pixel jitter, visual tests execute with:
 npm run test:visual
 ```
 
-#### Reviewing Diffs & Updating Baselines
+#### Reviewing Diffs & Updating Compressed Baselines
 
-When intentional UI changes or design updates alter dashboard layouts, baseline snapshots must be reviewed and regenerated:
+When intentional UI changes or design updates alter dashboard layouts, regenerate and compress baseline screenshots so updated PNGs do not bloat repository size:
 
 ```bash
-# Update baseline images in e2e/__screenshots__/
+# 1. Regenerate Playwright baselines and compress PNGs via scripts/compress-screenshots.mjs
 npm run test:visual:update
+
+# 2. Verify the compressed baselines pass with 0 visual diff failures
+npm run test:visual
 ```
 
-Always inspect the updated images in `git diff` before committing to ensure only intended visual changes are included.
+Always inspect the updated images in `git diff e2e/__screenshots__/` before committing to ensure only intended visual changes are included. You can also run `npm run test:visual:compress` standalone to re-compress existing baseline PNGs, or dispatch the **Visual Regression Tests** GitHub Actions workflow with `update_snapshots: true` to download compressed Linux Chromium baselines cleanly as the `visual-regression-updated-baselines` artifact.
 
 ### Property-Based Testing (`fast-check`)
 
@@ -530,12 +533,12 @@ npx vitest run -u src/lib/github/pr-comment-check-run.snapshots.test.ts
 
 Review the resulting `git diff src/lib/github/__snapshots__/` before committing.
 
-#### Opt-In CI Workflow & Diff Artifacts
+#### CI Workflow & Diff Artifacts
 
-Visual regression tests run in CI as an opt-in workflow (`.github/workflows/visual-regression.yml`):
+Visual regression tests run automatically in CI via `.github/workflows/visual-regression.yml`:
 
-- **Triggers**: Manually via `workflow_dispatch`, or automatically on pull requests labeled `visual-regression` or titled with `[visual]`.
-- **Failure Artifacts**: When differences exceed `maxDiffPixelRatio: 0.02`, the workflow automatically uploads diff images and Playwright reports as workflow artifacts (`visual-regression-diffs`) for quick triage.
+- **Triggers**: Automatically on pull requests touching UI code (`src/app/**/*.tsx`, `src/components/**/*.tsx`, CSS/theme files, Playwright visual config/baselines), or manually via `workflow_dispatch`.
+- **Failure Diff Artifacts**: When pixel differences exceed `maxDiffPixelRatio: 0.02`, the workflow writes a diff summary (`test-results/diff-report.md` and job step summary) and uploads `test-results/` (`*-diff.png`, `*-actual.png`, `*-expected.png`) and `playwright-report/` as the `visual-regression-diffs` artifact.
 
 ### Accessibility & Forced-Colors Testing (Windows High Contrast)
 
