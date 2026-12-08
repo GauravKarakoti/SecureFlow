@@ -1,0 +1,36 @@
+{
+  "description": "Ignore rules and external link check settings for README.md and docs/ (#2591).",
+  "ignoreHosts": [
+    "localhost",
+    "127.0.0.1",
+    "0.0.0.0",
+    "::1",
+    "example.com",
+    "example.org",
+    "example.test",
+    "ghe.mycorp.com",
+    "your-domain.com",
+    "your-app.example.com",
+    "linkedin.com",
+    "www.linkedin.com",
+    "twitter.com",
+    "x.com",
+    "fonts.gstatic.com"
+  ],
+  "ignorePatterns": [
+    "^mailto:",
+    "^tel:",
+    "^javascript:",
+    "^https?://[^/]*\\.example\\.(com|org|test)(/|$)",
+    "^https?://<",
+    "^https?://\\{",
+    "^#L\\d+(-L\\d+)?$"
+  ],
+  "external": {
+    "timeoutMs": 8000,
+    "retries": 2,
+    "retryDelayMs": 500,
+    "failOnExternal": false,
+    "concurrency": 8
+  }
+}

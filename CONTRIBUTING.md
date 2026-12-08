@@ -849,6 +849,15 @@ export async function generateRemediation(options: any) {
 - Include code examples, expected output, and CLI flags for complex features.
 - Update `README.md` and related documents in `docs/` whenever introducing new flags, configuration options, or commands.
 - Ensure all markdown links are valid and point to existing files or anchors.
+- **Automated Link Checking (CI)**: [`.github/workflows/docs-links.yml`](.github/workflows/docs-links.yml) runs automatically whenever markdown files (`**/*.md`) change, validating internal and external links in `README.md` and `docs/` via `node scripts/check-docs-links.mjs`:
+  - Broken **internal** file paths or `#anchor` links fail the check.
+  - **External** URLs retry transient failures and timeouts (`retries`, `timeoutMs`), then report persistent failures as non-blocking warnings so flaky third-party hosts do not repeatedly block merges.
+  - **Ignore configuration**: Flaky or placeholder hosts and non-HTTP schemes are configured in [`.github/link-check-ignore.json`](.github/link-check-ignore.json) (`ignoreHosts`, `ignorePatterns`, `external`). Add known anti-bot or placeholder hosts there with justification.
+  - Run locally before pushing:
+    ```bash
+    npm run lint:docs-links       # fast offline check (internal links & anchors)
+    npm run lint:docs-links:all   # check internal + external links
+    ```
 
 ---
 
