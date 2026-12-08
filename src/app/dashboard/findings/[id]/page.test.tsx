@@ -340,4 +340,57 @@ describe("FindingDetailPage server component (#1372, #1465)", () => {
     expect(screen.getByText(/False positive verified/)).toBeInTheDocument();
     expect(screen.getByText(/by Alice Security/)).toBeInTheDocument();
   });
+
+  it("masks secret values server-side across explanation, remediation, notes, and audit metadata (#2599)", async () => {
+    const rawSecret = "sk-ant-api03-abcdef1234567890abcdef12345678901234";
+    const ghToken = "ghp_1234567890abcdef1234567890abcdef1234";
+    findFirstMock.mockResolvedValue({
+      ...baseFinding,
+      codeSnippet: `const apiKey = "${rawSecret}";`,
+      explanation: `Leaked Anthropic token ${rawSecret} in source`,
+      remediation: `Revoke ${ghToken} and use env var`,
+    });
+    findUniqueMock.mockResolvedValue({
+      status: "OPEN",
+      note: `Exposed token ${ghToken}`,
+    });
+    auditLogFindManyMock.mockResolvedValue([
+      {
+        id: "audit-sec",
+        action: "finding.patch",
+        resource: "finding:finding-1",
+        decision: "ALLOW",
+        metadata: { triageStatus: "OPEN", note: `Reviewed ${ghToken}` },
+        timestamp: new Date("2026-11-10T12:00:00Z"),
+        user: { name: "Alice Security", email: "alice@example.com" },
+      },
+    ]);
+
+    await renderPage();
+
+    expect(document.body.textContent).not.toContain(rawSecret);
+    expect(document.body.textContent).not.toContain(ghToken);
+    expect(screen.getByTestId("finding-actions").dataset.note).not.toContain(ghToken);
+    expect(screen.getByTestId("finding-actions").dataset.note).toContain("REDACTED");
+    expect(screen.getByTestId("streaming-explanation").textContent).not.toContain(rawSecret);
+    expect(screen.getByTestId("remediation-text").textContent).not.toContain(ghToken);
+  });
+
+  it("links to the parent scan with commit SHA context when present (#2599)", async () => {
+    findFirstMock.mockResolvedValue({
+      ...baseFinding,
+      scanResultId: "scan-99",
+      scanResult: {
+        ...baseFinding.scanResult,
+        id: "scan-99",
+        headSha: "deadbeef123456",
+      },
+    });
+
+    await renderPage();
+
+    const scanLink = screen.getByTestId("finding-scan-link");
+    expect(scanLink).toHaveAttribute("href", "/dashboard/scans/scan-99");
+    expect(scanLink).toHaveTextContent("Scan deadbee");
+  });
 });

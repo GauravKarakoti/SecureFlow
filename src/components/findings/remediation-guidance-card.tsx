@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { maskSecrets } from "@/lib/armor/secret-masking";
 
 export interface RemediationGuidanceCardProps {
   remediation?: string | null | undefined;
@@ -24,7 +25,8 @@ export function RemediationGuidanceCard({
 }: RemediationGuidanceCardProps) {
   const [copied, setCopied] = useState(false);
 
-  const textToCopy = remediation && remediation.trim() ? remediation : DEFAULT_REMEDIATION;
+  const rawText = remediation && remediation.trim() ? remediation : DEFAULT_REMEDIATION;
+  const textToCopy = maskSecrets(rawText);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(textToCopy);
