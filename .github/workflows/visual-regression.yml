@@ -2,11 +2,26 @@ name: Visual Regression Tests
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "src/app/**/*.tsx"
+      - "src/app/**/*.css"
+      - "src/components/**/*.tsx"
+      - "src/components/**/*.css"
+      - "src/lib/theme*"
+      - "src/lib/i18n/**"
+      - "tailwind.config.*"
+      - "next.config.*"
+      - "playwright.config.ts"
+      - "e2e/visual-regression.spec.ts"
+      - "e2e/fixtures.ts"
+      - "e2e/__screenshots__/**"
+      - "scripts/compress-screenshots.mjs"
+      - ".github/workflows/visual-regression.yml"
   workflow_dispatch:
     inputs:
       update_snapshots:
-        description: "Update baseline snapshots and commit artifact"
+        description: "Regenerate and compress baseline snapshots and upload them as an artifact"
         required: false
         type: boolean
         default: false
@@ -21,11 +36,6 @@ concurrency:
 jobs:
   visual-regression:
     name: Playwright Visual Regression
-    # Opt-in trigger: runs on manual workflow_dispatch, when labeled with 'visual-regression', or when PR title contains '[visual]'
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      contains(github.event.pull_request.labels.*.name, 'visual-regression') ||
-      contains(github.event.pull_request.title, '[visual]')
     timeout-minutes: 25
     runs-on: ubuntu-latest
 
@@ -40,6 +50,7 @@ jobs:
       NEXT_PUBLIC_MOCK_DB: "true"
       NEXT_PUBLIC_MOCK_AUTH: "true"
       ALLOW_MOCK_AUTH: "true"
+      SECUREFLOW_FIXED_CLOCK_ISO: "2026-01-15T12:00:00.000Z"
       DATABASE_URL: postgresql://ci:ci@localhost:5432/secureflow
       DATABASE_POOL_URL: postgresql://ci:ci@localhost:5432/secureflow
       GROQ_API_KEY: ci-build-placeholder
@@ -108,13 +119,48 @@ jobs:
       - name: Install Playwright Chromium with OS dependencies
         run: npx playwright install chromium --with-deps
 
-      - name: Build Application for Visual Tests
-        run: npm run build
-
       - name: Run Visual Regression Tests
+        if: github.event_name != 'workflow_dispatch' || inputs.update_snapshots != true
         run: npm run test:visual
 
-      - name: Upload Visual Diff Artifacts on Failure
+      - name: Regenerate & Compress Baseline Snapshots
+        if: github.event_name == 'workflow_dispatch' && inputs.update_snapshots == true
+        run: npm run test:visual:update
+
+      - name: Upload Updated Baseline Snapshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' && inputs.update_snapshots == true
+        with:
+          name: visual-regression-updated-baselines
+          path: e2e/__screenshots__/
+          compression-level: 9
+          retention-days: 14
+
+      - name: Generate Visual Diff Report Summary
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p test-results
+          {
+            echo "## Visual Regression Diff Report"
+            echo ""
+            echo "Baseline comparison detected visual differences exceeding \`maxDiffPixelRatio: 0.02\`."
+            echo ""
+            echo "### Diff & Comparison Images"
+            DIFFS=$(find test-results -type f \( -name '*-diff.png' -o -name '*-actual.png' -o -name '*-expected.png' \) 2>/dev/null | sort || true)
+            if [ -n "$DIFFS" ]; then
+              echo "$DIFFS" | while IFS= read -r file; do
+                echo "- \`$file\`"
+              done
+            else
+              echo "- No diff images generated (see Playwright HTML report in artifact)."
+            fi
+            echo ""
+            echo "Download the \`visual-regression-diffs\` artifact for side-by-side PNG diffs and the HTML report."
+            echo "If the UI change is intentional, run \`npm run test:visual:update\` and commit the compressed baselines."
+          } | tee test-results/diff-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Visual Diff Report & Artifacts on Failure
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -122,4 +168,5 @@ jobs:
           path: |
             test-results/
             playwright-report/
+          compression-level: 9
           retention-days: 14

@@ -33,6 +33,19 @@ const mockTriageStore = new Map<string, any>();
 const mockFindingStore = new Map<string, any>();
 const mockNotificationStore = new Map<string, any>();
 
+function getMockNowMs(): number {
+  const fixed = process.env.SECUREFLOW_FIXED_CLOCK_ISO;
+  if (fixed) {
+    const parsed = Date.parse(fixed);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return Date.now();
+}
+
+function getMockNow(offsetMs = 0): Date {
+  return new Date(getMockNowMs() + offsetMs);
+}
+
 function createMockPrismaClient() {
   const mockFn = async (model: string, method: string, args: any[]) => {
     if (model === "findingTriage") {
@@ -159,7 +172,7 @@ function createMockPrismaClient() {
             roles: [{ role: { name: "ADMIN" } }],
             organizationMembership: { role: "OWNER" },
             _count: { repositories: 2 },
-            createdAt: new Date(),
+            createdAt: getMockNow(),
           },
           {
             id: "user-2",
@@ -170,7 +183,7 @@ function createMockPrismaClient() {
             roles: [{ role: { name: "USER" } }],
             organizationMembership: { role: "OWNER" },
             _count: { repositories: 1 },
-            createdAt: new Date(Date.now() - 1000 * 3600 * 24),
+            createdAt: getMockNow(-1000 * 3600 * 24),
           },
         ];
       }
@@ -206,7 +219,7 @@ function createMockPrismaClient() {
             authorAvatarUrl:
               "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=80&h=80&q=80",
             repositoryId: "repo-1",
-            createdAt: new Date(),
+            createdAt: getMockNow(),
             repository: {
               id: "repo-1",
               githubId: BigInt(123456),
@@ -240,7 +253,7 @@ function createMockPrismaClient() {
           resource: "user:user-2",
           decision: "ALLOW",
           metadata: { role: "ADMIN" },
-          timestamp: new Date(),
+          timestamp: getMockNow(),
         },
         {
           id: "log-2",
@@ -249,7 +262,7 @@ function createMockPrismaClient() {
           resource: "user:user-3",
           decision: "ALLOW",
           metadata: {},
-          timestamp: new Date(Date.now() - 1000 * 60 * 5),
+          timestamp: getMockNow(-1000 * 60 * 5),
         },
       ];
       const where = args[0]?.where || {};
@@ -289,13 +302,13 @@ function createMockPrismaClient() {
       if (method === "findMany") {
         return [
           {
-            createdAt: new Date(),
+            createdAt: getMockNow(),
             findings: [],
             riskScore: 10,
             policyDecision: "PASS",
           },
           {
-            createdAt: new Date(Date.now() - 1000 * 3600 * 24),
+            createdAt: getMockNow(-1000 * 3600 * 24),
             findings: [],
             riskScore: 15,
             policyDecision: "PASS",
@@ -331,7 +344,7 @@ function createMockPrismaClient() {
             remediation: "Update lodash to version 4.17.21 or higher.",
             promptInjectionSuspected: false,
             fingerprint: "mock-fingerprint-2",
-            createdAt: new Date(Date.now() - 1000 * 60 * 10),
+            createdAt: getMockNow(-1000 * 60 * 10),
             scanResult: {
               pullRequest: {
                 id: "pr-1",
@@ -362,7 +375,7 @@ function createMockPrismaClient() {
           remediation: "Move the secret to a secure environment variable.",
           promptInjectionSuspected: false,
           fingerprint: "mock-fingerprint-1",
-          createdAt: new Date(),
+          createdAt: getMockNow(),
           scanResult: {
             pullRequest: {
               id: "pr-1",
@@ -399,7 +412,7 @@ function createMockPrismaClient() {
             remediation: "Move the secret to a secure environment variable.",
             promptInjectionSuspected: false,
             fingerprint: "mock-fingerprint-1",
-            createdAt: new Date(),
+            createdAt: getMockNow(),
             scanResult: {
               pullRequest: {
                 id: "pr-1",
@@ -428,7 +441,7 @@ function createMockPrismaClient() {
             remediation: "Update lodash to version 4.17.21 or higher.",
             promptInjectionSuspected: false,
             fingerprint: "mock-fingerprint-2",
-            createdAt: new Date(Date.now() - 1000 * 60 * 10),
+            createdAt: getMockNow(-1000 * 60 * 10),
             scanResult: {
               pullRequest: {
                 id: "pr-1",
