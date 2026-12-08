@@ -3,9 +3,11 @@ import {
   scanSqlForDestructiveOperations,
   extractApprovalReason,
   checkMigrationSql,
+  getChangedMigrationFiles,
   runMigrationSafetyCheck,
   SAFE_MIGRATION_DOCS_URL,
 } from "./check-migration-safety";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -80,6 +82,97 @@ describe("Migration Safety Scanner (#2104)", () => {
       `;
       const findings = scanSqlForDestructiveOperations(sql);
       expect(findings).toHaveLength(0);
+    });
+
+    it("detects multi-line destructive DDL statements and multi-clause ALTER TABLE", () => {
+      const sql = `
+        ALTER TABLE "Finding"
+          ALTER COLUMN "details"
+          SET DATA TYPE VARCHAR(512);
+
+        DROP TABLE
+          IF EXISTS "TempScan";
+
+        ALTER TABLE "User"
+          DROP COLUMN "legacyToken",
+          ALTER COLUMN "role" TYPE TEXT;
+
+        ALTER TABLE "OldModel"
+          RENAME
+          TO "NewModel";
+      `;
+      const findings = scanSqlForDestructiveOperations(sql);
+      expect(findings.map((f) => f.type)).toEqual([
+        "ALTER COLUMN TYPE",
+        "DROP TABLE",
+        "DROP COLUMN",
+        "ALTER COLUMN TYPE",
+        "RENAME",
+      ]);
+      expect(findings[0]?.lineNumber).toBe(2);
+      expect(findings[1]?.lineNumber).toBe(6);
+    });
+
+    it("does not false-positive on column named type or string literals containing DDL keywords", () => {
+      const sql = `
+        ALTER TABLE "Finding" ALTER COLUMN "type" DROP NOT NULL;
+        ALTER TABLE "Finding" ALTER COLUMN "type" SET DEFAULT 'SECRET';
+        INSERT INTO "AuditLog" ("message") VALUES ('DROP TABLE "User"; DROP COLUMN "id";');
+        DO $$ BEGIN RAISE NOTICE 'ALTER COLUMN x TYPE int'; END $$;
+      `;
+      const findings = scanSqlForDestructiveOperations(sql);
+      expect(findings).toHaveLength(0);
+    });
+  });
+
+  describe("getChangedMigrationFiles", () => {
+    function initTempRepo() {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-mig-git-"));
+      execFileSync("git", ["init", "-b", "main"], { cwd: dir, stdio: "ignore" });
+      execFileSync("git", ["config", "user.email", "test@example.com"], {
+        cwd: dir,
+        stdio: "ignore",
+      });
+      execFileSync("git", ["config", "user.name", "Test"], { cwd: dir, stdio: "ignore" });
+      fs.writeFileSync(path.join(dir, "README.md"), "# repo\n");
+      execFileSync("git", ["add", "README.md"], { cwd: dir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "init"], { cwd: dir, stdio: "ignore" });
+      return dir;
+    }
+
+    it("detects new committed migrations against base branch and untracked local migrations", () => {
+      const dir = initTempRepo();
+      try {
+        execFileSync("git", ["checkout", "-b", "feat/drop-col"], { cwd: dir, stdio: "ignore" });
+        const committedMig = path.join(dir, "prisma/migrations/20261208000001_add/migration.sql");
+        fs.mkdirSync(path.dirname(committedMig), { recursive: true });
+        fs.writeFileSync(committedMig, 'DROP TABLE "Legacy";\n');
+        execFileSync("git", ["add", "."], { cwd: dir, stdio: "ignore" });
+        execFileSync("git", ["commit", "-m", "add migration"], { cwd: dir, stdio: "ignore" });
+
+        const untrackedMig = path.join(dir, "prisma/migrations/20261208000002_local/migration.sql");
+        fs.mkdirSync(path.dirname(untrackedMig), { recursive: true });
+        fs.writeFileSync(untrackedMig, 'CREATE TABLE "Safe" ("id" TEXT);\n');
+
+        const files = getChangedMigrationFiles("main", dir);
+        expect(files).toEqual([
+          "prisma/migrations/20261208000001_add/migration.sql",
+          "prisma/migrations/20261208000002_local/migration.sql",
+        ]);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("throws an explicit error instead of silently passing when the base ref does not exist", () => {
+      const dir = initTempRepo();
+      try {
+        expect(() => getChangedMigrationFiles("origin/nonexistent-ref", dir)).toThrow(
+          /fetch-depth: 0/,
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 
