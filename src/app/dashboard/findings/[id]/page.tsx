@@ -38,6 +38,8 @@ import { TimeAgo } from "@/components/time-ago";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
+import { decryptFinding } from "@/lib/security/finding-encryption";
+import { maskFindingText } from "@/lib/armor/secret-masking";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +63,7 @@ export default async function FindingDetailPage({
       ? rawReturnTo
       : "/dashboard/findings";
 
-  const finding = await prisma.finding.findFirst({
+  const rawFinding = await prisma.finding.findFirst({
     where: {
       id,
       scanResult: {
@@ -83,9 +85,16 @@ export default async function FindingDetailPage({
     },
   });
 
-  if (!finding) {
+  if (!rawFinding) {
     notFound();
   }
+
+  // Decrypt if stored encrypted at rest (#2016) and redact any secret values on the server
+  // before serializing props into Client Components (#2599).
+  const finding = decryptFinding(rawFinding);
+  const safeCodeSnippet = finding.codeSnippet ? maskFindingText(finding.codeSnippet) : null;
+  const safeExplanation = finding.explanation ? maskFindingText(finding.explanation) : null;
+  const safeRemediation = finding.remediation ? maskFindingText(finding.remediation) : null;
 
   const repo = finding.scanResult.pullRequest.repository;
   const triage = await prisma.findingTriage.findUnique({
@@ -151,7 +160,7 @@ export default async function FindingDetailPage({
   });
 
   // Fetch reviewer discussion notes
-  const notes = await prisma.findingNote.findMany({
+  const rawNotes = await prisma.findingNote.findMany({
     where: { findingId: finding.id },
     orderBy: { createdAt: "asc" },
     include: {
@@ -166,6 +175,17 @@ export default async function FindingDetailPage({
       },
     },
   });
+  const notes = rawNotes.map((n: any) => ({
+    ...n,
+    text: typeof n.text === "string" ? maskFindingText(n.text) : n.text,
+  }));
+  const safeTriageNote = triage?.note ? maskFindingText(triage.note) : "";
+  const safeRotationNote = triage?.rotationNote ? maskFindingText(triage.rotationNote) : null;
+  const scanHeadSha = (finding.scanResult as { headSha?: string | null }).headSha ?? null;
+  const scanId =
+    (finding as { scanResultId?: string | null }).scanResultId ??
+    (finding.scanResult as { id?: string | null }).id ??
+    null;
 
   const isAdmin = session.user.roles?.includes("ADMIN") ?? false;
 
@@ -320,6 +340,18 @@ export default async function FindingDetailPage({
                       ? "Default Branch (Baseline)"
                       : `PR #${prNumber}`}
                 </Link>
+                {scanId && (
+                  <>
+                    <span>•</span>
+                    <Link
+                      href={`/dashboard/scans/${scanId}`}
+                      className="hover:text-primary transition-colors hover:underline"
+                      data-testid="finding-scan-link"
+                    >
+                      {scanHeadSha ? `Scan ${scanHeadSha.slice(0, 7)}` : "View Scan"}
+                    </Link>
+                  </>
+                )}
                 <span>•</span>
                 <span className="flex items-center gap-1">
                   <FileCode className="w-3 h-3" />
@@ -367,7 +399,7 @@ export default async function FindingDetailPage({
             findingId={finding.id}
             initialSeverity={finding.severity}
             initialTriageStatus={(triage?.status as TriageStatus) ?? "OPEN"}
-            initialNote={triage?.note ?? ""}
+            initialNote={safeTriageNote}
           />
 
           {rotationState && (
@@ -378,7 +410,7 @@ export default async function FindingDetailPage({
               canTriage={canConfirmRotation}
               confirmedAt={triage?.rotationConfirmedAt?.toISOString() ?? null}
               confirmedBy={rotationConfirmedBy}
-              note={triage?.rotationNote ?? null}
+              note={safeRotationNote}
             />
           )}
 
@@ -419,7 +451,7 @@ export default async function FindingDetailPage({
                   )}
                 </h4>
                 <CodeContextViewer
-                  codeSnippet={finding.codeSnippet}
+                  codeSnippet={safeCodeSnippet}
                   lineStart={finding.lineStart}
                   lineEnd={finding.lineEnd}
                   fileLocation={finding.fileLocation}
@@ -428,12 +460,12 @@ export default async function FindingDetailPage({
 
               {/* Right Column: Suggested Fix / Remediation Guidance with Copy Button */}
               <div className="space-y-6">
-                <RemediationGuidanceCard remediation={finding.remediation} />
+                <RemediationGuidanceCard remediation={safeRemediation} />
 
                 {/* AI Security Explanation */}
                 <StreamingExplanation
                   findingId={finding.id}
-                  storedExplanation={finding.explanation || "No explanation provided."}
+                  storedExplanation={safeExplanation || "No explanation provided."}
                 />
               </div>
             </div>
@@ -494,8 +526,11 @@ export default async function FindingDetailPage({
                       </div>
                       <div className="flex items-center gap-2 text-muted-foreground text-[11px]">
                         {metadata.note && (
-                          <span className="italic max-w-xs truncate" title={metadata.note}>
-                            &ldquo;{metadata.note}&rdquo;
+                          <span
+                            className="italic max-w-xs truncate"
+                            title={maskFindingText(metadata.note)}
+                          >
+                            &ldquo;{maskFindingText(metadata.note)}&rdquo;
                           </span>
                         )}
                         <span>by {log.user?.name || log.user?.email || "System"}</span>

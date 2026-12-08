@@ -123,6 +123,29 @@ describe("FindingsClient Component (#633)", () => {
     expect(link2).toHaveAttribute("href", "/dashboard/findings/f-2");
   });
 
+  it("masks secret tokens inside expanded finding snippets (#2599)", () => {
+    const rawSecret = "sk-ant-api03-abcdef1234567890abcdef12345678901234";
+    render(
+      <FindingsClient
+        {...defaultProps}
+        findings={[
+          {
+            ...mockFindings[0],
+            codeSnippet: `const key = "${rawSecret}";`,
+          },
+        ]}
+        total={1}
+      />,
+    );
+
+    const trigger = screen.getByText("src/config/keys.ts").closest("button");
+    expect(trigger).not.toBeNull();
+    fireEvent.click(trigger!);
+
+    expect(document.body.textContent).not.toContain(rawSecret);
+    expect(document.body.textContent).toContain("REDACTED");
+  });
+
   it("renders empty state when findings array is empty", () => {
     render(
       <FindingsClient
