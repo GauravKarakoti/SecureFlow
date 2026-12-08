@@ -7,21 +7,27 @@ import {
 } from "./baseline";
 import { resetBaselineRerunRateLimitForTest } from "@/lib/baseline/rate-limit";
 
-const { mockAuth, mockPrisma, mockRevalidatePath, mockExecuteBaselineScan } = vi.hoisted(() => ({
-  mockAuth: vi.fn(),
-  mockPrisma: {
-    repository: {
-      findFirst: vi.fn(),
-      findUnique: vi.fn(),
-      findMany: vi.fn(),
-      update: vi.fn(),
+const { mockAuth, mockPrisma, mockRevalidatePath, mockExecuteBaselineScan, mockHeaders } =
+  vi.hoisted(() => ({
+    mockAuth: vi.fn(),
+    mockPrisma: {
+      repository: {
+        findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        findMany: vi.fn(),
+        update: vi.fn(),
+      },
+      auditLog: {
+        create: vi.fn(),
+      },
     },
-    auditLog: {
-      create: vi.fn(),
-    },
-  },
-  mockRevalidatePath: vi.fn(),
-  mockExecuteBaselineScan: vi.fn(),
+    mockRevalidatePath: vi.fn(),
+    mockExecuteBaselineScan: vi.fn(),
+    mockHeaders: vi.fn(async () => new Headers()),
+  }));
+
+vi.mock("next/headers", () => ({
+  headers: mockHeaders,
 }));
 
 vi.mock("@/auth", () => ({
@@ -48,6 +54,7 @@ describe("Baseline Actions (#2011)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetBaselineRerunRateLimitForTest();
+    mockHeaders.mockResolvedValue(new Headers());
   });
 
   describe("updateRepositoryBaselineConfig", () => {
@@ -246,6 +253,28 @@ describe("Baseline Actions (#2011)", () => {
         }),
       );
       expect(mockExecuteBaselineScan).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("cross-origin Server Action guard (#2604)", () => {
+    it("rejects state-changing baseline server actions invoked from a cross-origin request", async () => {
+      mockAuth.mockResolvedValue({ user: { id: "user-1" } });
+      mockHeaders.mockResolvedValue(
+        new Headers({
+          host: "app.secureflow.dev",
+          origin: "https://evil.example",
+          "sec-fetch-site": "cross-site",
+        }),
+      );
+
+      await expect(updateRepositoryBaselineConfig("repo-1", { enabled: false })).rejects.toThrow(
+        /cross-origin server action/i,
+      );
+      await expect(triggerRepositoryBaselineScan("repo-1", { force: true })).rejects.toThrow(
+        /cross-origin server action/i,
+      );
+      expect(mockPrisma.repository.update).not.toHaveBeenCalled();
+      expect(mockExecuteBaselineScan).not.toHaveBeenCalled();
     });
   });
 });

@@ -5,6 +5,7 @@ import { getApiRateLimiter } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/client-ip";
 import { classifyApiPath, rateLimitHeaders } from "@/lib/api-rate-limit-policy";
 import { applySecurityHeaders, securityHeaderOptionsFromEnv } from "@/lib/security-headers";
+import { verifySameOriginRequest } from "@/lib/security/csrf";
 import { isMockAuthEnabled } from "@/lib/mock-auth";
 
 const { auth } = NextAuth(authConfig);
@@ -45,6 +46,21 @@ export default auth(async function middleware(
   },
 ) {
   const token = request.auth;
+
+  // 0. Cross-origin CSRF protection for mutating API routes and Server Actions (#2604).
+  // Safe methods (`GET`, `HEAD`, `OPTIONS`) pass through unaffected.
+  const csrfCheck = verifySameOriginRequest(request);
+  if (!csrfCheck.allowed) {
+    return secured(
+      NextResponse.json(
+        {
+          error: "Forbidden",
+          message: "Cross-origin state-changing requests are not allowed",
+        },
+        { status: 403 },
+      ),
+    );
+  }
 
   // 1. DoS protection on /api, by class rather than one global bucket (#644).
   //
