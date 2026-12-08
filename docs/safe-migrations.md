@@ -4,7 +4,34 @@
 
 Database migrations in production require extreme care. Unsafe DDL operations such as dropping tables, dropping columns, altering column types directly, or renaming tables/columns can cause immediate outages, locks, or irreversible data loss during rolling deployments.
 
-SecureFlow enforces automated migration safety checks in CI (`npm run db:check-migration-safety`).
+SecureFlow enforces two automated database migration checks in CI (`prisma-drift-check` in `.github/workflows/ci.yml`):
+
+1. **Schema Drift Detection** (`npm run db:check-drift`): runs `prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code` against a **throwaway PostgreSQL 16 service** (`SHADOW_DATABASE_URL`) and fails CI whenever `prisma/schema.prisma` and `prisma/migrations/` are out of sync.
+2. **Destructive Migration Safety** (`npm run db:check-migration-safety`): inspects newly added or modified `prisma/migrations/*/migration.sql` files for destructive operations unless explicitly approved with a marker comment.
+
+---
+
+## 🔍 Schema Drift Detection (Throwaway Postgres)
+
+When `prisma/schema.prisma` is modified without generating a matching migration, schema drift occurs and deployments can fail at apply time.
+
+In CI, the `prisma-drift-check` job:
+
+- Boots a throwaway `postgres:16` service container (`secureflow`) and creates an isolated shadow database (`secureflow_shadow`) pointed to by `SHADOW_DATABASE_URL` (wired into `prisma.config.ts`).
+- Runs `npm run db:check-drift`, which executes `prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code`.
+- Fails the build if exit code `2` (schema drift) or non-zero error status is returned.
+
+To check for drift locally (with `DATABASE_URL` and a separate `SHADOW_DATABASE_URL` configured):
+
+```bash
+npm run db:check-drift
+```
+
+If drift is reported, generate and commit the missing migration before pushing:
+
+```bash
+npx prisma migrate dev --name <describe_change>
+```
 
 ---
 
