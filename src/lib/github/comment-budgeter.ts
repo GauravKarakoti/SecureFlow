@@ -1,5 +1,6 @@
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { severityRank } from "@/lib/severity";
+import { sanitizeModelCommentMarkdown } from "./sanitize-comment-markdown";
 
 export const GITHUB_MAX_COMMENT_CHARS = 65_535;
 export const SAFE_COMMENT_MAX_BYTES = 64_000;
@@ -99,10 +100,12 @@ export function renderSeverityGroupedComment(
     const f = sorted[i]!;
     const sev = String(f.severity || "MEDIUM").toUpperCase();
     const loc = f.lineStart ? `${f.fileLocation}:${f.lineStart}` : f.fileLocation;
-    const summary = maskFindingText(f.title || f.description || "Security finding").slice(0, 140);
+    const summary = sanitizeModelCommentMarkdown(
+      maskFindingText(f.title || f.description || "Security finding"),
+    ).slice(0, 140);
     const cweTag = f.cwe ? ` (${f.cwe})` : "";
     const rem = f.remediation
-      ? `\n<details><summary>Remediation</summary>\n\n${maskFindingText(f.remediation)}\n\n</details>\n`
+      ? `\n<details><summary>Remediation</summary>\n\n${sanitizeModelCommentMarkdown(maskFindingText(f.remediation))}\n\n</details>\n`
       : "";
     const block = `- **${sev}**${cweTag} \`${loc}\`: ${summary}${rem}\n`;
 

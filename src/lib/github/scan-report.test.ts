@@ -613,6 +613,51 @@ describe("critical finding attention mentions (#2497)", () => {
   });
 });
 
+describe("sanitizing LLM-generated PR comment text (#2587)", () => {
+  it("disarms @user/@org/team mentions, drops raw HTML and non-https links while preserving markdown lists and inline code", () => {
+    const body = renderScanReportSummary({
+      findings: [
+        finding({
+          type: "XSS @evil-ping <script>alert(1)</script>",
+          explanation: [
+            "Payload from diff pings @alice and @acme/security-team.",
+            "<script>fetch('https://evil.test')</script><img src=x onerror=alert(1)>",
+            "Bad link: [click](javascript:alert(1)) or [http](http://insecure.example.com)",
+          ].join("\n"),
+          remediation: [
+            "- Replace `dangerouslySetInnerHTML` with escaped text",
+            "- See [OWASP](https://owasp.org/XSS) or notify @bob and @org/reviewers",
+            "</details><iframe src='https://evil.test'></iframe>",
+          ].join("\n"),
+          patchNote: "Do not ping @charlie or inject <img src=x onerror=alert(1)>.",
+          helpUrl: "javascript:alert(1)",
+        }),
+      ],
+      totalFindings: 1,
+      inlineCount: 0,
+    });
+
+    expect(body).not.toContain("@alice");
+    expect(body).not.toContain("@acme/security-team");
+    expect(body).not.toContain("@bob");
+    expect(body).not.toContain("@org/reviewers");
+    expect(body).not.toContain("@charlie");
+    expect(body).not.toContain("@evil-ping");
+    expect(body).toContain("@\u200Balice");
+    expect(body).toContain("@\u200Bacme/security-team");
+    expect(body).not.toMatch(/<script/i);
+    expect(body).not.toMatch(/<img/i);
+    expect(body).not.toMatch(/<iframe/i);
+    expect(body).not.toMatch(/javascript:/i);
+    expect(body).not.toContain("http://insecure.example.com");
+    expect(body).toContain("- Replace `dangerouslySetInnerHTML` with escaped text");
+    expect(body).toContain("[OWASP](https://owasp.org/XSS)");
+    // Wrapper <details> around remediation suggestions stays intact
+    expect(body).toContain("<details>\n<summary><b>🛠️ View Remediation Suggestions</b></summary>");
+    expect(body.match(/<\/details>/g)).toHaveLength(1);
+  });
+});
+
 describe("PR comment size budget, safe margin, and severity-prioritized truncation (#2588)", () => {
   it("keeps below-limit comments untouched without any truncation notice", () => {
     const items = [

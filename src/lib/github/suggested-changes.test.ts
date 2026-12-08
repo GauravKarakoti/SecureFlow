@@ -840,5 +840,31 @@ describe("GitHub Suggested Changes (#2005)", () => {
       };
       expect(extractSuggestedReplacement(redactedCandidateFinding)).toBeNull();
     });
+
+    it("sanitizes @mentions, raw HTML, and non-https links in inline comment narratives and remediations (#2587)", () => {
+      const finding: EnrichedScanFinding = {
+        type: "XSS @attacker",
+        severity: "HIGH",
+        description: "Fallback description",
+        fileLocation: "src/view.tsx",
+        lineStart: 12,
+        codeSnippet: "el.innerHTML = input;",
+        explanation:
+          "Mentions @alice and @org/appsec with <script>alert(1)</script> and [evil](javascript:alert(1)).",
+        remediation:
+          "- Use `textContent` instead of `innerHTML`\n- Check [MDN](https://developer.mozilla.org/) (not http://bad.example.com or @bob)",
+      };
+
+      const body = formatInlineCommentBody(finding, null);
+      expect(body).not.toContain("@attacker");
+      expect(body).not.toContain("@alice");
+      expect(body).not.toContain("@org/appsec");
+      expect(body).not.toContain("@bob");
+      expect(body).not.toMatch(/<script/i);
+      expect(body).not.toMatch(/javascript:/i);
+      expect(body).not.toContain("http://bad.example.com");
+      expect(body).toContain("- Use `textContent` instead of `innerHTML`");
+      expect(body).toContain("[MDN](https://developer.mozilla.org/)");
+    });
   });
 });
