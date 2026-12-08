@@ -26,6 +26,7 @@ import StreamingExplanation from "@/components/streaming-explanation";
 import CodeContextViewer from "@/components/findings/code-context-viewer";
 import RemediationGuidanceCard from "@/components/findings/remediation-guidance-card";
 import ShareFindingButton from "@/components/findings/share-finding-button";
+import CopyFindingSummaryButton from "@/components/findings/copy-finding-summary-button";
 import FindingActions from "./finding-actions";
 import { RotationConfirmation } from "./rotation-confirmation";
 import { getRotationState } from "@/lib/findings/secret-rotation";
@@ -208,6 +209,9 @@ export default async function FindingDetailPage({
     policyName: finding.scanResult.policyDecision,
   });
 
+  const complianceTags = (finding as { complianceTags?: string[] }).complianceTags;
+  const preset = extractPresetFromComplianceTags(complianceTags);
+
   return (
     <div className="container mx-auto py-8 px-4 max-w-5xl space-y-6">
       {/* Navigation header */}
@@ -377,6 +381,22 @@ export default async function FindingDetailPage({
                 )}
               </div>
             </div>
+            <div className="shrink-0">
+              <CopyFindingSummaryButton
+                finding={{
+                  type: finding.type,
+                  severity: finding.severity,
+                  fileLocation: finding.fileLocation,
+                  lineStart: finding.lineStart,
+                  lineEnd: finding.lineEnd,
+                  remediation: safeRemediation,
+                  codeSnippet: safeCodeSnippet,
+                  cwe: finding.cwe,
+                  presetName: preset?.presetName ?? null,
+                  complianceTags,
+                }}
+              />
+            </div>
           </div>
         </CardHeader>
 
@@ -496,6 +516,7 @@ export default async function FindingDetailPage({
               <div className="space-y-2">
                 {auditLogs.map((log: any) => {
                   const metadata = (log.metadata as Record<string, any>) || {};
+
                   return (
                     <div
                       key={log.id}

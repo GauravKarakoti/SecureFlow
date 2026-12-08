@@ -3,7 +3,7 @@
  */
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import React from "react";
 import FindingsClient from "./findings-client";
 
@@ -335,5 +335,40 @@ describe("FindingsClient Component (#633)", () => {
 
     const skeletonRows = screen.getAllByTestId("finding-skeleton-row");
     expect(skeletonRows.length).toBeGreaterThan(0);
+  });
+
+  it("copies plain-text finding summary from finding card without code snippet by default (#2589)", async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      render(<FindingsClient {...defaultProps} findings={[mockFindings[0]]} total={1} />);
+
+      const copyBtn = screen.getByRole("button", {
+        name: "Copy summary for SECRET in src/config/keys.ts",
+      });
+      fireEvent.click(copyBtn);
+
+      await waitFor(() => {
+        expect(screen.getByText("Copied")).toBeInTheDocument();
+      });
+
+      const copiedText = writeText.mock.calls[0]?.[0] as string;
+      expect(copiedText).toContain("Policy: SECRET");
+      expect(copiedText).toContain("File: src/config/keys.ts");
+      expect(copiedText).toContain("Severity: CRITICAL");
+      expect(copiedText).toContain("Remediation: Rotate key.");
+      expect(copiedText).not.toContain("API_SECRET = '123'");
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(navigator, "clipboard", originalDescriptor);
+      } else {
+        delete (navigator as { clipboard?: unknown }).clipboard;
+      }
+    }
   });
 });
