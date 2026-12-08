@@ -25,4 +25,26 @@ export default defineConfig([
       "@typescript-eslint/no-explicit-any": "warn",
     },
   },
+  {
+    files: [
+      "src/lib/**/*.{ts,tsx}",
+      "src/app/api/**/*.{ts,tsx}",
+      "src/ai/**/*.{ts,tsx}",
+      "src/auth*.ts",
+      "src/app/**/actions.ts",
+    ],
+    ignores: ["**/*.test.*", "**/*.spec.*", "src/lib/logger.ts", "src/lib/armor/__fixtures__/**"],
+    rules: {
+      // Structured logger (`@/lib/logger`) must be used instead of console.log in server code (#2595).
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.object.name='console'][callee.property.name='log']",
+          message: "Use `logger` from `@/lib/logger` instead of `console.log` in server code.",
+        },
+      ],
+      // Discourage remaining raw console.* usage in server code (#2595).
+      "no-console": "warn",
+    },
+  },
 ]);

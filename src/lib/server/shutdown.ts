@@ -7,6 +7,7 @@ import {
 } from "@/lib/queue/in-flight-scans";
 import { isWorkerShuttingDown } from "@/lib/queue/shutdown";
 import { env } from "@/lib/env";
+import { logger } from "@/lib/logger";
 
 export const DEFAULT_SERVER_SHUTDOWN_TIMEOUT_MS = 25_000;
 export const DEFAULT_WEBHOOK_RETRY_AFTER_SECONDS = "30";
@@ -159,7 +160,7 @@ export function handleServerShutdown(
 
   const runShutdown = async (): Promise<ServerShutdownResult> => {
     const initialCount = getInFlightScanCount();
-    console.warn(
+    logger.warn(
       `[ServerShutdown] Received ${signal}. Rejecting new webhooks with 503 and waiting up to ${timeoutMs}ms for ${initialCount} running scan(s) to finish...`,
     );
 
@@ -167,7 +168,7 @@ export function handleServerShutdown(
       try {
         await options.onBeforeDrain();
       } catch (err) {
-        console.error("[ServerShutdown] Error in onBeforeDrain hook:", err);
+        logger.error("[ServerShutdown] Error in onBeforeDrain hook", { error: err });
       }
     }
 
@@ -177,7 +178,7 @@ export function handleServerShutdown(
 
     if (timedOut && remaining > 0) {
       const failureReason = `SecureFlow server received ${signal} and could not finish the scan within the ${timeoutMs}ms shutdown grace period. Please retry or re-run checks.`;
-      console.error(
+      logger.error(
         `[ServerShutdown] Grace period (${timeoutMs}ms) expired with ${remaining} unfinished scan(s). Marking Check Runs and ScanJobs as failed...`,
       );
       await handleInterruptedScans(failureReason, {
@@ -188,7 +189,7 @@ export function handleServerShutdown(
         db: options.db,
       });
     } else {
-      console.log(
+      logger.info(
         "[ServerShutdown] All running scans finished cleanly within the shutdown grace period.",
       );
     }
@@ -197,14 +198,14 @@ export function handleServerShutdown(
       try {
         await options.closeServer();
       } catch (err) {
-        console.error("[ServerShutdown] Error closing HTTP server:", err);
+        logger.error("[ServerShutdown] Error closing HTTP server", { error: err });
       }
     }
 
     try {
       await closeQueueRedis();
     } catch (err) {
-      console.error("[ServerShutdown] Error closing queue Redis:", err);
+      logger.error("[ServerShutdown] Error closing queue Redis", { error: err });
     }
 
     const result: ServerShutdownResult = {

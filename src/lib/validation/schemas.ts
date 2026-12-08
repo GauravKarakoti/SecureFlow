@@ -251,6 +251,7 @@ export const auditLogQuerySchema = z
     action: z.string().trim().min(1).max(100).optional(),
     decision: z.string().trim().min(1).max(64).optional(),
     search: z.string().trim().min(1).max(200).optional(),
+    mergedCritical: z.enum(["0", "1", "true", "false"]).optional(),
   })
   .strict();
 

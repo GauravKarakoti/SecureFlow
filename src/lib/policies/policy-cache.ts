@@ -28,6 +28,7 @@
 
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/redis";
+import { resolveEffectivePolicySeverity } from "@/lib/policies/severity-override";
 
 /** TTL for cached policy lists. 5 minutes balances freshness and DB load. */
 export const POLICY_CACHE_TTL_SECONDS = 300;
@@ -69,6 +70,8 @@ export interface CachedPolicy {
   name: string;
   description: string;
   severity: string;
+  defaultSeverity?: string;
+  severityOverride?: string | null;
   action: string;
   rules: unknown;
   isDefault: boolean;
@@ -144,22 +147,29 @@ export async function fetchPoliciesFromDb(userId: string): Promise<CachedPolicy[
     prisma.userPolicyToggle.findMany({ where: { userId } }),
   ]);
 
-  const toggleMap = new Map(userToggles.map((t: any) => [t.policyTemplateId, t.isActive]));
+  const toggleMap = new Map<string, any>(userToggles.map((t: any) => [t.policyTemplateId, t]));
 
   return templates
-    .filter((template: any) =>
-      toggleMap.has(template.id) ? toggleMap.get(template.id) : template.isDefault,
-    )
-    .map((template: any) => ({
-      id: template.id,
-      name: template.name,
-      description: template.description,
-      severity: template.severity,
-      action: template.action,
-      rules: template.rules,
-      isDefault: template.isDefault,
-      isActive: true,
-    }));
+    .filter((template: any) => {
+      const toggle = toggleMap.get(template.id);
+      return toggle ? toggle.isActive : template.isDefault;
+    })
+    .map((template: any) => {
+      const toggle = toggleMap.get(template.id);
+      const severityOverride = toggle?.severityOverride ?? null;
+      return {
+        id: template.id,
+        name: template.name,
+        description: template.description,
+        severity: resolveEffectivePolicySeverity(template.severity, severityOverride),
+        defaultSeverity: template.severity,
+        severityOverride,
+        action: template.action,
+        rules: template.rules,
+        isDefault: template.isDefault,
+        isActive: true,
+      };
+    });
 }
 
 /**

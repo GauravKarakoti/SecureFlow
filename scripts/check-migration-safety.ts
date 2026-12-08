@@ -1,4 +1,4 @@
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,98 +48,185 @@ export function extractApprovalReason(sql: string): string | null {
   return reason.length > 0 ? reason : null;
 }
 
+interface ParsedSqlStatement {
+  text: string;
+  lineNumber: number;
+}
+
 /**
- * Scans SQL string line-by-line for destructive statements.
- * Ignores comments and non-destructive statements.
+ * Strips SQL comments and masks string / dollar-quoted literals while preserving line numbers,
+ * then splits into individual semicolon-terminated statements.
  */
-export function scanSqlForDestructiveOperations(sql: string): DestructiveStatement[] {
-  const destructiveStatements: DestructiveStatement[] = [];
-  const lines = sql.split(/\r?\n/);
+function splitSqlStatements(sql: string): ParsedSqlStatement[] {
+  const statements: ParsedSqlStatement[] = [];
+  let current = "";
+  let statementLine = 1;
+  let hasNonWhitespace = false;
+  let line = 1;
+  let i = 0;
 
-  let inBlockComment = false;
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    const next = sql[i + 1];
 
-  for (let i = 0; i < lines.length; i++) {
-    let line = lines[i]!;
-    const lineNumber = i + 1;
+    // Single-line comment: -- ...
+    if (ch === "-" && next === "-") {
+      i += 2;
+      while (i < sql.length && sql[i] !== "\n") {
+        i++;
+      }
+      if (hasNonWhitespace) current += " ";
+      continue;
+    }
 
-    // Handle block comments /* ... */
-    if (inBlockComment) {
-      const endCommentIdx = line.indexOf("*/");
-      if (endCommentIdx !== -1) {
-        line = line.slice(endCommentIdx + 2);
-        inBlockComment = false;
-      } else {
+    // Block comment: /* ... */
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < sql.length && !(sql[i] === "*" && sql[i + 1] === "/")) {
+        if (sql[i] === "\n") line++;
+        i++;
+      }
+      if (i < sql.length) i += 2;
+      if (hasNonWhitespace) current += " ";
+      continue;
+    }
+
+    // Single-quoted string literal: '...' (supporting '' escapes)
+    if (ch === "'") {
+      if (!hasNonWhitespace) {
+        statementLine = line;
+        hasNonWhitespace = true;
+      }
+      current += "''";
+      i++;
+      while (i < sql.length) {
+        if (sql[i] === "'" && sql[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        if (sql[i] === "'") {
+          i++;
+          break;
+        }
+        if (sql[i] === "\n") line++;
+        i++;
+      }
+      continue;
+    }
+
+    // Dollar-quoted literal: $tag$...$tag$
+    if (ch === "$") {
+      const rest = sql.slice(i);
+      const tagMatch = rest.match(/^\$([A-Za-z_][A-Za-z0-9_]*)?\$/);
+      if (tagMatch) {
+        const tag = tagMatch[0];
+        if (!hasNonWhitespace) {
+          statementLine = line;
+          hasNonWhitespace = true;
+        }
+        current += "''";
+        i += tag.length;
+        const closeIdx = sql.indexOf(tag, i);
+        const endPos = closeIdx === -1 ? sql.length : closeIdx;
+        for (let k = i; k < endPos; k++) {
+          if (sql[k] === "\n") line++;
+        }
+        i = closeIdx === -1 ? sql.length : closeIdx + tag.length;
         continue;
       }
     }
 
-    // Check for start of block comment
-    while (line.includes("/*")) {
-      const startIdx = line.indexOf("/*");
-      const endIdx = line.indexOf("*/", startIdx + 2);
-      if (endIdx !== -1) {
-        line = line.slice(0, startIdx) + " " + line.slice(endIdx + 2);
-      } else {
-        line = line.slice(0, startIdx);
-        inBlockComment = true;
-        break;
+    if (ch === ";") {
+      const trimmed = current.replace(/\s+/g, " ").trim();
+      if (trimmed.length > 0) {
+        statements.push({ text: trimmed, lineNumber: statementLine });
       }
+      current = "";
+      hasNonWhitespace = false;
+      i++;
+      continue;
     }
 
-    // Strip line comments (-- ...)
-    const lineCommentIdx = line.indexOf("--");
-    if (lineCommentIdx !== -1) {
-      line = line.slice(0, lineCommentIdx);
+    if (ch === "\n") {
+      line++;
+      if (hasNonWhitespace) current += " ";
+      i++;
+      continue;
     }
 
-    const trimmed = line.trim();
-    if (!trimmed) continue;
+    if (/\s/.test(ch)) {
+      if (hasNonWhitespace) current += " ";
+      i++;
+      continue;
+    }
 
+    if (!hasNonWhitespace) {
+      statementLine = line;
+      hasNonWhitespace = true;
+    }
+    current += ch;
+    i++;
+  }
+
+  const trailing = current.replace(/\s+/g, " ").trim();
+  if (trailing.length > 0) {
+    statements.push({ text: trailing, lineNumber: statementLine });
+  }
+
+  return statements;
+}
+
+/**
+ * Scans SQL string statement-by-statement (including multi-line DDL) for destructive operations.
+ * Ignores comments, string literals, and non-destructive statements.
+ */
+export function scanSqlForDestructiveOperations(sql: string): DestructiveStatement[] {
+  const destructiveStatements: DestructiveStatement[] = [];
+  const statements = splitSqlStatements(sql);
+
+  for (const { text, lineNumber } of statements) {
     // 1. DROP TABLE
-    if (/\bDROP\s+TABLE\b/i.test(trimmed)) {
+    if (/\bDROP\s+TABLE\b/i.test(text)) {
       destructiveStatements.push({
         type: "DROP TABLE",
-        statement: trimmed,
+        statement: text,
         lineNumber,
       });
-      continue;
     }
 
     // 2. DROP COLUMN
-    if (/\bDROP\s+COLUMN\b/i.test(trimmed)) {
+    if (/\bDROP\s+COLUMN\b/i.test(text)) {
       destructiveStatements.push({
         type: "DROP COLUMN",
-        statement: trimmed,
+        statement: text,
         lineNumber,
       });
-      continue;
     }
 
-    // 3. ALTER COLUMN ... TYPE / ALTER TABLE ... ALTER COLUMN ... TYPE
+    // 3. ALTER COLUMN ... TYPE / SET DATA TYPE (avoid matching column named "type")
     if (
-      /\bALTER\s+COLUMN\b[\s\S]*?\b(?:SET\s+DATA\s+)?TYPE\b/i.test(trimmed) ||
-      /\bALTER\s+TABLE\b[\s\S]*?\bALTER\s+COLUMN\b[\s\S]*?\b(?:SET\s+DATA\s+)?TYPE\b/i.test(trimmed)
+      /\bALTER\s+COLUMN\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\s+(?:SET\s+DATA\s+)?TYPE\b/i.test(
+        text,
+      )
     ) {
       destructiveStatements.push({
         type: "ALTER COLUMN TYPE",
-        statement: trimmed,
+        statement: text,
         lineNumber,
       });
-      continue;
     }
 
     // 4. Renames (RENAME COLUMN, RENAME TO)
     if (
-      /\bRENAME\s+COLUMN\b/i.test(trimmed) ||
-      /\bRENAME\s+TO\b/i.test(trimmed) ||
-      /\bALTER\s+TABLE\b[\s\S]*?\bRENAME\b/i.test(trimmed)
+      /\bRENAME\s+COLUMN\b/i.test(text) ||
+      /\bRENAME\s+TO\b/i.test(text) ||
+      /\bALTER\s+TABLE\b[\s\S]*?\bRENAME\b/i.test(text)
     ) {
       destructiveStatements.push({
         type: "RENAME",
-        statement: trimmed,
+        statement: text,
         lineNumber,
       });
-      continue;
     }
   }
 
@@ -194,30 +281,60 @@ export function findMigrationFiles(
   return files.sort();
 }
 
+function runGitLines(args: string[], cwd: string): string[] {
+  const output = execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  return output
+    .split(/\r?\n/)
+    .map((f) => f.trim())
+    .filter(Boolean);
+}
+
 /**
- * Gets newly added or modified migration.sql files from git diff against base branch.
+ * Gets newly added or modified migration.sql files from git diff against base branch
+ * (plus any uncommitted/untracked local migration files).
  */
 export function getChangedMigrationFiles(
   baseBranch = "origin/main",
   cwd = process.cwd(),
 ): string[] {
+  const candidates = new Set<string>();
+
   try {
-    const output = execSync(`git diff --name-only ${baseBranch}...HEAD`, {
+    for (const file of runGitLines(
+      ["diff", "--name-only", "--diff-filter=AMR", `${baseBranch}...HEAD`],
       cwd,
-      encoding: "utf8",
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-
-    const changed = output
-      .split(/\r?\n/)
-      .map((f) => f.trim())
-      .filter((f) => f.includes("prisma/migrations") && f.endsWith("migration.sql"))
-      .filter((f) => fs.existsSync(path.join(cwd, f)));
-
-    return changed;
-  } catch {
-    return [];
+    )) {
+      candidates.add(file);
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Failed to diff Prisma migrations against "${baseBranch}". Ensure the base ref is fetched (e.g. actions/checkout with fetch-depth: 0). Details: ${message}`,
+    );
   }
+
+  // Also include local working-tree modifications or untracked migrations during local runs
+  for (const args of [
+    ["diff", "--name-only", "--diff-filter=AMR", "HEAD", "--", "prisma/migrations"],
+    ["ls-files", "--others", "--exclude-standard", "--", "prisma/migrations"],
+  ]) {
+    try {
+      for (const file of runGitLines(args, cwd)) {
+        candidates.add(file);
+      }
+    } catch {
+      // Ignore if repo has no commits yet
+    }
+  }
+
+  return Array.from(candidates)
+    .filter((f) => f.includes("prisma/migrations") && f.endsWith("migration.sql"))
+    .filter((f) => fs.existsSync(path.join(cwd, f)))
+    .sort();
 }
 
 export function runMigrationSafetyCheck(

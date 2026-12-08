@@ -325,6 +325,9 @@ export function formatInlineCommentBody(
 
   if (suggestion) {
     body += `**Suggested Fix:**\n${formatSuggestionBlock(suggestion)}\n\n`;
+    if (anyFinding.aiPatchSuggested === true) {
+      body += `_AI-generated suggestion. Review it before you commit it; SecureFlow never applies it for you._\n\n`;
+    }
   } else if (finding.remediation) {
     const sanitizedRemediation = finding.remediation
       .replace(/```suggestion\r?\n/gi, "```\n")

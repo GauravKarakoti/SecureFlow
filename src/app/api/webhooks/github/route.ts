@@ -29,6 +29,11 @@ import prisma from "@/lib/prisma";
 import { withSpan, injectTraceContext } from "@/lib/tracing";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
 import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
+import {
+  clearArchivedPullRequest,
+  markPullRequestArchived,
+} from "@/lib/github/pull-request-archive";
+import { isMergedPayload } from "@/lib/github/pull-request-facts";
 import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
 import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
 import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
@@ -89,7 +94,6 @@ export async function handleBranchProtectionMutation(
   const log = correlationId ? logger.child({ correlationId }) : logger;
 
   const msg = `[SECURITY_GOVERNANCE] Branch protection rule '${ruleName}' was ${action} on repo ${repoName}.`;
-  console.warn(msg);
   log.warn(msg, { ruleName, action, repoName, correlationId });
   // Hook up secondary administrative logging mechanisms or compliance monitoring flags here
 }
@@ -196,7 +200,6 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     );
     if (!signatureHex) {
       const msg = `[SECURITY_WARNING] GitHub webhook rejected: Missing or invalid x-hub-signature-256 header (delivery: ${deliveryId})`;
-      console.warn(msg);
       log.warn(msg);
       await recordWebhookDelivery({
         deliveryId,
@@ -270,7 +273,6 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
 
     if (!matchedSecret) {
       const msg = `[SECURITY_WARNING] GitHub webhook rejected: Invalid signature for delivery ${deliveryId}`;
-      console.warn(msg);
       log.warn(msg);
       await recordWebhookDelivery({
         deliveryId,
@@ -300,7 +302,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     // cannot poison keys. Repeat deliveries return 200 without enqueuing a scan (#1534).
     const dedup = await claimPersistentWebhookDelivery(deliveryId, { db: prisma as any });
     if (dedup.isDuplicate) {
-      console.warn(`[WEBHOOK_DEDUPE] Duplicate GitHub webhook delivery ignored: ${deliveryId}`);
+      log.warn(`[WEBHOOK_DEDUPE] Duplicate GitHub webhook delivery ignored: ${deliveryId}`);
       await recordWebhookDelivery({
         deliveryId,
         eventType: eventHeader,
@@ -578,7 +580,22 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
           action,
         )
       ) {
+        if (action === "reopened") {
+          await clearArchivedPullRequest(repo.full_name, pr.number);
+        }
         await recordLatestPullRequestHead(repo.full_name, pr.number, pr.head.sha);
+      }
+      if (
+        event === "pull_request" &&
+        action === "closed" &&
+        repo?.full_name &&
+        typeof pr?.number === "number"
+      ) {
+        await markPullRequestArchived(
+          repo.full_name,
+          pr.number,
+          isMergedPayload(pr) ? "MERGED" : "CLOSED",
+        );
       }
     }
 
@@ -642,8 +659,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       log.info(`Successfully enqueued webhook job for delivery ${deliveryId}`);
     } catch (error: any) {
       const errMsg = `[DLQ_FALLBACK] BullMQ enqueue failed for delivery ${deliveryId}. Routing to Dead Letter Queue...`;
-      console.error(errMsg, error);
-      log.error(errMsg, { error: error?.message });
+      log.error(errMsg, { error: error?.message ?? String(error) });
 
       if (process.env.WEBHOOK_USE_AFTER_HOOK === "true") {
         const nextAfter = (nextServer as { after?: (cb: () => Promise<void> | void) => void })
@@ -675,12 +691,10 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
           },
         });
         const dlqMsg = `[DLQ_FALLBACK] Successfully routed delivery ${deliveryId} to Database DLQ.`;
-        console.log(dlqMsg);
         log.info(dlqMsg);
       } catch (dbError: any) {
         const dbErrMsg = `[DLQ_FALLBACK] CRITICAL: Failed to save to Database DLQ for delivery ${deliveryId}`;
-        console.error(dbErrMsg, dbError);
-        log.error(dbErrMsg, { error: dbError?.message });
+        log.error(dbErrMsg, { error: dbError?.message ?? String(dbError) });
         await releaseWebhookDelivery(deliveryId, { db: prisma as any });
       }
     }

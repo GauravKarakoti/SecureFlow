@@ -8,17 +8,23 @@ import React from "react";
 import OnboardingChecklist, { ONBOARDING_DISMISS_KEY } from "./onboarding-checklist";
 import type { OnboardingStatus } from "@/lib/actions/onboarding";
 
-const { sendTestWebhookEventMock, toastSuccessMock, toastErrorMock, toastInfoMock } = vi.hoisted(
-  () => ({
-    sendTestWebhookEventMock: vi.fn(),
-    toastSuccessMock: vi.fn(),
-    toastErrorMock: vi.fn(),
-    toastInfoMock: vi.fn(),
-  }),
-);
+const {
+  sendTestWebhookEventMock,
+  dismissOnboardingChecklistMock,
+  toastSuccessMock,
+  toastErrorMock,
+  toastInfoMock,
+} = vi.hoisted(() => ({
+  sendTestWebhookEventMock: vi.fn(),
+  dismissOnboardingChecklistMock: vi.fn(async () => ({ ok: true })),
+  toastSuccessMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+  toastInfoMock: vi.fn(),
+}));
 
 vi.mock("@/lib/actions/onboarding", () => ({
   sendTestWebhookEvent: sendTestWebhookEventMock,
+  dismissOnboardingChecklist: dismissOnboardingChecklistMock,
 }));
 
 vi.mock("sonner", () => ({
@@ -131,7 +137,7 @@ describe("OnboardingChecklist component (#1787)", () => {
   });
 
   describe("Dismissal behavior", () => {
-    it("dismisses when X button is clicked and stores preference in localStorage", () => {
+    it("dismisses when X button is clicked, persists via server action, and stores localStorage fallback", () => {
       render(<OnboardingChecklist status={emptyStatus} />);
 
       const dismissBtn = screen.getByLabelText("Dismiss checklist");
@@ -139,7 +145,17 @@ describe("OnboardingChecklist component (#1787)", () => {
 
       expect(screen.queryByTestId("onboarding-checklist")).not.toBeInTheDocument();
       expect(window.localStorage.getItem(ONBOARDING_DISMISS_KEY)).toBe("true");
+      expect(dismissOnboardingChecklistMock).toHaveBeenCalledTimes(1);
       expect(toastInfoMock).toHaveBeenCalledWith("Onboarding checklist dismissed.");
+    });
+
+    it("hides immediately when status.dismissed is true even without localStorage", () => {
+      const { container } = render(
+        <OnboardingChecklist status={{ ...partialStatus, dismissed: true }} />,
+      );
+
+      expect(container.firstChild).toBeNull();
+      expect(screen.queryByTestId("onboarding-checklist")).not.toBeInTheDocument();
     });
 
     it("respects existing dismissal preference from localStorage on mount", () => {
@@ -255,6 +271,44 @@ describe("OnboardingChecklist component (#1787)", () => {
       expect(
         screen.getByText("Excess granted: administration:write, secrets:read"),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe("Step links and progression states (#2598)", () => {
+    it("links every pending step to the right destination page or documentation route", () => {
+      render(<OnboardingChecklist status={emptyStatus} githubAppUrl="/setup" />);
+
+      const hrefs = screen
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href"))
+        .filter((h): h is string => Boolean(h));
+
+      expect(hrefs).toContain("/setup");
+      expect(hrefs).toContain("/dashboard/repositories?connect=true");
+      expect(hrefs).toContain("/admin/webhooks");
+      expect(hrefs).toContain("/docs#getting-started");
+      expect(hrefs).toContain("/dashboard/policies");
+      expect(hrefs).toContain("/docs#security-overview");
+      expect(hrefs).toContain("/dashboard/findings");
+      expect(hrefs).toContain("/docs#scanning");
+      expect(hrefs.some((h) => h.includes("runbook.md"))).toBe(false);
+    });
+
+    it("shows 4 of 5 complete when only first PR scan remains", () => {
+      const awaitingScanStatus: OnboardingStatus = {
+        appInstalled: true,
+        repoConnected: true,
+        webhookReceived: true,
+        policyEnabled: true,
+        firstScanCompleted: false,
+        allComplete: false,
+      };
+
+      render(<OnboardingChecklist status={awaitingScanStatus} />);
+
+      expect(screen.getByText("4 of 5 Complete")).toBeInTheDocument();
+      expect(screen.getAllByText("✓ Done")).toHaveLength(4);
+      expect(screen.getAllByText("Pending")).toHaveLength(1);
     });
   });
 });
