@@ -97,6 +97,10 @@ import {
   resolveSuggestionsConfig,
 } from "@/lib/github/suggested-changes";
 import {
+  attachAiPatchSuggestions,
+  resolveAiPatchSuggestionsConfig,
+} from "@/lib/github/ai-patch-suggestions";
+import {
   buildSarifDocument,
   pullRequestRef,
   uploadSarifAnalysis,
@@ -1804,8 +1808,30 @@ export async function runPullRequestScan({
       // rest fall back into the summary body so nothing is ever lost.
       // Incorporates GitHub ```suggestion blocks when enabled for the repository (#2005).
       const suggestionsConfig = resolveSuggestionsConfig(gateConfig);
+      // Opt-in (SECUREFLOW_AI_PATCH_SUGGESTIONS=true): a few AI patches, capped per run, can
+      // replace the remediation-text suggestion. Off by default; failures change nothing (#1709).
+      let findingsForInline: typeof enrichedFindings = enrichedFindings;
+      const aiPatchConfig = resolveAiPatchSuggestionsConfig();
+      if (suggestionsConfig.enabled && aiPatchConfig.enabled) {
+        const aiPatches = await attachAiPatchSuggestions(enrichedFindings, {
+          config: aiPatchConfig,
+          maxSuggestions: suggestionsConfig.maxSuggestions,
+          commentableLinesByFile: commentableLines,
+          // Loaded lazily so the provider stack is only pulled in when the feature is on.
+          generate: async (input) =>
+            (await import("@/ai/flows/generate-remediation-patch")).generateRemediationPatchFlow(
+              input,
+            ),
+          beforeCall: assertExecution,
+          log: (message) => log.info(`[AI-PATCH] ${sanitize(message)}`),
+        });
+        findingsForInline = aiPatches.findings as typeof enrichedFindings;
+        log.info(
+          `[AI-PATCH] ${aiPatches.patchesAttached}/${aiPatches.callsMade} provider calls produced a suggestion`,
+        );
+      }
       const { inlineComments, summaryFindings } = buildInlineReviewComments(
-        enrichedFindings,
+        findingsForInline,
         commentableLines,
         { suggestionsConfig },
       );
