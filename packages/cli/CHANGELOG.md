@@ -1,5 +1,34 @@
 # secureflow-cli
 
+## 3.27.0
+
+### Minor Changes
+
+- cca3cc5: Add `secureflow remediate <finding-id>`, which shows an AI-generated fix as a diff and changes nothing by default. `--apply` is an explicit opt-in that runs `git apply --check` and then `git apply`; patches are rejected unless they touch one existing in-repo file, avoid sensitive paths, stay within 5 hunks and 60 changed lines, and add nothing that looks like a secret. Generated code is never executed (#1709).
+- 7e72248: Update `.devcontainer` to auto-start the dev server cleanly on container boot via `postStartCommand` (`.devcontainer/start-dev.sh`), ensure `packages/cli` dependencies and build are installed in `post-create.sh`, validate `.env.example`-derived no-secret configuration cleanly at boot, and document Dev Container / Codespaces usage in `README.md` (#2593).
+- 82ad021: Add a markdown-triggered documentation link checker workflow (`.github/workflows/docs-links.yml`), ignore/retry config (`.github/link-check-ignore.json`), and `CONTRIBUTING.md` guidelines, and fix broken internal references in `README.md`, `docs/api.md`, and `docs/threat-model.md` (#2591).
+- 3e79ac7: Add an accessible Copy Summary button on finding cards (`CopyFindingSummaryButton`) with screen-reader `role="status"` announcements, opt-in code snippet inclusion (excluded by default), and a `document.execCommand("copy")` fallback when the Clipboard API is unavailable (#2589).
+- 538b01b: Persist onboarding checklist dismissal per user (`User.onboardingDismissed`) with a dedicated Prisma migration and `dismissOnboardingChecklist` server action, replace the broken `/docs/runbook.md` route and `/setup` repository action link with valid destination routes (`/dashboard/repositories?connect=true`, `/docs#getting-started`, `/docs#security-overview`, `/docs#scanning`), and expand onboarding state/link tests (#2598).
+- f34513b: Allow users to override and reset the effective severity of built-in and custom policies per user/organization, apply overridden severities in PR blocking and severity counts, and record override/reset changes in Vault Logs (#2603).
+- 852aff0: Harden policy versioning, two-version text & metadata diffs, and non-destructive rollback with Vault Logs: snapshot pre-edit state when unversioned templates are edited, always tag restored versions as `RESTORE`, fix `PolicyHistoryModal` auto-loading on open and two-version comparison selectors, improve `computeTextDiff` with LCS line alignment, and expand edit/diff/rollback tests (#2600).
+- 0b5c25d: Archive PR scan results (`ScanResult.archivedAt`) and block further PR comments or Check Run updates when a pull request is closed or merged, record a tamper-evident Vault Logs entry (`MERGED_WITH_CRITICAL_FINDINGS`) with commit SHA when merged with open CRITICAL findings, and surface a dashboard filter and report in Overview & Vault Logs (#2605).
+- 3e8f7b5: Enforce a 1,536-byte safety margin (`SAFE_PR_COMMENT_BYTES = 64,000`) under GitHub's 65,536-byte PR comment limit, sort findings so `CRITICAL` and `HIGH` are retained first when truncating, measure exact final UTF-8 bytes including the omission notice, and include a dashboard link in truncation notices (#2588).
+- cc58f0f: Paginate pull request file retrieval up to GitHub's 3,000-file PR files API limit, retry transient pagination failures before surfacing errors, and clearly mark Check Run summaries and PR comments as partial scans when the limit is hit (#2596).
+- 080411f: Add a Conventional Commits PR title GitHub Actions check backed by `.github/conventional-commits.json` and `scripts/validate-pr-title.mjs`, accept Dependabot PRs, and document the rule in `CONTRIBUTING.md` (#2592).
+- 2372feb: Add dedicated per-repository overview page (`/dashboard/repositories/[id]`) displaying recent scans, findings by severity, most triggered policies, and open versus fixed counts with repository access scoping and empty states for unscanned repositories (#2601).
+- d350821: Sanitize LLM-generated PR comment and inline review comment strings before rendering (`sanitizeModelCommentMarkdown`) so `@user` and `@org/team` mentions are disarmed, raw HTML tags/scripts are removed, only `https://` links are allowed, and normal Markdown lists and inline code continue rendering cleanly (#2587).
+- fef400e: Add per-user `preferredTimezone` setting (defaulting to browser timezone), propagate it via `TimezoneProvider` to the shared `<TimeAgo />` component with explicit timezone tooltips and keyboard focus support, and unify remaining scan/delivery timestamps onto `<TimeAgo />` (#2590).
+- 8a31178: Enforce structured logging across server modules (`@/lib/logger`) with ESLint `console.log` / `no-console` rules and extend log redaction to cover diff content, source snippets, and sensitive HTTP headers (#2595).
+- f341617: Harden boot-time environment validation in `src/lib/env.ts` with grouped missing/malformed error reporting, PostgreSQL URI checks, secret redaction, generated environment documentation (`docs/environment-variables.md`), and `.env.example` synchronization checks (#2594).
+- c92d6cb: Add deterministic light and dark compressed Playwright visual regression baselines for Mission Control, Findings, Defense Strategy, and Vault Logs (`e2e/__screenshots__/` via `scripts/compress-screenshots.mjs`), trigger `.github/workflows/visual-regression.yml` automatically on UI PRs with diff-report artifact uploads, and document the baseline update workflow in `CONTRIBUTING.md` (#2606).
+
+### Patch Changes
+
+- 97ac4ba: Harden production session cookie defaults (`Secure`, `HttpOnly`, `SameSite=Lax`) and add cross-origin CSRF protection in edge middleware and server actions with regression tests (#2604).
+- 9dc42b4: Harden `/dashboard/findings/[id]` and findings table secret redaction: decrypt encrypted findings at rest on `[id]/page.tsx`, apply server-side `maskFindingText` before serializing snippets/explanations/remediation/notes/audit trails into Client Components, copy only masked snippets in `CodeContextViewer`, render parent scan links on detail pages, and add regression tests (#2599).
+- 77370aa: Document same-repo vs. fork pull request behavior in `docs/fork-pull-requests.md`, prevent external fork PR senders from claiming unlinked base repositories via lazy-linking in `worker.ts`, reinforce the `UNTRUSTED DATA BOUNDARY` rule in the LLM scanner prompt, and add sanitized fork PR webhook fixture and test suites (`pull_request.fork.opened.json`, `worker.fork-pr.test.ts`) (#2597).
+- 1454f4e: Harden Prisma schema drift and destructive migration CI checks against a throwaway PostgreSQL shadow database: wire `SHADOW_DATABASE_URL` into `prisma.config.ts`, fetch full history in `prisma-drift-check`, detect multi-line destructive DDL statements reliably without silent git-diff skips, and document schema drift & migration safety rules in `docs/safe-migrations.md` and `CONTRIBUTING.md` (#2602).
+
 ## 3.26.0
 
 ### Minor Changes
