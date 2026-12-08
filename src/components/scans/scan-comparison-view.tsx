@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SeverityBadge } from "@/components/ui/severity-badge";
+import { useTimezone } from "@/components/timezone-provider";
 import {
   type ScanComparisonResult,
   type ScanFindingItem,
@@ -51,13 +52,20 @@ function formatSha(sha?: string | null): string {
   return sha.slice(0, 7);
 }
 
-function formatScanLabel(scan: ScanOption, index: number, total: number): string {
+function formatScanLabel(
+  scan: ScanOption,
+  index: number,
+  total: number,
+  timeZone?: string,
+): string {
   const sha = formatSha(scan.headSha);
   const date = new Date(scan.createdAt).toLocaleString(undefined, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    ...(timeZone ? { timeZone } : {}),
+    timeZoneName: "short",
   });
   const tag = index === 0 ? " (Latest)" : index === 1 ? " (Previous)" : "";
   const findingsLabel =
@@ -71,6 +79,7 @@ export function ScanComparisonView({
   scans,
   pullRequestInfo,
 }: ScanComparisonViewProps) {
+  const { effectiveTimezone } = useTimezone();
   const defaultTargetId = scans[0]?.id || "";
   const defaultBaseId = scans[1]?.id || scans[0]?.id || "";
 
@@ -175,7 +184,7 @@ export function ScanComparisonView({
               >
                 {scans.map((s, idx) => (
                   <option key={`base-${s.id}`} value={s.id}>
-                    {formatScanLabel(s, idx, scans.length)}
+                    {formatScanLabel(s, idx, scans.length, effectiveTimezone)}
                   </option>
                 ))}
               </select>
@@ -199,7 +208,7 @@ export function ScanComparisonView({
               >
                 {scans.map((s, idx) => (
                   <option key={`target-${s.id}`} value={s.id}>
-                    {formatScanLabel(s, idx, scans.length)}
+                    {formatScanLabel(s, idx, scans.length, effectiveTimezone)}
                   </option>
                 ))}
               </select>

@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { SecurityGradeBadge } from "@/components/repositories/security-grade-badge";
 import { TrendSparkline } from "@/components/repositories/trend-sparkline";
+import { TimeAgo } from "@/components/time-ago";
 import { SECURITY_GRADE_FORMULA_DOCS } from "@/lib/repositories/security-grade";
 import { formatScanDuration } from "@/lib/scans/telemetry";
 import type { RepositoryDetailData } from "@/lib/repositories/types";
@@ -101,9 +102,14 @@ export default function RepositoryDetailClient({ overview }: RepositoryDetailCli
             <SecurityGradeBadge grade={grade} breakdown={breakdown} size="lg" />
           </div>
           <p className="text-xs font-mono text-muted-foreground">
-            {hasAnyScans && repository.lastScanAt
-              ? `Last scanned ${new Date(repository.lastScanAt).toLocaleString()} · ${totalScans} total scan${totalScans === 1 ? "" : "s"}`
-              : "Never scanned — open a pull request or run a scan to populate repository statistics."}
+            {hasAnyScans && repository.lastScanAt ? (
+              <>
+                Last scanned <TimeAgo date={repository.lastScanAt} /> · {totalScans} total scan
+                {totalScans === 1 ? "" : "s"}
+              </>
+            ) : (
+              "Never scanned — open a pull request or run a scan to populate repository statistics."
+            )}
           </p>
         </div>
 
@@ -372,7 +378,7 @@ export default function RepositoryDetailClient({ overview }: RepositoryDetailCli
                               <GitCommit className="w-3 h-3" />
                               {scan.headSha ? scan.headSha.slice(0, 7) : "unknown"}
                             </span>
-                            <span>{new Date(scan.createdAt).toLocaleString()}</span>
+                            <TimeAgo date={scan.createdAt} />
                             {scan.durationMs !== null && (
                               <span>{formatScanDuration(scan.durationMs)}</span>
                             )}
