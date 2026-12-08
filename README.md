@@ -39,6 +39,7 @@ Featured in Nexus Spring of Code
 - [🧾 AI Assistance & Third-Party Credits](#-ai-assistance--third-party-credits)
 - [📁 Project Structure](#-project-structure)
 - [🚀 Joining the Resistance (Getting Started)](#-joining-the-resistance-getting-started)
+  - [GitHub Codespaces & Dev Container (Zero-Setup)](#github-codespaces--dev-container-zero-setup)
   - [Prerequisites](#prerequisites)
   - [1. Fork, Clone & Install Dependencies](#1-fork-clone--install-dependencies)
   - [2. Environment Variables (Mock Mode vs. Full Setup)](#2-environment-variables-mock-mode-vs-full-setup)
@@ -398,6 +399,22 @@ SecureFlow/
 ---
 
 ## 🚀 Joining the Resistance (Getting Started)
+
+### GitHub Codespaces & Dev Container (Zero-Setup)
+
+The fastest way to run SecureFlow without installing Node.js, PostgreSQL, or Redis locally is the repository's `.devcontainer` setup (`mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm` + `postgres:16-alpine` + `redis:7-alpine`):
+
+1. **GitHub Codespaces**: Click **Code -> Codespaces -> Create codespace on main** (or [Open in GitHub Codespaces](https://codespaces.new/GauravKarakoti/SecureFlow)).
+2. **VS Code locally**: Install the [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) extension, open the repo, and run **Dev Containers: Reopen in Container**.
+
+What happens automatically during setup (`.devcontainer/post-create.sh` and `.devcontainer/start-dev.sh`):
+
+- **Safe `.env` defaults without real secrets**: Copies `.env.example` to `.env`, wires `DATABASE_URL`, `DATABASE_POOL_URL`, and `REDIS_URL` to the bundled `db` and `redis` services, removes unused empty URL overrides, and enables `NEXT_PUBLIC_MOCK_AUTH=true`, `ALLOW_MOCK_AUTH=true`, and `MOCK_LLM=true` so everything boots cleanly with placeholder credentials.
+- **Dependencies & CLI package**: Installs all root and workspace packages (`npm ci --legacy-peer-deps`), ensures `packages/cli` dependencies are installed, and builds `packages/cli` (`npm run cli:build`).
+- **Database migrations**: Generates the Prisma client and runs `npx prisma migrate deploy` once PostgreSQL is healthy.
+- **Auto-started dev server & port forwarding**: Starts `npm run dev` on port `9002` (logs at `/tmp/secureflow-dev.log`) and forwards ports `9002` (Web Dashboard preview), `5432` (PostgreSQL), and `6379` (Redis).
+
+> Want to test real GitHub webhooks or live LLM inference inside the devcontainer later? Replace the placeholder keys in `.env` and set `NEXT_PUBLIC_MOCK_AUTH="false"`, `ALLOW_MOCK_AUTH="false"`, and `MOCK_LLM="false"`, then restart the server (`npm run dev`).
 
 ### Prerequisites
 
