@@ -513,6 +513,9 @@ export function PolicyCard({
         policyName={title}
         currentDescription={description}
         currentSeverity={effectiveSeverity}
+        currentAction={action}
+        currentHelpUrl={effectiveHelpUrl}
+        currentGuidance={effectiveGuidance}
         isOpen={isHistoryOpen}
         onClose={() => setIsHistoryOpen(false)}
       />

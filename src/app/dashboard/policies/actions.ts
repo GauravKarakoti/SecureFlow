@@ -439,14 +439,37 @@ export async function editPolicy(input: unknown): Promise<EditPolicyResult> {
         throw new Error("POLICY_NOT_FOUND");
       }
 
-      // Determine next version number for this template
+      // Determine next version number for this template. If an older/seeded template has no
+      // version history yet, preserve the pre-edit snapshot as version 1 before saving the edit.
       const latestVersion = await tx.policyVersion.findFirst({
         where: { policyTemplateId: templateId },
         orderBy: { versionNumber: "desc" },
         select: { versionNumber: true },
       });
 
-      const nextVersionNumber = (latestVersion?.versionNumber ?? 0) + 1;
+      let nextVersionNumber = (latestVersion?.versionNumber ?? 0) + 1;
+
+      if (!latestVersion) {
+        await tx.policyVersion.create({
+          data: {
+            policyTemplateId: templateId,
+            userId,
+            versionNumber: 1,
+            name: template.name,
+            description: template.description,
+            severity: template.severity as any,
+            action: template.action,
+            rules: template.rules,
+            ...(template.helpUrl !== undefined ? { helpUrl: template.helpUrl } : {}),
+            ...(template.guidance !== undefined ? { guidance: template.guidance } : {}),
+            changeType: "BASELINE",
+          },
+        });
+        nextVersionNumber = 2;
+      }
+
+      const resolvedHelpUrl = helpUrl !== undefined ? helpUrl : template.helpUrl;
+      const resolvedGuidance = guidance !== undefined ? guidance : template.guidance;
 
       // Update the template
       await tx.policyTemplate.update({
@@ -460,7 +483,7 @@ export async function editPolicy(input: unknown): Promise<EditPolicyResult> {
         },
       });
 
-      // Record immutable version
+      // Record immutable edit version
       await tx.policyVersion.create({
         data: {
           policyTemplateId: templateId,
@@ -471,8 +494,9 @@ export async function editPolicy(input: unknown): Promise<EditPolicyResult> {
           severity: severity as any,
           action: action || template.action,
           rules: template.rules,
-          helpUrl: helpUrl !== undefined ? helpUrl : template.helpUrl,
-          guidance: guidance !== undefined ? guidance : template.guidance,
+          ...(resolvedHelpUrl !== undefined ? { helpUrl: resolvedHelpUrl } : {}),
+          ...(resolvedGuidance !== undefined ? { guidance: resolvedGuidance } : {}),
+          changeType: "EDIT",
         },
       });
 
@@ -595,8 +619,8 @@ export async function rollbackPolicy(input: unknown): Promise<RollbackPolicyResu
           severity: targetVersion.severity,
           action: targetVersion.action,
           rules: targetVersion.rules,
-          helpUrl: targetVersion.helpUrl,
-          guidance: targetVersion.guidance,
+          ...(targetVersion.helpUrl !== undefined ? { helpUrl: targetVersion.helpUrl } : {}),
+          ...(targetVersion.guidance !== undefined ? { guidance: targetVersion.guidance } : {}),
         },
       });
 
@@ -614,8 +638,9 @@ export async function rollbackPolicy(input: unknown): Promise<RollbackPolicyResu
           ...(targetVersion.helpUrl !== undefined ? { helpUrl: targetVersion.helpUrl } : {}),
           ...(targetVersion.guidance !== undefined ? { guidance: targetVersion.guidance } : {}),
           ...(typeof targetVersion.isActive === "boolean"
-            ? { isActive: targetVersion.isActive, changeType: "RESTORE" }
+            ? { isActive: targetVersion.isActive }
             : {}),
+          changeType: "RESTORE",
         },
       });
 
@@ -686,7 +711,8 @@ export async function getPolicyVersions(templateId: string) {
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
-  if (!can(session.user, null, "policies:read")) {
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:read")) {
     throw new Error("Permission denied: You do not have permission to view policy versions.");
   }
   const userId = session.user.id;
