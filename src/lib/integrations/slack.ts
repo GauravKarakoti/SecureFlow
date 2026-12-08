@@ -24,6 +24,7 @@ import {
   isAtLeast,
   severityBadge,
   type Severity,
+  type StoredSeverity,
 } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { getGitHubWebUrl } from "@/lib/github/app-auth";
@@ -51,7 +52,7 @@ const FINDING_SEPARATOR = "\n\n";
 /** The minimal finding shape the alert needs. */
 export interface AlertFinding {
   type: string;
-  severity: Severity;
+  severity: Severity | StoredSeverity;
   fileLocation: string;
   /** Human-readable summary; the masked explanation is preferred over the raw description. */
   description?: string | null;

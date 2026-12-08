@@ -12,7 +12,7 @@
 
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/queue/redis";
-import { countBySeverity, type Severity } from "@/lib/severity";
+import { countBySeverity, type Severity, type StoredSeverity } from "@/lib/severity";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { getGitHubWebUrl } from "@/lib/github/app-auth";
 import { sendSlackAlert, type SlackMessage } from "./slack";
@@ -22,7 +22,7 @@ export const NOTIFICATION_DEDUPE_TTL_SECONDS = 86_400; // 24 hours
 export const NOTIFICATION_DEDUPE_PREFIX = "notification:scan:blocked:";
 
 export interface BlockedScanFinding {
-  severity: Severity;
+  severity: Severity | StoredSeverity;
   type?: string;
 }
 

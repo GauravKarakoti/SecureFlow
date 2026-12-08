@@ -224,10 +224,11 @@ model PolicyTemplate {
 }
 
 model UserPolicyToggle {
-  id               String  @id @default(cuid())
+  id               String           @id @default(cuid())
   userId           String
   policyTemplateId String
-  isActive         Boolean @default(true)
+  isActive         Boolean          @default(true)
+  severityOverride FindingSeverity?
 
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   template  PolicyTemplate @relation(fields: [policyTemplateId], references: [id], onDelete: Cascade)
