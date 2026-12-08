@@ -31,6 +31,7 @@ import { findingAgeDays, isFindingOverdue, AGE_TARGETS } from "@/lib/findings/ag
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { decryptFinding } from "@/lib/security/finding-encryption";
+import { maskFindingText } from "@/lib/armor/secret-masking";
 import { getRotationState, type RotationState } from "@/lib/findings/secret-rotation";
 
 /**
@@ -356,9 +357,9 @@ export async function getUserFindings(
       language: detectFileLanguage(finding.fileLocation).language,
       lineStart: finding.lineStart ?? null,
       lineEnd: finding.lineEnd ?? null,
-      codeSnippet: finding.codeSnippet ?? null,
-      explanation: finding.explanation ?? null,
-      remediation: finding.remediation ?? null,
+      codeSnippet: finding.codeSnippet ? maskFindingText(finding.codeSnippet) : null,
+      explanation: finding.explanation ? maskFindingText(finding.explanation) : null,
+      remediation: finding.remediation ? maskFindingText(finding.remediation) : null,
       promptInjectionSuspected: Boolean(finding.promptInjectionSuspected),
       fingerprint: finding.fingerprint,
       createdAt: finding.createdAt,
@@ -366,7 +367,7 @@ export async function getUserFindings(
       repositoryFullName: pullRequest.repository?.fullName ?? "",
       pullRequestNumber: pullRequest.prNumber,
       triageStatus,
-      triageNote: triage?.note ?? null,
+      triageNote: triage?.note ? maskFindingText(triage.note) : null,
       triageReason: triage?.dismissalReason ?? null,
       triageExpiresAt: triage?.expiresAt ?? null,
       resolvedAt: triage?.resolvedAt ?? null,
@@ -377,7 +378,7 @@ export async function getUserFindings(
       lastSeenAt: triage?.lastSeenAt ?? null,
       rotationConfirmedAt: triage?.rotationConfirmedAt ?? null,
       rotationConfirmedById: triage?.rotationConfirmedById ?? null,
-      rotationNote: triage?.rotationNote ?? null,
+      rotationNote: triage?.rotationNote ? maskFindingText(triage.rotationNote) : null,
       rotationState: getRotationState({
         type: finding.type,
         status: triageStatus,

@@ -335,4 +335,25 @@ describe("fetchPoliciesFromDb", () => {
 
     expect(result.every((p) => p.isActive === true)).toBe(true);
   });
+
+  it("applies per-user severityOverride over template severity and falls back to default when null (#2603)", async () => {
+    mockFindManyToggles.mockResolvedValue([
+      { policyTemplateId: "tpl-1", isActive: true, severityOverride: "INFO" },
+      { policyTemplateId: "tpl-2", isActive: true, severityOverride: null },
+    ]);
+
+    const result = await fetchPoliciesFromDb("user-1");
+    const byId = new Map(result.map((p) => [p.id, p]));
+
+    expect(byId.get("tpl-1")).toMatchObject({
+      severity: "INFO",
+      defaultSeverity: "CRITICAL",
+      severityOverride: "INFO",
+    });
+    expect(byId.get("tpl-2")).toMatchObject({
+      severity: "HIGH",
+      defaultSeverity: "HIGH",
+      severityOverride: null,
+    });
+  });
 });

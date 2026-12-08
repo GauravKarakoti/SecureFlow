@@ -533,6 +533,36 @@ describe("Batching annotations (Checks API limit of 50 per call)", () => {
     expect(callArg.output.summary).toContain("`src/slow.ts`: scan timeout budget of 120s exceeded");
     expect(callArg.output.summary).toContain("`src/large.ts`: oversized");
   });
+
+  it("states the scan is partial in Check Run summary when isPartial is true without unscannedFiles (#2596)", async () => {
+    const o = mk();
+    await postScanCheckRun(o, {
+      ...base,
+      decision: "PASS",
+      findingsCount: 0,
+      fileCount: 3000,
+      isPartial: true,
+      notice:
+        "⚠️ Partial scan: GitHub's Pull Request Files API returns at most 3,000 files per pull request. Only 3000 of 3450 changed files were analysed.",
+    });
+
+    const callArg = o.rest.checks.create.mock.calls[0][0];
+    expect(callArg.conclusion).toBe("neutral");
+    expect(callArg.output.title).toBe("Policy Decision: PARTIAL (0 issues in 3000 analyzed files)");
+    expect(callArg.output.summary).toContain("Partial scan");
+    expect(callArg.output.summary).toContain("3,000");
+
+    const oNoNotice = mk();
+    await postScanCheckRun(oNoNotice, {
+      ...base,
+      decision: "PASS",
+      findingsCount: 0,
+      fileCount: 3000,
+      isPartial: true,
+    });
+    const noNoticeArg = oNoNotice.rest.checks.create.mock.calls[0][0];
+    expect(noNoticeArg.output.summary).toContain("Partial Scan");
+  });
 });
 
 describe("postScanSkippedCheckRun (#1982)", () => {

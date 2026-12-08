@@ -182,4 +182,22 @@ describe("GET /api/audit", () => {
       }),
     );
   });
+
+  it("filters mergedCritical=1 to MERGED_WITH_CRITICAL_FINDINGS (#2605)", async () => {
+    auditLogFindMany.mockResolvedValue([]);
+    auditLogCount.mockResolvedValue(0);
+
+    const req = new Request("http://localhost:9002/api/audit?mergedCritical=1");
+    const res = await GET(req as any);
+    expect(res.status).toBe(200);
+
+    expect(auditLogFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: "user-123",
+          action: "MERGED_WITH_CRITICAL_FINDINGS",
+        }),
+      }),
+    );
+  });
 });

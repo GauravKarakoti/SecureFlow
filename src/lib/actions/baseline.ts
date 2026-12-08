@@ -13,6 +13,7 @@ import {
   type BaselineFrequency,
 } from "@/lib/baseline/baseline-scanner";
 import { checkAndConsumeBaselineRerunRateLimit } from "@/lib/baseline/rate-limit";
+import { assertSameOriginServerAction } from "@/lib/security/csrf";
 
 /**
  * Updates baseline scanning configuration for a repository.
@@ -25,6 +26,7 @@ export async function updateRepositoryBaselineConfig(
     fileLimit?: number;
   },
 ): Promise<{ ok: boolean; error?: string }> {
+  await assertSameOriginServerAction();
   const session = await auth();
   const userId = session?.user?.id;
 
@@ -88,6 +90,7 @@ export async function triggerRepositoryBaselineScan(
   repositoryId: string,
   options: { force?: boolean } = {},
 ): Promise<{ ok: boolean; scanResultId?: string; error?: string }> {
+  await assertSameOriginServerAction();
   const session = await auth();
   const userId = session?.user?.id;
 

@@ -10,6 +10,7 @@ import {
   History,
   Download,
   ShieldCheck,
+  ShieldAlert,
   Lock,
 } from "lucide-react";
 import {
@@ -52,6 +53,7 @@ import { useToast } from "@/hooks/use-toast";
 import { downloadCSV, downloadJSON, downloadCompliancePDF } from "@/lib/utils/exportCsv";
 
 const ALL = "ALL";
+const MERGED_CRITICAL_ACTION = "MERGED_WITH_CRITICAL_FINDINGS";
 
 export interface AuditLogInitialFilters {
   search?: string;
@@ -60,6 +62,7 @@ export interface AuditLogInitialFilters {
   dateFrom?: string;
   dateTo?: string;
   armoriqOnly?: boolean;
+  mergedCriticalOnly?: boolean;
   sort?: "newest" | "oldest";
   pageSize?: number;
   cursor?: string;
@@ -74,6 +77,7 @@ export function buildAuditExportHref(
     dateFrom?: string;
     dateTo?: string;
     armoriqOnly?: boolean;
+    mergedCriticalOnly?: boolean;
     sort?: "newest" | "oldest";
   },
   format: "csv" | "json" = "csv",
@@ -81,7 +85,11 @@ export function buildAuditExportHref(
   const params = new URLSearchParams();
   const trimmedSearch = filters.search?.trim();
   if (trimmedSearch) params.set("q", trimmedSearch);
-  if (filters.action && filters.action !== ALL) params.set("action", filters.action);
+  if (filters.mergedCriticalOnly) {
+    params.set("action", MERGED_CRITICAL_ACTION);
+  } else if (filters.action && filters.action !== ALL) {
+    params.set("action", filters.action);
+  }
   if (filters.decision && filters.decision !== ALL) params.set("decision", filters.decision);
   if (filters.dateFrom) params.set("from", filters.dateFrom);
   if (filters.dateTo) params.set("to", filters.dateTo);
@@ -121,6 +129,9 @@ export default function AuditLogTable({
   const [dateFrom, setDateFrom] = useState(initialFilters?.dateFrom ?? "");
   const [dateTo, setDateTo] = useState(initialFilters?.dateTo ?? "");
   const [armoriqOnly, setArmoriqOnly] = useState(initialFilters?.armoriqOnly ?? false);
+  const [mergedCriticalOnly, setMergedCriticalOnly] = useState(
+    initialFilters?.mergedCriticalOnly ?? false,
+  );
   const [sort, setSort] = useState<"newest" | "oldest">(initialFilters?.sort ?? "newest");
   const [pageSize, setPageSize] = useState<number>(defaultPageSize);
   const [cursor, setCursor] = useState<string | undefined>(initialFilters?.cursor);
@@ -140,6 +151,7 @@ export default function AuditLogTable({
     dateFrom !== "" ||
     dateTo !== "" ||
     armoriqOnly ||
+    mergedCriticalOnly ||
     sort !== "newest";
 
   const displayUser = (log: UserAuditLogRow) => (log.userId ? ownName : "System");
@@ -151,6 +163,7 @@ export default function AuditLogTable({
     dateFrom?: string;
     dateTo?: string;
     armoriqOnly?: boolean;
+    mergedCriticalOnly?: boolean;
     sort?: "newest" | "oldest";
     pageSize?: number;
     cursor?: string;
@@ -162,6 +175,10 @@ export default function AuditLogTable({
     const nextFrom = overrides.dateFrom !== undefined ? overrides.dateFrom : dateFrom;
     const nextTo = overrides.dateTo !== undefined ? overrides.dateTo : dateTo;
     const nextArmoriq = overrides.armoriqOnly !== undefined ? overrides.armoriqOnly : armoriqOnly;
+    const nextMergedCritical =
+      overrides.mergedCriticalOnly !== undefined
+        ? overrides.mergedCriticalOnly
+        : mergedCriticalOnly;
     const nextSort = overrides.sort !== undefined ? overrides.sort : sort;
     const nextPageSize = overrides.pageSize !== undefined ? overrides.pageSize : pageSize;
     const nextCursor = "cursor" in overrides ? overrides.cursor : cursor;
@@ -179,6 +196,7 @@ export default function AuditLogTable({
     setOrDelete("from", nextFrom || undefined);
     setOrDelete("to", nextTo || undefined);
     setOrDelete("armoriq", nextArmoriq ? "1" : undefined);
+    setOrDelete("mergedCritical", nextMergedCritical ? "1" : undefined);
     setOrDelete("sort", nextSort !== "newest" ? nextSort : undefined);
     setOrDelete(
       "pageSize",
@@ -205,6 +223,7 @@ export default function AuditLogTable({
     setDateFrom("");
     setDateTo("");
     setArmoriqOnly(false);
+    setMergedCriticalOnly(false);
     setSort("newest");
     setCursor(undefined);
     setCursorDir(undefined);
@@ -216,6 +235,7 @@ export default function AuditLogTable({
       dateFrom: "",
       dateTo: "",
       armoriqOnly: false,
+      mergedCriticalOnly: false,
       sort: "newest",
       cursor: undefined,
       cursorDir: undefined,
@@ -232,11 +252,12 @@ export default function AuditLogTable({
           dateFrom,
           dateTo,
           armoriqOnly,
+          mergedCriticalOnly,
           sort,
         },
         "csv",
       ),
-    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, sort],
+    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, mergedCriticalOnly, sort],
   );
 
   const jsonExportHref = useMemo(
@@ -249,11 +270,12 @@ export default function AuditLogTable({
           dateFrom,
           dateTo,
           armoriqOnly,
+          mergedCriticalOnly,
           sort,
         },
         "json",
       ),
-    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, sort],
+    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, mergedCriticalOnly, sort],
   );
 
   const exportLogs = async (
@@ -265,6 +287,7 @@ export default function AuditLogTable({
         action: actionFilter === ALL ? undefined : actionFilter,
         decision: decisionFilter === ALL ? undefined : decisionFilter,
         search: search.trim() ? search.trim() : undefined,
+        ...(mergedCriticalOnly ? { mergedCriticalOnly: true } : {}),
         startDate: dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined,
         endDate: dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined,
       });
@@ -518,6 +541,7 @@ export default function AuditLogTable({
           action: actionFilter === ALL ? undefined : actionFilter,
           decision: decisionFilter === ALL ? undefined : decisionFilter,
           search: search.trim() ? search.trim() : undefined,
+          ...(mergedCriticalOnly ? { mergedCriticalOnly: true } : {}),
           startDate: dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined,
           endDate: dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined,
           sort,
@@ -543,6 +567,7 @@ export default function AuditLogTable({
     dateFrom,
     dateTo,
     armoriqOnly,
+    mergedCriticalOnly,
     sort,
     pageSize,
     cursor,
@@ -629,7 +654,11 @@ export default function AuditLogTable({
             onClick={() => {
               const next = !armoriqOnly;
               setArmoriqOnly(next);
-              resetCursorAndSync({ armoriqOnly: next });
+              if (next) setMergedCriticalOnly(false);
+              resetCursorAndSync({
+                armoriqOnly: next,
+                ...(next ? { mergedCriticalOnly: false } : {}),
+              });
             }}
             className={`min-h-[44px] gap-1.5 shrink-0 ${
               armoriqOnly
@@ -640,6 +669,30 @@ export default function AuditLogTable({
           >
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             {armoriqOnly ? "ArmorIQ Active" : "ArmorIQ Traces"}
+          </Button>
+
+          <Button
+            variant={mergedCriticalOnly ? "default" : "outline"}
+            size="sm"
+            data-testid="filter-merged-critical-btn"
+            onClick={() => {
+              const next = !mergedCriticalOnly;
+              setMergedCriticalOnly(next);
+              if (next) setArmoriqOnly(false);
+              resetCursorAndSync({
+                mergedCriticalOnly: next,
+                ...(next ? { armoriqOnly: false } : {}),
+              });
+            }}
+            className={`min-h-[44px] gap-1.5 shrink-0 ${
+              mergedCriticalOnly
+                ? "bg-red-600 hover:bg-red-700 text-white border-red-500"
+                : "border-red-700/40 text-red-800 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300 hover:bg-red-500/10"
+            }`}
+            title="Filter pull requests merged while CRITICAL findings remained open"
+          >
+            <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+            {mergedCriticalOnly ? "Merged w/ Critical Active" : "Merged w/ Critical"}
           </Button>
 
           {/* Date range + "to" + Export */}
@@ -849,6 +902,76 @@ export default function AuditLogTable({
                             />
                           </TableCell>
                         </TableRow>
+
+                        {log.action === MERGED_CRITICAL_ACTION && (
+                          <TableRow className="border-b border-foreground/5 bg-red-950/[0.08]">
+                            <TableCell colSpan={5} className="py-3 px-4">
+                              <details
+                                open
+                                className="group rounded-xl border border-red-800/40 bg-muted/40 dark:bg-black/60 p-4 text-xs shadow-inner"
+                              >
+                                <summary className="cursor-pointer font-mono font-bold text-red-700 dark:text-red-400 flex items-center justify-between select-none rounded px-2 py-1">
+                                  <span className="flex items-center gap-2">
+                                    <ShieldAlert className="w-3.5 h-3.5 text-red-500" />
+                                    <span>
+                                      Critical Merge Report —{" "}
+                                      {typeof meta.criticalCount === "number"
+                                        ? `${meta.criticalCount} open CRITICAL finding${meta.criticalCount === 1 ? "" : "s"}`
+                                        : "Open CRITICAL findings"}
+                                    </span>
+                                  </span>
+                                  {meta.commitSha && (
+                                    <Badge
+                                      variant="outline"
+                                      className="font-mono text-[10px] border-red-700/40"
+                                      title={String(meta.commitSha)}
+                                    >
+                                      commit {String(meta.commitSha).slice(0, 7)}
+                                    </Badge>
+                                  )}
+                                </summary>
+                                <div className="mt-2.5 space-y-2 text-[11px] font-mono">
+                                  <div className="flex flex-wrap gap-4 text-muted-foreground">
+                                    {meta.commitSha && (
+                                      <span>
+                                        Commit SHA:{" "}
+                                        <code className="text-foreground">{meta.commitSha}</code>
+                                      </span>
+                                    )}
+                                    {meta.mergedBy && (
+                                      <span>
+                                        Merged by:{" "}
+                                        <span className="text-foreground">{meta.mergedBy}</span>
+                                      </span>
+                                    )}
+                                    {meta.pullRequestId && (
+                                      <a
+                                        href={`/dashboard/pull-requests/${meta.pullRequestId}`}
+                                        className="text-primary hover:underline"
+                                      >
+                                        Inspect PR #{meta.prNumber ?? ""} →
+                                      </a>
+                                    )}
+                                  </div>
+                                  {Array.isArray(meta.findings) && meta.findings.length > 0 && (
+                                    <ul className="space-y-1 pl-4 list-disc text-muted-foreground">
+                                      {meta.findings.slice(0, 5).map((f: any, idx: number) => (
+                                        <li key={f.id || idx}>
+                                          <span className="text-foreground font-semibold">
+                                            {f.title}
+                                          </span>{" "}
+                                          ({f.fileLocation}
+                                          {typeof f.lineStart === "number" ? `:${f.lineStart}` : ""}
+                                          )
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              </details>
+                            </TableCell>
+                          </TableRow>
+                        )}
 
                         {isArmorIQ && (
                           <TableRow className="border-b border-foreground/5 bg-emerald-950/[0.08]">

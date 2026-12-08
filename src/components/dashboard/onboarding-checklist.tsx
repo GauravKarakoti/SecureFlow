@@ -18,7 +18,11 @@ import {
   Sparkles,
   AlertCircle,
 } from "lucide-react";
-import { sendTestWebhookEvent, type OnboardingStatus } from "@/lib/actions/onboarding";
+import {
+  dismissOnboardingChecklist,
+  sendTestWebhookEvent,
+  type OnboardingStatus,
+} from "@/lib/actions/onboarding";
 
 export const ONBOARDING_DISMISS_KEY = "secureflow:onboarding:dismissed";
 
@@ -90,6 +94,11 @@ export default function OnboardingChecklist({
     } catch {
       // Ignore localStorage access issues
     }
+    if (typeof dismissOnboardingChecklist === "function") {
+      void dismissOnboardingChecklist().catch(() => {
+        // Non-fatal: localStorage fallback remains active
+      });
+    }
     toast.info("Onboarding checklist dismissed.");
   };
 
@@ -140,8 +149,8 @@ export default function OnboardingChecklist({
     isPolicyEnabled &&
     isFirstScanCompleted;
 
-  // Hide automatically when every step is complete, or when dismissed
-  if (allStepsComplete || (isMounted && isDismissed)) {
+  // Hide automatically when every step is complete, or when permanently dismissed
+  if (allStepsComplete || status.dismissed || (isMounted && isDismissed)) {
     return null;
   }
 
@@ -155,16 +164,24 @@ export default function OnboardingChecklist({
       fixHref: githubAppUrl,
       fixLabel: "Install App",
       action: !isAppInstalled ? (
-        <Link href={githubAppUrl}>
-          <Button
-            size="sm"
-            variant="default"
-            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={githubAppUrl}>
+            <Button
+              size="sm"
+              variant="default"
+              className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
+            >
+              Install App
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </Button>
+          </Link>
+          <Link
+            href="/docs#getting-started"
+            className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
           >
-            Install App
-            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-          </Button>
-        </Link>
+            Docs
+          </Link>
+        </div>
       ) : null,
     },
     {
@@ -173,25 +190,26 @@ export default function OnboardingChecklist({
       description:
         "Grant repository access and sync repositories so SecureFlow can audit pull requests.",
       isComplete: isRepoConnected,
-      fixHref: githubAppUrl,
-      fixLabel: "Repository settings",
+      fixHref: "/dashboard/repositories",
+      fixLabel: "Repositories",
       action: !isRepoConnected ? (
-        onSyncRepositories ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={onSyncRepositories}
-            disabled={isSyncing}
-            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            {isSyncing ? "Syncing..." : "Sync Repositories"}
-          </Button>
-        ) : (
-          <Link href={githubAppUrl}>
+        <div className="flex flex-wrap items-center gap-2">
+          {onSyncRepositories && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onSyncRepositories}
+              disabled={isSyncing}
+              className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              {isSyncing ? "Syncing..." : "Sync Repositories"}
+            </Button>
+          )}
+          <Link href="/dashboard/repositories?connect=true">
             <Button
               size="sm"
               variant="outline"
@@ -201,7 +219,7 @@ export default function OnboardingChecklist({
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </Button>
           </Link>
-        )
+        </div>
       ) : null,
     },
     {
@@ -235,7 +253,7 @@ export default function OnboardingChecklist({
           </Link>
           {!isWebhookReceived && (
             <Link
-              href="/docs/runbook.md#1-webhook-deliveries-failing"
+              href="/docs#getting-started"
               className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
             >
               Docs
@@ -253,16 +271,24 @@ export default function OnboardingChecklist({
       fixHref: "/dashboard/policies",
       fixLabel: "Defense Strategy",
       action: !isPolicyEnabled ? (
-        <Link href="/dashboard/policies">
-          <Button
-            size="sm"
-            variant="outline"
-            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/dashboard/policies">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
+            >
+              Configure Policies
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Button>
+          </Link>
+          <Link
+            href="/docs#security-overview"
+            className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
           >
-            Configure Policies
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </Button>
-        </Link>
+            Docs
+          </Link>
+        </div>
       ) : null,
     },
     {
@@ -274,16 +300,24 @@ export default function OnboardingChecklist({
       fixHref: "/dashboard/findings",
       fixLabel: "Findings",
       action: !isFirstScanCompleted ? (
-        <Link href="/dashboard/findings">
-          <Button
-            size="sm"
-            variant="outline"
-            className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/dashboard/findings">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs font-bold uppercase min-h-[44px] h-10 gap-1.5 cursor-pointer"
+            >
+              View Scans
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Button>
+          </Link>
+          <Link
+            href="/docs#scanning"
+            className="text-xs text-muted-foreground hover:text-foreground underline font-medium"
           >
-            View Scans
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </Button>
-        </Link>
+            PR Guide
+          </Link>
+        </div>
       ) : null,
     },
   ];

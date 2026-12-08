@@ -29,6 +29,11 @@ import prisma from "@/lib/prisma";
 import { withSpan, injectTraceContext } from "@/lib/tracing";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
 import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
+import {
+  clearArchivedPullRequest,
+  markPullRequestArchived,
+} from "@/lib/github/pull-request-archive";
+import { isMergedPayload } from "@/lib/github/pull-request-facts";
 import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
 import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
 import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
@@ -575,7 +580,22 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
           action,
         )
       ) {
+        if (action === "reopened") {
+          await clearArchivedPullRequest(repo.full_name, pr.number);
+        }
         await recordLatestPullRequestHead(repo.full_name, pr.number, pr.head.sha);
+      }
+      if (
+        event === "pull_request" &&
+        action === "closed" &&
+        repo?.full_name &&
+        typeof pr?.number === "number"
+      ) {
+        await markPullRequestArchived(
+          repo.full_name,
+          pr.number,
+          isMergedPayload(pr) ? "MERGED" : "CLOSED",
+        );
       }
     }
 

@@ -6,11 +6,7 @@ import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { validateRequest } from "@/lib/middleware/validate";
 import { auditLogQuerySchema } from "@/lib/validation/schemas";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
-import {
-  decodeCursor,
-  encodeCursor,
-  buildCursorWhere,
-} from "@/lib/pagination/cursor";
+import { decodeCursor, encodeCursor, buildCursorWhere } from "@/lib/pagination/cursor";
 
 export const dynamic = "force-dynamic";
 
@@ -32,12 +28,17 @@ const handler = withErrorHandler(
       action,
       decision,
       search,
+      mergedCritical,
     } = validation.data.query;
 
     const decodedCursor = decodeCursor(cursor);
 
     const baseWhere: any = { userId };
-    if (action) baseWhere.action = action;
+    if (mergedCritical === "1" || mergedCritical === "true") {
+      baseWhere.action = "MERGED_WITH_CRITICAL_FINDINGS";
+    } else if (action) {
+      baseWhere.action = action;
+    }
     if (decision) baseWhere.decision = decision;
     if (search) {
       baseWhere.OR = [
