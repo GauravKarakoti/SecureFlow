@@ -50,6 +50,13 @@ import {
   markSupersededPullRequestFindings,
   SupersededScanError,
 } from "@/lib/scanner/pull-request-head";
+import {
+  clearArchivedPullRequest,
+  handlePullRequestClosedEvent,
+  isPullRequestArchived,
+  isPullRequestArchivedSync,
+} from "@/lib/github/pull-request-archive";
+import { isMergedPayload } from "@/lib/github/pull-request-facts";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { iq } from "@/lib/armor/iq";
@@ -646,6 +653,36 @@ export async function runPullRequestScan({
     typeof pullRequest?.head?.sha === "string" ? pullRequest.head.sha : undefined;
   let octokitRef: any = null;
 
+  if (
+    action !== "reopened" &&
+    (pullRequest?.state === "closed" ||
+      isMergedPayload(pullRequest) ||
+      isPullRequestArchivedSync(repository?.full_name, pullRequest?.number) ||
+      (await isPullRequestArchived({
+        repositoryFullName: repository?.full_name,
+        prNumber: pullRequest?.number,
+        githubId: pullRequest?.id,
+        db: prisma as any,
+        redis: redis as any,
+      })))
+  ) {
+    log.info(
+      `[Worker] PR #${sanitize(pullRequest?.number)} on ${sanitize(repository?.full_name)} is closed or merged; scans are archived, skipping Check Run and comment updates.`,
+    );
+    if (deliveryId) {
+      await recordWebhookDelivery({
+        deliveryId,
+        eventType: event || "pull_request",
+        action: action ?? null,
+        repository: repository?.full_name ?? null,
+        outcome: "ignored",
+        reasonCode: WEBHOOK_REASON_CODES.SUPERSEDED_SCAN,
+        error: "Pull request is closed or merged; scans are archived",
+      });
+    }
+    return { dbRepoId, dbPrId, superseded: true };
+  }
+
   // Enforce per-installation concurrency limit (#1980)
   const installationId = installation?.id ? String(installation.id) : undefined;
   if (installationId) {
@@ -683,6 +720,15 @@ export async function runPullRequestScan({
   const assertExecution = () => {
     if (inFlightScan.interrupted) throw new ScanInterruptedError();
     if (lockHeartbeat.lost) throw new ScanLeaseLostError();
+    if (
+      action !== "reopened" &&
+      isPullRequestArchivedSync(repository?.full_name, pullRequest?.number)
+    ) {
+      throw new SupersededScanError(
+        `Pull request #${pullRequest.number} is closed or merged; scans are archived`,
+        { expectedSha: expectedHeadSha, archived: true },
+      );
+    }
     if (expectedHeadSha && repository?.full_name && pullRequest?.number) {
       const trackedSha = getLatestPullRequestHeadSync(repository.full_name, pullRequest.number);
       if (trackedSha && trackedSha !== expectedHeadSha) {
@@ -695,6 +741,21 @@ export async function runPullRequestScan({
   };
   const assertLatestHead = async () => {
     assertExecution();
+    if (
+      action !== "reopened" &&
+      (await isPullRequestArchived({
+        repositoryFullName: repository?.full_name,
+        prNumber: pullRequest?.number,
+        githubId: pullRequest?.id,
+        db: prisma as any,
+        redis: redis as any,
+      }))
+    ) {
+      throw new SupersededScanError(
+        `Pull request #${pullRequest.number} is closed or merged; scans are archived`,
+        { expectedSha: expectedHeadSha, archived: true },
+      );
+    }
     if (!expectedHeadSha || !repository?.full_name || !pullRequest?.number) return;
     await assertLatestPullRequestHead({
       repositoryFullName: repository.full_name,
@@ -2360,9 +2421,9 @@ export async function runPullRequestScan({
     }
     if (activeErr?.name === "SupersededScanError" || activeErr instanceof SupersededScanError) {
       log.info(
-        `[Worker] Scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)} (${sanitize(expectedHeadSha || "unknown")}) superseded by newer commit; skipping publish and persistence.`,
+        `[Worker] Scan for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)} (${sanitize(expectedHeadSha || "unknown")}) superseded by newer commit or closed PR; skipping publish and persistence.`,
       );
-      if (expectedHeadSha) {
+      if (expectedHeadSha && !(activeErr as { archived?: boolean }).archived) {
         await markSupersededPullRequestFindings({
           db: prisma as any,
           pullRequestId: dbPrId,
@@ -2441,7 +2502,7 @@ export async function runPullRequestScan({
         });
       }
     }
-    
+
     if (scanStartedEmitted && scanUserId) {
       publishScanStatusEvent(scanUserId, {
         type: "FAILED",
@@ -2785,7 +2846,24 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         // request there is no row, and inventing one would give it the default
         // `status: REVIEW_REQUIRED` and drag down its author's pass rate on the
         // strength of a policy evaluation that never ran.
-        if (pull_request?.id) {
+        if (action === "closed") {
+          const closedResult = await handlePullRequestClosedEvent({
+            pullRequest: pull_request,
+            repository,
+            sender: payload.sender,
+            deliveryId: deliveryId ?? undefined,
+            correlationId,
+            db: prisma as any,
+            redis: redis as any,
+            log,
+          });
+
+          log.info(
+            closedResult.prUpdatedCount > 0
+              ? `[Worker] Recorded '${sanitize(action)}' for PR #${sanitize(pull_request?.number)} as ${sanitize(closedResult.prState)} (archived ${closedResult.archivedScansCount} scan(s), openCritical=${closedResult.openCriticalCount}).`
+              : `[Worker] '${sanitize(action)}' for PR #${sanitize(pull_request?.number)} refers to a pull request we never scanned; archived state=${sanitize(closedResult.prState)}.`,
+          );
+        } else if (pull_request?.id) {
           const { count } = await prisma.pullRequest.updateMany({
             where: { githubId: BigInt(pull_request.id) },
             data: pullRequestUpdateData(prFacts),
@@ -2799,6 +2877,11 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         }
       } else {
         assertPullRequestContext(payload as any);
+        if (action === "reopened") {
+          await clearArchivedPullRequest(repository?.full_name, pull_request?.number, {
+            redis: redis as any,
+          });
+        }
         const resultIds = await runPullRequestScan({
           job,
           payload,
@@ -2864,13 +2947,32 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         }
 
         let prId = prAny.id;
-        if (!prId && dbRepoId) {
+        let isClosedOrMergedPr = prAny.state === "closed" || isMergedPayload(prAny);
+        if (dbRepoId && typeof prisma?.pullRequest?.findFirst === "function") {
           const existingPr = await prisma.pullRequest.findFirst({
             where: { repositoryId: dbRepoId, prNumber },
           });
           if (existingPr) {
-            prId = existingPr.githubId;
+            if (!prId) prId = existingPr.githubId;
+            if (existingPr.state === "CLOSED" || existingPr.state === "MERGED") {
+              isClosedOrMergedPr = true;
+            }
           }
+        }
+        if (
+          isClosedOrMergedPr ||
+          (await isPullRequestArchived({
+            repositoryFullName: repository?.full_name,
+            prNumber,
+            githubId: prId,
+            db: prisma as any,
+            redis: redis as any,
+          }))
+        ) {
+          log.info(
+            `[Worker] Skipping ${sanitize(event)} rerequested for closed/merged PR #${prNumber} on ${sanitize(repository?.full_name)}.`,
+          );
+          continue;
         }
         if (!prId) {
           prId = prNumber;
@@ -3489,6 +3591,20 @@ export async function postScanFailureCheck(
       // Only deliveries that actually trigger a scan; "closed" etc. never posted a check.
       const actionKind = classifyPullRequestAction(payload?.action);
       if (actionKind === "ignore" || actionKind === "metadata") return;
+      if (
+        payload?.pull_request?.state === "closed" ||
+        isMergedPayload(payload?.pull_request) ||
+        (payload?.action !== "reopened" &&
+          (await isPullRequestArchived({
+            repositoryFullName: payload?.repository?.full_name,
+            prNumber: payload?.pull_request?.number,
+            githubId: payload?.pull_request?.id,
+            db: prisma as any,
+            redis: redis as any,
+          })))
+      ) {
+        return;
+      }
     } else if (data.event === "check_run" || data.event === "check_suite") {
       if (payload?.action !== "rerequested") return;
     } else if (data.event === "merge_group") {

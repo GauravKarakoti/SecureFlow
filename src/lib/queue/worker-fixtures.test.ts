@@ -172,6 +172,7 @@ import {
   processWebhookJobData,
   selectRepositoryList,
 } from "./worker";
+import { clearAllArchivedPullRequestsForTest } from "@/lib/github/pull-request-archive";
 
 const FIXTURES_DIR = path.resolve(__dirname, "../../app/api/webhooks/github/__fixtures__");
 
@@ -182,6 +183,7 @@ function loadFixture(name: string): Record<string, any> {
 describe("Webhook Worker Routing with Sanitized GitHub Fixtures (#2541)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearAllArchivedPullRequestsForTest();
     mockPrismaWebhookEvent.findUnique.mockResolvedValue(null);
     mockPrismaAccount.findFirst.mockResolvedValue({ userId: "user-1" });
     mockPrismaRepo.findUnique.mockResolvedValue({
@@ -261,6 +263,42 @@ describe("Webhook Worker Routing with Sanitized GitHub Fixtures (#2541)", () => 
       }),
     );
     expect(mockAcquireSlot).not.toHaveBeenCalled();
+    expect(mockHandlePullRequestSynchronize).not.toHaveBeenCalled();
+  });
+
+  it("blocks subsequent scan, comment, and check-run updates after a PR is closed (#2605)", async () => {
+    const closedPayload = loadFixture("pull_request.closed.json");
+    await processWebhookJobData(
+      {
+        event: "pull_request",
+        payload: closedPayload,
+        deliveryId: "del-close-first",
+        correlationId: "corr-close-first",
+      },
+      "job-close-first",
+    );
+
+    const syncAfterClose = {
+      ...loadFixture("pull_request.synchronize.json"),
+      pull_request: {
+        ...loadFixture("pull_request.synchronize.json").pull_request,
+        id: closedPayload.pull_request.id,
+        number: closedPayload.pull_request.number,
+      },
+      repository: closedPayload.repository,
+    };
+
+    await processWebhookJobData(
+      {
+        event: "pull_request",
+        payload: syncAfterClose,
+        deliveryId: "del-sync-after-close",
+        correlationId: "corr-sync-after-close",
+      },
+      "job-sync-after-close",
+    );
+
+    expect(mockPostScanCheckRun).not.toHaveBeenCalled();
     expect(mockHandlePullRequestSynchronize).not.toHaveBeenCalled();
   });
 

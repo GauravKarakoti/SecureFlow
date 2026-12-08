@@ -13,6 +13,7 @@ export interface PullRequestScanHistoryItem {
   id: string;
   headSha?: string | null;
   createdAt: Date | string;
+  archivedAt?: Date | string | null;
   policyDecision?: string | null;
   riskScore?: number;
   findingsCount: number;
@@ -85,6 +86,15 @@ export function PullRequestScanHistory({ scans }: PullRequestScanHistoryProps) {
                       <span className="text-muted-foreground">
                         Findings: <strong>{scan.findingsCount}</strong>
                       </span>
+                      {scan.archivedAt && (
+                        <Badge
+                          variant="outline"
+                          data-testid="scan-archived-badge"
+                          className="text-muted-foreground border-border/60"
+                        >
+                          Archived
+                        </Badge>
+                      )}
                       <Badge
                         variant="outline"
                         className={

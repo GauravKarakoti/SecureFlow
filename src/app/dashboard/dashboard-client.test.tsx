@@ -429,7 +429,7 @@ describe("DashboardClient component (#1446)", () => {
       }
     });
   });
-    
+
   describe("Findings Trend by Severity (#2503)", () => {
     it("renders stacked severity trend chart with repository filter when data is supplied", () => {
       render(
@@ -449,6 +449,38 @@ describe("DashboardClient component (#1446)", () => {
       render(<DashboardClient {...defaultProps} severityTrend={[]} />);
 
       expect(screen.getByText("No Findings Trend Data")).toBeInTheDocument();
+    });
+  });
+
+  describe("Merged with Open Critical Findings Filter & Report (#2605)", () => {
+    it("toggles dashboard filter to list PRs merged with open CRITICAL findings and commit SHA", () => {
+      render(
+        <DashboardClient
+          {...defaultProps}
+          mergedCriticalReports={[
+            {
+              id: "audit-crit-1",
+              pullRequestId: "pr-2",
+              prNumber: 102,
+              prTitle: "fix(jwt): resolve potential algorithm confusion vulnerability",
+              repositoryFullName: "acme-corp/auth-service",
+              commitSha: "deadbeef12345678",
+              criticalCount: 2,
+              mergedAt: "2026-12-08T04:00:00.000Z",
+            },
+          ]}
+        />,
+      );
+
+      fireEvent.click(screen.getByTestId("dashboard-pr-filter-merged-critical"));
+
+      expect(screen.getByTestId("merged-critical-report-list")).toBeInTheDocument();
+      expect(screen.getByText("2 CRITICAL open")).toBeInTheDocument();
+      expect(screen.getByText("commit deadbee")).toBeInTheDocument();
+      expect(screen.getByText("View in Vault Logs →")).toHaveAttribute(
+        "href",
+        "/dashboard/audit?mergedCritical=1",
+      );
     });
   });
 });

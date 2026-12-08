@@ -38,9 +38,21 @@ import SeverityTrendChart, {
 } from "@/components/dashboard/severity-trend-chart";
 import type { SeverityTrendPoint } from "@/lib/analytics/scan-history";
 
+export interface MergedCriticalReportItem {
+  id: string;
+  pullRequestId: string | null;
+  prNumber: number | null;
+  prTitle: string;
+  repositoryFullName: string;
+  commitSha: string | null;
+  criticalCount: number;
+  mergedAt: string;
+}
+
 interface DashboardClientProps {
   stats: { totalScans: number; blockedPRs: number; approvedPRs: number; secretsDetected: number };
   prs: any[];
+  mergedCriticalReports?: MergedCriticalReportItem[];
   chartData: any[];
   distribution: { critical: number; high: number; medium: number; low: number };
   severityTrend?: SeverityTrendPoint[];
@@ -54,6 +66,7 @@ interface DashboardClientProps {
 export default function DashboardClient({
   stats,
   prs,
+  mergedCriticalReports = [],
   chartData,
   distribution,
   severityTrend = [],
@@ -65,6 +78,7 @@ export default function DashboardClient({
 }: DashboardClientProps) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const [prFilter, setPrFilter] = useState<"all" | "merged_critical">("all");
   const [sseState, setSseState] = useState<{
     basePrs: unknown[];
     overrides: Record<string, { status: string; title?: string }>;
@@ -514,8 +528,38 @@ export default function DashboardClient({
 
       {/* Recent PRs Table */}
       <Card className="glass-card">
-        <CardHeader className="pb-4 flex flex-row items-center justify-between gap-2">
-          <CardTitle className="text-lg font-bold">{t("recentActivityTitle")}</CardTitle>
+        <CardHeader className="pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <CardTitle className="text-lg font-bold">{t("recentActivityTitle")}</CardTitle>
+            <div className="inline-flex items-center rounded-lg border border-foreground/10 p-0.5 bg-foreground/[0.02]">
+              <Button
+                type="button"
+                variant={prFilter === "all" ? "secondary" : "ghost"}
+                size="sm"
+                onClick={() => setPrFilter("all")}
+                data-testid="dashboard-pr-filter-all"
+                className="h-7 px-2.5 text-xs"
+              >
+                All PRs
+              </Button>
+              <Button
+                type="button"
+                variant={prFilter === "merged_critical" ? "destructive" : "ghost"}
+                size="sm"
+                onClick={() => setPrFilter("merged_critical")}
+                data-testid="dashboard-pr-filter-merged-critical"
+                className="h-7 px-2.5 text-xs gap-1"
+              >
+                <ShieldAlert className="w-3 h-3" aria-hidden="true" />
+                Merged w/ Critical
+                {mergedCriticalReports.length > 0 && (
+                  <span className="ml-0.5 rounded-full bg-red-500/20 px-1.5 text-[10px] font-mono">
+                    {mergedCriticalReports.length}
+                  </span>
+                )}
+              </Button>
+            </div>
+          </div>
           <div className="flex items-center gap-2" data-testid="scan-stream-status">
             {connectionState === "connected" && (
               <span className="inline-flex items-center gap-1.5 text-xs font-mono text-emerald-700 dark:text-emerald-400">
@@ -547,7 +591,95 @@ export default function DashboardClient({
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            {livePrs.length === 0 ? (
+            {prFilter === "merged_critical" ? (
+              mergedCriticalReports.length === 0 ? (
+                <div
+                  data-testid="merged-critical-empty"
+                  className="flex flex-col items-center justify-center rounded-xl border border-dashed border-foreground/10 py-10 text-center"
+                >
+                  <ShieldCheck
+                    className="mb-3 h-10 w-10 text-emerald-500 opacity-70"
+                    aria-hidden="true"
+                  />
+                  <h3 className="text-sm font-semibold">
+                    No PRs merged with open CRITICAL findings
+                  </h3>
+                  <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+                    Merged pull requests with unresolved CRITICAL findings will appear here and in
+                    Vault Logs with their merge commit SHA.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3" data-testid="merged-critical-report-list">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>
+                      Pull requests merged while open CRITICAL findings remained unresolved.
+                    </span>
+                    <Link
+                      href="/dashboard/audit?mergedCritical=1"
+                      className="text-primary hover:underline font-medium"
+                    >
+                      View in Vault Logs →
+                    </Link>
+                  </div>
+                  {mergedCriticalReports.map((report) => (
+                    <div
+                      key={report.id}
+                      data-testid={`merged-critical-row-${report.id}`}
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/[0.04] p-4"
+                    >
+                      <div className="flex items-start sm:items-center gap-3 min-w-0">
+                        <ShieldAlert
+                          className="h-5 w-5 shrink-0 text-red-500 mt-0.5 sm:mt-0"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <div className="mb-1 flex flex-wrap items-center gap-2 text-sm font-bold">
+                            {report.pullRequestId ? (
+                              <Link
+                                href={`/dashboard/pull-requests/${report.pullRequestId}`}
+                                className="truncate hover:text-primary transition-colors"
+                              >
+                                {report.prTitle}
+                              </Link>
+                            ) : (
+                              <span className="truncate">{report.prTitle}</span>
+                            )}
+                            {report.prNumber !== null && (
+                              <Badge variant="secondary" className="shrink-0 py-0 text-[10px]">
+                                #{report.prNumber}
+                              </Badge>
+                            )}
+                            <Badge variant="destructive" className="shrink-0 py-0 text-[10px]">
+                              {report.criticalCount} CRITICAL open
+                            </Badge>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground font-mono">
+                            <span className="text-primary">{report.repositoryFullName}</span>
+                            {report.commitSha && (
+                              <span title={report.commitSha}>
+                                commit {report.commitSha.slice(0, 7)}
+                              </span>
+                            )}
+                            <TimeAgo date={report.mergedAt} />
+                          </div>
+                        </div>
+                      </div>
+                      <Link
+                        href={
+                          report.pullRequestId
+                            ? `/dashboard/pull-requests/${report.pullRequestId}`
+                            : "/dashboard/audit?mergedCritical=1"
+                        }
+                        className="text-xs font-medium text-primary hover:underline shrink-0"
+                      >
+                        Inspect report →
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : livePrs.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-foreground/10 py-14 text-center">
                 <GitPullRequest
                   className="mb-4 h-12 w-12 text-muted-foreground opacity-50"
