@@ -309,11 +309,14 @@ model ScanResult {
   promptTokens     Int?
   completionTokens Int?
   totalTokens      Int?
-  modelUsed      String?
+  modelUsed        String?
+  archivedAt       DateTime?
   createdAt        DateTime       @default(now())
 
   @@index([pullRequestId])
   @@index([pullRequestId, createdAt(sort: Desc)])
+  @@index([archivedAt])
+  @@index([pullRequestId, archivedAt])
   @@index([policyDecision])
   @@index([createdAt(sort: Desc)])
   @@index([completedAt])
