@@ -101,6 +101,7 @@ import {
 } from "./lib/tui.js";
 import { runWatchMode } from "./watch.js";
 import { handleExplainCommand } from "./explain.js";
+import { handleRemediateCommand } from "./remediate.js";
 import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
 import { handleCompletionCommand } from "./completion.js";
 
@@ -209,6 +210,7 @@ Commands:
   explain <rule-id>      Show description, severity, fix examples, and docs for a rule (#2142)
   explain --list         List all available built-in rule IDs and severities (#2142)
   explain --web3         Generate AI security analysis and remediation for Web3 / Smart Contract findings
+  remediate <finding-id> Show an AI-generated fix as a diff (suggest-only; --apply writes it after review)
   cache-clear            Clear the local scan cache directory (.secureflow/cache)
   cache-prune            Prune expired (TTL) and excess (max size) entries from cache
   cache-stats            Display diagnostic storage statistics and telemetry for scan cache
@@ -814,6 +816,17 @@ async function main(): Promise<number> {
 
     // Offline built-in rule explanation engine (#2142)
     const { exitCode, output } = handleExplainCommand(process.argv.slice(2));
+    if (exitCode === 0) {
+      console.log(output);
+    } else {
+      console.error(output);
+    }
+    return exitCode;
+  }
+
+  if (process.argv[2] === "remediate") {
+    // Suggest-only by default; --apply is an explicit opt-in (#1709)
+    const { exitCode, output } = await handleRemediateCommand(process.argv.slice(2));
     if (exitCode === 0) {
       console.log(output);
     } else {
