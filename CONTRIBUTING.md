@@ -405,6 +405,7 @@ npm run test:helm
 
 # Run a specific template test suite
 helm unittest -f 'tests/deployment_test.yaml' helm/secureflow
+helm unittest -f 'tests/hpa_test.yaml' helm/secureflow
 helm unittest -f 'tests/service_test.yaml' helm/secureflow
 helm unittest -f 'tests/ingress_test.yaml' helm/secureflow
 helm unittest -f 'tests/servicemonitor_test.yaml' helm/secureflow
