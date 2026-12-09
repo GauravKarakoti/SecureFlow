@@ -37,6 +37,10 @@ spec:
                     name: {{ include "secureflow.configMapName" . }}
                 - secretRef:
                     name: {{ include "secureflow.secretName" . }}
+              {{- if or (and (not .Values.postgresql.enabled) .Values.postgresql.external.existingSecret) (and (not .Values.redis.enabled) .Values.redis.external.existingSecret) }}
+              env:
+                {{- include "secureflow.externalSecretEnvOverrides" . | nindent 16 }}
+              {{- end }}
               resources:
                 {{- if and .Values.retention.resources .Values.retention.resources.limits .Values.retention.resources.requests }}
                 {{- toYaml .Values.retention.resources | nindent 16 }}
