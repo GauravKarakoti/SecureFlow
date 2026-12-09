@@ -162,12 +162,110 @@ describe("ArmorIQPolicyEngine evaluateFindings", () => {
     ] as any;
     expect(engine.evaluateFindings(findings)).toBe("REVIEW REQUIRED");
   });
+
+  it("applies case-insensitive type overrides, partial keys, and non-matching overrides", () => {
+    const gate = {
+      blockOn: "CRITICAL",
+      reviewOn: "HIGH",
+      paths: [],
+      overrides: [
+        { type: "MISCONFIG", blockOn: "LOW" },
+        { type: "SECRET", reviewOn: "LOW" },
+      ],
+    } as any;
+
+    // Second override (SECRET) sets only reviewOn -> inherits global blockOn CRITICAL
+    expect(
+      engine.evaluateFindings(
+        [
+          { type: "secret", severity: "LOW", fileLocation: "a.ts", description: "Low secret" },
+        ] as any,
+        gate,
+      ),
+    ).toBe("REVIEW REQUIRED");
+
+    // Non-matching type falls back to global gate (reviewOn HIGH -> MEDIUM passes)
+    expect(
+      engine.evaluateFindings(
+        [
+          { type: "Vulnerability", severity: "MEDIUM", fileLocation: "a.ts", description: "Med" },
+        ] as any,
+        gate,
+      ),
+    ).toBe("PASS");
+
+    // Partial blockOn-only override inherits global reviewOn HIGH
+    const blockOnlyGate = {
+      blockOn: "CRITICAL",
+      reviewOn: "HIGH",
+      overrides: [{ type: "MISCONFIG", blockOn: "HIGH" }],
+    } as any;
+    expect(
+      engine.evaluateFindings(
+        [
+          {
+            type: "Misconfig",
+            severity: "MEDIUM",
+            fileLocation: "src\\nested\\a.ts",
+            description: "Med",
+          },
+        ] as any,
+        blockOnlyGate,
+      ),
+    ).toBe("PASS");
+  });
+
+  it("filters findings by confidence when filterBlocking is enabled using minBlockingConfidence or minCommentConfidence fallback", () => {
+    const lowConfCritical = [
+      {
+        type: "VULN",
+        severity: "CRITICAL",
+        confidence: "LOW",
+        fileLocation: "src/a.ts",
+        description: "Uncertain critical",
+      },
+    ] as any;
+
+    // filterBlocking defaults to false: LOW confidence still blocks
+    expect(
+      engine.evaluateFindings(lowConfCritical, {
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+        filterBlocking: false,
+      }),
+    ).toBe("BLOCKED");
+
+    // filterBlocking: true without explicit minBlockingConfidence falls back to minCommentConfidence / MEDIUM
+    expect(
+      engine.evaluateFindings(lowConfCritical, {
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+        filterBlocking: true,
+        minCommentConfidence: "HIGH",
+      }),
+    ).toBe("PASS");
+
+    // Explicit minBlockingConfidence takes precedence
+    expect(
+      engine.evaluateFindings(lowConfCritical, {
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+        filterBlocking: true,
+        minBlockingConfidence: "LOW",
+        minCommentConfidence: "HIGH",
+      }),
+    ).toBe("BLOCKED");
+  });
 });
 
 // ---- ArmorIQService ----
 
 describe("ArmorIQService", () => {
   const OLD_ENV = process.env;
+
+  beforeEach(() => {
+    process.env = { ...OLD_ENV };
+  });
 
   afterEach(() => {
     process.env = OLD_ENV;
@@ -176,21 +274,18 @@ describe("ArmorIQService", () => {
   describe("isConfigured", () => {
     it("returns false when ARMORIQ_API_KEY is not set", async () => {
       delete process.env.ARMORIQ_API_KEY;
-      vi.resetModules();
       const { ArmorIQService: IQ } = await import("./iq");
       expect(IQ.isConfigured()).toBe(false);
     });
 
     it("returns false when ARMORIQ_API_KEY is empty", async () => {
       process.env.ARMORIQ_API_KEY = "";
-      vi.resetModules();
       const { ArmorIQService: IQ } = await import("./iq");
       expect(IQ.isConfigured()).toBe(false);
     });
 
     it("returns true when ARMORIQ_API_KEY is set", async () => {
       process.env.ARMORIQ_API_KEY = "some-valid-key";
-      vi.resetModules();
       const { ArmorIQService: IQ } = await import("./iq");
       expect(IQ.isConfigured()).toBe(true);
     });
@@ -247,11 +342,66 @@ describe("ArmorIQService", () => {
   });
 
   describe("getClient", () => {
-    it("returns null when not configured", async () => {
+    it("returns null when not configured or whitespace-only", async () => {
       delete process.env.ARMORIQ_API_KEY;
-      vi.resetModules();
       const { ArmorIQService: IQ } = await import("./iq");
       expect(IQ.getClient()).toBeNull();
+
+      process.env.ARMORIQ_API_KEY = "   ";
+      expect(IQ.isConfigured()).toBe(false);
+      expect(IQ.getClient()).toBeNull();
+    });
+  });
+
+  describe("compileToArmorIQPolicy & action permissions", () => {
+    it("compiles HOLD/REVIEW REQUIRED rules and evaluates allow/deny/hold actions", async () => {
+      const { ArmorIQService: IQ } = await import("./iq");
+      const compiled = IQ.compileToArmorIQPolicy([
+        { isActive: true, rules: { action: "HOLD", conditions: ["deploy/*"] } },
+        { isActive: true, rules: { action: "PASS", conditions: ["read:file"] } },
+        { isActive: true, rules: { action: "BLOCKED", conditions: ["delete/*"] } },
+      ]);
+      expect(compiled.hold).toEqual(["deploy/*"]);
+      expect(compiled.allow).toEqual(["read:file"]);
+      expect(compiled.deny).toEqual(["delete/*"]);
+
+      expect(IQ.checkActionPermission("delete/prod", compiled).status).toBe("DENY");
+      expect(IQ.checkActionPermission("deploy/app", compiled).status).toBe("HOLD");
+      expect(IQ.checkActionPermission("read:file", compiled).status).toBe("ALLOW");
+      expect(IQ.checkActionPermission("unknown:op", compiled).status).toBe("DENY");
+
+      expect(IQ.evaluateActionPolicy("edit", { filePath: "package-lock.json" }).status).toBe(
+        "hold",
+      );
+      expect(IQ.evaluateActionPolicy("trigger_deployment").status).toBe("hold");
+      expect(IQ.evaluateActionPolicy("rotate_secret").status).toBe("hold");
+      expect(IQ.evaluateActionPolicy("lint_files").status).toBe("allow");
+      expect(IQ.evaluateActionPolicy("custom_read").status).toBe("allow");
+    });
+
+    it("fails closed in verifyIntentToken and getProtectedToken when unconfigured or malformed", async () => {
+      delete process.env.ARMORIQ_API_KEY;
+      const { ArmorIQService: IQ } = await import("./iq");
+
+      await expect(IQ.verifyIntentToken("not-a-token")).resolves.toEqual({
+        valid: false,
+        reason: "ArmorIQ is not configured",
+      });
+      await expect(IQ.getProtectedToken("u@example.com", {}, [])).rejects.toThrow(
+        "ArmorIQ is not configured",
+      );
+
+      process.env.ARMORIQ_API_KEY = "configured-key";
+      await expect(IQ.verifyIntentToken("raw-string")).resolves.toEqual({
+        valid: false,
+        reason: "Invalid intent token",
+      });
+      await expect(
+        IQ.verifyIntentToken({ rawToken: { token: { public_key: "short-hex" } } } as any),
+      ).resolves.toEqual({
+        valid: false,
+        reason: "Invalid token signing key",
+      });
     });
   });
 });
