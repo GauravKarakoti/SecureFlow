@@ -207,4 +207,33 @@ describe("loadTrustedIgnoreConfig", () => {
       },
     ]);
   });
+
+  it("handles non-object responses, non-string content, empty baseRef, and non-Error failures", async () => {
+    getContent.mockResolvedValueOnce({ data: "unexpected-string" });
+    await expect(loadBaseIgnoreConfig(client, { ...repo, baseRef: "main" })).resolves.toEqual({
+      ignoredPaths: [],
+      placeholders: [],
+    });
+
+    getContent.mockResolvedValueOnce({ data: { content: 12345 } });
+    await expect(loadBaseIgnoreConfig(client, { ...repo, baseRef: "main" })).resolves.toEqual({
+      ignoredPaths: [],
+      placeholders: [],
+    });
+
+    getContent.mockRejectedValueOnce("string error");
+    await expect(loadBaseIgnoreConfig(client, { ...repo, baseRef: "main" })).resolves.toEqual({
+      ignoredPaths: [],
+      placeholders: [],
+    });
+    expect(warn).toHaveBeenCalled();
+
+    pullsGet.mockResolvedValueOnce({ data: { base: { ref: "" } } });
+    await expect(resolveBaseRef(client, { ...repo, prNumber: 9 })).resolves.toBeNull();
+
+    pullsGet.mockResolvedValueOnce({ data: { base: { ref: "develop" } } });
+    getContent.mockResolvedValueOnce(file("vendor/**"));
+    const cfg = await loadTrustedIgnoreConfig(client, { ...repo, prNumber: 9, baseRef: "" });
+    expect(cfg.ignoredPaths).toEqual(["vendor/**"]);
+  });
 });

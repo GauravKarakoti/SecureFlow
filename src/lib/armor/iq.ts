@@ -14,11 +14,13 @@ const armorIQConfigSchema = z.object({
   agentId: z.string().default("fallback-agent"),
 });
 
-const armorIQConfig = armorIQConfigSchema.parse({
-  apiKey: process.env.ARMORIQ_API_KEY || undefined,
-  userId: process.env.USER_ID || undefined,
-  agentId: process.env.AGENT_ID || undefined,
-});
+function getArmorIQConfig() {
+  return armorIQConfigSchema.parse({
+    apiKey: process.env.ARMORIQ_API_KEY || undefined,
+    userId: process.env.USER_ID || undefined,
+    agentId: process.env.AGENT_ID || undefined,
+  });
+}
 
 export type PolicyResult = "PASS" | "REVIEW REQUIRED" | "BLOCKED";
 
@@ -220,7 +222,7 @@ export class ArmorIQService {
    * The cloud client can only be constructed when this is true.
    */
   static isConfigured(): boolean {
-    return armorIQConfig.apiKey.trim().length > 0;
+    return getArmorIQConfig().apiKey.trim().length > 0;
   }
 
   /**
@@ -233,11 +235,12 @@ export class ArmorIQService {
     if (!ArmorIQService.isConfigured()) {
       return null;
     }
+    const config = getArmorIQConfig();
     if (!ArmorIQService.client) {
       ArmorIQService.client = new ArmorIQClient({
-        apiKey: armorIQConfig.apiKey,
-        userId: armorIQConfig.userId,
-        agentId: armorIQConfig.agentId,
+        apiKey: config.apiKey,
+        userId: config.userId,
+        agentId: config.agentId,
       });
     }
     return ArmorIQService.client;
