@@ -349,7 +349,9 @@ We prioritize deterministic, fast, and comprehensive testing. Always ensure rele
 | Command                         | Scope                | Description                                                                     |
 | :------------------------------ | :------------------- | :------------------------------------------------------------------------------ |
 | `npm test`                      | Unit & Integration   | Runs all root and workspace unit tests via Vitest                               |
+| `npm run test:coverage`         | Root Coverage        | Runs root unit & integration suite with v8 coverage and threshold enforcement   |
 | `npm run cli:test`              | CLI Workspace        | Runs all 700+ CLI parser, argument, and diff integration tests                  |
+| `npm run cli:test:coverage`     | CLI Coverage         | Runs CLI tests with v8 coverage and threshold enforcement                       |
 | `npm run typecheck`             | TypeScript           | Verifies root and dashboard types with `tsc --noEmit`                           |
 | `npm run cli:typecheck`         | TypeScript           | Verifies CLI types against `packages/cli/tsconfig.json`                         |
 | `npm run lint`                  | ESLint               | Lints TypeScript and React source code                                          |
@@ -381,6 +383,28 @@ npx vitest src/components/theme-toggle.test.tsx
 # Run scanner prompt golden regression tests (mocked, zero LLM cost)
 npx vitest run src/lib/armor/prompt-regression.test.ts
 ```
+
+### 📊 Coverage Thresholds & CI Job Summaries
+
+Both the root application and the CLI package enforce minimum v8 coverage thresholds so new code cannot silently reduce test coverage:
+
+| Package             | Config File                     | Lines | Statements | Functions | Branches |
+| :------------------ | :------------------------------ | ----: | ---------: | --------: | -------: |
+| `secureflow` (root) | `vitest.config.ts`              | `78%` |      `78%` |     `80%` |    `70%` |
+| `packages/cli`      | `packages/cli/vitest.config.ts` | `82%` |      `82%` |     `85%` |    `73%` |
+
+```bash
+# Run root coverage locally (fails if coverage drops below thresholds)
+npm run test:coverage
+
+# Build CLI and run CLI coverage locally
+npm run cli:build && npm run cli:test:coverage
+
+# Preview the combined per-package Markdown summary
+node scripts/write-coverage-summary.mjs
+```
+
+- **CI Enforcement & Fork PR Support**: The `Core CI Pipeline` workflow ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs `npm run test:coverage` in `test` and `npm run test:coverage` in `cli` (failing the build if any threshold is missed), then runs the read-only `coverage-summary` job (`node scripts/write-coverage-summary.mjs`) to post a per-package table to `$GITHUB_STEP_SUMMARY`. Because the summary uses GitHub Actions job summaries with `contents: read` and skips Codecov uploads on forked PRs, forked pull requests run without requiring any repository secrets.
 
 ### ⎈ Testing the Helm Chart Locally
 
