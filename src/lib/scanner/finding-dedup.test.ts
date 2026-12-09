@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeCrossCommitKey,
   deduplicateFindings,
+  extractCanonicalCwe,
   normalizeFindingPath,
   normalizeFindingSnippet,
 } from "./finding-dedup";
@@ -81,5 +82,110 @@ describe("finding-dedup (#2439)", () => {
       collapsedCount: 0,
       groupsMerged: 0,
     });
+  });
+
+  it("handles null/undefined paths, snippets, CWE fallbacks, and cross-repo key isolation", () => {
+    expect(normalizeFindingPath(null)).toBe("");
+    expect(normalizeFindingPath(undefined)).toBe("");
+    expect(normalizeFindingSnippet(null)).toBe("");
+    expect(normalizeFindingSnippet(undefined)).toBe("");
+
+    expect(extractCanonicalCwe({ cwe: "cwe-79" })).toBe("CWE-79");
+    expect(
+      extractCanonicalCwe({
+        title: "Unrelated style nit",
+        description: "Rename foo",
+        type: "Style",
+      }),
+    ).toBe("");
+
+    // Falls back to typeKey and title when CWE is unavailable, and isolates by repositoryId
+    const typeOnlyA = makeFinding({ cwe: "", type: " Secret ", title: "Token" });
+    const typeOnlyB = makeFinding({ cwe: "", type: "SECRET", title: "Other" });
+    expect(computeCrossCommitKey(typeOnlyA, "repo-1")).toBe(
+      computeCrossCommitKey(typeOnlyB, "repo-1"),
+    );
+    expect(computeCrossCommitKey(typeOnlyA, "repo-1")).not.toBe(
+      computeCrossCommitKey(typeOnlyA, "repo-2"),
+    );
+
+    const titleOnlyA = makeFinding({ cwe: "", type: "", title: " Custom Alert " });
+    const titleOnlyB = makeFinding({ cwe: "", type: "", title: "custom alert" });
+    expect(computeCrossCommitKey(titleOnlyA)).toBe(computeCrossCommitKey(titleOnlyB));
+  });
+
+  it("breaks equal-severity ties by confidence tier/score and merges distinct vs identical notes", () => {
+    const lowConf = makeFinding({
+      severity: "HIGH",
+      confidenceScore: Number.NaN,
+      confidence: "LOW",
+      fingerprint: "fp-primary",
+      note: "first-note",
+      explanation: undefined,
+    });
+    const highConf = makeFinding({
+      severity: "HIGH",
+      confidenceScore: undefined,
+      confidence: "HIGH",
+      fingerprint: "fp-secondary",
+      note: "second-note",
+      explanation: "Explained by secondary",
+    });
+
+    const merged = deduplicateFindings([lowConf, highConf]);
+    expect(merged.findings).toHaveLength(1);
+    expect(merged.telemetry.groupsMerged).toBe(1);
+    expect(merged.findings[0]?.confidence).toBe("HIGH");
+    expect(merged.findings[0]?.confidenceScore).toBe(0.9);
+    expect(merged.findings[0]?.fingerprint).toBe("fp-primary");
+    expect(merged.findings[0]?.explanation).toBe("Explained by secondary");
+    expect(merged.findings[0]?.note).toBe("second-note; first-note");
+
+    // Identical notes are not duplicated
+    const sameA = makeFinding({ note: "same" });
+    const sameB = makeFinding({ note: "same" });
+    const dedupSame = deduplicateFindings([sameA, sameB]);
+    expect(dedupSame.findings[0]?.note).toBe("same");
+  });
+
+  it("resolves canonical CWE from description/title fallback and preserves winner when primary is higher", () => {
+    const resolvedCwe = extractCanonicalCwe({
+      cwe: null,
+      title: "Cross-Site Scripting",
+      description: "Reflected XSS in query output",
+      type: "Vulnerability",
+    });
+    expect(resolvedCwe).toMatch(/^CWE-\d+$/);
+
+    const primaryHigh = makeFinding({
+      severity: "CRITICAL",
+      cwe: undefined,
+      title: "Cross-Site Scripting",
+      description: "Reflected XSS in query output",
+      confidenceScore: undefined,
+      confidence: "LOW",
+      remediation: undefined,
+      explanation: "Keep primary explanation",
+      complianceTags: undefined,
+    });
+    const secondaryLow = makeFinding({
+      severity: "MEDIUM",
+      cwe: resolvedCwe,
+      title: "Cross-Site Scripting",
+      description: "Reflected XSS in query output",
+      confidenceScore: 0.2,
+      remediation: "Use prepared statements",
+      explanation: "Do not overwrite primary",
+      complianceTags: undefined,
+    });
+
+    const out = deduplicateFindings([primaryHigh, secondaryLow]);
+    expect(out.findings).toHaveLength(1);
+    expect(out.findings[0]?.severity).toBe("CRITICAL");
+    expect(out.findings[0]?.cwe).toBe(resolvedCwe);
+    expect(out.findings[0]?.explanation).toBe("Keep primary explanation");
+    expect(out.findings[0]?.remediation).toBe("Use prepared statements");
+    expect(out.findings[0]?.confidenceScore).toBe(0.3);
+    expect(out.findings[0]?.complianceTags).toBeUndefined();
   });
 });

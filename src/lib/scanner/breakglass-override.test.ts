@@ -238,4 +238,66 @@ describe("Break-Glass Override Label & Policy (#2094)", () => {
       });
     });
   });
+
+  describe("Edge Cases & Role Authorization Boundaries", () => {
+    it("supports write association fallback, exact custom roles, and non-matching summary comments", () => {
+      expect(
+        isActorAuthorized("dev1", undefined, { allowedRoles: ["write"] }, "COLLABORATOR"),
+      ).toBe(true);
+      expect(isActorAuthorized("dev2", "security-lead", { allowedRoles: ["security-lead"] })).toBe(
+        true,
+      );
+      expect(isActorAuthorized("dev3", undefined, { allowedUsers: ["lead"] }, "NONE")).toBe(false);
+
+      // Ignores SecureFlow summary comments and <5 char comments from actor
+      const reason = extractOverrideReason(
+        [
+          { author: "alice", body: "ok", createdAt: new Date() },
+          { author: "alice", body: "### 🛡️ SecureFlow Security Scan", createdAt: new Date() },
+        ],
+        "ALICE",
+      );
+      expect(reason).toBeNull();
+    });
+
+    it("grants an active override with author fallback, requireReason: false, and disabled commit revocation", () => {
+      const recent = new Date(Date.now() - 5 * 60 * 1000);
+      const res = evaluateBreakglassOverride(
+        {
+          labels: ["SECUREFLOW:OVERRIDE"],
+          comments: [
+            {
+              author: "sec-admin",
+              authorAssociation: "OWNER",
+              body: "override: urgent production hotfix verified",
+              createdAt: recent,
+            },
+          ],
+          overrideCreatedAt: recent,
+          overrideHeadSha: "1111111",
+          currentHeadSha: "2222222",
+        },
+        { revokeOnNewCommits: false, expiresInMinutes: 60 },
+      );
+
+      expect(res.isOverridden).toBe(true);
+      expect(res.status).toBe("ACTIVE");
+      expect(res.actor).toBe("sec-admin");
+      expect(res.notice).toContain("Security Gate Overridden by @sec-admin");
+    });
+
+    it("allows override without comment when requireReason is false", () => {
+      const res = evaluateBreakglassOverride(
+        {
+          labels: [DEFAULT_OVERRIDE_LABEL],
+          comments: [],
+          sender: { login: "alice", role: "admin" },
+        },
+        { requireReason: false, expiresInMinutes: DEFAULT_OVERRIDE_EXPIRY_MINUTES },
+      );
+
+      expect(res.isOverridden).toBe(true);
+      expect(res.status).toBe("ACTIVE");
+    });
+  });
 });

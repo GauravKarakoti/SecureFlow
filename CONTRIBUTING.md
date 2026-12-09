@@ -350,6 +350,7 @@ We prioritize deterministic, fast, and comprehensive testing. Always ensure rele
 | :------------------------------ | :------------------- | :------------------------------------------------------------------------------ |
 | `npm test`                      | Unit & Integration   | Runs all root and workspace unit tests via Vitest                               |
 | `npm run test:coverage`         | Root Coverage        | Runs root unit & integration suite with v8 coverage and threshold enforcement   |
+| `npm run test:mutation`         | Mutation Testing     | Runs Stryker mutation tests on scanner, secret-masking, and blocking modules    |
 | `npm run cli:test`              | CLI Workspace        | Runs all 700+ CLI parser, argument, and diff integration tests                  |
 | `npm run cli:test:coverage`     | CLI Coverage         | Runs CLI tests with v8 coverage and threshold enforcement                       |
 | `npm run typecheck`             | TypeScript           | Verifies root and dashboard types with `tsc --noEmit`                           |
@@ -525,15 +526,45 @@ Always inspect the updated images in `git diff e2e/__screenshots__/` before comm
 
 ### Property-Based Testing (`fast-check`)
 
-Core parsers and matchers that process untrusted repository input (`diff.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
+Core parsers, secret masking helpers, and matchers that process untrusted repository input (`diff.ts`, `secret-masking.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
 
 - **Kept fast for CI**: Properties use bounded generator sizes (`{ numRuns: 100 }`) so the entire suite completes in well under a second in CI.
-- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }`. Add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
+- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }` along with `FAST_CHECK_SEED=<seed>`. Re-run the exact failing seed locally with `FAST_CHECK_SEED`, then add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
 
 ```bash
 # Run property-based tests locally
 npx vitest run src/lib/armor/property-based.test.ts
+
+# Replay a specific failing seed reported by CI
+FAST_CHECK_SEED=-196647454 npx vitest run src/lib/armor/property-based.test.ts
 ```
+
+### 🧬 Mutation Testing (Stryker)
+
+To ensure unit tests catch subtle security regressions in redaction rules, secret detection filters, and PR blocking logic (not just execute lines), SecureFlow runs [Stryker](https://stryker-mutator.io/) mutation testing via `@stryker-mutator/vitest-runner`.
+
+- **Targeted Modules (`stryker.config.mjs` + `vitest.mutation.config.ts`)**: Scoped intentionally to security-critical scanner, secret masking, and blocking-decision modules so runs complete quickly (~5 minutes locally):
+  - `src/lib/armor/secret-masking.ts`
+  - `src/lib/armor/secret-verifier.ts`
+  - `src/lib/armor/secret-entropy.ts`
+  - `src/lib/armor/iq.ts`
+  - `src/lib/scanner/breakglass-override.ts`
+  - `src/lib/scanner/critical-verification.ts`
+  - `src/lib/scanner/finding-dedup.ts`
+  - `src/lib/scanner/ignore-config.ts`
+- **Mutation Score Thresholds**: Configured in `stryker.config.mjs` as `high: 80`, `low: 70`, `break: 70` (CI fails if total mutation score drops below **70%**).
+- **Running Locally**:
+
+```bash
+# Run Stryker mutation tests on targeted modules and generate reports
+npm run test:mutation
+
+# Inspect the generated interactive HTML report
+open reports/mutation/mutation.html
+```
+
+- **Scheduled & Manual CI Execution**: [`.github/workflows/mutation-testing.yml`](./.github/workflows/mutation-testing.yml) runs weekly (Mondays at 03:00 UTC) and on demand via `workflow_dispatch`, posts a per-module score summary to the workflow summary, and uploads `reports/mutation/` as the `stryker-mutation-report` artifact (`14`-day retention).
+- **Handling Surviving Mutants**: Prioritize adding targeted tests for any surviving mutant affecting secret redaction boundaries, entropy/length cutoffs, ignore/dedup matching, or blocking/override precedence. Remaining surviving mutants that are low-risk or equivalent include log/warning `StringLiteral` messages, redundant type guards already narrowed by callers, and live SDK/database fallback error paths mocked in unit suites (`ArmorIQService.getRiskTrend`, breaker unavailability branches).
 
 ### PR Comment & Check-Run Text Snapshots
 
