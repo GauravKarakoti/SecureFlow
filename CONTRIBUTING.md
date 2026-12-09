@@ -502,14 +502,17 @@ Always inspect the updated images in `git diff e2e/__screenshots__/` before comm
 
 ### Property-Based Testing (`fast-check`)
 
-Core parsers and matchers that process untrusted repository input (`diff.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
+Core parsers, secret masking helpers, and matchers that process untrusted repository input (`diff.ts`, `secret-masking.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
 
 - **Kept fast for CI**: Properties use bounded generator sizes (`{ numRuns: 100 }`) so the entire suite completes in well under a second in CI.
-- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }`. Add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
+- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }` along with `FAST_CHECK_SEED=<seed>`. Re-run the exact failing seed locally with `FAST_CHECK_SEED`, then add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
 
 ```bash
 # Run property-based tests locally
 npx vitest run src/lib/armor/property-based.test.ts
+
+# Replay a specific failing seed reported by CI
+FAST_CHECK_SEED=-196647454 npx vitest run src/lib/armor/property-based.test.ts
 ```
 
 ### 🧬 Mutation Testing (Stryker)
