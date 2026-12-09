@@ -7,6 +7,12 @@ import type { GateConfig, GateLevel, GatePathRule } from "@/lib/scanner/gate-con
 import { DEFAULT_GATE_CONFIG } from "@/lib/scanner/gate-config";
 import { ArmorIQUnavailableError, withArmorIQBreaker } from "./armoriq-breaker";
 import { isConfidenceAtLeast } from "@/lib/confidence";
+import {
+  evaluatePolicyQuorum,
+  type PolicyQuorumDiagnostics,
+  type PolicyQuorumOptions,
+} from "./policy-quorum";
+export { evaluatePolicyQuorum, resolveQuorumVotes } from "./policy-quorum";
 
 const armorIQConfigSchema = z.object({
   apiKey: z.string().default(""),
@@ -178,6 +184,16 @@ export class ArmorIQPolicyEngine {
     }
 
     return "PASS";
+  }
+
+  evaluateWithQuorumDiagnostics(
+    findings: ScanFinding[],
+    gate?: GateConfig | null,
+    quorumOptions?: PolicyQuorumOptions,
+  ): { policyDecision: PolicyResult; quorum: PolicyQuorumDiagnostics } {
+    const policyDecision = this.evaluateFindings(findings, gate);
+    const quorum = evaluatePolicyQuorum(findings, quorumOptions);
+    return { policyDecision, quorum };
   }
 
   async getRiskTrend(filters?: { userId?: string; repositoryId?: string }): Promise<number> {
