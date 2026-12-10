@@ -21,6 +21,7 @@ import {
   parseDateParam,
   parseListParam,
   parseSeverityFilter,
+  parseConfidenceFilter,
   parseSort,
   parseStatusFilter,
   parseTypeFilter,
@@ -230,6 +231,7 @@ describe("normalizeFindingsQuery", () => {
       page: 1,
       pageSize: DEFAULT_PAGE_SIZE,
       severity: [],
+      confidence: [],
       type: [],
       status: [],
       repositoryId: null,
@@ -884,6 +886,32 @@ describe("Assignee filtering (#1921)", () => {
         { fingerprint: { notIn: ["fp-explicit-open", "fp-resolved"] } },
         { fingerprint: { in: ["fp-explicit-open"] } },
       ],
+    });
+  });
+
+  describe("Confidence filtering (#2656)", () => {
+    it("parses valid confidence values, ignores invalid ones, and preserves canonical order", () => {
+      expect(parseConfidenceFilter(["low", "HIGH", "bogus", "med", "HIGH"])).toEqual([
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+      ]);
+      expect(parseConfidenceFilter(["invalid"])).toEqual([]);
+    });
+
+    it("adds confidence filter to Prisma where clause and marks hasActiveFilters", () => {
+      const normalized = normalizeFindingsQuery({ confidence: ["HIGH", "LOW"] });
+      expect(normalized.confidence).toEqual(["HIGH", "LOW"]);
+      expect(hasActiveFilters(normalized)).toBe(true);
+
+      const where = buildFindingsWhere(CONTEXT, normalized);
+      expect(where.confidence).toEqual({ in: ["HIGH", "LOW"] });
+    });
+
+    it("round-trips confidence filters in searchParams while ignoring invalid entries", () => {
+      const parsed = fromSearchParams({ confidence: ["bogus", "high"] });
+      expect(parsed.confidence).toEqual(["HIGH"]);
+      expect(toSearchParams(parsed)).toBe("confidence=HIGH");
     });
   });
 });

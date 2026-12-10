@@ -36,7 +36,12 @@ import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
-import { type ConfidenceLevel, normalizeConfidence, DEFAULT_CONFIDENCE } from "@/lib/confidence";
+import {
+  type ConfidenceLevel,
+  confidenceSchema,
+  normalizeConfidence,
+  DEFAULT_CONFIDENCE,
+} from "@/lib/confidence";
 import {
   resolveScanTimeoutBudgetMs,
   resolveScanRequestTimeoutMs,
@@ -972,7 +977,7 @@ CRITICAL RULES:
               );
 
               const rawConfidence = f.confidence;
-              const confidence = normalizeConfidence(rawConfidence, DEFAULT_CONFIDENCE);
+              const confidence = confidenceSchema.parse(rawConfidence);
               const confidenceReason =
                 typeof f.confidenceReason === "string" && f.confidenceReason.trim()
                   ? f.confidenceReason.trim()

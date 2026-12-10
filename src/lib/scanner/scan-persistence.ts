@@ -33,6 +33,7 @@ import type { ScanFinding } from "@/lib/armor/scanner";
 import { normalizeFindingTypeEnum, normalizePolicyDecisionEnum } from "@/lib/finding-taxonomy";
 import { toStoredSeverity, totalRiskScore } from "@/lib/severity";
 import { resolveCwe } from "@/lib/cwe";
+import { type ConfidenceLevel, confidenceSchema, DEFAULT_CONFIDENCE } from "@/lib/confidence";
 import {
   encryptText,
   getActiveKeyId,
@@ -195,6 +196,8 @@ export interface FindingCreateInput {
   promptInjectionSuspected: boolean;
   fingerprint: string;
   cwe: string | null;
+  confidence: ConfidenceLevel;
+  confidenceReason: string | null;
   suppressionStatus: string | null;
   suppressionRuleId: string | null;
   tag?: string | null;
@@ -253,6 +256,11 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
     promptInjectionSuspected: Boolean(finding.promptInjectionSuspected),
     fingerprint: finding.fingerprint || "",
     cwe: resolvedCweId,
+    confidence: confidenceSchema.parse(finding.confidence ?? DEFAULT_CONFIDENCE),
+    confidenceReason:
+      typeof finding.confidenceReason === "string" && finding.confidenceReason.trim()
+        ? finding.confidenceReason.trim()
+        : null,
     suppressionStatus:
       finding.suppressionStatus ||
       (finding.verificationStatus === "UNVERIFIED" ? "UNVERIFIED" : null),

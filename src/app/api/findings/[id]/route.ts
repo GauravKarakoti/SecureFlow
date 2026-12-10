@@ -29,6 +29,7 @@ import type { FindingSeverity } from "@prisma/client";
 import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { decryptFinding } from "@/lib/security/finding-encryption";
+import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +39,8 @@ const FINDING_SELECT = {
   id: true,
   type: true,
   severity: true,
+  confidence: true,
+  confidenceReason: true,
   fileLocation: true,
   lineStart: true,
   lineEnd: true,
@@ -130,10 +133,22 @@ const getHandler = withErrorHandler(async function GET(
     throw new AppError("Forbidden: Your role does not allow deleting findings", 403);
   }
 
-  return NextResponse.json(decryptFinding(finding), {
-    status: 200,
-    headers: { "Cache-Control": "private, no-store" },
-  });
+  const decrypted = decryptFinding(finding);
+  return NextResponse.json(
+    {
+      ...decrypted,
+      confidence: normalizeConfidence(
+        (decrypted as { confidence?: unknown }).confidence,
+        DEFAULT_CONFIDENCE,
+      ),
+      confidenceReason:
+        (decrypted as { confidenceReason?: string | null }).confidenceReason ?? null,
+    },
+    {
+      status: 200,
+      headers: { "Cache-Control": "private, no-store" },
+    },
+  );
 });
 
 // ─── PATCH ────────────────────────────────────────────────────────────────────

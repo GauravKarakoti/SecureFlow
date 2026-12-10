@@ -350,6 +350,8 @@ model Finding {
   promptInjectionSuspected Boolean                 @default(false)
   fingerprint              String                  @default("")
   cwe                      String?
+  confidence               String?                 @default("MEDIUM")
+  confidenceReason         String?                 @db.Text
   complianceTags           String[]                @default([])
   tag                      String?
   source                   FindingSource           @default(PR)
@@ -381,6 +383,7 @@ model Finding {
   @@index([severity, type])
   @@index([promptInjectionSuspected])
   @@index([suppressionStatus])
+  @@index([confidence])
   @@index([suppressionRuleId])
   @@index([issueUrl])
   @@index([tag])
@@ -933,6 +936,8 @@ model InstallationSettings {
   gateBlockOn           String?
   gateReviewOn          String?
   minCommentConfidence  String?
+  minBlockingConfidence String?
+  filterBlocking        Boolean?
   includeDefaults       Boolean?
   skipDrafts            Boolean?
   skipAuthors           String[] @default([])

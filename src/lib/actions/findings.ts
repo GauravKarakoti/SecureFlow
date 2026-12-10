@@ -16,6 +16,7 @@ import {
   type FindingsQuery,
 } from "@/lib/findings/query";
 import { parseStoredSeverity, type StoredSeverity } from "@/lib/severity";
+import { DEFAULT_CONFIDENCE, normalizeConfidence, type ConfidenceLevel } from "@/lib/confidence";
 
 import {
   buildKeysetCursorWhere,
@@ -60,6 +61,8 @@ export interface FindingRow {
   id: string;
   type: string;
   severity: string;
+  confidence?: ConfidenceLevel;
+  confidenceReason?: string | null;
   fileLocation: string;
   lineStart: number | null;
   lineEnd: number | null;
@@ -353,6 +356,8 @@ export async function getUserFindings(
       id: finding.id,
       type: finding.type,
       severity: finding.severity,
+      confidence: normalizeConfidence(finding.confidence, DEFAULT_CONFIDENCE),
+      confidenceReason: finding.confidenceReason ?? null,
       fileLocation: finding.fileLocation,
       language: detectFileLanguage(finding.fileLocation).language,
       lineStart: finding.lineStart ?? null,

@@ -33,6 +33,7 @@ import {
   type Severity,
   type StoredSeverity,
 } from "@/lib/severity";
+import { CONFIDENCE_LEVELS, parseConfidence, type ConfidenceLevel } from "@/lib/confidence";
 import { SUPPRESSED_STATUSES, TRIAGE_STATUSES, type TriageStatus } from "@/lib/triage/statuses";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 
@@ -89,6 +90,7 @@ export interface FindingsQuery {
   cursorDir?: "next" | "prev" | null;
   limit?: number | null;
   severity?: string[] | null;
+  confidence?: string[] | null;
   type?: string[] | null;
   status?: string[] | null;
   repositoryId?: string | null;
@@ -124,6 +126,7 @@ export interface NormalizedFindingsQuery {
   cursorDir?: "next" | "prev";
   limit?: number | null;
   severity: StoredSeverity[];
+  confidence: ConfidenceLevel[];
   type: ValidFindingType[];
   status: FindingStatus[];
   repositoryId: string | null;
@@ -240,6 +243,19 @@ export function parseStatusFilter(values: readonly string[]): FindingStatus[] {
   return FINDING_STATUSES.filter((status) => wanted.has(status));
 }
 
+/** Keep only recognised confidence levels, de-duplicated and in declared order. */
+export function parseConfidenceFilter(values: readonly string[]): ConfidenceLevel[] {
+  if (!Array.isArray(values)) return [];
+  const wanted = new Set<ConfidenceLevel>();
+
+  for (const value of values) {
+    const parsed = parseConfidence(value);
+    if (parsed) wanted.add(parsed);
+  }
+
+  return CONFIDENCE_LEVELS.filter((level) => wanted.has(level));
+}
+
 /** Keep only recognised finding types, de-duplicated and in declared order. */
 export function parseTypeFilter(values: readonly string[]): ValidFindingType[] {
   if (!Array.isArray(values)) return [];
@@ -325,6 +341,7 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
     page: clampPage(query.page ?? 1),
     pageSize: clampPageSize(query.pageSize ?? query.limit ?? DEFAULT_PAGE_SIZE),
     severity: parseSeverityFilter(query.severity ?? []),
+    confidence: parseConfidenceFilter(query.confidence ?? []),
     type: parseTypeFilter(query.type ?? []),
     status: parseStatusFilter(query.status ?? []),
     repositoryId:
@@ -603,6 +620,10 @@ export function buildFindingsWhere(
     where.severity = { in: query.severity };
   }
 
+  if (query.confidence.length > 0) {
+    where.confidence = { in: query.confidence };
+  }
+
   if (query.type.length > 0) {
     where.type = { in: query.type };
   }
@@ -767,6 +788,7 @@ export function resolvePage(requested: number, total: number, pageSize: number):
 export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
   return (
     query.severity.length > 0 ||
+    query.confidence.length > 0 ||
     query.type.length > 0 ||
     query.status.length > 0 ||
     query.repositoryId !== null ||
@@ -803,6 +825,7 @@ export function toSearchParams(query: NormalizedFindingsQuery): string {
   if (query.source) params.set("source", query.source);
   if (query.pathPrefix) params.set("path", query.pathPrefix);
   for (const severity of query.severity) params.append("severity", severity);
+  for (const confidence of query.confidence) params.append("confidence", confidence);
   for (const type of query.type) params.append("type", type);
   for (const status of query.status) params.append("status", status);
 
@@ -829,6 +852,7 @@ export function fromSearchParams(
     ...(rawDir ? { cursorDir: rawDir === "prev" ? "prev" : "next" } : {}),
     limit: params.limit !== undefined ? Number(single(params.limit)) : undefined,
     severity: parseListParam(params.severity),
+    confidence: parseListParam(params.confidence),
     type: parseListParam(params.type),
     status: parseListParam(params.status),
     repositoryId: single(params.repo),

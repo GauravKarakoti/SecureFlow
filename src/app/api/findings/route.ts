@@ -32,12 +32,9 @@ import {
   scanRequestSchema,
 } from "@/lib/findings/scan-authorization";
 
-import {
-  decodeCursor,
-  encodeCursor,
-  buildCursorWhere,
-} from "@/lib/pagination/cursor";
+import { decodeCursor, encodeCursor, buildCursorWhere } from "@/lib/pagination/cursor";
 import { decryptFindings } from "@/lib/security/finding-encryption";
+import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 
@@ -114,16 +111,14 @@ const getHandler = withErrorHandler(
       limit = 20,
       cursor = null,
       severity,
+      confidence,
       type,
       repositoryId,
       tag: rawTag,
       tab,
       source,
     } = queryValidation.data.query;
-    const rawTab = (tab || source)
-      ?.trim()
-      .toLowerCase()
-      .replace(/-/g, "_");
+    const rawTab = (tab || source)?.trim().toLowerCase().replace(/-/g, "_");
 
     const decodedCursor = decodeCursor(cursor);
 
@@ -149,6 +144,7 @@ const getHandler = withErrorHandler(
       },
       NOT: { suppressionStatus: SUPERSEDED_SUPPRESSION_STATUS },
       ...(severity ? { severity } : {}),
+      ...(confidence ? { confidence } : {}),
       ...(type ? { type } : {}),
       ...tagWhere,
     };
@@ -188,6 +184,8 @@ const getHandler = withErrorHandler(
         id: f.id,
         type: f.type,
         severity: f.severity,
+        confidence: normalizeConfidence(f.confidence, DEFAULT_CONFIDENCE),
+        confidenceReason: f.confidenceReason ?? null,
         fileLocation: f.fileLocation,
         lineStart: f.lineStart ?? null,
         lineEnd: f.lineEnd ?? null,
