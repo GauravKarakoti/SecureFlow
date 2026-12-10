@@ -628,6 +628,9 @@ export function buildFindingsWhere(
     where.type = { in: query.type };
   }
 
+  // Keep filter disjunctions together with the cursor's separate OR clause.
+  const andClauses: Record<string, unknown>[] = [];
+
   // Tag / Source filter (#2011, #2167)
   if (query.tag) {
     where.tag = query.tag;
@@ -641,7 +644,7 @@ export function buildFindingsWhere(
     query.source === "pr" ||
     query.source === "prs"
   ) {
-    where.OR = [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }];
+    andClauses.push({ OR: [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }] });
   }
 
   if (query.from || query.to) {
@@ -669,13 +672,6 @@ export function buildFindingsWhere(
   // and only the explicit selection applies; for the stat tiles it stays set, so
   // asking the tiles to count FALSE_POSITIVEs correctly yields zero — their
   // whole purpose is to count outstanding risk.
-  //
-  // Both the status filter and the search build an `OR`, so they are collected
-  // into `AND` rather than assigned to `where.OR`. Writing both to `where.OR`
-  // would let the second silently overwrite the first — filtering by status and
-  // searching at the same time would then quietly ignore the status.
-  const andClauses: Record<string, unknown>[] = [];
-
   if (query.status.length > 0) {
     // Triage keys off the stable fingerprint rather than Finding.id (see
     // src/lib/triage/queries.ts), so a status filter resolves to a fingerprint
@@ -740,9 +736,12 @@ export function buildFindingsWhere(
       };
     } else {
       const normalizedPrefix = prefix.endsWith("/") ? prefix : `${prefix}/`;
-      where.fileLocation = {
-        OR: [{ startsWith: normalizedPrefix }, { equals: prefix.replace(/\/+$/, "") }],
-      };
+      andClauses.push({
+        OR: [
+          { fileLocation: { startsWith: normalizedPrefix } },
+          { fileLocation: { equals: prefix.replace(/\/+$/, "") } },
+        ],
+      });
     }
   }
 

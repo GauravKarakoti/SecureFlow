@@ -61,7 +61,7 @@ import type { SbomScanResult } from "@/types/sbom"; // [NEW] Import SBOM Type
 import { TimeAgo } from "@/components/time-ago";
 import { formatAgeDays } from "@/lib/findings/age";
 import { maskSecrets } from "@/lib/armor/secret-masking";
-import { parseSort } from "@/lib/findings/query";
+import { fromSearchParams, parseSort } from "@/lib/findings/query";
 import type { SavedViewDto } from "@/lib/actions/saved-views";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import {
@@ -291,15 +291,16 @@ function FindingsClientInner({
     if (!cursor || isLoadingMore) return;
     setIsLoadingMore(true);
     try {
+      const params = searchParams ?? new URLSearchParams();
+      const query = fromSearchParams(
+        Object.fromEntries(Array.from(new Set(params.keys()), (key) => [key, params.getAll(key)])),
+      );
       const res = await getUserFindings({
+        ...query,
+        page: 1,
         cursor,
+        cursorDir: "next",
         pageSize,
-        repositoryId: searchParams?.get("repo") ?? undefined,
-        search: searchParams?.get("q") ?? undefined,
-        severity: searchParams?.getAll("severity"),
-        type: searchParams?.getAll("type"),
-        status: searchParams?.getAll("status"),
-        sort: searchParams?.get("sort") ?? undefined,
       });
       setDisplayedFindings((prev) => [...prev, ...res.findings]);
       setCursor(res.nextCursor);
