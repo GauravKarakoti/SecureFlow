@@ -404,4 +404,83 @@ describe("ArmorIQService", () => {
       });
     });
   });
+
+  describe("confidence-based blocking filtering (#2656)", () => {
+    it("blocks low-confidence critical findings by default when filterBlocking is false", () => {
+      const policy = new ArmorIQPolicyEngine();
+      const decision = policy.evaluateFindings(
+        [
+          {
+            type: "Secret",
+            severity: "CRITICAL",
+            confidence: "LOW",
+            description: "Possible mock key in test fixture",
+            fileLocation: "tests/fixture.ts",
+            codeSnippet: "const k = 'test'",
+          },
+        ],
+        {
+          blockOn: "CRITICAL",
+          reviewOn: "MEDIUM",
+          filterBlocking: false,
+          minBlockingConfidence: "MEDIUM",
+        },
+      );
+      expect(decision).toBe("BLOCKED");
+    });
+
+    it("ignores low-confidence findings when filterBlocking is enabled", () => {
+      const policy = new ArmorIQPolicyEngine();
+      const decision = policy.evaluateFindings(
+        [
+          {
+            type: "Secret",
+            severity: "CRITICAL",
+            confidence: "LOW",
+            description: "Possible mock key in test fixture",
+            fileLocation: "tests/fixture.ts",
+            codeSnippet: "const k = 'test'",
+          },
+        ],
+        {
+          blockOn: "CRITICAL",
+          reviewOn: "MEDIUM",
+          filterBlocking: true,
+          minBlockingConfidence: "MEDIUM",
+        },
+      );
+      expect(decision).toBe("PASS");
+    });
+
+    it("still blocks findings meeting minBlockingConfidence when filterBlocking is enabled", () => {
+      const policy = new ArmorIQPolicyEngine();
+      const decision = policy.evaluateFindings(
+        [
+          {
+            type: "Secret",
+            severity: "CRITICAL",
+            confidence: "LOW",
+            description: "Low-confidence fixture",
+            fileLocation: "tests/fixture.ts",
+            codeSnippet: "const k = 'test'",
+          },
+          {
+            type: "Vulnerability",
+            severity: "HIGH",
+            confidence: "HIGH",
+            description: "Confirmed SQL injection",
+            fileLocation: "src/db.ts",
+            codeSnippet: "db.query(sql)",
+          },
+        ],
+        {
+          blockOn: "HIGH",
+          reviewOn: "MEDIUM",
+          filterBlocking: true,
+          minBlockingConfidence: "HIGH",
+        },
+      );
+      expect(decision).toBe("BLOCKED");
+    });
+  });
 });

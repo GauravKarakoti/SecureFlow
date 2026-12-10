@@ -41,6 +41,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { CweBadge } from "@/components/ui/cwe-badge";
+import { ConfidenceBadge } from "@/components/ui/confidence-badge";
 import StreamingExplanation from "@/components/streaming-explanation";
 import FindingTriageControls, { BulkTriageBar } from "./finding-triage-controls";
 import FindingAssigneeSelect from "./finding-assignee-select";
@@ -917,6 +918,7 @@ function FindingsClientInner({
                     const params = new URLSearchParams(searchParams?.toString() ?? "");
                     for (const key of [
                       "severity",
+                      "confidence",
                       "type",
                       "status",
                       "repo",
@@ -1033,6 +1035,11 @@ function FindingsClientInner({
                       {preferences.visibleColumns.assignee && (
                         <span role="columnheader" className="hidden md:inline-block">
                           Assignee
+                        </span>
+                      )}
+                      {preferences.visibleColumns.confidence && (
+                        <span role="columnheader" className="hidden md:inline-block">
+                          Confidence
                         </span>
                       )}
                       <div
@@ -1195,6 +1202,12 @@ function FindingsClientInner({
 
                                 {/* Badges: wrapped row on mobile, inline on desktop */}
                                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5 md:pt-0 md:contents">
+                                  {preferences.visibleColumns.confidence && (
+                                    <ConfidenceBadge
+                                      confidence={finding.confidence}
+                                      reason={finding.confidenceReason}
+                                    />
+                                  )}
                                   {preferences.visibleColumns.cwe && <CweBadge cwe={finding.cwe} />}
                                   {finding.promptInjectionSuspected && (
                                     <Badge

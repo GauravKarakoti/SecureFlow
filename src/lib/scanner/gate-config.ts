@@ -222,6 +222,7 @@ export interface GatePathRule {
 
 export interface ConfidenceConfig {
   minCommentConfidence?: ConfidenceLevel;
+  minBlockingConfidence?: ConfidenceLevel;
   minConfidence?: ConfidenceLevel;
   filterBlocking?: boolean;
 }
@@ -951,6 +952,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     } else {
       console.warn(
         `[GateConfig] Unknown minCommentConfidence '${String(rawMinConfidence)}'; using default ${minCommentConfidence}.`,
+      );
+    }
+  }
+
+  const rawMinBlockingConfidence =
+    rawConfidenceObj?.minBlockingConfidence ??
+    root.minBlockingConfidence ??
+    gateObj.minBlockingConfidence;
+
+  let minBlockingConfidence: ConfidenceLevel | undefined;
+  if (rawMinBlockingConfidence !== undefined) {
+    const parsedBlockingConf = parseConfidence(rawMinBlockingConfidence);
+    if (parsedBlockingConf !== null) {
+      minBlockingConfidence = parsedBlockingConf;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown minBlockingConfidence '${String(rawMinBlockingConfidence)}'; using default ${minCommentConfidence}.`,
       );
     }
   }
@@ -1795,6 +1813,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(paths.length > 0 ? { paths } : {}),
     ...(policyScopes.length > 0 ? { policyScopes } : {}),
     minCommentConfidence,
+    ...(minBlockingConfidence !== undefined ? { minBlockingConfidence } : {}),
     filterBlocking,
     ...(includeDefaults !== undefined ? { includeDefaults } : {}),
     ...(forceInclude.length > 0 ? { forceInclude } : {}),

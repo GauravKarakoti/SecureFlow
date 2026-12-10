@@ -371,4 +371,29 @@ describe("FindingsClient Component (#633)", () => {
       }
     }
   });
+
+  it("renders confidence badges with normalized fallback to MEDIUM in Findings table (#2656)", () => {
+    render(
+      <FindingsClient
+        {...defaultProps}
+        findings={[
+          {
+            ...mockFindings[0],
+            confidence: "HIGH",
+            confidenceReason: "Confirmed active API credential",
+          },
+          {
+            ...mockFindings[1],
+            // omit confidence to test MEDIUM default
+          },
+        ]}
+      />,
+    );
+
+    const badges = screen.getAllByTestId("finding-confidence");
+    expect(badges).toHaveLength(2);
+    expect(badges[0]).toHaveTextContent("HIGH confidence");
+    expect(badges[0]).toHaveAttribute("title", "HIGH confidence: Confirmed active API credential");
+    expect(badges[1]).toHaveTextContent("MEDIUM confidence");
+  });
 });
