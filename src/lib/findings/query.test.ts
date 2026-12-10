@@ -758,7 +758,9 @@ describe("Assignee filtering (#1921)", () => {
     it("filters out BASELINE and POST_MERGE findings when tab is prs", () => {
       const query = normalizeFindingsQuery({ tab: "prs" });
       const where = buildFindingsWhere(CONTEXT, query) as any;
-      expect(where.OR).toEqual([{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }]);
+      expect(where.AND).toEqual([
+        { OR: [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }] },
+      ]);
     });
 
     it("round-trips tab and tag in searchParams", () => {
@@ -811,17 +813,27 @@ describe("Assignee filtering (#1921)", () => {
     it("filters with startsWith and equals when pathPrefix is a directory", () => {
       const query = normalizeFindingsQuery({ pathPrefix: "src/lib" });
       const where = buildFindingsWhere(CONTEXT, query) as any;
-      expect(where.fileLocation).toEqual({
-        OR: [{ startsWith: "src/lib/" }, { equals: "src/lib" }],
-      });
+      expect(where.AND).toEqual([
+        {
+          OR: [
+            { fileLocation: { startsWith: "src/lib/" } },
+            { fileLocation: { equals: "src/lib" } },
+          ],
+        },
+      ]);
     });
 
     it("normalizes path with trailing slash", () => {
       const query = normalizeFindingsQuery({ pathPrefix: "src/components/" });
       const where = buildFindingsWhere(CONTEXT, query) as any;
-      expect(where.fileLocation).toEqual({
-        OR: [{ startsWith: "src/components/" }, { equals: "src/components" }],
-      });
+      expect(where.AND).toEqual([
+        {
+          OR: [
+            { fileLocation: { startsWith: "src/components/" } },
+            { fileLocation: { equals: "src/components" } },
+          ],
+        },
+      ]);
     });
 
     it("round-trips path in searchParams", () => {
