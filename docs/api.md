@@ -137,13 +137,22 @@ Cookie: next-auth.session-token=<jwt>
 
 ## Rate Limiting
 
-Selected routes are wrapped in `withRateLimit` (see `src/lib/middleware/rate-limit.ts`). Limits are keyed by the requester's IP (extracted from `x-forwarded-for`) and enforced via Upstash Redis when configured, falling back to in-memory otherwise.
+Selected routes are wrapped in `withRateLimit` or inline quota guards (see `src/lib/middleware/rate-limit.ts`). Limits are keyed by API token (`Authorization: Bearer sft_*`) or requester IP (extracted from `x-forwarded-for`) and enforced via Upstash Redis when configured, falling back to in-memory otherwise.
+
+Every measured rate-limited response (both successful responses and `429` blocks) includes standard quota headers (omitted during degraded Redis outages so limits are never fabricated):
+
+- `X-RateLimit-Limit`: Maximum requests allowed in the current window
+- `X-RateLimit-Remaining`: Requests remaining in the current window
+- `X-RateLimit-Reset`: Unix epoch timestamp (seconds) when the window resets
 
 When the limit is exceeded, the route returns:
 
 ```http
 HTTP/1.1 429 Too Many Requests
-Retry-After: <windowSeconds>
+Retry-After: <secondsRemaining>
+X-RateLimit-Limit: <limit>
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: <epochSeconds>
 
 {
   "error": "Too Many Requests",
