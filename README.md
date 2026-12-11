@@ -1005,7 +1005,7 @@ SecureFlow links local developer workflows, automated CI/CD pipelines, and pull 
 - **Mission Control Dashboard (`src/app/dashboard/`)**: Next.js App Router command center for repository monitoring, findings triage, policy management, and audit logs.
 - **Database**: PostgreSQL with Prisma ORM for persistent scan telemetry and cryptographic audit ledgers.
 
-> 📐 For the complete architecture, interactive Mermaid diagrams of data flow from scan to dashboard, and step-by-step contributor guides on adding rules, AI providers, and dashboard pages, see the **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)**.
+> 📐 For the complete architecture, interactive Mermaid diagrams of data flow from scan to dashboard, and step-by-step contributor guides on adding rules, AI providers, and dashboard pages, see the **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)** and the **[Architecture Decision Records (`docs/adr/`)](./docs/adr/index.md)** explaining key design trade-offs.
 
 ---
 
@@ -1014,6 +1014,7 @@ SecureFlow links local developer workflows, automated CI/CD pipelines, and pull 
 For more in-depth details about the architecture, developer API, and security practices of SecureFlow, check out:
 
 - **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)**: Comprehensive architectural blueprint explaining how **Next.js**, **Prisma**, **Groq**, **Genkit**, **Octokit**, and **ArmorIQ** connect, including Mermaid component, webhook-to-comment sequence, and Prisma ER diagrams, failure-path handling, and contributor extension guides.
+- **[Architecture Decision Records (`docs/adr/`)](./docs/adr/index.md)**: Design rationale (`Context`, `Decision`, `Consequences`) for SecureFlow's core architecture choices—BullMQ/Redis workers, Genkit multi-provider LLM orchestration, PostgreSQL/Prisma persistence, and Auth.js GitHub OAuth & RBAC.
 - **[Safe Upgrade Guide](./docs/upgrade.md)**: Standardized step-by-step operator checklist for upgrading SecureFlow releases, applying Prisma migrations, verifying `/api/health` and `/api/version`, and executing zero-data-loss rollbacks.
 - **[Backup & Restore Guide (Shell Scripts & Managed Postgres)](./docs/backup-restore.md)**: Step-by-step `pg_dump` / `pg_restore` backup and restore workflows using `scripts/backup.sh` and `scripts/restore.sh` for Docker Compose, Neon, and Supabase, including post-restore Prisma migration handling.
 - **[Database Backup, Restore & Verification Guide](./docs/database-backup-restore.md)**: Procedures for compressed PostgreSQL dumps (`pg_dump`), safe restores with non-empty database safety guards, ephemeral database verification, Linux `cron`, and Kubernetes `CronJob` scheduling.
