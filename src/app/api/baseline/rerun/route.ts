@@ -6,7 +6,11 @@ import prisma from "@/lib/prisma";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { executeBaselineScan } from "@/lib/baseline/baseline-scanner";
-import { checkAndConsumeBaselineRerunRateLimit } from "@/lib/baseline/rate-limit";
+import {
+  checkAndConsumeBaselineRerunRateLimit,
+  resolveBaselineRerunMaxPerHour,
+} from "@/lib/baseline/rate-limit";
+import { buildRateLimitHeaders } from "@/lib/middleware/rate-limit";
 
 const rerunSchema = z.object({
   repositoryId: z.string().min(1),
@@ -69,6 +73,14 @@ export const POST = withErrorHandler(async function POST(req: NextRequest) {
   }
 
   const rateLimit = await checkAndConsumeBaselineRerunRateLimit(repo.id);
+  const hourlyLimit = resolveBaselineRerunMaxPerHour();
+  const rateLimitHeaders = buildRateLimitHeaders({
+    allowed: rateLimit.allowed,
+    limit: hourlyLimit,
+    remaining: Math.max(0, rateLimit.remainingInHour ?? (rateLimit.allowed ? hourlyLimit - 1 : 0)),
+    resetAt: Date.now() + (rateLimit.retryAfterSeconds ?? 3600) * 1000,
+  });
+
   if (!rateLimit.allowed) {
     return NextResponse.json(
       {
@@ -79,6 +91,7 @@ export const POST = withErrorHandler(async function POST(req: NextRequest) {
       {
         status: 429,
         headers: {
+          ...rateLimitHeaders,
           "Retry-After": String(rateLimit.retryAfterSeconds ?? 60),
         },
       },
@@ -94,11 +107,14 @@ export const POST = withErrorHandler(async function POST(req: NextRequest) {
     force: true,
   });
 
-  return NextResponse.json({
-    ok: true,
-    scanResultId: result.scanResultId,
-    status: result.status,
-    scannedFiles: result.scannedFiles,
-    findingsFound: result.findingsFound,
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      scanResultId: result.scanResultId,
+      status: result.status,
+      scannedFiles: result.scannedFiles,
+      findingsFound: result.findingsFound,
+    },
+    { headers: rateLimitHeaders },
+  );
 });

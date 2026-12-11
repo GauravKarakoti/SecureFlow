@@ -369,6 +369,8 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        "429": {
+        };
       };
     };
     "post": {
@@ -918,6 +920,8 @@ export interface paths {
           content: {
             "application/json": components["schemas"]["Error"];
           };
+        };
+        "429": {
         };
       };
     };
@@ -1470,6 +1474,8 @@ export interface paths {
         };
         "401": {
         };
+        "429": {
+        };
       };
     };
   };
@@ -1599,6 +1605,8 @@ export interface paths {
         };
         "401": {
         };
+        "429": {
+        };
       };
     };
     "post": {
@@ -1617,6 +1625,8 @@ export interface paths {
         "403": {
         };
         "409": {
+        };
+        "429": {
         };
       };
     };

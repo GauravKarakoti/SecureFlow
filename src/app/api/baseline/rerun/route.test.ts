@@ -105,6 +105,9 @@ describe("POST /api/baseline/rerun (#2404)", () => {
 
     const first = await POST(makeRequest({ repositoryId: "repo-1" }));
     expect(first.status).toBe(200);
+    expect(first.headers.get("X-RateLimit-Limit")).toBe("6");
+    expect(first.headers.get("X-RateLimit-Remaining")).toBe("5");
+    expect(first.headers.get("X-RateLimit-Reset")).toBeTruthy();
     expect(await first.json()).toMatchObject({
       ok: true,
       scanResultId: "scan-baseline-99",
@@ -114,5 +117,8 @@ describe("POST /api/baseline/rerun (#2404)", () => {
     const second = await POST(makeRequest({ repositoryId: "repo-1" }));
     expect(second.status).toBe(429);
     expect(second.headers.get("Retry-After")).toBeTruthy();
+    expect(second.headers.get("X-RateLimit-Limit")).toBe("6");
+    expect(second.headers.get("X-RateLimit-Remaining")).toBe("0");
+    expect(second.headers.get("X-RateLimit-Reset")).toBeTruthy();
   });
 });
