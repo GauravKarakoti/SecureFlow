@@ -969,3 +969,15 @@ export function fromSearchParams(
  */
 export { isSeverity, isStoredSeverity };
 export type { Severity, StoredSeverity };
+export {
+  buildCursorPaginationPlan,
+  clampCursorLimit,
+  computeFilterSignature,
+  decodeFilterBoundCursor,
+  encodeFilterBoundCursor,
+} from "./cursor-filter";
+export type {
+  CursorDecodeResult,
+  CursorPaginationPlan,
+  CursorPayload,
+} from "./cursor-filter";
