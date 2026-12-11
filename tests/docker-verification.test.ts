@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import YAML from "yaml";
 import { evaluatePromptSafety } from "@/ai/flows/heist-prompt-guard";
 
 describe("Dockerfile & Container Infrastructure Verification (#1794)", () => {
@@ -177,6 +178,87 @@ describe("Dockerfile & Container Infrastructure Verification (#1794)", () => {
     expect(content).toMatch(/^examples\/$/m);
     expect(content).toMatch(/^load-tests\/$/m);
     expect(content).toMatch(/^\*\.tsbuildinfo$/m);
+  });
+});
+
+describe("Docker Compose Self-Hosting Hardening (#2646)", () => {
+  const rootDir = process.cwd();
+  const composePath = path.join(rootDir, "docker-compose.yml");
+  const loadtestComposePath = path.join(rootDir, "docker-compose.loadtest.yml");
+
+  it("parses docker-compose.yml and docker-compose.loadtest.yml as valid YAML", () => {
+    const compose = YAML.parse(fs.readFileSync(composePath, "utf-8"));
+    const loadtest = YAML.parse(fs.readFileSync(loadtestComposePath, "utf-8"));
+
+    expect(compose).toBeDefined();
+    expect(compose.services).toBeDefined();
+    expect(Object.keys(compose.services)).toEqual(
+      expect.arrayContaining(["db", "migrate", "redis", "app"]),
+    );
+    expect(loadtest?.services?.app).toBeDefined();
+  });
+
+  it("sets restart: unless-stopped on long-running services and restart: 'no' on one-shot migrate", () => {
+    const compose = YAML.parse(fs.readFileSync(composePath, "utf-8"));
+    const { db, migrate, redis, app } = compose.services;
+
+    expect(db.restart).toBe("unless-stopped");
+    expect(redis.restart).toBe("unless-stopped");
+    expect(app.restart).toBe("unless-stopped");
+    expect(migrate.restart).toBe("no");
+  });
+
+  it("configures env-overridable memory limits with sensible defaults for every service", () => {
+    const compose = YAML.parse(fs.readFileSync(composePath, "utf-8"));
+    const { db, migrate, redis, app } = compose.services;
+
+    expect(db.mem_limit).toBe("${DB_MEMORY_LIMIT:-512m}");
+    expect(migrate.mem_limit).toBe("${MIGRATE_MEMORY_LIMIT:-512m}");
+    expect(redis.mem_limit).toBe("${REDIS_MEMORY_LIMIT:-256m}");
+    expect(app.mem_limit).toBe("${APP_MEMORY_LIMIT:-1g}");
+  });
+
+  it("configures Redis AOF persistence, noeviction queue safety, and a named redis_data volume", () => {
+    const compose = YAML.parse(fs.readFileSync(composePath, "utf-8"));
+    const redis = compose.services.redis;
+    const commandStr = Array.isArray(redis.command)
+      ? redis.command.map(String).join(" ")
+      : String(redis.command ?? "");
+
+    expect(commandStr).toContain("redis-server");
+    expect(commandStr).toContain("--appendonly yes");
+    expect(commandStr).toContain("--appendfsync everysec");
+    expect(commandStr).toContain("--maxmemory ${REDIS_MAXMEMORY:-192mb}");
+    expect(commandStr).toContain("--maxmemory-policy noeviction");
+    expect(redis.volumes).toContain("redis_data:/data");
+    expect(compose.volumes).toHaveProperty("postgres_data");
+    expect(compose.volumes).toHaveProperty("redis_data");
+  });
+
+  it("marks .env as optional so docker compose up succeeds from a clean checkout", () => {
+    const compose = YAML.parse(fs.readFileSync(composePath, "utf-8"));
+    const envFiles = compose.services.app.env_file;
+
+    expect(Array.isArray(envFiles)).toBe(true);
+    expect(envFiles).toContainEqual({ path: ".env", required: false });
+  });
+
+  it("explains restart, memory limit, and Redis persistence choices in comments and docs", () => {
+    const rawCompose = fs.readFileSync(composePath, "utf-8");
+    expect(rawCompose).toMatch(/Append-Only File|AOF/i);
+    expect(rawCompose).toMatch(/DB_MEMORY_LIMIT/);
+    expect(rawCompose).toMatch(/REDIS_MEMORY_LIMIT/);
+    expect(rawCompose).toMatch(/APP_MEMORY_LIMIT/);
+    expect(rawCompose).toMatch(/unless-stopped/);
+
+    const readme = fs.readFileSync(path.join(rootDir, "README.md"), "utf-8");
+    expect(readme).toContain("redis_data");
+    expect(readme).toContain("APP_MEMORY_LIMIT");
+    expect(readme).toContain("REDIS_MAXMEMORY");
+
+    const deployDoc = fs.readFileSync(path.join(rootDir, "docs/deployment.md"), "utf-8");
+    expect(deployDoc).toContain("redis_data");
+    expect(deployDoc).toContain("DB_MEMORY_LIMIT");
   });
 });
 
