@@ -104,6 +104,7 @@ export default defineConfig({
         text: "Policies & Gates",
         collapsed: false,
         items: [
+          { text: "Severity Levels & PR Blocking", link: "/severity-levels" },
           { text: "Configurable PR Gate (.secureflow.json)", link: "/gate-configuration" },
           { text: "Repository YAML Configuration (.secureflow.yml)", link: "/yaml-configuration" },
           { text: "Blocking Merges on Critical Findings", link: "/block-merge-on-critical" },

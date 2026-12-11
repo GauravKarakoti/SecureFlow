@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search, SlidersHorizontal, X, ListChecks } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -547,6 +548,12 @@ export default function FindingsToolbar({
               {activeCount} {activeCount === 1 ? "filter" : "filters"}
             </Badge>
           )}
+          <Link
+            href="/docs#severity-levels"
+            className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+          >
+            Severity levels &amp; blocking guide
+          </Link>
         </div>
 
         {activePath && (

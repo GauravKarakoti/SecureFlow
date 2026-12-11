@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Terminal } from "lucide-react";
 import prisma from "@/lib/prisma";
@@ -72,7 +73,12 @@ export default async function PoliciesPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
           <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">{t("title")}</h1>
-          <p className="text-muted-foreground">{t("description")}</p>
+          <p className="text-muted-foreground">
+            {t("description")}{" "}
+            <Link href="/docs#severity-levels" className="text-primary hover:underline">
+              Severity levels &amp; blocking guide
+            </Link>
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <PolicyCreateModal canCreate={canEditPolicies} />

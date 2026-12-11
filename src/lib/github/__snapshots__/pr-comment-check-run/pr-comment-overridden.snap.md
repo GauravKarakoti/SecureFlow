@@ -22,3 +22,5 @@ Remove fallback literal and read from secret manager.
 
 ---
 
+
+📖 [Severity levels & PR blocking guide](https://secureflow-docs.netlify.app/severity-levels)
