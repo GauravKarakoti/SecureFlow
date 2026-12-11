@@ -78,7 +78,8 @@ import {
   saveBaseline,
   createBaselineFromResults,
   updateBaselineWithResults,
-  filterResultsWithBaseline,
+  findFixedBaselineViolations,
+  matchViolationAgainstBaseline,
   type BaselineCoverageEntry,
 } from "./baseline.js";
 import { discoverWorkspaceFiles } from "./workspace.js";
@@ -852,10 +853,10 @@ Description:
       return 0;
     }
 
-    let targetBaselinePath = DEFAULT_BASELINE_FILENAME;
-    if (process.argv[4] && !process.argv[4].startsWith("-")) {
-      targetBaselinePath = process.argv[4];
-    }
+    const targetBaselinePath =
+      process.argv[4] && !process.argv[4].startsWith("-")
+        ? process.argv[4]
+        : (parseBaselineArg(process.argv) ?? DEFAULT_BASELINE_FILENAME);
 
     if (action === "create" || action === "update") {
       const repoRoot = getRepoRoot();
@@ -994,12 +995,26 @@ Description:
   }
 
   const repoRoot = getRepoRoot();
+  const resolvedBaselineFile =
+    baselinePathArg !== undefined
+      ? repoRoot && !path.isAbsolute(baselinePathArg)
+        ? path.resolve(repoRoot, baselinePathArg)
+        : path.resolve(baselinePathArg)
+      : null;
   const loadedBaseline =
     baselinePathArg !== undefined ? loadBaseline(baselinePathArg, repoRoot) : null;
-  if (baselinePathArg !== undefined && !loadedBaseline && VERBOSE) {
-    console.warn(
-      `⚠️  [SecureFlow] Baseline file "${baselinePathArg}" not found. No findings suppressed.`,
-    );
+  if (baselinePathArg !== undefined && !loadedBaseline) {
+    if (resolvedBaselineFile && fs.existsSync(resolvedBaselineFile)) {
+      console.error(
+        `❌ [SecureFlow] Invalid baseline file "${baselinePathArg}". Refusing to run with malformed baseline.`,
+      );
+      return hasFailOnFlag ? 2 : 1;
+    }
+    if (!QUIET) {
+      console.warn(
+        `⚠️  [SecureFlow] Baseline file "${baselinePathArg}" not found. No findings suppressed.`,
+      );
+    }
   }
   let baselineSuppressedCount = 0;
   const ignoreData = loadSecureFlowIgnore(customIgnorePath, repoRoot);
@@ -1224,10 +1239,29 @@ Description:
     }
   }
 
-  if (!QUIET && baselineSuppressedCount > 0) {
+  const baselineFixedSummary = loadedBaseline
+    ? findFixedBaselineViolations(loadedBaseline, fileResults, {
+        includeMissingPaths: isDirMode,
+      })
+    : null;
+
+  if (loadedBaseline && format === "text" && !QUIET) {
     console.log(
-      `ℹ️  [SecureFlow] Baseline suppressed ${baselineSuppressedCount} legacy violation(s) from ${baselinePathArg}.`,
+      `ℹ️  [SecureFlow] Baseline (${baselinePathArg}): ${baselineSuppressedCount} suppressed, ${violationCount} new.`,
     );
+    if (baselineFixedSummary && baselineFixedSummary.fixedCount > 0) {
+      const preview = baselineFixedSummary.fixedViolations
+        .slice(0, 5)
+        .map((entry) => `${entry.path}:${entry.line}`)
+        .join(", ");
+      const remainder =
+        baselineFixedSummary.fixedCount > 5
+          ? ` (+${baselineFixedSummary.fixedCount - 5} more)`
+          : "";
+      console.log(
+        `✅ [SecureFlow] Fixed findings: ${baselineFixedSummary.fixedCount} baselined finding(s) disappeared (${preview}${remainder}) — run \`secureflow baseline update\` to remove stale entries.`,
+      );
+    }
   }
 
   const filteredResults = effectiveSeverityFilter
@@ -1307,7 +1341,22 @@ Description:
     }
   }
 
-  const allAiFindings = [...cachedAiFindings, ...aiFindings];
+  const rawAiFindings = [...cachedAiFindings, ...aiFindings];
+  const allAiFindings = loadedBaseline
+    ? rawAiFindings.filter(
+        (f) =>
+          !matchViolationAgainstBaseline(
+            {
+              line: f.lineStart ?? 1,
+              text: f.codeSnippet ?? f.description,
+              reason: f.type,
+              ruleId: f.type,
+            },
+            f.fileLocation,
+            loadedBaseline.violations,
+          ),
+      )
+    : rawAiFindings;
   const filteredAiFindings = effectiveSeverityFilter
     ? allAiFindings.filter((f) => effectiveSeverityFilter.has(f.severity))
     : allAiFindings;

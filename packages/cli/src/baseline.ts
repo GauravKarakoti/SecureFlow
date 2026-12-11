@@ -20,8 +20,9 @@ export interface BaselineViolation {
   line: number;
   reason: string;
   ruleId?: string | undefined;
-  snippet: string;
   snippetHash: string;
+  /** Legacy optional field only accepted in memory; stripped before saving to disk. */
+  snippet?: string | undefined;
   severity?: Severity | undefined;
 }
 
@@ -42,6 +43,14 @@ export interface FilterBaselineResult {
   suppressedCount: number;
   newViolationCount: number;
   newCount: number;
+  fixedCount: number;
+  fixedViolations: BaselineViolation[];
+}
+
+export interface BaselineFixedSummary {
+  fixedCount: number;
+  staleCount: number;
+  fixedViolations: BaselineViolation[];
 }
 
 export interface BaselineCoverageEntry {
@@ -88,7 +97,21 @@ export function computeBaselineFingerprint(
 }
 
 /**
- * Creates a BaselineFile document from current file scan results.
+ * Scrubs any accidental secret token literals from a baseline rule reason string
+ * so persisted baseline metadata never leaks raw credentials.
+ */
+function sanitizeBaselineReason(reason: string): string {
+  return reason
+    .trim()
+    .replace(
+      /(?:Bearer\s+[\w\-._~+/]+=*|eyJ[\w\-._~+/]+=*\.[^\s]{10,}|(?:sk|pk|ghp|gho|ghu|ghs|ghr|glpat|xox[a-z]-)[_\-A-Za-z0-9]{10,})/gi,
+      "[REDACTED]",
+    );
+}
+
+/**
+ * Creates a fingerprint-only BaselineFile document from current file scan results.
+ * Raw code snippets and secret values are never stored (#2649).
  */
 export function createBaselineFromResults(
   results: FileScanResult[],
@@ -109,9 +132,8 @@ export function createBaselineFromResults(
           fingerprint,
           path: normPath,
           line: v.line,
-          reason: v.reason,
+          reason: sanitizeBaselineReason(v.reason),
           ruleId: v.ruleId,
-          snippet: v.text.trim(),
           snippetHash,
           ...(v.severity ? { severity: v.severity } : {}),
         });
@@ -158,9 +180,11 @@ function isBaseline(value: unknown): value is BaselineFile {
       entry.line >= 1 &&
       typeof entry.reason === "string" &&
       entry.reason.trim().length > 0 &&
-      typeof entry.snippet === "string" &&
+      (entry.snippet === undefined ||
+        (typeof entry.snippet === "string" &&
+          entry.snippetHash === computeSnippetHash(entry.snippet))) &&
       typeof entry.snippetHash === "string" &&
-      entry.snippetHash === computeSnippetHash(entry.snippet) &&
+      entry.snippetHash.length > 0 &&
       (entry.ruleId === undefined || typeof entry.ruleId === "string") &&
       (entry.severity === undefined ||
         ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"].includes(entry.severity)),
@@ -215,7 +239,23 @@ export function saveBaseline(
 
   if (!isBaseline(baseline))
     throw new Error("Invalid baseline document; existing file was not changed");
-  const serialized = JSON.stringify(baseline, null, 2) + "\n";
+  // Never persist plaintext code snippets or secrets to disk (#2649).
+  const sanitizedBaseline: BaselineFile = {
+    ...baseline,
+    violations: baseline.violations.map((entry) => {
+      const rest: BaselineViolation = {
+        fingerprint: entry.fingerprint,
+        path: entry.path,
+        line: entry.line,
+        reason: sanitizeBaselineReason(entry.reason),
+        snippetHash: entry.snippetHash,
+      };
+      if (entry.ruleId !== undefined) rest.ruleId = entry.ruleId;
+      if (entry.severity !== undefined) rest.severity = entry.severity;
+      return rest;
+    }),
+  };
+  const serialized = JSON.stringify(sanitizedBaseline, null, 2) + "\n";
   if (Buffer.byteLength(serialized) > MAX_BASELINE_BYTES) throw new Error("Baseline exceeds 5 MiB");
   const temporary = path.join(dir, `.${path.basename(targetPath)}.${crypto.randomUUID()}.tmp`);
   let descriptor: number | undefined;
@@ -260,15 +300,71 @@ export function matchViolationAgainstBaseline(
         ? currentRule === oldRule
         : entry.reason.trim() === violation.reason.trim();
     if (!sameRule) continue;
-    // A line shift is harmless; a changed snippet or a different rule is new evidence.
-    if (
-      entry.fingerprint === fingerprint ||
-      (entry.snippet.trim() === snippet && entry.snippetHash === snippetHash)
-    )
+    // A line shift is harmless; a changed snippet hash or a different rule is new evidence.
+    if (entry.fingerprint === fingerprint || entry.snippetHash === snippetHash) {
       return entry;
+    }
   }
 
   return null;
+}
+
+function matchesBaselineEntry(a: BaselineViolation, b: BaselineViolation): boolean {
+  if (a.fingerprint === b.fingerprint) return true;
+  if (normalizeScanPath(a.path) !== normalizeScanPath(b.path)) return false;
+  const aRule = a.ruleId?.trim();
+  const bRule = b.ruleId?.trim();
+  const sameRule = aRule || bRule ? aRule === bRule : a.reason.trim() === b.reason.trim();
+  return sameRule && a.snippetHash === b.snippetHash;
+}
+
+/**
+ * Identifies baselined entries that no longer appear in scanned results (fixed/stale entries).
+ */
+export function findFixedBaselineViolations(
+  baseline: BaselineFile,
+  results: FileScanResult[],
+  options: { includeMissingPaths?: boolean } = {},
+): BaselineFixedSummary {
+  const resultsByPath = new Map<string, FileScanResult[]>();
+  for (const fileResult of results) {
+    const key = normalizeScanPath(fileResult.path);
+    const list = resultsByPath.get(key) ?? [];
+    list.push(fileResult);
+    resultsByPath.set(key, list);
+  }
+
+  const fixedViolations: BaselineViolation[] = [];
+  for (const entry of baseline.violations) {
+    const normEntryPath = normalizeScanPath(entry.path);
+    const fileResultsForPath = resultsByPath.get(normEntryPath);
+
+    if (!fileResultsForPath || fileResultsForPath.length === 0) {
+      if (options.includeMissingPaths) {
+        fixedViolations.push(entry);
+      }
+      continue;
+    }
+
+    if (fileResultsForPath.some((r) => r.skipped)) {
+      continue;
+    }
+
+    const stillPresent = fileResultsForPath.some((r) =>
+      [...r.violations, ...(r.suppressedViolations ?? [])].some((v) =>
+        matchViolationAgainstBaseline(v, r.path, [entry]),
+      ),
+    );
+    if (!stillPresent) {
+      fixedViolations.push(entry);
+    }
+  }
+
+  return {
+    fixedCount: fixedViolations.length,
+    staleCount: fixedViolations.length,
+    fixedViolations,
+  };
 }
 
 /**
@@ -279,6 +375,7 @@ export function matchViolationAgainstBaseline(
 export function filterResultsWithBaseline(
   results: FileScanResult[],
   baseline: BaselineFile,
+  options: { includeMissingPaths?: boolean } = {},
 ): FilterBaselineResult {
   let baselineSuppressedCount = 0;
   let newViolationCount = 0;
@@ -318,6 +415,8 @@ export function filterResultsWithBaseline(
     };
   });
 
+  const fixedSummary = findFixedBaselineViolations(baseline, filteredResults, options);
+
   return {
     filteredResults,
     results: filteredResults,
@@ -325,6 +424,8 @@ export function filterResultsWithBaseline(
     suppressedCount: baselineSuppressedCount,
     newViolationCount,
     newCount: newViolationCount,
+    fixedCount: fixedSummary.fixedCount,
+    fixedViolations: fixedSummary.fixedViolations,
   };
 }
 
@@ -388,16 +489,7 @@ export function updateBaselineWithResults(
   }
   const addedCount = current.violations.filter(
     (entry) =>
-      !matchViolationAgainstBaseline(
-        {
-          line: entry.line,
-          text: entry.snippet,
-          reason: entry.reason,
-          ...(entry.ruleId ? { ruleId: entry.ruleId } : {}),
-        },
-        entry.path,
-        existingBaseline?.violations ?? [],
-      ),
+      !(existingBaseline?.violations ?? []).some((prev) => matchesBaselineEntry(entry, prev)),
   ).length;
   const merged = new Map<string, BaselineViolation>();
   for (const entry of [...retained, ...current.violations])
