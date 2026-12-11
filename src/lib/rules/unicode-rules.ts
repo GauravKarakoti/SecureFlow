@@ -497,6 +497,13 @@ export function scanFileWithUnicodeRules(
   return findings;
 }
 
+import {
+  analyzeUnicodeHardening,
+  runUnicodeHardeningRules,
+} from "./unicode-hardening";
+
+export { analyzeUnicodeHardening, runUnicodeHardeningRules };
+
 /**
  * Runs deterministic Unicode and homoglyph security rules across all modified files (#2089).
  */
@@ -511,6 +518,28 @@ export function runUnicodeSecurityRules(
     const fileFindings = scanFileWithUnicodeRules(file, options);
     findings.push(...fileFindings);
   }
+
+  const disabled = new Set(options.disabledRules ?? []);
+  const coveredLocations = new Set(
+    findings.map((f) => `${f.file ?? f.fileLocation ?? ""}:${f.line ?? f.lineNumber ?? 0}`),
+  );
+  const hardeningFindings = runUnicodeHardeningRules(files, {
+    enabled: options.enabled,
+    repositoryId: options.repositoryId,
+  }).filter((f) => {
+    if (f.type === "unicode-bidi-override" && disabled.has("SEC_UNICODE_BIDI_CONTROL")) {
+      return false;
+    }
+    if (
+      f.type === "unicode-mixed-script-homoglyph" &&
+      disabled.has("SEC_UNICODE_HOMOGLYPH_IDENTIFIER")
+    ) {
+      return false;
+    }
+    const loc = `${f.file ?? ""}:${f.line ?? 0}`;
+    return !coveredLocations.has(loc);
+  });
+  findings.push(...hardeningFindings);
 
   return findings;
 }
