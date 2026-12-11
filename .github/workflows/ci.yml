@@ -137,6 +137,8 @@ jobs:
   cli:
     name: CLI Build & Test
     runs-on: ubuntu-latest
+    outputs:
+      summary_json: ${{ steps.cli-coverage-output.outputs.summary_json }}
 
     steps:
       - name: Checkout repository
@@ -162,13 +164,30 @@ jobs:
         run: npm run build
         working-directory: packages/cli
 
-      - name: Test CLI
-        run: npm test
+      - name: Test CLI with Coverage
+        run: npm run test:coverage
         working-directory: packages/cli
+
+      - name: Capture CLI coverage summary output
+        id: cli-coverage-output
+        if: always()
+        run: |
+          SUMMARY_JSON=$(node -e 'const fs=require("fs");const p="packages/cli/coverage/coverage-summary.json";console.log(fs.existsSync(p)?JSON.stringify(JSON.parse(fs.readFileSync(p,"utf8")).total):"");')
+          echo "summary_json=$SUMMARY_JSON" >> "$GITHUB_OUTPUT"
+
+      - name: Upload CLI Coverage Report Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cli-coverage-report
+          path: packages/cli/coverage/
+          retention-days: 14
 
   test:
     name: Unit Tests
     runs-on: ubuntu-latest
+    outputs:
+      summary_json: ${{ steps.root-coverage-output.outputs.summary_json }}
 
     steps:
       - name: Checkout repository
@@ -194,16 +213,18 @@ jobs:
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
 
-      - name: Run Tests
-        run: npm test
-
-      - name: Install coverage provider
-        run: npm install --no-save @vitest/coverage-v8
-
       - name: Run Tests with Coverage
         run: npm run test:coverage
 
+      - name: Capture Root coverage summary output
+        id: root-coverage-output
+        if: always()
+        run: |
+          SUMMARY_JSON=$(node -e 'const fs=require("fs");const p="coverage/coverage-summary.json";console.log(fs.existsSync(p)?JSON.stringify(JSON.parse(fs.readFileSync(p,"utf8")).total):"");')
+          echo "summary_json=$SUMMARY_JSON" >> "$GITHUB_OUTPUT"
+
       - name: Upload Coverage to Codecov
+        if: github.event.pull_request.head.repo.fork != true
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         continue-on-error: true
         with:
@@ -219,6 +240,29 @@ jobs:
           name: coverage-report
           path: coverage/
           retention-days: 14
+
+  coverage-summary:
+    name: Coverage Summary
+    needs: [test, cli]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Publish per-package coverage summary
+        env:
+          ROOT_COVERAGE_JSON: ${{ needs.test.outputs.summary_json }}
+          CLI_COVERAGE_JSON: ${{ needs.cli.outputs.summary_json }}
+        run: node scripts/write-coverage-summary.mjs --root-json "$ROOT_COVERAGE_JSON" --cli-json "$CLI_COVERAGE_JSON"
 
   prisma-drift-check:
     name: Prisma Schema Drift Check

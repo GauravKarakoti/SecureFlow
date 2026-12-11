@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 
 export interface SavedViewFilters {
   severity?: string[];
+  confidence?: string[];
   type?: string[];
   status?: string[];
   category?: string[];
@@ -50,6 +51,11 @@ export async function sanitizeViewFilters(
   if (Array.isArray(filters.severity)) {
     sanitized.severity = filters.severity.filter(
       (s): s is string => typeof s === "string" && s.trim() !== "",
+    );
+  }
+  if (Array.isArray(filters.confidence)) {
+    sanitized.confidence = filters.confidence.filter(
+      (c): c is string => typeof c === "string" && c.trim() !== "",
     );
   }
   if (Array.isArray(filters.type)) {

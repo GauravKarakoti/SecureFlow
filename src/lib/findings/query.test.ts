@@ -22,6 +22,7 @@ import {
   parseListParam,
   parseSeverityFilter,
   parseCategoryFilter,
+  parseConfidenceFilter,
   parseSort,
   parseStatusFilter,
   parseTypeFilter,
@@ -231,6 +232,7 @@ describe("normalizeFindingsQuery", () => {
       page: 1,
       pageSize: DEFAULT_PAGE_SIZE,
       severity: [],
+      confidence: [],
       type: [],
       status: [],
       category: [],
@@ -760,7 +762,9 @@ describe("Assignee filtering (#1921)", () => {
     it("filters out BASELINE and POST_MERGE findings when tab is prs", () => {
       const query = normalizeFindingsQuery({ tab: "prs" });
       const where = buildFindingsWhere(CONTEXT, query) as any;
-      expect(where.OR).toEqual([{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }]);
+      expect(where.AND).toEqual([
+        { OR: [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }] },
+      ]);
     });
 
     it("round-trips tab and tag in searchParams", () => {
@@ -813,17 +817,27 @@ describe("Assignee filtering (#1921)", () => {
     it("filters with startsWith and equals when pathPrefix is a directory", () => {
       const query = normalizeFindingsQuery({ pathPrefix: "src/lib" });
       const where = buildFindingsWhere(CONTEXT, query) as any;
-      expect(where.fileLocation).toEqual({
-        OR: [{ startsWith: "src/lib/" }, { equals: "src/lib" }],
-      });
+      expect(where.AND).toEqual([
+        {
+          OR: [
+            { fileLocation: { startsWith: "src/lib/" } },
+            { fileLocation: { equals: "src/lib" } },
+          ],
+        },
+      ]);
     });
 
     it("normalizes path with trailing slash", () => {
       const query = normalizeFindingsQuery({ pathPrefix: "src/components/" });
       const where = buildFindingsWhere(CONTEXT, query) as any;
-      expect(where.fileLocation).toEqual({
-        OR: [{ startsWith: "src/components/" }, { equals: "src/components" }],
-      });
+      expect(where.AND).toEqual([
+        {
+          OR: [
+            { fileLocation: { startsWith: "src/components/" } },
+            { fileLocation: { equals: "src/components" } },
+          ],
+        },
+      ]);
     });
 
     it("round-trips path in searchParams", () => {
@@ -918,6 +932,32 @@ describe("Assignee filtering (#1921)", () => {
       const parsed = fromSearchParams({ cwe: "cwe-798", owasp: "OWASP-A07" });
       expect(parsed.category).toEqual(["A07:2021", "CWE-798"]);
       expect(toSearchParams(parsed)).toBe("category=A07%3A2021&category=CWE-798");
+    });
+  });
+  
+  describe("Confidence filtering (#2656)", () => {
+    it("parses valid confidence values, ignores invalid ones, and preserves canonical order", () => {
+      expect(parseConfidenceFilter(["low", "HIGH", "bogus", "med", "HIGH"])).toEqual([
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+      ]);
+      expect(parseConfidenceFilter(["invalid"])).toEqual([]);
+    });
+
+    it("adds confidence filter to Prisma where clause and marks hasActiveFilters", () => {
+      const normalized = normalizeFindingsQuery({ confidence: ["HIGH", "LOW"] });
+      expect(normalized.confidence).toEqual(["HIGH", "LOW"]);
+      expect(hasActiveFilters(normalized)).toBe(true);
+
+      const where = buildFindingsWhere(CONTEXT, normalized);
+      expect(where.confidence).toEqual({ in: ["HIGH", "LOW"] });
+    });
+
+    it("round-trips confidence filters in searchParams while ignoring invalid entries", () => {
+      const parsed = fromSearchParams({ confidence: ["bogus", "high"] });
+      expect(parsed.confidence).toEqual(["HIGH"]);
+      expect(toSearchParams(parsed)).toBe("confidence=HIGH");
     });
   });
 });

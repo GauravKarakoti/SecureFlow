@@ -33,6 +33,7 @@ import {
   type Severity,
   type StoredSeverity,
 } from "@/lib/severity";
+import { CONFIDENCE_LEVELS, parseConfidence, type ConfidenceLevel } from "@/lib/confidence";
 import { SUPPRESSED_STATUSES, TRIAGE_STATUSES, type TriageStatus } from "@/lib/triage/statuses";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import { isValidCwe, normalizeCwe } from "@/lib/cwe";
@@ -98,6 +99,7 @@ export interface FindingsQuery {
   cursorDir?: "next" | "prev" | null;
   limit?: number | null;
   severity?: string[] | null;
+  confidence?: string[] | null;
   type?: string[] | null;
   status?: string[] | null;
   category?: string[] | null;
@@ -134,6 +136,7 @@ export interface NormalizedFindingsQuery {
   cursorDir?: "next" | "prev";
   limit?: number | null;
   severity: StoredSeverity[];
+  confidence: ConfidenceLevel[];
   type: ValidFindingType[];
   status: FindingStatus[];
   category: string[];
@@ -249,6 +252,19 @@ export function parseStatusFilter(values: readonly string[]): FindingStatus[] {
       .map((value) => value.trim().toUpperCase()),
   );
   return FINDING_STATUSES.filter((status) => wanted.has(status));
+}
+
+/** Keep only recognised confidence levels, de-duplicated and in declared order. */
+export function parseConfidenceFilter(values: readonly string[]): ConfidenceLevel[] {
+  if (!Array.isArray(values)) return [];
+  const wanted = new Set<ConfidenceLevel>();
+
+  for (const value of values) {
+    const parsed = parseConfidence(value);
+    if (parsed) wanted.add(parsed);
+  }
+
+  return CONFIDENCE_LEVELS.filter((level) => wanted.has(level));
 }
 
 /** Keep only recognised finding types, de-duplicated and in declared order. */
@@ -405,6 +421,7 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
     page: clampPage(query.page ?? 1),
     pageSize: clampPageSize(query.pageSize ?? query.limit ?? DEFAULT_PAGE_SIZE),
     severity: parseSeverityFilter(query.severity ?? []),
+    confidence: parseConfidenceFilter(query.confidence ?? []),
     type: parseTypeFilter(query.type ?? []),
     status: parseStatusFilter(query.status ?? []),
     category: parseCategoryFilter(query.category ?? []),
@@ -684,9 +701,16 @@ export function buildFindingsWhere(
     where.severity = { in: query.severity };
   }
 
+  if (query.confidence.length > 0) {
+    where.confidence = { in: query.confidence };
+  }
+
   if (query.type.length > 0) {
     where.type = { in: query.type };
   }
+
+  // Keep filter disjunctions together with the cursor's separate OR clause.
+  const andClauses: Record<string, unknown>[] = [];
 
   // Tag / Source filter (#2011, #2167)
   if (query.tag) {
@@ -701,7 +725,7 @@ export function buildFindingsWhere(
     query.source === "pr" ||
     query.source === "prs"
   ) {
-    where.OR = [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }];
+    andClauses.push({ OR: [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }] });
   }
 
   if (query.from || query.to) {
@@ -729,13 +753,6 @@ export function buildFindingsWhere(
   // and only the explicit selection applies; for the stat tiles it stays set, so
   // asking the tiles to count FALSE_POSITIVEs correctly yields zero — their
   // whole purpose is to count outstanding risk.
-  //
-  // Both the status filter and the search build an `OR`, so they are collected
-  // into `AND` rather than assigned to `where.OR`. Writing both to `where.OR`
-  // would let the second silently overwrite the first — filtering by status and
-  // searching at the same time would then quietly ignore the status.
-  const andClauses: Record<string, unknown>[] = [];
-
   if (query.status.length > 0) {
     // Triage keys off the stable fingerprint rather than Finding.id (see
     // src/lib/triage/queries.ts), so a status filter resolves to a fingerprint
@@ -805,9 +822,12 @@ export function buildFindingsWhere(
       };
     } else {
       const normalizedPrefix = prefix.endsWith("/") ? prefix : `${prefix}/`;
-      where.fileLocation = {
-        OR: [{ startsWith: normalizedPrefix }, { equals: prefix.replace(/\/+$/, "") }],
-      };
+      andClauses.push({
+        OR: [
+          { fileLocation: { startsWith: normalizedPrefix } },
+          { fileLocation: { equals: prefix.replace(/\/+$/, "") } },
+        ],
+      });
     }
   }
 
@@ -853,6 +873,7 @@ export function resolvePage(requested: number, total: number, pageSize: number):
 export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
   return (
     query.severity.length > 0 ||
+    query.confidence.length > 0 ||
     query.type.length > 0 ||
     query.status.length > 0 ||
     query.category.length > 0 ||
@@ -890,6 +911,7 @@ export function toSearchParams(query: NormalizedFindingsQuery): string {
   if (query.source) params.set("source", query.source);
   if (query.pathPrefix) params.set("path", query.pathPrefix);
   for (const severity of query.severity) params.append("severity", severity);
+  for (const confidence of query.confidence) params.append("confidence", confidence);
   for (const type of query.type) params.append("type", type);
   for (const status of query.status) params.append("status", status);
   for (const category of query.category) params.append("category", category);
@@ -917,6 +939,7 @@ export function fromSearchParams(
     ...(rawDir ? { cursorDir: rawDir === "prev" ? "prev" : "next" } : {}),
     limit: params.limit !== undefined ? Number(single(params.limit)) : undefined,
     severity: parseListParam(params.severity),
+    confidence: parseListParam(params.confidence),
     type: parseListParam(params.type),
     status: parseListParam(params.status),
     category: [

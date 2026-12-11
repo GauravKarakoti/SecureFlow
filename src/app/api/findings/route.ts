@@ -34,6 +34,7 @@ import {
 
 import { decodeCursor, encodeCursor, buildCursorWhere } from "@/lib/pagination/cursor";
 import { decryptFindings } from "@/lib/security/finding-encryption";
+import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { buildCategoryWhereClause, parseCategoryFilter } from "@/lib/findings/query";
@@ -112,6 +113,7 @@ const getHandler = withErrorHandler(
       limit = 20,
       cursor = null,
       severity,
+      confidence,
       type,
       category,
       cwe,
@@ -156,6 +158,7 @@ const getHandler = withErrorHandler(
       },
       NOT: { suppressionStatus: SUPERSEDED_SUPPRESSION_STATUS },
       ...(severity ? { severity } : {}),
+      ...(confidence ? { confidence } : {}),
       ...(type ? { type } : {}),
       ...tagWhere,
       ...(baseAnd.length > 0 ? { AND: baseAnd } : {}),
@@ -207,6 +210,8 @@ const getHandler = withErrorHandler(
         severity: f.severity,
         cwe: resolvedCwe,
         owaspCategory: resolvedOwasp,
+        confidence: normalizeConfidence(f.confidence, DEFAULT_CONFIDENCE),
+        confidenceReason: f.confidenceReason ?? null,
         fileLocation: f.fileLocation,
         lineStart: f.lineStart ?? null,
         lineEnd: f.lineEnd ?? null,

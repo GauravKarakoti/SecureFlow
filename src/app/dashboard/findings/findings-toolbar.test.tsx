@@ -243,4 +243,32 @@ describe("FindingsToolbar", () => {
       expect(screen.getByLabelText("Filter by category")).toHaveTextContent("Any category");
     });
   });
+
+  describe("Confidence filter (#2656)", () => {
+    it("renders confidence filter select with 'Any confidence' by default", () => {
+      renderToolbar();
+      expect(screen.getByLabelText("Filter by confidence")).toHaveTextContent("Any confidence");
+    });
+
+    it("restores valid confidence filter from URL and falls back for invalid values", () => {
+      currentParams = new URLSearchParams("confidence=high");
+      const { navigate } = renderToolbar();
+      expect(screen.getByLabelText("Filter by confidence")).toHaveTextContent("HIGH");
+      expect(screen.getByRole("button", { name: /clear filters/i })).toBeInTheDocument();
+
+      navigate("confidence=INVALID_LEVEL");
+      expect(screen.getByLabelText("Filter by confidence")).toHaveTextContent("Any confidence");
+    });
+
+    it("clears confidence parameter when Clear filters is clicked", () => {
+      currentParams = new URLSearchParams("confidence=HIGH");
+      const { navigate } = renderToolbar();
+
+      fireEvent.click(screen.getByRole("button", { name: /clear filters/i }));
+      expect(push).toHaveBeenCalledWith("/dashboard/findings", { scroll: false });
+
+      navigate("");
+      expect(screen.getByLabelText("Filter by confidence")).toHaveTextContent("Any confidence");
+    });
+  });
 });

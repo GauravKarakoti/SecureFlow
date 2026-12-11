@@ -29,6 +29,7 @@ import type { FindingSeverity } from "@prisma/client";
 import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { decryptFinding } from "@/lib/security/finding-encryption";
+import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveFindingCategories } from "@/lib/owasp";
 
@@ -41,6 +42,8 @@ const FINDING_SELECT = {
   severity: true,
   cwe: true,
   owaspCategory: true,
+  confidence: true,
+  confidenceReason: true,
   fileLocation: true,
   lineStart: true,
   lineEnd: true,
@@ -149,6 +152,12 @@ const getHandler = withErrorHandler(async function GET(
       ...decrypted,
       cwe: resolvedCwe,
       owaspCategory: resolvedOwasp,
+      confidence: normalizeConfidence(
+        (decrypted as { confidence?: unknown }).confidence,
+        DEFAULT_CONFIDENCE,
+      ),
+      confidenceReason:
+        (decrypted as { confidenceReason?: string | null }).confidenceReason ?? null,
     },
     {
       status: 200,

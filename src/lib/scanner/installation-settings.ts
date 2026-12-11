@@ -43,6 +43,8 @@ export interface InstallationSettingsDto {
   gateBlockOn?: GateLevel | null;
   gateReviewOn?: GateLevel | null;
   minCommentConfidence?: ConfidenceLevel | null;
+  minBlockingConfidence?: ConfidenceLevel | null;
+  filterBlocking?: boolean | null;
   includeDefaults?: boolean | null;
   skipDrafts?: boolean | null;
   skipAuthors?: string[] | null;
@@ -55,6 +57,8 @@ export interface EffectiveResolvedSettings {
   gateBlockOn: SettingValueWithSource<GateLevel>;
   gateReviewOn: SettingValueWithSource<GateLevel>;
   minCommentConfidence: SettingValueWithSource<ConfidenceLevel>;
+  minBlockingConfidence?: SettingValueWithSource<ConfidenceLevel>;
+  filterBlocking?: SettingValueWithSource<boolean>;
   includeDefaults: SettingValueWithSource<boolean>;
   skipDrafts: SettingValueWithSource<boolean>;
   skipAuthors: SettingValueWithSource<string[]>;
@@ -64,6 +68,8 @@ export const LOCKABLE_SETTING_KEYS = [
   "gateBlockOn",
   "gateReviewOn",
   "minCommentConfidence",
+  "minBlockingConfidence",
+  "filterBlocking",
   "includeDefaults",
   "skipDrafts",
   "skipAuthors",
@@ -206,6 +212,81 @@ export function resolveEffectiveSettings(
     };
   }
 
+  // 3b. filterBlocking (ignore findings below minimum confidence when blocking)
+  let filterBlocking: SettingValueWithSource<boolean>;
+  const instFilterBlocking =
+    typeof installationSettings?.filterBlocking === "boolean"
+      ? installationSettings.filterBlocking
+      : null;
+  const repoFilterBlocking =
+    typeof repoConfig?.filterBlocking === "boolean" ? repoConfig.filterBlocking : null;
+  const isFilterBlockingLocked = lockedKeys.has("filterBlocking") && instFilterBlocking !== null;
+
+  if (isFilterBlockingLocked) {
+    // Locking filterBlocking=false prevents repositories from bypassing blocking on low confidence;
+    // locking filterBlocking=true preserves the baseline opt-in unless tightened to false.
+    if (instFilterBlocking === true && repoFilterBlocking === false) {
+      filterBlocking = { value: false, source: "repository", isLocked: true };
+    } else {
+      filterBlocking = { value: instFilterBlocking, source: "installation", isLocked: true };
+    }
+  } else if (repoFilterBlocking !== null) {
+    filterBlocking = { value: repoFilterBlocking, source: "repository", isLocked: false };
+  } else if (instFilterBlocking !== null) {
+    filterBlocking = { value: instFilterBlocking, source: "installation", isLocked: false };
+  } else {
+    filterBlocking = {
+      value: DEFAULT_GATE_CONFIG.filterBlocking ?? false,
+      source: "built-in",
+      isLocked: false,
+    };
+  }
+
+  // 3c. minBlockingConfidence (defaults to minCommentConfidence when unspecified)
+  let minBlockingConfidence: SettingValueWithSource<ConfidenceLevel>;
+  const instMinBlocking = installationSettings?.minBlockingConfidence
+    ? parseConfidence(installationSettings.minBlockingConfidence)
+    : null;
+  const repoMinBlocking = repoConfig?.minBlockingConfidence
+    ? parseConfidence(repoConfig.minBlockingConfidence)
+    : null;
+  const isMinBlockingLocked = lockedKeys.has("minBlockingConfidence") && instMinBlocking !== null;
+
+  if (isMinBlockingLocked) {
+    // Lower rank blocks more findings (stricter); higher rank ignores more findings (weaker).
+    if (repoMinBlocking !== null && !isConfidenceWeaker(instMinBlocking, repoMinBlocking)) {
+      minBlockingConfidence = {
+        value: repoMinBlocking,
+        source: "repository",
+        isLocked: true,
+      };
+    } else {
+      minBlockingConfidence = {
+        value: instMinBlocking,
+        source: "installation",
+        isLocked: true,
+      };
+    }
+  } else if (repoMinBlocking !== null) {
+    minBlockingConfidence = {
+      value: repoMinBlocking,
+      source: "repository",
+      isLocked: false,
+    };
+  } else if (instMinBlocking !== null) {
+    minBlockingConfidence = {
+      value: instMinBlocking,
+      source: "installation",
+      isLocked: false,
+    };
+  } else {
+    minBlockingConfidence = {
+      value: minCommentConfidence.value,
+      source: minCommentConfidence.source,
+      isLocked: false,
+    };
+  }
+
   // 4. includeDefaults (default ignore patterns)
   let includeDefaults: SettingValueWithSource<boolean>;
   const isIncludeDefaultsLocked = lockedKeys.has("includeDefaults");
@@ -325,6 +406,8 @@ export function resolveEffectiveSettings(
     gateBlockOn,
     gateReviewOn,
     minCommentConfidence,
+    minBlockingConfidence,
+    filterBlocking,
     includeDefaults,
     skipDrafts,
     skipAuthors,
@@ -365,6 +448,9 @@ export function buildEffectiveGateConfig(
     blockOn: resolved.gateBlockOn.value,
     reviewOn: resolved.gateReviewOn.value,
     minCommentConfidence: resolved.minCommentConfidence.value,
+    minBlockingConfidence:
+      resolved.minBlockingConfidence?.value ?? resolved.minCommentConfidence.value,
+    filterBlocking: resolved.filterBlocking?.value ?? false,
     includeDefaults: resolved.includeDefaults.value,
     skipDrafts: resolved.skipDrafts.value,
     skipAuthors: resolved.skipAuthors.value,

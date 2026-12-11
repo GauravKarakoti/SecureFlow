@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSeverityTheme } from "@/lib/severity-theme";
 import { SeverityBadge } from "@/components/ui/severity-badge";
+import { ConfidenceBadge } from "@/components/ui/confidence-badge";
 import { CweBadge } from "@/components/ui/cwe-badge";
 import { OwaspBadge } from "@/components/ui/owasp-badge";
 import { resolveOwaspCategory } from "@/lib/owasp";
@@ -257,6 +258,10 @@ export default async function FindingDetailPage({
                   {finding.type} Detected
                 </CardTitle>
                 <SeverityBadge severity={finding.severity} />
+                <ConfidenceBadge
+                  confidence={(finding as { confidence?: string | null }).confidence}
+                  reason={(finding as { confidenceReason?: string | null }).confidenceReason}
+                />
                 <CweBadge cwe={finding.cwe} />
                 <OwaspBadge
                   owasp={resolveOwaspCategory({

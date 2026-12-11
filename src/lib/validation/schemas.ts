@@ -93,6 +93,10 @@ export const findingSeveritySchema = z.enum(["CRITICAL", "HIGH", "MEDIUM", "LOW"
   message: "Invalid severity. Allowed values: CRITICAL, HIGH, MEDIUM, LOW, INFO",
 });
 
+export const findingConfidenceSchema = z.enum(["HIGH", "MEDIUM", "LOW"], {
+  message: "Invalid confidence. Allowed values: HIGH, MEDIUM, LOW",
+});
+
 export const findingTriageStatusSchema = z.enum(["OPEN", "RESOLVED", "FALSE_POSITIVE", "IGNORED"], {
   message: "Invalid triageStatus. Allowed values: OPEN, RESOLVED, FALSE_POSITIVE, IGNORED",
 });
@@ -138,6 +142,12 @@ export const findingsListQuerySchema = z
       .trim()
       .transform((v) => v.toUpperCase())
       .pipe(findingSeveritySchema)
+      .optional(),
+    confidence: z
+      .string()
+      .trim()
+      .transform((v) => v.toUpperCase())
+      .pipe(findingConfidenceSchema)
       .optional(),
     type: z.string().trim().min(1).max(100).optional(),
     category: z.string().trim().min(1).max(64).optional(),

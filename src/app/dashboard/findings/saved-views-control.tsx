@@ -71,6 +71,9 @@ export default function SavedViewsControl({
     if (filters.severity && filters.severity.length > 0) {
       for (const s of filters.severity) params.append("severity", s);
     }
+    if (filters.confidence && filters.confidence.length > 0) {
+      for (const c of filters.confidence) params.append("confidence", c);
+    }
     if (filters.type && filters.type.length > 0) {
       for (const t of filters.type) params.append("type", t);
     }

@@ -70,6 +70,7 @@ describe("Findings Table Columns & Density Preferences (#2099)", () => {
     expect(visible.status).toBe(true);
     expect(visible.type).toBe(true);
     expect(visible.file).toBe(true);
+    expect(visible.confidence).toBe(true);
     expect(visible.cwe).toBe(true);
     expect(visible.owasp).toBe(true);
     expect(visible.language).toBe(true);

@@ -282,6 +282,10 @@ is scraped once. The Service type and port come from `app.service.*`.
 | `app.service.port`           | `integer` | Application service port                        | `9002`           |
 | `service.portName`           | `string`  | Port name of the application Service, selected by ServiceMonitor | `http`           |
 | `app.autoscaling.enabled`    | `boolean` | Enable HorizontalPodAutoscaler for app          | `false`          |
+| `app.autoscaling.minReplicas` | `integer` | Minimum app replicas managed by HPA            | `2`              |
+| `app.autoscaling.maxReplicas` | `integer` | Maximum app replicas managed by HPA            | `10`             |
+| `app.autoscaling.targetCPUUtilizationPercentage` | `integer` | Target average CPU utilization percentage for app HPA | `80` |
+| `app.autoscaling.targetMemoryUtilizationPercentage` | `integer` | Target average memory utilization percentage for app HPA | `80` |
 | `app.podDisruptionBudget.enabled`    | `boolean` | Enable PodDisruptionBudget for app              | `false`          |
 | `app.podDisruptionBudget.minAvailable` | `integer/string` | Minimum available app replicas during voluntary disruptions | `1` |
 | `app.podDisruptionBudget.maxUnavailable` | `integer/string` | Maximum unavailable app replicas during voluntary disruptions | *(unset)* |
@@ -295,6 +299,10 @@ is scraped once. The Service type and port come from `app.service.*`.
 | `worker.resources.requests`  | `object`  | Enforced CPU and memory requests for worker container (OOM protection during heavy AST/SBOM scans) | `cpu: 500m, memory: 1Gi, ephemeral-storage: 2Gi` |
 | `worker.resources.limits`    | `object`  | Enforced CPU and memory limits for worker container | `cpu: 2000m, memory: 2Gi, ephemeral-storage: 10Gi` |
 | `worker.autoscaling.enabled` | `boolean` | Enable HorizontalPodAutoscaler for workers      | `false`          |
+| `worker.autoscaling.minReplicas` | `integer` | Minimum worker replicas managed by HPA        | `2`              |
+| `worker.autoscaling.maxReplicas` | `integer` | Maximum worker replicas managed by HPA        | `10`             |
+| `worker.autoscaling.targetCPUUtilizationPercentage` | `integer` | Target average CPU utilization percentage for worker HPA | `80` |
+| `worker.autoscaling.targetMemoryUtilizationPercentage` | `integer` | Target average memory utilization percentage for worker HPA | `80` |
 | `worker.autoscaling.queueTrigger.enabled` | `boolean` | Enable queue-depth external metric HPA trigger for BullMQ queues (#1797) | `false` |
 | `worker.autoscaling.queueTrigger.metricName` | `string`  | Metric name for BullMQ queue length external metric | `secureflow_bullmq_scan_queue_waiting` |
 | `worker.autoscaling.queueTrigger.targetAverageValue` | `integer/string` | Target queue waiting jobs threshold for triggering scale out | `10` |
@@ -322,8 +330,29 @@ is scraped once. The Service type and port come from `app.service.*`.
 | `retention.schedule`         | `string`  | Cron schedule for data retention                | `0 2 * * *`      |
 | `ingress.enabled`            | `boolean` | Enable Ingress resource                         | `false`          |
 | `ingress.className`          | `string`  | Ingress controller class name                   | `nginx`          |
-| `secrets.existingSecret`     | `string`  | Name of pre-created secret for credentials      | `""`             |
-| `secrets.authSecret`         | `string`  | Authentication secret for NextAuth session JWTs (required if `existingSecret` is empty) | `""`             |
+| `ingress.annotations`        | `object`  | Optional annotations applied to Ingress metadata (e.g., cert-manager, controller hints) | `{}` |
+| `ingress.hosts`              | `array`   | Host and path routing rules forwarding traffic to the app Service | `[{ host: secureflow.example.com, paths: [{ path: /, pathType: Prefix }] }]` |
+| `ingress.tls`                | `array`   | TLS termination entries (`secretName` and `hosts`) | `[]`           |
+| `secrets.existingSecret`     | `string`  | Name of pre-existing Kubernetes Secret holding credentials (disables chart-managed Secret creation) | `""` |
+| `secrets.authSecret`         | `string`  | Authentication secret for NextAuth session JWTs (required if `existingSecret`, `externalSecrets.enabled`, and `sealedSecrets.enabled` are unset) | `""` |
+| `secrets.groqApiKey`         | `string`  | Inline Groq API key when managing the chart Secret directly | `""` |
+| `secrets.githubAppId`        | `string`  | Inline GitHub App ID when managing the chart Secret directly | `""` |
+| `secrets.githubWebhookSecret` | `string` | Inline GitHub webhook HMAC secret when managing the chart Secret directly | `""` |
+| `secrets.githubPrivateKey`   | `string`  | Inline GitHub App PEM private key when managing the chart Secret directly | `""` |
+| `secrets.githubClientId`     | `string`  | Inline GitHub OAuth Client ID when managing the chart Secret directly | `""` |
+| `secrets.githubClientSecret` | `string`  | Inline GitHub OAuth Client Secret when managing the chart Secret directly | `""` |
+| `secrets.armoriqApiKey`      | `string`  | Inline ArmorIQ API key when managing the chart Secret directly | `""` |
+| `externalSecrets.enabled`    | `boolean` | Render an External Secrets Operator `ExternalSecret` instead of an inline Secret | `false` |
+| `externalSecrets.annotations` | `object` | Additional annotations on the `ExternalSecret` metadata | `{}`     |
+| `externalSecrets.refreshInterval` | `string` | Sync interval for External Secrets Operator | `"1h"`           |
+| `externalSecrets.secretStoreRef.name` | `string` | Name of the `SecretStore` or `ClusterSecretStore` | `"vault-backend"` |
+| `externalSecrets.secretStoreRef.kind` | `string` | External Secrets store kind (`SecretStore` or `ClusterSecretStore`) | `"SecretStore"` |
+| `externalSecrets.target.creationPolicy` | `string` | Target Secret ownership policy (`Owner`, `Orphan`, `Merge`, `None`) | `"Owner"` |
+| `externalSecrets.data`       | `array`   | Explicit remote key-to-secret-key mappings for `ExternalSecret` | `[]` |
+| `externalSecrets.dataFrom`   | `array`   | Bulk extraction rules for `ExternalSecret`      | `[]`             |
+| `sealedSecrets.enabled`      | `boolean` | Render a Bitnami `SealedSecret` instead of an inline Secret | `false` |
+| `sealedSecrets.annotations`  | `object`  | Additional annotations on the `SealedSecret` metadata | `{}`       |
+| `sealedSecrets.encryptedData` | `object` | Encrypted secret values produced by `kubeseal` | `{}`             |
 | `networkPolicy.enabled`      | `boolean` | Enable Kubernetes NetworkPolicies to enforce least-privilege ingress to postgresql/redis and default-deny app/worker egress | `false`          |
 | `networkPolicy.appEgress.enabled` | `boolean` | Enable default-deny egress NetworkPolicy for Next.js app pods when `networkPolicy.enabled` is true | `true` |
 | `networkPolicy.appEgress.extraEgressRules` | `array` | Additional custom Kubernetes NetworkPolicy egress rule definitions for app pods | `[]` |
@@ -343,9 +372,13 @@ is scraped once. The Service type and port come from `app.service.*`.
 | `postgresql.enabled`         | `boolean` | Deploy in-cluster PostgreSQL StatefulSet        | `true`           |
 | `postgresql.podDisruptionBudget.enabled` | `boolean` | Enable PodDisruptionBudget for PostgreSQL   | `false`          |
 | `postgresql.external.host`   | `string`  | Hostname of external PostgreSQL instance        | `""`             |
+| `postgresql.external.existingSecret` | `string` | Pre-existing Secret providing `DATABASE_URL` when `postgresql.enabled` is `false` | `""` |
+| `postgresql.external.existingSecretKey` | `string` | Key inside `postgresql.external.existingSecret` containing `DATABASE_URL` | `"DATABASE_URL"` |
 | `redis.enabled`              | `boolean` | Deploy in-cluster Redis StatefulSet             | `true`           |
 | `redis.podDisruptionBudget.enabled` | `boolean` | Enable PodDisruptionBudget for Redis            | `false`          |
 | `redis.external.url`         | `string`  | Connection URI for external Redis instance      | `""`             |
+| `redis.external.existingSecret` | `string` | Pre-existing Secret providing `REDIS_URL` when `redis.enabled` is `false` | `""` |
+| `redis.external.existingSecretKey` | `string` | Key inside `redis.external.existingSecret` containing `REDIS_URL` | `"REDIS_URL"` |
 
 ---
 

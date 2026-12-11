@@ -60,6 +60,7 @@ import { isMergedPayload } from "@/lib/github/pull-request-facts";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { iq } from "@/lib/armor/iq";
+import { confidenceSchema, DEFAULT_CONFIDENCE } from "@/lib/confidence";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
@@ -1029,6 +1030,8 @@ export async function runPullRequestScan({
             gateBlockOn: instRecord.gateBlockOn,
             gateReviewOn: instRecord.gateReviewOn,
             minCommentConfidence: instRecord.minCommentConfidence,
+            minBlockingConfidence: instRecord.minBlockingConfidence,
+            filterBlocking: instRecord.filterBlocking,
             includeDefaults: instRecord.includeDefaults,
             skipDrafts: instRecord.skipDrafts,
             skipAuthors: instRecord.skipAuthors,
@@ -2253,6 +2256,11 @@ export async function runPullRequestScan({
                     fingerprint: f.fingerprint || "",
                     cwe: resolvedCweId,
                     owaspCategory: resolvedOwasp,
+                    confidence: confidenceSchema.parse(f.confidence ?? DEFAULT_CONFIDENCE),
+                    confidenceReason:
+                      typeof f.confidenceReason === "string" && f.confidenceReason.trim()
+                        ? f.confidenceReason.trim()
+                        : null,
                     encryptionKeyId: encrypted.encryptionKeyId || null,
                   };
                 }),

@@ -51,6 +51,12 @@ export async function getInstallationSettings(
     gateBlockOn: (settings.gateBlockOn as any) ?? null,
     gateReviewOn: (settings.gateReviewOn as any) ?? null,
     minCommentConfidence: (settings.minCommentConfidence as any) ?? null,
+    ...(settings.minBlockingConfidence !== undefined
+      ? { minBlockingConfidence: (settings.minBlockingConfidence as any) ?? null }
+      : {}),
+    ...(settings.filterBlocking !== undefined
+      ? { filterBlocking: settings.filterBlocking ?? null }
+      : {}),
     includeDefaults: settings.includeDefaults,
     skipDrafts: settings.skipDrafts,
     skipAuthors: settings.skipAuthors,
@@ -114,6 +120,18 @@ export async function updateInstallationSettings(
         ? parseConfidence(data.minCommentConfidence)
         : null
       : undefined;
+  const cleanMinBlockingConfidence =
+    data.minBlockingConfidence !== undefined
+      ? data.minBlockingConfidence
+        ? parseConfidence(data.minBlockingConfidence)
+        : null
+      : undefined;
+  const cleanFilterBlocking =
+    data.filterBlocking !== undefined
+      ? typeof data.filterBlocking === "boolean"
+        ? data.filterBlocking
+        : null
+      : undefined;
 
   const cleanMonthlyBudget =
     data.monthlyTokenBudget !== undefined
@@ -140,6 +158,10 @@ export async function updateInstallationSettings(
       ...(cleanGateBlockOn !== undefined ? { gateBlockOn: cleanGateBlockOn } : {}),
       ...(cleanGateReviewOn !== undefined ? { gateReviewOn: cleanGateReviewOn } : {}),
       ...(cleanMinConfidence !== undefined ? { minCommentConfidence: cleanMinConfidence } : {}),
+      ...(cleanMinBlockingConfidence !== undefined
+        ? { minBlockingConfidence: cleanMinBlockingConfidence }
+        : {}),
+      ...(cleanFilterBlocking !== undefined ? { filterBlocking: cleanFilterBlocking } : {}),
       ...(data.includeDefaults !== undefined ? { includeDefaults: data.includeDefaults } : {}),
       ...(data.skipDrafts !== undefined ? { skipDrafts: data.skipDrafts } : {}),
       ...(data.skipAuthors !== undefined ? { skipAuthors: data.skipAuthors } : {}),
@@ -156,6 +178,10 @@ export async function updateInstallationSettings(
       gateBlockOn: cleanGateBlockOn ?? null,
       gateReviewOn: cleanGateReviewOn ?? null,
       minCommentConfidence: cleanMinConfidence ?? null,
+      ...(cleanMinBlockingConfidence !== undefined
+        ? { minBlockingConfidence: cleanMinBlockingConfidence }
+        : {}),
+      ...(cleanFilterBlocking !== undefined ? { filterBlocking: cleanFilterBlocking } : {}),
       includeDefaults: data.includeDefaults ?? null,
       skipDrafts: data.skipDrafts ?? null,
       skipAuthors: data.skipAuthors ?? [],
@@ -189,6 +215,12 @@ export async function updateInstallationSettings(
                 gateBlockOn: previous.gateBlockOn,
                 gateReviewOn: previous.gateReviewOn,
                 minCommentConfidence: previous.minCommentConfidence,
+                ...(previous.minBlockingConfidence !== undefined
+                  ? { minBlockingConfidence: previous.minBlockingConfidence }
+                  : {}),
+                ...(previous.filterBlocking !== undefined
+                  ? { filterBlocking: previous.filterBlocking }
+                  : {}),
                 includeDefaults: previous.includeDefaults,
                 skipDrafts: previous.skipDrafts,
                 skipAuthors: previous.skipAuthors,
@@ -201,6 +233,12 @@ export async function updateInstallationSettings(
             gateBlockOn: updated.gateBlockOn,
             gateReviewOn: updated.gateReviewOn,
             minCommentConfidence: updated.minCommentConfidence,
+            ...(updated.minBlockingConfidence !== undefined
+              ? { minBlockingConfidence: updated.minBlockingConfidence }
+              : {}),
+            ...(updated.filterBlocking !== undefined
+              ? { filterBlocking: updated.filterBlocking }
+              : {}),
             includeDefaults: updated.includeDefaults,
             skipDrafts: updated.skipDrafts,
             skipAuthors: updated.skipAuthors,
@@ -225,6 +263,12 @@ export async function updateInstallationSettings(
       gateBlockOn: (updated.gateBlockOn as any) ?? null,
       gateReviewOn: (updated.gateReviewOn as any) ?? null,
       minCommentConfidence: (updated.minCommentConfidence as any) ?? null,
+      ...(updated.minBlockingConfidence !== undefined
+        ? { minBlockingConfidence: (updated.minBlockingConfidence as any) ?? null }
+        : {}),
+      ...(updated.filterBlocking !== undefined
+        ? { filterBlocking: updated.filterBlocking ?? null }
+        : {}),
       includeDefaults: updated.includeDefaults,
       skipDrafts: updated.skipDrafts,
       skipAuthors: updated.skipAuthors,

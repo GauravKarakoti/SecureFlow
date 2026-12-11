@@ -435,3 +435,26 @@ describe("ScanPersistenceError", () => {
     expect(error.message).toContain("policyDecision");
   });
 });
+
+describe("findingCreateInput confidence persistence (#2656)", () => {
+  it("stores normalized confidence and confidenceReason when provided", () => {
+    const input = findingCreateInput(
+      finding({
+        confidence: "HIGH",
+        confidenceReason: "Confirmed leaked AWS production key",
+      }),
+    );
+
+    expect(input.confidence).toBe("HIGH");
+    expect(input.confidenceReason).toBe("Confirmed leaked AWS production key");
+  });
+
+  it("defaults invalid or omitted confidence values to MEDIUM", () => {
+    const omitted = findingCreateInput(finding());
+    expect(omitted.confidence).toBe("MEDIUM");
+    expect(omitted.confidenceReason).toBeNull();
+
+    const invalid = findingCreateInput(finding({ confidence: "INVALID" as any }));
+    expect(invalid.confidence).toBe("MEDIUM");
+  });
+});

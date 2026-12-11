@@ -351,6 +351,8 @@ model Finding {
   fingerprint              String                  @default("")
   cwe                      String?
   owaspCategory            String?
+  confidence               String?                 @default("MEDIUM")
+  confidenceReason         String?                 @db.Text
   complianceTags           String[]                @default([])
   tag                      String?
   source                   FindingSource           @default(PR)
@@ -383,6 +385,7 @@ model Finding {
   @@index([promptInjectionSuspected])
   @@index([suppressionStatus])
   @@index([owaspCategory])
+  @@index([confidence])
   @@index([suppressionRuleId])
   @@index([issueUrl])
   @@index([tag])
@@ -935,6 +938,8 @@ model InstallationSettings {
   gateBlockOn           String?
   gateReviewOn          String?
   minCommentConfidence  String?
+  minBlockingConfidence String?
+  filterBlocking        Boolean?
   includeDefaults       Boolean?
   skipDrafts            Boolean?
   skipAuthors           String[] @default([])

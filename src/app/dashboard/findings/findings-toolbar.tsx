@@ -28,6 +28,7 @@ import {
 import { parseStoredSeverity } from "@/lib/severity";
 import { CWE_CATALOG } from "@/lib/cwe";
 import { OWASP_CATEGORY_LIST } from "@/lib/owasp";
+import { CONFIDENCE_LEVELS, parseConfidence } from "@/lib/confidence";
 import type { FindingFilterOptions } from "@/lib/actions/findings";
 import SavedViewsControl from "./saved-views-control";
 import type { SavedViewDto, SavedViewFilters } from "@/lib/actions/saved-views";
@@ -159,6 +160,11 @@ export default function FindingsToolbar({
   const parsedSeverity = rawSeverity ? parseStoredSeverity(rawSeverity) : null;
   const activeSeverity = parsedSeverity ?? ANY;
 
+  // Validate and restore confidence from URL, ignoring invalid values and falling back to default (ANY)
+  const rawConfidence = searchParams.get("confidence");
+  const parsedConfidence = rawConfidence ? parseConfidence(rawConfidence) : null;
+  const activeConfidence = parsedConfidence ?? ANY;
+
   // Validate and restore status from URL, ignoring invalid values and falling back to default (ANY)
   const rawStatus = searchParams.get("status")?.trim().toUpperCase();
   const activeStatus =
@@ -233,6 +239,7 @@ export default function FindingsToolbar({
 
   const activeFilters: SavedViewFilters = {
     severity: activeSeverity !== ANY ? [activeSeverity] : [],
+    confidence: activeConfidence !== ANY ? [activeConfidence] : [],
     type: activeType !== ANY ? [activeType] : [],
     status: activeStatus !== ANY ? [activeStatus] : [],
     category: activeCategory !== ANY ? [activeCategory] : [],
@@ -246,6 +253,7 @@ export default function FindingsToolbar({
   };
 
   const hasActiveSeverity = activeSeverity !== ANY;
+  const hasActiveConfidence = activeConfidence !== ANY;
   const hasActiveType = activeType !== ANY;
   const hasActiveStatus = activeStatus !== ANY;
   const hasActiveCategory = activeCategory !== ANY;
@@ -261,6 +269,7 @@ export default function FindingsToolbar({
 
   const activeCount = [
     hasActiveSeverity,
+    hasActiveConfidence,
     hasActiveType,
     hasActiveStatus,
     hasActiveCategory,
@@ -277,6 +286,7 @@ export default function FindingsToolbar({
     activeCount > 0 ||
     [
       "severity",
+      "confidence",
       "type",
       "status",
       "category",
@@ -322,6 +332,24 @@ export default function FindingsToolbar({
             {displaySeverities.map((severity) => (
               <SelectItem key={severity} value={severity}>
                 {severity}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select value={activeConfidence} onValueChange={(value) => setSingle("confidence", value)}>
+          <SelectTrigger
+            className="w-full sm:w-[160px] min-h-[44px]"
+            aria-label="Filter by confidence"
+            data-testid="confidence-filter"
+          >
+            <SelectValue placeholder="Confidence" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>Any confidence</SelectItem>
+            {CONFIDENCE_LEVELS.map((level) => (
+              <SelectItem key={level} value={level}>
+                {level}
               </SelectItem>
             ))}
           </SelectContent>
@@ -554,6 +582,7 @@ export default function FindingsToolbar({
               apply((params) => {
                 for (const key of [
                   "severity",
+                  "confidence",
                   "type",
                   "status",
                   "category",
