@@ -14,6 +14,12 @@ import {
   type DeliveryResult,
 } from "./outbound-dispatcher";
 import { classifyDlqEntry, partitionDlqBatch } from "./dlq-classifier";
+import {
+  computeDlqBackoffDelayMs,
+  scheduleDlqRedelivery,
+  type DlqScheduleDecision,
+} from "./dlq-scheduler";
+export { computeDlqBackoffDelayMs, scheduleDlqRedelivery, type DlqScheduleDecision };
 
 export type DlqStatus = "quarantined" | "replaying" | "replayed" | "purged";
 
@@ -276,4 +282,10 @@ export function evaluateDlqReplayEligibility(maxReplayAttempts = 5) {
     ...partitionDlqBatch(entries, { maxReplayAttempts }),
     decisions: entries.map((entry) => classifyDlqEntry(entry, { maxReplayAttempts })),
   };
+}
+
+export function scheduleDlqStoreRedeliveries(maxAttempts = 5): DlqScheduleDecision[] {
+  return Array.from(dlqStore.values()).map((entry) =>
+    scheduleDlqRedelivery(entry, { maxAttempts }),
+  );
 }

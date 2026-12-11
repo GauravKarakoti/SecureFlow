@@ -32,6 +32,7 @@ export const MAX_EXPORT_ROWS = 5000;
 export interface UserAuditLogRow {
   id: string;
   userId: string | null;
+  actor?: string | null;
   action: string;
   resource: string;
   decision: string | null;

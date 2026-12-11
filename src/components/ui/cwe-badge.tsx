@@ -14,7 +14,7 @@ interface CweBadgeProps {
  * If cwe is empty or not provided, renders null so existing findings without CWE render seamlessly (#2008).
  */
 export function CweBadge({ cwe, className = "", showLink = true }: CweBadgeProps) {
-  if (!cwe || typeof cwe !== "string") {
+  if (!isValidCwe(cwe)) {
     return null;
   }
 

@@ -84,6 +84,9 @@ describe("GET /api/voice-alerts/stream", () => {
       const body = await res.json();
       expect(body.error).toBe("Too Many Requests");
       expect(res.headers.get("Retry-After")).toBeTruthy();
+      expect(res.headers.get("X-RateLimit-Limit")).toBe("10");
+      expect(res.headers.get("X-RateLimit-Remaining")).toBe("0");
+      expect(res.headers.get("X-RateLimit-Reset")).toBeTruthy();
     });
   });
 
@@ -126,6 +129,9 @@ describe("GET /api/voice-alerts/stream", () => {
 
       expect(res.status).toBe(200);
       expect(res.headers.get("Content-Type")).toBe("text/event-stream");
+      expect(res.headers.get("X-RateLimit-Limit")).toBe("10");
+      expect(res.headers.get("X-RateLimit-Remaining")).toBe("9");
+      expect(res.headers.get("X-RateLimit-Reset")).toBeTruthy();
       expect(res.headers.get("Cache-Control")).toBe("no-cache, no-transform");
       expect(res.headers.get("Connection")).toBe("keep-alive");
       expect(res.headers.get("X-Accel-Buffering")).toBe("no");

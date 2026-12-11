@@ -975,3 +975,13 @@ export function runRedosSecurityRules(
   }
   return findings;
 }
+
+import { analyzeRedosHardening } from "./redos-hardening";
+export { analyzeRedosHardening } from "./redos-hardening";
+
+export function runRedosHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeRedosHardening(files, repositoryId);
+}

@@ -2,6 +2,21 @@
  * Deterministic Scan-Phase Timing Budget Allocator & Graceful Degradation Planner (#2326)
  */
 
+import {
+  estimateTokenCount,
+  packDiffHunksWithinBudget,
+  scoreHunkSecurityRelevance,
+  type DiffHunkInput,
+  type TokenPackResult,
+} from "./token-packer";
+
+export {
+  estimateTokenCount,
+  packDiffHunksWithinBudget,
+  scoreHunkSecurityRelevance,
+};
+export type { DiffHunkInput, TokenPackResult };
+
 export type ScanDegradationMode = "FULL_PIPELINE" | "SKIP_ENRICHMENT" | "DETERMINISTIC_ONLY";
 
 export interface ScanBudgetAllocation {
@@ -99,4 +114,25 @@ export function evaluateScanDegradation(input: {
     shouldRunEnrichmentPhase: true,
     reason: "Sufficient budget remaining for full scan pipeline.",
   };
+}
+
+/**
+ * Pack diff hunks within the LLM token budget for a planned scan phase (#2696).
+ */
+export function planLlmTokenBudget(input: {
+  allocation: ScanBudgetAllocation;
+  hunks: DiffHunkInput[];
+  maxTokens: number;
+  reserveTokens?: number;
+}): TokenPackResult {
+  if (input.allocation.llmMs <= 0) {
+    return packDiffHunksWithinBudget(input.hunks, {
+      maxTokens: 0,
+      reserveTokens: 0,
+    });
+  }
+  return packDiffHunksWithinBudget(input.hunks, {
+    maxTokens: input.maxTokens,
+    reserveTokens: input.reserveTokens,
+  });
 }

@@ -247,3 +247,21 @@ function parseSbomFile(content: string, filePath: string): Dependency[] {
 
   return result.dependencies;
 }
+
+import {
+  verifyPackageLockIntegrity,
+  detectDependencyCycles,
+  type LockfileIntegrityReport,
+} from "./lockfile-integrity";
+export { verifyPackageLockIntegrity, detectDependencyCycles, type LockfileIntegrityReport };
+
+export function parseManifestWithIntegrityCheck(
+  content: string,
+  filePath: string,
+): { dependencies: Dependency[]; integrityReport: LockfileIntegrityReport | null } {
+  const dependencies = parseManifestFile(content, filePath);
+  const integrityReport = filePath.endsWith("package-lock.json")
+    ? verifyPackageLockIntegrity(content)
+    : null;
+  return { dependencies, integrityReport };
+}

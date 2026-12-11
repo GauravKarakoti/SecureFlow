@@ -113,6 +113,64 @@ export function createTenantBurstLimiter(
   return new TenantQuotaBurstLimiter({ defaultQuota, tenantQuotas });
 }
 
+export function buildRateLimit429Headers(result: RateLimitResult): Record<string, string> {
+  return {
+    // Degraded decisions (fallback strategy after a Redis outage) must
+    // not advertise invented X-RateLimit-* values — Retry-After is still sent.
+    ...(result.degraded ? {} : buildRateLimitHeaders(result)),
+    "Retry-After": String(secondsUntilReset(result.resetAt)),
+  };
+}
+
+export function attachRateLimitHeaders<T extends Response>(
+  response: T,
+  result: RateLimitResult,
+): T | Response {
+  if (result.degraded || !response) {
+    return response;
+  }
+
+  // Preserve rate-limit headers already emitted by a stricter inner 429 guard.
+  if (
+    response.status === 429 &&
+    typeof response.headers?.get === "function" &&
+    response.headers.get("X-RateLimit-Limit") !== null
+  ) {
+    return response;
+  }
+
+  const rateHeaders = buildRateLimitHeaders(result);
+  if (typeof (response as NextResponse).headers?.set === "function") {
+    try {
+      for (const [header, value] of Object.entries(rateHeaders)) {
+        (response as NextResponse).headers.set(header, value);
+      }
+      return response;
+    } catch {
+      // Headers may be immutable (e.g. Response.redirect or fetch Response); clone below.
+    }
+  }
+
+  if (typeof Response === "function") {
+    const clonedHeaders = new Headers();
+    if (typeof (response.headers as Headers)?.forEach === "function") {
+      (response.headers as Headers).forEach((value, key) => {
+        clonedHeaders.set(key, value);
+      });
+    }
+    for (const [header, value] of Object.entries(rateHeaders)) {
+      clonedHeaders.set(header, value);
+    }
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: clonedHeaders,
+    });
+  }
+
+  return response;
+}
+
 export function withRateLimit(
   handler: (req: NextRequest, ...args: any[]) => Promise<NextResponse>,
   config: RateLimitConfig,
@@ -163,16 +221,7 @@ export function withRateLimit(
         },
         {
           status: 429,
-          headers: {
-            // Degraded decisions (fallback strategy after a Redis outage) must
-            // not advertise invented X-RateLimit-* values — same rule the
-            // success path below follows.
-            ...(result.degraded ? {} : buildRateLimitHeaders(result)),
-            // The real time left in the window, not the full window length. A
-            // caller blocked one second into a 60s window was previously told to
-            // wait the whole 60 seconds.
-            "Retry-After": String(secondsUntilReset(result.resetAt)),
-          },
+          headers: buildRateLimit429Headers(result),
         },
       );
     }
@@ -182,21 +231,7 @@ export function withRateLimit(
     // Advertise the budget on successful responses so clients can back off before
     // being blocked. Skipped when the decision came from the fallback strategy,
     // since the numbers would be invented rather than measured.
-    if (
-      !result.degraded &&
-      response &&
-      typeof (response as NextResponse).headers?.set === "function"
-    ) {
-      try {
-        for (const [header, value] of Object.entries(buildRateLimitHeaders(result))) {
-          response.headers.set(header, value);
-        }
-      } catch {
-        // Headers may be immutable (e.g. standard Web API Response or Response.redirect)
-      }
-    }
-
-    return response;
+    return attachRateLimitHeaders(response, result) as NextResponse;
   };
 }
 

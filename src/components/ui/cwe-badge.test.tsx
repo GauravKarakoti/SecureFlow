@@ -50,5 +50,8 @@ describe("CweBadge Component (#2008)", () => {
 
     const { container: container3 } = render(<CweBadge cwe="" />);
     expect(container3.firstChild).toBeNull();
+
+    const { container: container4 } = render(<CweBadge cwe="none" />);
+    expect(container4.firstChild).toBeNull();
   });
 });

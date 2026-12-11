@@ -6,6 +6,7 @@ import { validateRequest } from "@/lib/middleware/validate";
 import { policyEffectivenessQuerySchema } from "@/lib/validation/schemas";
 import { fetchPolicyEffectivenessData } from "@/lib/policies/effectiveness";
 import { scoreRulePrecision, type TriageVerdictRecord } from "@/lib/triage/precision-scorer";
+import { conditionalJsonResponse } from "@/lib/http/etag";
 
 /**
  * GET: Retrieve policy effectiveness metrics for the signed-in user/token.
@@ -65,9 +66,13 @@ async function getHandler(req: NextRequest) {
       })
     : [];
 
-  return NextResponse.json({
+  const payload = {
     ...summary,
     precisionDiagnostics: scoreRulePrecision(verdictRecords),
+  };
+
+  return conditionalJsonResponse(req, payload, {
+    etagPayload: { userId: authRes.userId, payload },
   });
 }
 

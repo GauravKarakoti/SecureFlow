@@ -587,9 +587,20 @@ npm run genkit:dev
 
 ## 🐳 Docker Setup
 
-1. Copy `.env.example` to `.env` and fill in values (note: `DATABASE_URL` is auto-set by compose)
+1. Copy `.env.example` to `.env` and fill in values (note: `DATABASE_URL` and `REDIS_URL` are preconfigured by Compose, and `.env` is optional for clean-checkout starts)
 2. `docker compose up --build`
 3. App runs at [http://localhost:9002](http://localhost:9002)
+
+### Self-Hosting Defaults (`docker-compose.yml`)
+
+- **Restart Policy**: `db`, `redis`, and `app` use `restart: unless-stopped` to recover automatically after host reboots or crashes (`migrate` uses `restart: "no"` as a one-shot job).
+- **Redis Persistence**: `redis` runs with `--appendonly yes --appendfsync everysec` and mounts the `redis_data` volume at `/data` with `--maxmemory-policy noeviction` so queued BullMQ jobs survive container restarts.
+- **Overridable Memory Limits**: Defaults can be tuned via environment variables without editing `docker-compose.yml`:
+  - `APP_MEMORY_LIMIT` (default `1g`)
+  - `DB_MEMORY_LIMIT` (default `512m`)
+  - `MIGRATE_MEMORY_LIMIT` (default `512m`)
+  - `REDIS_MEMORY_LIMIT` (default `256m`)
+  - `REDIS_MAXMEMORY` (default `192mb`, sized below `REDIS_MEMORY_LIMIT` for AOF rewrite headroom)
 
 ### Container Security & Non-Root Execution
 

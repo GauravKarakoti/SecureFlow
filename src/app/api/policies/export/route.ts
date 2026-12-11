@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import { withRateLimit, TIERS } from "@/lib/middleware/rate-limit";
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import type { PolicyExportFile } from "@/lib/policies/export-import";
+import { conditionalJsonResponse } from "@/lib/http/etag";
 
 /**
  * GET: Export current user's configured policies as versioned JSON.
@@ -64,8 +65,9 @@ async function getHandler(req: NextRequest) {
     policies,
   };
 
-  return new NextResponse(JSON.stringify(exportPayload, null, 2), {
-    status: 200,
+  return conditionalJsonResponse(req, exportPayload, {
+    etagPayload: { userId, version: exportPayload.version, policies },
+    rawBody: JSON.stringify(exportPayload, null, 2),
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="secureflow-policies-${new Date().toISOString().split("T")[0]}.json"`,
