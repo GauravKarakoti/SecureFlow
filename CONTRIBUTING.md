@@ -474,13 +474,19 @@ npm run analyze
 
 When a route exceeds its budget, CI prints the failing routes (actual vs budget kB) along with remediation guidance (`npm run analyze`, `next/dynamic` code splitting, or moving non-interactive code to Server Components).
 
-#### 2. Lighthouse CI Quality Gate (`lighthouse-budget.json`)
+#### 2. Lighthouse CI Quality Gate (`lighthouse-budget.json` & `lighthouserc.json`)
 
-Critical user journeys (the authentication sign-in page `/api/auth/signin` and Mission Control `/dashboard`) are continuously audited for Performance, Accessibility, and Best Practices. Results are automatically published to the GitHub Actions Job Summary (`$GITHUB_STEP_SUMMARY`).
+Critical user journeys — the **Landing Page (`/`)**, **Login (`/login` / `/api/auth/signin`)**, and **Mission Control (`/dashboard`)** — are continuously audited for Performance, Accessibility, and Best Practices against budgets stored in [`lighthouse-budget.json`](./lighthouse-budget.json) and collection settings in [`lighthouserc.json`](./lighthouserc.json).
+
+- **Workflow Triggering (`.github/workflows/lighthouse.yml`)**: Runs on pull requests touching web/frontend code (`src/**`, `public/**`, config, or Lighthouse files) and **is skipped automatically for docs-only PRs**.
+- **Failure & Artifacts**: The job fails when any score drops below `minScores`, writes results to `$GITHUB_STEP_SUMMARY`, and uploads full `.lighthouseci/` HTML/JSON reports as the `lighthouse-ci-reports` CI artifact.
 
 ```bash
-# Run Lighthouse audits locally
+# Run Lighthouse budget evaluation locally (uses .lighthouseci/manifest.json when present)
 npm run lhci:audit
+
+# Require live collected scores from headless Chrome (`npx @lhci/cli collect --config=lighthouserc.json`)
+npm run lhci:audit -- --strict
 ```
 
 #### 3. How to Adjust Budgets with Justification
