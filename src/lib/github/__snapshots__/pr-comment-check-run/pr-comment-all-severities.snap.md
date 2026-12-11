@@ -23,7 +23,7 @@ Load the key from `process.env.STRIPE_SECRET_KEY` or your secret manager.
 #### 🟠 HIGH | **SQL Injection** in `src/db/users.ts`
 🔗 [View Finding Details](/dashboard/findings/f-high)
 
-📖 [How to fix](https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/policies/enforce-parameterized-queries.md) — Use parameterized queries, prepared statements, or ORM query builders instead of concatenating raw SQL strings.
+📖 [How to fix](https://secureflow-docs.netlify.app/policies/enforce-parameterized-queries) — Use parameterized queries, prepared statements, or ORM query builders instead of concatenating raw SQL strings.
 
 > Unsanitized user input interpolated into SQL query template.
 
@@ -39,7 +39,7 @@ Use parameterized prepared statements.
 #### 🟡 MEDIUM | **CORS Misconfiguration** in `src/server.ts`
 🔗 [View Finding Details](/dashboard/findings/f-med)
 
-📖 [How to fix](https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/policies/enforce-strict-cors-policies.md) — Explicitly specify trusted origin domain names instead of wildcard '*' origins, especially on authenticated endpoints.
+📖 [How to fix](https://secureflow-docs.netlify.app/policies/enforce-strict-cors-policies) — Explicitly specify trusted origin domain names instead of wildcard '*' origins, especially on authenticated endpoints.
 
 > Wildcard CORS header combined with credentials enabled.
 
@@ -80,3 +80,5 @@ No urgent change required.
 
 ---
 
+
+📖 [Severity levels & PR blocking guide](https://secureflow-docs.netlify.app/severity-levels)

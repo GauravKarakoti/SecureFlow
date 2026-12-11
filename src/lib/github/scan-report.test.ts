@@ -1,9 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   MAX_PR_COMMENT_BYTES,
   PR_COMMENT_SAFE_MARGIN_BYTES,
   SAFE_PR_COMMENT_BYTES,
   SECUREFLOW_COMMENT_MARKER,
+  SEVERITY_GUIDE_URL,
   loadPreviouslyNotifiedCriticalFingerprints,
   renderCleanScanComment,
   renderCriticalAttentionNotice,
@@ -784,5 +787,40 @@ describe("PR comment size budget, safe margin, and severity-prioritized truncati
     expect(body).toContain(
       "[inspect all findings in the SecureFlow dashboard](/dashboard/findings)",
     );
+  });
+
+  it("links PR comment footers to severity-levels docs and documents all severities & conclusions (#2642)", () => {
+    const clean = renderCleanScanComment({ analyzedFilesCount: 3 });
+    expect(clean).toContain(`📖 [Severity levels & PR blocking guide](${SEVERITY_GUIDE_URL})`);
+
+    const detailed = renderScanReportSummary({
+      findings: [finding()],
+      totalFindings: 1,
+      inlineCount: 0,
+    });
+    expect(detailed).toContain(`📖 [Severity levels & PR blocking guide](${SEVERITY_GUIDE_URL})`);
+
+    const compact = renderScanReportSummary({
+      findings: [finding()],
+      totalFindings: 1,
+      inlineCount: 0,
+      commentFormat: "compact",
+    });
+    expect(compact).toContain(`📖 [Severity levels & PR blocking guide](${SEVERITY_GUIDE_URL})`);
+
+    const docPath = path.resolve(process.cwd(), "docs/severity-levels.md");
+    const docText = fs.readFileSync(docPath, "utf-8");
+    for (const term of [
+      "CRITICAL",
+      "HIGH",
+      "MEDIUM",
+      "LOW",
+      "failure",
+      "action_required",
+      "success",
+      "neutral",
+    ]) {
+      expect(docText).toContain(term);
+    }
   });
 });
