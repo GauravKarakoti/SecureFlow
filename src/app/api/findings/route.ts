@@ -32,14 +32,11 @@ import {
   scanRequestSchema,
 } from "@/lib/findings/scan-authorization";
 
-import {
-  decodeCursor,
-  encodeCursor,
-  buildCursorWhere,
-} from "@/lib/pagination/cursor";
+import { decodeCursor, encodeCursor, buildCursorWhere } from "@/lib/pagination/cursor";
 import { decryptFindings } from "@/lib/security/finding-encryption";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
+import { conditionalJsonResponse } from "@/lib/http/etag";
 
 /** Never cached: a POST result, and a per-user job handle. */
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -120,10 +117,7 @@ const getHandler = withErrorHandler(
       tab,
       source,
     } = queryValidation.data.query;
-    const rawTab = (tab || source)
-      ?.trim()
-      .toLowerCase()
-      .replace(/-/g, "_");
+    const rawTab = (tab || source)?.trim().toLowerCase().replace(/-/g, "_");
 
     const decodedCursor = decodeCursor(cursor);
 
@@ -216,10 +210,14 @@ const getHandler = withErrorHandler(
       };
     });
 
-    return NextResponse.json({
+    const payload = {
       findings,
       total,
       nextCursor,
+    };
+
+    return conditionalJsonResponse(req, payload, {
+      etagPayload: { userId, ...payload },
     });
   },
   { routeLabel: "GET /api/findings" },
