@@ -441,6 +441,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -507,6 +509,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -547,6 +551,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -613,6 +619,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -692,6 +700,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -754,6 +764,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -864,6 +876,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "403":
           description: Access denied to one or more findings
           content:
@@ -948,6 +962,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
 
   /api/findings:
     get:
@@ -1026,6 +1042,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "422":
+          description: Idempotency-Key reused with a different payload
     post:
       summary: Enqueue vulnerability scan
       description: |
@@ -1036,6 +1054,14 @@ paths:
         - sessionAuth: []
       tags:
         - Findings
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
       requestBody:
         required: true
         content:
@@ -1088,6 +1114,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Repository not found or not owned by user
           content:
@@ -1169,6 +1197,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found or not owned by user
           content:
@@ -1241,6 +1271,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Repository not found (when repositoryId specified)
           content:
@@ -2034,6 +2066,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "422":
+          description: Idempotency-Key reused with a different payload
 
   /api/audit/export:
     get:
@@ -2056,6 +2090,11 @@ paths:
             enum: [csv, json]
             default: csv
         - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: actor
           in: query
           required: false
           schema:
@@ -3156,6 +3195,14 @@ paths:
         - Policies
       security:
         - sessionAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
       responses:
         "200":
           description: Policies imported successfully
@@ -3165,6 +3212,8 @@ paths:
           description: Unauthorized
         "413":
           description: Payload exceeds 1 MB limit
+        "422":
+          description: Idempotency-Key reused with a different payload
 
   /api/policies/test:
     post:
@@ -3374,7 +3423,7 @@ paths:
           description: Unauthorized
         "403":
           description: Permission denied
-        "409":
+        "422":
           description: Idempotency-Key reused with a different payload
         "429":
           $ref: "#/components/responses/TooManyRequests"
@@ -3405,7 +3454,7 @@ paths:
           description: Unauthorized
         "403":
           description: Permission denied
-        "409":
+        "422":
           description: Idempotency-Key reused with a different payload
 
 tags:

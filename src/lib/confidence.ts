@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Single source of truth for confidence levels in SecureFlow (#1924).
  *
@@ -14,6 +16,15 @@ export type ConfidenceLevel = (typeof CONFIDENCE_LEVELS)[number];
 export const DEFAULT_CONFIDENCE: ConfidenceLevel = "MEDIUM";
 
 export const DEFAULT_MIN_COMMENT_CONFIDENCE: ConfidenceLevel = "MEDIUM";
+
+/**
+ * Zod schema for structured model output validation (#2656).
+ * Normalizes aliases/case and safely falls back any invalid or missing value to "MEDIUM".
+ */
+export const confidenceSchema = z.preprocess(
+  (value) => normalizeConfidence(value, DEFAULT_CONFIDENCE),
+  z.enum(CONFIDENCE_LEVELS),
+);
 
 const CONFIDENCE_RANKS: Record<ConfidenceLevel, number> = {
   HIGH: 3,

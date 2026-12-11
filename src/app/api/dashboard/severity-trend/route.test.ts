@@ -75,4 +75,36 @@ describe("GET /api/dashboard/severity-trend (#2503)", () => {
       "fp-suppressed",
     ]);
   });
+
+  it("emits weak ETag and Cache-Control: private, returns 304 on If-None-Match, and rotates ETag on change (#2652)", async () => {
+    authMock.mockResolvedValue({ user: { id: "user-1" } });
+
+    const res200 = await GET(new NextRequest("http://localhost:3000/api/dashboard/severity-trend"));
+    expect(res200.status).toBe(200);
+    const etag = res200.headers.get("ETag");
+    expect(etag).toMatch(/^W\/"[0-9a-f]{32}"$/);
+    expect(res200.headers.get("Cache-Control")).toContain("private");
+    expect(res200.headers.get("Cache-Control")).toContain("no-cache");
+
+    const res304 = await GET(
+      new NextRequest("http://localhost:3000/api/dashboard/severity-trend", {
+        headers: { "If-None-Match": etag! },
+      }),
+    );
+    expect(res304.status).toBe(304);
+    expect(res304.headers.get("ETag")).toBe(etag);
+    expect(res304.headers.get("Cache-Control")).toContain("private");
+
+    fetchSeverityTrendMock.mockResolvedValueOnce([
+      { date: "Sep 19", critical: 2, high: 2, medium: 0, low: 1 },
+    ]);
+
+    const resChanged = await GET(
+      new NextRequest("http://localhost:3000/api/dashboard/severity-trend", {
+        headers: { "If-None-Match": etag! },
+      }),
+    );
+    expect(resChanged.status).toBe(200);
+    expect(resChanged.headers.get("ETag")).not.toBe(etag);
+  });
 });
