@@ -988,3 +988,13 @@ export function runPathTraversalRules(
   }
   return findings;
 }
+
+import { analyzePathTraversalHardening } from "./path-traversal-hardening";
+export { analyzePathTraversalHardening } from "./path-traversal-hardening";
+
+export function runPathTraversalHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzePathTraversalHardening(files, repositoryId);
+}
