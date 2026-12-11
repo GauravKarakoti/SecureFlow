@@ -175,12 +175,25 @@ describe("findingCreateInput", () => {
   it("resolves and populates cwe on finding create input (#2008)", () => {
     const inputWithCwe = findingCreateInput(finding({ type: "Secret" }));
     expect(inputWithCwe.cwe).toBe("CWE-798");
+    expect(inputWithCwe.owaspCategory).toBe("A07:2021");
 
     const inputExplicit = findingCreateInput(finding({ cwe: "CWE-89" }));
     expect(inputExplicit.cwe).toBe("CWE-89");
+    expect(inputExplicit.owaspCategory).toBe("A03:2021");
+
+    const inputPolicy = findingCreateInput(
+      finding({
+        type: "Misconfig",
+        policyName: "Enforce Strict CORS Policies",
+        description: "Wildcard CORS",
+      }),
+    );
+    expect(inputPolicy.cwe).toBe("CWE-942");
+    expect(inputPolicy.owaspCategory).toBe("A05:2021");
 
     const inputUnknown = findingCreateInput(finding({ type: "UnknownWhateverType" }));
     expect(inputUnknown.cwe).toBeNull();
+    expect(inputUnknown.owaspCategory).toBeNull();
   });
 
   it("persists suppressionStatus and suppressionRuleId when set", () => {

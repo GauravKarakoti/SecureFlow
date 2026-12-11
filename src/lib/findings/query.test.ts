@@ -21,6 +21,7 @@ import {
   parseDateParam,
   parseListParam,
   parseSeverityFilter,
+  parseCategoryFilter,
   parseSort,
   parseStatusFilter,
   parseTypeFilter,
@@ -232,6 +233,7 @@ describe("normalizeFindingsQuery", () => {
       severity: [],
       type: [],
       status: [],
+      category: [],
       repositoryId: null,
       search: null,
       sort: DEFAULT_SORT,
@@ -884,6 +886,38 @@ describe("Assignee filtering (#1921)", () => {
         { fingerprint: { notIn: ["fp-explicit-open", "fp-resolved"] } },
         { fingerprint: { in: ["fp-explicit-open"] } },
       ],
+    });
+  });
+
+  describe("CWE and OWASP Category filtering (#2655)", () => {
+    it("parses CWE and OWASP category identifiers deterministically and drops invalid inputs", () => {
+      expect(
+        parseCategoryFilter(["cwe-89", "OWASP-A03", "CWE-22", "none", "bogus", "a03:2021"]),
+      ).toEqual(["A03:2021", "CWE-22", "CWE-89"]);
+    });
+
+    it("adds CWE and OWASP clauses to buildFindingsWhere", () => {
+      const qCwe = normalizeFindingsQuery({ category: ["cwe-89"] });
+      expect(hasActiveFilters(qCwe)).toBe(true);
+      const whereCwe = buildFindingsWhere(CONTEXT, qCwe) as any;
+      expect(whereCwe.AND).toContainEqual({ cwe: { in: ["CWE-89"] } });
+
+      const qOwasp = normalizeFindingsQuery({ category: ["A03:2021"] });
+      const whereOwasp = buildFindingsWhere(CONTEXT, qOwasp) as any;
+      expect(whereOwasp.AND).toHaveLength(1);
+      expect(whereOwasp.AND[0].OR).toEqual(
+        expect.arrayContaining([
+          { owaspCategory: { in: ["A03:2021"] } },
+          expect.objectContaining({ complianceTags: expect.any(Object) }),
+          expect.objectContaining({ cwe: { in: expect.arrayContaining(["CWE-89", "CWE-79"]) } }),
+        ]),
+      );
+    });
+
+    it("round-trips category filters in searchParams and accepts legacy cwe/owasp params", () => {
+      const parsed = fromSearchParams({ cwe: "cwe-798", owasp: "OWASP-A07" });
+      expect(parsed.category).toEqual(["A07:2021", "CWE-798"]);
+      expect(toSearchParams(parsed)).toBe("category=A07%3A2021&category=CWE-798");
     });
   });
 });

@@ -32,7 +32,7 @@
 import type { ScanFinding } from "@/lib/armor/scanner";
 import { normalizeFindingTypeEnum, normalizePolicyDecisionEnum } from "@/lib/finding-taxonomy";
 import { toStoredSeverity, totalRiskScore } from "@/lib/severity";
-import { resolveCwe } from "@/lib/cwe";
+import { resolveFindingCategories } from "@/lib/owasp";
 import {
   encryptText,
   getActiveKeyId,
@@ -195,6 +195,7 @@ export interface FindingCreateInput {
   promptInjectionSuspected: boolean;
   fingerprint: string;
   cwe: string | null;
+  owaspCategory: string | null;
   suppressionStatus: string | null;
   suppressionRuleId: string | null;
   tag?: string | null;
@@ -230,7 +231,19 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
   const tag = (finding as any).tag || (isBaseline ? "BASELINE" : null);
   const source: "PR" | "BASELINE" | "POST_MERGE" =
     finding.source ?? (isBaseline ? "BASELINE" : tag === "POST_MERGE" ? "POST_MERGE" : "PR");
-  const resolvedCweId = finding.cwe || resolveCwe(finding) || null;
+  const { cwe: resolvedCweId, owaspCategory: resolvedOwaspCategory } = resolveFindingCategories({
+    cwe: finding.cwe,
+    owaspCategory: (finding as { owaspCategory?: string | null }).owaspCategory,
+    policyName: finding.policyName,
+    policy: (finding as { policy?: string }).policy,
+    ruleId: (finding as { ruleId?: string }).ruleId,
+    type: finding.type,
+    explanation: finding.explanation,
+    description: finding.description,
+    codeSnippet: finding.codeSnippet,
+    fileLocation: finding.fileLocation,
+    complianceTags: finding.complianceTags,
+  });
   const explanation =
     finding.verificationStatus === "UNVERIFIED" && finding.verificationReason
       ? `[UNVERIFIED: ${finding.verificationReason}]\n\n${finding.explanation || ""}`.trim()
@@ -253,6 +266,7 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
     promptInjectionSuspected: Boolean(finding.promptInjectionSuspected),
     fingerprint: finding.fingerprint || "",
     cwe: resolvedCweId,
+    owaspCategory: resolvedOwaspCategory,
     suppressionStatus:
       finding.suppressionStatus ||
       (finding.verificationStatus === "UNVERIFIED" ? "UNVERIFIED" : null),

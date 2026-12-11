@@ -41,6 +41,8 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { CweBadge } from "@/components/ui/cwe-badge";
+import { OwaspBadge } from "@/components/ui/owasp-badge";
+import { resolveOwaspCategory } from "@/lib/owasp";
 import StreamingExplanation from "@/components/streaming-explanation";
 import FindingTriageControls, { BulkTriageBar } from "./finding-triage-controls";
 import FindingAssigneeSelect from "./finding-assignee-select";
@@ -919,6 +921,9 @@ function FindingsClientInner({
                       "severity",
                       "type",
                       "status",
+                      "category",
+                      "cwe",
+                      "owasp",
                       "repo",
                       "q",
                       "from",
@@ -1196,6 +1201,17 @@ function FindingsClientInner({
                                 {/* Badges: wrapped row on mobile, inline on desktop */}
                                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5 md:pt-0 md:contents">
                                   {preferences.visibleColumns.cwe && <CweBadge cwe={finding.cwe} />}
+                                  {preferences.visibleColumns.owasp && (
+                                    <OwaspBadge
+                                      owasp={
+                                        finding.owaspCategory ??
+                                        resolveOwaspCategory({
+                                          cwe: finding.cwe,
+                                          complianceTags: finding.complianceTags,
+                                        })
+                                      }
+                                    />
+                                  )}
                                   {finding.promptInjectionSuspected && (
                                     <Badge
                                       className="bg-yellow-500 text-black shrink-0 text-[10px]"

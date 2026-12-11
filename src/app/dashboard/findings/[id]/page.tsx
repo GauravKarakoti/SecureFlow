@@ -21,6 +21,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSeverityTheme } from "@/lib/severity-theme";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { CweBadge } from "@/components/ui/cwe-badge";
+import { OwaspBadge } from "@/components/ui/owasp-badge";
+import { resolveOwaspCategory } from "@/lib/owasp";
 import FindingAudioPlayer from "@/components/findings/finding-audio-player";
 import StreamingExplanation from "@/components/streaming-explanation";
 import CodeContextViewer from "@/components/findings/code-context-viewer";
@@ -256,6 +258,15 @@ export default async function FindingDetailPage({
                 </CardTitle>
                 <SeverityBadge severity={finding.severity} />
                 <CweBadge cwe={finding.cwe} />
+                <OwaspBadge
+                  owasp={resolveOwaspCategory({
+                    owaspCategory: (finding as { owaspCategory?: string | null }).owaspCategory,
+                    cwe: finding.cwe,
+                    policyName: policyGuidance.policyName,
+                    type: finding.type,
+                    complianceTags,
+                  })}
+                />
                 {(() => {
                   const preset = extractPresetFromComplianceTags(
                     (finding as { complianceTags?: string[] }).complianceTags,

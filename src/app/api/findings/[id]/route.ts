@@ -30,6 +30,7 @@ import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { decryptFinding } from "@/lib/security/finding-encryption";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
+import { resolveFindingCategories } from "@/lib/owasp";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,8 @@ const FINDING_SELECT = {
   id: true,
   type: true,
   severity: true,
+  cwe: true,
+  owaspCategory: true,
   fileLocation: true,
   lineStart: true,
   lineEnd: true,
@@ -130,10 +133,28 @@ const getHandler = withErrorHandler(async function GET(
     throw new AppError("Forbidden: Your role does not allow deleting findings", 403);
   }
 
-  return NextResponse.json(decryptFinding(finding), {
-    status: 200,
-    headers: { "Cache-Control": "private, no-store" },
+  const decrypted = decryptFinding(finding) as any;
+  const { cwe: resolvedCwe, owaspCategory: resolvedOwasp } = resolveFindingCategories({
+    cwe: decrypted.cwe,
+    owaspCategory: decrypted.owaspCategory,
+    type: decrypted.type,
+    explanation: decrypted.explanation,
+    codeSnippet: decrypted.codeSnippet,
+    fileLocation: decrypted.fileLocation,
+    complianceTags: decrypted.complianceTags,
   });
+
+  return NextResponse.json(
+    {
+      ...decrypted,
+      cwe: resolvedCwe,
+      owaspCategory: resolvedOwasp,
+    },
+    {
+      status: 200,
+      headers: { "Cache-Control": "private, no-store" },
+    },
+  );
 });
 
 // ─── PATCH ────────────────────────────────────────────────────────────────────

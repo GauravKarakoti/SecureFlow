@@ -350,6 +350,7 @@ model Finding {
   promptInjectionSuspected Boolean                 @default(false)
   fingerprint              String                  @default("")
   cwe                      String?
+  owaspCategory            String?
   complianceTags           String[]                @default([])
   tag                      String?
   source                   FindingSource           @default(PR)
@@ -381,6 +382,7 @@ model Finding {
   @@index([severity, type])
   @@index([promptInjectionSuspected])
   @@index([suppressionStatus])
+  @@index([owaspCategory])
   @@index([suppressionRuleId])
   @@index([issueUrl])
   @@index([tag])

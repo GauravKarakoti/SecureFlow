@@ -371,4 +371,34 @@ describe("FindingsClient Component (#633)", () => {
       }
     }
   });
+
+  it("renders CWE and OWASP category badges with links to official documentation (#2655)", () => {
+    render(
+      <FindingsClient
+        {...defaultProps}
+        findings={[
+          {
+            ...mockFindings[0],
+            cwe: "CWE-89",
+            owaspCategory: "A03:2021",
+          },
+        ]}
+        total={1}
+      />,
+    );
+
+    const cweBadge = screen.getByTestId("cwe-badge");
+    expect(cweBadge).toHaveTextContent("CWE-89");
+    expect(screen.getByRole("link", { name: /view definition for cwe-89/i })).toHaveAttribute(
+      "href",
+      "https://cwe.mitre.org/data/definitions/89.html",
+    );
+
+    const owaspBadge = screen.getByTestId("owasp-badge");
+    expect(owaspBadge).toHaveTextContent("A03:2021");
+    expect(screen.getByRole("link", { name: /view owasp category a03:2021/i })).toHaveAttribute(
+      "href",
+      "https://owasp.org/Top10/A03_2021-Injection/",
+    );
+  });
 });

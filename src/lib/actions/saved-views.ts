@@ -8,6 +8,7 @@ export interface SavedViewFilters {
   severity?: string[];
   type?: string[];
   status?: string[];
+  category?: string[];
   repositoryId?: string | null;
   search?: string | null;
   from?: string | null;
@@ -59,6 +60,11 @@ export async function sanitizeViewFilters(
   if (Array.isArray(filters.status)) {
     sanitized.status = filters.status.filter(
       (st): st is string => typeof st === "string" && st.trim() !== "",
+    );
+  }
+  if (Array.isArray(filters.category)) {
+    sanitized.category = filters.category.filter(
+      (c): c is string => typeof c === "string" && c.trim() !== "",
     );
   }
   if (typeof filters.repositoryId === "string" && filters.repositoryId.trim()) {
