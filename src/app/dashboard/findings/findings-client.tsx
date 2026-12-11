@@ -41,6 +41,8 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { CweBadge } from "@/components/ui/cwe-badge";
+import { OwaspBadge } from "@/components/ui/owasp-badge";
+import { resolveOwaspCategory } from "@/lib/owasp";
 import { ConfidenceBadge } from "@/components/ui/confidence-badge";
 import StreamingExplanation from "@/components/streaming-explanation";
 import FindingTriageControls, { BulkTriageBar } from "./finding-triage-controls";
@@ -922,6 +924,9 @@ function FindingsClientInner({
                       "confidence",
                       "type",
                       "status",
+                      "category",
+                      "cwe",
+                      "owasp",
                       "repo",
                       "q",
                       "from",
@@ -1210,6 +1215,17 @@ function FindingsClientInner({
                                     />
                                   )}
                                   {preferences.visibleColumns.cwe && <CweBadge cwe={finding.cwe} />}
+                                  {preferences.visibleColumns.owasp && (
+                                    <OwaspBadge
+                                      owasp={
+                                        finding.owaspCategory ??
+                                        resolveOwaspCategory({
+                                          cwe: finding.cwe,
+                                          complianceTags: finding.complianceTags,
+                                        })
+                                      }
+                                    />
+                                  )}
                                   {finding.promptInjectionSuspected && (
                                     <Badge
                                       className="bg-yellow-500 text-black shrink-0 text-[10px]"

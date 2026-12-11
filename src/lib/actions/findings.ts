@@ -34,6 +34,7 @@ import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { decryptFinding } from "@/lib/security/finding-encryption";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { getRotationState, type RotationState } from "@/lib/findings/secret-rotation";
+import { OWASP_CATEGORY_IDS, resolveFindingCategories, resolveOwaspCategory } from "@/lib/owasp";
 
 /**
  * Server actions for the Security Findings dashboard (#561).
@@ -119,6 +120,8 @@ export interface FindingRow {
   isPostMerge?: boolean;
   /** Common Weakness Enumeration ID (e.g. CWE-798, CWE-89) (#2008). */
   cwe?: string | null;
+  /** OWASP Top 10 category ID (e.g. A03:2021) (#2655). */
+  owaspCategory?: string | null;
   /** Framework policy preset ID if attributed to a framework preset (#2166). */
   presetId?: string | null;
   /** Framework policy preset name if attributed to a framework preset (#2166). */
@@ -152,6 +155,7 @@ export interface FindingFilterOptions {
   severities: string[];
   types: string[];
   repositories: Array<{ id: string; fullName: string }>;
+  categories?: string[];
 }
 
 /** Types counted by each stat tile. Unchanged from the previous inline query. */
@@ -407,7 +411,15 @@ export async function getUserFindings(
         finding.isBaseline || finding.tag === "BASELINE" || finding.source === "BASELINE",
       ),
       isPostMerge: finding.tag === "POST_MERGE" || finding.source === "POST_MERGE",
-      cwe: finding.cwe ?? null,
+      ...resolveFindingCategories({
+        cwe: finding.cwe,
+        owaspCategory: finding.owaspCategory,
+        type: finding.type,
+        explanation: finding.explanation,
+        codeSnippet: finding.codeSnippet,
+        fileLocation: finding.fileLocation,
+        complianceTags: finding.complianceTags,
+      }),
       complianceTags: Array.isArray(finding.complianceTags) ? finding.complianceTags : [],
       ...(() => {
         const preset = extractPresetFromComplianceTags(finding.complianceTags);
@@ -447,7 +459,7 @@ export async function getUserFindingFilters(): Promise<FindingFilterOptions> {
     scanResult: { pullRequest: { repository: { userId } } },
   };
 
-  const [severityRows, typeRows, repositories] = await Promise.all([
+  const [severityRows, typeRows, repositories, categoryRows] = await Promise.all([
     prisma.finding.findMany({
       where: ownedByUser,
       distinct: ["severity"],
@@ -464,7 +476,24 @@ export async function getUserFindingFilters(): Promise<FindingFilterOptions> {
       select: { id: true, fullName: true },
       orderBy: { fullName: "asc" },
     }),
+    prisma.finding.findMany({
+      where: {
+        ...ownedByUser,
+        OR: [{ cwe: { not: null } }, { owaspCategory: { not: null } }],
+      },
+      distinct: ["cwe", "owaspCategory"],
+      select: { cwe: true, owaspCategory: true },
+    }),
   ]);
+
+  const owaspSet = new Set<string>();
+  const cweSet = new Set<string>();
+  for (const row of categoryRows as Array<{ cwe?: string | null; owaspCategory?: string | null }>) {
+    if (row.owaspCategory) owaspSet.add(row.owaspCategory);
+    if (row.cwe) cweSet.add(row.cwe);
+    const derivedOwasp = resolveOwaspCategory({ owaspCategory: row.owaspCategory, cwe: row.cwe });
+    if (derivedOwasp) owaspSet.add(derivedOwasp);
+  }
 
   return {
     severities: severityRows.map((row: { severity: string }) => row.severity),
@@ -473,5 +502,9 @@ export async function getUserFindingFilters(): Promise<FindingFilterOptions> {
       id: repo.id,
       fullName: repo.fullName,
     })),
+    categories: [
+      ...OWASP_CATEGORY_IDS.filter((id) => owaspSet.has(id)),
+      ...Array.from(cweSet).sort((a, b) => Number(a.slice(4)) - Number(b.slice(4))),
+    ],
   };
 }

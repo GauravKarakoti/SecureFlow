@@ -36,6 +36,15 @@ import {
 import { CONFIDENCE_LEVELS, parseConfidence, type ConfidenceLevel } from "@/lib/confidence";
 import { SUPPRESSED_STATUSES, TRIAGE_STATUSES, type TriageStatus } from "@/lib/triage/statuses";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
+import { isValidCwe, normalizeCwe } from "@/lib/cwe";
+import {
+  OWASP_CATEGORY_IDS,
+  getCwesForOwaspCategory,
+  getOwaspTagVariants,
+  isValidOwaspCategory,
+  normalizeOwaspCategory,
+  type OwaspCategoryId,
+} from "@/lib/owasp";
 
 /**
  * Triage states a finding can be filtered by, and the ones that hide it from
@@ -93,6 +102,7 @@ export interface FindingsQuery {
   confidence?: string[] | null;
   type?: string[] | null;
   status?: string[] | null;
+  category?: string[] | null;
   repositoryId?: string | null;
   search?: string | null;
   sort?: string | null;
@@ -129,6 +139,7 @@ export interface NormalizedFindingsQuery {
   confidence: ConfidenceLevel[];
   type: ValidFindingType[];
   status: FindingStatus[];
+  category: string[];
   repositoryId: string | null;
   search: string | null;
   sort: FindingSort;
@@ -265,6 +276,75 @@ export function parseTypeFilter(values: readonly string[]): ValidFindingType[] {
   return VALID_FINDING_TYPES.filter((t) => wanted.has(t));
 }
 
+/**
+ * Keep only recognised CWE or OWASP Top 10 (2021) category identifiers,
+ * normalized and ordered deterministically (OWASP A01..A10 first, then CWE numeric order).
+ */
+export function parseCategoryFilter(values: readonly string[]): string[] {
+  if (!Array.isArray(values)) return [];
+  const owaspWanted = new Set<OwaspCategoryId>();
+  const cweWanted = new Set<string>();
+
+  for (const raw of values) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+
+    if (isValidCwe(trimmed)) {
+      cweWanted.add(normalizeCwe(trimmed));
+      continue;
+    }
+
+    const owasp = normalizeOwaspCategory(trimmed);
+    if (owasp) {
+      owaspWanted.add(owasp);
+    }
+  }
+
+  const orderedOwasp = OWASP_CATEGORY_IDS.filter((id) => owaspWanted.has(id));
+  const orderedCwe = Array.from(cweWanted).sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)));
+  return [...orderedOwasp, ...orderedCwe];
+}
+
+/**
+ * Build a Prisma filter clause matching one or more canonical category IDs (`A01:2021`, `CWE-89`).
+ */
+export function buildCategoryWhereClause(
+  categories: readonly string[],
+): Record<string, unknown> | null {
+  if (!Array.isArray(categories) || categories.length === 0) return null;
+
+  const cwes: string[] = [];
+  const owasps: OwaspCategoryId[] = [];
+
+  for (const category of categories) {
+    if (isValidCwe(category)) {
+      cwes.push(normalizeCwe(category));
+    } else if (isValidOwaspCategory(category)) {
+      owasps.push(category);
+    }
+  }
+
+  const orConditions: Record<string, unknown>[] = [];
+  if (cwes.length > 0) {
+    orConditions.push({ cwe: { in: cwes } });
+  }
+  if (owasps.length > 0) {
+    orConditions.push({ owaspCategory: { in: owasps } });
+    const tagVariants = getOwaspTagVariants(owasps);
+    if (tagVariants.length > 0) {
+      orConditions.push({ complianceTags: { hasSome: tagVariants } });
+    }
+    const mappedCwes = Array.from(new Set(owasps.flatMap((id) => getCwesForOwaspCategory(id))));
+    if (mappedCwes.length > 0) {
+      orConditions.push({ cwe: { in: mappedCwes } });
+    }
+  }
+
+  if (orConditions.length === 0) return null;
+  return orConditions.length === 1 ? orConditions[0]! : { OR: orConditions };
+}
+
 /** Resolve a sort key, falling back to `newest` for anything unrecognised. */
 export function parseSort(value: unknown): FindingSort {
   if (typeof value !== "string") return DEFAULT_SORT;
@@ -344,6 +424,7 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
     confidence: parseConfidenceFilter(query.confidence ?? []),
     type: parseTypeFilter(query.type ?? []),
     status: parseStatusFilter(query.status ?? []),
+    category: parseCategoryFilter(query.category ?? []),
     repositoryId:
       typeof query.repositoryId === "string" && query.repositoryId.trim()
         ? query.repositoryId.trim()
@@ -728,6 +809,11 @@ export function buildFindingsWhere(
     });
   }
 
+  const categoryClause = buildCategoryWhereClause(query.category);
+  if (categoryClause) {
+    andClauses.push(categoryClause);
+  }
+
   if (query.pathPrefix) {
     const prefix = query.pathPrefix.trim();
     if (prefix === "(root)" || prefix === "root" || prefix === "/") {
@@ -790,6 +876,7 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
     query.confidence.length > 0 ||
     query.type.length > 0 ||
     query.status.length > 0 ||
+    query.category.length > 0 ||
     query.repositoryId !== null ||
     query.search !== null ||
     query.from !== null ||
@@ -827,6 +914,7 @@ export function toSearchParams(query: NormalizedFindingsQuery): string {
   for (const confidence of query.confidence) params.append("confidence", confidence);
   for (const type of query.type) params.append("type", type);
   for (const status of query.status) params.append("status", status);
+  for (const category of query.category) params.append("category", category);
 
   return params.toString();
 }
@@ -854,6 +942,11 @@ export function fromSearchParams(
     confidence: parseListParam(params.confidence),
     type: parseListParam(params.type),
     status: parseListParam(params.status),
+    category: [
+      ...parseListParam(params.category),
+      ...parseListParam(params.cwe),
+      ...parseListParam(params.owasp),
+    ],
     repositoryId: single(params.repo),
     search: single(params.q),
     sort: single(params.sort),

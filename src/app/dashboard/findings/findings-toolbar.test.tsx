@@ -213,6 +213,37 @@ describe("FindingsToolbar", () => {
     });
   });
 
+  describe("Category filter (#2655)", () => {
+    it("renders category filter select with 'Any category' by default", () => {
+      renderToolbar();
+      expect(screen.getByLabelText("Filter by category")).toHaveTextContent("Any category");
+    });
+
+    it("restores OWASP and CWE categories from URL and falls back for invalid values", () => {
+      currentParams = new URLSearchParams("category=A03:2021");
+      const { navigate } = renderToolbar();
+      expect(screen.getByLabelText("Filter by category")).toHaveTextContent("A03:2021 · Injection");
+      expect(screen.getByRole("button", { name: /clear filters/i })).toBeInTheDocument();
+
+      navigate("category=cwe-89");
+      expect(screen.getByLabelText("Filter by category")).toHaveTextContent("CWE-89");
+
+      navigate("category=NOT_A_VALID_CATEGORY");
+      expect(screen.getByLabelText("Filter by category")).toHaveTextContent("Any category");
+    });
+
+    it("clears category filter when Clear filters is clicked", () => {
+      currentParams = new URLSearchParams("category=A03:2021");
+      const { navigate } = renderToolbar();
+
+      fireEvent.click(screen.getByRole("button", { name: /clear filters/i }));
+      expect(push).toHaveBeenCalledWith("/dashboard/findings", { scroll: false });
+
+      navigate("");
+      expect(screen.getByLabelText("Filter by category")).toHaveTextContent("Any category");
+    });
+  });
+
   describe("Confidence filter (#2656)", () => {
     it("renders confidence filter select with 'Any confidence' by default", () => {
       renderToolbar();

@@ -19,7 +19,7 @@ import {
 export type DensityLevel = "comfortable" | "compact";
 
 export type OptionalColumnKey =
-  "type" | "file" | "confidence" | "cwe" | "language" | "age" | "assignee" | "issue" | "notes";
+  "type" | "file" | "cwe" | "confidence" | "owasp" | "language" | "age" | "assignee" | "issue" | "notes";
 
 export type RequiredColumnKey = "severity" | "status";
 
@@ -38,6 +38,7 @@ export const COLUMNS_CONFIG: ColumnDefinition[] = [
   { key: "file", label: "File Location" },
   { key: "confidence", label: "Confidence" },
   { key: "cwe", label: "CWE" },
+  { key: "owasp", label: "OWASP" },
   { key: "language", label: "Language" },
   { key: "age", label: "Age" },
   { key: "assignee", label: "Assignee" },
@@ -52,6 +53,7 @@ export const DEFAULT_VISIBLE_COLUMNS: Record<ColumnKey, boolean> = {
   file: true,
   confidence: true,
   cwe: true,
+  owasp: true,
   language: true,
   age: true,
   assignee: true,

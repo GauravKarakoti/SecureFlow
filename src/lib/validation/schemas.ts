@@ -150,6 +150,9 @@ export const findingsListQuerySchema = z
       .pipe(findingConfidenceSchema)
       .optional(),
     type: z.string().trim().min(1).max(100).optional(),
+    category: z.string().trim().min(1).max(64).optional(),
+    cwe: z.string().trim().min(1).max(32).optional(),
+    owasp: z.string().trim().min(1).max(64).optional(),
     repositoryId: nonEmptyIdSchema("repositoryId").optional(),
     tag: z
       .string()

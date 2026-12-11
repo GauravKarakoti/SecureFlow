@@ -37,6 +37,8 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
+import { CweBadge } from "@/components/ui/cwe-badge";
+import { OwaspBadge } from "@/components/ui/owasp-badge";
 import { PolicyHistoryModal } from "./policy-history-modal";
 import { PolicyEditModal } from "./policy-edit-modal";
 import { useTranslations } from "@/components/i18n-provider";
@@ -286,6 +288,8 @@ export function PolicyCard({
             )}
             <span>{action}</span>
           </Badge>
+          <CweBadge cwe={policyGuidance.cwe} className="mt-0.5" />
+          <OwaspBadge owasp={policyGuidance.owasp} className="mt-0.5" />
         </div>
 
         <TooltipProvider delayDuration={150}>

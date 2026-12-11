@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -18,11 +20,14 @@ import {
   FINDING_SORTS,
   FINDING_STATUSES,
   VALID_FINDING_TYPES,
+  parseCategoryFilter,
   parseDateParam,
   parseSort,
   type FindingStatus,
 } from "@/lib/findings/query";
 import { parseStoredSeverity } from "@/lib/severity";
+import { CWE_CATALOG } from "@/lib/cwe";
+import { OWASP_CATEGORY_LIST } from "@/lib/owasp";
 import { CONFIDENCE_LEVELS, parseConfidence } from "@/lib/confidence";
 import type { FindingFilterOptions } from "@/lib/actions/findings";
 import SavedViewsControl from "./saved-views-control";
@@ -167,6 +172,12 @@ export default function FindingsToolbar({
       ? (rawStatus as FindingStatus)
       : ANY;
 
+  // Validate and restore taxonomy category (OWASP / CWE) from URL (#2655)
+  const rawCategory =
+    searchParams.get("category") ?? searchParams.get("cwe") ?? searchParams.get("owasp");
+  const parsedCategories = rawCategory ? parseCategoryFilter([rawCategory]) : [];
+  const activeCategory = parsedCategories[0] ?? ANY;
+
   // Validate and restore expiring filter from URL
   const rawExpiring = searchParams.get("expiring")?.trim().toLowerCase();
   const activeExpiring =
@@ -215,11 +226,23 @@ export default function FindingsToolbar({
     return Array.from(set);
   }, [options.types, activeType]);
 
+  const displayCwes = useMemo(() => {
+    const set = new Set<string>(Object.keys(CWE_CATALOG));
+    for (const cat of options.categories ?? []) {
+      if (cat.startsWith("CWE-")) set.add(cat);
+    }
+    if (activeCategory !== ANY && activeCategory.startsWith("CWE-")) {
+      set.add(activeCategory);
+    }
+    return Array.from(set).sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)));
+  }, [options.categories, activeCategory]);
+
   const activeFilters: SavedViewFilters = {
     severity: activeSeverity !== ANY ? [activeSeverity] : [],
     confidence: activeConfidence !== ANY ? [activeConfidence] : [],
     type: activeType !== ANY ? [activeType] : [],
     status: activeStatus !== ANY ? [activeStatus] : [],
+    category: activeCategory !== ANY ? [activeCategory] : [],
     repositoryId: activeRepo !== ANY ? activeRepo : undefined,
     search: searchDraft.trim() || undefined,
     from: activeFrom || undefined,
@@ -233,6 +256,7 @@ export default function FindingsToolbar({
   const hasActiveConfidence = activeConfidence !== ANY;
   const hasActiveType = activeType !== ANY;
   const hasActiveStatus = activeStatus !== ANY;
+  const hasActiveCategory = activeCategory !== ANY;
   const hasActiveRepo = activeRepo !== ANY;
   const hasActiveSearch = Boolean(searchDraft.trim());
   const hasActiveFrom = Boolean(activeFrom);
@@ -248,6 +272,7 @@ export default function FindingsToolbar({
     hasActiveConfidence,
     hasActiveType,
     hasActiveStatus,
+    hasActiveCategory,
     hasActiveRepo,
     hasActiveSearch,
     hasActiveFrom,
@@ -264,6 +289,9 @@ export default function FindingsToolbar({
       "confidence",
       "type",
       "status",
+      "category",
+      "cwe",
+      "owasp",
       "repo",
       "q",
       "from",
@@ -355,6 +383,45 @@ export default function FindingsToolbar({
                 {STATUS_LABELS[status] ?? status}
               </SelectItem>
             ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={activeCategory}
+          onValueChange={(value) =>
+            apply((params) => {
+              params.delete("cwe");
+              params.delete("owasp");
+              if (!value || value === ANY) params.delete("category");
+              else params.set("category", value);
+            })
+          }
+        >
+          <SelectTrigger
+            className="w-full sm:w-[190px] min-h-[44px]"
+            aria-label="Filter by category"
+            data-testid="category-filter"
+          >
+            <SelectValue placeholder="Category" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>Any category</SelectItem>
+            <SelectGroup>
+              <SelectLabel>OWASP Top 10 (2021)</SelectLabel>
+              {OWASP_CATEGORY_LIST.map((cat) => (
+                <SelectItem key={cat.id} value={cat.id}>
+                  {cat.id} · {cat.name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+            <SelectGroup>
+              <SelectLabel>CWE Categories</SelectLabel>
+              {displayCwes.map((cweId) => (
+                <SelectItem key={cweId} value={cweId}>
+                  {CWE_CATALOG[cweId] ? `${cweId} · ${CWE_CATALOG[cweId].name}` : cweId}
+                </SelectItem>
+              ))}
+            </SelectGroup>
           </SelectContent>
         </Select>
 
@@ -518,6 +585,9 @@ export default function FindingsToolbar({
                   "confidence",
                   "type",
                   "status",
+                  "category",
+                  "cwe",
+                  "owasp",
                   "repo",
                   "q",
                   "from",

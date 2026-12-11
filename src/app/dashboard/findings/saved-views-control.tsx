@@ -80,6 +80,9 @@ export default function SavedViewsControl({
     if (filters.status && filters.status.length > 0) {
       for (const st of filters.status) params.append("status", st);
     }
+    if (filters.category && filters.category.length > 0) {
+      for (const cat of filters.category) params.append("category", cat);
+    }
     if (filters.repositoryId) {
       params.set("repo", filters.repositoryId);
     }

@@ -31,6 +31,7 @@ import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { decryptFinding } from "@/lib/security/finding-encryption";
 import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
+import { resolveFindingCategories } from "@/lib/owasp";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,8 @@ const FINDING_SELECT = {
   id: true,
   type: true,
   severity: true,
+  cwe: true,
+  owaspCategory: true,
   confidence: true,
   confidenceReason: true,
   fileLocation: true,
@@ -133,10 +136,22 @@ const getHandler = withErrorHandler(async function GET(
     throw new AppError("Forbidden: Your role does not allow deleting findings", 403);
   }
 
-  const decrypted = decryptFinding(finding);
+  const decrypted = decryptFinding(finding) as any;
+  const { cwe: resolvedCwe, owaspCategory: resolvedOwasp } = resolveFindingCategories({
+    cwe: decrypted.cwe,
+    owaspCategory: decrypted.owaspCategory,
+    type: decrypted.type,
+    explanation: decrypted.explanation,
+    codeSnippet: decrypted.codeSnippet,
+    fileLocation: decrypted.fileLocation,
+    complianceTags: decrypted.complianceTags,
+  });
+
   return NextResponse.json(
     {
       ...decrypted,
+      cwe: resolvedCwe,
+      owaspCategory: resolvedOwasp,
       confidence: normalizeConfidence(
         (decrypted as { confidence?: unknown }).confidence,
         DEFAULT_CONFIDENCE,

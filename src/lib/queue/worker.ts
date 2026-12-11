@@ -128,6 +128,7 @@ import {
   parseIssueCommentRescanPayload,
 } from "@/lib/github/rescan-command";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
+import { resolveFindingCategories } from "@/lib/owasp";
 import { encryptFinding } from "@/lib/security/finding-encryption";
 import { severityBadge, toStoredSeverity, totalRiskScore } from "@/lib/severity";
 import {
@@ -2225,6 +2226,20 @@ export async function runPullRequestScan({
                     codeSnippet: f.codeSnippet || null,
                     explanation: f.explanation || null,
                   });
+                  const { cwe: resolvedCweId, owaspCategory: resolvedOwasp } =
+                    resolveFindingCategories({
+                      cwe: f.cwe,
+                      owaspCategory: f.owaspCategory,
+                      policyName: f.policyName,
+                      policy: f.policy,
+                      ruleId: f.ruleId,
+                      type: f.type,
+                      explanation: f.explanation,
+                      description: f.description,
+                      codeSnippet: f.codeSnippet,
+                      fileLocation: f.fileLocation,
+                      complianceTags: f.complianceTags,
+                    });
                   return {
                     type: normalizeFindingTypeEnum(f.type),
                     // `toStoredSeverity`, not `normalizeSeverity`: the latter can return
@@ -2239,6 +2254,8 @@ export async function runPullRequestScan({
                     remediation: f.remediation || null,
                     promptInjectionSuspected: Boolean(f.promptInjectionSuspected),
                     fingerprint: f.fingerprint || "",
+                    cwe: resolvedCweId,
+                    owaspCategory: resolvedOwasp,
                     confidence: confidenceSchema.parse(f.confidence ?? DEFAULT_CONFIDENCE),
                     confidenceReason:
                       typeof f.confidenceReason === "string" && f.confidenceReason.trim()
