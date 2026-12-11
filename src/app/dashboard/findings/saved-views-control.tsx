@@ -71,11 +71,17 @@ export default function SavedViewsControl({
     if (filters.severity && filters.severity.length > 0) {
       for (const s of filters.severity) params.append("severity", s);
     }
+    if (filters.confidence && filters.confidence.length > 0) {
+      for (const c of filters.confidence) params.append("confidence", c);
+    }
     if (filters.type && filters.type.length > 0) {
       for (const t of filters.type) params.append("type", t);
     }
     if (filters.status && filters.status.length > 0) {
       for (const st of filters.status) params.append("status", st);
+    }
+    if (filters.category && filters.category.length > 0) {
+      for (const cat of filters.category) params.append("category", cat);
     }
     if (filters.repositoryId) {
       params.set("repo", filters.repositoryId);

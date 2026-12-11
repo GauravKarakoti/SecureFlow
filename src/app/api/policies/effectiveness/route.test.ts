@@ -79,4 +79,58 @@ describe("GET /api/policies/effectiveness (#2019)", () => {
     expect(res.status).toBe(200);
     expect(effectivenessModule.fetchPolicyEffectivenessData).toHaveBeenCalledWith("user-1", 7);
   });
+
+  it("returns Cache-Control: private, weak ETag, 304 on matching If-None-Match, and new ETag on change (#2652)", async () => {
+    vi.mocked(apiTokenModule.authenticateUserOrToken).mockResolvedValue({
+      ok: true,
+      userId: "user-1",
+      method: "session",
+    } as any);
+
+    const summary = {
+      periodDays: 30,
+      totalPolicies: 2,
+      noisyPolicies: 0,
+      inactivePolicies: 0,
+      healthyPolicies: 2,
+      policies: [
+        {
+          policyId: "p-1",
+          policyName: "No Secrets",
+          falsePositives: 0,
+          truePositives: 3,
+        },
+      ],
+    };
+
+    vi.mocked(effectivenessModule.fetchPolicyEffectivenessData).mockResolvedValue(summary as any);
+
+    const res200 = await GET(new NextRequest("http://localhost:3000/api/policies/effectiveness"));
+    expect(res200.status).toBe(200);
+    const etag = res200.headers.get("ETag");
+    expect(etag).toMatch(/^W\/"[0-9a-f]{32}"$/);
+    expect(res200.headers.get("Cache-Control")).toContain("private");
+
+    const res304 = await GET(
+      new NextRequest("http://localhost:3000/api/policies/effectiveness", {
+        headers: { "If-None-Match": etag! },
+      }),
+    );
+    expect(res304.status).toBe(304);
+    expect(res304.headers.get("ETag")).toBe(etag);
+    expect(res304.headers.get("Cache-Control")).toContain("private");
+
+    vi.mocked(effectivenessModule.fetchPolicyEffectivenessData).mockResolvedValueOnce({
+      ...summary,
+      noisyPolicies: 1,
+    } as any);
+
+    const resChanged = await GET(
+      new NextRequest("http://localhost:3000/api/policies/effectiveness", {
+        headers: { "If-None-Match": etag! },
+      }),
+    );
+    expect(resChanged.status).toBe(200);
+    expect(resChanged.headers.get("ETag")).not.toBe(etag);
+  });
 });

@@ -72,8 +72,11 @@ export function hashIdempotencyBody(body: unknown): string {
   return crypto.createHash("sha256").update(serialized).digest("hex");
 }
 
+/** Maximum entries kept in the in-memory fallback store before oldest eviction. */
+const MAX_MEMORY_IDEMPOTENCY_ENTRIES = 10_000;
+
 /**
- * In-memory storage adapter with automatic expiry eviction (used in tests and fallback mode).
+ * In-memory storage adapter with bounded capacity (used in tests and fallback mode).
  */
 export class InMemoryIdempotencyStorage implements IdempotencyStorageAdapter {
   private readonly store = new Map<string, StoredIdempotencyRecord>();
@@ -87,7 +90,14 @@ export class InMemoryIdempotencyStorage implements IdempotencyStorageAdapter {
   }
 
   async set(record: StoredIdempotencyRecord): Promise<void> {
-    this.store.set(this.compositeKey(record.userId, record.scope, record.key), record);
+    const composite = this.compositeKey(record.userId, record.scope, record.key);
+    if (!this.store.has(composite) && this.store.size >= MAX_MEMORY_IDEMPOTENCY_ENTRIES) {
+      const oldestKey = this.store.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.store.delete(oldestKey);
+      }
+    }
+    this.store.set(composite, record);
   }
 
   async delete(userId: string, scope: string, key: string): Promise<void> {
@@ -223,7 +233,7 @@ export function parseIdempotencyKeyHeader(
  * Executes an operation with idempotency protection keyed per `(userId, scope, key)`.
  *
  * - Same key + same request body within TTL -> returns cached response with `replayed: true`.
- * - Same key + different request body within TTL -> returns 409 Conflict (`mismatch: true`).
+ * - Same key + different request body within TTL -> returns 422 Unprocessable Entity (`mismatch: true`).
  * - Expired keys (`expiresAt <= now`) are evicted and executed cleanly as fresh requests.
  */
 export async function executeWithIdempotency<T = unknown>(
@@ -255,7 +265,7 @@ export async function executeWithIdempotency<T = unknown>(
       await storage.delete(options.userId, options.scope, key);
     } else if (existing.requestHash !== requestHash) {
       return {
-        status: 409,
+        status: 422,
         body: {
           ok: false,
           error: "Idempotency-Key was already used with a different request payload.",
@@ -308,6 +318,7 @@ export async function withIdempotencyResponse(
     storage?: IdempotencyStorageAdapter;
     ttlMs?: number;
     now?: () => number;
+    headers?: HeadersInit;
   },
   handler: () => Promise<{ status: number; body: unknown }>,
 ): Promise<NextResponse> {
@@ -323,6 +334,11 @@ export async function withIdempotencyResponse(
   });
 
   const headers: Record<string, string> = {};
+  if (options.headers) {
+    new Headers(options.headers).forEach((value, key) => {
+      headers[key] = value;
+    });
+  }
   if (result.idempotencyKey) {
     headers[IDEMPOTENCY_KEY_HEADER] = result.idempotencyKey;
   }

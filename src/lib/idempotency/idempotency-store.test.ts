@@ -64,7 +64,7 @@ describe("API Idempotency-Key store & endpoints (#2138)", () => {
     expect(retry.body).toEqual(first.body);
   });
 
-  it("returns 409 Conflict when the same key is reused with a different request body", async () => {
+  it("returns 422 Unprocessable Entity when the same key is reused with a different request body", async () => {
     const storage = new InMemoryIdempotencyStorage();
     let execCount = 0;
 
@@ -93,7 +93,7 @@ describe("API Idempotency-Key store & endpoints (#2138)", () => {
     });
 
     expect(execCount).toBe(1);
-    expect(mismatch.status).toBe(409);
+    expect(mismatch.status).toBe(422);
     expect(mismatch.mismatch).toBe(true);
     expect(mismatch.replayed).toBe(false);
     expect((mismatch.body as { error: string }).error).toContain("different request payload");
@@ -195,6 +195,18 @@ describe("API Idempotency-Key store & endpoints (#2138)", () => {
     );
     expect(resOtherUser.status).toBe(201);
     expect(resOtherUser.headers.get(IDEMPOTENCY_REPLAYED_HEADER)).toBeNull();
+    expect(hits).toBe(2);
+
+    // Same user with different body returns 422 without invoking handler
+    const resMismatch = await withIdempotencyResponse(
+      req1,
+      { userId: "user-a", scope: "POST:/api/tokens", body: { name: "Tampered" }, storage },
+      async () => {
+        hits += 1;
+        return { status: 201, body: { ok: true } };
+      },
+    );
+    expect(resMismatch.status).toBe(422);
     expect(hits).toBe(2);
   });
 

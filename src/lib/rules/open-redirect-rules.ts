@@ -640,3 +640,13 @@ export function runOpenRedirectRules(
 
   return findings;
 }
+
+import { analyzeOpenRedirectHardening } from "./open-redirect-hardening";
+export { analyzeOpenRedirectHardening } from "./open-redirect-hardening";
+
+export function runOpenRedirectHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeOpenRedirectHardening(files, repositoryId);
+}

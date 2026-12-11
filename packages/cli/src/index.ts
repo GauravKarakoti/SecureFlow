@@ -70,6 +70,7 @@ import {
   parseConcurrencyArg,
   parseHistoryArg,
   parseMaxCommitsArg,
+  parseJunitGroupByArg,
 } from "./lib/output-args.js";
 import { scanFilesInPool } from "./worker-pool.js";
 import {
@@ -78,7 +79,8 @@ import {
   saveBaseline,
   createBaselineFromResults,
   updateBaselineWithResults,
-  filterResultsWithBaseline,
+  findFixedBaselineViolations,
+  matchViolationAgainstBaseline,
   type BaselineCoverageEntry,
 } from "./baseline.js";
 import { discoverWorkspaceFiles } from "./workspace.js";
@@ -240,6 +242,7 @@ Options:
   -q, --quiet            Print only the summary and errors
   --verbose              Enable verbose logging (per-file timing and skipped files)
   --format <format>      Output format: text, json, sarif, csv, html, markdown, junit (default: text)
+  --junit-group-by <mode> Group JUnit suites by "file" (default) or "policy"
   -o, --output <path>    Write output to specified file path
   --ignore-file <path>   Path to custom ignore configuration file
   --config <path>, -c    Path to custom configuration file (.secureflow.json)
@@ -842,10 +845,10 @@ Description:
       return 0;
     }
 
-    let targetBaselinePath = DEFAULT_BASELINE_FILENAME;
-    if (process.argv[4] && !process.argv[4].startsWith("-")) {
-      targetBaselinePath = process.argv[4];
-    }
+    const targetBaselinePath =
+      process.argv[4] && !process.argv[4].startsWith("-")
+        ? process.argv[4]
+        : (parseBaselineArg(process.argv) ?? DEFAULT_BASELINE_FILENAME);
 
     if (action === "create" || action === "update") {
       const repoRoot = getRepoRoot();
@@ -940,6 +943,7 @@ Description:
   let concurrency = 1;
   let historyMode = false;
   let maxCommits: number | undefined;
+  let junitGroupBy: "file" | "policy" = "file";
   const ignoreSuppressions = parseIgnoreSuppressionsArg(process.argv);
 
   try {
@@ -956,6 +960,7 @@ Description:
     concurrency = parseConcurrencyArg(process.argv);
     historyMode = parseHistoryArg(process.argv);
     maxCommits = parseMaxCommitsArg(process.argv);
+    junitGroupBy = parseJunitGroupByArg(process.argv);
     if (maxCommits !== undefined && !historyMode) {
       throw new CliUsageError("--max-commits requires --history");
     }
@@ -983,12 +988,26 @@ Description:
   }
 
   const repoRoot = getRepoRoot();
+  const resolvedBaselineFile =
+    baselinePathArg !== undefined
+      ? repoRoot && !path.isAbsolute(baselinePathArg)
+        ? path.resolve(repoRoot, baselinePathArg)
+        : path.resolve(baselinePathArg)
+      : null;
   const loadedBaseline =
     baselinePathArg !== undefined ? loadBaseline(baselinePathArg, repoRoot) : null;
   if (baselinePathArg !== undefined && !loadedBaseline) {
-    cliOutput.verboseWarn(
-      `⚠️  [SecureFlow] Baseline file "${baselinePathArg}" not found. No findings suppressed.`,
-    );
+    if (resolvedBaselineFile && fs.existsSync(resolvedBaselineFile)) {
+      console.error(
+        `❌ [SecureFlow] Invalid baseline file "${baselinePathArg}". Refusing to run with malformed baseline.`,
+      );
+      return hasFailOnFlag ? 2 : 1;
+    }
+    if (!QUIET) {
+      cliOutput.verboseWarn(
+        `⚠️  [SecureFlow] Baseline file "${baselinePathArg}" not found. No findings suppressed.`,
+      );
+    }
   }
   let baselineSuppressedCount = 0;
   const ignoreData = loadSecureFlowIgnore(customIgnorePath, repoRoot);
@@ -1213,10 +1232,29 @@ Description:
     }
   }
 
-  if (baselineSuppressedCount > 0) {
+  const baselineFixedSummary = loadedBaseline
+    ? findFixedBaselineViolations(loadedBaseline, fileResults, {
+        includeMissingPaths: isDirMode,
+      })
+    : null;
+
+  if (loadedBaseline && format === "text" && !QUIET && baselineSuppressedCount > 0) {
     cliOutput.info(
-      `ℹ️  [SecureFlow] Baseline suppressed ${baselineSuppressedCount} legacy violation(s) from ${baselinePathArg}.`,
+      `ℹ️  [SecureFlow] Baseline (${baselinePathArg}): ${baselineSuppressedCount} suppressed, ${violationCount} new.`,
     );
+    if (baselineFixedSummary && baselineFixedSummary.fixedCount > 0) {
+      const preview = baselineFixedSummary.fixedViolations
+        .slice(0, 5)
+        .map((entry) => `${entry.path}:${entry.line}`)
+        .join(", ");
+      const remainder =
+        baselineFixedSummary.fixedCount > 5
+          ? ` (+${baselineFixedSummary.fixedCount - 5} more)`
+          : "";
+      console.log(
+        `✅ [SecureFlow] Fixed findings: ${baselineFixedSummary.fixedCount} baselined finding(s) disappeared (${preview}${remainder}) — run \`secureflow baseline update\` to remove stale entries.`,
+      );
+    }
   }
 
   const filteredResults = effectiveSeverityFilter
@@ -1296,7 +1334,22 @@ Description:
     }
   }
 
-  const allAiFindings = [...cachedAiFindings, ...aiFindings];
+  const rawAiFindings = [...cachedAiFindings, ...aiFindings];
+  const allAiFindings = loadedBaseline
+    ? rawAiFindings.filter(
+        (f) =>
+          !matchViolationAgainstBaseline(
+            {
+              line: f.lineStart ?? 1,
+              text: f.codeSnippet ?? f.description,
+              reason: f.type,
+              ruleId: f.type,
+            },
+            f.fileLocation,
+            loadedBaseline.violations,
+          ),
+      )
+    : rawAiFindings;
   const filteredAiFindings = effectiveSeverityFilter
     ? allAiFindings.filter((f) => effectiveSeverityFilter.has(f.severity))
     : allAiFindings;
@@ -1327,6 +1380,7 @@ Description:
           ? formatScanResults(filteredResults, "junit", {
               failOnThreshold,
               aiFindings: filteredAiFindings,
+              groupBy: junitGroupBy,
             })
           : formatScanResults(filteredResults, format);
     if (outputPath) {

@@ -74,6 +74,8 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        "422": {
+        };
         "429": {
           content: {
             "application/json": components["schemas"]["Error"];
@@ -112,6 +114,8 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        "422": {
+        };
         "429": {
           content: {
             "application/json": components["schemas"]["Error"];
@@ -132,6 +136,8 @@ export interface paths {
           content: {
             "application/json": components["schemas"]["Error"];
           };
+        };
+        "422": {
         };
         "429": {
           content: {
@@ -167,6 +173,8 @@ export interface paths {
           content: {
             "application/json": components["schemas"]["Error"];
           };
+        };
+        "422": {
         };
         "500": {
           content: {
@@ -213,6 +221,8 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        "422": {
+        };
         "429": {
           content: {
             "application/json": components["schemas"]["Error"];
@@ -244,6 +254,8 @@ export interface paths {
           content: {
             "application/json": components["schemas"]["Error"];
           };
+        };
+        "422": {
         };
         "500": {
           content: {
@@ -304,6 +316,8 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        "422": {
+        };
         "429": {
           content: {
             "application/json": components["schemas"]["Error"];
@@ -340,6 +354,8 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        "422": {
+        };
       };
     };
   };
@@ -369,9 +385,18 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        "422": {
+        };
+        "429": {
+        };
       };
     };
     "post": {
+      parameters: {
+        header?: {
+          "Idempotency-Key"?: string;
+        };
+      };
       requestBody?: {
         content: {
           "application/json": components["schemas"]["ScanJobRequest"];
@@ -403,6 +428,8 @@ export interface paths {
           content: {
             "application/json": components["schemas"]["Error"];
           };
+        };
+        "422": {
         };
         "429": {
           content: {
@@ -437,6 +464,8 @@ export interface paths {
           content: {
             "application/json": components["schemas"]["Error"];
           };
+        };
+        "422": {
         };
       };
     };
@@ -482,6 +511,8 @@ export interface paths {
           content: {
             "application/json": components["schemas"]["Error"];
           };
+        };
+        "422": {
         };
         "429": {
           content: {
@@ -919,6 +950,10 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        "422": {
+        };
+        "429": {
+        };
       };
     };
   };
@@ -928,6 +963,7 @@ export interface paths {
         query?: {
           "format"?: "csv" | "json";
           "action"?: string;
+          "actor"?: string;
           "decision"?: string;
           "q"?: string;
           "from"?: string;
@@ -1470,6 +1506,8 @@ export interface paths {
         };
         "401": {
         };
+        "429": {
+        };
       };
     };
   };
@@ -1489,6 +1527,11 @@ export interface paths {
   };
   "/api/policies/import": {
     "post": {
+      parameters: {
+        header?: {
+          "Idempotency-Key"?: string;
+        };
+      };
       responses: {
         "200": {
         };
@@ -1497,6 +1540,8 @@ export interface paths {
         "401": {
         };
         "413": {
+        };
+        "422": {
         };
       };
     };
@@ -1599,6 +1644,8 @@ export interface paths {
         };
         "401": {
         };
+        "429": {
+        };
       };
     };
     "post": {
@@ -1616,7 +1663,9 @@ export interface paths {
         };
         "403": {
         };
-        "409": {
+        "422": {
+        };
+        "429": {
         };
       };
     };
@@ -1637,7 +1686,7 @@ export interface paths {
         };
         "403": {
         };
-        "409": {
+        "422": {
         };
       };
     };

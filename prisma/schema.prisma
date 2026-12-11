@@ -350,6 +350,9 @@ model Finding {
   promptInjectionSuspected Boolean                 @default(false)
   fingerprint              String                  @default("")
   cwe                      String?
+  owaspCategory            String?
+  confidence               String?                 @default("MEDIUM")
+  confidenceReason         String?                 @db.Text
   complianceTags           String[]                @default([])
   tag                      String?
   source                   FindingSource           @default(PR)
@@ -381,6 +384,8 @@ model Finding {
   @@index([severity, type])
   @@index([promptInjectionSuspected])
   @@index([suppressionStatus])
+  @@index([owaspCategory])
+  @@index([confidence])
   @@index([suppressionRuleId])
   @@index([issueUrl])
   @@index([tag])
@@ -549,6 +554,7 @@ model AuditLog {
   id           String   @id @default(cuid())
   userId       String?
   user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  actor        String?
   action       String
   resource     String
   decision     String?
@@ -564,12 +570,14 @@ model AuditLog {
   // otherwise scan the user's rows and sort to produce a dozen strings.
   @@index([userId, action])
   @@index([userId, decision])
+  @@index([userId, actor])
   @@index([action, timestamp(sort: Desc)])
   @@index([entryHash])
   // Composite keyset pagination indexes (#2371) for /dashboard/audit filtered keyset pages
   @@index([userId, timestamp(sort: Desc), id(sort: Desc)])
   @@index([userId, action, timestamp(sort: Desc), id(sort: Desc)])
   @@index([userId, decision, timestamp(sort: Desc), id(sort: Desc)])
+  @@index([userId, actor, timestamp(sort: Desc), id(sort: Desc)])
 }
 
 model SavedView {
@@ -933,6 +941,8 @@ model InstallationSettings {
   gateBlockOn           String?
   gateReviewOn          String?
   minCommentConfidence  String?
+  minBlockingConfidence String?
+  filterBlocking        Boolean?
   includeDefaults       Boolean?
   skipDrafts            Boolean?
   skipAuthors           String[] @default([])

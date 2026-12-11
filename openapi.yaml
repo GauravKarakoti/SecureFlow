@@ -261,6 +261,43 @@ components:
           type: string
           description: SecureFlow user ID of owner
 
+  headers:
+    X-RateLimit-Limit:
+      description: Maximum number of requests allowed in the current rate-limit window
+      schema:
+        type: integer
+    X-RateLimit-Remaining:
+      description: Number of requests remaining in the current rate-limit window
+      schema:
+        type: integer
+    X-RateLimit-Reset:
+      description: Unix epoch timestamp (seconds) when the current rate-limit window resets
+      schema:
+        type: integer
+        format: int64
+    Retry-After:
+      description: Number of seconds to wait before retrying after a 429 response (minimum 1)
+      schema:
+        type: integer
+        minimum: 1
+
+  responses:
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+        X-RateLimit-Limit:
+          $ref: "#/components/headers/X-RateLimit-Limit"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/X-RateLimit-Remaining"
+        X-RateLimit-Reset:
+          $ref: "#/components/headers/X-RateLimit-Reset"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
 paths:
   /api/sbom/scan:
     post:
@@ -404,6 +441,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -412,6 +451,15 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: Too many requests
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/Retry-After"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -461,6 +509,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -469,6 +519,15 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: Too many requests
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/Retry-After"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -492,6 +551,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -500,6 +561,15 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: Too many requests
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/Retry-After"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -549,6 +619,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -628,6 +700,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -636,6 +710,15 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: Too many requests
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/Retry-After"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -681,6 +764,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found
           content:
@@ -791,6 +876,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "403":
           description: Access denied to one or more findings
           content:
@@ -811,8 +898,13 @@ paths:
           description: Rate limit exceeded
           headers:
             Retry-After:
-              schema:
-                type: integer
+              $ref: "#/components/headers/Retry-After"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -870,6 +962,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
 
   /api/findings:
     get:
@@ -919,6 +1013,13 @@ paths:
       responses:
         "200":
           description: Paginated list of findings
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -939,6 +1040,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "422":
+          description: Idempotency-Key reused with a different payload
     post:
       summary: Enqueue vulnerability scan
       description: |
@@ -949,6 +1054,14 @@ paths:
         - sessionAuth: []
       tags:
         - Findings
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
       requestBody:
         required: true
         content:
@@ -963,6 +1076,12 @@ paths:
               schema:
                 type: string
                 default: no-store
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -995,6 +1114,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Repository not found or not owned by user
           content:
@@ -1005,8 +1126,13 @@ paths:
           description: Rate limit exceeded (10 req/60s)
           headers:
             Retry-After:
-              schema:
-                type: integer
+              $ref: "#/components/headers/Retry-After"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -1071,6 +1197,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Finding not found or not owned by user
           content:
@@ -1143,6 +1271,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key reused with a different payload
         "404":
           description: Repository not found (when repositoryId specified)
           content:
@@ -1159,8 +1289,13 @@ paths:
           description: Rate limit exceeded
           headers:
             Retry-After:
-              schema:
-                type: integer
+              $ref: "#/components/headers/Retry-After"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -1607,8 +1742,13 @@ paths:
           description: Rate limit exceeded (50 req/60s)
           headers:
             Retry-After:
-              schema:
-                type: integer
+              $ref: "#/components/headers/Retry-After"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -1651,7 +1791,7 @@ paths:
         "404":
           description: Finding not found
         "429":
-          description: Rate limit exceeded
+          $ref: "#/components/responses/TooManyRequests"
         "502":
           description: Speech provider failed
         "503":
@@ -1837,10 +1977,17 @@ paths:
       responses:
         "200":
           description: Scan results
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
         "400":
           description: Invalid request
         "429":
-          description: Rate limit exceeded
+          $ref: "#/components/responses/TooManyRequests"
 
   /api/audit:
     get:
@@ -1890,6 +2037,13 @@ paths:
       responses:
         "200":
           description: Paginated list of audit logs
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
@@ -1910,6 +2064,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "422":
+          description: Idempotency-Key reused with a different payload
 
   /api/audit/export:
     get:
@@ -1932,6 +2090,11 @@ paths:
             enum: [csv, json]
             default: csv
         - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: actor
           in: query
           required: false
           schema:
@@ -2988,12 +3151,21 @@ paths:
       responses:
         "200":
           description: Policies exported successfully
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
           content:
             application/json:
               schema:
                 type: object
         "401":
           description: Unauthorized
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 
   /api/policies/import/preview:
     post:
@@ -3023,6 +3195,14 @@ paths:
         - Policies
       security:
         - sessionAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Optional idempotency key retained for 24 hours per user.
       responses:
         "200":
           description: Policies imported successfully
@@ -3032,6 +3212,8 @@ paths:
           description: Unauthorized
         "413":
           description: Payload exceeds 1 MB limit
+        "422":
+          description: Idempotency-Key reused with a different payload
 
   /api/policies/test:
     post:
@@ -3184,7 +3366,7 @@ paths:
               schema:
                 type: string
         "429":
-          description: Rate limit exceeded
+          $ref: "#/components/responses/TooManyRequests"
 
   /api/tokens:
     get:
@@ -3198,8 +3380,17 @@ paths:
       responses:
         "200":
           description: List of API tokens
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
         "401":
           description: Unauthorized
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
     post:
       summary: Create personal API token
       description: Creates a new scoped personal API token. Supports optional `Idempotency-Key` header for safe retries.
@@ -3219,14 +3410,23 @@ paths:
       responses:
         "201":
           description: API token created
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
         "400":
           description: Invalid token request
         "401":
           description: Unauthorized
         "403":
           description: Permission denied
-        "409":
+        "422":
           description: Idempotency-Key reused with a different payload
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 
   /api/findings/bulk-dismiss:
     post:
@@ -3254,7 +3454,7 @@ paths:
           description: Unauthorized
         "403":
           description: Permission denied
-        "409":
+        "422":
           description: Idempotency-Key reused with a different payload
 
 tags:
