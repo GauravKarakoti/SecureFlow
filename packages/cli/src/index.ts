@@ -70,6 +70,7 @@ import {
   parseConcurrencyArg,
   parseHistoryArg,
   parseMaxCommitsArg,
+  parseJunitGroupByArg,
 } from "./lib/output-args.js";
 import { scanFilesInPool } from "./worker-pool.js";
 import {
@@ -247,6 +248,7 @@ Options:
   -q, --quiet            Print only the summary and errors
   --verbose              Enable verbose logging (per-file timing and skipped files)
   --format <format>      Output format: text, json, sarif, csv, html, markdown, junit (default: text)
+  --junit-group-by <mode> Group JUnit suites by "file" (default) or "policy"
   -o, --output <path>    Write output to specified file path
   --ignore-file <path>   Path to custom ignore configuration file
   --config <path>, -c    Path to custom configuration file (.secureflow.json)
@@ -951,6 +953,7 @@ Description:
   let concurrency = 1;
   let historyMode = false;
   let maxCommits: number | undefined;
+  let junitGroupBy: "file" | "policy" = "file";
   const ignoreSuppressions = parseIgnoreSuppressionsArg(process.argv);
 
   try {
@@ -968,6 +971,7 @@ Description:
     concurrency = parseConcurrencyArg(process.argv);
     historyMode = parseHistoryArg(process.argv);
     maxCommits = parseMaxCommitsArg(process.argv);
+    junitGroupBy = parseJunitGroupByArg(process.argv);
     if (maxCommits !== undefined && !historyMode) {
       throw new CliUsageError("--max-commits requires --history");
     }
@@ -1389,6 +1393,7 @@ Description:
           ? formatScanResults(filteredResults, "junit", {
               failOnThreshold,
               aiFindings: filteredAiFindings,
+              groupBy: junitGroupBy,
             })
           : formatScanResults(filteredResults, format);
     if (outputPath) {

@@ -77,9 +77,13 @@ export function escapeXml(value: string): string {
 // Exporter Interface & Implementations (#1095, #2021)
 // ---------------------------------------------------------------------------
 
+export type JunitGroupBy = "file" | "policy";
+
 export interface ExporterOptions {
   failOnThreshold?: FailOnSeverity | null;
   aiFindings?: any[];
+  groupBy?: JunitGroupBy;
+  policies?: string[];
   [key: string]: unknown;
 }
 
@@ -314,97 +318,308 @@ function isBlockingSeverity(severity: string, failOnThreshold?: FailOnSeverity |
  * Produces deterministic JUnit XML test reports adhering to standard JUnit schema,
  * natively consumable by Jenkins, GitLab CI, Azure DevOps, and Bitbucket Pipelines.
  */
+interface JunitFindingItem {
+  path: string;
+  line: number;
+  severity: string;
+  ruleId: string;
+  text: string;
+  reason: string;
+}
+
+interface JunitSuiteData {
+  name: string;
+  tests: number;
+  failures: number;
+  skipped: number;
+  testcases: string[];
+}
+
+function normalizeAiFinding(af: Record<string, unknown>): JunitFindingItem {
+  const path =
+    typeof af?.filePath === "string"
+      ? af.filePath
+      : typeof af?.path === "string"
+        ? af.path
+        : "ai-findings";
+  const line =
+    typeof af?.lineNumber === "number" ? af.lineNumber : typeof af?.line === "number" ? af.line : 1;
+  const severity = (typeof af?.severity === "string" ? af.severity : "HIGH").toUpperCase();
+  const ruleId =
+    (typeof af?.policyId === "string" && af.policyId) ||
+    (typeof af?.ruleId === "string" && af.ruleId) ||
+    (typeof af?.category === "string" && af.category) ||
+    "ai-security-review";
+  const text =
+    (typeof af?.codeSnippet === "string" && af.codeSnippet) ||
+    (typeof af?.title === "string" && af.title) ||
+    ruleId;
+  const reason =
+    (typeof af?.description === "string" && af.description) ||
+    (typeof af?.title === "string" && af.title) ||
+    "AI security finding";
+  return { path, line, severity, ruleId, text, reason };
+}
+
+function renderJunitTestcase(
+  finding: JunitFindingItem,
+  classname: string,
+  failOnThreshold?: FailOnSeverity | null,
+): { xml: string; failed: boolean; skipped: boolean } {
+  const sev = (finding.severity || "HIGH").toUpperCase();
+  const maskedRuleId = maskSecrets(finding.ruleId);
+  const maskedPath = maskSecrets(finding.path);
+  const maskedText = maskSecrets(finding.text);
+  const maskedReason = maskSecrets(finding.reason);
+  const caseName = `[${maskedRuleId}] line ${finding.line}: ${maskedReason}`;
+  const blocking = isBlockingSeverity(sev, failOnThreshold);
+
+  if (blocking) {
+    const failureMessage = escapeXml(`${maskedReason} (severity: ${sev})`);
+    const failureBody = escapeXml(
+      `File: ${maskedPath}:${finding.line}\nSeverity: ${sev}\nRule: ${maskedRuleId}\nViolation: ${maskedText}\nReason: ${maskedReason}`,
+    );
+    return {
+      failed: true,
+      skipped: false,
+      xml:
+        `    <testcase name="${escapeXml(caseName)}" classname="${escapeXml(classname)}" time="0.000">\n` +
+        `      <failure message="${failureMessage}" type="${escapeXml(sev)}">${failureBody}</failure>\n` +
+        `    </testcase>`,
+    };
+  }
+
+  const advisorySummary = `Advisory ${sev}: ${maskedReason}`;
+  const infoBody = escapeXml(
+    `[ADVISORY] File: ${maskedPath}:${finding.line}\nSeverity: ${sev}\nRule: ${maskedRuleId}\nViolation: ${maskedText}\nReason: ${maskedReason}`,
+  );
+  return {
+    failed: false,
+    skipped: true,
+    xml:
+      `    <testcase name="${escapeXml(caseName)}" classname="${escapeXml(classname)}" time="0.000">\n` +
+      `      <skipped message="${escapeXml(advisorySummary)}" />\n` +
+      `      <system-out>${infoBody}</system-out>\n` +
+      `    </testcase>`,
+  };
+}
+
+function buildSuiteFromFindings(
+  suiteName: string,
+  findings: JunitFindingItem[],
+  emptyPassedCaseName: string,
+  failOnThreshold?: FailOnSeverity | null,
+): JunitSuiteData {
+  if (findings.length === 0) {
+    return {
+      name: suiteName,
+      tests: 1,
+      failures: 0,
+      skipped: 0,
+      testcases: [
+        `    <testcase name="${escapeXml(emptyPassedCaseName)}" classname="${escapeXml(suiteName)}" time="0.000" />`,
+      ],
+    };
+  }
+
+  let failures = 0;
+  let skipped = 0;
+  const testcases: string[] = [];
+
+  const sorted = [...findings].sort(
+    (a, b) => a.path.localeCompare(b.path) || a.line - b.line || a.ruleId.localeCompare(b.ruleId),
+  );
+  for (const item of sorted) {
+    const rendered = renderJunitTestcase(item, suiteName, failOnThreshold);
+    if (rendered.failed) failures += 1;
+    if (rendered.skipped) skipped += 1;
+    testcases.push(rendered.xml);
+  }
+
+  return {
+    name: suiteName,
+    tests: findings.length,
+    failures,
+    skipped,
+    testcases,
+  };
+}
+
+/**
+ * Exports scan results as standard JUnit XML (#2021, #2648).
+ */
 export class JunitExporter implements Exporter {
   export(results: FileScanResult[], options?: ExporterOptions): string {
     const sortedFiles = [...results].sort((a, b) => a.path.localeCompare(b.path));
     const failOnThreshold = options?.failOnThreshold;
+    const groupBy: JunitGroupBy = options?.groupBy === "policy" ? "policy" : "file";
+    const aiFindings = Array.isArray(options?.aiFindings)
+      ? options.aiFindings.map(normalizeAiFinding)
+      : [];
 
-    let totalTests = 0;
-    let totalFailures = 0;
+    const suites: JunitSuiteData[] = [];
 
-    interface SuiteData {
-      name: string;
-      tests: number;
-      failures: number;
-      testcases: string[];
-    }
-
-    const suites: SuiteData[] = [];
-
-    for (const file of sortedFiles) {
-      const suiteName = file.path;
-      const sortedViolations = [...file.violations].sort((a, b) => a.line - b.line);
-
-      // Clean file with no violations produces 1 passed testcase
-      if (sortedViolations.length === 0) {
-        totalTests += 1;
-        suites.push({
-          name: suiteName,
-          tests: 1,
-          failures: 0,
-          testcases: [
-            `    <testcase name="Security scan: no violations" classname="${escapeXml(suiteName)}" time="0.000" />`,
-          ],
-        });
-        continue;
-      }
-
-      let suiteTests = 0;
-      let suiteFailures = 0;
-      const suiteTestcases: string[] = [];
-
-      for (const v of sortedViolations) {
-        suiteTests += 1;
-        totalTests += 1;
-
-        const sev = (v.severity || "HIGH").toUpperCase();
-        const ruleId = v.ruleId || (v.custom ? "custom" : "console-secret-logging");
-        const caseName = `[${ruleId}] line ${v.line}: ${v.reason}`;
-        const maskedText = maskSecrets(v.text);
-        const blocking = isBlockingSeverity(sev, failOnThreshold);
-
-        if (blocking) {
-          suiteFailures += 1;
-          totalFailures += 1;
-          const failureMessage = escapeXml(`${v.reason} (severity: ${sev})`);
-          const failureBody = escapeXml(
-            `File: ${file.path}:${v.line}\nSeverity: ${sev}\nRule: ${ruleId}\nViolation: ${maskedText}\nReason: ${v.reason}`,
-          );
-
-          suiteTestcases.push(
-            `    <testcase name="${escapeXml(caseName)}" classname="${escapeXml(suiteName)}" time="0.000">\n` +
-              `      <failure message="${failureMessage}" type="${escapeXml(sev)}">${failureBody}</failure>\n` +
-              `    </testcase>`,
-          );
-        } else {
-          // Advisory finding: testcase passes with system-out details
-          const infoBody = escapeXml(
-            `[ADVISORY] File: ${file.path}:${v.line}\nSeverity: ${sev}\nRule: ${ruleId}\nViolation: ${maskedText}\nReason: ${v.reason}`,
-          );
-          suiteTestcases.push(
-            `    <testcase name="${escapeXml(caseName)}" classname="${escapeXml(suiteName)}" time="0.000">\n` +
-              `      <system-out>${infoBody}</system-out>\n` +
-              `    </testcase>`,
-          );
+    if (groupBy === "policy") {
+      const byPolicy = new Map<string, JunitFindingItem[]>();
+      if (Array.isArray(options?.policies)) {
+        for (const p of options.policies) {
+          if (typeof p === "string" && p.trim() && !byPolicy.has(p)) {
+            byPolicy.set(p, []);
+          }
         }
       }
 
-      suites.push({
-        name: suiteName,
-        tests: suiteTests,
-        failures: suiteFailures,
-        testcases: suiteTestcases,
-      });
+      const passingOrSkippedFiles: { path: string; skipped?: string }[] = [];
+      for (const file of sortedFiles) {
+        if (file.violations.length === 0) {
+          passingOrSkippedFiles.push({
+            path: file.path,
+            ...(file.skipped ? { skipped: file.skipped } : {}),
+          });
+          continue;
+        }
+        for (const v of file.violations) {
+          const ruleId = v.ruleId || (v.custom ? "custom" : "console-secret-logging");
+          const list = byPolicy.get(ruleId) ?? [];
+          list.push({
+            path: file.path,
+            line: v.line,
+            severity: (v.severity || "HIGH").toUpperCase(),
+            ruleId,
+            text: v.text,
+            reason: v.reason,
+          });
+          byPolicy.set(ruleId, list);
+        }
+      }
+
+      for (const af of aiFindings) {
+        const list = byPolicy.get(af.ruleId) ?? [];
+        list.push(af);
+        byPolicy.set(af.ruleId, list);
+      }
+
+      const sortedPolicies = [...byPolicy.keys()].sort((a, b) => a.localeCompare(b));
+      for (const policyId of sortedPolicies) {
+        suites.push(
+          buildSuiteFromFindings(
+            maskSecrets(policyId),
+            byPolicy.get(policyId) ?? [],
+            "Policy check: no violations",
+            failOnThreshold,
+          ),
+        );
+      }
+
+      if (
+        passingOrSkippedFiles.length > 0 &&
+        (!options?.policies || options.policies.length === 0)
+      ) {
+        const cleanTestcases: string[] = [];
+        let cleanSkipped = 0;
+        for (const file of passingOrSkippedFiles) {
+          const safePath = maskSecrets(file.path);
+          if (file.skipped) {
+            cleanSkipped += 1;
+            cleanTestcases.push(
+              `    <testcase name="Security scan: skipped" classname="${escapeXml(safePath)}" time="0.000">\n` +
+                `      <skipped message="${escapeXml(maskSecrets(file.skipped))}" />\n` +
+                `    </testcase>`,
+            );
+          } else {
+            cleanTestcases.push(
+              `    <testcase name="Security scan: no violations" classname="${escapeXml(safePath)}" time="0.000" />`,
+            );
+          }
+        }
+        suites.push({
+          name: "passing-files",
+          tests: passingOrSkippedFiles.length,
+          failures: 0,
+          skipped: cleanSkipped,
+          testcases: cleanTestcases,
+        });
+      }
+    } else {
+      const aiByFile = new Map<string, JunitFindingItem[]>();
+      for (const af of aiFindings) {
+        const list = aiByFile.get(af.path) ?? [];
+        list.push(af);
+        aiByFile.set(af.path, list);
+      }
+
+      const seenFiles = new Set<string>();
+      for (const file of sortedFiles) {
+        seenFiles.add(file.path);
+        const safePath = maskSecrets(file.path);
+        const fileFindings: JunitFindingItem[] = file.violations.map((v) => ({
+          path: file.path,
+          line: v.line,
+          severity: (v.severity || "HIGH").toUpperCase(),
+          ruleId: v.ruleId || (v.custom ? "custom" : "console-secret-logging"),
+          text: v.text,
+          reason: v.reason,
+        }));
+        const extraAi = aiByFile.get(file.path);
+        if (extraAi) {
+          fileFindings.push(...extraAi);
+          aiByFile.delete(file.path);
+        }
+
+        if (fileFindings.length === 0 && file.skipped) {
+          suites.push({
+            name: safePath,
+            tests: 1,
+            failures: 0,
+            skipped: 1,
+            testcases: [
+              `    <testcase name="Security scan: skipped" classname="${escapeXml(safePath)}" time="0.000">\n` +
+                `      <skipped message="${escapeXml(maskSecrets(file.skipped))}" />\n` +
+                `    </testcase>`,
+            ],
+          });
+          continue;
+        }
+
+        suites.push(
+          buildSuiteFromFindings(
+            safePath,
+            fileFindings,
+            "Security scan: no violations",
+            failOnThreshold,
+          ),
+        );
+      }
+
+      for (const [aiPath, items] of [...aiByFile.entries()].sort((a, b) =>
+        a[0].localeCompare(b[0]),
+      )) {
+        if (seenFiles.has(aiPath)) continue;
+        suites.push(
+          buildSuiteFromFindings(
+            maskSecrets(aiPath),
+            items,
+            "Security scan: no violations",
+            failOnThreshold,
+          ),
+        );
+      }
     }
 
+    const totalTests = suites.reduce((sum, s) => sum + s.tests, 0);
+    const totalFailures = suites.reduce((sum, s) => sum + s.failures, 0);
+    const totalSkipped = suites.reduce((sum, s) => sum + s.skipped, 0);
+
+    const skippedRootAttr = totalSkipped > 0 ? ` skipped="${totalSkipped}"` : "";
     const xmlLines: string[] = [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      `<testsuites name="SecureFlow Security Scan" tests="${totalTests}" failures="${totalFailures}" errors="0" time="0.000">`,
+      `<testsuites name="SecureFlow Security Scan" tests="${totalTests}" failures="${totalFailures}" errors="0"${skippedRootAttr} time="0.000">`,
     ];
 
     for (const suite of suites) {
+      const skippedSuiteAttr = suite.skipped > 0 ? ` skipped="${suite.skipped}"` : "";
       xmlLines.push(
-        `  <testsuite name="${escapeXml(suite.name)}" tests="${suite.tests}" failures="${suite.failures}" errors="0" time="0.000">`,
+        `  <testsuite name="${escapeXml(suite.name)}" tests="${suite.tests}" failures="${suite.failures}" errors="0"${skippedSuiteAttr} time="0.000">`,
       );
       for (const tc of suite.testcases) {
         xmlLines.push(tc);
@@ -417,6 +632,307 @@ export class JunitExporter implements Exporter {
 
     return xmlLines.join("\n");
   }
+}
+
+export interface JunitValidationResult {
+  valid: boolean;
+  errors: string[];
+}
+
+function parseXmlAttributes(attrString: string): {
+  attrs: Record<string, string>;
+  errors: string[];
+} {
+  const attrs: Record<string, string> = {};
+  const errors: string[] = [];
+  const attrRe = /([A-Za-z_][A-Za-z0-9_:-]*)\s*=\s*"([^"]*)"/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = attrRe.exec(attrString)) !== null) {
+    const gap = attrString.slice(lastIndex, match.index);
+    if (gap.trim().length > 0) {
+      errors.push(`Unexpected attribute syntax near "${gap.trim()}"`);
+    }
+    const name = match[1]!;
+    const value = match[2]!;
+    if (Object.prototype.hasOwnProperty.call(attrs, name)) {
+      errors.push(`Duplicate attribute "${name}"`);
+    }
+    if (/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/.test(value)) {
+      errors.push(`Unescaped '&' in attribute "${name}"`);
+    }
+    if (value.includes("<")) {
+      errors.push(`Unescaped '<' in attribute "${name}"`);
+    }
+    attrs[name] = value;
+    lastIndex = attrRe.lastIndex;
+  }
+  const trailing = attrString.slice(lastIndex).trim();
+  if (trailing.length > 0) {
+    errors.push(`Malformed attributes near "${trailing}"`);
+  }
+  return { attrs, errors };
+}
+
+/**
+ * Validates XML output against the standard JUnit XML schema (#2648).
+ */
+export function validateJunitXml(xml: string): JunitValidationResult {
+  const errors: string[] = [];
+
+  if (!xml || !xml.trimStart().startsWith('<?xml version="1.0" encoding="UTF-8"?>')) {
+    errors.push("Missing XML UTF-8 declaration header");
+  }
+
+  if (/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(xml)) {
+    errors.push("Contains disallowed XML 1.0 control characters");
+  }
+
+  const body = xml.replace(/^\s*<\?xml[^?]*\?>\s*/, "");
+  const tokenRe = /<(\/?)([A-Za-z_][A-Za-z0-9_:-]*)([^>]*?)(\/?)>/g;
+  const allowedTags = new Set([
+    "testsuites",
+    "testsuite",
+    "properties",
+    "property",
+    "testcase",
+    "failure",
+    "error",
+    "skipped",
+    "system-out",
+    "system-err",
+  ]);
+  const allowedChildren: Record<string, Set<string>> = {
+    testsuites: new Set(["testsuite"]),
+    testsuite: new Set(["properties", "testcase", "system-out", "system-err"]),
+    properties: new Set(["property"]),
+    testcase: new Set(["failure", "error", "skipped", "system-out", "system-err"]),
+  };
+
+  interface Frame {
+    tag: string;
+    attrs: Record<string, string>;
+    testcases: number;
+    failures: number;
+    skipped: number;
+  }
+
+  const stack: Frame[] = [];
+  let rootSeen = false;
+  let lastPos = 0;
+  let match: RegExpExecArray | null;
+
+  const isNonNegInt = (v: string | undefined): boolean => typeof v === "string" && /^\d+$/.test(v);
+  const isNonNegFloat = (v: string | undefined): boolean =>
+    typeof v === "string" && /^\d+(?:\.\d+)?$/.test(v);
+
+  let rootTestsuitesAttrs: Record<string, string> | null = null;
+  const parsedSuites: {
+    attrs: Record<string, string>;
+    testcases: number;
+    failures: number;
+    skipped: number;
+  }[] = [];
+
+  while ((match = tokenRe.exec(body)) !== null) {
+    const textChunk = body.slice(lastPos, match.index);
+    if (textChunk.includes("<") || textChunk.includes(">")) {
+      errors.push("Unescaped '<' or '>' in character data");
+    }
+    if (/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/.test(textChunk)) {
+      errors.push("Unescaped '&' in character data");
+    }
+    if (stack.length === 0 && textChunk.trim().length > 0) {
+      errors.push(`Unexpected text outside root element: "${textChunk.trim()}"`);
+    }
+
+    const isClosing = match[1] === "/";
+    const tag = match[2]!;
+    const rawAttrs = match[3] ?? "";
+    const isSelfClosing = match[4] === "/";
+    lastPos = tokenRe.lastIndex;
+
+    if (!allowedTags.has(tag)) {
+      errors.push(`Unsupported JUnit XML element <${tag}>`);
+    }
+
+    if (isClosing) {
+      if (isSelfClosing || rawAttrs.trim().length > 0) {
+        errors.push(`Malformed closing tag </${tag}>`);
+      }
+      const popped = stack.pop();
+      if (!popped || popped.tag !== tag) {
+        errors.push(`Mismatched closing tag </${tag}>`);
+      } else if (tag === "testsuite") {
+        parsedSuites.push({
+          attrs: popped.attrs,
+          testcases: popped.testcases,
+          failures: popped.failures,
+          skipped: popped.skipped,
+        });
+      }
+      continue;
+    }
+
+    const { attrs, errors: attrErrors } = parseXmlAttributes(rawAttrs);
+    errors.push(...attrErrors);
+
+    if (stack.length === 0) {
+      if (rootSeen) {
+        errors.push("Multiple root elements found");
+      }
+      if (tag !== "testsuites") {
+        errors.push(`Root element must be <testsuites>, found <${tag}>`);
+      }
+      rootSeen = true;
+      rootTestsuitesAttrs = attrs;
+      for (const req of ["tests", "failures", "errors", "time"]) {
+        if (!Object.prototype.hasOwnProperty.call(attrs, req)) {
+          errors.push(`<testsuites> missing required attribute "${req}"`);
+        }
+      }
+      if (attrs.tests !== undefined && !isNonNegInt(attrs.tests)) {
+        errors.push(`<testsuites> invalid tests="${attrs.tests}"`);
+      }
+      if (attrs.failures !== undefined && !isNonNegInt(attrs.failures)) {
+        errors.push(`<testsuites> invalid failures="${attrs.failures}"`);
+      }
+      if (attrs.errors !== undefined && !isNonNegInt(attrs.errors)) {
+        errors.push(`<testsuites> invalid errors="${attrs.errors}"`);
+      }
+      if (attrs.skipped !== undefined && !isNonNegInt(attrs.skipped)) {
+        errors.push(`<testsuites> invalid skipped="${attrs.skipped}"`);
+      }
+      if (attrs.time !== undefined && !isNonNegFloat(attrs.time)) {
+        errors.push(`<testsuites> invalid time="${attrs.time}"`);
+      }
+    } else {
+      const parent = stack[stack.length - 1]!;
+      const allowed = allowedChildren[parent.tag];
+      if (!allowed || !allowed.has(tag)) {
+        errors.push(`Element <${tag}> is not allowed inside <${parent.tag}>`);
+      }
+
+      if (tag === "testsuite") {
+        for (const req of ["name", "tests", "failures", "errors", "time"]) {
+          if (!Object.prototype.hasOwnProperty.call(attrs, req)) {
+            errors.push(`<testsuite> missing required attribute "${req}"`);
+          }
+        }
+        if (attrs.tests !== undefined && !isNonNegInt(attrs.tests)) {
+          errors.push(`<testsuite> invalid tests="${attrs.tests}"`);
+        }
+        if (attrs.failures !== undefined && !isNonNegInt(attrs.failures)) {
+          errors.push(`<testsuite> invalid failures="${attrs.failures}"`);
+        }
+        if (attrs.errors !== undefined && !isNonNegInt(attrs.errors)) {
+          errors.push(`<testsuite> invalid errors="${attrs.errors}"`);
+        }
+        if (attrs.skipped !== undefined && !isNonNegInt(attrs.skipped)) {
+          errors.push(`<testsuite> invalid skipped="${attrs.skipped}"`);
+        }
+        if (attrs.time !== undefined && !isNonNegFloat(attrs.time)) {
+          errors.push(`<testsuite> invalid time="${attrs.time}"`);
+        }
+      } else if (tag === "testcase") {
+        for (const req of ["name", "classname", "time"]) {
+          if (!Object.prototype.hasOwnProperty.call(attrs, req)) {
+            errors.push(`<testcase> missing required attribute "${req}"`);
+          }
+        }
+        if (attrs.time !== undefined && !isNonNegFloat(attrs.time)) {
+          errors.push(`<testcase> invalid time="${attrs.time}"`);
+        }
+        if (parent.tag === "testsuite") {
+          parent.testcases += 1;
+        }
+      } else if (tag === "failure" || tag === "error") {
+        if (!attrs.message && !attrs.type) {
+          errors.push(`<${tag}> should declare a "message" or "type" attribute`);
+        }
+        if (tag === "failure") {
+          const suiteFrame = [...stack].reverse().find((f) => f.tag === "testsuite");
+          if (suiteFrame) suiteFrame.failures += 1;
+        }
+      } else if (tag === "skipped") {
+        const suiteFrame = [...stack].reverse().find((f) => f.tag === "testsuite");
+        if (suiteFrame) suiteFrame.skipped += 1;
+      }
+    }
+
+    if (!isSelfClosing) {
+      stack.push({ tag, attrs, testcases: 0, failures: 0, skipped: 0 });
+    } else if (tag === "testsuite") {
+      parsedSuites.push({ attrs, testcases: 0, failures: 0, skipped: 0 });
+    }
+  }
+
+  const trailingText = body.slice(lastPos).trim();
+  if (trailingText.length > 0) {
+    errors.push(`Unexpected trailing content after root element: "${trailingText}"`);
+  }
+  if (!rootSeen) {
+    errors.push("Missing <testsuites> root element");
+  }
+  if (stack.length > 0) {
+    errors.push(`Unclosed XML tags: ${stack.map((s) => s.tag).join(", ")}`);
+  }
+
+  let sumTests = 0;
+  let sumFailures = 0;
+  let sumSkipped = 0;
+  for (const s of parsedSuites) {
+    sumTests += s.testcases;
+    sumFailures += s.failures;
+    sumSkipped += s.skipped;
+    if (s.attrs.tests !== undefined && Number(s.attrs.tests) !== s.testcases) {
+      errors.push(
+        `<testsuite name="${s.attrs.name ?? ""}"> tests=${s.attrs.tests} does not match ${s.testcases} <testcase> elements`,
+      );
+    }
+    if (s.attrs.failures !== undefined && Number(s.attrs.failures) !== s.failures) {
+      errors.push(
+        `<testsuite name="${s.attrs.name ?? ""}"> failures=${s.attrs.failures} does not match ${s.failures} <failure> elements`,
+      );
+    }
+    if (s.skipped > 0 && s.attrs.skipped === undefined) {
+      errors.push(
+        `<testsuite name="${s.attrs.name ?? ""}"> contains <skipped> cases but omits skipped attribute`,
+      );
+    }
+    if (s.attrs.skipped !== undefined && Number(s.attrs.skipped) !== s.skipped) {
+      errors.push(
+        `<testsuite name="${s.attrs.name ?? ""}"> skipped=${s.attrs.skipped} does not match ${s.skipped} <skipped> elements`,
+      );
+    }
+  }
+
+  if (rootTestsuitesAttrs) {
+    if (rootTestsuitesAttrs.tests !== undefined && Number(rootTestsuitesAttrs.tests) !== sumTests) {
+      errors.push(`<testsuites> tests=${rootTestsuitesAttrs.tests} does not match sum ${sumTests}`);
+    }
+    if (
+      rootTestsuitesAttrs.failures !== undefined &&
+      Number(rootTestsuitesAttrs.failures) !== sumFailures
+    ) {
+      errors.push(
+        `<testsuites> failures=${rootTestsuitesAttrs.failures} does not match sum ${sumFailures}`,
+      );
+    }
+    if (sumSkipped > 0 && rootTestsuitesAttrs.skipped === undefined) {
+      errors.push("<testsuites> contains <skipped> cases but omits skipped attribute");
+    }
+    if (
+      rootTestsuitesAttrs.skipped !== undefined &&
+      Number(rootTestsuitesAttrs.skipped) !== sumSkipped
+    ) {
+      errors.push(
+        `<testsuites> skipped=${rootTestsuitesAttrs.skipped} does not match sum ${sumSkipped}`,
+      );
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
 }
 
 export class JsonExporter implements Exporter {

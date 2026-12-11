@@ -8,7 +8,7 @@
  */
 
 import { formatSarifJson } from "./sarif.js";
-import { getExporter } from "./exporters.js";
+import { getExporter, type JunitGroupBy } from "./exporters.js";
 import { maskSecrets } from "./secret-masker.js";
 import {
   calculateShannonEntropy,
@@ -601,6 +601,8 @@ export function formatScanResults(
     remediations?: Record<string, string>;
     aiFindings?: any[];
     failOnThreshold?: FailOnSeverity | null;
+    groupBy?: JunitGroupBy;
+    policies?: string[];
   },
 ): string {
   if (format === "json") {
