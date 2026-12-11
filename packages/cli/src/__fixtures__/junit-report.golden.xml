@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="SecureFlow Security Scan" tests="3" failures="1" errors="0" skipped="1" time="0.000">
+  <testsuite name="console-secret-logging" tests="2" failures="1" errors="0" skipped="1" time="0.000">
+    <testcase name="[console-secret-logging] line 12: Raw credential &amp; &quot;token&quot; &lt;leak&gt;" classname="console-secret-logging" time="0.000">
+      <failure message="Raw credential &amp; &quot;token&quot; &lt;leak&gt; (severity: CRITICAL)" type="CRITICAL">File: src/auth.ts:12
+Severity: CRITICAL
+Rule: console-secret-logging
+Violation: logger.warn(&quot;entry &lt;debug&gt; &amp;&quot;, &quot;[REDACTED]&quot;);
+Reason: Raw credential &amp; &quot;token&quot; &lt;leak&gt;</failure>
+    </testcase>
+    <testcase name="[console-secret-logging] line 25: Minor debug trace &apos;hint&apos;" classname="console-secret-logging" time="0.000">
+      <skipped message="Advisory LOW: Minor debug trace &apos;hint&apos;" />
+      <system-out>[ADVISORY] File: src/auth.ts:25
+Severity: LOW
+Rule: console-secret-logging
+Violation: const hint = &apos;check &lt;config&gt;&apos;;
+Reason: Minor debug trace &apos;hint&apos;</system-out>
+    </testcase>
+  </testsuite>
+  <testsuite name="no-eval" tests="1" failures="0" errors="0" time="0.000">
+    <testcase name="Policy check: no violations" classname="no-eval" time="0.000" />
+  </testsuite>
+</testsuites>
