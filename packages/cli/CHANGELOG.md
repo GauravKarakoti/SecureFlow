@@ -1,5 +1,34 @@
 # secureflow-cli
 
+## 3.28.0
+
+### Minor Changes
+
+- df839df: Add deterministic ArmorIQ policy-gate quorum and weighted risk-threshold evaluator (`src/lib/armor/policy-quorum.ts`) wired into `src/lib/armor/iq.ts`.
+- 8c97825: Add deterministic taint-sink and source-to-sink heuristic precheck analyzer (`src/lib/armor/taint-precheck.ts`) wired into `src/lib/armor/precheck.ts`.
+- e2bc70c: Ensure CLI baseline files store fingerprints/hashes without raw code snippets or secrets, report disappeared baselined findings as fixed in scan summaries, and validate `--baseline` filtering and exit codes end-to-end (#2649).
+- 9a89075: Add CWE and OWASP Top 10 (2021) category metadata (or explicit `"none"`) to all built-in policies, persist `owaspCategory` on findings, display linked OWASP and CWE badges in findings and policy views, and add category filtering to the Findings dashboard and API (#2655).
+- 34055f4: Persist finding confidence (`confidence`, `confidenceReason`) with schema-validated `MEDIUM` fallback, display and filter by confidence in the Findings dashboard and API, and expose optional `filterBlocking` / `minBlockingConfidence` settings for blocking decisions (#2656).
+- 4f1dbd2: Enforce `422 Unprocessable Entity` on `Idempotency-Key` payload mismatches, wire `Idempotency-Key` protection into policy import and scan creation endpoints, document the 24-hour expiration window, and add replay/mismatch/expiry tests (#2651).
+- 04c2fc8: Add server-side PR security & audit PDF report generation (`GET /api/pull-requests/[id]/report`) with RBAC/ownership enforcement, summary, severity-grouped findings, remediation, policy/triage decisions, masked secrets/snippets, and a "Download report" action on the PR detail page (#2654).
+- 68c56c5: Ensure all rate-limited API and SSE routes emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` on responses plus `Retry-After` on `429` blocks, harden immutable-header response cloning, and document all rate-limit headers in `openapi.yaml` and `docs/api.md` (#2650).
+- f90c8a9: Add deterministic Terraform/Kubernetes IaC hardening analyzer (`src/lib/rules/iac-hardening.ts`) wired into `src/lib/rules/iac-rules.ts`.
+- d7d55c5: Add deterministic JWT `alg=none`, weak-HMAC, and unverified-claims static analyzer (`src/lib/rules/jwt-hardening.ts`) wired into `src/lib/rules/jwt-rules.ts`.
+- acfd9f7: Add deterministic SSRF sink-pattern and redirect-chain bypass static analyzer (`src/lib/rules/ssrf-hardening.ts`) wired into `src/lib/rules/ssrf-rules.ts`.
+- 7275359: Add deterministic GitHub Actions OIDC, `pull_request_target`, and unpinned-SHA workflow analyzer (`src/lib/rules/workflow-hardening.ts`) wired into `src/lib/rules/workflow-rules.ts`.
+- 29a0803: Add deterministic transitive dependency-tree cycle detector and lockfile integrity verifier (`src/lib/sbom/lockfile-integrity.ts`) wired into `src/lib/sbom/dependency-parser.ts`.
+- 0cfa1f1: Configure Stryker mutation testing for scanner, secret masking, and blocking-decision modules, add targeted tests covering surviving mutants (fixing an internal-domain URL redaction bug), and add a scheduled/manual GitHub Actions workflow uploading the HTML report (#2660).
+- 6171f6a: Add actor filtering, URL query persistence, cursor+search AND composition fix, indexed Prisma actor lookup, and actionable empty states to Vault Logs (#2653).
+- 90b5caf: Add weak ETag generation, `If-None-Match` (`304 Not Modified`) handling, and `Cache-Control: private, no-cache` headers across findings, policy, audit, and dashboard severity-trend GET endpoints (#2652).
+- e44cd5e: Add deterministic DLQ exponential-jitter backoff scheduler and poison-message circuit-tripper (`src/lib/webhooks/dlq-scheduler.ts`) wired into `src/lib/webhooks/dlq.ts`.
+
+### Patch Changes
+
+- fb26b57: Enforce Vitest coverage thresholds for both the root app and `packages/cli`, add `scripts/write-coverage-summary.mjs` to publish per-package coverage tables to `$GITHUB_STEP_SUMMARY` cleanly on forked PRs without secrets, and document thresholds in `CONTRIBUTING.md` (#2658).
+- 08a0bbb: Add Helm unit tests for app/worker HPAs, wire `postgresql.external.existingSecret` and `redis.external.existingSecret` references across all workloads, expand `helm lint` / `helm template` contract checks, and document all HPA, Ingress, and Secret values in `helm/secureflow/README.md` (#2657).
+- 13ff9ec: Expand `fast-check` property-based tests to cover secret masking invariants, multi-hunk diff parsing, and reproducible seed reporting, and fix the `internal-domain-url` redaction capture-group bug uncovered during fuzzing (#2659).
+- d770280: Preserve active Findings dashboard filters when loading subsequent pages (#2676).
+
 ## 3.27.0
 
 ### Minor Changes
