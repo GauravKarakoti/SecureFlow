@@ -549,6 +549,7 @@ model AuditLog {
   id           String   @id @default(cuid())
   userId       String?
   user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  actor        String?
   action       String
   resource     String
   decision     String?
@@ -564,12 +565,14 @@ model AuditLog {
   // otherwise scan the user's rows and sort to produce a dozen strings.
   @@index([userId, action])
   @@index([userId, decision])
+  @@index([userId, actor])
   @@index([action, timestamp(sort: Desc)])
   @@index([entryHash])
   // Composite keyset pagination indexes (#2371) for /dashboard/audit filtered keyset pages
   @@index([userId, timestamp(sort: Desc), id(sort: Desc)])
   @@index([userId, action, timestamp(sort: Desc), id(sort: Desc)])
   @@index([userId, decision, timestamp(sort: Desc), id(sort: Desc)])
+  @@index([userId, actor, timestamp(sort: Desc), id(sort: Desc)])
 }
 
 model SavedView {
