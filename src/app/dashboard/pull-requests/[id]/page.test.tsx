@@ -117,6 +117,10 @@ describe("PullRequestDetailPage (/dashboard/pull-requests/[id]) (#1923)", () => 
     expect(screen.getByText("Diff fetch: 250ms")).toBeInTheDocument();
     expect(screen.getByText("LLM: 1.8s")).toBeInTheDocument();
     expect(screen.getByText("Posting: 110ms")).toBeInTheDocument();
+
+    const downloadLink = screen.getByTestId("download-pr-report");
+    expect(downloadLink).toHaveAttribute("href", "/api/pull-requests/pr-1/report");
+    expect(downloadLink).toHaveAttribute("download");
   });
 
   it("renders cleanly with empty state when PR has no scan history (#2550)", async () => {
