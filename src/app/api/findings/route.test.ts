@@ -541,4 +541,40 @@ describe("GET /api/findings", () => {
       }),
     );
   });
+
+  it("sets Cache-Control: private + weak ETag, returns 304 on If-None-Match, and mints new ETag when data changes (#2652)", async () => {
+    const ts = new Date("2026-12-10T10:00:00.000Z");
+    const baseFinding = makeFinding("f-1", ts);
+    findingFindMany.mockResolvedValue([baseFinding]);
+    findingCount.mockResolvedValue(1);
+
+    const res200 = await getFindings(new Request("http://localhost:9002/api/findings") as any);
+    expect(res200.status).toBe(200);
+    const etag1 = res200.headers.get("ETag");
+    expect(etag1).toMatch(/^W\/"[0-9a-f]{32}"$/);
+    expect(res200.headers.get("Cache-Control")).toContain("private");
+    expect(res200.headers.get("Cache-Control")).toContain("no-cache");
+
+    const res304 = await getFindings(
+      new Request("http://localhost:9002/api/findings", {
+        headers: { "If-None-Match": etag1! },
+      }) as any,
+    );
+    expect(res304.status).toBe(304);
+    expect(res304.headers.get("ETag")).toBe(etag1);
+    expect(res304.headers.get("Cache-Control")).toContain("private");
+    expect(await res304.text()).toBe("");
+
+    findingFindMany.mockResolvedValueOnce([{ ...baseFinding, severity: "HIGH" }]);
+    findingCount.mockResolvedValueOnce(1);
+
+    const resChanged = await getFindings(
+      new Request("http://localhost:9002/api/findings", {
+        headers: { "If-None-Match": etag1! },
+      }) as any,
+    );
+    expect(resChanged.status).toBe(200);
+    expect(resChanged.headers.get("ETag")).not.toBe(etag1);
+    expect(resChanged.headers.get("Cache-Control")).toContain("private");
+  });
 });

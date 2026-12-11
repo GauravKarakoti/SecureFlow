@@ -37,6 +37,7 @@ import { decryptFindings } from "@/lib/security/finding-encryption";
 import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
+import { conditionalJsonResponse } from "@/lib/http/etag";
 import { buildCategoryWhereClause, parseCategoryFilter } from "@/lib/findings/query";
 import { resolveFindingCategories } from "@/lib/owasp";
 
@@ -240,10 +241,14 @@ const getHandler = withErrorHandler(
       };
     });
 
-    return NextResponse.json({
+    const payload = {
       findings,
       total,
       nextCursor,
+    };
+
+    return conditionalJsonResponse(req, payload, {
+      etagPayload: { userId, ...payload },
     });
   },
   { routeLabel: "GET /api/findings" },

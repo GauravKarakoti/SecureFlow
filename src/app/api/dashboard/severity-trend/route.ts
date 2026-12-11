@@ -5,6 +5,7 @@ import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { parseAnalyticsRange } from "@/lib/analytics/range";
 import { fetchSeverityTrend } from "@/lib/analytics/scan-history";
 import { getSuppressedFingerprints } from "@/lib/triage/queries";
+import { conditionalJsonResponse } from "@/lib/http/etag";
 
 export const dynamic = "force-dynamic";
 
@@ -31,14 +32,15 @@ const getHandler = withErrorHandler(
       suppressedFingerprints,
     );
 
-    return NextResponse.json(
-      {
-        rangeDays,
-        repositoryId: repositoryId ?? "all",
-        severityTrend,
-      },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    const payload = {
+      rangeDays,
+      repositoryId: repositoryId ?? "all",
+      severityTrend,
+    };
+
+    return conditionalJsonResponse(req, payload, {
+      etagPayload: { userId: session.user.id, ...payload },
+    });
   },
   { routeLabel: "GET /api/dashboard/severity-trend" },
 );

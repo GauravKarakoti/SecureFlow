@@ -7,6 +7,7 @@ import { validateRequest } from "@/lib/middleware/validate";
 import { auditLogQuerySchema } from "@/lib/validation/schemas";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { decodeCursor, encodeCursor, buildCursorWhere } from "@/lib/pagination/cursor";
+import { conditionalJsonResponse } from "@/lib/http/etag";
 
 export const dynamic = "force-dynamic";
 
@@ -72,10 +73,14 @@ const handler = withErrorHandler(
           })
         : null;
 
-    return NextResponse.json({
+    const payload = {
       logs: items,
       total,
       nextCursor,
+    };
+
+    return conditionalJsonResponse(req, payload, {
+      etagPayload: { userId, ...payload },
     });
   },
   { routeLabel: "GET /api/audit" },
