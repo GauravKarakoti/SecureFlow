@@ -70,3 +70,8 @@ NOTES.md
 docs/.vitepress/dist
 docs/.vitepress/cache
 
+# Stryker mutation testing
+.stryker-tmp/
+reports/mutation/
+
+

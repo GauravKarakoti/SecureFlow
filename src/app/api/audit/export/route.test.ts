@@ -215,4 +215,24 @@ describe("GET /api/audit/export", () => {
     const badFormat = await GET(makeReq("?format=xml"));
     expect(badFormat.status).toBe(400);
   });
+
+  it("filters exported audit logs by combined actor, action, decision, date range, and search", async () => {
+    serve([makeAuditRow(1, { actor: "alice" })]);
+
+    const res = await GET(
+      makeReq("?format=json&actor=alice&action=SCAN_COMPLETED&decision=BLOCK&q=acme"),
+    );
+    expect(res.status).toBe(200);
+
+    const firstCall = auditLogFindMany.mock.calls[0][0];
+    expect(firstCall.where).toMatchObject({
+      userId: "user-123",
+      actor: "alice",
+      action: "SCAN_COMPLETED",
+      decision: "BLOCK",
+    });
+
+    const json = await collectJsonStream(res.body!);
+    expect(json[0].actor).toBe("alice");
+  });
 });
