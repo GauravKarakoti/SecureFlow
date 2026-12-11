@@ -45,6 +45,7 @@
   - [Interactive Checklist](#interactive-checklist)
 - [💻 Coding Standards](#-coding-standards)
 - [📚 Documentation Standards](#-documentation-standards)
+- [🏛️ Architecture Decision Records (ADRs)](#-architecture-decision-records-adrs)
 - [📦 Changelog (Changesets)](#-changelog-changesets)
 - [📁 Folder Structure Explained](#-folder-structure-explained)
 - [💡 Tips for First-Time Contributors](#-tips-for-first-time-contributors)
@@ -926,6 +927,31 @@ export async function generateRemediation(options: any) {
     npm run lint:docs-links       # fast offline check (internal links & anchors)
     npm run lint:docs-links:all   # check internal + external links
     ```
+
+---
+
+## 🏛️ Architecture Decision Records (ADRs)
+
+SecureFlow records major architectural choices in [`docs/adr/`](./docs/adr/index.md) so contributors understand _why_ subsystems (queues, LLM providers, database, authentication) are structured the way they are.
+
+### When to Add an ADR
+
+Open an ADR in the same PR (or a design PR ahead of implementation) whenever your change introduces or alters:
+
+- **Queueing, worker topology, or reliability semantics** (e.g., new BullMQ queues, lock/DLQ mechanics, execution models).
+- **AI / LLM orchestration or external provider boundaries** (e.g., new inference SDKs, model routing, prompt/guardrail boundaries).
+- **Persistence, schema patterns, or encryption/audit invariants** (e.g., storage backends, index/sharding strategies, audit chaining).
+- **Authentication, authorization, or security trust boundaries** (e.g., session models, OAuth/token flows, webhook verification).
+- **Cross-cutting public protocols or build/deployment targets** (e.g., breaking API versioning, runtime target requirements).
+
+Routine bug fixes, UI tweaks, copy updates, and localized test additions do **not** require an ADR.
+
+### How to Create One
+
+1. Copy [`docs/adr/template.md`](./docs/adr/template.md) to `docs/adr/NNNN-short-kebab-title.md` using the next sequential number.
+2. Fill in **Context**, **Decision**, **Alternatives Considered**, **Consequences** (both positive and trade-offs), and **Related Files & References**.
+3. Add a row to the table in [`docs/adr/index.md`](./docs/adr/index.md) and register the page in [`docs/.vitepress/config.ts`](./docs/.vitepress/config.ts).
+4. Validate links and docs build locally with `npm run docs:build && npm run lint:docs-links`.
 
 ---
 

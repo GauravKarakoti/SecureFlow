@@ -79,6 +79,17 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: "Architecture & Contributor Guide", link: "/architecture" },
+          { text: "Architecture Decision Records (ADRs)", link: "/adr/" },
+          { text: "ADR-0001: BullMQ & Redis Workers", link: "/adr/0001-bullmq-redis-queue-worker" },
+          {
+            text: "ADR-0002: Multi-Provider LLM via Genkit",
+            link: "/adr/0002-multi-provider-genkit-llm-orchestration",
+          },
+          { text: "ADR-0003: PostgreSQL & Prisma ORM", link: "/adr/0003-postgresql-prisma-orm" },
+          {
+            text: "ADR-0004: Auth.js & GitHub OAuth RBAC",
+            link: "/adr/0004-authjs-github-oauth-rbac",
+          },
           { text: "System Blueprint", link: "/blueprint" },
           { text: "Threat Model & STRIDE Analysis", link: "/threat-model" },
           { text: "Data Handling & Privacy", link: "/data-handling" },
