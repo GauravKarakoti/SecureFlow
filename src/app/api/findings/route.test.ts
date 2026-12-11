@@ -1,4 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENCY_REPLAYED_HEADER,
+  clearIdempotencyMemoryStore,
+} from "@/lib/idempotency/idempotency-store";
 
 // ---- Mocks ----
 //
@@ -113,6 +118,7 @@ function statusRequest() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearIdempotencyMemoryStore();
   authMock.mockResolvedValue({ user: { id: "user-1" } });
   repositoryFindFirst.mockResolvedValue(OWNED_REPO);
   policyTemplateFindMany.mockResolvedValue([]);
@@ -321,6 +327,34 @@ describe("POST /api/findings", () => {
     const config = rateLimitConfigs.find((c) => c.keyPrefix === "findings:create");
     expect(config).toBeDefined();
     expect(config?.fallbackStrategy).toBe("fail-closed");
+  });
+
+  it("replays 202 response on matching Idempotency-Key and rejects mismatched payload with 422 (#2651)", async () => {
+    const reqInit = (prNumber: number) =>
+      new Request("http://localhost:9002/api/findings", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          [IDEMPOTENCY_KEY_HEADER]: "scan-create-key-1",
+        },
+        body: JSON.stringify({ ...VALID_BODY, prNumber }),
+      }) as never;
+
+    const first = await POST(reqInit(7));
+    expect(first.status).toBe(202);
+    expect(first.headers.get("cache-control")).toBe("no-store");
+    const firstBody = await first.json();
+
+    const replay = await POST(reqInit(7));
+    expect(replay.status).toBe(202);
+    expect(replay.headers.get("cache-control")).toBe("no-store");
+    expect(replay.headers.get(IDEMPOTENCY_REPLAYED_HEADER)).toBe("true");
+    expect(await replay.json()).toEqual(firstBody);
+    expect(enqueueScanMock).toHaveBeenCalledTimes(1);
+
+    const mismatch = await POST(reqInit(8));
+    expect(mismatch.status).toBe(422);
+    expect(enqueueScanMock).toHaveBeenCalledTimes(1);
   });
 });
 
