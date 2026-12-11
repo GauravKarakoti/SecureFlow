@@ -2,7 +2,7 @@ import { auth } from "@/auth";
 import { redirect, notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
-import { ArrowLeft, GitPullRequest, Shield, Clock, User, Layers } from "lucide-react";
+import { ArrowLeft, GitPullRequest, Shield, Clock, User, Layers, FileDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -113,12 +113,25 @@ export default async function PullRequestDetailPage({
           <ArrowLeft className="w-4 h-4 mr-2" />
           Back to Dashboard
         </Link>
-        <Link href={`/dashboard/findings?repo=${pr.repository.id}`}>
-          <Button variant="outline" size="sm" className="gap-2 text-xs">
-            <Shield className="w-3.5 h-3.5" />
-            Repository Findings
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm" className="gap-2 text-xs">
+            <a
+              href={`/api/pull-requests/${pr.id}/report`}
+              download
+              data-testid="download-pr-report"
+              aria-label="Download report"
+            >
+              <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+              Download report
+            </a>
           </Button>
-        </Link>
+          <Link href={`/dashboard/findings?repo=${pr.repository.id}`}>
+            <Button variant="outline" size="sm" className="gap-2 text-xs">
+              <Shield className="w-3.5 h-3.5" />
+              Repository Findings
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* PR Header Card */}
