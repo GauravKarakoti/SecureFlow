@@ -1,5 +1,11 @@
 # @secureflow/api-client
 
+## 1.4.0
+
+### Minor Changes
+
+- 8db3b3f: Add deterministic cryptographic intent-token replay and scope-attenuation verifier (`src/lib/armor/intent-verifier.ts`) wired into `src/lib/armor/intent-signing.ts`.
+
 ## 1.3.0
 
 ### Minor Changes
