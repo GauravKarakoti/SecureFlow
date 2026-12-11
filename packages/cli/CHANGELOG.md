@@ -1,5 +1,20 @@
 # secureflow-cli
 
+## 3.29.0
+
+### Minor Changes
+
+- 5c5e26d: Enhance `--format junit` with policy grouping (`--junit-group-by <file|policy>`), standard `<skipped>` severity/file mapping, complete secret masking, JUnit XML schema validation (`validateJunitXml`), golden XML tests, and updated documentation (#2648).
+- 702610a: Add deterministic CORS wildcard-credentials and insecure-cookie flag analyzer (`src/lib/rules/cors-cookie-hardening.ts`) wired into `src/lib/rules/cors-cookie-rules.ts`.
+- 751ac4b: Add deterministic weak-cipher, ECB-mode, and static-IV crypto analyzer (`src/lib/rules/crypto-hardening.ts`) wired into `src/lib/rules/weak-crypto-rules.ts`.
+- be080b8: feat(rules): add deterministic base64/hex-eval and dynamic-require obfuscation analyzer (#2693)
+- 4fc6f8f: Add deterministic open-redirect and protocol-relative URL bypass analyzer (`src/lib/rules/open-redirect-hardening.ts`) wired into `src/lib/rules/open-redirect-rules.ts`.
+- c391c13: Add deterministic path-traversal canonicalization and zip-slip static analyzer (`src/lib/rules/path-traversal-hardening.ts`) wired into `src/lib/rules/path-traversal-rules.ts`.
+- 7e86703: Add deterministic catastrophic-backtracking ReDoS quantifier analyzer (`src/lib/rules/redos-hardening.ts`) wired into `src/lib/rules/redos-rules.ts`.
+- 5f90fed: feat(rules): add deterministic bidirectional-override and homoglyph Trojan-Source analyzer (#2692)
+- 75c1d5c: feat(sbom): add deterministic CVSS v3.1 vector parser and EPSS-weighted exploitability scorer (#2694)
+- a663d07: feat(scanner): add deterministic LLM token-budget estimator and adaptive hunk-priority packer (#2696)
+
 ## 3.28.0
 
 ### Minor Changes
