@@ -1728,6 +1728,121 @@ export interface paths {
       };
     };
   };
+  "/api/dashboard/severity-trend": {
+    "get": {
+      parameters: {
+        query?: {
+          "range"?: string;
+          "repositoryId"?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              rangeDays?: number;
+              repositoryId?: string;
+              severityTrend?: Array<{
+                [key: string]: unknown;
+              }>;
+            };
+          };
+        };
+        "401": {
+        };
+        "429": {
+        };
+      };
+    };
+  };
+  "/api/preferences/locale": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              locale?: string;
+              supportedLocales?: Array<string>;
+            };
+          };
+        };
+      };
+    };
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            locale: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              ok?: boolean;
+              locale?: string;
+              persistedToUser?: boolean;
+            };
+          };
+        };
+        "400": {
+        };
+      };
+    };
+  };
+  "/api/setup/check": {
+    "get": {
+      parameters: {
+        query?: {
+          "installation_id"?: number;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "429": {
+        };
+        "500": {
+        };
+      };
+    };
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            installationId?: number | string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "429": {
+        };
+        "500": {
+        };
+      };
+    };
+  };
 }
 
 export interface components {
@@ -1872,4 +1987,9 @@ export interface operations {
   "rerunBaselineScan": paths["/api/baseline/rerun"]["post"];
   "exportPrivacyArchive": paths["/api/privacy/export"]["get"];
   "deletePrivacyAccount": paths["/api/privacy/account"]["delete"];
+  "getDashboardSeverityTrend": paths["/api/dashboard/severity-trend"]["get"];
+  "getLocalePreference": paths["/api/preferences/locale"]["get"];
+  "setLocalePreference": paths["/api/preferences/locale"]["post"];
+  "getSetupCheck": paths["/api/setup/check"]["get"];
+  "runSetupCheck": paths["/api/setup/check"]["post"];
 }
