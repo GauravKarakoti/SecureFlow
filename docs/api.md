@@ -46,6 +46,14 @@ Two caveats. Session-authenticated routes work once you are signed in, because t
 - **IDs**: Internal SecureFlow IDs are CUIDs (`cld...`). GitHub IDs are passed through as-is (numbers or strings, see the webhook payload). Never assume a GitHub ID is unique across resource types.
 - **Timestamps**: All timestamps are ISO-8601 UTC strings (e.g. `2025-01-31T12:34:56.000Z`).
 
+### Idempotency (`Idempotency-Key`)
+
+Create endpoints (`POST /api/tokens`, `POST /api/policies/import`, `POST /api/findings`, `POST /api/findings/bulk-dismiss`, `POST /api/findings/[id]/issue`) accept an optional `Idempotency-Key` request header (up to 255 non-whitespace characters) so retries from web clients or the CLI never create duplicate tokens, policies, issues, or scan jobs:
+
+- **Replay**: Repeating a request with the same authenticated user, endpoint, `Idempotency-Key`, and canonical JSON payload returns the cached HTTP status and JSON body with `Idempotency-Replayed: true` without re-executing the create.
+- **Payload mismatch (`422`)**: Reusing the same `Idempotency-Key` with a different request payload returns HTTP `422 Unprocessable Entity` before touching the underlying resource.
+- **Expiration**: Stored idempotency keys expire after **24 hours** (`IDEMPOTENCY_TTL_MS = 86_400_000` ms). Once expired, the old record is evicted and subsequent requests execute normally.
+
 ---
 
 ## Authentication

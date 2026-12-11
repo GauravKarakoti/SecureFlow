@@ -37,6 +37,7 @@ import { decryptFindings } from "@/lib/security/finding-encryption";
 import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
+import { withIdempotencyResponse } from "@/lib/idempotency/idempotency-store";
 import { conditionalJsonResponse } from "@/lib/http/etag";
 import { buildCategoryWhereClause, parseCategoryFilter } from "@/lib/findings/query";
 import { resolveFindingCategories } from "@/lib/owasp";
@@ -57,36 +58,47 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
   }
   const parsedData = validation.data.body;
 
-  // Scoped to the session user, so a repository belonging to someone else is
-  // indistinguishable from one that does not exist — the same shape as
-  // `setFindingStatus`. Everything the scan aims at GitHub is read off this row
-  // rather than off the request.
-  const repository = await loadOwnedRepository(
-    prisma.repository as never,
-    parsedData.repositoryId,
-    userId,
-  );
-
-  if (!repository) {
-    throw new AppError("Repository not found", 404);
-  }
-
-  // Derive effective active policies from trusted database state (#1)
-  const activePolicies = await loadActivePoliciesForUser(prisma as never, userId);
-
-  const { jobId, scanJobId } = await enqueueScan(
-    buildScanJobData({ body: parsedData, repository, userId, activePolicies }),
-  );
-
-  return NextResponse.json(
+  return withIdempotencyResponse(
+    req,
     {
-      status: "queued",
-      jobId,
-      scanJobId,
-      message: "Scan job enqueued successfully",
-      pollingUrl: `/api/findings/status/${scanJobId}`,
+      userId,
+      scope: "POST:/api/findings",
+      body: parsedData,
+      headers: NO_STORE,
     },
-    { status: 202, headers: NO_STORE },
+    async () => {
+      // Scoped to the session user, so a repository belonging to someone else is
+      // indistinguishable from one that does not exist — the same shape as
+      // `setFindingStatus`. Everything the scan aims at GitHub is read off this row
+      // rather than off the request.
+      const repository = await loadOwnedRepository(
+        prisma.repository as never,
+        parsedData.repositoryId,
+        userId,
+      );
+
+      if (!repository) {
+        throw new AppError("Repository not found", 404);
+      }
+
+      // Derive effective active policies from trusted database state (#1)
+      const activePolicies = await loadActivePoliciesForUser(prisma as never, userId);
+
+      const { jobId, scanJobId } = await enqueueScan(
+        buildScanJobData({ body: parsedData, repository, userId, activePolicies }),
+      );
+
+      return {
+        status: 202,
+        body: {
+          status: "queued",
+          jobId,
+          scanJobId,
+          message: "Scan job enqueued successfully",
+          pollingUrl: `/api/findings/status/${scanJobId}`,
+        },
+      };
+    },
   );
 });
 
