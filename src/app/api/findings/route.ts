@@ -34,9 +34,13 @@ import {
 
 import { decodeCursor, encodeCursor, buildCursorWhere } from "@/lib/pagination/cursor";
 import { decryptFindings } from "@/lib/security/finding-encryption";
+import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { withIdempotencyResponse } from "@/lib/idempotency/idempotency-store";
+import { conditionalJsonResponse } from "@/lib/http/etag";
+import { buildCategoryWhereClause, parseCategoryFilter } from "@/lib/findings/query";
+import { resolveFindingCategories } from "@/lib/owasp";
 
 /** Never cached: a POST result, and a per-user job handle. */
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -122,12 +126,20 @@ const getHandler = withErrorHandler(
       limit = 20,
       cursor = null,
       severity,
+      confidence,
       type,
+      category,
+      cwe,
+      owasp,
       repositoryId,
       tag: rawTag,
       tab,
       source,
     } = queryValidation.data.query;
+    const requestedCategories = parseCategoryFilter(
+      [category, cwe, owasp].filter((v): v is string => Boolean(v)),
+    );
+    const categoryWhere = buildCategoryWhereClause(requestedCategories);
     const rawTab = (tab || source)?.trim().toLowerCase().replace(/-/g, "_");
 
     const decodedCursor = decodeCursor(cursor);
@@ -143,6 +155,11 @@ const getHandler = withErrorHandler(
       tagWhere.OR = [{ tag: null }, { tag: { notIn: ["BASELINE", "POST_MERGE"] } }];
     }
 
+    const baseAnd: Record<string, unknown>[] = [];
+    if (categoryWhere) {
+      baseAnd.push(categoryWhere);
+    }
+
     const baseWhere: any = {
       scanResult: {
         pullRequest: {
@@ -154,8 +171,10 @@ const getHandler = withErrorHandler(
       },
       NOT: { suppressionStatus: SUPERSEDED_SUPPRESSION_STATUS },
       ...(severity ? { severity } : {}),
+      ...(confidence ? { confidence } : {}),
       ...(type ? { type } : {}),
       ...tagWhere,
+      ...(baseAnd.length > 0 ? { AND: baseAnd } : {}),
     };
 
     const where: any = {
@@ -189,10 +208,23 @@ const getHandler = withErrorHandler(
 
     const findings = decryptFindings(items).map((f: any) => {
       const preset = extractPresetFromComplianceTags(f.complianceTags);
+      const { cwe: resolvedCwe, owaspCategory: resolvedOwasp } = resolveFindingCategories({
+        cwe: f.cwe,
+        owaspCategory: f.owaspCategory,
+        type: f.type,
+        explanation: f.explanation,
+        codeSnippet: f.codeSnippet,
+        fileLocation: f.fileLocation,
+        complianceTags: f.complianceTags,
+      });
       return {
         id: f.id,
         type: f.type,
         severity: f.severity,
+        cwe: resolvedCwe,
+        owaspCategory: resolvedOwasp,
+        confidence: normalizeConfidence(f.confidence, DEFAULT_CONFIDENCE),
+        confidenceReason: f.confidenceReason ?? null,
         fileLocation: f.fileLocation,
         lineStart: f.lineStart ?? null,
         lineEnd: f.lineEnd ?? null,
@@ -221,10 +253,14 @@ const getHandler = withErrorHandler(
       };
     });
 
-    return NextResponse.json({
+    const payload = {
       findings,
       total,
       nextCursor,
+    };
+
+    return conditionalJsonResponse(req, payload, {
+      etagPayload: { userId, ...payload },
     });
   },
   { routeLabel: "GET /api/findings" },

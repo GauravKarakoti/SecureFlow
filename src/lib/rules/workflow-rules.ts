@@ -600,3 +600,13 @@ export function runWorkflowSecurityRules(
 
   return findings;
 }
+
+import { analyzeWorkflowHardening } from "./workflow-hardening";
+export { analyzeWorkflowHardening } from "./workflow-hardening";
+
+export function runWorkflowHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeWorkflowHardening(files, repositoryId);
+}

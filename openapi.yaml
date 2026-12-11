@@ -1970,6 +1970,11 @@ paths:
           required: false
           schema:
             type: string
+        - name: actor
+          in: query
+          required: false
+          schema:
+            type: string
         - name: decision
           in: query
           required: false

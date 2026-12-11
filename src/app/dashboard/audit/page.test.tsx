@@ -223,8 +223,11 @@ describe("AuditPage URL query and cursor parameters (#2371)", () => {
     const element = await AuditPage({
       searchParams: Promise.resolve({
         q: "jwt",
+        actor: "alice",
         action: "SCAN",
         decision: "BLOCK",
+        from: "2026-10-01",
+        to: "2026-10-31",
         sort: "oldest",
         pageSize: "50",
         cursor: "cur-123",
@@ -235,8 +238,11 @@ describe("AuditPage URL query and cursor parameters (#2371)", () => {
     expect(auditActions.getUserAuditLogs).toHaveBeenCalledWith(
       expect.objectContaining({
         search: "jwt",
+        actor: "alice",
         action: "SCAN",
         decision: "BLOCK",
+        startDate: new Date("2026-10-01T00:00:00.000Z"),
+        endDate: new Date("2026-10-31T23:59:59.999Z"),
         sort: "oldest",
         pageSize: 50,
         limit: 50,
