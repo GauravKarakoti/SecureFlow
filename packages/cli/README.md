@@ -720,6 +720,22 @@ secureflow --no-color
 secureflow --color | tee audit.log
 ```
 
+## 🔇 Output Verbosity (`--quiet`, `--verbose`)
+
+Control CLI noise cleanly across local runs and CI pipelines:
+
+- **`-q` / `--quiet`**: Prints only blocking errors and the final summary (suppresses progress updates, file analysis counters, spinners, and non-fatal notices).
+- **`--verbose`**: Emits extra diagnostics such as per-file timing, skipped files, loaded custom rule/ignore counts, and active AI model configuration. All verbose diagnostics automatically mask credentials and secrets before printing.
+- Combining `--quiet` and `--verbose` fails fast with exit code `1`.
+
+```bash
+# Minimal CI output (errors + final summary only, no ANSI colors)
+NO_COLOR=1 secureflow --quiet
+
+# Detailed diagnostics with secret redaction
+secureflow --verbose
+```
+
 ---
 
 ## 📄 License

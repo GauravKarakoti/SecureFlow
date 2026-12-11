@@ -595,6 +595,33 @@ describe("CLI End-to-End (E2E) Test Suite (#1245)", () => {
       const res = runCli(["--color"], repoDir, { NO_COLOR: "1" });
       expect(ansiRegex.test(res.stdout)).toBe(true);
     });
+
+    it("prints only summary/errors with --quiet and redacts secrets in --verbose", () => {
+      const repoDir = path.join(tempBaseDir, "verbosity-e2e-repo");
+      initGitRepo(repoDir);
+      const fakeAws = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+      fs.writeFileSync(path.join(repoDir, "clean.ts"), "export const ok = 1;\n");
+      execSync("git add clean.ts", { cwd: repoDir, stdio: "ignore" });
+
+      const quietRes = runCli(["--quiet", "--no-color"], repoDir, {
+        NO_COLOR: undefined,
+        FORCE_COLOR: undefined,
+      });
+      expect(quietRes.status).toBe(0);
+      expect(ansiRegex.test(quietRes.stdout + quietRes.stderr)).toBe(false);
+      expect(quietRes.stdout).toContain("Findings by severity:");
+      expect(quietRes.stdout).toContain("SecureFlow scan passed");
+      expect(quietRes.stdout).not.toContain("Analyzed");
+
+      const verboseRes = runCli(["--verbose"], repoDir, {
+        NO_COLOR: "1",
+        OPENAI_BASE_URL: `https://user:${fakeAws}@api.example.com/v1`,
+      });
+      expect(verboseRes.status).toBe(0);
+      expect(ansiRegex.test(verboseRes.stdout + verboseRes.stderr)).toBe(false);
+      expect(verboseRes.stdout).toContain("scanned clean.ts");
+      expect(verboseRes.stdout + verboseRes.stderr).not.toContain(fakeAws);
+    });
   });
 
   describe("10. QNX 8.0 Build Provenance (#2212)", () => {
