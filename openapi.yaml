@@ -3457,6 +3457,313 @@ paths:
         "422":
           description: Idempotency-Key reused with a different payload
 
+  /api/baseline/rerun:
+    post:
+      summary: Re-run baseline scan for a repository
+      description: Triggers a forced baseline scan against the default branch of a repository owned by the authenticated user.
+      operationId: rerunBaselineScan
+      tags:
+        - Repositories
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - repositoryId
+              properties:
+                repositoryId:
+                  type: string
+                  description: Repository identifier
+                defaultBranch:
+                  type: string
+                  maxLength: 200
+                  description: Optional branch override (defaults to repository default branch)
+      responses:
+        "200":
+          description: Baseline scan completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  scanResultId:
+                    type: string
+                  status:
+                    type: string
+                  scannedFiles:
+                    type: integer
+                  findingsFound:
+                    type: integer
+        "400":
+          description: Invalid baseline rerun request
+        "401":
+          description: Unauthorized
+        "404":
+          description: Repository not found or access denied
+        "429":
+          description: Baseline scan rate limit exceeded
+
+  /api/privacy/export:
+    get:
+      summary: Export personal account privacy archive
+      description: Downloads a JSON archive of the authenticated user's profile, linked providers, repositories, findings, and audit entries.
+      operationId: exportPrivacyArchive
+      tags:
+        - Privacy
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: Privacy data archive downloaded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  schemaVersion:
+                    type: string
+                  exportedAt:
+                    type: string
+                    format: date-time
+                  userId:
+                    type: string
+        "401":
+          description: Unauthorized
+        "404":
+          description: Account not found
+        "429":
+          description: Too many requests
+
+  /api/privacy/account:
+    delete:
+      summary: Delete authenticated user account
+      description: Permanently deletes the authenticated user's account, revokes active tokens, removes owned repositories, and anonymizes audit log entries after confirmation.
+      operationId: deletePrivacyAccount
+      tags:
+        - Privacy
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - confirmation
+              properties:
+                confirmation:
+                  type: string
+                  minLength: 1
+                  description: Account name confirmation string
+      responses:
+        "200":
+          description: Account deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                  alreadyDeleted:
+                    type: boolean
+                  tokensRevoked:
+                    type: integer
+                  repositoriesRemoved:
+                    type: integer
+                  auditEntriesAnonymized:
+                    type: integer
+                  externalOAuthRevoked:
+                    type: boolean
+                  installationDisconnected:
+                    type: boolean
+        "400":
+          description: Invalid confirmation payload
+        "401":
+          description: Unauthorized
+        "429":
+          description: Too many requests
+
+  /api/dashboard/severity-trend:
+    get:
+      summary: Get dashboard severity trend over time
+      description: Returns time-bucketed severity counts across the authenticated user's repositories for the requested range window, excluding suppressed findings.
+      operationId: getDashboardSeverityTrend
+      tags:
+        - Findings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: query
+          name: range
+          required: false
+          schema:
+            type: string
+          description: Analytics date range (e.g. `7d`, `30d`, `90d`)
+        - in: query
+          name: repositoryId
+          required: false
+          schema:
+            type: string
+          description: Optional repository ID filter (or `"all"`)
+      responses:
+        "200":
+          description: Severity trend points returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rangeDays:
+                    type: integer
+                  repositoryId:
+                    type: string
+                  severityTrend:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        "401":
+          description: Unauthorized
+        "429":
+          description: Too many requests
+
+  /api/preferences/locale:
+    get:
+      summary: Get active locale preference
+      description: Resolves the caller's active UI locale along with all supported locale identifiers.
+      operationId: getLocalePreference
+      tags:
+        - System
+      responses:
+        "200":
+          description: Current locale and supported locales
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  locale:
+                    type: string
+                  supportedLocales:
+                    type: array
+                    items:
+                      type: string
+    post:
+      summary: Update locale preference
+      description: Persists the caller's chosen UI locale in an HTTP cookie and, when signed in, saves `preferredLocale` on their User record.
+      operationId: setLocalePreference
+      tags:
+        - System
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - locale
+              properties:
+                locale:
+                  type: string
+                  description: Supported locale code (e.g. `en`, `es`, `hi`)
+      responses:
+        "200":
+          description: Locale preference updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  locale:
+                    type: string
+                  persistedToUser:
+                    type: boolean
+        "400":
+          description: Invalid JSON body or unsupported locale
+
+  /api/setup/check:
+    get:
+      summary: Check GitHub App setup diagnostics
+      description: Runs setup and GitHub App installation readiness diagnostics for the authenticated user.
+      operationId: getSetupCheck
+      tags:
+        - System
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: query
+          name: installation_id
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+          description: Optional GitHub App installation ID to inspect
+      responses:
+        "200":
+          description: Setup diagnostic report
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid `installation_id` query parameter
+        "401":
+          description: Unauthorized
+        "429":
+          description: Too many requests
+        "500":
+          description: Setup diagnostics check failed unexpectedly
+    post:
+      summary: Run GitHub App setup diagnostics
+      description: Runs setup and GitHub App installation readiness diagnostics for the authenticated user using an optional JSON payload specifying `installationId`.
+      operationId: runSetupCheck
+      tags:
+        - System
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                installationId:
+                  oneOf:
+                    - type: integer
+                      minimum: 1
+                    - type: string
+                      pattern: "^\\d+$"
+                  description: Optional GitHub App installation ID
+      responses:
+        "200":
+          description: Setup diagnostic report
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid request payload
+        "401":
+          description: Unauthorized
+        "429":
+          description: Too many requests
+        "500":
+          description: Setup diagnostics check failed unexpectedly
+
 tags:
   - name: SBOM
     description: Software Bill of Materials scanning
@@ -3484,3 +3791,5 @@ tags:
     description: Health and API metadata
   - name: Policies
     description: Security policy configuration and effectiveness analysis
+  - name: Privacy
+    description: Self-service account data export and deletion

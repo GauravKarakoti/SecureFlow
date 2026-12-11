@@ -1,11 +1,28 @@
 /**
- * OpenAPI Synchronization Verification Script (#1097, #1538)
- * Ensures openapi.yaml exists, conforms to spec, and documents every public
- * route handler under src/app/api (unless explicitly ignored in .openapiignore).
+ * OpenAPI Synchronization Verification Script (#1097, #1538, #2545)
+ * Ensures openapi.yaml exists, conforms to spec, and matches implemented API
+ * routes and HTTP methods under src/app/api in both directions (unless
+ * explicitly allowlisted in .openapiignore).
  */
 
 import fs from "fs";
 import path from "path";
+import { parse } from "yaml";
+
+export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"] as const;
+export type HttpMethod = (typeof HTTP_METHODS)[number];
+
+export interface RouteMethodDiff {
+  path: string;
+  method: HttpMethod;
+}
+
+export interface OpenApiParityResult {
+  undocumentedRoutes: string[];
+  removedSpecPaths: string[];
+  undocumentedMethods: RouteMethodDiff[];
+  removedSpecMethods: RouteMethodDiff[];
+}
 
 // Scan current and surrounding directories for openapi.yaml
 export function findOpenApiYaml(fromDir: string = process.cwd()): string | null {
@@ -62,12 +79,49 @@ export function isRouteIgnored(route: string, ignorePatterns: string[]): boolean
   return false;
 }
 
-// The OpenAPI path of every route handler under src/app/api: route groups `(x)` drop
-// out and `[id]` becomes `{id}`. Catch-all segments (`[...nextauth]`) have no OpenAPI
-// form, so those routes are skipped. A missing directory has no routes.
-export function listApiRoutes(apiDir: string): string[] {
-  if (!fs.existsSync(apiDir)) return [];
-  const routes: string[] = [];
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+}
+
+// Extract exported Next.js App Router HTTP handler methods from a route file.
+export function extractRouteMethods(routeFileContent: string): HttpMethod[] {
+  const cleaned = stripComments(routeFileContent);
+  const methodSet = new Set<HttpMethod>();
+  const valid = new Set<string>(HTTP_METHODS);
+
+  for (const m of cleaned.matchAll(
+    /export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/g,
+  )) {
+    methodSet.add(m[1] as HttpMethod);
+  }
+  for (const m of cleaned.matchAll(
+    /export\s+(?:const|let|var)\s+(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/g,
+  )) {
+    methodSet.add(m[1] as HttpMethod);
+  }
+  for (const m of cleaned.matchAll(/export\s*\{([^}]+)\}/g)) {
+    for (const part of m[1].split(",")) {
+      const alias = part
+        .trim()
+        .split(/\s+as\s+/)
+        .pop()
+        ?.trim();
+      if (alias && valid.has(alias)) {
+        methodSet.add(alias as HttpMethod);
+      }
+    }
+  }
+
+  return Array.from(methodSet).sort();
+}
+
+// Map every route handler under src/app/api to its OpenAPI path and HTTP methods.
+// Route groups `(x)` drop out and `[id]` becomes `{id}`; catch-all segments (`[...nextauth]`) are skipped.
+export function listApiRouteMethods(apiDir: string): Map<string, HttpMethod[]> {
+  const routeMap = new Map<string, HttpMethod[]>();
+  if (!fs.existsSync(apiDir)) return routeMap;
+
+  const entries: Array<[string, HttpMethod[]]> = [];
   const walk = (dir: string, segments: string[]) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
@@ -77,17 +131,119 @@ export function listApiRoutes(apiDir: string): string[] {
         const parts = segments
           .filter((s) => !/^\(.*\)$/.test(s))
           .map((s) => s.replace(/^\[(.+)\]$/, "{$1}"));
-        routes.push(["/api", ...parts].join("/"));
+        const routePath = ["/api", ...parts].join("/");
+        const content = fs.readFileSync(path.join(dir, entry.name), "utf8");
+        entries.push([routePath, extractRouteMethods(content)]);
       }
     }
   };
   walk(apiDir, []);
-  return routes.sort();
+
+  entries.sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [routePath, methods] of entries) {
+    routeMap.set(routePath, methods);
+  }
+  return routeMap;
+}
+
+// The OpenAPI path of every route handler under src/app/api: route groups `(x)` drop
+// out and `[id]` becomes `{id}`. Catch-all segments (`[...nextauth]`) have no OpenAPI
+// form, so those routes are skipped. A missing directory has no routes.
+export function listApiRoutes(apiDir: string): string[] {
+  return Array.from(listApiRouteMethods(apiDir).keys());
+}
+
+// Read each documented OpenAPI path and its HTTP methods from YAML.
+export function documentedPathMethods(openApiContent: string): Map<string, HttpMethod[]> {
+  const result = new Map<string, HttpMethod[]>();
+  const valid = new Set<string>(HTTP_METHODS);
+
+  try {
+    const parsed = parse(openApiContent) as { paths?: Record<string, unknown> } | null;
+    if (parsed && typeof parsed.paths === "object" && parsed.paths !== null) {
+      for (const [pathKey, pathItem] of Object.entries(parsed.paths)) {
+        if (!pathKey.startsWith("/")) continue;
+        const methods: HttpMethod[] = [];
+        if (pathItem && typeof pathItem === "object") {
+          for (const key of Object.keys(pathItem)) {
+            const upper = key.toUpperCase();
+            if (valid.has(upper)) {
+              methods.push(upper as HttpMethod);
+            }
+          }
+        }
+        result.set(pathKey, methods.sort());
+      }
+      return result;
+    }
+  } catch {
+    // Fall back to line-based extraction for partial snippets if YAML fails to parse.
+  }
+
+  for (const pathKey of documentedPaths(openApiContent)) {
+    result.set(pathKey, []);
+  }
+  return result;
 }
 
 // The keys under `paths:` in the spec, read as the two-space-indented `/...:` lines.
 export function documentedPaths(openApiContent: string): Set<string> {
   return new Set(Array.from(openApiContent.matchAll(/^ {2}(\/\S*):[ \t]*\r?$/gm), (m) => m[1]));
+}
+
+// Compare implemented API routes and methods with openapi.yaml in both directions.
+export function compareApiSpecParity(params: {
+  apiDir: string;
+  openApiContent: string;
+  ignorePatterns?: string[];
+}): OpenApiParityResult {
+  const ignorePatterns = params.ignorePatterns ?? [];
+  const codeRoutes = listApiRouteMethods(params.apiDir);
+  const specRoutes = documentedPathMethods(params.openApiContent);
+
+  const undocumentedRoutes: string[] = [];
+  const removedSpecPaths: string[] = [];
+  const undocumentedMethods: RouteMethodDiff[] = [];
+  const removedSpecMethods: RouteMethodDiff[] = [];
+
+  for (const [routePath, codeMethods] of codeRoutes.entries()) {
+    if (isRouteIgnored(routePath, ignorePatterns)) {
+      continue;
+    }
+    const specMethods = specRoutes.get(routePath);
+    if (!specMethods) {
+      undocumentedRoutes.push(routePath);
+      continue;
+    }
+
+    const specMethodSet = new Set(specMethods);
+    const codeMethodSet = new Set(codeMethods);
+
+    for (const method of codeMethods) {
+      if (!specMethodSet.has(method)) {
+        undocumentedMethods.push({ path: routePath, method });
+      }
+    }
+    for (const method of specMethods) {
+      if (!codeMethodSet.has(method)) {
+        removedSpecMethods.push({ path: routePath, method });
+      }
+    }
+  }
+
+  for (const specPath of specRoutes.keys()) {
+    if (!codeRoutes.has(specPath)) {
+      removedSpecPaths.push(specPath);
+    }
+  }
+
+  removedSpecPaths.sort();
+  return {
+    undocumentedRoutes,
+    removedSpecPaths,
+    undocumentedMethods,
+    removedSpecMethods,
+  };
 }
 
 export function verifyOpenApiSync(
@@ -116,7 +272,6 @@ export function verifyOpenApiSync(
 
   const rootDir = path.dirname(openApiFilePath);
   const apiDir = path.join(rootDir, "src", "app", "api");
-  const documented = documentedPaths(openApiContent);
 
   // Load ignore patterns from options.ignoreFile or discovered .openapiignore
   let ignorePatterns: string[] = [];
@@ -125,17 +280,45 @@ export function verifyOpenApiSync(
     ignorePatterns = parseIgnoreList(fs.readFileSync(ignoreFilePath, "utf8"));
   }
 
-  const allRoutes = listApiRoutes(apiDir);
-  const undocumented = allRoutes
-    .filter((route) => !documented.has(route))
-    .filter((route) => !isRouteIgnored(route, ignorePatterns));
+  const parity = compareApiSpecParity({
+    apiDir,
+    openApiContent,
+    ignorePatterns,
+  });
 
-  if (undocumented.length > 0) {
-    console.error(
-      `❌ Error: openapi.yaml does not document ${undocumented.length} API route(s):\n` +
-        undocumented.map((route) => `   - ${route}`).join("\n") +
+  const errorSections: string[] = [];
+
+  if (parity.undocumentedRoutes.length > 0) {
+    errorSections.push(
+      `❌ Error: openapi.yaml does not document ${parity.undocumentedRoutes.length} API route(s):\n` +
+        parity.undocumentedRoutes.map((route) => `   - ${route}`).join("\n") +
         `\n\nIf any of these are internal or private routes, add them to .openapiignore.`,
     );
+  }
+
+  if (parity.removedSpecPaths.length > 0) {
+    errorSections.push(
+      `❌ Error: openapi.yaml documents ${parity.removedSpecPaths.length} removed/missing API route(s):\n` +
+        parity.removedSpecPaths.map((route) => `   - ${route}`).join("\n"),
+    );
+  }
+
+  if (parity.undocumentedMethods.length > 0) {
+    errorSections.push(
+      `❌ Error: openapi.yaml is missing ${parity.undocumentedMethods.length} implemented HTTP method(s):\n` +
+        parity.undocumentedMethods.map((m) => `   - ${m.method} ${m.path}`).join("\n"),
+    );
+  }
+
+  if (parity.removedSpecMethods.length > 0) {
+    errorSections.push(
+      `❌ Error: openapi.yaml documents ${parity.removedSpecMethods.length} removed/missing HTTP method(s):\n` +
+        parity.removedSpecMethods.map((m) => `   - ${m.method} ${m.path}`).join("\n"),
+    );
+  }
+
+  if (errorSections.length > 0) {
+    console.error(errorSections.join("\n\n"));
     if (options.exitOnError !== false && process.env.NODE_ENV !== "test") {
       process.exit(1);
     }

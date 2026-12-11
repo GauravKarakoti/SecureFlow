@@ -1691,6 +1691,207 @@ export interface paths {
       };
     };
   };
+  "/api/baseline/rerun": {
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            repositoryId: string;
+            defaultBranch?: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              ok?: boolean;
+              scanResultId?: string;
+              status?: string;
+              scannedFiles?: number;
+              findingsFound?: number;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "404": {
+        };
+        "429": {
+        };
+      };
+    };
+  };
+  "/api/privacy/export": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              schemaVersion?: string;
+              exportedAt?: string;
+              userId?: string;
+            };
+          };
+        };
+        "401": {
+        };
+        "404": {
+        };
+        "429": {
+        };
+      };
+    };
+  };
+  "/api/privacy/account": {
+    "delete": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            confirmation: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              deleted?: boolean;
+              alreadyDeleted?: boolean;
+              tokensRevoked?: number;
+              repositoriesRemoved?: number;
+              auditEntriesAnonymized?: number;
+              externalOAuthRevoked?: boolean;
+              installationDisconnected?: boolean;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "429": {
+        };
+      };
+    };
+  };
+  "/api/dashboard/severity-trend": {
+    "get": {
+      parameters: {
+        query?: {
+          "range"?: string;
+          "repositoryId"?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              rangeDays?: number;
+              repositoryId?: string;
+              severityTrend?: Array<{
+                [key: string]: unknown;
+              }>;
+            };
+          };
+        };
+        "401": {
+        };
+        "429": {
+        };
+      };
+    };
+  };
+  "/api/preferences/locale": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              locale?: string;
+              supportedLocales?: Array<string>;
+            };
+          };
+        };
+      };
+    };
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            locale: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              ok?: boolean;
+              locale?: string;
+              persistedToUser?: boolean;
+            };
+          };
+        };
+        "400": {
+        };
+      };
+    };
+  };
+  "/api/setup/check": {
+    "get": {
+      parameters: {
+        query?: {
+          "installation_id"?: number;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "429": {
+        };
+        "500": {
+        };
+      };
+    };
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            installationId?: number | string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "429": {
+        };
+        "500": {
+        };
+      };
+    };
+  };
 }
 
 export interface components {
@@ -1832,4 +2033,12 @@ export interface operations {
   "listApiTokens": paths["/api/tokens"]["get"];
   "createApiToken": paths["/api/tokens"]["post"];
   "bulkDismissFindings": paths["/api/findings/bulk-dismiss"]["post"];
+  "rerunBaselineScan": paths["/api/baseline/rerun"]["post"];
+  "exportPrivacyArchive": paths["/api/privacy/export"]["get"];
+  "deletePrivacyAccount": paths["/api/privacy/account"]["delete"];
+  "getDashboardSeverityTrend": paths["/api/dashboard/severity-trend"]["get"];
+  "getLocalePreference": paths["/api/preferences/locale"]["get"];
+  "setLocalePreference": paths["/api/preferences/locale"]["post"];
+  "getSetupCheck": paths["/api/setup/check"]["get"];
+  "runSetupCheck": paths["/api/setup/check"]["post"];
 }
