@@ -458,18 +458,21 @@ To prevent silent performance regressions where new dependencies make the dashbo
 
 #### 1. Bundle Size Budgets (`bundle-budget.json`)
 
-Per-route JavaScript budgets are configured in `bundle-budget.json`. During CI (`npm run check:bundle-budget`), per-route JavaScript sizes are extracted from Next.js build manifests and checked against:
+Per-route first-load JavaScript budgets are configured in one file: [`bundle-budget.json`](./bundle-budget.json). In CI (`.github/workflows/ci.yml`), `npm run check:bundle-budget` runs right after `npm run build`, extracts JavaScript chunk sizes (`.js`/`.mjs`) from Next.js build manifests (`.next/app-build-manifest.json` and `.next/build-manifest.json`), prints a size-vs-budget summary table to the job log (and `$GITHUB_STEP_SUMMARY`), and checks every configured route against:
 
-- **Absolute Limit (`budgetKb`)**: Maximum allowed JavaScript size for that route.
+- **Absolute Limit (`budgetKb`)**: Maximum allowed first-load JavaScript size for that route.
 - **Growth Threshold (`maxRouteGrowthPercent` & `maxRouteGrowthKb`)**: Maximum allowed increase relative to the recorded baseline.
+- **Build & Route Presence**: Fails immediately with guidance if `.next` build manifests are missing or a configured route is missing from the build output.
 
 ```bash
-# Run bundle budget verification locally
-npm run check:bundle-budget
+# Build first, then run bundle budget verification locally
+npm run build && npm run check:bundle-budget
 
 # Generate interactive bundle analysis reports (.next/analyze/client.html)
 npm run analyze
 ```
+
+When a route exceeds its budget, CI prints the failing routes (actual vs budget kB) along with remediation guidance (`npm run analyze`, `next/dynamic` code splitting, or moving non-interactive code to Server Components).
 
 #### 2. Lighthouse CI Quality Gate (`lighthouse-budget.json`)
 
