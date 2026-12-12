@@ -15,6 +15,18 @@ import { createLogger } from "@/lib/logger";
 import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
 
 /** Events the endpoint answers specifically. Anything else is acknowledged. */
+import {
+  parseTimestampMs,
+  validateInboundWebhookEnvelope,
+} from "./inbound-replay-validator";
+
+export { parseTimestampMs, validateInboundWebhookEnvelope };
+export type {
+  InboundEnvelopeValidationInput,
+  InboundEnvelopeValidationResult,
+  InboundRejectionCode,
+} from "./inbound-replay-validator";
+
 export type KnownWebhookEvent = "ping" | "alert" | "notification";
 
 export interface WebhookAck {
@@ -171,6 +183,18 @@ export function createInboundWebhookHandler(config: InboundWebhookConfig) {
           parsed = value as Record<string, unknown>;
         } catch {
           throw new AppError("Request body is not valid JSON", 400);
+        }
+
+        const envelopeCheck = validateInboundWebhookEnvelope({
+          payloadBytes: Buffer.byteLength(payload, "utf8"),
+          maxPayloadBytes: resolveMaxWebhookBodyBytes(process.env.WEBHOOK_MAX_BYTES),
+          deliveryId:
+            req.headers.get("x-webhook-delivery") ??
+            req.headers.get("x-github-delivery"),
+          timestampHeader: req.headers.get("x-webhook-timestamp"),
+        });
+        if (!envelopeCheck.valid) {
+          throw new AppError(envelopeCheck.message, envelopeCheck.status);
         }
 
         const event = resolveEventType(req.headers, parsed);
