@@ -563,3 +563,15 @@ export function evaluateSbomDistributionCompatibility(
 ) {
   return evaluateDependenciesDistributionMatrix(dependencies, distributionModel);
 }
+
+export {
+  classifyLicenseRisk,
+  evaluateLicenseCompatibility,
+  normalizeSpdxLicenseAlias,
+} from "./license-compatibility";
+export type {
+  CompatibilityVerdict,
+  DistributionProfile,
+  LicenseCompatibilityResult,
+  LicenseRiskClass,
+} from "./license-compatibility";
