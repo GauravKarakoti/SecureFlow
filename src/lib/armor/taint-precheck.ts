@@ -53,6 +53,23 @@ const TAINT_SINK_RULES: readonly TaintSinkRule[] = [
   },
 ];
 
+import {
+  rankTaintFindings,
+  scoreTaintFinding,
+  type ScoredTaintFinding,
+  type TaintFlowScore,
+} from "./taint-flow-scorer";
+
+export { rankTaintFindings, scoreTaintFinding };
+export type { ScoredTaintFinding, TaintFlowScore };
+
+export function analyzeAndRankDiffTaintFlows(
+  files: readonly FileChange[],
+  repositoryId: string = "default-repo",
+): ScoredTaintFinding[] {
+  return rankTaintFindings(analyzeDiffTaintFlows(files, repositoryId));
+}
+
 export function analyzeDiffTaintFlows(
   files: readonly FileChange[],
   repositoryId: string = "default-repo",
