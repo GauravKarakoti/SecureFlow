@@ -513,6 +513,13 @@ export function scanFileWithErrorStackDebugRules(
     });
 }
 
+import {
+  analyzeErrorStackPatch,
+  runErrorStackHardeningRules,
+} from "./error-stack-hardening";
+
+export { analyzeErrorStackPatch, runErrorStackHardeningRules };
+
 /**
  * Runs deterministic Error Stack & Debug Exposure security rules across all changed files (#2164).
  */
@@ -538,6 +545,14 @@ export function runErrorStackDebugRules(
   for (const file of files) {
     findings.push(...scanFileWithErrorStackDebugRules(file, options));
   }
+
+  const covered = new Set(
+    findings.map((f) => `${f.fileLocation ?? f.file ?? ""}:${f.lineStart ?? f.line ?? 0}`),
+  );
+  const hardening = runErrorStackHardeningRules(files, options.repositoryId).filter(
+    (f) => !covered.has(`${f.fileLocation ?? ""}:${f.lineStart ?? 0}`),
+  );
+  findings.push(...hardening);
 
   return findings;
 }
