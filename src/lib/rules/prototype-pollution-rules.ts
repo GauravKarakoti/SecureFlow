@@ -157,6 +157,13 @@ export function scanSourceForPrototypePollution(
   return findings;
 }
 
+import {
+  analyzePrototypePollutionPatch,
+  runPrototypePollutionHardeningRules,
+} from "./prototype-pollution-hardening";
+
+export { analyzePrototypePollutionPatch, runPrototypePollutionHardeningRules };
+
 /**
  * Scan added lines in a unified diff FileChange for prototype pollution sinks.
  */
@@ -174,7 +181,7 @@ export function scanChangedFileForPrototypePollution(
   const rawFindings = scanSourceForPrototypePollution(syntheticSource, file.filename);
   const langFamily = detectFileLanguage(file.filename).language;
 
-  return rawFindings.map((finding) => {
+  const baseFindings: ScanFinding[] = rawFindings.map((finding) => {
     const actualLine = added[finding.lineStart - 1]?.number ?? finding.lineStart;
     const baseHash = computeFingerprint(
       repositoryId,
@@ -206,4 +213,10 @@ export function scanChangedFileForPrototypePollution(
       confidenceReason: `Deterministic prototype pollution rule ${finding.ruleId}`,
     };
   });
+
+  if (baseFindings.length > 0) {
+    return baseFindings;
+  }
+
+  return runPrototypePollutionHardeningRules([file], repositoryId);
 }
