@@ -12,12 +12,12 @@
     "install:upgrade": "forge install --upgrade -e production"
   },
   "dependencies": {
-    "@forge/api": "^8.5.1",
-    "@forge/bridge": "^7.4.0",
-    "@forge/kvs": "^2.1.3",
-    "@forge/react": "^12.6.0",
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/kvs": "^2.1.4",
+    "@forge/react": "^12.6.1",
     "@forge/resolver": "^2.0.2",
-    "@forge/teamwork-graph": "^5.4.1",
+    "@forge/teamwork-graph": "^5.4.2",
     "react": "^19.3.1"
   }
 }
