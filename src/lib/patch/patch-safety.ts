@@ -1,3 +1,19 @@
+import {
+  evaluatePatchScopeGuard,
+  type PatchScopeGuardOptions,
+  type PatchScopeGuardResult,
+  type PatchScopeViolation,
+  type PatchScopeViolationCode,
+} from "./patch-scope-guard";
+
+export { evaluatePatchScopeGuard };
+export type {
+  PatchScopeGuardOptions,
+  PatchScopeGuardResult,
+  PatchScopeViolation,
+  PatchScopeViolationCode,
+};
+
 export type PatchViolationCode =
   | "EMPTY_PATCH"
   | "PATH_TRAVERSAL"
@@ -205,5 +221,22 @@ export function verifyUnifiedPatchSafety(
     addedLines,
     deletedLines,
     paths: Array.from(paths),
+  };
+}
+
+export function verifyRemediationPatchWithScope(
+  patch: string,
+  options: VerifyPatchSafetyOptions & PatchScopeGuardOptions = {},
+): {
+  safety: PatchSafetyResult;
+  scope: PatchScopeGuardResult;
+  overallAllowed: boolean;
+} {
+  const safety = verifyUnifiedPatchSafety(patch, options);
+  const scope = evaluatePatchScopeGuard(patch, options);
+  return {
+    safety,
+    scope,
+    overallAllowed: safety.safe && scope.allowed,
   };
 }
