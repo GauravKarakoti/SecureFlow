@@ -1,3 +1,10 @@
+import {
+  detectPromptHardeningSignals,
+  escapePromptDelimiters,
+} from "./prompt-injection-hardening";
+
+export { detectPromptHardeningSignals, escapePromptDelimiters };
+
 export type InjectionCategory =
   | "INSTRUCTION_OVERRIDE"
   | "ROLE_HIJACK"
@@ -114,7 +121,7 @@ export function sanitizeDiffPromptInput(input: string): PromptSanitizationResult
   });
 
   return {
-    sanitized: outLines.join("\n"),
+    sanitized: escapePromptDelimiters(outLines.join("\n")),
     riskLevel: computeRiskLevel(maxSeverity, detections.length),
     matchedCategories: Array.from(categories),
     sanitizedCount: detections.length,
