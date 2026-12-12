@@ -267,6 +267,13 @@ export function checkFileForSensitiveName(
   ];
 }
 
+import {
+  classifySensitiveArtifactPath,
+  runSensitiveFileHardeningRules,
+} from "./sensitive-file-hardening";
+
+export { classifySensitiveArtifactPath, runSensitiveFileHardeningRules };
+
 /**
  * Runs sensitive filename checks across all changed files (#2092).
  */
@@ -279,5 +286,10 @@ export function runSensitiveFileRules(
   for (const file of files) {
     findings.push(...checkFileForSensitiveName(file, options));
   }
+  const coveredFiles = new Set(findings.map((f) => f.fileLocation ?? f.file ?? ""));
+  const hardening = runSensitiveFileHardeningRules(files, options.repositoryId).filter(
+    (f) => !coveredFiles.has(f.fileLocation ?? ""),
+  );
+  findings.push(...hardening);
   return findings;
 }
