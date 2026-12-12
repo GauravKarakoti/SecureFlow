@@ -610,6 +610,13 @@ function extractCandidatesForFile(
   return matches;
 }
 
+import {
+  analyzeDefaultCredentialPatch,
+  runDefaultCredentialHardeningRules,
+} from "./default-credential-hardening";
+
+export { analyzeDefaultCredentialPatch, runDefaultCredentialHardeningRules };
+
 /**
  * Runs deterministic default & weak credential detection across config, seed,
  * Docker Compose, and CI files (#2165).
@@ -746,6 +753,14 @@ export function runDefaultCredentialRules(
       signatureVersion: dynFp.signatureVersion,
     });
   }
+
+  const covered = new Set(
+    findings.map((f) => `${f.fileLocation ?? f.file ?? ""}:${f.lineStart ?? f.line ?? 0}`),
+  );
+  const hardening = runDefaultCredentialHardeningRules(files, repositoryId).filter(
+    (f) => !covered.has(`${f.fileLocation ?? ""}:${f.lineStart ?? 0}`),
+  );
+  findings.push(...hardening);
 
   return findings;
 }
