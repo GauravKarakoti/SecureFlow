@@ -1,0 +1,97 @@
+/**
+ * Deterministic baseline-snapshot drift & new-regression isolator (#2763).
+ */
+
+export interface SnapshotFinding {
+  fingerprint?: string | null;
+  dynamicFingerprint?: string | null;
+  type: string;
+  severity: string;
+  fileLocation: string;
+  lineStart?: number | null;
+}
+
+export interface RegressionIsolationResult<T extends SnapshotFinding = SnapshotFinding> {
+  newRegressions: T[];
+  persistingBaseline: T[];
+  resolvedFindings: T[];
+  netRiskDelta: number;
+  gatePassed: boolean;
+  blockReason: string | null;
+}
+
+const SEVERITY_RISK_WEIGHT: Record<string, number> = {
+  CRITICAL: 10,
+  HIGH: 6,
+  MEDIUM: 3,
+  LOW: 1,
+  INFO: 0,
+};
+
+export function resolveFindingIdentityKey(finding: SnapshotFinding): string {
+  const dyn = finding.dynamicFingerprint?.trim();
+  if (dyn) return `dyn:${dyn}`;
+  const fp = finding.fingerprint?.trim();
+  if (fp) return `fp:${fp}`;
+  return `loc:${finding.type}:${finding.fileLocation}:${finding.lineStart ?? 0}`;
+}
+
+export function isolateBaselineRegressions<T extends SnapshotFinding = SnapshotFinding>(
+  currentFindings: readonly T[],
+  baselineFindings: readonly T[],
+): RegressionIsolationResult<T> {
+  const baselineMap = new Map<string, T>();
+  for (const item of baselineFindings) {
+    baselineMap.set(resolveFindingIdentityKey(item), item);
+  }
+
+  const currentKeys = new Set<string>();
+  const newRegressions: T[] = [];
+  const persistingBaseline: T[] = [];
+
+  for (const item of currentFindings) {
+    const key = resolveFindingIdentityKey(item);
+    currentKeys.add(key);
+    if (baselineMap.has(key)) {
+      persistingBaseline.push(item);
+    } else {
+      newRegressions.push(item);
+    }
+  }
+
+  const resolvedFindings: T[] = [];
+  for (const [key, item] of baselineMap.entries()) {
+    if (!currentKeys.has(key)) {
+      resolvedFindings.push(item);
+    }
+  }
+
+  const addedRisk = newRegressions.reduce(
+    (sum, f) => sum + (SEVERITY_RISK_WEIGHT[f.severity.toUpperCase()] ?? 1),
+    0,
+  );
+  const removedRisk = resolvedFindings.reduce(
+    (sum, f) => sum + (SEVERITY_RISK_WEIGHT[f.severity.toUpperCase()] ?? 1),
+    0,
+  );
+  const netRiskDelta = addedRisk - removedRisk;
+
+  const criticalOrHighNew = newRegressions.filter((f) => {
+    const sev = f.severity.toUpperCase();
+    return sev === "CRITICAL" || sev === "HIGH";
+  });
+
+  const gatePassed = criticalOrHighNew.length === 0;
+  const blockReason = gatePassed
+    ? null
+    : `Detected ${criticalOrHighNew.length} new CRITICAL/HIGH regression(s) beyond baseline.`;
+
+  return {
+    newRegressions,
+    persistingBaseline,
+    resolvedFindings,
+    netRiskDelta,
+    gatePassed,
+    blockReason,
+  };
+}

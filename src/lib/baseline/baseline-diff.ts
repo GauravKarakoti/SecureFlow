@@ -6,6 +6,15 @@
  * and enforcing configurable zero-regression PR gate policies.
  */
 
+export {
+  isolateBaselineRegressions,
+  resolveFindingIdentityKey,
+} from "./regression-isolator";
+export type {
+  RegressionIsolationResult,
+  SnapshotFinding,
+} from "./regression-isolator";
+
 export type BaselineSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 
 export type BaselineDiffStatus = "NEW" | "PERSISTENT" | "RESOLVED" | "SEVERITY_ESCALATED";
