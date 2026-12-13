@@ -4,6 +4,15 @@ import { createHash, timingSafeEqual } from "node:crypto";
  * Constant-Time API Key Prefix Parser & Hierarchical RBAC Scope Evaluator (#2379)
  */
 
+export {
+  evaluateLeastPrivilegeScopes,
+  parseScopeToken,
+} from "./scope-evaluator";
+export type {
+  LeastPrivilegeAuditResult,
+  ParsedScopeToken,
+} from "./scope-evaluator";
+
 export type ApiKeyEnvironment = "live" | "test";
 
 export interface ParsedApiKey {
