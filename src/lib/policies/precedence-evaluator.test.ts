@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compareScopedPolicyRules,
+  detectAndResolvePolicyConflicts,
   evaluatePolicyPrecedence,
 } from "./conflict-resolver";
 
@@ -51,5 +52,17 @@ describe("precedence-evaluator (#2761)", () => {
         { id: "rule-b", scope: "org", action: "warn" },
       ),
     ).toBeLessThan(0);
+
+    const report = detectAndResolvePolicyConflicts([
+      { id: "r-org", name: "Repo Block", action: "BLOCK", severity: "HIGH" },
+      {
+        id: "r-path",
+        name: "Path Allow",
+        action: "IGNORE",
+        severity: "HIGH",
+        pathGlob: "src/legacy/**",
+      },
+    ]);
+    expect(report.precedenceSummary?.winningRule.id).toBe("r-path");
   });
 });
