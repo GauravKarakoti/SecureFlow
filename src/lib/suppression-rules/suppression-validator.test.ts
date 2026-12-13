@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { validateSuppressionRule } from "./scope-guard";
+import {
+  evaluateSuppressionScope,
+  validateSuppressionRule,
+} from "./scope-guard";
 
 describe("suppression-validator (#2762)", () => {
   const nowMs = Date.parse("2026-12-10T12:00:00.000Z");
@@ -42,5 +45,17 @@ describe("suppression-validator (#2762)", () => {
       nowMs,
     });
     expect(res.valid).toBe(true);
+
+    const evalRes = evaluateSuppressionScope({
+      fileGlob: "**/*",
+      ruleId: "*",
+      severity: "HIGH",
+      reason: "short",
+      expiresAt: new Date(nowMs - 1000),
+      now: new Date(nowMs),
+    });
+    expect(evalRes.allowed).toBe(false);
+    expect(evalRes.validationReasons).toContain("EXPIRED");
+    expect(evalRes.validationReasons).toContain("WILDCARD_ABUSE");
   });
 });

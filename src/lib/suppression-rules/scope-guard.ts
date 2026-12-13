@@ -1,9 +1,16 @@
-export { validateSuppressionRule } from "./suppression-validator";
+import {
+  validateSuppressionRule,
+  type SuppressionRejectionCode,
+  type SuppressionValidationInput,
+  type SuppressionValidationResult,
+} from "./suppression-validator";
+
+export { validateSuppressionRule };
 export type {
   SuppressionRejectionCode,
   SuppressionValidationInput,
   SuppressionValidationResult,
-} from "./suppression-validator";
+};
 
 export type BlastRadiusLevel = "LOW" | "MEDIUM" | "HIGH" | "BLOCKED";
 
@@ -23,6 +30,7 @@ export interface SuppressionScopeEvaluation {
   violations: string[];
   warnings: string[];
   maxTtlDays: number | null;
+  validationReasons?: SuppressionRejectionCode[];
 }
 
 const MAX_TTL_DAYS_BY_SEVERITY: Record<string, number> = {
@@ -83,6 +91,15 @@ export function evaluateSuppressionScope(
     warnings.push("Permanent suppression has no expiresAt; periodic review recommended");
   }
 
+  const validation = validateSuppressionRule({
+    filePattern: input.fileGlob,
+    ruleId: input.ruleId ?? input.cwe,
+    severity,
+    reason: input.reason,
+    expiresAt: input.expiresAt,
+    nowMs: now.getTime(),
+  });
+
   if (violations.length > 0) {
     return {
       allowed: false,
@@ -90,6 +107,7 @@ export function evaluateSuppressionScope(
       violations,
       warnings,
       maxTtlDays,
+      validationReasons: validation.reasons,
     };
   }
 
@@ -107,6 +125,7 @@ export function evaluateSuppressionScope(
     violations,
     warnings,
     maxTtlDays,
+    validationReasons: validation.reasons,
   };
 }
 
