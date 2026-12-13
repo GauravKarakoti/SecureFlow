@@ -45,6 +45,16 @@ import {
   normalizeOwaspCategory,
   type OwaspCategoryId,
 } from "@/lib/owasp";
+import {
+  buildCursorPaginationPlan,
+  clampCursorLimit,
+  computeFilterSignature,
+  decodeFilterBoundCursor,
+  encodeFilterBoundCursor,
+  type CursorDecodeResult,
+  type CursorPaginationPlan,
+  type CursorPayload,
+} from "./cursor-filter";
 
 /**
  * Triage states a finding can be filtered by, and the ones that hide it from
@@ -466,10 +476,16 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
     result.cursorDir = query.cursorDir === "prev" ? "prev" : "next";
   }
   if (query.limit !== undefined) {
-    result.limit = query.limit !== null ? clampPageSize(query.limit) : null;
+    result.limit = query.limit !== null ? clampCursorLimit(query.limit, DEFAULT_PAGE_SIZE) : null;
   }
 
   return result;
+}
+
+export function planFindingsCursorPagination(
+  query: FindingsQuery = {},
+): CursorPaginationPlan {
+  return buildCursorPaginationPlan(normalizeFindingsQuery(query));
 }
 
 /** Prisma `orderBy` for a sort key. */
@@ -969,3 +985,15 @@ export function fromSearchParams(
  */
 export { isSeverity, isStoredSeverity };
 export type { Severity, StoredSeverity };
+export {
+  buildCursorPaginationPlan,
+  clampCursorLimit,
+  computeFilterSignature,
+  decodeFilterBoundCursor,
+  encodeFilterBoundCursor,
+};
+export type {
+  CursorDecodeResult,
+  CursorPaginationPlan,
+  CursorPayload,
+};
