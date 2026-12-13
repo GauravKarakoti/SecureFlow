@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyLicenseRisk,
+  classifySpdxLicense,
   evaluateLicenseCompatibility,
+  evaluateSbomDistributionCompatibility,
   normalizeSpdxLicenseAlias,
 } from "./spdx-license-policy";
 
@@ -38,5 +40,11 @@ describe("license-compatibility (#2745)", () => {
     expect(evaluateLicenseCompatibility("CUSTOM-PROPRIETARY", "proprietary").verdict).toBe(
       "warn",
     );
+    expect(classifySpdxLicense("Apache 2.0")).toBe("permissive");
+    const dist = evaluateSbomDistributionCompatibility(
+      [{ name: "foo", version: "1.0.0", ecosystem: "npm", license: "GPL-3.0-only" }],
+      "PROPRIETARY_BINARY",
+    );
+    expect(dist.compatibilityEvaluations[0].verdict).toBe("block");
   });
 });
