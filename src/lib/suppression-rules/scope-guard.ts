@@ -1,3 +1,10 @@
+export { validateSuppressionRule } from "./suppression-validator";
+export type {
+  SuppressionRejectionCode,
+  SuppressionValidationInput,
+  SuppressionValidationResult,
+} from "./suppression-validator";
+
 export type BlastRadiusLevel = "LOW" | "MEDIUM" | "HIGH" | "BLOCKED";
 
 export interface SuppressionRuleScopeInput {
