@@ -5,6 +5,17 @@
  * elapsed SLA ratios, breach escalation tiers, and portfolio SLA compliance summaries.
  */
 
+export {
+  calculateSlaPriority,
+  rankFindingsBySlaPriority,
+} from "./sla-priority-calculator";
+export type {
+  PrioritySlaSeverity,
+  SlaBreachStatus,
+  SlaPriorityInput,
+  SlaPriorityResult,
+} from "./sla-priority-calculator";
+
 export type SlaSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 
 export type SlaEscalationTier = "EXEMPT" | "ON_TRACK" | "AT_RISK" | "BREACHED" | "CRITICAL_BREACH";
