@@ -1,5 +1,16 @@
 import { severityRank } from "@/lib/severity";
 
+export {
+  compareScopedPolicyRules,
+  evaluatePolicyPrecedence,
+} from "./precedence-evaluator";
+export type {
+  PolicyPrecedenceDecision,
+  PolicyScopeLevel,
+  PrecedenceAction,
+  ScopedPolicyRule,
+} from "./precedence-evaluator";
+
 export type PolicyAction = "BLOCK" | "REVIEW" | "WARN" | "IGNORE";
 
 export interface PolicyRuleDescriptor {
