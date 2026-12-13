@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateSlaPriority,
+  evaluateFindingSla,
+  evaluatePortfolioSla,
   rankFindingsBySlaPriority,
 } from "./sla-escalation";
 
@@ -82,5 +84,29 @@ describe("sla-priority-calculator (#2760)", () => {
     );
 
     expect(ranked.map((r) => r.id)).toEqual(["f-breached", "f-ontrack", "f-exempt"]);
+
+    const single = evaluateFindingSla(
+      {
+        id: "f-breached",
+        severity: "CRITICAL",
+        status: "OPEN",
+        createdAt: "2026-12-08T00:00:00.000Z",
+      },
+      { now },
+    );
+    expect(single.priorityScore).toBeGreaterThanOrEqual(85);
+
+    const portfolio = evaluatePortfolioSla(
+      [
+        {
+          id: "f-breached",
+          severity: "CRITICAL",
+          status: "OPEN",
+          createdAt: "2026-12-08T00:00:00.000Z",
+        },
+      ],
+      { now },
+    );
+    expect(portfolio.prioritizedQueue?.[0].id).toBe("f-breached");
   });
 });
