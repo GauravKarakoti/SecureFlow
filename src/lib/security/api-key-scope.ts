@@ -1,8 +1,23 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import {
+  evaluateLeastPrivilegeScopes,
+  parseScopeToken,
+  type LeastPrivilegeAuditResult,
+  type ParsedScopeToken,
+} from "./scope-evaluator";
 
 /**
  * Constant-Time API Key Prefix Parser & Hierarchical RBAC Scope Evaluator (#2379)
  */
+
+export {
+  evaluateLeastPrivilegeScopes,
+  parseScopeToken,
+};
+export type {
+  LeastPrivilegeAuditResult,
+  ParsedScopeToken,
+};
 
 export type ApiKeyEnvironment = "live" | "test";
 
@@ -18,6 +33,7 @@ export interface ApiKeyVerificationResult {
   keyId?: string;
   environment?: ApiKeyEnvironment;
   reason?: "malformed_key" | "digest_mismatch" | "expired_key" | "insufficient_scope";
+  leastPrivilegeAudit?: LeastPrivilegeAuditResult;
 }
 
 const API_KEY_REGEX = /^sf_(live|test)_([a-zA-Z0-9]{6,24})_([a-zA-Z0-9]{16,128})$/;
@@ -56,20 +72,11 @@ export function hasHierarchicalScope(
 ): boolean {
   const req = requiredScope.trim().toLowerCase();
   if (!req) return true;
-  const [reqDomain, reqAction] = req.split(":");
-
-  for (const raw of grantedScopes) {
-    const scope = raw.trim().toLowerCase();
-    if (!scope) continue;
-    if (scope === "*" || scope === "admin:*") return true;
-    if (scope === req) return true;
-
-    const [dom, act] = scope.split(":");
-    if (dom === reqDomain && act === "*") return true;
-    if (dom === reqDomain && act === "write" && reqAction === "read") return true;
-  }
-
-  return false;
+  return evaluateLeastPrivilegeScopes({
+    grantedScopes,
+    requiredScopes: [req],
+    allowWildcards: true,
+  }).allowed;
 }
 
 /**
@@ -82,6 +89,7 @@ export function verifyApiKeyWithScope(input: {
   requiredScope: string;
   expiresAt?: Date | string | null;
   now?: Date;
+  includeAudit?: boolean;
 }): ApiKeyVerificationResult {
   const parsed = parsePrefixedApiKey(input.rawKey);
   if (!parsed) {
@@ -106,9 +114,19 @@ export function verifyApiKeyWithScope(input: {
     return { authorized: false, reason: "insufficient_scope" };
   }
 
-  return {
+  const result: ApiKeyVerificationResult = {
     authorized: true,
     keyId: parsed.keyId,
     environment: parsed.environment,
   };
+
+  if (input.includeAudit && input.requiredScope.trim()) {
+    result.leastPrivilegeAudit = evaluateLeastPrivilegeScopes({
+      grantedScopes: input.grantedScopes,
+      requiredScopes: [input.requiredScope],
+      allowWildcards: true,
+    });
+  }
+
+  return result;
 }
