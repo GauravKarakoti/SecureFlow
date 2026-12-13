@@ -86,6 +86,19 @@ export function isolateBaselineRegressions<T extends SnapshotFinding = SnapshotF
     ? null
     : `Detected ${criticalOrHighNew.length} new CRITICAL/HIGH regression(s) beyond baseline.`;
 
+  const sortStable = (arr: T[]) =>
+    arr.sort(
+      (a, b) =>
+        resolveFindingIdentityKey(a).localeCompare(resolveFindingIdentityKey(b)) ||
+        a.severity.localeCompare(b.severity) ||
+        a.fileLocation.localeCompare(b.fileLocation) ||
+        (a.lineStart ?? 0) - (b.lineStart ?? 0),
+    );
+
+  sortStable(newRegressions);
+  sortStable(persistingBaseline);
+  sortStable(resolvedFindings);
+
   return {
     newRegressions,
     persistingBaseline,

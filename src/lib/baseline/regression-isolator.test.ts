@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  evaluateBaselineDiff,
   isolateBaselineRegressions,
   resolveFindingIdentityKey,
   type SnapshotFinding,
@@ -76,5 +77,19 @@ describe("regression-isolator (#2763)", () => {
     );
     expect(res.gatePassed).toBe(true);
     expect(res.blockReason).toBeNull();
+
+    const diff = evaluateBaselineDiff(
+      [],
+      [
+        {
+          fingerprint: "fp-crit",
+          type: "SQLi",
+          severity: "CRITICAL",
+          fileLocation: "src/db.ts",
+        },
+      ],
+    );
+    expect(diff.regressionIsolation?.gatePassed).toBe(false);
+    expect(diff.regressionIsolation?.newRegressions).toHaveLength(1);
   });
 });
