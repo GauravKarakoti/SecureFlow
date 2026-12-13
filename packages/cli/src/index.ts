@@ -1321,7 +1321,7 @@ Description:
     throw err;
   }
 
-  if (!noCache && newlyAnalyzed.length > 0) {
+  if (!noCache && !ignoreSuppressions && newlyAnalyzed.length > 0) {
     for (const item of newlyAnalyzed) {
       const fileAiFindings = aiFindings.filter((f) => f.fileLocation === item.filePath);
       setCacheEntry({
@@ -1330,6 +1330,9 @@ Description:
         result: item.result,
         aiFindings: fileAiFindings,
         cacheDir: customCacheDir,
+        ignoreSuppressions,
+        customRules: customRules.length > 0 ? customRules : undefined,
+        customIgnores,
       });
     }
   }
