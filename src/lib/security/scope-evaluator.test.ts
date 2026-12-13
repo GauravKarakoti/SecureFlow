@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   evaluateLeastPrivilegeScopes,
+  hashApiKeySecret,
   parseScopeToken,
+  verifyApiKeyWithScope,
 } from "./api-key-scope";
 
 describe("scope-evaluator (#2764)", () => {
@@ -42,5 +44,16 @@ describe("scope-evaluator (#2764)", () => {
     expect(missingAndExcess.allowed).toBe(false);
     expect(missingAndExcess.missingScopes).toEqual(["scans:write"]);
     expect(missingAndExcess.excessScopes).toEqual(["reports:read"]);
+
+    const secret = "abcdefghijklmnop123456";
+    const verified = verifyApiKeyWithScope({
+      rawKey: `sf_live_key123_${secret}`,
+      expectedDigestHex: hashApiKeySecret(secret),
+      grantedScopes: ["admin:*"],
+      requiredScope: "scans:read",
+      includeAudit: true,
+    });
+    expect(verified.authorized).toBe(true);
+    expect(verified.leastPrivilegeAudit?.overPrivilegedWildcards).toEqual(["admin:*"]);
   });
 });
