@@ -6,6 +6,7 @@ import {
   decodeFilterBoundCursor,
   encodeFilterBoundCursor,
   normalizeFindingsQuery,
+  planFindingsCursorPagination,
 } from "./query";
 
 describe("findings cursor-filter (#2695)", () => {
@@ -80,5 +81,13 @@ describe("findings cursor-filter (#2695)", () => {
     expect(stalePlan.cursorStatus).toBe("filter_mismatch");
     expect(stalePlan.cursor).toBeNull();
     expect(stalePlan.query.cursor).toBeNull();
+
+    const endToEnd = planFindingsCursorPagination({
+      severity: ["CRITICAL"],
+      cursor,
+      limit: 250,
+    });
+    expect(endToEnd.cursorStatus).toBe("valid");
+    expect(endToEnd.limit).toBe(100);
   });
 });
