@@ -255,6 +255,8 @@ export interface ScanFilesInPoolOptions {
   readStagedContent?: ((filePath: string) => string | null) | undefined;
   getStagedDiffLineNumbers?:
     ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined;
+  getSinceDiffLineNumbers?:
+    ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined;
   onProgress?: ((current: number, total: number, filePath: string) => void) | undefined;
   onNotice?: ((message: string) => void) | undefined;
   onError?: ((filePath: string, error: Error) => void) | undefined;
@@ -299,6 +301,32 @@ function applyStagedDiffFilter(
   };
 }
 
+function applyDiffLineFilter(
+  result: FileScanResult,
+  filePath: string,
+  repoRoot: string | undefined,
+  getDiffLineNumbers:
+    ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined,
+  requireNonEmptyLines: boolean,
+): FileScanResult {
+  if (!getDiffLineNumbers) {
+    return result;
+  }
+  const diffLines = getDiffLineNumbers(filePath, repoRoot);
+  if (!diffLines || (requireNonEmptyLines && diffLines.size === 0)) {
+    return result;
+  }
+  return {
+    ...result,
+    violations: result.violations.filter((v) => diffLines.has(v.line)),
+    ...(result.suppressedViolations
+      ? {
+          suppressedViolations: result.suppressedViolations.filter((v) => diffLines.has(v.line)),
+        }
+      : {}),
+  };
+}
+
 /**
  * Scan a list of files concurrently using a worker pool.
  * Guarantees strictly deterministic output ordering matching filesToScan order.
@@ -321,6 +349,7 @@ export async function scanFilesInPool(
     loadedBaseline,
     readStagedContent,
     getStagedDiffLineNumbers,
+    getSinceDiffLineNumbers,
     onProgress,
     onNotice,
     onError,
@@ -350,6 +379,16 @@ export async function scanFilesInPool(
     elapsedMs: number;
     baselineSuppressed: number;
   }
+
+  const filterResultToDiffLines = (filePath: string, result: FileScanResult): FileScanResult => {
+    if (isStagedMode) {
+      return applyDiffLineFilter(result, filePath, repoRoot, getStagedDiffLineNumbers, true);
+    }
+    if (isSinceMode) {
+      return applyDiffLineFilter(result, filePath, repoRoot, getSinceDiffLineNumbers, false);
+    }
+    return result;
+  };
 
   // Pre-allocate slots to maintain deterministic input order
   const slots: ProcessedSlot[] = new Array(total);
@@ -455,18 +494,14 @@ export async function scanFilesInPool(
 
     if (cached) {
       const elapsedMs = performance.now() - startFileTime;
-      let result: FileScanResult = {
+      const result: FileScanResult = {
         ...cached.result,
         path: filePath,
       };
 
-      if (isStagedMode) {
-        result = applyStagedDiffFilter(result, filePath, repoRoot, getStagedDiffLineNumbers);
-      }
-
-      let effectiveResult = result;
+      let effectiveResult = filterResultToDiffLines(filePath, result);
       if (loadedBaseline) {
-        const filtered = filterResultsWithBaseline([result], loadedBaseline);
+        const filtered = filterResultsWithBaseline([effectiveResult], loadedBaseline);
         effectiveResult = filtered.results[0]!;
         baselineSuppressed = filtered.suppressedCount;
       }
@@ -499,16 +534,7 @@ export async function scanFilesInPool(
       const rawResult = await pool.runTask(task);
 
       const elapsedMs = performance.now() - startFileTime;
-      let effectiveResult = rawResult;
-
-      if (isStagedMode) {
-        effectiveResult = applyStagedDiffFilter(
-          effectiveResult,
-          filePath,
-          repoRoot,
-          getStagedDiffLineNumbers,
-        );
-      }
+      let effectiveResult = filterResultToDiffLines(filePath, rawResult);
 
       if (loadedBaseline) {
         const filtered = filterResultsWithBaseline([effectiveResult], loadedBaseline);
