@@ -303,6 +303,7 @@ model ScanResult {
   headSha        String?
   gateConfig     Json?
   hunkHashes     Json?
+  reusedFromCache Boolean       @default(false)
   riskScore        Int
   policyDecision   PolicyDecision @default(REVIEW)
   scanType         String         @default("PR")

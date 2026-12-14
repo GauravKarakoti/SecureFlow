@@ -19,6 +19,7 @@ import { TimeAgo } from "@/components/time-ago";
 import { ScanComparisonView, type ScanOption } from "@/components/scans/scan-comparison-view";
 import { compareScans, type ComparableScanInput } from "@/lib/scans/comparison";
 import { computeScanDurationMs, formatScanDuration, formatTokenCount } from "@/lib/scans/telemetry";
+import { extractScanCacheStatus } from "@/lib/scans/cache-status";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +81,7 @@ export default async function ScanDetailPage({ params }: { params: Promise<{ id:
 
   const pr = scan.pullRequest;
   const allPrScans = pr.scans;
+  const cacheInfo = extractScanCacheStatus(scan);
   const resolvedDurationMs =
     typeof (scan as any).durationMs === "number"
       ? (scan as any).durationMs
@@ -159,6 +161,15 @@ export default async function ScanDetailPage({ params }: { params: Promise<{ id:
                 {isGateConfigPartial(scan.gateConfig) && (
                   <Badge variant="outline" className="border-amber-500/40 text-amber-300">
                     Partial Scan
+                  </Badge>
+                )}
+                {cacheInfo.reusedFromCache && (
+                  <Badge
+                    variant="outline"
+                    data-testid="scan-cached-badge"
+                    className="border-sky-500/40 text-sky-400 bg-sky-500/10"
+                  >
+                    Cached result
                   </Badge>
                 )}
               </div>

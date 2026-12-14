@@ -44,6 +44,7 @@ import {
   normalizeTokenUsageFields,
   type RawTokenUsageInput,
 } from "@/lib/scans/telemetry";
+import { attachScanCacheMetadata, type ScanCacheStatsSummary } from "@/lib/scans/cache-status";
 
 /** The `PolicyDecision` members, mirroring `prisma/schema.prisma`. */
 export type StoredPolicyDecision = "PASS" | "REVIEW" | "BLOCK";
@@ -287,6 +288,7 @@ export interface ScanResultCreateData {
   headSha?: string;
   gateConfig?: object;
   hunkHashes?: unknown;
+  reusedFromCache?: boolean;
   riskScore: number;
   policyDecision: StoredPolicyDecision;
   scanType?: string;
@@ -322,6 +324,8 @@ export function scanResultCreateData(args: {
   headSha?: string;
   gateConfig?: object;
   hunkHashes?: unknown;
+  reusedFromCache?: boolean;
+  cacheStats?: ScanCacheStatsSummary | null;
   decision: unknown;
   scoredFindings: readonly EnrichedScanFinding[];
   findingsToPersist: readonly EnrichedScanFinding[];
@@ -337,12 +341,20 @@ export function scanResultCreateData(args: {
       ? Math.round(args.durationMs)
       : computeScanDurationMs(args.startedAt, args.completedAt);
   const usage = normalizeTokenUsageFields(args.tokenUsage);
+  const gateConfig =
+    args.reusedFromCache !== undefined
+      ? attachScanCacheMetadata(args.gateConfig, {
+          reusedFromCache: args.reusedFromCache,
+          cacheStats: args.cacheStats,
+        })
+      : args.gateConfig;
 
   return {
     pullRequestId: args.pullRequestId,
     ...(args.headSha ? { headSha: args.headSha } : {}),
-    ...(args.gateConfig ? { gateConfig: args.gateConfig } : {}),
+    ...(gateConfig ? { gateConfig } : {}),
     ...(args.hunkHashes !== undefined ? { hunkHashes: args.hunkHashes } : {}),
+    ...(args.reusedFromCache !== undefined ? { reusedFromCache: args.reusedFromCache } : {}),
     riskScore: storedRiskScore(args.scoredFindings),
     policyDecision: storedPolicyDecision(args.decision),
     ...(args.scanType ? { scanType: args.scanType } : {}),

@@ -931,9 +931,12 @@ export async function processScanJob(
         await Promise.all(hunkWrites);
       }
 
-      await setCachedScan(cacheKey, allFindings).catch((err) => {
-        log.warn("[ScanEngine] Failed to save findings to scan cache", { error: err });
-      });
+      const anyFileTimedOut = filesToScan.some((f) => !scannedFilenames.has(f.filename));
+      if (!budgetExceeded && !anyFileTimedOut) {
+        await setCachedScan(cacheKey, allFindings).catch((err) => {
+          log.warn("[ScanEngine] Failed to save findings to scan cache", { error: err });
+        });
+      }
     }
   }
 
@@ -1645,6 +1648,11 @@ export async function processScanJob(
 
       const checkNoticeParts: string[] = [];
       if (gateSummary) checkNoticeParts.push(gateSummary);
+      if (reusedFromCache) {
+        checkNoticeParts.push(
+          "♻️ Cached scan result reused (identical diff and active policy set).",
+        );
+      }
       if (allSkippedFiles.length > 0) {
         checkNoticeParts.push(
           `⚠️ ${allSkippedFiles.length} file(s) were not scanned (oversized or scan deadline exceeded).`,
@@ -1942,6 +1950,8 @@ export async function processScanJob(
           headSha,
           gateConfig: scanGateConfig,
           hunkHashes: hunkHashes.length > 0 ? hunkHashes : undefined,
+          reusedFromCache,
+          cacheStats,
           decision,
           scoredFindings: activeFindings,
           findingsToPersist,

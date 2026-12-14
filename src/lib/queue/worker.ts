@@ -1,5 +1,6 @@
 import { Worker, Job, DelayedError } from "bullmq";
 import { withSpan, extractTraceContext, type Context } from "@/lib/tracing";
+import { attachScanCacheMetadata } from "@/lib/scans/cache-status";
 import {
   postScanCheckRun,
   postScanErrorCheckRun,
@@ -1704,13 +1705,17 @@ export async function runPullRequestScan({
     }
 
     const gateSummary = formatGateSummaryLine(gateConfig);
+    const cacheNotice = scanResult.reusedFromCache
+      ? "♻️ Cached scan result reused (identical diff and active policy set)."
+      : undefined;
     const yamlWarningNotice =
       scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
         ? "⚠️ Invalid `.secureflow.yml` configuration on the base branch; fell back to dashboard policies."
         : undefined;
     const combinedNotice =
-      [gateSummary, yamlWarningNotice, budgetNotice, coverageNotice].filter(Boolean).join("\n\n") ||
-      undefined;
+      [gateSummary, cacheNotice, yamlWarningNotice, budgetNotice, coverageNotice]
+        .filter(Boolean)
+        .join("\n\n") || undefined;
     const analyzedFilesCount = scanResult.scannedFiles ?? fileChanges.length;
     const zeroReason =
       scanResult.zeroScanReason ||
@@ -2172,20 +2177,26 @@ export async function runPullRequestScan({
             postingMs,
             totalMs: Math.max(0, Date.now() - scanPipelineStartedAt),
           };
-          const scanGateConfig = isPartialScan
-            ? {
-                ...gateConfig,
-                isPartialScan: true,
-                isPartial: true,
-                skippedFiles: workerSkippedFiles.map((f: any) =>
-                  typeof f === "string" ? f : f.filename,
-                ),
-                stageTimings,
-              }
-            : {
-                ...gateConfig,
-                stageTimings,
-              };
+          const scanGateConfig = attachScanCacheMetadata(
+            isPartialScan
+              ? {
+                  ...gateConfig,
+                  isPartialScan: true,
+                  isPartial: true,
+                  skippedFiles: workerSkippedFiles.map((f: any) =>
+                    typeof f === "string" ? f : f.filename,
+                  ),
+                  stageTimings,
+                }
+              : {
+                  ...gateConfig,
+                  stageTimings,
+                },
+            {
+              reusedFromCache: Boolean(scanResult.reusedFromCache),
+              cacheStats: (scanResult as any).cacheStats,
+            },
+          );
 
           assertExecution();
           const scanCompletedAt = new Date();
@@ -2198,6 +2209,7 @@ export async function runPullRequestScan({
               pullRequestId: dbPr.id,
               headSha: pullRequest.head?.sha,
               gateConfig: scanGateConfig,
+              reusedFromCache: Boolean(scanResult.reusedFromCache),
               ...((scanResult as any).hunkHashes && (scanResult as any).hunkHashes.length > 0
                 ? { hunkHashes: (scanResult as any).hunkHashes }
                 : {}),
