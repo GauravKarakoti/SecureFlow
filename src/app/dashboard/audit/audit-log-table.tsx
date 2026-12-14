@@ -38,6 +38,7 @@ import {
   type UserAuditLogResult,
 } from "@/lib/actions/audit";
 import type { UserAuditLogRow } from "@/lib/audit/export-limits";
+import { parseAuditDateBoundary } from "@/lib/audit/query";
 import {
   CURSOR_PAGE_SIZE_OPTIONS,
   DEFAULT_CURSOR_PAGE_SIZE,
@@ -58,6 +59,7 @@ const MERGED_CRITICAL_ACTION = "MERGED_WITH_CRITICAL_FINDINGS";
 export interface AuditLogInitialFilters {
   search?: string;
   action?: string;
+  actor?: string;
   decision?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -73,6 +75,7 @@ export function buildAuditExportHref(
   filters: {
     search?: string;
     action?: string;
+    actor?: string;
     decision?: string;
     dateFrom?: string;
     dateTo?: string;
@@ -90,6 +93,7 @@ export function buildAuditExportHref(
   } else if (filters.action && filters.action !== ALL) {
     params.set("action", filters.action);
   }
+  if (filters.actor && filters.actor !== ALL) params.set("actor", filters.actor);
   if (filters.decision && filters.decision !== ALL) params.set("decision", filters.decision);
   if (filters.dateFrom) params.set("from", filters.dateFrom);
   if (filters.dateTo) params.set("to", filters.dateTo);
@@ -102,12 +106,14 @@ export function buildAuditExportHref(
 export default function AuditLogTable({
   initialResult,
   actions,
+  actors = [],
   decisions,
   ownName,
   initialFilters,
 }: {
   initialResult: UserAuditLogResult;
   actions: string[];
+  actors?: string[];
   decisions: string[];
   ownName: string;
   initialFilters?: AuditLogInitialFilters;
@@ -125,6 +131,7 @@ export default function AuditLogTable({
 
   const [search, setSearch] = useState(initialFilters?.search ?? "");
   const [actionFilter, setActionFilter] = useState(initialFilters?.action ?? ALL);
+  const [actorFilter, setActorFilter] = useState(initialFilters?.actor ?? ALL);
   const [decisionFilter, setDecisionFilter] = useState(initialFilters?.decision ?? ALL);
   const [dateFrom, setDateFrom] = useState(initialFilters?.dateFrom ?? "");
   const [dateTo, setDateTo] = useState(initialFilters?.dateTo ?? "");
@@ -147,6 +154,7 @@ export default function AuditLogTable({
   const hasFilters =
     search.trim() !== "" ||
     actionFilter !== ALL ||
+    actorFilter !== ALL ||
     decisionFilter !== ALL ||
     dateFrom !== "" ||
     dateTo !== "" ||
@@ -154,11 +162,26 @@ export default function AuditLogTable({
     mergedCriticalOnly ||
     sort !== "newest";
 
-  const displayUser = (log: UserAuditLogRow) => (log.userId ? ownName : "System");
+  const displayUser = (log: UserAuditLogRow) => log.actor || (log.userId ? ownName : "System");
+
+  const actorOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of actors) {
+      if (a && a.trim()) set.add(a.trim());
+    }
+    for (const log of result.logs) {
+      if (log.actor && log.actor.trim()) set.add(log.actor.trim());
+    }
+    if (actorFilter !== ALL && actorFilter.trim()) {
+      set.add(actorFilter.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [actors, result.logs, actorFilter]);
 
   const syncUrl = (overrides: {
     search?: string;
     action?: string;
+    actor?: string;
     decision?: string;
     dateFrom?: string;
     dateTo?: string;
@@ -171,6 +194,7 @@ export default function AuditLogTable({
   }) => {
     const nextSearch = overrides.search !== undefined ? overrides.search : search;
     const nextAction = overrides.action !== undefined ? overrides.action : actionFilter;
+    const nextActor = overrides.actor !== undefined ? overrides.actor : actorFilter;
     const nextDecision = overrides.decision !== undefined ? overrides.decision : decisionFilter;
     const nextFrom = overrides.dateFrom !== undefined ? overrides.dateFrom : dateFrom;
     const nextTo = overrides.dateTo !== undefined ? overrides.dateTo : dateTo;
@@ -192,6 +216,7 @@ export default function AuditLogTable({
 
     setOrDelete("q", nextSearch.trim() || undefined);
     setOrDelete("action", nextAction !== ALL ? nextAction : undefined);
+    setOrDelete("actor", nextActor !== ALL ? nextActor : undefined);
     setOrDelete("decision", nextDecision !== ALL ? nextDecision : undefined);
     setOrDelete("from", nextFrom || undefined);
     setOrDelete("to", nextTo || undefined);
@@ -219,6 +244,7 @@ export default function AuditLogTable({
   const clearFilters = () => {
     setSearch("");
     setActionFilter(ALL);
+    setActorFilter(ALL);
     setDecisionFilter(ALL);
     setDateFrom("");
     setDateTo("");
@@ -231,6 +257,7 @@ export default function AuditLogTable({
     syncUrl({
       search: "",
       action: ALL,
+      actor: ALL,
       decision: ALL,
       dateFrom: "",
       dateTo: "",
@@ -248,6 +275,7 @@ export default function AuditLogTable({
         {
           search,
           action: actionFilter,
+          actor: actorFilter,
           decision: decisionFilter,
           dateFrom,
           dateTo,
@@ -257,7 +285,17 @@ export default function AuditLogTable({
         },
         "csv",
       ),
-    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, mergedCriticalOnly, sort],
+    [
+      search,
+      actionFilter,
+      actorFilter,
+      decisionFilter,
+      dateFrom,
+      dateTo,
+      armoriqOnly,
+      mergedCriticalOnly,
+      sort,
+    ],
   );
 
   const jsonExportHref = useMemo(
@@ -266,6 +304,7 @@ export default function AuditLogTable({
         {
           search,
           action: actionFilter,
+          actor: actorFilter,
           decision: decisionFilter,
           dateFrom,
           dateTo,
@@ -275,7 +314,17 @@ export default function AuditLogTable({
         },
         "json",
       ),
-    [search, actionFilter, decisionFilter, dateFrom, dateTo, armoriqOnly, mergedCriticalOnly, sort],
+    [
+      search,
+      actionFilter,
+      actorFilter,
+      decisionFilter,
+      dateFrom,
+      dateTo,
+      armoriqOnly,
+      mergedCriticalOnly,
+      sort,
+    ],
   );
 
   const exportLogs = async (
@@ -285,11 +334,12 @@ export default function AuditLogTable({
     try {
       const result = await getUserAuditLogsForExport({
         action: actionFilter === ALL ? undefined : actionFilter,
+        actor: actorFilter === ALL ? undefined : actorFilter,
         decision: decisionFilter === ALL ? undefined : decisionFilter,
         search: search.trim() ? search.trim() : undefined,
         ...(mergedCriticalOnly ? { mergedCriticalOnly: true } : {}),
-        startDate: dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined,
-        endDate: dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined,
+        startDate: parseAuditDateBoundary(dateFrom || undefined, false),
+        endDate: parseAuditDateBoundary(dateTo || undefined, true),
       });
 
       if (!result.rows.length) {
@@ -539,11 +589,12 @@ export default function AuditLogTable({
 
         const res = await getUserAuditLogs({
           action: actionFilter === ALL ? undefined : actionFilter,
+          actor: actorFilter === ALL ? undefined : actorFilter,
           decision: decisionFilter === ALL ? undefined : decisionFilter,
           search: search.trim() ? search.trim() : undefined,
           ...(mergedCriticalOnly ? { mergedCriticalOnly: true } : {}),
-          startDate: dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined,
-          endDate: dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined,
+          startDate: parseAuditDateBoundary(dateFrom || undefined, false),
+          endDate: parseAuditDateBoundary(dateTo || undefined, true),
           sort,
           cursor,
           cursorDir,
@@ -563,6 +614,7 @@ export default function AuditLogTable({
   }, [
     search,
     actionFilter,
+    actorFilter,
     decisionFilter,
     dateFrom,
     dateTo,
@@ -575,6 +627,68 @@ export default function AuditLogTable({
     page,
   ]);
 
+  const activeFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (actorFilter !== ALL) parts.push(`Actor: ${actorFilter}`);
+    if (mergedCriticalOnly) parts.push("Merged w/ Critical");
+    else if (actionFilter !== ALL) parts.push(`Action: ${actionFilter}`);
+    if (decisionFilter !== ALL) parts.push(`Decision: ${decisionFilter}`);
+    if (dateFrom) parts.push(`From: ${dateFrom}`);
+    if (dateTo) parts.push(`To: ${dateTo}`);
+    if (search.trim()) parts.push(`Search: "${search.trim()}"`);
+    if (armoriqOnly) parts.push("ArmorIQ only");
+    if (sort === "oldest") parts.push("Oldest first");
+    return parts;
+  }, [
+    actorFilter,
+    mergedCriticalOnly,
+    actionFilter,
+    decisionFilter,
+    dateFrom,
+    dateTo,
+    search,
+    armoriqOnly,
+    sort,
+  ]);
+
+  const renderEmptyState = () => (
+    <div className="flex flex-col items-center justify-center gap-2 text-center">
+      <History className="w-8 h-8 opacity-40" aria-hidden="true" />
+      <p className="text-sm font-medium text-foreground">
+        {hasFilters ? "No audit logs match your filters." : "No audit events recorded yet."}
+      </p>
+      <p className="text-xs text-muted-foreground max-w-md">
+        {hasFilters
+          ? "Try widening your date range, adjusting your search query, or clearing active filters."
+          : "Security scans, policy updates, and enforcement actions will appear here once recorded."}
+      </p>
+      {hasFilters && activeFilterSummary.length > 0 && (
+        <div
+          className="flex flex-wrap items-center justify-center gap-1.5 pt-1"
+          aria-label="Active audit filters"
+        >
+          {activeFilterSummary.map((item) => (
+            <Badge key={item} variant="secondary" className="text-[11px] font-mono">
+              {item}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {hasFilters && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={clearFilters}
+          className="mt-2 min-h-[36px] gap-1.5"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+          Clear filters
+        </Button>
+      )}
+    </div>
+  );
+
   const { logs, total, totalIsApproximate, totalPages } = result;
   const safePage = Math.min(page, totalPages);
   const previousDisabled = isLoading || (armoriqOnly ? safePage === 1 : !result.hasPreviousPage);
@@ -585,6 +699,29 @@ export default function AuditLogTable({
       {/* Toolbar */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={actorFilter}
+            onValueChange={(v) => {
+              setActorFilter(v);
+              resetCursorAndSync({ actor: v });
+            }}
+          >
+            <SelectTrigger
+              aria-label="Filter audit logs by actor"
+              className="w-full sm:w-[160px] min-h-[44px]"
+            >
+              <SelectValue placeholder="All Actors" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All Actors</SelectItem>
+              {actorOptions.map((a) => (
+                <SelectItem key={a} value={a}>
+                  {a}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
           <Select
             value={actionFilter}
             onValueChange={(v) => {
@@ -781,7 +918,7 @@ export default function AuditLogTable({
           />
           <Input
             type="text"
-            placeholder="Search action, resource, or decision..."
+            placeholder="Search action, actor, resource, or decision..."
             aria-label="Search audit logs"
             value={search}
             onChange={(e) => {
@@ -825,8 +962,7 @@ export default function AuditLogTable({
             {logs.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="py-12 text-center text-muted-foreground">
-                  <History className="w-8 h-8 mx-auto mb-2 opacity-40" aria-hidden="true" />
-                  No audit logs match your filters.
+                  {renderEmptyState()}
                 </TableCell>
               </TableRow>
             ) : (
@@ -1220,8 +1356,7 @@ export default function AuditLogTable({
       >
         {logs.length === 0 ? (
           <div className="rounded-xl border border-foreground/10 p-8 text-center text-muted-foreground bg-foreground/[0.02]">
-            <History className="w-8 h-8 mx-auto mb-2 opacity-40" aria-hidden="true" />
-            No audit logs match your filters.
+            {renderEmptyState()}
           </div>
         ) : (
           logs.map((log) => {

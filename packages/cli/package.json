@@ -1,6 +1,6 @@
 {
   "name": "secureflow-cli",
-  "version": "3.27.0",
+  "version": "3.29.0",
   "description": "Pre-commit secret logging detector for secure development workflows",
   "main": "./dist/index.js",
   "bin": {
@@ -24,6 +24,7 @@
     "prepare": "npm run build",
     "publish": "npm publish",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:e2e": "vitest run src/e2e.test.ts",
     "test:watch": "vitest"
   },

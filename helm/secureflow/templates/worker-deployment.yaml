@@ -61,8 +61,15 @@ spec:
                 name: {{ include "secureflow.configMapName" . }}
             - secretRef:
                 name: {{ include "secureflow.secretName" . }}
-          {{- if and .Values.worker.localInference .Values.worker.localInference.enabled }}
+          {{- $hasPgExt := and (not .Values.postgresql.enabled) .Values.postgresql.external.existingSecret }}
+          {{- $hasRedisExt := and (not .Values.redis.enabled) .Values.redis.external.existingSecret }}
+          {{- $hasLocalInf := and .Values.worker.localInference .Values.worker.localInference.enabled }}
+          {{- if or $hasPgExt $hasRedisExt $hasLocalInf }}
           env:
+            {{- if or $hasPgExt $hasRedisExt }}
+            {{- include "secureflow.externalSecretEnvOverrides" . | nindent 12 }}
+            {{- end }}
+            {{- if $hasLocalInf }}
             - name: LOCAL_AI_URL
               value: {{ .Values.worker.localInference.url | quote }}
             - name: LOCAL_AI_MODEL
@@ -75,6 +82,7 @@ spec:
               value: {{ .Values.worker.localInference.vramConcurrencyThreshold | quote }}
             - name: LOCAL_AI_MAX_QUEUE_WAIT_MS
               value: {{ .Values.worker.localInference.maxQueueWaitMs | quote }}
+            {{- end }}
           {{- end }}
           {{- with .Values.worker.livenessProbe }}
           livenessProbe:

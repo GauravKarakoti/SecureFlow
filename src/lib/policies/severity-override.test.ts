@@ -148,4 +148,76 @@ describe("Policy Severity Overrides, Blocking & Counts (#2603)", () => {
     expect(engine.evaluateFindings(overridden, DEFAULT_GATE_CONFIG)).toBe("BLOCKED");
     expect(countBySeverity(overridden).CRITICAL).toBe(1);
   });
+
+  it("leaves empty findings, wildcard-only conditions, and non-matching findings untouched", () => {
+    expect(applyPolicySeverityOverrides([], [])).toEqual([]);
+
+    const unrelatedFinding = [
+      {
+        type: "CodeQuality",
+        severity: "LOW" as const,
+        title: "Unused local variable",
+        description: "Remove dead assignment in helper function",
+        fileLocation: "src/helper.ts",
+      },
+    ];
+
+    // Active overridden policies across built-ins and wildcards must NOT match unrelated findings
+    const unchanged = applyPolicySeverityOverrides(unrelatedFinding, [
+      {
+        id: "builtin-sqli",
+        name: "Enforce Parameterized Queries",
+        defaultSeverity: "HIGH",
+        severityOverride: "CRITICAL",
+        severity: "CRITICAL",
+        rules: { conditions: ["*", "*/*", "zq"] },
+      },
+      {
+        id: "builtin-xss",
+        name: "Prevent PII Logging",
+        defaultSeverity: "HIGH",
+        severityOverride: "CRITICAL",
+        severity: "CRITICAL",
+        rules: null,
+      },
+    ]);
+
+    expect(unchanged[0]?.severity).toBe("LOW");
+    expect(unchanged[0]?.matchedPolicyName).toBeUndefined();
+  });
+
+  it("matches by policyId attribution, multi-part condition tokens, and highest severity precedence", () => {
+    const finding = [
+      {
+        type: "Vulnerability",
+        severity: "MEDIUM" as const,
+        title: "Template injection in email renderer",
+        description: "Unsanitized user input passed to HTML template renderer",
+        policyId: "policy-123",
+        matchedSignatures: ["xss/template/render"],
+      },
+    ];
+
+    const matched = applyPolicySeverityOverrides(finding, [
+      {
+        id: "policy-other",
+        name: "XSS Guard",
+        defaultSeverity: "MEDIUM",
+        severityOverride: "HIGH",
+        severity: "HIGH",
+        rules: { conditions: ["template/*render*"] },
+      },
+      {
+        id: "policy-123",
+        name: "Strict Template Policy",
+        defaultSeverity: "MEDIUM",
+        severity: "CRITICAL", // implicit override via defaultSeverity !== severity
+        rules: { conditions: [] },
+      },
+    ]);
+
+    expect(matched[0]?.severity).toBe("CRITICAL");
+    expect(matched[0]?.matchedPolicyId).toBe("policy-123");
+    expect(matched[0]?.matchedPolicyName).toBe("Strict Template Policy");
+  });
 });

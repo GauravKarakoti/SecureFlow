@@ -75,8 +75,7 @@ const RULES: readonly MaskRule[] = [
     id: "internal-domain-url",
     pattern:
       /(https?:\/\/)(?:[a-zA-Z0-9-]+\.)*(?:internal|local|corp|private|lan|cluster\.local)(?::\d+)?(\/[^\s"']*)?/gi,
-    replace: (_m, scheme, _domain, path) =>
-      `${scheme}[REDACTED_BY_THE_PROFESSOR:INTERNAL_URL]${path || ""}`,
+    replace: (_m, scheme, path) => `${scheme}[REDACTED_BY_THE_PROFESSOR:INTERNAL_URL]${path || ""}`,
   },
   {
     id: "url-userinfo",

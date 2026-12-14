@@ -1,10 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { GET as exportHandler } from "../export/route";
 import { POST as previewHandler } from "./preview/route";
 import { POST as importHandler } from "./route";
 import { NextRequest } from "next/server";
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENCY_REPLAYED_HEADER,
+  IDEMPOTENCY_TTL_MS,
+  clearIdempotencyMemoryStore,
+} from "@/lib/idempotency/idempotency-store";
 
 vi.mock("@/auth", () => ({
   auth: vi.fn(),
@@ -43,6 +49,11 @@ vi.mock("@/lib/policies/policy-cache", () => ({
 describe("Policies Export and Import API Routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearIdempotencyMemoryStore();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe("GET /api/policies/export", () => {
@@ -231,6 +242,96 @@ describe("Policies Export and Import API Routes", () => {
         },
       });
       expect(mockAuditCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it("replays import response without duplicate policies on Idempotency-Key retry, returns 422 on mismatch, and resets on expiry (#2651)", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-11T00:00:00.000Z"));
+      vi.mocked(auth).mockResolvedValue({ user: { id: "user-1" } } as any);
+      mockFindManyTemplates.mockResolvedValue([
+        {
+          id: "tpl-existing",
+          name: "Brand New Policy",
+          description: "Existing",
+          severity: "HIGH",
+          action: "REVIEW REQUIRED",
+          rules: [],
+          complianceTags: [],
+          isDefault: true,
+        },
+      ]);
+      mockCreateTemplate.mockResolvedValue({ id: "tpl-created-renamed" });
+
+      const payload = {
+        version: "1.0",
+        policies: [
+          {
+            name: "Brand New Policy",
+            description: "Created via import",
+            severity: "HIGH",
+            enabled: true,
+          },
+        ],
+      };
+
+      const first = await importHandler(
+        new NextRequest("http://localhost:3000/api/policies/import?conflictStrategy=rename", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            [IDEMPOTENCY_KEY_HEADER]: "policy-import-key-1",
+          },
+          body: JSON.stringify(payload),
+        }),
+      );
+      expect(first.status).toBe(200);
+      const firstBody = await first.json();
+      expect(firstBody.createdCount).toBe(1);
+
+      const replay = await importHandler(
+        new NextRequest("http://localhost:3000/api/policies/import?conflictStrategy=rename", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            [IDEMPOTENCY_KEY_HEADER]: "policy-import-key-1",
+          },
+          body: JSON.stringify(payload),
+        }),
+      );
+      expect(replay.status).toBe(200);
+      expect(replay.headers.get(IDEMPOTENCY_REPLAYED_HEADER)).toBe("true");
+      expect(await replay.json()).toEqual(firstBody);
+      expect(mockCreateTemplate).toHaveBeenCalledTimes(1);
+
+      // Different payload or strategy with the same key returns 422
+      const mismatch = await importHandler(
+        new NextRequest("http://localhost:3000/api/policies/import?conflictStrategy=overwrite", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            [IDEMPOTENCY_KEY_HEADER]: "policy-import-key-1",
+          },
+          body: JSON.stringify(payload),
+        }),
+      );
+      expect(mismatch.status).toBe(422);
+      expect(mockCreateTemplate).toHaveBeenCalledTimes(1);
+
+      // Expired key allows re-execution cleanly
+      vi.advanceTimersByTime(IDEMPOTENCY_TTL_MS + 1000);
+      const afterExpiry = await importHandler(
+        new NextRequest("http://localhost:3000/api/policies/import?conflictStrategy=rename", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            [IDEMPOTENCY_KEY_HEADER]: "policy-import-key-1",
+          },
+          body: JSON.stringify(payload),
+        }),
+      );
+      expect(afterExpiry.status).toBe(200);
+      expect(afterExpiry.headers.get(IDEMPOTENCY_REPLAYED_HEADER)).toBeNull();
+      expect(mockCreateTemplate).toHaveBeenCalledTimes(2);
     });
   });
 });

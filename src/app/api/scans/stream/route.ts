@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { checkRateLimitDetailed } from "@/lib/redis";
-import { TIERS, buildRateLimitHeaders, secondsUntilReset } from "@/lib/middleware/rate-limit";
+import {
+  TIERS,
+  attachRateLimitHeaders,
+  buildRateLimit429Headers,
+} from "@/lib/middleware/rate-limit";
 import { subscribeScanStatusEvents } from "@/lib/scan-status-events";
 import { streamManager } from "@/lib/sse/streamManager";
 
@@ -22,15 +26,11 @@ export async function GET(request: Request) {
     TIERS.AI_STREAM_USER.windowSeconds,
   );
   if (!rl.allowed) {
-    const retryAfter = secondsUntilReset(rl.resetAt);
     return NextResponse.json(
       { error: "Too Many Requests" },
       {
         status: 429,
-        headers: {
-          "Retry-After": String(retryAfter),
-          ...buildRateLimitHeaders(rl),
-        },
+        headers: buildRateLimit429Headers(rl),
       },
     );
   }
@@ -104,13 +104,15 @@ export async function GET(request: Request) {
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-      ...buildRateLimitHeaders(rl),
-    },
-  });
+  return attachRateLimitHeaders(
+    new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      },
+    }),
+    rl,
+  );
 }
