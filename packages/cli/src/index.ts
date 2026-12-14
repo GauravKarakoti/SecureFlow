@@ -104,6 +104,7 @@ import { handleExplainCommand } from "./explain.js";
 import { handleRemediateCommand } from "./remediate.js";
 import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
 import { handleCompletionCommand } from "./completion.js";
+import { writeGithubStepSummary } from "./lib/github-summary.js";
 
 let VERBOSE = process.argv.includes("--verbose");
 let QUIET = process.argv.includes("--quiet") || process.argv.includes("-q");
@@ -1392,6 +1393,11 @@ ${textOutput}`);
       : countFindingsBySeverity(violationCount, allAiFindings);
     console.log(formatSeverityCounts(counts));
   }
+
+  writeGithubStepSummary(filteredResults, filteredAiFindings, {
+    failed: shouldFail,
+    dryRun: DRY_RUN,
+  });
 
   if (voiceEnabled && !QUIET) {
     const summaryText = generateVoiceSummaryText(violationCount, allAiFindings, !shouldFail);
