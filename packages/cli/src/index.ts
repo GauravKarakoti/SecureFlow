@@ -1006,7 +1006,7 @@ Description:
       );
       return hasFailOnFlag ? 2 : 1;
     }
-    if (!QUIET) {
+    if (!cliOutput.isQuiet) {
       cliOutput.verboseWarn(
         `⚠️  [SecureFlow] Baseline file "${baselinePathArg}" not found. No findings suppressed.`,
       );
@@ -1254,7 +1254,7 @@ Description:
       })
     : null;
 
-  if (loadedBaseline && format === "text" && !QUIET && baselineSuppressedCount > 0) {
+  if (loadedBaseline && format === "text" && !cliOutput.isQuiet && baselineSuppressedCount > 0) {
     cliOutput.info(
       `ℹ️  [SecureFlow] Baseline (${baselinePathArg}): ${baselineSuppressedCount} suppressed, ${violationCount} new.`,
     );

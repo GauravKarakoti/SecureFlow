@@ -1,5 +1,41 @@
 # secureflow-cli
 
+## 3.30.0
+
+### Minor Changes
+
+- 77d8e2a: feat(armor): add deterministic prompt-injection and delimiter-escape guard for AI diff scanning (#2743)
+- 82ba0dd: feat(armor): add deterministic taint-source-to-sink precheck flow scorer (#2744)
+- 96b5917: feat(baseline): add deterministic baseline-snapshot drift and new-regression isolator (#2763)
+- 9922eef: Harden `scripts/check-bundle-budgets.ts` to filter first-load `.js`/`.mjs` chunks, fail cleanly when build manifests or configured routes are missing, write `$GITHUB_STEP_SUMMARY` tables, print remediation guidance, align `bundle-budget.json` routes with `src/app/` (`/login`), and expand docs and tests (#2645).
+- 7bbabe3: Coordinate diff chunk concurrency with a shared cross-job LLM rate-limit budget, deterministic index-order merging, and early abort on fatal errors (#2735).
+- 97c5013: Centralize CLI color (`NO_COLOR`, `--no-color`, non-TTY), verbosity (`--quiet`, `--verbose`), and secret-redacting diagnostic output in `createCliOutput` (`src/lib/output.ts`) with full unit and e2e test coverage (#2647).
+- a288997: Append a Markdown-escaped, masked scan summary table (severity counts and top findings) to `$GITHUB_STEP_SUMMARY` when running in GitHub Actions (#2733).
+- 345cb20: Compute `--since <ref>` diffs from the merge base with `HEAD`, filter reported findings to added/modified diff lines, and report clear shallow-clone history guidance (#2732).
+- 36f5c8f: Harden `docker-compose.yml` for self-hosting with `restart: unless-stopped` on long-running services, env-overridable `mem_limit` defaults, Redis AOF persistence + `redis_data` volume, optional `.env` loading for clean checkouts, and supporting docs and tests (#2646).
+- 9807a10: feat(findings): add deterministic findings cursor-pagination query normalizer and filter-preserving builder (#2695)
+- c6ed79c: Add dedicated `.github/workflows/lighthouse.yml` CI workflow targeting web/UI PRs (skipping docs-only changes), include `/` and `/login` in `lighthouse-budget.json`, add `lighthouserc.json`, support `--strict` manifest enforcement and `.lighthouseci/summary.md` output in `scripts/lighthouse-summary.ts`, upload CI artifacts, and update `CONTRIBUTING.md` and tests (#2644).
+- 2950480: feat(patch): add deterministic remediation patch safety and scope-drift guard (#2747)
+- 54ebfbc: feat(policies): add deterministic policy conflict-resolution and rule-precedence evaluator (#2761)
+- d83d8a5: Add optional masked gzip JSONL archiving (`RETENTION_ARCHIVE_DIR` / `--archive-dir`) before retention deletion and document archive restoration (#2734).
+- c862537: feat(rules): add deterministic hardcoded default-credential and fallback-secret analyzer (#2741)
+- ee44cfb: feat(rules): add deterministic stack-trace and debug-endpoint exposure analyzer (#2740)
+- 9e21f51: feat(rules): add deterministic outbound HTTP TLS-bypass and unencrypted-transport analyzer (#2742)
+- 12aa0c1: feat(rules): add deterministic prototype-pollution and unsafe-merge analyzer (#2738)
+- dffe341: feat(rules): add deterministic sensitive-file and secret-artifact path classifier (#2739)
+- 4f45bf9: feat(sbom): add deterministic SPDX/CycloneDX license-compatibility and copyleft risk evaluator (#2745)
+- 89253fd: Harden scan-to-scan comparison with server/UI finding secret redaction, arbitrary scan-pair URL selection, and access-control ordering (#2736).
+- 2b4faf0: feat(security): add deterministic API-key scope-hierarchy and least-privilege permission evaluator (#2764)
+- 566cc53: Centralize root SEO/OpenGraph/Twitter card metadata in `src/lib/seo/metadata.ts` (`src/app/layout.tsx`), add dynamic brand social image routes (`src/app/opengraph-image.tsx`, `src/app/twitter-image.tsx`), add `src/app/robots.ts` disallowing `/dashboard` and `/api` plus `src/app/sitemap.ts` for public pages only, exempt metadata routes in `src/proxy.ts`, and add unit tests in `src/lib/seo/metadata.test.ts` (#2643).
+- 6e35a68: Add `docs/severity-levels.md` (registered in `docs/.vitepress/config.ts`) and an in-app `#severity-levels` guide section in `src/app/docs/page.tsx` defining `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, and `NONE` with concrete examples and exact `SecureFlow Scan` Check Run conclusion rules (`failure`, `action_required`, `success`, `neutral`); link to the guide from Dashboard Findings, Dashboard Policies, and PR comment footers (`src/lib/github/scan-report.ts`) (#2642).
+- 4626716: feat(suppression): add deterministic inline-suppression expiry, reason-code, and wildcard-abuse guard (#2762)
+- 268eedf: feat(triage): add deterministic SLA-breach escalation and finding-aging priority calculator (#2760)
+- 0b35051: feat(webhooks): add deterministic inbound webhook payload-size, timestamp-skew, and replay validator (#2746)
+
+### Patch Changes
+
+- bb1efd0: Extend `scripts/verify-openapi.ts` and `scripts/verify-openapi.test.ts` to verify bidirectional path and HTTP method parity between `src/app/api` route handlers and `openapi.yaml`, document `/api/baseline/rerun`, `/api/dashboard/severity-trend`, `/api/preferences/locale`, `/api/privacy/export`, `/api/privacy/account`, and `/api/setup/check` in `openapi.yaml`, and regenerate `@secureflow/api-client` schema types (#2545).
+
 ## 3.29.0
 
 ### Minor Changes
