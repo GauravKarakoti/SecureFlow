@@ -413,6 +413,8 @@ export async function processScanJob(
         gateBlockOn: instRecord.gateBlockOn,
         gateReviewOn: instRecord.gateReviewOn,
         minCommentConfidence: instRecord.minCommentConfidence,
+        minBlockingConfidence: instRecord.minBlockingConfidence,
+        filterBlocking: instRecord.filterBlocking,
         includeDefaults: instRecord.includeDefaults,
         skipDrafts: instRecord.skipDrafts,
         skipAuthors: instRecord.skipAuthors,

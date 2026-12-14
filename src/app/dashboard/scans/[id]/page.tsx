@@ -17,31 +17,14 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { TimeAgo } from "@/components/time-ago";
 import { ScanComparisonView, type ScanOption } from "@/components/scans/scan-comparison-view";
-import { compareScans, type ComparableScanInput } from "@/lib/scans/comparison";
+import {
+  compareScans,
+  isGateConfigPartial,
+  mapScanResultToComparableInput,
+} from "@/lib/scans/comparison";
 import { computeScanDurationMs, formatScanDuration, formatTokenCount } from "@/lib/scans/telemetry";
 
 export const dynamic = "force-dynamic";
-
-function isGateConfigPartial(gateConfig: unknown): boolean {
-  if (!gateConfig || typeof gateConfig !== "object") return false;
-  const gc = gateConfig as Record<string, unknown>;
-  if (gc.isPartialScan === true) return true;
-  if (Array.isArray(gc.skippedFiles) && gc.skippedFiles.length > 0) return true;
-  return false;
-}
-
-function toComparableInput(s: any): ComparableScanInput {
-  return {
-    id: s.id,
-    headSha: s.headSha,
-    createdAt: s.createdAt,
-    riskScore: s.riskScore,
-    policyDecision: s.policyDecision,
-    findings: s.findings || [],
-    isPartial: isGateConfigPartial(s.gateConfig),
-    status: "COMPLETED",
-  };
-}
 
 export default async function ScanDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -98,20 +81,21 @@ export default async function ScanDetailPage({ params }: { params: Promise<{ id:
     isPartial: isGateConfigPartial(s.gateConfig),
   }));
 
-  // Find previous scan of this PR for comparison (the one right after this one in descending date order)
+  // Compare against the previous scan of this PR, or against the latest scan if viewing the earliest scan
   const currentIndex = allPrScans.findIndex((s: any) => s.id === scan.id);
   const previousScan =
-    currentIndex >= 0 && currentIndex < allPrScans.length - 1
-      ? allPrScans[currentIndex + 1]
-      : allPrScans.length > 1
-        ? allPrScans[1]
-        : null;
+    currentIndex >= 0 && currentIndex < allPrScans.length - 1 ? allPrScans[currentIndex + 1] : null;
 
   let initialComparison = null;
   if (previousScan) {
     initialComparison = compareScans(
-      toComparableInput(previousScan), // base (earlier)
-      toComparableInput(scan), // target (this scan)
+      mapScanResultToComparableInput(previousScan), // base (earlier)
+      mapScanResultToComparableInput(scan), // target (this scan)
+    );
+  } else if (allPrScans.length >= 2 && allPrScans[0].id !== scan.id) {
+    initialComparison = compareScans(
+      mapScanResultToComparableInput(scan), // earliest scan (base)
+      mapScanResultToComparableInput(allPrScans[0]), // latest scan (target)
     );
   }
 

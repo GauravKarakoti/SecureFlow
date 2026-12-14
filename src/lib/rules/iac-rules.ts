@@ -1923,3 +1923,13 @@ export function runIacSecurityRules(
 
   return findings;
 }
+
+import { analyzeIacHardening } from "./iac-hardening";
+export { analyzeIacHardening } from "./iac-hardening";
+
+export function runIacHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeIacHardening(files, repositoryId);
+}

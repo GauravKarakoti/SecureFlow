@@ -10,6 +10,7 @@ import {
   saveBaseline,
   matchViolationAgainstBaseline,
   filterResultsWithBaseline,
+  findFixedBaselineViolations,
   updateBaselineWithResults,
   DEFAULT_BASELINE_FILENAME,
   type BaselineFile,
@@ -406,5 +407,109 @@ describe("CLI Findings Baseline (#2060)", () => {
     expect(fs.readdirSync(tmpDir)).toEqual(["baseline.json"]);
     fs.writeFileSync(target, JSON.stringify({ version: "1.0.0", violations: [{ path: "a.ts" }] }));
     expect(loadBaseline(target)).toBeNull();
+  });
+
+  it("never stores code snippets or secret values in baseline documents on disk (#2649)", () => {
+    const rawSecret = ["ghp", "1234567890abcdef1234567890abcdef1234"].join("_");
+    const secretLine = `const gh = "${rawSecret}"; console.log(process.env.DATABASE_PASSWORD);`;
+    const baseline = createBaselineFromResults([
+      {
+        path: "src/config.ts",
+        violations: [
+          {
+            line: 7,
+            text: secretLine,
+            reason: `Detected ${rawSecret}`,
+            severity: "CRITICAL",
+            ruleId: "hardcoded-github-token",
+          },
+        ],
+      },
+    ]);
+
+    expect((baseline.violations[0] as any).snippet).toBeUndefined();
+    const target = path.join(tmpDir, DEFAULT_BASELINE_FILENAME);
+    saveBaseline(baseline, target);
+
+    const diskJson = fs.readFileSync(target, "utf8");
+    expect(diskJson).not.toContain(rawSecret);
+    expect(diskJson).not.toContain("const gh");
+    expect(diskJson).not.toContain("DATABASE_PASSWORD");
+    expect(diskJson).not.toContain('"snippet"');
+
+    const reloaded = loadBaseline(target);
+    expect(reloaded?.violations).toHaveLength(1);
+    expect(reloaded?.violations[0]?.fingerprint).toHaveLength(64);
+    expect(reloaded?.violations[0]?.snippetHash).toHaveLength(64);
+
+    // Matching still works on reloaded fingerprint-only baseline
+    const filtered = filterResultsWithBaseline(
+      [
+        {
+          path: "src/config.ts",
+          violations: [
+            {
+              line: 20, // shifted line
+              text: secretLine,
+              reason: `Detected ${rawSecret}`,
+              severity: "CRITICAL",
+              ruleId: "hardcoded-github-token",
+            },
+          ],
+        },
+      ],
+      reloaded!,
+    );
+    expect(filtered.suppressedCount).toBe(1);
+    expect(filtered.newCount).toBe(0);
+    expect(filtered.fixedCount).toBe(0);
+  });
+
+  it("reports disappeared baselined findings as fixed / stale entries (#2649)", () => {
+    const baseline = createBaselineFromResults([
+      {
+        path: "src/fixed.ts",
+        violations: [{ line: 3, text: "console.log(token);", reason: "token", ruleId: "rule-1" }],
+      },
+      {
+        path: "src/still-present.ts",
+        violations: [
+          { line: 9, text: "console.log(process.env.KEY);", reason: "env", ruleId: "rule-2" },
+        ],
+      },
+      {
+        path: "src/removed-file.ts",
+        violations: [{ line: 1, text: "console.log(secret);", reason: "secret", ruleId: "rule-3" }],
+      },
+    ]);
+
+    // Partial scan: only fixed.ts and still-present.ts scanned -> removed-file.ts is NOT falsely marked fixed
+    const partial = filterResultsWithBaseline(
+      [
+        { path: "src/fixed.ts", violations: [] },
+        {
+          path: "src/still-present.ts",
+          violations: [
+            { line: 12, text: "console.log(process.env.KEY);", reason: "env", ruleId: "rule-2" },
+          ],
+        },
+      ],
+      baseline,
+    );
+    expect(partial.suppressedCount).toBe(1);
+    expect(partial.newCount).toBe(0);
+    expect(partial.fixedCount).toBe(1);
+    expect(partial.fixedViolations.map((v) => v.path)).toEqual(["src/fixed.ts"]);
+
+    // Full scan: includeMissingPaths=true -> deleted/removed-file.ts is also reported fixed
+    const full = findFixedBaselineViolations(baseline, partial.filteredResults, {
+      includeMissingPaths: true,
+    });
+    expect(full.fixedCount).toBe(2);
+    expect(full.staleCount).toBe(2);
+    expect(full.fixedViolations.map((v) => v.path)).toEqual([
+      "src/fixed.ts",
+      "src/removed-file.ts",
+    ]);
   });
 });

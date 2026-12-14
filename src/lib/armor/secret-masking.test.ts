@@ -20,6 +20,7 @@ import {
   shannonEntropy,
   isWordBasedIdentifier,
   auditSecretMasking,
+  maskIngressFileContent,
 } from "./secret-masking";
 
 const redacted = (text: string) => expect(maskSecrets(text)).toContain(REDACTION_PLACEHOLDER);
@@ -293,5 +294,110 @@ describe("maskFindingText and auditSecretMasking", () => {
     expect(audit.containsMaskedSecrets).toBe(false);
     expect(audit.appliedRuleIds).toEqual([]);
     expect(audit.entropyRedactedTokenCount).toBe(0);
+  });
+});
+
+describe("mutation-killing boundary & ingress redaction tests", () => {
+  it("enforces exact length, word-count, and vowel-ratio boundaries in isWordBasedIdentifier", () => {
+    // Length < 16 returns false even for valid 3-word identifiers
+    expect(isWordBasedIdentifier("")).toBe(false);
+    expect(isWordBasedIdentifier("foo_bar_baz_qux")).toBe(false); // 15 chars
+    expect(isWordBasedIdentifier("foo_bar_baz_quux")).toBe(true); // 16 chars, 4 words
+
+    // 3 words >= 2 chars vs 2 words vs single-char segment vs numeric segment
+    expect(isWordBasedIdentifier("alpha_beta_gamma")).toBe(true);
+    expect(isWordBasedIdentifier("alpha_betagamma1")).toBe(false);
+    expect(isWordBasedIdentifier("a_bcdefgh_ijklmno")).toBe(false);
+
+    // Pure alphabetic strings require vowel ratio in [0.28, 0.65]
+    expect(isWordBasedIdentifier("bcdfghjklmnpqrst")).toBe(false); // 0 vowels
+    expect(isWordBasedIdentifier("aeiouaeiouaeioua")).toBe(false); // 1.0 vowel ratio > 0.65
+    expect(isWordBasedIdentifier("configurationval")).toBe(true); // 16 chars, ~0.4375 vowel ratio
+  });
+
+  it("enforces length, character-class, and entropy boundaries in looksLikeCredential", () => {
+    expect(looksLikeCredential("")).toBe(false);
+    expect(looksLikeCredential("aB1cD2eF3gH4iJ5kL6mN7oP")).toBe(false); // 23 chars (< 24)
+    expect(looksLikeCredential("aB1cD2eF3gH4iJ5kL6mN7oP8")).toBe(true); // 24 chars (>= 24, mixed)
+
+    // Long hex requires length >= 32 and only hex chars
+    expect(looksLikeCredential("0123456789abcdef0123456789abcde")).toBe(false); // 31 hex chars
+    expect(looksLikeCredential("0123456789abcdef0123456789abcdef")).toBe(true); // 32 hex chars
+
+    // Base64 blob requires >= 32 chars, + or =, and at least one letter
+    expect(looksLikeCredential("0123456789+0123456789=0123456789")).toBe(false);
+    expect(looksLikeCredential("abcdefgh01234567+ijkl8901mnop23=")).toBe(true);
+
+    // Exclusions: low entropy repeated pattern, CSS/hex color, non-secret placeholders
+    expect(looksLikeCredential("abcabcabcabcabcabcabcabc")).toBe(false);
+    expect(looksLikeCredential("#11223344")).toBe(false);
+    expect(looksLikeCredential("import.meta.env.SECRET_KEY_VALUE")).toBe(false);
+    expect(looksLikeCredential("System.getenv.SECRET_VALUE_HERE")).toBe(false);
+    expect(looksLikeCredential("127.0.0.1")).toBe(false);
+  });
+
+  it("redacts internal IPs, internal domains, and URL userinfo while leaving public values alone", () => {
+    expect(maskSecrets("host = 10.20.30.40")).toContain("[REDACTED_BY_THE_PROFESSOR:IP_ADDR]");
+    expect(maskSecrets("host = 172.16.4.8")).toContain("[REDACTED_BY_THE_PROFESSOR:IP_ADDR]");
+    expect(maskSecrets("host = 192.168.1.10")).toContain("[REDACTED_BY_THE_PROFESSOR:IP_ADDR]");
+    expect(maskSecrets("public = 8.8.8.8")).toBe("public = 8.8.8.8");
+
+    expect(maskSecrets("url = https://auth.corp.internal/v1/tokens")).toBe(
+      "url = https://[REDACTED_BY_THE_PROFESSOR:INTERNAL_URL]/v1/tokens",
+    );
+    expect(maskSecrets("url = https://api.svc.cluster.local:8080/health")).toContain(
+      "[REDACTED_BY_THE_PROFESSOR:INTERNAL_URL]/health",
+    );
+
+    expect(maskSecrets("https://svc_user:s3cr3tP4ss@example.com/hook")).toBe(
+      `https://svc_user:${REDACTION_PLACEHOLDER}@example.com/hook`,
+    );
+  });
+
+  it("audits entropy-redacted tokens and rule matches accurately", () => {
+    const emptyAudit = auditSecretMasking("");
+    expect(emptyAudit.containsMaskedSecrets).toBe(false);
+    expect(emptyAudit.maskedText).toBe("");
+
+    const mixed =
+      'const k = "0123456789abcdef0123456789abcdef"; const h = "Authorization: Bearer tok_super_secret_123456"';
+    const audit = auditSecretMasking(mixed);
+    expect(audit.containsMaskedSecrets).toBe(true);
+    expect(audit.entropyRedactedTokenCount).toBeGreaterThanOrEqual(1);
+    expect(audit.appliedRuleIds.length).toBeGreaterThanOrEqual(1);
+    expect(audit.maskedText).not.toContain("0123456789abcdef0123456789abcdef");
+    expect(audit.maskedText).not.toContain("tok_super_secret_123456");
+  });
+
+  it("redacts ingress file content and respects scrubbing and context-isolation options", () => {
+    expect(maskIngressFileContent("")).toBe("");
+
+    const diff = [
+      "@@ -1,4 +1,4 @@",
+      " // safe comment",
+      '+export const apiKey = "ghp_1234567890abcdefghijklmnopqrstuvwxyz";',
+      '+const rawHex = "0123456789abcdef0123456789abcdef";',
+      " console.log('done');",
+    ].join("\n");
+
+    const defaultMasked = maskIngressFileContent(diff);
+    expect(defaultMasked).not.toContain("ghp_1234567890abcdefghijklmnopqrstuvwxyz");
+    expect(defaultMasked).not.toContain("0123456789abcdef0123456789abcdef");
+    expect(defaultMasked).toContain("console.log('done');");
+
+    const noEntropy = maskIngressFileContent(diff, { enableEntropyScrubbing: false });
+    expect(noEntropy).not.toContain("ghp_1234567890abcdefghijklmnopqrstuvwxyz");
+    expect(noEntropy).toContain("0123456789abcdef0123456789abcdef");
+
+    const noRegex = maskIngressFileContent(diff, {
+      enableRegexRedaction: false,
+      enableEntropyScrubbing: false,
+    });
+    expect(noRegex).toBe(diff);
+
+    const isolated = maskIngressFileContent(diff, { enableTargetedContextIsolation: true });
+    expect(isolated).toContain("@@ -1,4 +1,4 @@");
+    expect(isolated).toContain("export const apiKey");
+    expect(isolated).not.toContain("console.log('done');");
   });
 });

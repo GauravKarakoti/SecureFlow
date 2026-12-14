@@ -175,12 +175,25 @@ describe("findingCreateInput", () => {
   it("resolves and populates cwe on finding create input (#2008)", () => {
     const inputWithCwe = findingCreateInput(finding({ type: "Secret" }));
     expect(inputWithCwe.cwe).toBe("CWE-798");
+    expect(inputWithCwe.owaspCategory).toBe("A07:2021");
 
     const inputExplicit = findingCreateInput(finding({ cwe: "CWE-89" }));
     expect(inputExplicit.cwe).toBe("CWE-89");
+    expect(inputExplicit.owaspCategory).toBe("A03:2021");
+
+    const inputPolicy = findingCreateInput(
+      finding({
+        type: "Misconfig",
+        policyName: "Enforce Strict CORS Policies",
+        description: "Wildcard CORS",
+      }),
+    );
+    expect(inputPolicy.cwe).toBe("CWE-942");
+    expect(inputPolicy.owaspCategory).toBe("A05:2021");
 
     const inputUnknown = findingCreateInput(finding({ type: "UnknownWhateverType" }));
     expect(inputUnknown.cwe).toBeNull();
+    expect(inputUnknown.owaspCategory).toBeNull();
   });
 
   it("persists suppressionStatus and suppressionRuleId when set", () => {
@@ -420,5 +433,28 @@ describe("ScanPersistenceError", () => {
     expect(error.name).toBe("ScanPersistenceError");
     expect(error.message).toContain("could not be persisted");
     expect(error.message).toContain("policyDecision");
+  });
+});
+
+describe("findingCreateInput confidence persistence (#2656)", () => {
+  it("stores normalized confidence and confidenceReason when provided", () => {
+    const input = findingCreateInput(
+      finding({
+        confidence: "HIGH",
+        confidenceReason: "Confirmed leaked AWS production key",
+      }),
+    );
+
+    expect(input.confidence).toBe("HIGH");
+    expect(input.confidenceReason).toBe("Confirmed leaked AWS production key");
+  });
+
+  it("defaults invalid or omitted confidence values to MEDIUM", () => {
+    const omitted = findingCreateInput(finding());
+    expect(omitted.confidence).toBe("MEDIUM");
+    expect(omitted.confidenceReason).toBeNull();
+
+    const invalid = findingCreateInput(finding({ confidence: "INVALID" as any }));
+    expect(invalid.confidence).toBe("MEDIUM");
   });
 });

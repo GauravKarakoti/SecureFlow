@@ -1543,6 +1543,34 @@ export default function SettingsClient({
                           </div>
                         </div>
 
+                        {/* Blocking Confidence Filter */}
+                        {(repo.effectiveSettings.filterBlocking ||
+                          repo.effectiveSettings.minBlockingConfidence) && (
+                          <div className="rounded-md border border-border/60 bg-muted/20 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-medium text-muted-foreground">
+                                Blocking Confidence
+                              </span>
+                              <SettingSourceBadge
+                                source={
+                                  repo.effectiveSettings.filterBlocking?.source ??
+                                  repo.effectiveSettings.minBlockingConfidence?.source ??
+                                  "built-in"
+                                }
+                                isLocked={Boolean(
+                                  repo.effectiveSettings.filterBlocking?.isLocked ||
+                                  repo.effectiveSettings.minBlockingConfidence?.isLocked,
+                                )}
+                              />
+                            </div>
+                            <div className="font-mono text-sm font-semibold">
+                              {repo.effectiveSettings.filterBlocking?.value
+                                ? `Minimum ${repo.effectiveSettings.minBlockingConfidence?.value ?? repo.effectiveSettings.minCommentConfidence.value}`
+                                : "All confidences block"}
+                            </div>
+                          </div>
+                        )}
+
                         {/* Include Defaults */}
                         <div className="rounded-md border border-border/60 bg-muted/20 p-2.5 space-y-1.5">
                           <div className="flex items-center justify-between">

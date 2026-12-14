@@ -257,3 +257,37 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  - it: should reference external database and redis existingSecrets cleanly in app and worker deployments
+    template: worker-deployment.yaml
+    set:
+      secrets.existingSecret: precreated-app-secret
+      postgresql.enabled: false
+      postgresql.external.existingSecret: rds-db-secret
+      postgresql.external.existingSecretKey: DB_CONN_URI
+      redis.enabled: false
+      redis.external.existingSecret: redis-ext-secret
+      redis.external.existingSecretKey: REDIS_CONN_URI
+      worker.localInference.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: precreated-app-secret
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                name: rds-db-secret
+                key: DB_CONN_URI
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REDIS_URL
+            valueFrom:
+              secretKeyRef:
+                name: redis-ext-secret
+                key: REDIS_CONN_URI
