@@ -107,6 +107,7 @@ import { handleExplainCommand } from "./explain.js";
 import { handleRemediateCommand } from "./remediate.js";
 import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
 import { handleCompletionCommand } from "./completion.js";
+import { writeGithubStepSummary } from "./lib/github-summary.js";
 
 const cliOutput = createCliOutput();
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -1435,6 +1436,11 @@ Description:
     cliOutput.summary(formatSeverityCounts(counts));
   }
 
+  writeGithubStepSummary(filteredResults, filteredAiFindings, {
+    failed: shouldFail,
+    dryRun: DRY_RUN,
+  });
+  
   if (voiceEnabled && !cliOutput.isQuiet) {
     const summaryText = generateVoiceSummaryText(violationCount, allAiFindings, !shouldFail);
     await playVoiceDebrief(summaryText, {

@@ -1329,5 +1329,73 @@ describe("--fail-on thresholds, exit codes, and severity counts", () => {
         expect(output(errorSpy)).toContain("--max-commits requires --history");
       });
     });
+
+    describe("GitHub Step Summary ($GITHUB_STEP_SUMMARY) integration (#2733)", () => {
+      it("does not write step summary when $GITHUB_STEP_SUMMARY is unset", async () => {
+        const os = await import("node:os");
+        const path = await import("node:path");
+        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-step-summary-unset-"));
+        const summaryFile = path.join(tempDir, "summary.md");
+        const prevSummaryEnv = process.env.GITHUB_STEP_SUMMARY;
+        writeSpy.mockRestore();
+
+        try {
+          delete process.env.GITHUB_STEP_SUMMARY;
+          m.isGitRepository.mockReturnValue(true);
+          m.parseStagedArg.mockReturnValue(true);
+          m.parseConcurrencyArg.mockReturnValue(1);
+          m.getStagedFiles.mockReturnValue(["src/clean.ts"]);
+          m.scanFile.mockReturnValue(scanResult("src/clean.ts"));
+          m.shouldFailScan.mockReturnValue(false);
+
+          const code = await runCli("--local");
+          expect(code).toBe(0);
+          expect(fs.existsSync(summaryFile)).toBe(false);
+        } finally {
+          if (prevSummaryEnv === undefined) {
+            delete process.env.GITHUB_STEP_SUMMARY;
+          } else {
+            process.env.GITHUB_STEP_SUMMARY = prevSummaryEnv;
+          }
+          fs.rmSync(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      it("appends summary table to $GITHUB_STEP_SUMMARY when env var exists", async () => {
+        const os = await import("node:os");
+        const path = await import("node:path");
+        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-step-summary-set-"));
+        const summaryFile = path.join(tempDir, "summary.md");
+        const prevSummaryEnv = process.env.GITHUB_STEP_SUMMARY;
+        // Restore the suite's fs.writeFileSync stub so Node's fs.appendFileSync persists to disk.
+        writeSpy.mockRestore();
+
+        try {
+          process.env.GITHUB_STEP_SUMMARY = summaryFile;
+          m.isGitRepository.mockReturnValue(true);
+          m.parseStagedArg.mockReturnValue(true);
+          m.parseConcurrencyArg.mockReturnValue(1);
+          m.getStagedFiles.mockReturnValue(["src/app.ts"]);
+          m.scanFile.mockReturnValue(
+            scanResult("src/app.ts", [{ line: 5, text: "console.log(process.env.TOKEN);" }]),
+          );
+          m.shouldFailScan.mockReturnValue(true);
+
+          const code = await runCli("--local");
+          expect(code).toBe(1);
+          expect(fs.existsSync(summaryFile)).toBe(true);
+          const written = fs.readFileSync(summaryFile, "utf-8");
+          expect(written).toContain("## 🛡️ SecureFlow Security Scan Summary");
+          expect(written).toContain("| HIGH | 1 |");
+        } finally {
+          if (prevSummaryEnv === undefined) {
+            delete process.env.GITHUB_STEP_SUMMARY;
+          } else {
+            process.env.GITHUB_STEP_SUMMARY = prevSummaryEnv;
+          }
+          fs.rmSync(tempDir, { recursive: true, force: true });
+        }
+      });
+    });
   });
 });
