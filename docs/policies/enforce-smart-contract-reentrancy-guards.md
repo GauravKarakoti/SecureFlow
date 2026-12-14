@@ -1,10 +1,10 @@
 # Enforce Smart Contract Reentrancy Guards
 
-## Problem
+## Why It Matters
 
 In Solidity smart contracts, invoking an external contract call transfers control execution to the recipient before contract state variables are updated. A malicious contract can re-enter the calling function recursively during the transfer to drain tokens or ether (SWC-107).
 
-## Example
+## Vulnerable Example
 
 ```solidity
 // Vulnerable: state update occurs after external call
@@ -16,9 +16,11 @@ function withdraw() public {
 }
 ```
 
-## Fix
+## How to Fix
 
 Apply the Checks-Effects-Interactions pattern (update state before external calls) and use OpenZeppelin's `nonReentrant` modifier.
+
+## Remediated Example
 
 ```solidity
 // Remediated: state updated before call + reentrancy guard
@@ -31,3 +33,8 @@ function withdraw() public nonReentrant {
     require(sent, "Ether transfer failed");
 }
 ```
+
+## Configuration References
+
+- [`.secureflow.yml`](../../.secureflow.yml) - Repository-level YAML configuration.
+- [`.secureflow.json`](../../.secureflow.json) - Repository-level JSON configuration.
