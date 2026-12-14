@@ -7,6 +7,8 @@ import {
   readStagedContent,
   getChangedFilesSince,
   getStagedDiffLineNumbers,
+  getDiffLineNumbersSince,
+  resolveMergeBaseSince,
   getRepoRoot,
   isGitRepository,
 } from "./git.js";
@@ -1116,6 +1118,7 @@ Description:
   }
 
   let filesToScan: string[] = [];
+  let sinceMergeBase: string | undefined;
 
   try {
     if (targetDir !== undefined) {
@@ -1125,6 +1128,13 @@ Description:
       });
     } else if (sinceRef !== undefined) {
       filesToScan = getChangedFilesSince(sinceRef);
+      if (filesToScan.length > 0 && typeof resolveMergeBaseSince === "function") {
+        try {
+          sinceMergeBase = resolveMergeBaseSince(sinceRef);
+        } catch {
+          sinceMergeBase = undefined;
+        }
+      }
     } else if (isStagedMode || repoInGit) {
       filesToScan = getStagedFiles();
     } else {
@@ -1177,6 +1187,11 @@ Description:
       loadedBaseline,
       readStagedContent,
       getStagedDiffLineNumbers,
+      getSinceDiffLineNumbers:
+        isSinceMode && typeof getDiffLineNumbersSince === "function"
+          ? (filePath: string, cwd?: string) =>
+              getDiffLineNumbersSince(sinceRef!, filePath, cwd, sinceMergeBase)
+          : undefined,
       onProgress: (current, _total, filePath) => {
         progress.update(current, filePath);
       },
