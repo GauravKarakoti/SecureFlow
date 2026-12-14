@@ -345,6 +345,43 @@ describe("scanResultCreateData", () => {
 
     expect(data.modelUsed).toBe("llama-3.3-70b-versatile");
   });
+
+  it("records reusedFromCache on both top-level ScanResult and gateConfig metadata (#2731)", () => {
+    const cachedData = scanResultCreateData({
+      pullRequestId: "pr-42",
+      gateConfig: { blockOn: "HIGH", reviewOn: "MEDIUM" },
+      reusedFromCache: true,
+      cacheStats: { totalHunks: 2, cachedHunks: 2, scannedHunks: 0 },
+      decision: "PASS",
+      scoredFindings: [],
+      findingsToPersist: [],
+    });
+
+    expect(cachedData.reusedFromCache).toBe(true);
+    expect(cachedData.gateConfig).toEqual({
+      blockOn: "HIGH",
+      reviewOn: "MEDIUM",
+      reusedFromCache: true,
+      cacheStatus: "reused from cache",
+      cacheStats: { totalHunks: 2, cachedHunks: 2, scannedHunks: 0 },
+    });
+
+    const partialHunkData = scanResultCreateData({
+      pullRequestId: "pr-42",
+      reusedFromCache: false,
+      cacheStats: { totalHunks: 3, cachedHunks: 1, scannedHunks: 2 },
+      decision: "REVIEW",
+      scoredFindings: [],
+      findingsToPersist: [],
+    });
+
+    expect(partialHunkData.reusedFromCache).toBe(false);
+    expect(partialHunkData.gateConfig).toEqual({
+      reusedFromCache: false,
+      cacheStatus: "partial hunk cache hit",
+      cacheStats: { totalHunks: 3, cachedHunks: 1, scannedHunks: 2 },
+    });
+  });
 });
 
 describe("scanJobCompletion", () => {

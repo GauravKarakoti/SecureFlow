@@ -18,6 +18,7 @@ import {
   mapScanResultToComparableInput,
 } from "@/lib/scans/comparison";
 import { extractStageTimings } from "@/lib/scans/stage-timings";
+import { extractScanCacheStatus } from "@/lib/scans/cache-status";
 
 export const dynamic = "force-dynamic";
 
@@ -77,6 +78,9 @@ export default async function PullRequestDetailPage({
     policyDecision: s.policyDecision,
     findingsCount: s.findings.length,
     isPartial: isGateConfigPartial(s.gateConfig),
+    reusedFromCache: extractScanCacheStatus(s).reusedFromCache,
+    gateConfig: s.gateConfig,
+    hunkHashes: s.hunkHashes,
     stageTimings: extractStageTimings(s),
   }));
 
