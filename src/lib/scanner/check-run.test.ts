@@ -14,6 +14,9 @@ import {
   findingToAnnotation,
   buildCheckAnnotations,
   buildScanCheckRunOutput,
+  buildCheckRunDetailsUrl,
+  resolveDashboardBaseUrl,
+  appendCheckRunDetailsFooter,
   ANNOTATION_BATCH_SIZE,
 } from "./check-run";
 
@@ -1002,5 +1005,166 @@ describe("Check Run summary fallback for line-less findings & batching (#2502)",
     expect(built.unannotatedCount).toBe(450);
     expect(built.summary.length).toBeLessThanOrEqual(65_535);
     expect(built.summary).toContain("more finding(s)");
+  });
+});
+
+describe("Check Run details_url and summary footer (#2720)", () => {
+  it("resolves safe base URLs, strips secrets/credentials/queries, and falls back to undefined when missing", () => {
+    expect(resolveDashboardBaseUrl(undefined)).toBeUndefined();
+    expect(resolveDashboardBaseUrl("")).toBeUndefined();
+    expect(resolveDashboardBaseUrl("   ")).toBeUndefined();
+    expect(resolveDashboardBaseUrl("not-a-url")).toBeUndefined();
+    expect(resolveDashboardBaseUrl("javascript:alert(1)")).toBeUndefined();
+
+    expect(resolveDashboardBaseUrl("https://app.secureflow.dev///")).toBe(
+      "https://app.secureflow.dev",
+    );
+    expect(
+      resolveDashboardBaseUrl("https://user:ghs_secret@app.secureflow.dev/sub/?token=abc#frag"),
+    ).toBe("https://app.secureflow.dev/sub");
+
+    expect(
+      buildCheckRunDetailsUrl({
+        baseUrl: "https://app.secureflow.dev/",
+        scanResultId: "scan 123",
+        pullRequestId: "pr-1",
+      }),
+    ).toBe("https://app.secureflow.dev/dashboard/scans/scan%20123");
+
+    expect(
+      buildCheckRunDetailsUrl({
+        baseUrl: "https://app.secureflow.dev",
+        pullRequestId: "pr-42",
+        repositoryId: "repo-9",
+      }),
+    ).toBe("https://app.secureflow.dev/dashboard/pull-requests/pr-42");
+
+    expect(
+      buildCheckRunDetailsUrl({
+        baseUrl: "https://app.secureflow.dev",
+        repositoryId: "repo-9",
+      }),
+    ).toBe("https://app.secureflow.dev/dashboard/repositories/repo-9");
+
+    expect(
+      buildCheckRunDetailsUrl({
+        baseUrl: "https://app.secureflow.dev",
+      }),
+    ).toBe("https://app.secureflow.dev/dashboard");
+
+    expect(buildCheckRunDetailsUrl({ baseUrl: "", scanResultId: "scan-1" })).toBeUndefined();
+  });
+
+  it("sets details_url and matching footer link across created/updated Check Runs when NEXT_PUBLIC_APP_URL is set", async () => {
+    const prev = process.env.NEXT_PUBLIC_APP_URL;
+    process.env.NEXT_PUBLIC_APP_URL = "https://secureflow.example.com/";
+    try {
+      const o = mk(777);
+
+      await postScanCheckRun(o, {
+        ...base,
+        decision: "BLOCKED",
+        scanResultId: "scan-abc",
+      });
+      const createPayload = o.rest.checks.create.mock.calls[0][0];
+      expect(createPayload.details_url).toBe(
+        "https://secureflow.example.com/dashboard/scans/scan-abc",
+      );
+      expect(createPayload.output.summary).toContain(
+        "https://secureflow.example.com/dashboard/scans/scan-abc",
+      );
+
+      await postScanCheckRun(o, {
+        ...base,
+        decision: "PASS",
+        checkRunId: 777,
+        pullRequestId: "pr-77",
+      });
+      const updatePayload = o.rest.checks.update.mock.calls[0][0];
+      expect(updatePayload.details_url).toBe(
+        "https://secureflow.example.com/dashboard/pull-requests/pr-77",
+      );
+      expect(updatePayload.output.summary).toContain(
+        "https://secureflow.example.com/dashboard/pull-requests/pr-77",
+      );
+
+      await postQueuedCheckRun(o, { owner: "o", repo: "r", headSha: "abc" });
+      expect(o.rest.checks.create.mock.calls[1][0]).toMatchObject({
+        status: "queued",
+        details_url: "https://secureflow.example.com/dashboard",
+      });
+      expect(o.rest.checks.create.mock.calls[1][0].output.summary).toContain(
+        "https://secureflow.example.com/dashboard",
+      );
+
+      await postInProgressCheckRun(o, {
+        owner: "o",
+        repo: "r",
+        headSha: "abc",
+        checkRunId: 777,
+        pullRequestId: "pr-77",
+      });
+      expect(o.rest.checks.update.mock.calls[1][0]).toMatchObject({
+        status: "in_progress",
+        details_url: "https://secureflow.example.com/dashboard/pull-requests/pr-77",
+      });
+
+      await postScanSkippedCheckRun(o, {
+        owner: "o",
+        repo: "r",
+        headSha: "abc",
+        reason: "draft",
+        repositoryId: "repo-1",
+      });
+      expect(o.rest.checks.create.mock.calls[2][0].details_url).toBe(
+        "https://secureflow.example.com/dashboard/repositories/repo-1",
+      );
+
+      await postScanErrorCheckRun(o, { owner: "o", repo: "r", headSha: "abc", reason: "err" });
+      await postScanCancelledCheckRun(o, { owner: "o", repo: "r", headSha: "abc" });
+      await postScanTimeoutCheckRun(o, { owner: "o", repo: "r", headSha: "abc" });
+      expect(o.rest.checks.create.mock.calls[3][0].details_url).toBe(
+        "https://secureflow.example.com/dashboard",
+      );
+      expect(o.rest.checks.create.mock.calls[4][0].details_url).toBe(
+        "https://secureflow.example.com/dashboard",
+      );
+      expect(o.rest.checks.create.mock.calls[5][0].details_url).toBe(
+        "https://secureflow.example.com/dashboard",
+      );
+
+      const tracker = createCheckRunStageTracker(o, {
+        owner: "o",
+        repo: "r",
+        headSha: "abc",
+        pullRequestId: "pr-track",
+      });
+      await tracker.updateStage("analyzing", { filesCount: 3, force: true });
+      expect(o.rest.checks.create.mock.calls[6][0].details_url).toBe(
+        "https://secureflow.example.com/dashboard/pull-requests/pr-track",
+      );
+    } finally {
+      if (prev === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = prev;
+    }
+  });
+
+  it("falls back to no details_url and no footer link when base URL is missing", async () => {
+    const prev = process.env.NEXT_PUBLIC_APP_URL;
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    try {
+      const o = mk(888);
+      await postScanCheckRun(o, {
+        ...base,
+        decision: "PASS",
+        scanResultId: "scan-1",
+      });
+      const payload = o.rest.checks.create.mock.calls[0][0];
+      expect("details_url" in payload).toBe(false);
+      expect(payload.output.summary).not.toContain("View full scan details");
+      expect(appendCheckRunDetailsFooter("Base summary", undefined)).toBe("Base summary");
+    } finally {
+      if (prev !== undefined) process.env.NEXT_PUBLIC_APP_URL = prev;
+    }
   });
 });

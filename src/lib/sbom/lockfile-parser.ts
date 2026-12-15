@@ -7,6 +7,12 @@
  */
 
 import type { Dependency } from "@/types/sbom";
+import {
+  buildDependencyGraph,
+  detectDependencyCycles,
+  extractNpmLockfileEdges,
+  type DependencyGraph,
+} from "./dependency-graph";
 
 /**
  * Checks if a given file path is a supported lockfile.
@@ -506,4 +512,22 @@ export function parseGoSum(content: string, filePath: string): Dependency[] {
   }
 
   return Array.from(depsMap.values());
+}
+
+/**
+ * Parses package-lock.json and builds the directed transitive dependency graph (#2790).
+ */
+export function parsePackageLockWithGraph(
+  content: string,
+  filePath: string,
+): {
+  dependencies: Dependency[];
+  graph: DependencyGraph;
+  cycles: string[][];
+} {
+  const dependencies = parsePackageLockJson(content, filePath);
+  const { directDependencies, edges, versions } = extractNpmLockfileEdges(content);
+  const graph = buildDependencyGraph({ directDependencies, edges, versions });
+  const cycles = detectDependencyCycles(graph);
+  return { dependencies, graph, cycles };
 }

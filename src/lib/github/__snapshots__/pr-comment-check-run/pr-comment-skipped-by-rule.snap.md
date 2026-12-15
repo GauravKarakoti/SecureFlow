@@ -17,7 +17,7 @@ Scan time: `2026-12-01T12:00:00.000Z`
 ⚠️ **1** inline suppression directive(s) rejected or ignored.
 
 #### 🔵 LOW | **Weak Hash** in `src/utils/checksum.ts`
-📖 [How to fix](https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/policies/deprecate-weak-hashing-algorithms.md) — Migrate from MD5 and SHA-1 to SHA-256/SHA-512 for integrity checksums, and use Argon2id or bcrypt for password hashing.
+📖 [How to fix](https://secureflow-docs.netlify.app/policies/deprecate-weak-hashing-algorithms) — Migrate from MD5 and SHA-1 to SHA-256/SHA-512 for integrity checksums, and use Argon2id or bcrypt for password hashing.
 
 > MD5 digest used for file checksum comparison.
 
@@ -42,3 +42,5 @@ Use SHA-256 via `crypto.createHash('sha256')`.
 
 - ⚠️ ignore rule `legacy/auth.ts` expired on 2026-10-01 — reason: Temporary migration exception
 
+
+📖 [Severity levels & PR blocking guide](https://secureflow-docs.netlify.app/severity-levels)

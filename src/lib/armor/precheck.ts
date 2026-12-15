@@ -236,3 +236,15 @@ export function mergePrecheckWithLlmFindings(
 
   return merged;
 }
+
+import { analyzeDiffTaintFlows } from "./taint-precheck";
+export { analyzeDiffTaintFlows } from "./taint-precheck";
+
+export function runComprehensivePrecheck(
+  files: FileChange[],
+  options: PrecheckOptions = {},
+): ScanFinding[] {
+  const secretFindings = runDeterministicPrecheck(files, options);
+  const taintFindings = analyzeDiffTaintFlows(files, options.repositoryId);
+  return mergePrecheckWithLlmFindings(secretFindings, taintFindings);
+}

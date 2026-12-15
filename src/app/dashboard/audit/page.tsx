@@ -4,24 +4,27 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { getUserAuditLogs, getUserAuditLogFilters } from "@/lib/actions/audit";
-import {
-  CURSOR_PAGE_SIZE_OPTIONS,
-  parseCursorDirection,
-  type CursorDirection,
-} from "@/lib/pagination/cursor";
+import { parseAuditLogsSearchParams, type UserAuditLogQuery } from "@/lib/audit/query";
 import AuditLogTable, { type AuditLogInitialFilters } from "./audit-log-table";
 import { getTranslations } from "@/lib/i18n/server";
 
-function firstParam(value: string | string[] | undefined): string | undefined {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value) && value.length > 0) return value[0];
-  return undefined;
-}
-
-function parseValidDate(raw: string | undefined, endOfDay: boolean): Date | undefined {
-  if (!raw) return undefined;
-  const parsed = new Date(endOfDay ? `${raw}T23:59:59.999` : `${raw}T00:00:00`);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+async function loadDistinctAuditActors(userId: string): Promise<string[]> {
+  const groupByFn = (prisma.auditLog as unknown as { groupBy?: unknown })?.groupBy;
+  if (typeof groupByFn !== "function") {
+    return [];
+  }
+  try {
+    const groups = await prisma.auditLog.groupBy({
+      by: ["actor"],
+      where: { userId, actor: { not: null } },
+      orderBy: { actor: "asc" },
+    });
+    return groups
+      .map((row) => row.actor)
+      .filter((actor): actor is string => typeof actor === "string" && actor.trim().length > 0);
+  } catch {
+    return [];
+  }
 }
 
 export default async function AuditPage({
@@ -38,91 +41,36 @@ export default async function AuditPage({
   const userId = session.user.id;
   const resolvedParams = searchParams ? await searchParams : undefined;
 
-  let queryOptions: {
-    action?: string;
-    decision?: string;
-    search?: string;
-    mergedCriticalOnly?: boolean;
-    startDate?: Date;
-    endDate?: Date;
-    sort?: "newest" | "oldest";
-    cursor?: string;
-    cursorDir?: CursorDirection;
-    limit?: number;
-    page?: number;
-    pageSize?: number;
-  };
+  let queryOptions: UserAuditLogQuery;
   let initialFilters: AuditLogInitialFilters | undefined;
 
   if (!resolvedParams) {
     queryOptions = { page: 1, pageSize: 10 };
   } else {
-    const q = firstParam(resolvedParams.q)?.trim() ?? "";
-    const action = firstParam(resolvedParams.action)?.trim() ?? "";
-    const decision = firstParam(resolvedParams.decision)?.trim() ?? "";
-    const from = firstParam(resolvedParams.from)?.trim() ?? "";
-    const to = firstParam(resolvedParams.to)?.trim() ?? "";
-    const armoriqRaw = firstParam(resolvedParams.armoriq);
-    const armoriqOnly = armoriqRaw === "1" || armoriqRaw === "true";
-    const mergedCriticalRaw = firstParam(resolvedParams.mergedCritical);
-    const mergedCriticalOnly = mergedCriticalRaw === "1" || mergedCriticalRaw === "true";
-    const sort: "newest" | "oldest" =
-      firstParam(resolvedParams.sort) === "oldest" ? "oldest" : "newest";
-    const rawPageSize = Number(
-      firstParam(resolvedParams.pageSize) ?? firstParam(resolvedParams.limit),
-    );
-    const pageSize = (CURSOR_PAGE_SIZE_OPTIONS as readonly number[]).includes(rawPageSize)
-      ? rawPageSize
-      : 25;
-    const cursor = firstParam(resolvedParams.cursor)?.trim() || undefined;
-    const cursorDir = cursor ? parseCursorDirection(firstParam(resolvedParams.dir)) : undefined;
-
-    queryOptions = {
-      action: action || undefined,
-      decision: decision || undefined,
-      search: q || undefined,
-      ...(mergedCriticalOnly ? { mergedCriticalOnly: true } : {}),
-      startDate: parseValidDate(from || undefined, false),
-      endDate: parseValidDate(to || undefined, true),
-      sort,
-      cursor,
-      cursorDir,
-      limit: pageSize,
-      pageSize,
-    };
-
-    initialFilters = {
-      search: q,
-      action: action || "ALL",
-      decision: decision || "ALL",
-      dateFrom: from,
-      dateTo: to,
-      armoriqOnly,
-      mergedCriticalOnly,
-      sort,
-      pageSize,
-      cursor,
-      cursorDir,
-    };
+    const parsed = parseAuditLogsSearchParams(resolvedParams);
+    queryOptions = parsed.queryOptions;
+    initialFilters = parsed.initialFilters;
   }
 
   // eslint-disable-next-line react-hooks/purity -- server component, computing "24h ago" cutoff for a DB query, not a client render value
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-  const [t, [initialResult, filters, activeReposCount, actions24hCount]] = await Promise.all([
-    getTranslations("audit"),
-    Promise.all([
-      getUserAuditLogs(queryOptions),
-      getUserAuditLogFilters(),
-      prisma.repository.count({ where: { userId, isActive: true } }),
-      prisma.auditLog.count({
-        where: {
-          userId,
-          timestamp: { gte: yesterday },
-        },
-      }),
-    ]),
-  ]);
+  const [t, [initialResult, filters, actors, activeReposCount, actions24hCount]] =
+    await Promise.all([
+      getTranslations("audit"),
+      Promise.all([
+        getUserAuditLogs(queryOptions),
+        getUserAuditLogFilters(),
+        loadDistinctAuditActors(userId),
+        prisma.repository.count({ where: { userId, isActive: true } }),
+        prisma.auditLog.count({
+          where: {
+            userId,
+            timestamp: { gte: yesterday },
+          },
+        }),
+      ]),
+    ]);
 
   // Every log returned is already scoped to this user (or is a null-userId
   // "System" event), so there's no need to look up multiple users here —
@@ -171,6 +119,7 @@ export default async function AuditPage({
           <AuditLogTable
             initialResult={initialResult}
             actions={filters.actions}
+            actors={actors}
             decisions={filters.decisions}
             ownName={ownName}
             initialFilters={initialFilters}

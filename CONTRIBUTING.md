@@ -46,6 +46,7 @@
 - [💻 Coding Standards](#-coding-standards)
 - [🛡️ Adding a Built-In Policy](#adding-a-built-in-policy)
 - [📚 Documentation Standards](#-documentation-standards)
+- [🏛️ Architecture Decision Records (ADRs)](#-architecture-decision-records-adrs)
 - [📦 Changelog (Changesets)](#-changelog-changesets)
 - [📁 Folder Structure Explained](#-folder-structure-explained)
 - [💡 Tips for First-Time Contributors](#-tips-for-first-time-contributors)
@@ -171,12 +172,12 @@ A new contributor can clone the repository, install dependencies, and run all un
 
 Make sure the following tools are installed on your machine:
 
-| Requirement             | Minimum Version   | Recommended | Notes                                              |
-| :---------------------- | :---------------- | :---------- | :------------------------------------------------- |
-| **Node.js**             | `>= 20.0.0`       | `22.x`      | Check `.nvmrc` (`nvm use` or `fnm use`)            |
-| **npm**                 | `>= 10.0.0`       | Latest      | Comes bundled with Node.js                         |
-| **Git**                 | `>= 2.30.0`       | Latest      | Required for CLI git diffing features              |
-| **Docker** _(Optional)_ | Docker Compose v2 | Latest      | Only needed if running full Postgres/Redis locally |
+| Requirement             | Minimum Version   | Recommended         | Notes                                                                                |
+| :---------------------- | :---------------- | :------------------ | :----------------------------------------------------------------------------------- |
+| **Node.js**             | `>= 22.0.0`       | `22 LTS` / `24 LTS` | Check `.nvmrc` (`nvm use` or `fnm use`; verified via `npm run verify:node-versions`) |
+| **npm**                 | `>= 10.0.0`       | Latest              | Comes bundled with Node.js                                                           |
+| **Git**                 | `>= 2.30.0`       | Latest              | Required for CLI git diffing features                                                |
+| **Docker** _(Optional)_ | Docker Compose v2 | Latest              | Only needed if running full Postgres/Redis locally                                   |
 
 ### Quickstart: Clone, Install & Run Tests
 
@@ -350,7 +351,10 @@ We prioritize deterministic, fast, and comprehensive testing. Always ensure rele
 | Command                         | Scope                | Description                                                                     |
 | :------------------------------ | :------------------- | :------------------------------------------------------------------------------ |
 | `npm test`                      | Unit & Integration   | Runs all root and workspace unit tests via Vitest                               |
+| `npm run test:coverage`         | Root Coverage        | Runs root unit & integration suite with v8 coverage and threshold enforcement   |
+| `npm run test:mutation`         | Mutation Testing     | Runs Stryker mutation tests on scanner, secret-masking, and blocking modules    |
 | `npm run cli:test`              | CLI Workspace        | Runs all 700+ CLI parser, argument, and diff integration tests                  |
+| `npm run cli:test:coverage`     | CLI Coverage         | Runs CLI tests with v8 coverage and threshold enforcement                       |
 | `npm run typecheck`             | TypeScript           | Verifies root and dashboard types with `tsc --noEmit`                           |
 | `npm run cli:typecheck`         | TypeScript           | Verifies CLI types against `packages/cli/tsconfig.json`                         |
 | `npm run lint`                  | ESLint               | Lints TypeScript and React source code                                          |
@@ -383,6 +387,28 @@ npx vitest src/components/theme-toggle.test.tsx
 npx vitest run src/lib/armor/prompt-regression.test.ts
 ```
 
+### 📊 Coverage Thresholds & CI Job Summaries
+
+Both the root application and the CLI package enforce minimum v8 coverage thresholds so new code cannot silently reduce test coverage:
+
+| Package             | Config File                     | Lines | Statements | Functions | Branches |
+| :------------------ | :------------------------------ | ----: | ---------: | --------: | -------: |
+| `secureflow` (root) | `vitest.config.ts`              | `78%` |      `78%` |     `80%` |    `70%` |
+| `packages/cli`      | `packages/cli/vitest.config.ts` | `82%` |      `82%` |     `85%` |    `73%` |
+
+```bash
+# Run root coverage locally (fails if coverage drops below thresholds)
+npm run test:coverage
+
+# Build CLI and run CLI coverage locally
+npm run cli:build && npm run cli:test:coverage
+
+# Preview the combined per-package Markdown summary
+node scripts/write-coverage-summary.mjs
+```
+
+- **CI Enforcement & Fork PR Support**: The `Core CI Pipeline` workflow ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs `npm run test:coverage` in `test` and `npm run test:coverage` in `cli` (failing the build if any threshold is missed), then runs the read-only `coverage-summary` job (`node scripts/write-coverage-summary.mjs`) to post a per-package table to `$GITHUB_STEP_SUMMARY`. Because the summary uses GitHub Actions job summaries with `contents: read` and skips Codecov uploads on forked PRs, forked pull requests run without requiring any repository secrets.
+
 ### ⎈ Testing the Helm Chart Locally
 
 SecureFlow uses [`helm-unittest`](https://github.com/helm-unittest/helm-unittest) to unit-test Kubernetes manifests generated by the Helm chart without requiring an active cluster. Tests live under `helm/secureflow/tests/` and cover `Deployment`, `Service`, `Ingress`, `ServiceMonitor`, and secret providers with default and overridden values.
@@ -406,6 +432,7 @@ npm run test:helm
 
 # Run a specific template test suite
 helm unittest -f 'tests/deployment_test.yaml' helm/secureflow
+helm unittest -f 'tests/hpa_test.yaml' helm/secureflow
 helm unittest -f 'tests/service_test.yaml' helm/secureflow
 helm unittest -f 'tests/ingress_test.yaml' helm/secureflow
 helm unittest -f 'tests/servicemonitor_test.yaml' helm/secureflow
@@ -433,26 +460,35 @@ To prevent silent performance regressions where new dependencies make the dashbo
 
 #### 1. Bundle Size Budgets (`bundle-budget.json`)
 
-Per-route JavaScript budgets are configured in `bundle-budget.json`. During CI (`npm run check:bundle-budget`), per-route JavaScript sizes are extracted from Next.js build manifests and checked against:
+Per-route first-load JavaScript budgets are configured in one file: [`bundle-budget.json`](./bundle-budget.json). In CI (`.github/workflows/ci.yml`), `npm run check:bundle-budget` runs right after `npm run build`, extracts JavaScript chunk sizes (`.js`/`.mjs`) from Next.js build manifests (`.next/app-build-manifest.json` and `.next/build-manifest.json`), prints a size-vs-budget summary table to the job log (and `$GITHUB_STEP_SUMMARY`), and checks every configured route against:
 
-- **Absolute Limit (`budgetKb`)**: Maximum allowed JavaScript size for that route.
+- **Absolute Limit (`budgetKb`)**: Maximum allowed first-load JavaScript size for that route.
 - **Growth Threshold (`maxRouteGrowthPercent` & `maxRouteGrowthKb`)**: Maximum allowed increase relative to the recorded baseline.
+- **Build & Route Presence**: Fails immediately with guidance if `.next` build manifests are missing or a configured route is missing from the build output.
 
 ```bash
-# Run bundle budget verification locally
-npm run check:bundle-budget
+# Build first, then run bundle budget verification locally
+npm run build && npm run check:bundle-budget
 
 # Generate interactive bundle analysis reports (.next/analyze/client.html)
 npm run analyze
 ```
 
-#### 2. Lighthouse CI Quality Gate (`lighthouse-budget.json`)
+When a route exceeds its budget, CI prints the failing routes (actual vs budget kB) along with remediation guidance (`npm run analyze`, `next/dynamic` code splitting, or moving non-interactive code to Server Components).
 
-Critical user journeys (the authentication sign-in page `/api/auth/signin` and Mission Control `/dashboard`) are continuously audited for Performance, Accessibility, and Best Practices. Results are automatically published to the GitHub Actions Job Summary (`$GITHUB_STEP_SUMMARY`).
+#### 2. Lighthouse CI Quality Gate (`lighthouse-budget.json` & `lighthouserc.json`)
+
+Critical user journeys — the **Landing Page (`/`)**, **Login (`/login` / `/api/auth/signin`)**, and **Mission Control (`/dashboard`)** — are continuously audited for Performance, Accessibility, and Best Practices against budgets stored in [`lighthouse-budget.json`](./lighthouse-budget.json) and collection settings in [`lighthouserc.json`](./lighthouserc.json).
+
+- **Workflow Triggering (`.github/workflows/lighthouse.yml`)**: Runs on pull requests touching web/frontend code (`src/**`, `public/**`, config, or Lighthouse files) and **is skipped automatically for docs-only PRs**.
+- **Failure & Artifacts**: The job fails when any score drops below `minScores`, writes results to `$GITHUB_STEP_SUMMARY`, and uploads full `.lighthouseci/` HTML/JSON reports as the `lighthouse-ci-reports` CI artifact.
 
 ```bash
-# Run Lighthouse audits locally
+# Run Lighthouse budget evaluation locally (uses .lighthouseci/manifest.json when present)
 npm run lhci:audit
+
+# Require live collected scores from headless Chrome (`npx @lhci/cli collect --config=lighthouserc.json`)
+npm run lhci:audit -- --strict
 ```
 
 #### 3. How to Adjust Budgets with Justification
@@ -502,15 +538,45 @@ Always inspect the updated images in `git diff e2e/__screenshots__/` before comm
 
 ### Property-Based Testing (`fast-check`)
 
-Core parsers and matchers that process untrusted repository input (`diff.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
+Core parsers, secret masking helpers, and matchers that process untrusted repository input (`diff.ts`, `secret-masking.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
 
 - **Kept fast for CI**: Properties use bounded generator sizes (`{ numRuns: 100 }`) so the entire suite completes in well under a second in CI.
-- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }`. Add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
+- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }` along with `FAST_CHECK_SEED=<seed>`. Re-run the exact failing seed locally with `FAST_CHECK_SEED`, then add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
 
 ```bash
 # Run property-based tests locally
 npx vitest run src/lib/armor/property-based.test.ts
+
+# Replay a specific failing seed reported by CI
+FAST_CHECK_SEED=-196647454 npx vitest run src/lib/armor/property-based.test.ts
 ```
+
+### 🧬 Mutation Testing (Stryker)
+
+To ensure unit tests catch subtle security regressions in redaction rules, secret detection filters, and PR blocking logic (not just execute lines), SecureFlow runs [Stryker](https://stryker-mutator.io/) mutation testing via `@stryker-mutator/vitest-runner`.
+
+- **Targeted Modules (`stryker.config.mjs` + `vitest.mutation.config.ts`)**: Scoped intentionally to security-critical scanner, secret masking, and blocking-decision modules so runs complete quickly (~5 minutes locally):
+  - `src/lib/armor/secret-masking.ts`
+  - `src/lib/armor/secret-verifier.ts`
+  - `src/lib/armor/secret-entropy.ts`
+  - `src/lib/armor/iq.ts`
+  - `src/lib/scanner/breakglass-override.ts`
+  - `src/lib/scanner/critical-verification.ts`
+  - `src/lib/scanner/finding-dedup.ts`
+  - `src/lib/scanner/ignore-config.ts`
+- **Mutation Score Thresholds**: Configured in `stryker.config.mjs` as `high: 80`, `low: 70`, `break: 70` (CI fails if total mutation score drops below **70%**).
+- **Running Locally**:
+
+```bash
+# Run Stryker mutation tests on targeted modules and generate reports
+npm run test:mutation
+
+# Inspect the generated interactive HTML report
+open reports/mutation/mutation.html
+```
+
+- **Scheduled & Manual CI Execution**: [`.github/workflows/mutation-testing.yml`](./.github/workflows/mutation-testing.yml) runs weekly (Mondays at 03:00 UTC) and on demand via `workflow_dispatch`, posts a per-module score summary to the workflow summary, and uploads `reports/mutation/` as the `stryker-mutation-report` artifact (`14`-day retention).
+- **Handling Surviving Mutants**: Prioritize adding targeted tests for any surviving mutant affecting secret redaction boundaries, entropy/length cutoffs, ignore/dedup matching, or blocking/override precedence. Remaining surviving mutants that are low-risk or equivalent include log/warning `StringLiteral` messages, redundant type guards already narrowed by callers, and live SDK/database fallback error paths mocked in unit suites (`ArmorIQService.getRiskTrend`, breaker unavailability branches).
 
 ### PR Comment & Check-Run Text Snapshots
 
@@ -871,6 +937,31 @@ When adding a new built-in security policy template to `BUILT_IN_POLICIES` (`src
     npm run lint:docs-links       # fast offline check (internal links & anchors)
     npm run lint:docs-links:all   # check internal + external links
     ```
+
+---
+
+## 🏛️ Architecture Decision Records (ADRs)
+
+SecureFlow records major architectural choices in [`docs/adr/`](./docs/adr/index.md) so contributors understand _why_ subsystems (queues, LLM providers, database, authentication) are structured the way they are.
+
+### When to Add an ADR
+
+Open an ADR in the same PR (or a design PR ahead of implementation) whenever your change introduces or alters:
+
+- **Queueing, worker topology, or reliability semantics** (e.g., new BullMQ queues, lock/DLQ mechanics, execution models).
+- **AI / LLM orchestration or external provider boundaries** (e.g., new inference SDKs, model routing, prompt/guardrail boundaries).
+- **Persistence, schema patterns, or encryption/audit invariants** (e.g., storage backends, index/sharding strategies, audit chaining).
+- **Authentication, authorization, or security trust boundaries** (e.g., session models, OAuth/token flows, webhook verification).
+- **Cross-cutting public protocols or build/deployment targets** (e.g., breaking API versioning, runtime target requirements).
+
+Routine bug fixes, UI tweaks, copy updates, and localized test additions do **not** require an ADR.
+
+### How to Create One
+
+1. Copy [`docs/adr/template.md`](./docs/adr/template.md) to `docs/adr/NNNN-short-kebab-title.md` using the next sequential number.
+2. Fill in **Context**, **Decision**, **Alternatives Considered**, **Consequences** (both positive and trade-offs), and **Related Files & References**.
+3. Add a row to the table in [`docs/adr/index.md`](./docs/adr/index.md) and register the page in [`docs/.vitepress/config.ts`](./docs/.vitepress/config.ts).
+4. Validate links and docs build locally with `npm run docs:build && npm run lint:docs-links`.
 
 ---
 

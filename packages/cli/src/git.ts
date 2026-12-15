@@ -61,6 +61,15 @@ export function isGitRepository(cwd?: string): boolean {
   }
 }
 
+/** Whether the directory is inside a shallow git repository. */
+export function isShallowRepository(cwd?: string): boolean {
+  try {
+    return git(["rev-parse", "--is-shallow-repository"], cwd).trim() === "true";
+  } catch {
+    return false;
+  }
+}
+
 /** Check whether the reference has a tree available for diffing. */
 export function refExists(ref: string, cwd?: string): boolean {
   try {
@@ -69,6 +78,54 @@ export function refExists(ref: string, cwd?: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Resolves the common ancestor (merge base) between `ref` and `HEAD`.
+ * Provides clear errors for invalid refs, unborn `HEAD`, and shallow clones
+ * missing ancestor history (#2732).
+ */
+export function resolveMergeBaseSince(ref: string, cwd?: string): string {
+  if (!isGitRepository(cwd)) {
+    throw new GitError("Not a git repository (or git is not on PATH).");
+  }
+
+  const trimmedRef = ref?.trim();
+  if (!trimmedRef) {
+    throw new GitError("--since requires a git reference (e.g. --since origin/main).");
+  }
+
+  if (!refExists(trimmedRef, cwd)) {
+    if (isShallowRepository(cwd)) {
+      throw new GitError(
+        `Git reference "${trimmedRef}" does not exist. Shallow clone history is missing — fetch deeper git history (e.g. \`git fetch --unshallow\` or increase fetch depth) to diff against "${trimmedRef}".`,
+      );
+    }
+    throw new GitError(`Git reference "${trimmedRef}" does not exist.`);
+  }
+
+  try {
+    const mergeBase = git(["merge-base", "--", trimmedRef, "HEAD"], cwd).trim();
+    if (mergeBase) {
+      return mergeBase;
+    }
+  } catch (error) {
+    if (!refExists("HEAD", cwd)) {
+      throw new GitError(
+        `Cannot compute merge base for "${trimmedRef}" because HEAD has no commits yet.`,
+        error,
+      );
+    }
+    if (isShallowRepository(cwd)) {
+      throw new GitError(
+        `Cannot determine merge base between "${trimmedRef}" and HEAD in a shallow clone because commit history is missing. Fetch deeper git history (e.g. \`git fetch --unshallow\` or increase fetch depth) and retry.`,
+        error,
+      );
+    }
+    throw new GitError(`No common merge base found between "${trimmedRef}" and HEAD.`, error);
+  }
+
+  throw new GitError(`No common merge base found between "${trimmedRef}" and HEAD.`);
 }
 
 /** Returns the absolute root directory of the current git repository. */
@@ -112,23 +169,21 @@ export function getStagedFiles(cwd?: string): string[] {
 }
 
 /**
- * Files added, copied, modified, or renamed between `ref` and the current working tree.
- * Deletions are dropped (--diff-filter=ACMR).
+ * Files added, copied, modified, or renamed between the merge base of `(ref, HEAD)`
+ * and the current working tree. Deletions are dropped (--diff-filter=ACMR).
  *
- * Throws GitError with clear message when the directory is not a git repo or the ref does not exist.
+ * Using the merge base avoids reporting changes that occurred only on the target
+ * branch tip after the current branch diverged (#2732).
+ *
+ * Throws GitError with clear message when the directory is not a git repo,
+ * the ref does not exist, or shallow clone history prevents finding a merge base.
  */
 export function getChangedFilesSince(ref: string, cwd?: string): string[] {
-  if (!isGitRepository(cwd)) {
-    throw new GitError("Not a git repository (or git is not on PATH).");
-  }
-
-  if (!refExists(ref, cwd)) {
-    throw new GitError(`Git reference "${ref}" does not exist.`);
-  }
+  const mergeBase = resolveMergeBaseSince(ref, cwd);
 
   let output: string;
   try {
-    output = git(["diff", "--name-only", "-z", "--diff-filter=ACMR", ref], cwd);
+    output = git(["diff", "--name-only", "-z", "--diff-filter=ACMR", mergeBase], cwd);
   } catch (error) {
     throw new GitError(`Could not list files changed since "${ref}". \`git diff\` failed.`, error);
   }
@@ -181,32 +236,59 @@ export function getStagedDiff(cwd?: string): string {
 }
 
 /**
+ * Parses added/modified 1-based line numbers from a `-U0` unified git diff output.
+ */
+export function parseDiffAddedLineNumbers(diffOutput: string): Set<number> {
+  const lineNumbers = new Set<number>();
+  if (!diffOutput) {
+    return lineNumbers;
+  }
+  const lines = diffOutput.split(/\r?\n/);
+  for (const line of lines) {
+    const match = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (match) {
+      const start = parseInt(match[1]!, 10);
+      const count = match[2] !== undefined ? parseInt(match[2]!, 10) : 1;
+      for (let i = 0; i < count; i++) {
+        lineNumbers.add(start + i);
+      }
+    }
+  }
+  return lineNumbers;
+}
+
+/**
  * Returns the set of line numbers in the staged version of `filePath` that were added or modified
  * in the staged diff (`git diff --cached -U0`).
  * Used to focus `--staged` scans strictly on the lines introduced or modified in the current staged changes (#2020).
  */
 export function getStagedDiffLineNumbers(filePath: string, cwd?: string): Set<number> {
-  const lineNumbers = new Set<number>();
   try {
     const diffOutput = git(["diff", "--cached", "-U0", "--", filePath], cwd);
-    if (!diffOutput) {
-      return lineNumbers;
-    }
-    const lines = diffOutput.split(/\r?\n/);
-    for (const line of lines) {
-      const match = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
-      if (match) {
-        const start = parseInt(match[1]!, 10);
-        const count = match[2] !== undefined ? parseInt(match[2]!, 10) : 1;
-        for (let i = 0; i < count; i++) {
-          lineNumbers.add(start + i);
-        }
-      }
-    }
+    return parseDiffAddedLineNumbers(diffOutput);
   } catch {
     // If diff inspection fails, return empty set
+    return new Set<number>();
   }
-  return lineNumbers;
+}
+
+/**
+ * Returns the set of line numbers in `filePath` added or modified relative to
+ * the merge base of `(ref, HEAD)`, or `null` if diff inspection fails (#2732).
+ */
+export function getDiffLineNumbersSince(
+  ref: string,
+  filePath: string,
+  cwd?: string,
+  resolvedMergeBase?: string,
+): Set<number> | null {
+  try {
+    const base = resolvedMergeBase || resolveMergeBaseSince(ref, cwd);
+    const diffOutput = git(["diff", "-U0", base, "--", filePath], cwd);
+    return parseDiffAddedLineNumbers(diffOutput);
+  } catch {
+    return null;
+  }
 }
 
 /**

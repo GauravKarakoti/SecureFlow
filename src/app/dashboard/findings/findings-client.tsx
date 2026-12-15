@@ -41,6 +41,9 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { CweBadge } from "@/components/ui/cwe-badge";
+import { OwaspBadge } from "@/components/ui/owasp-badge";
+import { resolveOwaspCategory } from "@/lib/owasp";
+import { ConfidenceBadge } from "@/components/ui/confidence-badge";
 import StreamingExplanation from "@/components/streaming-explanation";
 import FindingTriageControls, { BulkTriageBar } from "./finding-triage-controls";
 import FindingAssigneeSelect from "./finding-assignee-select";
@@ -60,7 +63,7 @@ import type { SbomScanResult } from "@/types/sbom"; // [NEW] Import SBOM Type
 import { TimeAgo } from "@/components/time-ago";
 import { formatAgeDays } from "@/lib/findings/age";
 import { maskSecrets } from "@/lib/armor/secret-masking";
-import { parseSort } from "@/lib/findings/query";
+import { fromSearchParams, parseSort } from "@/lib/findings/query";
 import type { SavedViewDto } from "@/lib/actions/saved-views";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import {
@@ -290,15 +293,16 @@ function FindingsClientInner({
     if (!cursor || isLoadingMore) return;
     setIsLoadingMore(true);
     try {
+      const params = searchParams ?? new URLSearchParams();
+      const query = fromSearchParams(
+        Object.fromEntries(Array.from(new Set(params.keys()), (key) => [key, params.getAll(key)])),
+      );
       const res = await getUserFindings({
+        ...query,
+        page: 1,
         cursor,
+        cursorDir: "next",
         pageSize,
-        repositoryId: searchParams?.get("repo") ?? undefined,
-        search: searchParams?.get("q") ?? undefined,
-        severity: searchParams?.getAll("severity"),
-        type: searchParams?.getAll("type"),
-        status: searchParams?.getAll("status"),
-        sort: searchParams?.get("sort") ?? undefined,
       });
       setDisplayedFindings((prev) => [...prev, ...res.findings]);
       setCursor(res.nextCursor);
@@ -917,8 +921,12 @@ function FindingsClientInner({
                     const params = new URLSearchParams(searchParams?.toString() ?? "");
                     for (const key of [
                       "severity",
+                      "confidence",
                       "type",
                       "status",
+                      "category",
+                      "cwe",
+                      "owasp",
                       "repo",
                       "q",
                       "from",
@@ -1033,6 +1041,11 @@ function FindingsClientInner({
                       {preferences.visibleColumns.assignee && (
                         <span role="columnheader" className="hidden md:inline-block">
                           Assignee
+                        </span>
+                      )}
+                      {preferences.visibleColumns.confidence && (
+                        <span role="columnheader" className="hidden md:inline-block">
+                          Confidence
                         </span>
                       )}
                       <div
@@ -1195,7 +1208,24 @@ function FindingsClientInner({
 
                                 {/* Badges: wrapped row on mobile, inline on desktop */}
                                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5 md:pt-0 md:contents">
+                                  {preferences.visibleColumns.confidence && (
+                                    <ConfidenceBadge
+                                      confidence={finding.confidence}
+                                      reason={finding.confidenceReason}
+                                    />
+                                  )}
                                   {preferences.visibleColumns.cwe && <CweBadge cwe={finding.cwe} />}
+                                  {preferences.visibleColumns.owasp && (
+                                    <OwaspBadge
+                                      owasp={
+                                        finding.owaspCategory ??
+                                        resolveOwaspCategory({
+                                          cwe: finding.cwe,
+                                          complianceTags: finding.complianceTags,
+                                        })
+                                      }
+                                    />
+                                  )}
                                   {finding.promptInjectionSuspected && (
                                     <Badge
                                       className="bg-yellow-500 text-black shrink-0 text-[10px]"
