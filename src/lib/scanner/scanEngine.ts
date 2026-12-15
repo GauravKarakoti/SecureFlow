@@ -137,7 +137,10 @@ import {
   resolveBreakglassConfig,
   resolvePullRequestReviewConfig,
 } from "./gate-config";
-import { syncPullRequestReview } from "@/lib/github/pull-request-review";
+import {
+  syncPullRequestReview,
+  shouldRequestChangesForScan,
+} from "@/lib/github/pull-request-review";
 import {
   evaluateBreakglassOverride,
   recordOverrideAuditLog,
@@ -438,14 +441,18 @@ export async function processScanJob(
   }
 
   let repoPersistedPresets: string[] = [];
+  let repoRequestChangesOnCritical = false;
   if (repositoryId) {
     try {
       const repoRecord = await (prisma as any).repository?.findUnique?.({
         where: { id: repositoryId },
-        select: { enabledPresets: true },
+        select: { enabledPresets: true, requestChangesOnCritical: true },
       });
       if (Array.isArray(repoRecord?.enabledPresets)) {
         repoPersistedPresets = repoRecord.enabledPresets;
+      }
+      if (typeof repoRecord?.requestChangesOnCritical === "boolean") {
+        repoRequestChangesOnCritical = repoRecord.requestChangesOnCritical;
       }
     } catch {
       repoPersistedPresets = [];
@@ -1877,24 +1884,30 @@ export async function processScanJob(
           issueNumber: prNumber,
           body,
         });
+      }
 
-        const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig);
-        const createReview = octokit?.rest?.pulls?.createReview;
-        if (prReviewConfig.enabled && typeof createReview === "function") {
-          const isBlockedState =
-            decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
-          options.assertExecution?.();
-          await syncPullRequestReview({
-            client: octokit as any,
-            owner,
-            repo,
-            prNumber,
-            isBlocked: isBlockedState && !overrideResult.isOverridden,
-            findingsCount: enrichedFindings.length,
-            config: prReviewConfig,
-            headSha,
-          });
-        }
+      const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig, {
+        requestChangesOnCritical: repoRequestChangesOnCritical,
+      });
+      const createReview = octokit?.rest?.pulls?.createReview;
+      if (prReviewConfig.enabled && typeof createReview === "function") {
+        const reviewEval = shouldRequestChangesForScan({
+          config: prReviewConfig,
+          decision,
+          findings: enrichedFindings,
+          isOverridden: overrideResult.isOverridden,
+        });
+        options.assertExecution?.();
+        await syncPullRequestReview({
+          client: octokit as any,
+          owner,
+          repo,
+          prNumber,
+          isBlocked: reviewEval.shouldBlockReview,
+          findingsCount: reviewEval.matchingFindingsCount,
+          config: prReviewConfig,
+          headSha,
+        });
       }
     } catch (err) {
       if (err instanceof SupersededScanError || (err as Error)?.name === "SupersededScanError") {

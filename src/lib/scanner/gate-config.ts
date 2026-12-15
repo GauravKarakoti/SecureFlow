@@ -322,8 +322,10 @@ export interface GateConfig {
   override?: BreakglassOverrideConfig;
   postMergeScan?: boolean;
   postMerge?: boolean | { enabled?: boolean };
+  requestChangesOnCritical?: boolean;
   pullRequestReview?: {
     enabled?: boolean;
+    triggerOn?: "CRITICAL" | "BLOCKED";
     blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
     dismissOnPass?: boolean;
     blockedMessage?: string;
@@ -1746,13 +1748,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
-  // #2095: parse pullRequestReview configuration
+  // #2095, #2728: parse pullRequestReview and requestChangesOnCritical configuration
+  const rawRequestChangesOnCritical =
+    root.requestChangesOnCritical ?? gateObj.requestChangesOnCritical;
+  const requestChangesOnCritical =
+    typeof rawRequestChangesOnCritical === "boolean" ? rawRequestChangesOnCritical : undefined;
+
   const rawReviewMode = root.pullRequestReview ?? gateObj.pullRequestReview;
   let pullRequestReview: GateConfig["pullRequestReview"] = undefined;
   if (rawReviewMode && typeof rawReviewMode === "object" && !Array.isArray(rawReviewMode)) {
     const rObj = rawReviewMode as Record<string, unknown>;
+    const rawTrigger =
+      typeof rObj.triggerOn === "string" ? rObj.triggerOn.trim().toUpperCase() : undefined;
     pullRequestReview = {
       ...(typeof rObj.enabled === "boolean" ? { enabled: rObj.enabled } : {}),
+      ...(rawTrigger === "CRITICAL" || rawTrigger === "BLOCKED"
+        ? { triggerOn: rawTrigger as "CRITICAL" | "BLOCKED" }
+        : {}),
       ...(rObj.blockedEvent === "COMMENT" || rObj.blockedEvent === "REQUEST_CHANGES"
         ? { blockedEvent: rObj.blockedEvent }
         : {}),
@@ -1763,6 +1775,12 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ...(typeof rObj.passedMessage === "string"
         ? { passedMessage: rObj.passedMessage.trim() }
         : {}),
+    };
+  } else if (requestChangesOnCritical !== undefined) {
+    pullRequestReview = {
+      enabled: requestChangesOnCritical,
+      triggerOn: "CRITICAL",
+      dismissOnPass: true,
     };
   }
 
@@ -1851,6 +1869,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
     ...(breakglass !== undefined ? { breakglass } : {}),
+    ...(requestChangesOnCritical !== undefined ? { requestChangesOnCritical } : {}),
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
     ...(override !== undefined ? { override } : {}),
     ...(presets !== undefined ? { presets } : {}),
@@ -2260,21 +2279,40 @@ export function resolveBreakglassConfig(config?: GateConfig | null): BreakglassO
 }
 
 /**
- * Resolves options for pull request review mode from repository gate configuration (#2095).
+ * Resolves options for pull request review mode from repository gate configuration (#2095, #2728).
+ * Disabled by default unless explicitly opted in via `.secureflow.json` or repository settings.
  */
-export function resolvePullRequestReviewConfig(config?: GateConfig | null): {
+export function resolvePullRequestReviewConfig(
+  config?: GateConfig | null,
+  repoOverride?: { requestChangesOnCritical?: boolean | null } | null,
+): {
   enabled: boolean;
+  triggerOn?: "CRITICAL" | "BLOCKED";
   blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
   dismissOnPass?: boolean;
   blockedMessage?: string;
   passedMessage?: string;
 } {
-  if (!config) {
+  const prReview = config?.pullRequestReview;
+  const repoEnabled = repoOverride?.requestChangesOnCritical === true;
+
+  if (prReview?.enabled === false) {
     return { enabled: false };
   }
-  const prReview = config.pullRequestReview;
+
+  const enabled =
+    prReview?.enabled === true || config?.requestChangesOnCritical === true || repoEnabled;
+  if (!enabled) {
+    return { enabled: false };
+  }
+
+  const triggerOn: "CRITICAL" | "BLOCKED" =
+    prReview?.triggerOn ??
+    (config?.requestChangesOnCritical === true || repoEnabled ? "CRITICAL" : "BLOCKED");
+
   return {
-    enabled: prReview?.enabled === true,
+    enabled: true,
+    triggerOn,
     blockedEvent: prReview?.blockedEvent,
     dismissOnPass: prReview?.dismissOnPass,
     blockedMessage: prReview?.blockedMessage,

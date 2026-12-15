@@ -184,9 +184,10 @@ model Repository {
   lastBaselineScanAt     DateTime?
   lastBaselineScanStatus String?
   enabledPresets         String[]  @default([])
-  skipDrafts             Boolean?
-  skipLabelEnabled       Boolean   @default(true)
-  skipLabel              String    @default("skip-secureflow")
+  skipDrafts               Boolean?
+  skipLabelEnabled         Boolean   @default(true)
+  skipLabel                String    @default("skip-secureflow")
+  requestChangesOnCritical Boolean   @default(false)
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
