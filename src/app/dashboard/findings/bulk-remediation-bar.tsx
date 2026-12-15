@@ -92,8 +92,6 @@ export function BulkRemediationBar({
     return null;
   }
 
-  void bulkTriageEligibility;
-
   const handleGeneratePatch = () => {
     if (!isHomogeneous) {
       toast({
@@ -222,6 +220,7 @@ export function BulkRemediationBar({
     <div
       className="space-y-3 rounded-xl border border-white/5 bg-white/5 p-4"
       data-testid="bulk-remediation-bar"
+      data-triage-valid={bulkTriageEligibility.valid ? "true" : "false"}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
