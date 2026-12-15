@@ -18,23 +18,26 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 
 ## GitHub App & Webhooks
 
-| Variable                                     | Required | Secret | Default                       | Description                                                                     |
-| -------------------------------------------- | -------- | ------ | ----------------------------- | ------------------------------------------------------------------------------- |
-| `GITHUB_APP_ID`                              | Yes      | No     | —                             | Numeric GitHub App identifier.                                                  |
-| `GITHUB_WEBHOOK_SECRET`                      | Yes      | Yes    | —                             | Webhook HMAC-SHA256 shared secret (supports comma-separated rotation list).     |
-| `GITHUB_PRIVATE_KEY`                         | Yes      | Yes    | —                             | PEM private key for the GitHub App (supports literal \n escapes).               |
-| `GITHUB_CLIENT_ID`                           | Yes      | No     | —                             | GitHub OAuth App / GitHub App client ID.                                        |
-| `GITHUB_CLIENT_SECRET`                       | Yes      | Yes    | —                             | GitHub OAuth App / GitHub App client secret.                                    |
-| `GITHUB_API_URL`                             | No       | No     | `https://api.github.com`      | GitHub REST API base URL (HTTPS required in production).                        |
-| `GITHUB_WEB_URL`                             | No       | No     | `https://github.com`          | GitHub web base URL for Enterprise Server links (HTTPS required in production). |
-| `ALLOW_INSECURE_LOCAL_GITHUB_API`            | No       | No     | `false`                       | Permit plain HTTP loopback GitHub API URLs for local testing.                   |
-| `GITHUB_WEBHOOK_MAX_BYTES`                   | No       | No     | `5242880`                     | Maximum accepted GitHub webhook payload size in bytes.                          |
-| `WEBHOOK_MAX_BYTES`                          | No       | No     | `1048576`                     | Maximum accepted generic webhook payload size in bytes.                         |
-| `WEBHOOK_ALLOW_UNBOUND_LEGACY_SIGNATURES`    | No       | No     | `false`                       | Allow legacy unbound webhook signature verification during migration.           |
-| `GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED`        | No       | No     | `false`                       | Restrict GitHub webhook requests to GitHub meta hook IP ranges.                 |
-| `GITHUB_WEBHOOK_META_URL`                    | No       | No     | `https://api.github.com/meta` | Endpoint used to fetch GitHub webhook source CIDR ranges.                       |
-| `GITHUB_WEBHOOK_IP_REFRESH_INTERVAL_SECONDS` | No       | No     | `3600`                        | Refresh interval (>= 60 seconds) for cached GitHub webhook IP allowlists.       |
-| `GITHUB_APP_URL`                             | No       | No     | —                             | Public installation URL for the GitHub App.                                     |
+| Variable                                     | Required | Secret | Default                       | Description                                                                                                    |
+| -------------------------------------------- | -------- | ------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GITHUB_APP_ID`                              | Yes      | No     | —                             | Numeric GitHub App identifier.                                                                                 |
+| `GITHUB_WEBHOOK_SECRET`                      | Yes      | Yes    | —                             | Webhook HMAC-SHA256 shared secret (supports comma-separated rotation list).                                    |
+| `GITHUB_PRIVATE_KEY`                         | Yes      | Yes    | —                             | PEM private key for the GitHub App (supports literal \n escapes).                                              |
+| `GITHUB_CLIENT_ID`                           | Yes      | No     | —                             | GitHub OAuth App / GitHub App client ID.                                                                       |
+| `GITHUB_CLIENT_SECRET`                       | Yes      | Yes    | —                             | GitHub OAuth App / GitHub App client secret.                                                                   |
+| `GITHUB_API_URL`                             | No       | No     | `https://api.github.com`      | GitHub REST API base URL (HTTPS required in production).                                                       |
+| `GITHUB_WEB_URL`                             | No       | No     | `https://github.com`          | GitHub web base URL for Enterprise Server links (HTTPS required in production).                                |
+| `ALLOW_INSECURE_LOCAL_GITHUB_API`            | No       | No     | `false`                       | Permit plain HTTP loopback GitHub API URLs for local testing.                                                  |
+| `GITHUB_WEBHOOK_MAX_BYTES`                   | No       | No     | `5242880`                     | Maximum accepted GitHub webhook payload size in bytes.                                                         |
+| `WEBHOOK_MAX_BYTES`                          | No       | No     | `1048576`                     | Maximum accepted generic webhook payload size in bytes.                                                        |
+| `WEBHOOK_ALLOW_UNBOUND_LEGACY_SIGNATURES`    | No       | No     | `false`                       | Allow legacy unbound webhook signature verification during migration.                                          |
+| `GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED`        | No       | No     | `false`                       | Restrict GitHub webhook requests to GitHub meta hook IP ranges.                                                |
+| `GITHUB_WEBHOOK_META_URL`                    | No       | No     | `https://api.github.com/meta` | Endpoint used to fetch GitHub webhook source CIDR ranges.                                                      |
+| `GITHUB_WEBHOOK_IP_REFRESH_INTERVAL_SECONDS` | No       | No     | `3600`                        | Refresh interval (>= 60 seconds) for cached GitHub webhook IP allowlists.                                      |
+| `WEBHOOK_REJECTION_ALERT_THRESHOLD`          | No       | No     | `10`                          | Number of rejected GitHub webhook signatures within the alert window that raises an alert (0 disables alerts). |
+| `WEBHOOK_REJECTION_ALERT_WINDOW_SECONDS`     | No       | No     | `300`                         | Sliding window in seconds used to count rejected GitHub webhook signatures for alerting.                       |
+| `WEBHOOK_SECURITY_EVENT_MAX_PER_MINUTE`      | No       | No     | `60`                          | Maximum webhook security events persisted to Postgres per minute to prevent database flooding.                 |
+| `GITHUB_APP_URL`                             | No       | No     | —                             | Public installation URL for the GitHub App.                                                                    |
 
 ## Authentication & Security
 

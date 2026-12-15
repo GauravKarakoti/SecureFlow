@@ -28,6 +28,7 @@ import { env } from "@/lib/env";
 import prisma from "@/lib/prisma";
 import { withSpan, injectTraceContext } from "@/lib/tracing";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import { recordWebhookSignatureRejection } from "@/lib/security/webhook-rejection-events";
 import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
 import {
   clearArchivedPullRequest,
@@ -201,13 +202,21 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     if (!signatureHex) {
       const msg = `[SECURITY_WARNING] GitHub webhook rejected: Missing or invalid x-hub-signature-256 header (delivery: ${deliveryId})`;
       log.warn(msg);
-      await recordWebhookDelivery({
-        deliveryId,
-        eventType: eventHeader,
-        outcome: "rejected",
-        reasonCode: WEBHOOK_REASON_CODES.MISSING_SIGNATURE,
-        error: "Missing or invalid x-hub-signature-256 header",
-      });
+      await Promise.all([
+        recordWebhookDelivery({
+          deliveryId,
+          eventType: eventHeader,
+          outcome: "rejected",
+          reasonCode: WEBHOOK_REASON_CODES.MISSING_SIGNATURE,
+          error: "Missing or invalid x-hub-signature-256 header",
+        }),
+        recordWebhookSignatureRejection({
+          req,
+          deliveryId,
+          eventType: eventHeader,
+          reason: WEBHOOK_REASON_CODES.MISSING_SIGNATURE,
+        }),
+      ]);
       throw new AppError("Missing or invalid x-hub-signature-256 header", 401);
     }
 
@@ -274,13 +283,21 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     if (!matchedSecret) {
       const msg = `[SECURITY_WARNING] GitHub webhook rejected: Invalid signature for delivery ${deliveryId}`;
       log.warn(msg);
-      await recordWebhookDelivery({
-        deliveryId,
-        eventType: eventHeader,
-        outcome: "rejected",
-        reasonCode: WEBHOOK_REASON_CODES.BAD_SIGNATURE,
-        error: "Invalid GitHub webhook signature",
-      });
+      await Promise.all([
+        recordWebhookDelivery({
+          deliveryId,
+          eventType: eventHeader,
+          outcome: "rejected",
+          reasonCode: WEBHOOK_REASON_CODES.BAD_SIGNATURE,
+          error: "Invalid GitHub webhook signature",
+        }),
+        recordWebhookSignatureRejection({
+          req,
+          deliveryId,
+          eventType: eventHeader,
+          reason: WEBHOOK_REASON_CODES.BAD_SIGNATURE,
+        }),
+      ]);
       throw new AppError("Invalid GitHub webhook signature", 401);
     }
 
