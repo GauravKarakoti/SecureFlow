@@ -13,6 +13,10 @@ Sanitized sample payloads captured from real GitHub App webhook deliveries (`pul
 - `installation.created.json` — GitHub App installed (`action: "created"`, links selected repositories)
 - `installation.deleted.json` — GitHub App uninstalled (`action: "deleted"`, deactivates repositories)
 - `installation.unknown-action.json` — unsupported installation action (`action: "new_permissions_accepted"`, ignored cleanly without errors)
+- `check_run.rerequested.json` — Check Run re-run requested from GitHub UI (`action: "rerequested"`, `check_run.name: "SecureFlow Scan"`, re-enqueues scan for same commit SHA)
+- `check_run.foreign-app.json` — Check Run re-run requested for a third-party app (`action: "rerequested"`, ignored cleanly as `FOREIGN_CHECK`)
+- `check_suite.rerequested.json` — Check Suite re-run requested from GitHub UI (`action: "rerequested"`, SecureFlow app, re-enqueues scan for same commit SHA)
+- `check_suite.foreign-app.json` — Check Suite re-run requested for a third-party app (`action: "rerequested"`, ignored cleanly as `FOREIGN_CHECK`)
 
 ## Sanitization Rules
 
