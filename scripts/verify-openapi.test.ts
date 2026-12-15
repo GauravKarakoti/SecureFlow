@@ -3,16 +3,20 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import {
+  compareApiSpecParity,
+  documentedPathMethods,
   documentedPaths,
+  extractRouteMethods,
   findOpenApiIgnore,
   findOpenApiYaml,
   isRouteIgnored,
+  listApiRouteMethods,
   listApiRoutes,
   parseIgnoreList,
   verifyOpenApiSync,
 } from "./verify-openapi";
 
-describe("scripts/verify-openapi.ts (#1354, #1538)", () => {
+describe("scripts/verify-openapi.ts (#1354, #1538, #2545)", () => {
   let tempDir: string;
 
   beforeEach(() => {
@@ -130,20 +134,65 @@ describe("scripts/verify-openapi.ts (#1354, #1538)", () => {
     });
   });
 
-  describe("documentedPaths", () => {
+  describe("documentedPaths & documentedPathMethods", () => {
     it("reads the path keys, with LF or CRLF line endings", () => {
       const spec =
         "openapi: 3.1.0\r\npaths:\r\n  /api/a:\r\n    get:\r\n  /api/b/{id}:\n    post:\n";
       expect(documentedPaths(spec)).toEqual(new Set(["/api/a", "/api/b/{id}"]));
     });
+
+    it("extracts documented HTTP methods per OpenAPI path", () => {
+      const spec =
+        "openapi: 3.1.0\npaths:\n  /api/items:\n    get:\n      summary: List\n    post:\n      summary: Create\n  /api/items/{id}:\n    parameters:\n      - in: path\n        name: id\n    delete:\n      summary: Delete\n";
+      expect(documentedPathMethods(spec)).toEqual(
+        new Map([
+          ["/api/items", ["GET", "POST"]],
+          ["/api/items/{id}", ["DELETE"]],
+        ]),
+      );
+    });
+  });
+
+  describe("extractRouteMethods & listApiRouteMethods", () => {
+    it("extracts exported function, const, and aliased HTTP methods while ignoring comments", () => {
+      const source = `
+        // export async function DELETE() {}
+        /* export const PUT = () => {}; */
+        export async function GET() {}
+        export const POST = withRateLimit(handler, {});
+        const patchHandler = async () => {};
+        export { patchHandler as PATCH };
+      `;
+      expect(extractRouteMethods(source)).toEqual(["GET", "PATCH", "POST"]);
+    });
+
+    it("maps route files to OpenAPI paths with their exported HTTP methods", () => {
+      const api = path.join(tempDir, "api");
+      fs.mkdirSync(path.join(api, "findings/[id]"), { recursive: true });
+      fs.writeFileSync(
+        path.join(api, "findings/[id]/route.ts"),
+        "export async function GET() {}\nexport async function DELETE() {}\n",
+        "utf8",
+      );
+
+      expect(listApiRouteMethods(api)).toEqual(
+        new Map([["/api/findings/{id}", ["DELETE", "GET"]]]),
+      );
+    });
   });
 
   describe("verifyOpenApiSync", () => {
-    it("returns true when openapi.yaml is valid with openapi and paths keys", () => {
+    it("returns true when openapi.yaml matches implemented routes and methods", () => {
       const openapiPath = path.join(tempDir, "openapi.yaml");
       fs.writeFileSync(
         openapiPath,
         "openapi: 3.1.0\ninfo:\n  title: SecureFlow API\npaths:\n  /api/health:\n    get:\n",
+        "utf8",
+      );
+      fs.mkdirSync(path.join(tempDir, "src", "app", "api", "health"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tempDir, "src", "app", "api", "health", "route.ts"),
+        "export async function GET() {}\n",
         "utf8",
       );
 
@@ -151,9 +200,24 @@ describe("scripts/verify-openapi.ts (#1354, #1538)", () => {
       expect(isValid).toBe(true);
     });
 
-    it("verifies the workspace repository openapi.yaml successfully", () => {
+    it("verifies the workspace repository openapi.yaml routes and methods have zero drift", () => {
       const isValid = verifyOpenApiSync({ exitOnError: false });
       expect(isValid).toBe(true);
+
+      const rootDir = path.resolve(__dirname, "..");
+      const parity = compareApiSpecParity({
+        apiDir: path.join(rootDir, "src", "app", "api"),
+        openApiContent: fs.readFileSync(path.join(rootDir, "openapi.yaml"), "utf8"),
+        ignorePatterns: parseIgnoreList(
+          fs.readFileSync(path.join(rootDir, ".openapiignore"), "utf8"),
+        ),
+      });
+      expect(parity).toEqual({
+        undocumentedRoutes: [],
+        removedSpecPaths: [],
+        undocumentedMethods: [],
+        removedSpecMethods: [],
+      });
     });
 
     it("returns false and logs error when openapi.yaml is not found", () => {
@@ -190,7 +254,11 @@ describe("scripts/verify-openapi.ts (#1354, #1538)", () => {
       );
       for (const route of ["health", "findings/[id]/remediate"]) {
         fs.mkdirSync(path.join(tempDir, "src", "app", "api", route), { recursive: true });
-        fs.writeFileSync(path.join(tempDir, "src", "app", "api", route, "route.ts"), "", "utf8");
+        fs.writeFileSync(
+          path.join(tempDir, "src", "app", "api", route, "route.ts"),
+          "export async function GET() {}\n",
+          "utf8",
+        );
       }
 
       const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -200,6 +268,47 @@ describe("scripts/verify-openapi.ts (#1354, #1538)", () => {
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         expect.stringContaining("/api/findings/{id}/remediate"),
       );
+    });
+
+    it("returns false and names a removed route still documented in openapi.yaml (vice versa)", () => {
+      fs.writeFileSync(
+        path.join(tempDir, "openapi.yaml"),
+        "openapi: 3.1.0\npaths:\n  /api/health:\n    get:\n  /api/legacy/deleted:\n    post:\n",
+        "utf8",
+      );
+      fs.mkdirSync(path.join(tempDir, "src", "app", "api", "health"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tempDir, "src", "app", "api", "health", "route.ts"),
+        "export async function GET() {}\n",
+        "utf8",
+      );
+
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const isValid = verifyOpenApiSync({ cwd: tempDir, exitOnError: false });
+
+      expect(isValid).toBe(false);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("/api/legacy/deleted"));
+    });
+
+    it("fails on undocumented or removed HTTP methods for a documented route", () => {
+      fs.writeFileSync(
+        path.join(tempDir, "openapi.yaml"),
+        "openapi: 3.1.0\npaths:\n  /api/tokens:\n    get:\n    delete:\n",
+        "utf8",
+      );
+      fs.mkdirSync(path.join(tempDir, "src", "app", "api", "tokens"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tempDir, "src", "app", "api", "tokens", "route.ts"),
+        "export async function GET() {}\nexport async function POST() {}\n",
+        "utf8",
+      );
+
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const isValid = verifyOpenApiSync({ cwd: tempDir, exitOnError: false });
+
+      expect(isValid).toBe(false);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("POST /api/tokens"));
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("DELETE /api/tokens"));
     });
 
     it("allows undocumented routes if they match .openapiignore", () => {
@@ -216,7 +325,11 @@ describe("scripts/verify-openapi.ts (#1354, #1538)", () => {
 
       for (const route of ["health", "internal/metrics"]) {
         fs.mkdirSync(path.join(tempDir, "src", "app", "api", route), { recursive: true });
-        fs.writeFileSync(path.join(tempDir, "src", "app", "api", route, "route.ts"), "", "utf8");
+        fs.writeFileSync(
+          path.join(tempDir, "src", "app", "api", route, "route.ts"),
+          "export async function GET() {}\n",
+          "utf8",
+        );
       }
 
       const isValid = verifyOpenApiSync({ cwd: tempDir, exitOnError: false });

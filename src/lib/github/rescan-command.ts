@@ -1,4 +1,5 @@
-import { checkRateLimitDetailed, type RateLimitResult } from "@/lib/redis";
+import * as redisModule from "@/lib/redis";
+import type { RateLimitResult } from "@/lib/redis";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
 
@@ -161,12 +162,97 @@ export async function hasWriteCollaboratorAccess(
   }
 }
 
+const inMemoryRescanBuckets = new Map<string, { count: number; resetAt: number }>();
+
+export function resetPrRescanMemoryRateLimit(): void {
+  inMemoryRescanBuckets.clear();
+}
+
+function checkInMemoryPrRescanRateLimit(
+  key: string,
+  limit: number,
+  windowSeconds: number,
+): RateLimitResult {
+  const now = Date.now();
+  const windowMs = windowSeconds * 1000;
+  const current = inMemoryRescanBuckets.get(key);
+
+  if (!current || now >= current.resetAt) {
+    const resetAt = now + windowMs;
+    inMemoryRescanBuckets.set(key, { count: 1, resetAt });
+    return {
+      allowed: 1 <= limit,
+      limit,
+      remaining: Math.max(0, limit - 1),
+      resetAt,
+      degraded: false,
+    };
+  }
+
+  current.count += 1;
+  return {
+    allowed: current.count <= limit,
+    limit,
+    remaining: Math.max(0, limit - current.count),
+    resetAt: current.resetAt,
+    degraded: false,
+  };
+}
+
+export interface CheckRerunTarget {
+  repositoryFullName: string | null;
+  prNumber: number | null;
+  headSha: string | null;
+}
+
+/**
+ * Extracts repository, PR number, and head SHA from `check_run` or `check_suite` `rerequested` payloads (#2726).
+ */
+export function extractCheckRerunTarget(
+  event: string | null | undefined,
+  payload: unknown,
+): CheckRerunTarget {
+  if (
+    (event !== "check_run" && event !== "check_suite") ||
+    !payload ||
+    typeof payload !== "object"
+  ) {
+    return { repositoryFullName: null, prNumber: null, headSha: null };
+  }
+  const p = payload as Record<string, any>;
+  const repoFullName =
+    typeof p.repository?.full_name === "string" && p.repository.full_name.trim()
+      ? p.repository.full_name.trim()
+      : null;
+  const entity = event === "check_run" ? p.check_run : p.check_suite;
+  const firstPr = Array.isArray(entity?.pull_requests) ? entity.pull_requests[0] : null;
+  const rawPrNumber = firstPr?.number;
+  const prNumber =
+    typeof rawPrNumber === "number" && Number.isFinite(rawPrNumber)
+      ? Math.trunc(rawPrNumber)
+      : typeof rawPrNumber === "string" && /^\d+$/.test(rawPrNumber.trim())
+        ? parseInt(rawPrNumber.trim(), 10)
+        : null;
+  const headSha =
+    typeof firstPr?.head?.sha === "string" && firstPr.head.sha.trim()
+      ? firstPr.head.sha.trim()
+      : typeof entity?.head_sha === "string" && entity.head_sha.trim()
+        ? entity.head_sha.trim()
+        : null;
+
+  return {
+    repositoryFullName: repoFullName,
+    prNumber: prNumber && prNumber > 0 ? prNumber : null,
+    headSha,
+  };
+}
+
 export function buildPrRescanRateLimitKey(repositoryFullName: string, prNumber: number): string {
   return `pr-rescan:${repositoryFullName.trim().toLowerCase()}#${Math.trunc(prNumber)}`;
 }
 
 /**
- * Enforces a per-PR rate limit on `/secureflow rescan` commands.
+ * Enforces a per-PR rate limit on rescan triggers (`/secureflow rescan`, `check_run` / `check_suite` rerequested).
  */
 export async function checkPrRescanRateLimit(
   repositoryFullName: string,
@@ -193,7 +279,28 @@ export async function checkPrRescanRateLimit(
     return options.rateLimiter(key, limit, windowSeconds);
   }
 
-  return checkRateLimitDetailed(key, limit, windowSeconds, {
+  let checkFn:
+    | ((
+        key: string,
+        limit: number,
+        windowSeconds: number,
+        opts?: { fallbackStrategy?: "fail-open" | "fail-closed"; timeoutMs?: number },
+      ) => Promise<RateLimitResult>)
+    | undefined;
+  try {
+    const candidate = (redisModule as Record<string, unknown>).checkRateLimitDetailed;
+    if (typeof candidate === "function") {
+      checkFn = candidate as typeof checkFn;
+    }
+  } catch {
+    checkFn = undefined;
+  }
+
+  if (!checkFn) {
+    return checkInMemoryPrRescanRateLimit(key, limit, windowSeconds);
+  }
+
+  return checkFn(key, limit, windowSeconds, {
     fallbackStrategy: "fail-closed",
     timeoutMs: 1000,
   });
