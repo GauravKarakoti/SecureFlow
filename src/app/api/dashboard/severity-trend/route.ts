@@ -4,6 +4,7 @@ import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { parseAnalyticsRange } from "@/lib/analytics/range";
 import { fetchSeverityTrend } from "@/lib/analytics/scan-history";
+import { summarizeSeverityTrendVelocity } from "@/lib/analytics/risk-trend";
 import { getSuppressedFingerprints } from "@/lib/triage/queries";
 import { conditionalJsonResponse } from "@/lib/http/etag";
 
@@ -38,8 +39,13 @@ const getHandler = withErrorHandler(
       severityTrend,
     };
 
+    const velocity = summarizeSeverityTrendVelocity(severityTrend);
+
     return conditionalJsonResponse(req, payload, {
       etagPayload: { userId: session.user.id, ...payload },
+      headers: {
+        "X-Trend-Daily-Avg": String(velocity.averageDailyFindings),
+      },
     });
   },
   { routeLabel: "GET /api/dashboard/severity-trend" },
