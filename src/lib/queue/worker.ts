@@ -3096,16 +3096,54 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
     } else if (event === "check_run" || event === "check_suite") {
       if (action !== "rerequested") {
         log.info(`Action not tracked for ${sanitize(event)}: ${sanitize(action)}`);
+        if (deliveryId) {
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: event,
+            action: action ?? null,
+            repository: repository?.full_name ?? null,
+            outcome: "ignored",
+            reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
+          });
+        }
         return;
       }
 
-      const { appId } = getGitHubAppCredentials();
+      let appId: string | undefined;
+      try {
+        appId = getGitHubAppCredentials().appId;
+      } catch {
+        appId = process.env.GITHUB_APP_ID;
+      }
+
       if (event === "check_run" && !isSecureFlowCheckRun(payload.check_run, appId)) {
         log.info("Check run not created by SecureFlow ignored");
+        if (deliveryId) {
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: "check_run",
+            action: action ?? "rerequested",
+            repository: repository?.full_name ?? null,
+            outcome: "ignored",
+            reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
+            error: "Check run not created by SecureFlow ignored",
+          });
+        }
         return;
       }
       if (event === "check_suite" && !isSecureFlowCheckSuite(payload.check_suite, appId)) {
         log.info("Check suite not created by SecureFlow ignored");
+        if (deliveryId) {
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: "check_suite",
+            action: action ?? "rerequested",
+            repository: repository?.full_name ?? null,
+            outcome: "ignored",
+            reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
+            error: "Check suite not created by SecureFlow ignored",
+          });
+        }
         return;
       }
 
