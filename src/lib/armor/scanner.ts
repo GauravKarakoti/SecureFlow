@@ -36,6 +36,7 @@ import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
+import { buildLanguageSecurityHintsSection } from "./language-hints";
 import {
   type ConfidenceLevel,
   confidenceSchema,
@@ -836,6 +837,7 @@ export class ArmorIQScanner {
     ): Promise<ChunkBatchOutput> => {
       if (!batchContent.trim()) return { findings: [] };
 
+      const languageHintsSection = buildLanguageSecurityHintsSection(batchFiles);
       const prompt = `Analyze the following aggregated code changes from a Pull Request for security vulnerabilities.
 Enforce the following configured issues, AND ALSO flag any other critical executable vulnerabilities (like SQL Injection, XSS, etc) even if they are not explicitly listed below:
 
@@ -845,7 +847,7 @@ The changes are organized under individual <file> tags.
 CRITICAL RULES SCOPED BY FILE TYPE:
 - For '.env.example' or '.env' files: ONLY flag a line if the right side of the equals sign contains a REAL, active credential (e.g., a long random alphanumeric string, a hash, or a valid token). DO NOT flag lines with descriptive text, empty quotes, or generic placeholders.
 - For '.ts' or '.js' files: You MUST flag any instance of 'console.log(process.env...)' as a CRITICAL contextual leak or any 'console.log(<variable>)' where the 'variable' is instantiated with 'process.env...'.
-- For confidence: Assign "HIGH" for definite, active vulnerabilities and real credentials; "MEDIUM" for standard, probable issues; "LOW" for uncertain patterns, test fixtures, or plausible mock values. Provide a short one-line confidenceReason.
+- For confidence: Assign "HIGH" for definite, active vulnerabilities and real credentials; "MEDIUM" for standard, probable issues; "LOW" for uncertain patterns, test fixtures, or plausible mock values. Provide a short one-line confidenceReason.${languageHintsSection ? `\n${languageHintsSection}` : ""}
 DIFF CONTEXT & CHANGED LINES RULES (#2006):
 - Lines marked [UNCHANGED CONTEXT] are surrounding lines provided strictly for context (such as variable declarations, sanitization functions, or imports).
 - Lines marked [CHANGED] are the lines modified or added in this pull request.
@@ -1442,6 +1444,12 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  buildLanguageSecurityHintsSection,
+  selectLanguageSecurityHints,
+  DEFAULT_LANGUAGE_HINTS_MAX_TOKENS,
+  LANGUAGE_HINTS_HEADER,
+} from "./language-hints";
 export const scanner = new ArmorIQScanner();
 
 /**

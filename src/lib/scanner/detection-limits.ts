@@ -21,8 +21,8 @@ export const SCAN_MODEL_FALLBACK_CATALOG: Readonly<Record<string, readonly strin
 export const DEFAULT_MODEL_UNAVAILABLE_COOLDOWN_MS = 5 * 60_000;
 const unavailableModelUntil = new Map<string, number>();
 
-/** Bump whenever the scanner LLM system or user prompt semantics change (#2368). */
-export const SCANNER_PROMPT_VERSION = "2026-12-02.1";
+/** Bump whenever the scanner LLM system or user prompt semantics change (#2368, #2725). */
+export const SCANNER_PROMPT_VERSION = "2026-12-15.1";
 
 const VALID_GROQ_MODEL_NAME =
   /^[a-z0-9](?:[a-z0-9._:-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._:-]*[a-z0-9])?)*$/i;
