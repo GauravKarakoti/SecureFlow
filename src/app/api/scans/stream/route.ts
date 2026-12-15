@@ -8,6 +8,11 @@ import {
 } from "@/lib/middleware/rate-limit";
 import { subscribeScanStatusEvents } from "@/lib/scan-status-events";
 import { streamManager } from "@/lib/sse/streamManager";
+import {
+  formatSseFrame,
+  formatSseHeartbeat,
+  getUserScanReplayBuffer,
+} from "@/lib/sse/replay-buffer";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +42,8 @@ export async function GET(request: Request) {
 
   const encoder = new TextEncoder();
   const streamHandle = streamManager.register(request.signal, `scans-stream:${userId}`);
+  const replayBuffer = getUserScanReplayBuffer(userId);
+  const lastEventId = request.headers.get("last-event-id");
   let cleanup: (() => void) | null = null;
 
   const stream = new ReadableStream({
@@ -65,7 +72,19 @@ export async function GET(request: Request) {
       cleanup = teardown;
 
       try {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "connected" })}\n\n`));
+        controller.enqueue(
+          encoder.encode(formatSseFrame({ data: { type: "connected" } })),
+        );
+        for (const missed of replayBuffer.replaySince(lastEventId)) {
+          controller.enqueue(
+            encoder.encode(
+              formatSseFrame({
+                id: missed.id,
+                data: missed.data,
+              }),
+            ),
+          );
+        }
       } catch {
         teardown();
         return;
@@ -74,8 +93,18 @@ export async function GET(request: Request) {
       unsubscribe = subscribeScanStatusEvents(userId, (event) => {
         if (closed || streamHandle.signal.aborted) return;
         try {
-          const payload = JSON.stringify({ type: "scan_status", event });
-          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          const entry = replayBuffer.push("scan_status", {
+            type: "scan_status",
+            event,
+          });
+          controller.enqueue(
+            encoder.encode(
+              formatSseFrame({
+                id: entry.id,
+                data: entry.data,
+              }),
+            ),
+          );
         } catch {
           teardown();
         }
@@ -87,7 +116,7 @@ export async function GET(request: Request) {
           return;
         }
         try {
-          controller.enqueue(encoder.encode(": heartbeat\n\n"));
+          controller.enqueue(encoder.encode(formatSseHeartbeat()));
         } catch {
           teardown();
         }
