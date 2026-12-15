@@ -85,6 +85,8 @@
     "verify:openapi": "tsx scripts/verify-openapi.ts",
     "verify:presets": "tsx scripts/validate-policy-presets.ts",
     "verify:armoriq": "tsx scripts/armoriq-verify.ts",
+    "schema:generate": "tsx scripts/check-config-schema.ts --write",
+    "schema:check": "tsx scripts/check-config-schema.ts",
     "verify:node-versions": "node scripts/check-node-versions.mjs",
     "analyze": "cross-env ANALYZE=true next build",
     "check:bundle-budget": "tsx scripts/check-bundle-budgets.ts",

@@ -2,74 +2,98 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://secure-flow-six.vercel.app/schema.json",
   "title": "SecureFlow Configuration Schema",
-  "description": "JSON Schema for SecureFlow configuration file (.secureflow.json) controlling security gate thresholds, path-specific rules, and monorepo policy scopes.",
+  "description": "JSON Schema for SecureFlow configuration file (.secureflow.json) controlling security gate thresholds, path-specific rules, timeouts, and monorepo policy scopes.",
   "type": "object",
-  "additionalProperties": false,
   "properties": {
     "$schema": {
-      "type": "string",
-      "description": "URI of the JSON Schema for validation and editor autocompletion."
+      "description": "URI of the JSON Schema for validation and editor autocompletion.",
+      "type": "string"
     },
     "$comment": {
-      "type": "string",
-      "description": "Optional comment or documentation explaining this configuration."
+      "description": "Optional comment or documentation explaining this configuration.",
+      "type": "string"
     },
     "gate": {
+      "description": "Security gate thresholds, path rules, and overrides for PR scans.",
       "type": "object",
-      "description": "Security gate thresholds and rule overrides for PR merge and CI checks.",
-      "additionalProperties": false,
       "properties": {
         "blockOn": {
-          "description": "Severity threshold that blocks PR merge or pipeline execution.",
-          "$ref": "#/definitions/GateLevel"
+          "allOf": [
+            {
+              "$ref": "#/definitions/GateLevel"
+            }
+          ]
         },
         "blockAt": {
-          "description": "Alias for blockOn.",
-          "$ref": "#/definitions/GateLevel"
+          "allOf": [
+            {
+              "$ref": "#/definitions/GateLevel"
+            }
+          ]
         },
         "reviewOn": {
-          "description": "Severity threshold that flags findings for manual reviewer sign-off.",
-          "$ref": "#/definitions/GateLevel"
+          "allOf": [
+            {
+              "$ref": "#/definitions/GateLevel"
+            }
+          ]
         },
         "reviewAt": {
-          "description": "Alias for reviewOn.",
-          "$ref": "#/definitions/GateLevel"
+          "allOf": [
+            {
+              "$ref": "#/definitions/GateLevel"
+            }
+          ]
         },
         "overrides": {
           "type": "array",
-          "description": "Per-finding-type severity threshold overrides.",
           "items": {
             "type": "object",
-            "additionalProperties": false,
-            "required": ["type"],
             "properties": {
               "type": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Vulnerability type or category name to override (e.g. 'Hardcoded Secrets', 'SQL Injection')."
+                "description": "Vulnerability type or category name to override (e.g. 'SECRET')."
               },
               "blockOn": {
-                "$ref": "#/definitions/GateLevel"
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/GateLevel"
+                  }
+                ]
               },
               "blockAt": {
-                "$ref": "#/definitions/GateLevel"
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/GateLevel"
+                  }
+                ]
               },
               "reviewOn": {
-                "$ref": "#/definitions/GateLevel"
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/GateLevel"
+                  }
+                ]
               },
               "reviewAt": {
-                "$ref": "#/definitions/GateLevel"
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/GateLevel"
+                  }
+                ]
               }
-            }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
           }
         },
         "paths": {
           "type": "array",
-          "description": "Path-specific severity threshold overrides matching file glob patterns.",
           "items": {
             "type": "object",
-            "additionalProperties": false,
-            "required": ["glob"],
             "properties": {
               "glob": {
                 "type": "string",
@@ -77,79 +101,179 @@
                 "description": "Glob pattern matching repository paths (e.g. 'infra/**', 'tests/**')."
               },
               "blockOn": {
-                "$ref": "#/definitions/GateLevel"
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/GateLevel"
+                  }
+                ]
               },
               "blockAt": {
-                "$ref": "#/definitions/GateLevel"
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/GateLevel"
+                  }
+                ]
               },
               "reviewOn": {
-                "$ref": "#/definitions/GateLevel"
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/GateLevel"
+                  }
+                ]
               },
               "reviewAt": {
-                "$ref": "#/definitions/GateLevel"
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/GateLevel"
+                  }
+                ]
               }
-            }
+            },
+            "required": [
+              "glob"
+            ],
+            "additionalProperties": false
           }
         },
         "policyScopes": {
           "type": "array",
-          "description": "Path-scoped security policy rules defined within the gate section.",
           "items": {
             "$ref": "#/definitions/PolicyScopeRule"
           }
         },
         "includeDefaults": {
-          "type": "boolean",
-          "description": "Whether to apply built-in default ignore patterns (lockfiles, minified files, vendor/, etc.). Defaults to true."
+          "description": "Whether to apply built-in default ignore patterns (default: true).",
+          "type": "boolean"
         },
         "forceInclude": {
+          "description": "Glob patterns to force-include in scanning, overriding default ignores.",
           "type": "array",
-          "description": "List of glob patterns to force include in scanning, overriding default ignore rules.",
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "timeoutBudget": {
+          "description": "Total scan time budget in seconds before partial completion.",
           "type": "integer",
           "minimum": 1,
-          "description": "Total scan time budget in seconds before stopping with partial results (default: 120)."
+          "maximum": 9007199254740991
         },
         "timeoutBudgetSeconds": {
           "type": "integer",
           "minimum": 1,
-          "description": "Alias for timeoutBudget in seconds (default: 120)."
+          "maximum": 9007199254740991
         },
         "requestTimeout": {
           "type": "integer",
           "minimum": 1,
-          "description": "Per-request LLM timeout in seconds (default: 60)."
+          "maximum": 9007199254740991
         },
         "requestTimeoutSeconds": {
           "type": "integer",
           "minimum": 1,
-          "description": "Alias for requestTimeout in seconds (default: 60)."
+          "maximum": 9007199254740991
         },
         "skipDrafts": {
-          "type": "boolean",
-          "description": "Whether to skip security scans for draft pull requests until marked ready for review."
+          "description": "Skip security scans on draft pull requests until ready_for_review.",
+          "type": "boolean"
         },
         "skipAuthors": {
+          "description": "PR author logins or wildcard patterns (e.g. 'dependabot[bot]') to skip.",
           "type": "array",
-          "description": "List of pull request author logins or glob patterns (e.g. 'dependabot[bot]', '*bot*') to skip scanning.",
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
+        },
+        "skipLabelEnabled": {
+          "type": "boolean"
+        },
+        "skipLabels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "skipLabel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contextLines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "minCommentConfidence": {
+          "type": "string",
+          "enum": [
+            "HIGH",
+            "MEDIUM",
+            "LOW"
+          ],
+          "description": "Minimum finding confidence threshold."
+        },
+        "minConfidence": {
+          "type": "string",
+          "enum": [
+            "HIGH",
+            "MEDIUM",
+            "LOW"
+          ],
+          "description": "Minimum finding confidence threshold."
+        },
+        "filterBlocking": {
+          "type": "boolean"
+        },
+        "verifyCritical": {
+          "type": "boolean"
+        },
+        "verifyCriticalFindings": {
+          "type": "boolean"
+        },
+        "maxVerificationCalls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "postMergeScan": {
+          "type": "boolean"
+        },
+        "presets": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "boolean"
+              }
+            }
+          ]
         },
         "commentOnClean": {
           "type": "boolean",
           "default": true,
           "description": "Post a PR summary comment when a scan finishes with zero findings (default: true). When false, clean scans only update the Check Run and update any earlier findings comment."
         }
-      }
+      },
+      "additionalProperties": false
     },
-    "skipDrafts": {
-      "type": "boolean",
-      "description": "Whether to skip security scans for draft pull requests until marked ready for review."
+    "policyScopes": {
+      "description": "Path-scoped policy rules enabling or disabling checks for specific directories.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/PolicyScopeRule"
+      }
     },
     "commentOnClean": {
       "type": "boolean",
@@ -158,228 +282,357 @@
     },
     "skipAuthors": {
       "type": "array",
-      "description": "List of pull request author logins or glob patterns (e.g. 'dependabot[bot]', '*bot*') to skip scanning.",
-      "items": {
-        "type": "string"
-      }
-    },
-    "includeDefaults": {
-      "type": "boolean",
-      "description": "Whether to apply built-in default ignore patterns (lockfiles, minified files, vendor/, etc.). Defaults to true."
-    },
-    "forceInclude": {
-      "type": "array",
-      "description": "List of glob patterns to force include in scanning, overriding default ignore rules.",
-      "items": {
-        "type": "string"
-      }
-    },
-    "ignore": {
-      "type": "object",
-      "description": "Ignore settings and overrides.",
-      "additionalProperties": false,
-      "properties": {
-        "includeDefaults": {
-          "type": "boolean",
-          "description": "Whether to apply built-in default ignore patterns."
-        },
-        "forceInclude": {
-          "type": "array",
-          "description": "List of glob patterns to force include in scanning.",
-          "items": {
-            "type": "string"
-          }
-        }
-      }
-    },
-    "policyScopes": {
-      "type": "array",
-      "description": "Path-scoped policy rules (enable/disable specific policies for paths in monorepos).",
       "items": {
         "$ref": "#/definitions/PolicyScopeRule"
       }
     },
     "rules": {
+      "description": "Custom project-specific regex security rules.",
       "type": "array",
-      "description": "Custom project-specific regex security rules evaluated against file contents.",
       "items": {
         "$ref": "#/definitions/CustomRule"
       }
     },
     "customRules": {
-      "type": "array",
       "description": "Alias for rules.",
+      "type": "array",
       "items": {
         "$ref": "#/definitions/CustomRule"
+      }
+    },
+    "ignore": {
+      "description": "Ignore settings and overrides.",
+      "type": "object",
+      "properties": {
+        "includeDefaults": {
+          "description": "Whether to apply built-in default ignore patterns (default: true).",
+          "type": "boolean"
+        },
+        "forceInclude": {
+          "description": "Glob patterns to force-include in scanning, overriding default ignores.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "scanner": {
+      "description": "Scanner timeout and context settings.",
+      "type": "object",
+      "properties": {
+        "timeoutBudget": {
+          "description": "Total scan time budget in seconds before stopping with partial results.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "timeoutBudgetSeconds": {
+          "description": "Alias for timeoutBudget in seconds.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "requestTimeout": {
+          "description": "Per-request LLM timeout in seconds.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "requestTimeoutSeconds": {
+          "description": "Alias for requestTimeout in seconds.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "contextLines": {
+          "description": "Number of surrounding context lines sent around diff hunks (0-20).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "verifyCritical": {
+          "description": "Enable second-pass LLM verification on CRITICAL findings.",
+          "type": "boolean"
+        },
+        "verifyCriticalFindings": {
+          "description": "Alias for verifyCritical.",
+          "type": "boolean"
+        },
+        "maxVerificationCalls": {
+          "description": "Maximum number of verification calls per scan (1-20).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "additionalProperties": false
+    },
+    "includeDefaults": {
+      "type": "boolean"
+    },
+    "forceInclude": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "timeoutBudget": {
       "type": "integer",
       "minimum": 1,
-      "description": "Total scan time budget in seconds before stopping with partial results (default: 120)."
+      "maximum": 9007199254740991
     },
     "timeoutBudgetSeconds": {
       "type": "integer",
       "minimum": 1,
-      "description": "Alias for timeoutBudget in seconds (default: 120)."
+      "maximum": 9007199254740991
     },
     "requestTimeout": {
       "type": "integer",
       "minimum": 1,
-      "description": "Per-request LLM timeout in seconds (default: 60)."
+      "maximum": 9007199254740991
     },
     "requestTimeoutSeconds": {
       "type": "integer",
       "minimum": 1,
-      "description": "Alias for requestTimeout in seconds (default: 60)."
+      "maximum": 9007199254740991
     },
-    "scanner": {
-      "type": "object",
-      "description": "Scanner settings including scan budget and timeouts.",
-      "additionalProperties": false,
-      "properties": {
-        "timeoutBudget": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Total scan time budget in seconds (default: 120)."
-        },
-        "timeoutBudgetSeconds": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Alias for timeoutBudget in seconds (default: 120)."
-        },
-        "requestTimeout": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Per-request LLM timeout in seconds (default: 60)."
-        },
-        "requestTimeoutSeconds": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Alias for requestTimeout in seconds (default: 60)."
-        }
+    "skipDrafts": {
+      "type": "boolean"
+    },
+    "skipAuthors": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
       }
+    },
+    "skipLabelEnabled": {
+      "type": "boolean"
+    },
+    "skipLabels": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "skipLabel": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contextLines": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+    },
+    "minCommentConfidence": {
+      "type": "string",
+      "enum": [
+        "HIGH",
+        "MEDIUM",
+        "LOW"
+      ],
+      "description": "Minimum finding confidence threshold."
+    },
+    "minConfidence": {
+      "type": "string",
+      "enum": [
+        "HIGH",
+        "MEDIUM",
+        "LOW"
+      ],
+      "description": "Minimum finding confidence threshold."
+    },
+    "filterBlocking": {
+      "type": "boolean"
+    },
+    "verifyCritical": {
+      "type": "boolean"
+    },
+    "verifyCriticalFindings": {
+      "type": "boolean"
+    },
+    "maxVerificationCalls": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+    },
+    "postMergeScan": {
+      "type": "boolean"
+    },
+    "presets": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        }
+      ]
     }
   },
+  "additionalProperties": false,
   "definitions": {
     "GateLevel": {
       "type": "string",
-      "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"],
+      "enum": [
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+        "NONE"
+      ],
       "description": "Severity gate level threshold."
     },
     "PolicyScopeRule": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["paths"],
       "properties": {
         "paths": {
-          "type": "array",
-          "description": "Glob patterns specifying which files or directories this policy rule applies to.",
           "minItems": 1,
+          "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1,
-            "description": "Glob pattern (e.g. 'src/**', 'components/**', 'tests/**')."
-          }
+            "minLength": 1
+          },
+          "description": "Glob patterns specifying which files or directories this policy rule applies to."
         },
         "enable": {
+          "description": "Policy names to enable for matched paths.",
           "type": "array",
-          "description": "Names of policy categories or checks to enable for matched paths.",
           "items": {
-            "type": "string",
-            "description": "Policy name to enable."
+            "type": "string"
           }
         },
         "disable": {
+          "description": "Policy names to disable for matched paths.",
           "type": "array",
-          "description": "Names of policy categories or checks to disable for matched paths.",
           "items": {
-            "type": "string",
-            "description": "Policy name to disable."
+            "type": "string"
           }
         }
-      }
+      },
+      "required": [
+        "paths"
+      ],
+      "additionalProperties": false,
+      "description": "Path-scoped policy rule enabling or disabling specific policies."
     },
     "CustomRule": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "pattern", "severity", "message"],
       "properties": {
         "id": {
           "type": "string",
-          "minLength": 1,
-          "description": "Unique identifier for the custom rule (e.g. 'internal-auth-token')."
+          "minLength": 1
         },
         "pattern": {
           "type": "string",
-          "minLength": 1,
-          "description": "Regular expression pattern to detect."
+          "minLength": 1
         },
         "regex": {
           "type": "string",
-          "minLength": 1,
-          "description": "Alias for pattern."
+          "minLength": 1
         },
         "globs": {
-          "oneOf": [
-            {
-              "type": "array",
-              "items": { "type": "string" },
-              "description": "Glob patterns specifying which files to evaluate."
-            },
+          "anyOf": [
             {
               "type": "string",
-              "description": "Glob pattern specifying which files to evaluate."
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           ]
         },
         "fileGlobs": {
-          "oneOf": [
+          "anyOf": [
             {
-              "type": "array",
-              "items": { "type": "string" }
+              "type": "string",
+              "minLength": 1
             },
             {
-              "type": "string"
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           ]
         },
         "paths": {
-          "oneOf": [
+          "anyOf": [
             {
-              "type": "array",
-              "items": { "type": "string" }
+              "type": "string",
+              "minLength": 1
             },
             {
-              "type": "string"
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           ]
         },
         "severity": {
           "type": "string",
-          "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"],
-          "description": "Severity level assigned to findings generated by this rule."
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW"
+          ]
         },
         "message": {
           "type": "string",
-          "minLength": 1,
-          "description": "Human-readable description or remediation advice explaining the violation."
+          "minLength": 1
         },
         "description": {
           "type": "string",
-          "minLength": 1,
-          "description": "Alias for message."
+          "minLength": 1
         },
         "flags": {
-          "type": "string",
-          "description": "RegExp flags (e.g. 'i' for case-insensitive)."
+          "type": "string"
         },
         "timeoutMs": {
           "type": "integer",
-          "minimum": 1,
-          "description": "Maximum execution time in milliseconds before aborting (default: 100)."
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "helpUrl": {
+          "type": "string",
+          "minLength": 1
+        },
+        "guidance": {
+          "type": "string",
+          "minLength": 1
         }
-      }
+      },
+      "required": [
+        "id",
+        "pattern",
+        "severity",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "Custom project-specific regex rule evaluated against file contents."
     }
   }
 }

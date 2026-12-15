@@ -8,6 +8,7 @@ SecureFlow allows repository maintainers to configure pull-request policy decisi
 
 ```json
 {
+  "$schema": "https://secure-flow-six.vercel.app/schema.json",
   "gate": {
     "blockOn": "HIGH",
     "reviewOn": "MEDIUM",
@@ -380,3 +381,51 @@ npx secureflow validate .secureflow.yml
 ```
 
 `secureflow validate` reports unknown keys, invalid severity levels, and malformed globs with exact file and line numbers, exiting non-zero when errors are detected.
+
+## Editor Autocomplete & Schema Validation
+
+SecureFlow publishes a Draft-07 JSON Schema at `public/schema.json` (served at `https://secure-flow-six.vercel.app/schema.json`), generated directly from the CLI's Zod configuration schema (`secureFlowConfigSchema`).
+
+### 1. Inline `$schema` Property
+
+Add `"$schema"` to the top of your `.secureflow.json` to enable inline key suggestions, enum autocomplete, hover descriptions, and typo detection in editors that support JSON Schema (VS Code, Cursor, JetBrains IDEs, Neovim):
+
+```json
+{
+  "$schema": "https://secure-flow-six.vercel.app/schema.json",
+  "gate": {
+    "blockOn": "HIGH"
+  }
+}
+```
+
+When working offline inside this repository, you can also point `"$schema"` to `"./public/schema.json"`.
+
+### 2. Automatic VS Code Workspace Autocomplete (`json.schemas`)
+
+To enable autocomplete for `.secureflow.json` across your team in VS Code without requiring every file to declare `"$schema"`, add a `json.schemas` mapping in `.vscode/settings.json`:
+
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["/.secureflow.json", "**/.secureflow.json"],
+      "url": "https://secure-flow-six.vercel.app/schema.json"
+    }
+  ]
+}
+```
+
+In this repository itself, you can set `"url": "./public/schema.json"` to validate offline against your local checkout.
+
+### 3. Regenerating and Checking Schema Sync
+
+Because `public/schema.json` is derived from `packages/cli/src/contracts/index.ts`, CI runs `npm run schema:check` and fails if runtime validation diverges from the committed schema:
+
+```bash
+# Regenerate public/schema.json after updating config contracts
+npm run schema:generate
+
+# Verify public/schema.json matches the Zod validation schema
+npm run schema:check
+```

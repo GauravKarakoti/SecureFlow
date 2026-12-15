@@ -666,7 +666,11 @@ npx secureflow --help
 
 # 3. Validate .secureflow.json and .secureflowignore schemas
 npx secureflow validate
+```
 
+To get IDE autocomplete and typo checking when editing `.secureflow.json`, include `"$schema": "https://secure-flow-six.vercel.app/schema.json"` or configure VS Code `json.schemas` — see [Editor Autocomplete & Schema Validation](./docs/gate-configuration.md#editor-autocomplete--schema-validation).
+
+```bash
 # 4. Initialize hooks and config in a target repo (non-interactive)
 npx secureflow --init --husky
 

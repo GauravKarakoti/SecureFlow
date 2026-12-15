@@ -90,6 +90,10 @@ jobs:
       - name: Verify API client is in sync with OpenAPI spec
         run: npm run client:check-drift
 
+      # Fails when public/schema.json is out of sync with the Zod config schema (#2722).
+      - name: Verify .secureflow.json Schema Is Up To Date
+        run: npm run schema:check
+
       # Enforce ArmorIQ policy guardrails and intent verification quality gate (#1710).
       - name: Enforce ArmorIQ Policy Guardrails
         run: npm run verify:armoriq
