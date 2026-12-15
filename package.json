@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "workspaces": [
     "packages/cli",
     "packages/api-client",
@@ -79,6 +82,7 @@
     "verify:openapi": "tsx scripts/verify-openapi.ts",
     "verify:presets": "tsx scripts/validate-policy-presets.ts",
     "verify:armoriq": "tsx scripts/armoriq-verify.ts",
+    "verify:node-versions": "node scripts/check-node-versions.mjs",
     "analyze": "cross-env ANALYZE=true next build",
     "check:bundle-budget": "tsx scripts/check-bundle-budgets.ts",
     "lhci:audit": "tsx scripts/lighthouse-summary.ts",

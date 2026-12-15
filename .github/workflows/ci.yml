@@ -65,6 +65,9 @@ jobs:
       - name: Run Linter
         run: npm run lint
 
+      - name: Verify Node.js Version Consistency
+        run: npm run verify:node-versions
+
       - name: Verify i18n Localization Key Alignment
         run: npm run lint:i18n
 
@@ -138,6 +141,11 @@ jobs:
     name: CLI Build & Test
     runs-on: ubuntu-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22", "24"]
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,7 +155,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: ${{ matrix.node-version }}
           cache: "npm"
           # packages/cli/ is an npm workspace, so its dependencies are locked in the root lockfile.
           cache-dependency-path: package-lock.json
@@ -170,6 +178,11 @@ jobs:
     name: Unit Tests
     runs-on: ubuntu-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22", "24"]
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,7 +192,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: ${{ matrix.node-version }}
           cache: "npm"
           cache-dependency-path: package-lock.json
 
@@ -188,7 +201,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node${{ matrix.node-version }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
@@ -205,6 +218,7 @@ jobs:
 
       - name: Upload Coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        if: matrix.node-version == '22'
         continue-on-error: true
         with:
           files: ./coverage/lcov.info
@@ -214,7 +228,7 @@ jobs:
 
       - name: Upload Coverage Report Artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.node-version == '22'
         with:
           name: coverage-report
           path: coverage/

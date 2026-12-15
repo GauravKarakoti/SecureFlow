@@ -170,12 +170,12 @@ A new contributor can clone the repository, install dependencies, and run all un
 
 Make sure the following tools are installed on your machine:
 
-| Requirement             | Minimum Version   | Recommended | Notes                                              |
-| :---------------------- | :---------------- | :---------- | :------------------------------------------------- |
-| **Node.js**             | `>= 20.0.0`       | `22.x`      | Check `.nvmrc` (`nvm use` or `fnm use`)            |
-| **npm**                 | `>= 10.0.0`       | Latest      | Comes bundled with Node.js                         |
-| **Git**                 | `>= 2.30.0`       | Latest      | Required for CLI git diffing features              |
-| **Docker** _(Optional)_ | Docker Compose v2 | Latest      | Only needed if running full Postgres/Redis locally |
+| Requirement             | Minimum Version   | Recommended         | Notes                                                                                |
+| :---------------------- | :---------------- | :------------------ | :----------------------------------------------------------------------------------- |
+| **Node.js**             | `>= 22.0.0`       | `22 LTS` / `24 LTS` | Check `.nvmrc` (`nvm use` or `fnm use`; verified via `npm run verify:node-versions`) |
+| **npm**                 | `>= 10.0.0`       | Latest              | Comes bundled with Node.js                                                           |
+| **Git**                 | `>= 2.30.0`       | Latest              | Required for CLI git diffing features                                                |
+| **Docker** _(Optional)_ | Docker Compose v2 | Latest              | Only needed if running full Postgres/Redis locally                                   |
 
 ### Quickstart: Clone, Install & Run Tests
 
