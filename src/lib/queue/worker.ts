@@ -56,6 +56,7 @@ import {
   isPullRequestArchived,
   isPullRequestArchivedSync,
 } from "@/lib/github/pull-request-archive";
+import { syncPullRequestStatusLabels } from "@/lib/github/pull-request-labels";
 import { isMergedPayload } from "@/lib/github/pull-request-facts";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
@@ -65,6 +66,7 @@ import {
   formatGateSummaryLine,
   isAuthorSkipped,
   findMatchingSkipLabel,
+  resolveStatusLabelsConfig,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
@@ -2111,6 +2113,24 @@ export async function runPullRequestScan({
         issueNumber: pullRequest.number,
         commentId: pendingComment.data.id,
         body: cleanBody,
+      });
+    }
+
+    const statusLabelsConfig = resolveStatusLabelsConfig(gateConfig, {
+      statusLabelsEnabled:
+        (dbRepo as { statusLabelsEnabled?: boolean | null } | null)?.statusLabelsEnabled ?? null,
+    });
+    if (statusLabelsConfig.enabled && pullRequest.number > 0) {
+      await assertLatestHead();
+      await syncPullRequestStatusLabels({
+        client: octokit as any,
+        owner: repository.owner.login,
+        repo: repository.name,
+        prNumber: pullRequest.number,
+        decision,
+        findingsCount: activeFindings.length,
+        isPartial: isPartialScan,
+        config: statusLabelsConfig,
       });
     }
 

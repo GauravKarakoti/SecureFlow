@@ -136,8 +136,10 @@ import {
   resolveSuggestionsConfig,
   resolveBreakglassConfig,
   resolvePullRequestReviewConfig,
+  resolveStatusLabelsConfig,
 } from "./gate-config";
 import { syncPullRequestReview } from "@/lib/github/pull-request-review";
+import { syncPullRequestStatusLabels } from "@/lib/github/pull-request-labels";
 import {
   evaluateBreakglassOverride,
   recordOverrideAuditLog,
@@ -436,14 +438,18 @@ export async function processScanJob(
   }
 
   let repoPersistedPresets: string[] = [];
+  let repoStatusLabelsEnabled: boolean | null = null;
   if (repositoryId) {
     try {
       const repoRecord = await (prisma as any).repository?.findUnique?.({
         where: { id: repositoryId },
-        select: { enabledPresets: true },
+        select: { enabledPresets: true, statusLabelsEnabled: true },
       });
       if (Array.isArray(repoRecord?.enabledPresets)) {
         repoPersistedPresets = repoRecord.enabledPresets;
+      }
+      if (typeof repoRecord?.statusLabelsEnabled === "boolean") {
+        repoStatusLabelsEnabled = repoRecord.statusLabelsEnabled;
       }
     } catch {
       repoPersistedPresets = [];
@@ -1885,6 +1891,24 @@ export async function processScanJob(
             headSha,
           });
         }
+      }
+
+      const statusLabelsConfig = resolveStatusLabelsConfig(repositoryGateConfig, {
+        statusLabelsEnabled: repoStatusLabelsEnabled,
+      });
+      if (statusLabelsConfig.enabled && prNumber > 0) {
+        options.assertExecution?.();
+        assertTrackedHead();
+        await syncPullRequestStatusLabels({
+          client: octokit as any,
+          owner,
+          repo,
+          prNumber,
+          decision,
+          findingsCount: enrichedFindings.length,
+          isPartial: isPartialScan,
+          config: statusLabelsConfig,
+        });
       }
     } catch (err) {
       if (err instanceof SupersededScanError || (err as Error)?.name === "SupersededScanError") {
