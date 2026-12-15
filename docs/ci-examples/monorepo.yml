@@ -1,0 +1,67 @@
+# Purpose: Scan monorepo workspaces independently in parallel using workspace path filters and scoped SecureFlow Action runs.
+name: SecureFlow Monorepo Security Scan
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - ".secureflow.json"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan-workspaces:
+    name: Scan (${{ matrix.workspace.name }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace:
+          - name: web
+            path: apps/web
+            ignore: "**/*.test.tsx,apps/web/.next/"
+          - name: api
+            path: packages/api
+            ignore: "**/*.test.ts,packages/api/dist/"
+          - name: cli
+            path: packages/cli
+            ignore: "**/*.test.ts,packages/cli/dist/"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Run SecureFlow scan for ${{ matrix.workspace.name }}
+        id: scan
+        uses: GauravKarakoti/SecureFlow@c15461e4640ff80837c6977ff82ec1b1f1cbbaab # v3
+        with:
+          paths: ${{ matrix.workspace.path }}
+          paths-ignore: ${{ matrix.workspace.ignore }}
+          fail-on-severity: "high"
+          comment-on-pr: ${{ matrix.workspace.name == 'api' }}
+          format: "sarif"
+          output: "secureflow-${{ matrix.workspace.name }}.sarif"
+
+      - name: Upload workspace SARIF report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: secureflow-sarif-${{ matrix.workspace.name }}
+          path: secureflow-${{ matrix.workspace.name }}.sarif
+          retention-days: 14

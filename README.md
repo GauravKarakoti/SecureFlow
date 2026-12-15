@@ -136,6 +136,8 @@ Teams that cannot install the GitHub App—or want scans directly inside their o
 
 ### Copy-Paste Minimal Workflow
 
+> Looking for **monorepo**, **matrix builds**, **caching**, **fail-on-severity**, or **fork PR** setups? Browse the **[CI Examples Gallery](./docs/ci-examples/index.md)** for ready-to-use workflows with pinned action SHAs and least-privilege permissions.
+
 Add this file as `.github/workflows/security.yml` using a pinned tag or commit SHA:
 
 ```yaml
