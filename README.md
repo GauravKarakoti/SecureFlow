@@ -577,7 +577,7 @@ Open **[http://localhost:9002](http://localhost:9002)** in your browser:
 
 1. Verify backend health at **[http://localhost:9002/api/health](http://localhost:9002/api/health)**.
 2. Sign in on `/login` (with **GitHub OAuth**, or one-click **Mock Login** when Mock Mode is enabled).
-3. Complete the onboarding checklist on `/dashboard` / `/setup`: connect your GitHub App installation, verify a signed test webhook ping, enable policies under `/dashboard/policies`, and open or update a pull request in the installed repository. Read the SecureFlow check and PR comment on GitHub, then inspect the result under `/dashboard/findings`.
+3. Complete the onboarding checklist on `/dashboard` / `/setup`: connect your GitHub App installation, verify a signed test webhook ping, enable policies under `/dashboard/policies`, and open or update a pull request in the installed repository. Read the SecureFlow check and PR comment on GitHub, then inspect the result under `/dashboard/findings`. If no comment appears or GitHub deliveries return `401`/`403`, see the [Troubleshooting Guide](./docs/troubleshooting.md).
 
 **Optional — Genkit AI dev inspector** (for debugging AI explanation flows):
 
@@ -1036,6 +1036,7 @@ For more in-depth details about the architecture, developer API, and security pr
 - **[Backup & Restore Guide (Shell Scripts & Managed Postgres)](./docs/backup-restore.md)**: Step-by-step `pg_dump` / `pg_restore` backup and restore workflows using `scripts/backup.sh` and `scripts/restore.sh` for Docker Compose, Neon, and Supabase, including post-restore Prisma migration handling.
 - **[Database Backup, Restore & Verification Guide](./docs/database-backup-restore.md)**: Procedures for compressed PostgreSQL dumps (`pg_dump`), safe restores with non-empty database safety guards, ephemeral database verification, Linux `cron`, and Kubernetes `CronJob` scheduling.
 - **[Local Development Setup](./docs/setup.md)**: Step-by-step guide to acquiring every credential (Prisma/PostgreSQL, Groq, GitHub App, GitHub OAuth/NextAuth, Redis) needed to run SecureFlow locally.
+- **[Troubleshooting Guide](./docs/troubleshooting.md)**: Symptom → cause → fix reference for missing PR comments, `401`/`403` GitHub API and webhook errors, missing permissions/events, stuck checks, and inspecting/redelivering GitHub **Recent Deliveries**.
 - **[Kubernetes Deployment & Egress Hardening](./docs/deployment.md)**: Production deployment architecture, zero-trust network policies, and egress rule whitelisting for backend worker pods.
 - **[System Blueprint](./docs/blueprint.md)**: Explains the application blueprint, core capabilities, style guidelines, visual tokens, and heist-themed copywriting dictionary.
 - **[API Reference](./docs/api.md)**: Provides exhaustive details on HTTP endpoints, authentication, rate limits, error formats, and system types.
