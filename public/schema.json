@@ -259,12 +259,28 @@
               }
             }
           ]
+        },
+        "commentOnClean": {
+          "type": "boolean",
+          "default": true,
+          "description": "Post a PR summary comment when a scan finishes with zero findings (default: true). When false, clean scans only update the Check Run and update any earlier findings comment."
         }
       },
       "additionalProperties": false
     },
     "policyScopes": {
       "description": "Path-scoped policy rules enabling or disabling checks for specific directories.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/PolicyScopeRule"
+      }
+    },
+    "commentOnClean": {
+      "type": "boolean",
+      "default": true,
+      "description": "Post a PR summary comment when a scan finishes with zero findings (default: true). When false, clean scans only update the Check Run and update any earlier findings comment."
+    },
+    "skipAuthors": {
       "type": "array",
       "items": {
         "$ref": "#/definitions/PolicyScopeRule"

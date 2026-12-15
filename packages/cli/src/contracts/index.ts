@@ -235,6 +235,7 @@ export const gateConfigSchema = z
     maxVerificationCalls: z.number().int().min(1).max(20).optional(),
     postMergeScan: z.boolean().optional(),
     presets: z.union([z.array(z.string().min(1)), z.record(z.string(), z.boolean())]).optional(),
+    commentOnClean: z.boolean().optional(),
   })
   .strict();
 
@@ -315,6 +316,7 @@ export const secureFlowConfigSchema = z
     maxVerificationCalls: z.number().int().min(1).max(20).optional(),
     postMergeScan: z.boolean().optional(),
     presets: z.union([z.array(z.string().min(1)), z.record(z.string(), z.boolean())]).optional(),
+    commentOnClean: z.boolean().optional(),
   })
   .strict();
 
@@ -894,7 +896,7 @@ export function validateSecureFlowJson(
         file: filePath,
         line: prop.keyLine,
         column: prop.keyColumn,
-        message: `Unknown key "${prop.key}" at root level. Allowed keys: gate, policyScopes, rules, customRules, $schema, $comment`,
+        message: `Unknown key "${prop.key}" at root level. Allowed keys: gate, policyScopes, rules, customRules, commentOnClean, $schema, $comment`,
         code: "UNKNOWN_KEY",
       });
       continue;
@@ -906,6 +908,14 @@ export function validateSecureFlowJson(
       validatePolicyScopesNode(prop.valueNode, filePath, "policyScopes", errors);
     } else if (prop.key === "rules" || prop.key === "customRules") {
       validateRulesNode(prop.valueNode, filePath, errors);
+    } else if (prop.key === "commentOnClean" && prop.valueNode.type !== "boolean") {
+      errors.push({
+        file: filePath,
+        line: prop.valueNode.line,
+        column: prop.valueNode.column,
+        message: `'commentOnClean' must be a boolean`,
+        code: "INVALID_TYPE",
+      });
     }
   }
 
@@ -1189,7 +1199,7 @@ function validateGateNode(
         file: filePath,
         line: prop.keyLine,
         column: prop.keyColumn,
-        message: `Unknown key "${prop.key}" in "gate". Allowed keys: blockOn, reviewOn, overrides, paths, policyScopes`,
+        message: `Unknown key "${prop.key}" in "gate". Allowed keys: blockOn, reviewOn, overrides, paths, policyScopes, commentOnClean`,
         code: "UNKNOWN_KEY",
       });
       continue;
@@ -1208,6 +1218,14 @@ function validateGateNode(
       validatePathsNode(prop.valueNode, filePath, errors);
     } else if (prop.key === "policyScopes") {
       validatePolicyScopesNode(prop.valueNode, filePath, "gate.policyScopes", errors);
+    } else if (prop.key === "commentOnClean" && prop.valueNode.type !== "boolean") {
+      errors.push({
+        file: filePath,
+        line: prop.valueNode.line,
+        column: prop.valueNode.column,
+        message: `'gate.commentOnClean' must be a boolean`,
+        code: "INVALID_TYPE",
+      });
     }
   }
 }

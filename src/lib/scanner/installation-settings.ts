@@ -103,6 +103,7 @@ export interface RepoSkipOverrides {
   skipDrafts?: boolean | null;
   skipLabelEnabled?: boolean | null;
   skipLabel?: string | null;
+  commentOnClean?: boolean | null;
 }
 
 /**
@@ -442,6 +443,13 @@ export function buildEffectiveGateConfig(
           : [repoSkipLabelTrimmed]
         : undefined;
 
+  const effectiveCommentOnClean =
+    typeof repoOverrides?.commentOnClean === "boolean"
+      ? repoOverrides.commentOnClean
+      : typeof repoConfig?.commentOnClean === "boolean"
+        ? repoConfig.commentOnClean
+        : true;
+
   return {
     ...DEFAULT_GATE_CONFIG,
     ...repoConfig,
@@ -455,6 +463,7 @@ export function buildEffectiveGateConfig(
     skipDrafts: resolved.skipDrafts.value,
     skipAuthors: resolved.skipAuthors.value,
     skipLabelEnabled: effectiveSkipLabelEnabled,
+    commentOnClean: effectiveCommentOnClean,
     ...(effectiveSkipLabels ? { skipLabels: effectiveSkipLabels } : {}),
   };
 }
