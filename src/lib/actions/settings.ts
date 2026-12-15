@@ -368,6 +368,7 @@ export interface RepoBadgeSetting {
   skipDrafts?: boolean | null;
   skipLabelEnabled?: boolean;
   skipLabel?: string;
+  commentOnClean?: boolean | null;
   effectiveSettings?: EffectiveResolvedSettings;
 }
 
@@ -395,6 +396,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
         skipDrafts: true,
         skipLabelEnabled: true,
         skipLabel: true,
+        commentOnClean: true,
         pullRequests: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -430,6 +432,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipDrafts?: boolean | null;
       skipLabelEnabled?: boolean;
       skipLabel?: string;
+      commentOnClean?: boolean | null;
       pullRequests: Array<{
         status: string;
         scanResults?: Array<{ gateConfig?: any }>;
@@ -441,7 +444,15 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipDrafts: repo.skipDrafts ?? null,
       skipLabelEnabled: repo.skipLabelEnabled ?? true,
       skipLabel: repo.skipLabel ?? DEFAULT_SKIP_LABEL,
+      commentOnClean: repo.commentOnClean ?? null,
     });
+
+    const effectiveCommentOnClean =
+      typeof repo.commentOnClean === "boolean"
+        ? repo.commentOnClean
+        : typeof latestGateConfig?.commentOnClean === "boolean"
+          ? latestGateConfig.commentOnClean
+          : true;
 
     return {
       id: repo.id,
@@ -460,6 +471,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipDrafts: repo.skipDrafts ?? null,
       skipLabelEnabled: repo.skipLabelEnabled ?? true,
       skipLabel: repo.skipLabel || DEFAULT_SKIP_LABEL,
+      commentOnClean: effectiveCommentOnClean,
       effectiveSettings,
     };
   });
@@ -687,6 +699,67 @@ export async function updateRepositoryScanSkipSettings(
     skipDrafts: updated.skipDrafts,
     skipLabelEnabled: updated.skipLabelEnabled,
     skipLabel: updated.skipLabel,
+  };
+}
+
+/**
+ * Updates whether clean scans (zero findings) post a PR summary comment (#2721).
+ */
+export async function updateRepositoryCommentOnClean(
+  repositoryId: string,
+  commentOnClean: boolean | null,
+): Promise<{
+  success: boolean;
+  commentOnClean?: boolean | null;
+  error?: string;
+}> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: {
+      id: true,
+      fullName: true,
+    },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const nextValue = commentOnClean === null ? null : Boolean(commentOnClean);
+  const updated = (await prisma.repository.update({
+    where: { id: repositoryId },
+    data: { commentOnClean: nextValue },
+    select: { commentOnClean: true },
+  })) as { commentOnClean: boolean | null };
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_CLEAN_COMMENT_SETTING_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: {
+          repositoryId,
+          commentOnClean: updated.commentOnClean,
+        },
+      }),
+    });
+  } catch (err) {
+    console.warn("[Settings] Audit log recording failed for commentOnClean update:", err);
+  }
+
+  revalidatePath("/dashboard/settings");
+  return {
+    success: true,
+    commentOnClean: updated.commentOnClean,
   };
 }
 

@@ -187,6 +187,7 @@ model Repository {
   skipDrafts             Boolean?
   skipLabelEnabled       Boolean   @default(true)
   skipLabel              String    @default("skip-secureflow")
+  commentOnClean         Boolean?
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)

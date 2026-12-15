@@ -23,6 +23,7 @@ import {
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
   resolvePostMergeScanEnabled,
+  resolveCommentOnClean,
 } from "./gate-config";
 import { ArmorIQPolicyEngine } from "@/lib/armor/iq";
 import type { ScanFinding } from "@/lib/armor/scanner";
@@ -856,6 +857,29 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
         }),
       ).toBe("custom-skip");
       expect(findMatchingSkipLabel([{ name: "bug" }])).toBeNull();
+    });
+  });
+
+  describe("commentOnClean configuration (#2721)", () => {
+    it("defaults to true when omitted and parses boolean root/gate values", () => {
+      const defaultCfg = parseSecureFlowConfig(JSON.stringify({ gate: { blockOn: "HIGH" } }));
+      expect(defaultCfg.commentOnClean).toBeUndefined();
+      expect(resolveCommentOnClean(defaultCfg)).toBe(true);
+      expect(resolveCommentOnClean(null)).toBe(true);
+
+      const rootDisabled = parseSecureFlowConfig(JSON.stringify({ commentOnClean: false }));
+      expect(rootDisabled.commentOnClean).toBe(false);
+      expect(resolveCommentOnClean(rootDisabled)).toBe(false);
+
+      const gateDisabled = parseSecureFlowConfig(
+        JSON.stringify({ gate: { blockOn: "CRITICAL", commentOnClean: false } }),
+      );
+      expect(gateDisabled.commentOnClean).toBe(false);
+      expect(resolveCommentOnClean(gateDisabled)).toBe(false);
+
+      const rootEnabled = parseSecureFlowConfig(JSON.stringify({ commentOnClean: true }));
+      expect(rootEnabled.commentOnClean).toBe(true);
+      expect(resolveCommentOnClean(rootEnabled)).toBe(true);
     });
   });
 });

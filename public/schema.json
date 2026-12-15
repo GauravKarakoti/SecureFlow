@@ -139,12 +139,22 @@
           "items": {
             "type": "string"
           }
+        },
+        "commentOnClean": {
+          "type": "boolean",
+          "default": true,
+          "description": "Post a PR summary comment when a scan finishes with zero findings (default: true). When false, clean scans only update the Check Run and update any earlier findings comment."
         }
       }
     },
     "skipDrafts": {
       "type": "boolean",
       "description": "Whether to skip security scans for draft pull requests until marked ready for review."
+    },
+    "commentOnClean": {
+      "type": "boolean",
+      "default": true,
+      "description": "Post a PR summary comment when a scan finishes with zero findings (default: true). When false, clean scans only update the Check Run and update any earlier findings comment."
     },
     "skipAuthors": {
       "type": "array",

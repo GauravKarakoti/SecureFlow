@@ -65,6 +65,7 @@ import {
   formatGateSummaryLine,
   isAuthorSkipped,
   findMatchingSkipLabel,
+  resolveCommentOnClean,
 } from "@/lib/scanner/gate-config";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
@@ -1017,6 +1018,7 @@ export async function runPullRequestScan({
             skipLabelEnabled:
               (dbRepo as { skipLabelEnabled?: boolean | null }).skipLabelEnabled ?? null,
             skipLabel: (dbRepo as { skipLabel?: string | null }).skipLabel ?? null,
+            commentOnClean: (dbRepo as { commentOnClean?: boolean | null }).commentOnClean ?? null,
           }
         : null;
 
@@ -1041,6 +1043,8 @@ export async function runPullRequestScan({
     } catch {
       // Safe fallback if installation settings cannot be loaded
     }
+
+    const commentOnClean = resolveCommentOnClean(gateConfig);
 
     const isDraft = pullRequest?.draft === true;
     const authorLogin = pullRequest?.user?.login;
@@ -1383,6 +1387,7 @@ export async function runPullRequestScan({
         repo: repository.name,
         issueNumber: pullRequest.number,
         body: emptyBody,
+        ...(commentOnClean ? {} : { onlyIfExists: true }),
       });
 
       if (userId) {
@@ -1459,12 +1464,14 @@ export async function runPullRequestScan({
 
     await assertLatestHead();
 
-    const pendingComment = await upsertSecureFlowComment(octokit, {
-      owner: repository.owner.login,
-      repo: repository.name,
-      issueNumber: pullRequest.number,
-      body: pendingBody,
-    });
+    const pendingComment = commentOnClean
+      ? await upsertSecureFlowComment(octokit, {
+          owner: repository.owner.login,
+          repo: repository.name,
+          issueNumber: pullRequest.number,
+          body: pendingBody,
+        })
+      : null;
 
     log.info(`[DEBUG] Passing ${sanitize(activePolicies.length)} active policies to scanEngine.`);
     const scanJobData: ScanJobData = {
@@ -1969,7 +1976,7 @@ export async function runPullRequestScan({
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
-        commentId: pendingComment.data.id,
+        commentId: pendingComment?.data.id,
         body: yamlConfigErrorNotice
           ? `${renderedReportBody}\n\n${yamlConfigErrorNotice}`
           : renderedReportBody,
@@ -2062,8 +2069,9 @@ export async function runPullRequestScan({
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
-        commentId: pendingComment.data.id,
+        commentId: pendingComment?.data.id,
         body: emptyBody,
+        ...(commentOnClean ? {} : { onlyIfExists: true }),
       });
     } else {
       const cleanPresetsNotice =
@@ -2109,8 +2117,9 @@ export async function runPullRequestScan({
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
-        commentId: pendingComment.data.id,
+        commentId: pendingComment?.data.id,
         body: cleanBody,
+        ...(commentOnClean ? {} : { onlyIfExists: true }),
       });
     }
 

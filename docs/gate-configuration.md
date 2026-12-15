@@ -264,6 +264,20 @@ Draft PRs, opted-out PRs (`skip-secureflow` label), and automated PRs (dependenc
 - **Early feedback**: When a scan is skipped, SecureFlow posts a short neutral check run (`SecureFlow — Scan Skipped`) explaining why the scan was skipped, and records the event in webhook delivery diagnostics (`DRAFT_PR`, `LABEL_SKIPPED`, or `AUTHOR_SKIPPED`).
 - **Precedence**: Admin baseline locks in Installation Settings take precedence over repository settings; otherwise dashboard repository overrides and `.secureflow.json` from the repository's **base branch** govern scan behavior.
 
+## Suppressing Comments on Clean Scans (`commentOnClean`)
+
+By default (`commentOnClean: true`), SecureFlow posts a summary PR comment on every completed scan, including clean scans with zero findings. On busy repositories you can reduce PR comment noise by disabling clean-scan comments in Dashboard Settings (`/dashboard/settings`) or in `.secureflow.json`:
+
+```json
+{
+  "commentOnClean": false
+}
+```
+
+- **`commentOnClean`** (Optional, boolean, default `true`):
+  - When `true` (default), clean scans post/update the sticky summary comment as usual.
+  - When `false`, clean scans update only the GitHub Check Run (`success`) without creating any new PR comment. If a previous commit on the PR had posted a SecureFlow findings comment, that earlier comment is updated in place to show the clean result instead of being left stale.
+
 ## CLI Initialization and Validation (`secureflow --init` & `secureflow validate`)
 
 To simplify repository setup and avoid manual syntax mistakes, use the SecureFlow CLI:
