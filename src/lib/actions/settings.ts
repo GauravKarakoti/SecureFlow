@@ -369,6 +369,7 @@ export interface RepoBadgeSetting {
   skipLabelEnabled?: boolean;
   skipLabel?: string;
   statusLabelsEnabled?: boolean;
+  requestChangesOnCritical?: boolean;
   effectiveSettings?: EffectiveResolvedSettings;
 }
 
@@ -397,6 +398,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
         skipLabelEnabled: true,
         skipLabel: true,
         statusLabelsEnabled: true,
+        requestChangesOnCritical: true,
         pullRequests: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -433,6 +435,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipLabelEnabled?: boolean;
       skipLabel?: string;
       statusLabelsEnabled?: boolean;
+      requestChangesOnCritical?: boolean;
       pullRequests: Array<{
         status: string;
         scanResults?: Array<{ gateConfig?: any }>;
@@ -464,6 +467,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipLabelEnabled: repo.skipLabelEnabled ?? true,
       skipLabel: repo.skipLabel || DEFAULT_SKIP_LABEL,
       statusLabelsEnabled: repo.statusLabelsEnabled ?? false,
+      requestChangesOnCritical: repo.requestChangesOnCritical ?? false,
       effectiveSettings,
     };
   });
@@ -528,6 +532,53 @@ export async function updateRepositoryCodeScanning(
 
   revalidatePath("/dashboard/settings");
   return { success: true };
+}
+
+/**
+ * Enable or disable opt-in PR review blocking (`REQUEST_CHANGES` on CRITICAL findings, #2728).
+ */
+export async function updateRepositoryRequestChangesOnCritical(
+  repositoryId: string,
+  enabled: boolean,
+): Promise<{ success: boolean; requestChangesOnCritical?: boolean; error?: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: { id: true, fullName: true },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const nextValue = Boolean(enabled);
+  await prisma.repository.update({
+    where: { id: repositoryId },
+    data: { requestChangesOnCritical: nextValue } as any,
+  });
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_REQUEST_CHANGES_CRITICAL_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: { repositoryId, requestChangesOnCritical: nextValue },
+      }),
+    });
+  } catch {
+    // Non-fatal
+  }
+
+  revalidatePath("/dashboard/settings");
+  return { success: true, requestChangesOnCritical: nextValue };
 }
 
 /**

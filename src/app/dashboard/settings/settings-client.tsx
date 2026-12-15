@@ -21,6 +21,7 @@ import {
   updateWeeklyDigestPreference,
   updatePrCommentFormat,
   updateTimezonePreference,
+  updateRepositoryRequestChangesOnCritical,
 } from "@/lib/actions/settings";
 import { FRAMEWORK_PRESETS } from "@/lib/policies/presets";
 import {
@@ -391,6 +392,34 @@ export default function SettingsClient({
           prev.map((r) => (r.id === repoId ? { ...r, publicBadgeEnabled: !checked } : r)),
         );
         toast.error(e instanceof Error ? e.message : "Failed to update badge setting.");
+      }
+    });
+  };
+
+  const handleRequestChangesOnCriticalToggle = (repoId: string, checked: boolean) => {
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, requestChangesOnCritical: checked } : r)),
+    );
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryRequestChangesOnCritical(repoId, checked);
+        if (res.success) {
+          toast.success(
+            checked
+              ? "PR REQUEST_CHANGES review on CRITICAL findings enabled."
+              : "PR REQUEST_CHANGES review on CRITICAL findings disabled.",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, requestChangesOnCritical: !checked } : r)),
+          );
+          toast.error(res.error || "Failed to update PR review setting.");
+        }
+      } catch (e: any) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, requestChangesOnCritical: !checked } : r)),
+        );
+        toast.error(e.message || "Failed to update PR review setting.");
       }
     });
   };
@@ -1197,6 +1226,29 @@ export default function SettingsClient({
                     />
                   </div>
 
+                  {/* Opt-in PR Review Blocking on CRITICAL findings (#2728) */}
+                  <div className="flex items-center justify-between border-t border-border/40 pt-3">
+                    <div>
+                      <p className="text-sm font-medium">
+                        Request changes on CRITICAL findings (PR Review)
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {repo.requestChangesOnCritical
+                          ? "Enabled — submits a REQUEST_CHANGES review for CRITICAL findings and dismisses SecureFlow's review once resolved (requires pull_requests: write)"
+                          : "Disabled by default — relies on Check Run status alone"}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={repo.requestChangesOnCritical ?? false}
+                      onCheckedChange={(checked) =>
+                        handleRequestChangesOnCriticalToggle(repo.id, checked)
+                      }
+                      disabled={isBadgePending}
+                      data-testid={`request-changes-critical-toggle-${repo.id}`}
+                      aria-label={`Toggle request changes on CRITICAL findings for ${repo.fullName}`}
+                    />
+                  </div>
+
                   {repo.codeScanningEnabled && repo.codeScanningWarning && (
                     <div className="flex items-start gap-2 rounded-md bg-amber-500/10 border border-amber-500/20 p-3 text-amber-200 text-xs">
                       <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -1593,6 +1645,34 @@ export default function SettingsClient({
                             {repo.effectiveSettings.minCommentConfidence.value}
                           </div>
                         </div>
+
+                        {/* Blocking Confidence Filter */}
+                        {(repo.effectiveSettings.filterBlocking ||
+                          repo.effectiveSettings.minBlockingConfidence) && (
+                          <div className="rounded-md border border-border/60 bg-muted/20 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-medium text-muted-foreground">
+                                Blocking Confidence
+                              </span>
+                              <SettingSourceBadge
+                                source={
+                                  repo.effectiveSettings.filterBlocking?.source ??
+                                  repo.effectiveSettings.minBlockingConfidence?.source ??
+                                  "built-in"
+                                }
+                                isLocked={Boolean(
+                                  repo.effectiveSettings.filterBlocking?.isLocked ||
+                                  repo.effectiveSettings.minBlockingConfidence?.isLocked,
+                                )}
+                              />
+                            </div>
+                            <div className="font-mono text-sm font-semibold">
+                              {repo.effectiveSettings.filterBlocking?.value
+                                ? `Minimum ${repo.effectiveSettings.minBlockingConfidence?.value ?? repo.effectiveSettings.minCommentConfidence.value}`
+                                : "All confidences block"}
+                            </div>
+                          </div>
+                        )}
 
                         {/* Include Defaults */}
                         <div className="rounded-md border border-border/60 bg-muted/20 p-2.5 space-y-1.5">

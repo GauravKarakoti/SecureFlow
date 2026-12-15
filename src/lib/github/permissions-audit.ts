@@ -128,6 +128,23 @@ export const FEATURE_PERMISSION_REQUIREMENTS: readonly FeaturePermissionRequirem
     ],
   },
   {
+    id: "pr-review-blocking",
+    name: "Pull Request Blocking Reviews",
+    featureKey: "requestChangesOnCritical",
+    category: "review",
+    description:
+      "Submit REQUEST_CHANGES PR reviews for CRITICAL findings and dismiss SecureFlow's own prior review once resolved.",
+    requiredPermissions: {
+      pull_requests: "write",
+    },
+    apiEndpoints: [
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+      "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+      "PUT /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/dismissals",
+    ],
+    isOptional: true,
+  },
+  {
     id: "automated-issues",
     name: "Automated Finding Issues",
     featureKey: "automatedIssues",

@@ -1,10 +1,17 @@
 import { checkRunConclusion } from "./scan-persistence";
 import { parseSeverity, storedSeverityRank } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
-import { batchCheckAnnotations, maskAnnotationText } from "@/lib/github/check-annotation-batcher";
+import { maskAnnotationText } from "@/lib/github/check-annotation-batcher";
 import { extractGitHubRetryAfterMs, isGitHubApiRateLimitError } from "@/lib/github/throttling";
 
 /** Branch protection matches on this exact name. Do not rename. */
+import {
+  chunkCheckRunAnnotations,
+  clampAnnotationLineRange,
+} from "./check-run-batcher";
+
+export { chunkCheckRunAnnotations, clampAnnotationLineRange };
+
 export const SCAN_CHECK_NAME = "SecureFlow Scan";
 
 /** GitHub Checks API limits output.annotations to 50 items per API call. */
@@ -348,10 +355,10 @@ export function buildScanCheckRunOutput(
     commentableLinesByFile: p.commentableLinesByFile,
   });
   const unannotatedCount = unannotated.length;
-  const batchedAnnotations = batchCheckAnnotations(annotations, {
-    maxBatchSize: ANNOTATION_BATCH_SIZE,
+  const chunked = chunkCheckRunAnnotations(annotations, {
+    batchSize: ANNOTATION_BATCH_SIZE,
   });
-  const annotationBatches = batchedAnnotations.batches;
+  const annotationBatches = chunked.batches as CheckAnnotation[][];
 
   let summary = isZeroScan
     ? `Nothing to scan: ${emptyReason}.` + (safeNotice ? `\n\n${safeNotice}` : "")

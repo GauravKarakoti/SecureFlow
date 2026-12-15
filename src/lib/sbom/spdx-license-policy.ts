@@ -8,6 +8,15 @@
 
 import type { Dependency } from "@/types/sbom";
 import { evaluateDependenciesDistributionMatrix, type DistributionModel } from "./license-matrix";
+import {
+  classifyLicenseRisk,
+  evaluateLicenseCompatibility,
+  normalizeSpdxLicenseAlias,
+  type CompatibilityVerdict,
+  type DistributionProfile,
+  type LicenseCompatibilityResult,
+  type LicenseRiskClass,
+} from "./license-compatibility";
 
 export type LicenseCategory =
   "permissive" | "public-domain" | "weak-copyleft" | "strong-copyleft" | "proprietary" | "unknown";
@@ -141,7 +150,8 @@ const STRONG_COPYLEFT_IDS = new Set([
  * Classifies a single SPDX license identifier into a compliance category.
  */
 export function classifySpdxLicense(licenseId: string): LicenseCategory {
-  const normalized = licenseId.trim().toUpperCase().replace(/\+$/, "");
+  const aliased = normalizeSpdxLicenseAlias(licenseId);
+  const normalized = aliased.trim().toUpperCase().replace(/\+$/, "");
   if (!normalized || normalized === "NOASSERTION" || normalized === "NONE") {
     return "unknown";
   }
@@ -156,6 +166,11 @@ export function classifySpdxLicense(licenseId: string): LicenseCategory {
   // Heuristic fallback for versioned GPL/AGPL/LGPL variants
   if (/^AGPL-|^SSPL-|^GPL-/.test(normalized)) return "strong-copyleft";
   if (/^LGPL-|^MPL-|^EPL-/.test(normalized)) return "weak-copyleft";
+
+  const risk = classifyLicenseRisk(aliased);
+  if (risk === "permissive") return "permissive";
+  if (risk === "weak-copyleft") return "weak-copyleft";
+  if (risk === "strong-copyleft" || risk === "network-copyleft") return "strong-copyleft";
 
   return "unknown";
 }
@@ -561,5 +576,30 @@ export function evaluateSbomDistributionCompatibility(
   dependencies: readonly Dependency[],
   distributionModel: DistributionModel,
 ) {
-  return evaluateDependenciesDistributionMatrix(dependencies, distributionModel);
+  const matrix = evaluateDependenciesDistributionMatrix(dependencies, distributionModel);
+  const profile: DistributionProfile =
+    distributionModel === "PROPRIETARY_BINARY" || distributionModel === "SAAS_HOSTED"
+      ? "proprietary"
+      : distributionModel === "OPEN_SOURCE_PERMISSIVE"
+        ? "permissive-oss"
+        : "copyleft-compatible";
+  const compatibilityEvaluations = dependencies.map((dep) =>
+    evaluateLicenseCompatibility(dep.license ?? "", profile),
+  );
+  return {
+    ...matrix,
+    compatibilityEvaluations,
+  };
 }
+
+export {
+  classifyLicenseRisk,
+  evaluateLicenseCompatibility,
+  normalizeSpdxLicenseAlias,
+};
+export type {
+  CompatibilityVerdict,
+  DistributionProfile,
+  LicenseCompatibilityResult,
+  LicenseRiskClass,
+};

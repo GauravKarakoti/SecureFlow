@@ -7,6 +7,12 @@ import type { GateConfig, GateLevel, GatePathRule } from "@/lib/scanner/gate-con
 import { DEFAULT_GATE_CONFIG } from "@/lib/scanner/gate-config";
 import { ArmorIQUnavailableError, withArmorIQBreaker } from "./armoriq-breaker";
 import { isConfidenceAtLeast } from "@/lib/confidence";
+import {
+  evaluatePolicyQuorum,
+  type PolicyQuorumDiagnostics,
+  type PolicyQuorumOptions,
+} from "./policy-quorum";
+export { evaluatePolicyQuorum, resolveQuorumVotes } from "./policy-quorum";
 
 const armorIQConfigSchema = z.object({
   apiKey: z.string().default(""),
@@ -14,11 +20,13 @@ const armorIQConfigSchema = z.object({
   agentId: z.string().default("fallback-agent"),
 });
 
-const armorIQConfig = armorIQConfigSchema.parse({
-  apiKey: process.env.ARMORIQ_API_KEY || undefined,
-  userId: process.env.USER_ID || undefined,
-  agentId: process.env.AGENT_ID || undefined,
-});
+function getArmorIQConfig() {
+  return armorIQConfigSchema.parse({
+    apiKey: process.env.ARMORIQ_API_KEY || undefined,
+    userId: process.env.USER_ID || undefined,
+    agentId: process.env.AGENT_ID || undefined,
+  });
+}
 
 export type PolicyResult = "PASS" | "REVIEW REQUIRED" | "BLOCKED";
 
@@ -178,6 +186,16 @@ export class ArmorIQPolicyEngine {
     return "PASS";
   }
 
+  evaluateWithQuorumDiagnostics(
+    findings: ScanFinding[],
+    gate?: GateConfig | null,
+    quorumOptions?: PolicyQuorumOptions,
+  ): { policyDecision: PolicyResult; quorum: PolicyQuorumDiagnostics } {
+    const policyDecision = this.evaluateFindings(findings, gate);
+    const quorum = evaluatePolicyQuorum(findings, quorumOptions);
+    return { policyDecision, quorum };
+  }
+
   async getRiskTrend(filters?: { userId?: string; repositoryId?: string }): Promise<number> {
     try {
       const where: any = {};
@@ -220,7 +238,7 @@ export class ArmorIQService {
    * The cloud client can only be constructed when this is true.
    */
   static isConfigured(): boolean {
-    return armorIQConfig.apiKey.trim().length > 0;
+    return getArmorIQConfig().apiKey.trim().length > 0;
   }
 
   /**
@@ -233,11 +251,12 @@ export class ArmorIQService {
     if (!ArmorIQService.isConfigured()) {
       return null;
     }
+    const config = getArmorIQConfig();
     if (!ArmorIQService.client) {
       ArmorIQService.client = new ArmorIQClient({
-        apiKey: armorIQConfig.apiKey,
-        userId: armorIQConfig.userId,
-        agentId: armorIQConfig.agentId,
+        apiKey: config.apiKey,
+        userId: config.userId,
+        agentId: config.agentId,
       });
     }
     return ArmorIQService.client;

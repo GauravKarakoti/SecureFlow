@@ -138,7 +138,10 @@ import {
   resolvePullRequestReviewConfig,
   resolveStatusLabelsConfig,
 } from "./gate-config";
-import { syncPullRequestReview } from "@/lib/github/pull-request-review";
+import {
+  syncPullRequestReview,
+  shouldRequestChangesForScan,
+} from "@/lib/github/pull-request-review";
 import { syncPullRequestStatusLabels } from "@/lib/github/pull-request-labels";
 import {
   evaluateBreakglassOverride,
@@ -415,6 +418,8 @@ export async function processScanJob(
         gateBlockOn: instRecord.gateBlockOn,
         gateReviewOn: instRecord.gateReviewOn,
         minCommentConfidence: instRecord.minCommentConfidence,
+        minBlockingConfidence: instRecord.minBlockingConfidence,
+        filterBlocking: instRecord.filterBlocking,
         includeDefaults: instRecord.includeDefaults,
         skipDrafts: instRecord.skipDrafts,
         skipAuthors: instRecord.skipAuthors,
@@ -439,17 +444,21 @@ export async function processScanJob(
 
   let repoPersistedPresets: string[] = [];
   let repoStatusLabelsEnabled: boolean | null = null;
+  let repoRequestChangesOnCritical = false;
   if (repositoryId) {
     try {
       const repoRecord = await (prisma as any).repository?.findUnique?.({
         where: { id: repositoryId },
-        select: { enabledPresets: true, statusLabelsEnabled: true },
+        select: { enabledPresets: true, statusLabelsEnabled: true, requestChangesOnCritical: true },
       });
       if (Array.isArray(repoRecord?.enabledPresets)) {
         repoPersistedPresets = repoRecord.enabledPresets;
       }
       if (typeof repoRecord?.statusLabelsEnabled === "boolean") {
         repoStatusLabelsEnabled = repoRecord.statusLabelsEnabled;
+      }
+      if (typeof repoRecord?.requestChangesOnCritical === "boolean") {
+        repoRequestChangesOnCritical = repoRecord.requestChangesOnCritical;
       }
     } catch {
       repoPersistedPresets = [];
@@ -937,9 +946,12 @@ export async function processScanJob(
         await Promise.all(hunkWrites);
       }
 
-      await setCachedScan(cacheKey, allFindings).catch((err) => {
-        log.warn("[ScanEngine] Failed to save findings to scan cache", { error: err });
-      });
+      const anyFileTimedOut = filesToScan.some((f) => !scannedFilenames.has(f.filename));
+      if (!budgetExceeded && !anyFileTimedOut) {
+        await setCachedScan(cacheKey, allFindings).catch((err) => {
+          log.warn("[ScanEngine] Failed to save findings to scan cache", { error: err });
+        });
+      }
     }
   }
 
@@ -1651,6 +1663,11 @@ export async function processScanJob(
 
       const checkNoticeParts: string[] = [];
       if (gateSummary) checkNoticeParts.push(gateSummary);
+      if (reusedFromCache) {
+        checkNoticeParts.push(
+          "♻️ Cached scan result reused (identical diff and active policy set).",
+        );
+      }
       if (allSkippedFiles.length > 0) {
         checkNoticeParts.push(
           `⚠️ ${allSkippedFiles.length} file(s) were not scanned (oversized or scan deadline exceeded).`,
@@ -1873,24 +1890,30 @@ export async function processScanJob(
           issueNumber: prNumber,
           body,
         });
+      }
 
-        const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig);
-        const createReview = octokit?.rest?.pulls?.createReview;
-        if (prReviewConfig.enabled && typeof createReview === "function") {
-          const isBlockedState =
-            decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
-          options.assertExecution?.();
-          await syncPullRequestReview({
-            client: octokit as any,
-            owner,
-            repo,
-            prNumber,
-            isBlocked: isBlockedState && !overrideResult.isOverridden,
-            findingsCount: enrichedFindings.length,
-            config: prReviewConfig,
-            headSha,
-          });
-        }
+      const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig, {
+        requestChangesOnCritical: repoRequestChangesOnCritical,
+      });
+      const createReview = octokit?.rest?.pulls?.createReview;
+      if (prReviewConfig.enabled && typeof createReview === "function") {
+        const reviewEval = shouldRequestChangesForScan({
+          config: prReviewConfig,
+          decision,
+          findings: enrichedFindings,
+          isOverridden: overrideResult.isOverridden,
+        });
+        options.assertExecution?.();
+        await syncPullRequestReview({
+          client: octokit as any,
+          owner,
+          repo,
+          prNumber,
+          isBlocked: reviewEval.shouldBlockReview,
+          findingsCount: reviewEval.matchingFindingsCount,
+          config: prReviewConfig,
+          headSha,
+        });
       }
 
       const statusLabelsConfig = resolveStatusLabelsConfig(repositoryGateConfig, {
@@ -1966,6 +1989,8 @@ export async function processScanJob(
           headSha,
           gateConfig: scanGateConfig,
           hunkHashes: hunkHashes.length > 0 ? hunkHashes : undefined,
+          reusedFromCache,
+          cacheStats,
           decision,
           scoredFindings: activeFindings,
           findingsToPersist,

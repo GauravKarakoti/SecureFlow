@@ -303,6 +303,37 @@ Missing repository labels are created on demand via the GitHub Labels API using 
 
 - **Single active status label**: Whenever a PR's scan verdict changes across pushes or triages (for example `secureflow: blocked` → `secureflow: warnings` → `secureflow: clean`), SecureFlow adds the new status label and removes any other SecureFlow status labels on the PR while leaving unrelated repository labels untouched.
 
+## Blocking Pull Request Reviews (`requestChangesOnCritical` / `pullRequestReview`)
+
+By default, SecureFlow reports violations via Check Runs (`SecureFlow Scan`) and PR comments without submitting formal Pull Request Reviews (`enabled: false`). Repositories can opt in to automated `REQUEST_CHANGES` reviews on `CRITICAL` findings via Dashboard Settings (`/dashboard/settings`) or `.secureflow.json` on the base branch:
+
+```json
+{
+  "gate": {
+    "requestChangesOnCritical": true
+  }
+}
+```
+
+Or with advanced options:
+
+```json
+{
+  "gate": {
+    "pullRequestReview": {
+      "enabled": true,
+      "triggerOn": "CRITICAL",
+      "dismissOnPass": true
+    }
+  }
+}
+```
+
+- **Default**: Off (`false`).
+- **`triggerOn`**: `"CRITICAL"` (submits `REQUEST_CHANGES` whenever `>= 1` active `CRITICAL` finding exists) or `"BLOCKED"` (submits whenever the policy gate blocks).
+- **`dismissOnPass`**: Defaults to `true`. Dismisses **only SecureFlow's own earlier `CHANGES_REQUESTED` review** once blocking/critical findings are resolved; human reviews are never touched and SecureFlow never submits `APPROVE`.
+- **Required GitHub App Permissions**: `pull_requests: write` (`Pull requests: Read & Write`) to list, create, and dismiss SecureFlow PR reviews.
+
 ## CLI Initialization and Validation (`secureflow --init` & `secureflow validate`)
 
 To simplify repository setup and avoid manual syntax mistakes, use the SecureFlow CLI:

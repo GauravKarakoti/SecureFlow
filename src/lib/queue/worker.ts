@@ -1,5 +1,6 @@
 import { Worker, Job, DelayedError } from "bullmq";
 import { withSpan, extractTraceContext, type Context } from "@/lib/tracing";
+import { attachScanCacheMetadata } from "@/lib/scans/cache-status";
 import {
   postScanCheckRun,
   postScanErrorCheckRun,
@@ -61,13 +62,19 @@ import { isMergedPayload } from "@/lib/github/pull-request-facts";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { iq } from "@/lib/armor/iq";
+import { confidenceSchema, DEFAULT_CONFIDENCE } from "@/lib/confidence";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
   isAuthorSkipped,
   findMatchingSkipLabel,
   resolveStatusLabelsConfig,
+  resolvePullRequestReviewConfig,
 } from "@/lib/scanner/gate-config";
+import {
+  syncPullRequestReview,
+  shouldRequestChangesForScan,
+} from "@/lib/github/pull-request-review";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
 import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
@@ -129,6 +136,7 @@ import {
   parseIssueCommentRescanPayload,
 } from "@/lib/github/rescan-command";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
+import { resolveFindingCategories } from "@/lib/owasp";
 import { encryptFinding } from "@/lib/security/finding-encryption";
 import { severityBadge, toStoredSeverity, totalRiskScore } from "@/lib/severity";
 import {
@@ -1030,6 +1038,8 @@ export async function runPullRequestScan({
             gateBlockOn: instRecord.gateBlockOn,
             gateReviewOn: instRecord.gateReviewOn,
             minCommentConfidence: instRecord.minCommentConfidence,
+            minBlockingConfidence: instRecord.minBlockingConfidence,
+            filterBlocking: instRecord.filterBlocking,
             includeDefaults: instRecord.includeDefaults,
             skipDrafts: instRecord.skipDrafts,
             skipAuthors: instRecord.skipAuthors,
@@ -1706,13 +1716,17 @@ export async function runPullRequestScan({
     }
 
     const gateSummary = formatGateSummaryLine(gateConfig);
+    const cacheNotice = scanResult.reusedFromCache
+      ? "♻️ Cached scan result reused (identical diff and active policy set)."
+      : undefined;
     const yamlWarningNotice =
       scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
         ? "⚠️ Invalid `.secureflow.yml` configuration on the base branch; fell back to dashboard policies."
         : undefined;
     const combinedNotice =
-      [gateSummary, yamlWarningNotice, budgetNotice, coverageNotice].filter(Boolean).join("\n\n") ||
-      undefined;
+      [gateSummary, cacheNotice, yamlWarningNotice, budgetNotice, coverageNotice]
+        .filter(Boolean)
+        .join("\n\n") || undefined;
     const analyzedFilesCount = scanResult.scannedFiles ?? fileChanges.length;
     const zeroReason =
       scanResult.zeroScanReason ||
@@ -2107,7 +2121,7 @@ export async function runPullRequestScan({
 
       await assertLatestHead();
 
-      await upsertSecureFlowComment(octokit, {
+            await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
@@ -2120,18 +2134,52 @@ export async function runPullRequestScan({
       statusLabelsEnabled:
         (dbRepo as { statusLabelsEnabled?: boolean | null } | null)?.statusLabelsEnabled ?? null,
     });
-    if (statusLabelsConfig.enabled && pullRequest.number > 0) {
+    const shouldSyncStatusLabels = statusLabelsConfig.enabled && pullRequest.number > 0;
+
+    const prReviewConfig = resolvePullRequestReviewConfig(gateConfig as any, {
+      requestChangesOnCritical: (dbRepo as any)?.requestChangesOnCritical,
+    });
+    const shouldSyncPrReview =
+      prReviewConfig.enabled &&
+      typeof (octokit as any)?.rest?.pulls?.createReview === "function";
+
+    const reviewEval = shouldSyncPrReview
+      ? shouldRequestChangesForScan({
+          config: prReviewConfig,
+          decision,
+          findings: enrichedFindings,
+          isOverridden: Boolean(breakglassOverride?.isOverridden),
+        })
+      : null;
+
+    if (shouldSyncStatusLabels || shouldSyncPrReview) {
       await assertLatestHead();
-      await syncPullRequestStatusLabels({
-        client: octokit as any,
-        owner: repository.owner.login,
-        repo: repository.name,
-        prNumber: pullRequest.number,
-        decision,
-        findingsCount: activeFindings.length,
-        isPartial: isPartialScan,
-        config: statusLabelsConfig,
-      });
+
+      if (shouldSyncStatusLabels) {
+        await syncPullRequestStatusLabels({
+          client: octokit as any,
+          owner: repository.owner.login,
+          repo: repository.name,
+          prNumber: pullRequest.number,
+          decision,
+          findingsCount: activeFindings.length,
+          isPartial: isPartialScan,
+          config: statusLabelsConfig,
+        });
+      }
+
+      if (shouldSyncPrReview && reviewEval) {
+        await syncPullRequestReview({
+          client: octokit as any,
+          owner: repository.owner.login,
+          repo: repository.name,
+          prNumber: pullRequest.number,
+          isBlocked: reviewEval.shouldBlockReview,
+          findingsCount: reviewEval.matchingFindingsCount,
+          config: prReviewConfig,
+          headSha: pullRequest.head?.sha,
+        });
+      }
     }
 
     const postingMs = Math.max(0, Date.now() - postingStartedAt);
@@ -2192,20 +2240,26 @@ export async function runPullRequestScan({
             postingMs,
             totalMs: Math.max(0, Date.now() - scanPipelineStartedAt),
           };
-          const scanGateConfig = isPartialScan
-            ? {
-                ...gateConfig,
-                isPartialScan: true,
-                isPartial: true,
-                skippedFiles: workerSkippedFiles.map((f: any) =>
-                  typeof f === "string" ? f : f.filename,
-                ),
-                stageTimings,
-              }
-            : {
-                ...gateConfig,
-                stageTimings,
-              };
+          const scanGateConfig = attachScanCacheMetadata(
+            isPartialScan
+              ? {
+                  ...gateConfig,
+                  isPartialScan: true,
+                  isPartial: true,
+                  skippedFiles: workerSkippedFiles.map((f: any) =>
+                    typeof f === "string" ? f : f.filename,
+                  ),
+                  stageTimings,
+                }
+              : {
+                  ...gateConfig,
+                  stageTimings,
+                },
+            {
+              reusedFromCache: Boolean(scanResult.reusedFromCache),
+              cacheStats: (scanResult as any).cacheStats,
+            },
+          );
 
           assertExecution();
           const scanCompletedAt = new Date();
@@ -2218,6 +2272,7 @@ export async function runPullRequestScan({
               pullRequestId: dbPr.id,
               headSha: pullRequest.head?.sha,
               gateConfig: scanGateConfig,
+              reusedFromCache: Boolean(scanResult.reusedFromCache),
               ...((scanResult as any).hunkHashes && (scanResult as any).hunkHashes.length > 0
                 ? { hunkHashes: (scanResult as any).hunkHashes }
                 : {}),
@@ -2242,6 +2297,20 @@ export async function runPullRequestScan({
                     codeSnippet: f.codeSnippet || null,
                     explanation: f.explanation || null,
                   });
+                  const { cwe: resolvedCweId, owaspCategory: resolvedOwasp } =
+                    resolveFindingCategories({
+                      cwe: f.cwe,
+                      owaspCategory: f.owaspCategory,
+                      policyName: f.policyName,
+                      policy: f.policy,
+                      ruleId: f.ruleId,
+                      type: f.type,
+                      explanation: f.explanation,
+                      description: f.description,
+                      codeSnippet: f.codeSnippet,
+                      fileLocation: f.fileLocation,
+                      complianceTags: f.complianceTags,
+                    });
                   return {
                     type: normalizeFindingTypeEnum(f.type),
                     // `toStoredSeverity`, not `normalizeSeverity`: the latter can return
@@ -2256,6 +2325,13 @@ export async function runPullRequestScan({
                     remediation: f.remediation || null,
                     promptInjectionSuspected: Boolean(f.promptInjectionSuspected),
                     fingerprint: f.fingerprint || "",
+                    cwe: resolvedCweId,
+                    owaspCategory: resolvedOwasp,
+                    confidence: confidenceSchema.parse(f.confidence ?? DEFAULT_CONFIDENCE),
+                    confidenceReason:
+                      typeof f.confidenceReason === "string" && f.confidenceReason.trim()
+                        ? f.confidenceReason.trim()
+                        : null,
                     encryptionKeyId: encrypted.encryptionKeyId || null,
                   };
                 }),
