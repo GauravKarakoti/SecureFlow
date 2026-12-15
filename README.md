@@ -420,7 +420,7 @@ What happens automatically during setup (`.devcontainer/post-create.sh` and `.de
 
 Make sure you have the following installed depending on which components you want to run:
 
-- **[Node.js 22 (latest 22.x patch)](https://nodejs.org/)** (matches `.nvmrc` and CI; includes `npm`; monorepo workspaces use a single root `package-lock.json`)
+- **[Node.js 22 LTS or 24 LTS](https://nodejs.org/)** (`>=22.0.0`, supported LTS releases: **22 LTS**, **24 LTS** — enforced via `.nvmrc`, `engines.node` in root `package.json` & `packages/cli/package.json`, CI matrix, and `npm run verify:node-versions`; monorepo workspaces use a single root `package-lock.json`)
 - **Database** (choose one):
   - **Quickstart UI / Test Mode**: No database needed (use the mock database and login flags in Option A)
   - **Local Docker Stack**: [Docker Desktop](https://www.docker.com/) (provisions PostgreSQL 16 and Redis 7 automatically)
