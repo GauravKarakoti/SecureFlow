@@ -1,5 +1,36 @@
 # secureflow-cli
 
+## 3.31.0
+
+### Minor Changes
+
+- b874735: feat(badge): add dynamic SVG security posture badge renderer with ETag and SWR caching (#2786)
+- 0b825e2: Enforce per-PR rate limiting on `check_run.rerequested` and `check_suite.rerequested` webhook reruns, harden foreign-app check run filtering, and add sanitized GitHub event fixtures and tests (#2726).
+- 04ce165: Set `details_url` and append a matching summary footer link across created and updated GitHub Check Runs pointing to the dashboard page for the PR scan (`/dashboard/scans/<id>`, `/dashboard/pull-requests/<id>`, `/dashboard/repositories/<id>`, or `/dashboard`), with safe URL sanitization and clean fallback when base URL configuration is absent (#2720).
+- 407a8d2: Add `docs/ci-examples/` workflow gallery (monorepo, matrix builds, caching, fail-on-severity, and fork PRs) with pinned action SHAs, least-privilege permissions, README link, and automated CI YAML linting (#2723).
+- f655457: feat(cli): add SARIF 2.1.0 CI gate negotiator with fail-on severity thresholds (#2788)
+- e1bd11f: Add the `commentOnClean` repository/config setting (default `true`). When set to `false` via `.secureflow.json` or Dashboard Settings, clean scans with zero findings only update the Check Run without creating a new PR comment, while updating any earlier findings comment in place to reflect the clean result (#2721).
+- db5c01d: feat(dashboard): add UTC time-series risk-trend aggregator and MTTR velocity calculator (#2792)
+- 999db59: Add a search box (`?q=`) and category filter chips (`?category=`) with URL synchronization and empty-filter state to the Defense Strategy page (`/dashboard/policies`) (#2719).
+- ec321a7: feat(github): add multi-chunk Check Run annotation batcher with diff-hunk line clamping (#2783)
+- 4ab706f: Append token-budgeted, extension-scoped security hints from a single reviewed catalog (`language-security-hints.json`) to scanner LLM prompts (#2725).
+- 883d7e7: feat(openapi): add programmatic OpenAPI 3.1 spec generator and Zod schema-drift verifier (#2789)
+- 401b776: Add opt-in `requestChangesOnCritical` / `pullRequestReview` mode (off by default) to submit `REQUEST_CHANGES` PR reviews on `CRITICAL` findings and automatically dismiss only SecureFlow's own earlier review once findings are resolved, enforce strict marker/author checks against dismissing human reviews, wire PR review synchronization into the background webhook worker, add a repository toggle in `/dashboard/settings`, and document required `pull_requests: write` permissions (#2728).
+- 25e22b2: Add opt-in pull request status labels (`secureflow: blocked`, `secureflow: warnings`, `secureflow: clean`) created on demand with documented colors and swapped cleanly on scan transitions (#2727).
+- fdf5afd: feat(privacy): add streaming GDPR data-portability export assembler with SHA-256 manifest (#2791)
+- 6c820bb: feat(queue): add weighted PR scan priority scheduler and stalled-job lock watchdog (#2785)
+- a2762b3: feat(sbom): add transitive dependency graph builder with root-cause path and cycle detection (#2790)
+- 4a34bc7: Ensure diff-plus-enabled-policy scan caching records `reusedFromCache` on `ScanResult` records, displays a `Cached result` indicator on scan detail and PR scan history views, surfaces cache reuse notices in GitHub Check Runs, ignores disabled-policy edits in cache keys, and skips full-diff cache writes on timed-out partial scans (#2731).
+- ee598a0: Generate `public/schema.json` directly from `secureFlowConfigSchema` via Zod v4 (`npm run schema:generate`), enforce schema freshness in CI (`npm run schema:check`), document `$schema` and VS Code `json.schemas` autocomplete setup, and test valid and invalid `.secureflow.json` samples against the generated JSON Schema (#2722).
+- c411ab8: feat(sse): add real-time scan progress multiplexer with Last-Event-ID replay buffer (#2784)
+- 8953036: feat(ui): add interactive findings bulk-triage state machine with optimistic rollback (#2787)
+
+### Patch Changes
+
+- d8d089a: Add `docs/adding-a-policy.md` documenting how to define, document, seed, test, and verify built-in policies end to end with a pre-merge checklist and copy-paste Vitest template, linked from `CONTRIBUTING.md`, `README.md`, and VitePress navigation (#2717).
+- 2030094: Add a centralized Troubleshooting Guide (`docs/troubleshooting.md`) covering common GitHub App permission, event subscription, webhook URL/secret mismatch, worker, and Check Run symptoms with concrete fixes and GitHub Recent Deliveries inspection/redelivery steps, linked from `README.md`, `docs/setup.md`, and VitePress navigation (#2718).
+- 3c9b7cd: Enforce supported Node.js LTS versions consistently (`>=22.0.0`, Node 22 LTS and 24 LTS) across `.nvmrc`, root and CLI `package.json` `engines`, CI test/CLI matrices, README documentation, and `scripts/check-node-versions.mjs` (#2724).
+
 ## 3.30.0
 
 ### Minor Changes
