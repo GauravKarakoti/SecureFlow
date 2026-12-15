@@ -1,4 +1,8 @@
-import { describe, it, expect, vi } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { gunzipSync } from "node:zlib";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   cleanupDataRetention,
   parseDataRetentionDays,
@@ -6,6 +10,19 @@ import {
   calculateRetentionCutoff,
 } from "./cleanup";
 import { RetentionConfigError } from "./policy";
+import { REDACTION_PLACEHOLDER } from "@/lib/armor/secret-masking";
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "secureflow-cleanup-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+});
 
 const NOW = new Date("2026-08-16T12:00:00.000Z");
 
@@ -49,7 +66,7 @@ function createMockPrisma(
         const lt: Date = args?.where?.createdAt?.lt;
         const take: number = args?.take ?? 500;
         const matched = store.findings.filter((f) => !lt || f.createdAt! < lt);
-        return matched.slice(0, take).map((f) => ({ id: f.id }));
+        return matched.slice(0, take).map((f) => ({ ...f }));
       }),
       deleteMany: vi.fn(async (args?: any) => {
         const ids: string[] = args?.where?.id?.in ?? [];
@@ -67,7 +84,7 @@ function createMockPrisma(
         const lt: Date = args?.where?.timestamp?.lt;
         const take: number = args?.take ?? 500;
         const matched = store.auditLogs.filter((l) => !lt || l.timestamp! < lt);
-        return matched.slice(0, take).map((l) => ({ id: l.id }));
+        return matched.slice(0, take).map((l) => ({ ...l }));
       }),
       deleteMany: vi.fn(async (args?: any) => {
         const ids: string[] = args?.where?.id?.in ?? [];
@@ -317,6 +334,111 @@ describe("Data Retention Cleanup - Engine (cleanupDataRetention)", () => {
       expect(appliedResult.webhookEventsDeleted).toBe(2);
       expect(appliedResult.webhookEventRetentionDays).toBe(14);
       expect(db.store.webhookEvents.map((w) => w.id)).toEqual(["we-recent"]);
+    });
+
+    it("keeps archiving off by default when RETENTION_ARCHIVE_DIR is unset (#2734)", async () => {
+      const db = createMockPrisma({
+        findings: [{ id: "old-f1", createdAt: new Date("2026-01-01T00:00:00.000Z") }],
+        auditLogs: [{ id: "old-a1", timestamp: new Date("2026-01-01T00:00:00.000Z") }],
+      });
+
+      const result = await cleanupDataRetention(db, { days: 30, dryRun: false, env: {}, now: NOW });
+      expect(result.archiveEnabled).toBe(false);
+      expect(result.archiveDir).toBeNull();
+      expect(result.archiveFiles).toEqual([]);
+      expect(result.archivedCount).toBe(0);
+    });
+
+    it("archives masked findings and audit logs to gzip JSONL before deleting (#2734)", async () => {
+      const dir = await makeTempDir();
+      const ghSecret = ["ghp", "1234567890abcdefghijklmnopqrstuvwxyz"].join("_");
+
+      const db = createMockPrisma({
+        findings: [
+          {
+            id: "old-f1",
+            type: "Secret",
+            severity: "CRITICAL",
+            fileLocation: "src/env.ts",
+            codeSnippet: `const GH_TOKEN = "${ghSecret}";`,
+            explanation: `Exposed ${ghSecret}`,
+            createdAt: new Date("2026-05-01T00:00:00.000Z"),
+          },
+        ],
+        auditLogs: [
+          {
+            id: "old-a1",
+            action: "TOKEN_CREATED",
+            resource: "api-token-1",
+            metadata: { secret: "raw-api-secret", note: `Bearer ${ghSecret}` },
+            timestamp: new Date("2026-05-01T00:00:00.000Z"),
+          },
+        ],
+      });
+
+      const callOrder: string[] = [];
+      const origFindingDelete = db.finding.deleteMany;
+      db.finding.deleteMany = vi.fn(async (args?: any) => {
+        callOrder.push("finding.deleteMany");
+        return origFindingDelete(args);
+      });
+
+      const result = await cleanupDataRetention(db, {
+        days: 30,
+        dryRun: false,
+        env: { RETENTION_ARCHIVE_DIR: dir },
+        now: NOW,
+        archiveWriter: async (filePath, data) => {
+          callOrder.push("archiveWriter");
+          await fs.writeFile(filePath, data);
+        },
+      });
+
+      expect(callOrder[0]).toBe("archiveWriter");
+      expect(callOrder[1]).toBe("finding.deleteMany");
+      expect(result.archiveEnabled).toBe(true);
+      expect(result.archivedCount).toBe(2);
+      expect(result.archiveFiles).toHaveLength(1);
+      expect(result.findingsDeleted).toBe(1);
+      expect(result.auditLogsDeleted).toBe(1);
+
+      const gzipped = await fs.readFile(result.archiveFiles[0]);
+      const rawJsonl = gunzipSync(gzipped).toString("utf8");
+      expect(rawJsonl).not.toContain(ghSecret);
+      expect(rawJsonl).not.toContain("raw-api-secret");
+      expect(rawJsonl).toContain(REDACTION_PLACEHOLDER);
+
+      const entries = rawJsonl
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(entries).toHaveLength(2);
+      expect(entries.map((e) => e.recordType)).toEqual(["finding", "auditLog"]);
+    });
+
+    it("does not delete any findings or audit logs if archive writing fails (#2734)", async () => {
+      const dir = await makeTempDir();
+      const db = createMockPrisma({
+        findings: [{ id: "old-f1", createdAt: new Date("2026-05-01T00:00:00.000Z") }],
+        auditLogs: [{ id: "old-a1", timestamp: new Date("2026-05-01T00:00:00.000Z") }],
+      });
+
+      await expect(
+        cleanupDataRetention(db, {
+          days: 30,
+          dryRun: false,
+          archiveDir: dir,
+          now: NOW,
+          archiveWriter: async () => {
+            throw new Error("ENOSPC: no space left on device");
+          },
+        }),
+      ).rejects.toThrow("ENOSPC");
+
+      expect(db.finding.deleteMany).not.toHaveBeenCalled();
+      expect(db.auditLog.deleteMany).not.toHaveBeenCalled();
+      expect(db.store.findings).toHaveLength(1);
+      expect(db.store.auditLogs).toHaveLength(1);
     });
   });
 });

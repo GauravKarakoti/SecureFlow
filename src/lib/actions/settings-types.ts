@@ -28,6 +28,8 @@ export interface RepoBadgeSetting {
   skipLabelEnabled?: boolean;
   skipLabel?: string;
   commentOnClean?: boolean | null;
+  statusLabelsEnabled?: boolean;
+  requestChangesOnCritical?: boolean;
   effectiveSettings?: EffectiveResolvedSettings;
 }
 

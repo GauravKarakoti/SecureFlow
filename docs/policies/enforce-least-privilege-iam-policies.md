@@ -1,10 +1,10 @@
 # Enforce Least-Privilege IAM Policies
 
-## Problem
+## Why It Matters
 
 Infrastructure as Code definitions that grant wildcard permissions (`Action: "*"` or `Resource: "*"`) in cloud IAM policies violate the principle of least privilege, enabling compromised credentials to perform unauthorized infrastructure modifications.
 
-## Example
+## Vulnerable Example
 
 ```json
 // Vulnerable: wildcard IAM statement
@@ -15,9 +15,11 @@ Infrastructure as Code definitions that grant wildcard permissions (`Action: "*"
 }
 ```
 
-## Fix
+## How to Fix
 
 Specify only the exact IAM actions and target resource ARNs necessary for workload execution.
+
+## Remediated Example
 
 ```json
 // Remediated: scoped actions and resource ARNs
@@ -27,3 +29,8 @@ Specify only the exact IAM actions and target resource ARNs necessary for worklo
   "Resource": "arn:aws:s3:::app-production-assets/*"
 }
 ```
+
+## Configuration References
+
+- [`.secureflow.yml`](../../.secureflow.yml) - Repository-level YAML configuration.
+- [`.secureflow.json`](../../.secureflow.json) - Repository-level JSON configuration.

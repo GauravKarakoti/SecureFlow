@@ -222,6 +222,7 @@ export interface GatePathRule {
 
 export interface ConfidenceConfig {
   minCommentConfidence?: ConfidenceLevel;
+  minBlockingConfidence?: ConfidenceLevel;
   minConfidence?: ConfidenceLevel;
   filterBlocking?: boolean;
 }
@@ -323,13 +324,26 @@ export interface GateConfig {
   override?: BreakglassOverrideConfig;
   postMergeScan?: boolean;
   postMerge?: boolean | { enabled?: boolean };
+  requestChangesOnCritical?: boolean;
   pullRequestReview?: {
     enabled?: boolean;
+    triggerOn?: "CRITICAL" | "BLOCKED";
     blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
     dismissOnPass?: boolean;
     blockedMessage?: string;
     passedMessage?: string;
   };
+  statusLabelsEnabled?: boolean;
+  statusLabels?:
+    | boolean
+    | {
+        enabled?: boolean;
+        labels?: {
+          blocked?: string;
+          warnings?: string;
+          clean?: string;
+        };
+      };
   presets?: string[] | Record<string, boolean>;
 }
 
@@ -535,6 +549,20 @@ export interface SecureFlowConfig {
   skipLabelEnabled?: boolean;
   skipLabels?: string[];
   commentOnClean?: boolean;
+  statusLabelsEnabled?: boolean;
+  statusLabels?:
+    | boolean
+    | {
+        enabled?: boolean;
+        blocked?: string;
+        warnings?: string;
+        clean?: string;
+        labels?: {
+          blocked?: string;
+          warnings?: string;
+          clean?: string;
+        };
+      };
   contextLines?: number;
   scanner?: {
     timeoutBudget?: number;
@@ -954,6 +982,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     } else {
       console.warn(
         `[GateConfig] Unknown minCommentConfidence '${String(rawMinConfidence)}'; using default ${minCommentConfidence}.`,
+      );
+    }
+  }
+
+  const rawMinBlockingConfidence =
+    rawConfidenceObj?.minBlockingConfidence ??
+    root.minBlockingConfidence ??
+    gateObj.minBlockingConfidence;
+
+  let minBlockingConfidence: ConfidenceLevel | undefined;
+  if (rawMinBlockingConfidence !== undefined) {
+    const parsedBlockingConf = parseConfidence(rawMinBlockingConfidence);
+    if (parsedBlockingConf !== null) {
+      minBlockingConfidence = parsedBlockingConf;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown minBlockingConfidence '${String(rawMinBlockingConfidence)}'; using default ${minCommentConfidence}.`,
       );
     }
   }
@@ -1743,13 +1788,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
-  // #2095: parse pullRequestReview configuration
+  // #2095, #2728: parse pullRequestReview and requestChangesOnCritical configuration
+  const rawRequestChangesOnCritical =
+    root.requestChangesOnCritical ?? gateObj.requestChangesOnCritical;
+  const requestChangesOnCritical =
+    typeof rawRequestChangesOnCritical === "boolean" ? rawRequestChangesOnCritical : undefined;
+
   const rawReviewMode = root.pullRequestReview ?? gateObj.pullRequestReview;
   let pullRequestReview: GateConfig["pullRequestReview"] = undefined;
   if (rawReviewMode && typeof rawReviewMode === "object" && !Array.isArray(rawReviewMode)) {
     const rObj = rawReviewMode as Record<string, unknown>;
+    const rawTrigger =
+      typeof rObj.triggerOn === "string" ? rObj.triggerOn.trim().toUpperCase() : undefined;
     pullRequestReview = {
       ...(typeof rObj.enabled === "boolean" ? { enabled: rObj.enabled } : {}),
+      ...(rawTrigger === "CRITICAL" || rawTrigger === "BLOCKED"
+        ? { triggerOn: rawTrigger as "CRITICAL" | "BLOCKED" }
+        : {}),
       ...(rObj.blockedEvent === "COMMENT" || rObj.blockedEvent === "REQUEST_CHANGES"
         ? { blockedEvent: rObj.blockedEvent }
         : {}),
@@ -1760,6 +1815,73 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ...(typeof rObj.passedMessage === "string"
         ? { passedMessage: rObj.passedMessage.trim() }
         : {}),
+    };
+  } else if (requestChangesOnCritical !== undefined) {
+    pullRequestReview = {
+      enabled: requestChangesOnCritical,
+      triggerOn: "CRITICAL",
+      dismissOnPass: true,
+    };
+  }
+
+  // #2727: parse pull request status labels configuration (opt-in, off by default)
+  const rawStatusLabelsEnabled = root.statusLabelsEnabled ?? gateObj.statusLabelsEnabled;
+  let statusLabelsEnabled: boolean | undefined = undefined;
+  if (rawStatusLabelsEnabled !== undefined) {
+    if (typeof rawStatusLabelsEnabled === "boolean") {
+      statusLabelsEnabled = rawStatusLabelsEnabled;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown statusLabelsEnabled value '${String(rawStatusLabelsEnabled)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawStatusLabels = root.statusLabels ?? gateObj.statusLabels;
+  let statusLabels: GateConfig["statusLabels"] = undefined;
+  if (typeof rawStatusLabels === "boolean") {
+    statusLabels = rawStatusLabels;
+  } else if (
+    rawStatusLabels &&
+    typeof rawStatusLabels === "object" &&
+    !Array.isArray(rawStatusLabels)
+  ) {
+    const sObj = rawStatusLabels as Record<string, unknown>;
+    const rawNested =
+      sObj.labels && typeof sObj.labels === "object" && !Array.isArray(sObj.labels)
+        ? (sObj.labels as Record<string, unknown>)
+        : {};
+    const blockedName =
+      typeof rawNested.blocked === "string" && rawNested.blocked.trim()
+        ? rawNested.blocked.trim()
+        : typeof sObj.blocked === "string" && sObj.blocked.trim()
+          ? sObj.blocked.trim()
+          : undefined;
+    const warningsName =
+      typeof rawNested.warnings === "string" && rawNested.warnings.trim()
+        ? rawNested.warnings.trim()
+        : typeof sObj.warnings === "string" && sObj.warnings.trim()
+          ? sObj.warnings.trim()
+          : undefined;
+    const cleanName =
+      typeof rawNested.clean === "string" && rawNested.clean.trim()
+        ? rawNested.clean.trim()
+        : typeof sObj.clean === "string" && sObj.clean.trim()
+          ? sObj.clean.trim()
+          : undefined;
+
+    const labels =
+      blockedName || warningsName || cleanName
+        ? {
+            ...(blockedName ? { blocked: blockedName } : {}),
+            ...(warningsName ? { warnings: warningsName } : {}),
+            ...(cleanName ? { clean: cleanName } : {}),
+          }
+        : undefined;
+
+    statusLabels = {
+      ...(typeof sObj.enabled === "boolean" ? { enabled: sObj.enabled } : {}),
+      ...(labels ? { labels } : {}),
     };
   }
 
@@ -1810,6 +1932,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(paths.length > 0 ? { paths } : {}),
     ...(policyScopes.length > 0 ? { policyScopes } : {}),
     minCommentConfidence,
+    ...(minBlockingConfidence !== undefined ? { minBlockingConfidence } : {}),
     filterBlocking,
     ...(includeDefaults !== undefined ? { includeDefaults } : {}),
     ...(forceInclude.length > 0 ? { forceInclude } : {}),
@@ -1848,7 +1971,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
     ...(breakglass !== undefined ? { breakglass } : {}),
+    ...(requestChangesOnCritical !== undefined ? { requestChangesOnCritical } : {}),
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
+    ...(statusLabelsEnabled !== undefined ? { statusLabelsEnabled } : {}),
+    ...(statusLabels !== undefined ? { statusLabels } : {}),
     ...(override !== undefined ? { override } : {}),
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
@@ -2276,25 +2402,83 @@ export function resolveBreakglassConfig(config?: GateConfig | null): BreakglassO
 }
 
 /**
- * Resolves options for pull request review mode from repository gate configuration (#2095).
+ * Resolves options for pull request review mode from repository gate configuration (#2095, #2728).
+ * Disabled by default unless explicitly opted in via `.secureflow.json` or repository settings.
  */
-export function resolvePullRequestReviewConfig(config?: GateConfig | null): {
+export function resolvePullRequestReviewConfig(
+  config?: GateConfig | null,
+  repoOverride?: { requestChangesOnCritical?: boolean | null } | null,
+): {
   enabled: boolean;
+  triggerOn?: "CRITICAL" | "BLOCKED";
   blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
   dismissOnPass?: boolean;
   blockedMessage?: string;
   passedMessage?: string;
 } {
-  if (!config) {
+  const prReview = config?.pullRequestReview;
+  const repoEnabled = repoOverride?.requestChangesOnCritical === true;
+
+  if (prReview?.enabled === false) {
     return { enabled: false };
   }
-  const prReview = config.pullRequestReview;
+
+  const enabled =
+    prReview?.enabled === true || config?.requestChangesOnCritical === true || repoEnabled;
+  if (!enabled) {
+    return { enabled: false };
+  }
+
+  const triggerOn: "CRITICAL" | "BLOCKED" =
+    prReview?.triggerOn ??
+    (config?.requestChangesOnCritical === true || repoEnabled ? "CRITICAL" : "BLOCKED");
+
   return {
-    enabled: prReview?.enabled === true,
+    enabled: true,
+    triggerOn,
     blockedEvent: prReview?.blockedEvent,
     dismissOnPass: prReview?.dismissOnPass,
     blockedMessage: prReview?.blockedMessage,
     passedMessage: prReview?.passedMessage,
+  };
+}
+
+/**
+ * Resolves options for pull request status labels (#2727).
+ * Off by default unless explicitly enabled in `.secureflow.json` or repository settings.
+ */
+export function resolveStatusLabelsConfig(
+  config?: GateConfig | null,
+  repoOverride?: { statusLabelsEnabled?: boolean | null } | null,
+): {
+  enabled: boolean;
+  labels?: {
+    blocked?: string;
+    warnings?: string;
+    clean?: string;
+  };
+} {
+  const rawStatusLabels = config?.statusLabels;
+  const configExplicitEnabled =
+    typeof rawStatusLabels === "boolean"
+      ? rawStatusLabels
+      : typeof rawStatusLabels?.enabled === "boolean"
+        ? rawStatusLabels.enabled
+        : typeof config?.statusLabelsEnabled === "boolean"
+          ? config.statusLabelsEnabled
+          : undefined;
+
+  const enabled =
+    configExplicitEnabled !== undefined
+      ? configExplicitEnabled
+      : Boolean(repoOverride?.statusLabelsEnabled);
+
+  const labels =
+    rawStatusLabels && typeof rawStatusLabels === "object" ? rawStatusLabels.labels : undefined;
+
+  return {
+    enabled,
+    ...(labels ? { labels } : {}),
   };
 }
 
