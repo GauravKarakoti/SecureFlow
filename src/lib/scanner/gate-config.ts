@@ -298,6 +298,8 @@ export interface GateConfig {
   skipAuthors?: string[];
   skipLabelEnabled?: boolean;
   skipLabels?: string[];
+  /** Post a PR comment when a scan finishes with zero findings (#2721). Defaults to true. */
+  commentOnClean?: boolean;
   disabledRules?: string[];
   iacRulesEnabled?: boolean;
   dependencyCveEnabled?: boolean;
@@ -546,6 +548,7 @@ export interface SecureFlowConfig {
   skipAuthors?: string[];
   skipLabelEnabled?: boolean;
   skipLabels?: string[];
+  commentOnClean?: boolean;
   statusLabelsEnabled?: boolean;
   statusLabels?:
     | boolean
@@ -1094,6 +1097,18 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     } else {
       console.warn(
         `[GateConfig] Unknown skipDrafts value '${String(rawSkipDrafts)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawCommentOnClean = root.commentOnClean ?? gateObj.commentOnClean;
+  let commentOnClean: boolean | undefined = undefined;
+  if (rawCommentOnClean !== undefined) {
+    if (typeof rawCommentOnClean === "boolean") {
+      commentOnClean = rawCommentOnClean;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown commentOnClean value '${String(rawCommentOnClean)}' (expected boolean); ignoring.`,
       );
     }
   }
@@ -1929,6 +1944,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(skipAuthors && skipAuthors.length > 0 ? { skipAuthors } : {}),
     ...(skipLabelEnabled !== undefined ? { skipLabelEnabled } : {}),
     ...(skipLabels && skipLabels.length > 0 ? { skipLabels } : {}),
+    ...(commentOnClean !== undefined ? { commentOnClean } : {}),
     ...(verifyCritical !== undefined
       ? { verifyCritical, verifyCriticalFindings: verifyCritical }
       : {}),
@@ -2000,6 +2016,25 @@ export function resolveActivePresetIds(
     }
   }
   return normalizePresetIds(Array.from(active));
+}
+
+/**
+ * Resolves whether clean scans (zero findings) should create a PR summary comment (#2721).
+ * Defaults to true unless explicitly configured as false.
+ */
+export function resolveCommentOnClean(configured?: unknown): boolean {
+  if (configured && typeof configured === "object" && !Array.isArray(configured)) {
+    const obj = configured as Record<string, unknown>;
+    const gate =
+      obj.gate && typeof obj.gate === "object" && !Array.isArray(obj.gate)
+        ? (obj.gate as Record<string, unknown>)
+        : undefined;
+    const raw = obj.commentOnClean ?? gate?.commentOnClean;
+    if (typeof raw === "boolean") {
+      return raw;
+    }
+  }
+  return true;
 }
 
 /**

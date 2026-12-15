@@ -17,6 +17,7 @@ import {
   updateRepositoryCodeScanning,
   updateRepositoryPresets,
   updateRepositoryScanSkipSettings,
+  updateRepositoryCommentOnClean,
   updateRepositoryStatusLabels,
   updateWeeklyDigestPreference,
   updatePrCommentFormat,
@@ -595,6 +596,37 @@ export default function SettingsClient({
           prev.map((r) => (r.id === repoId ? { ...r, skipLabelEnabled: previousValue } : r)),
         );
         toast.error(e instanceof Error ? e.message : "Failed to update skip label setting.");
+      }
+    });
+  };
+
+  const handleCommentOnCleanToggle = (repoId: string, checked: boolean) => {
+    const previousValue = repositories.find((r) => r.id === repoId)?.commentOnClean ?? true;
+
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, commentOnClean: checked } : r)),
+    );
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryCommentOnClean(repoId, checked);
+        if (res.success) {
+          toast.success(
+            checked
+              ? "Clean scan PR comments enabled."
+              : "Clean scan PR comments disabled (Check Run only).",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, commentOnClean: previousValue } : r)),
+          );
+          toast.error(res.error || "Failed to update clean comment setting.");
+        }
+      } catch (e: unknown) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, commentOnClean: previousValue } : r)),
+        );
+        toast.error(e instanceof Error ? e.message : "Failed to update clean comment setting.");
       }
     });
   };
@@ -1519,6 +1551,26 @@ export default function SettingsClient({
                             </Button>
                           </div>
                         )}
+                      </div>
+
+                      <div className="md:col-span-2 flex items-start justify-between gap-3 rounded-md border border-border/60 bg-muted/20 p-3">
+                        <div className="space-y-0.5">
+                          <span className="text-xs font-semibold">Comment on Clean Scans</span>
+                          <p className="text-[11px] text-muted-foreground leading-snug">
+                            Post a PR summary comment when a scan finds zero vulnerabilities. When
+                            off, clean scans only update the Check Run (and update any earlier
+                            findings comment).
+                          </p>
+                        </div>
+                        <Switch
+                          checked={repo.commentOnClean ?? true}
+                          onCheckedChange={(checked) =>
+                            handleCommentOnCleanToggle(repo.id, checked)
+                          }
+                          disabled={isBadgePending}
+                          data-testid={`comment-on-clean-toggle-${repo.id}`}
+                          aria-label={`Comment on clean scans for ${repo.fullName}`}
+                        />
                       </div>
                     </div>
                   </div>

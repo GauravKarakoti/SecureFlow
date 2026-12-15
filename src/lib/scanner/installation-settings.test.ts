@@ -360,6 +360,25 @@ describe("Installation Settings & Hierarchical Resolution Engine (#2010)", () =>
       expect(lockedEffective.skipLabelEnabled).toBe(false);
     });
 
+    it("resolves commentOnClean defaulting to true and honours repo DB overrides (#2721)", () => {
+      const defaults = buildEffectiveGateConfig({ blockOn: "CRITICAL", reviewOn: "MEDIUM" });
+      expect(defaults.commentOnClean).toBe(true);
+
+      const fromJson = buildEffectiveGateConfig({
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+        commentOnClean: false,
+      });
+      expect(fromJson.commentOnClean).toBe(false);
+
+      const fromDbOverride = buildEffectiveGateConfig(
+        { blockOn: "CRITICAL", reviewOn: "MEDIUM", commentOnClean: true },
+        null,
+        { commentOnClean: false },
+      );
+      expect(fromDbOverride.commentOnClean).toBe(false);
+    });
+
     it("resolves filterBlocking and minBlockingConfidence across defaults, installation, and repository (#2656)", () => {
       const defaultEffective = buildEffectiveGateConfig(
         { blockOn: "CRITICAL", reviewOn: "MEDIUM" },

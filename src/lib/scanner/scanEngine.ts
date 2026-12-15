@@ -136,6 +136,7 @@ import {
   resolveSuggestionsConfig,
   resolveBreakglassConfig,
   resolvePullRequestReviewConfig,
+  resolveCommentOnClean,
   resolveStatusLabelsConfig,
 } from "./gate-config";
 import {
@@ -1718,6 +1719,7 @@ export async function processScanJob(
       const hiddenByConfidenceCount = enrichedFindings.length - visibleFindings.length;
 
       const excludedFilesList = Array.from(excludedFilesSet);
+      const commentOnClean = resolveCommentOnClean(repositoryGateConfig);
       if (
         enrichedFindings.length > 0 ||
         allSkippedFiles.length > 0 ||
@@ -1726,7 +1728,8 @@ export async function processScanJob(
         ruleSuppressedFindings.length > 0 ||
         analyzedFilesCount === 0 ||
         defaultSkippedCount > 0 ||
-        yamlConfigErrors.length > 0
+        yamlConfigErrors.length > 0 ||
+        !commentOnClean
       ) {
         const scanTime = new Date().toISOString();
         let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
@@ -1889,6 +1892,7 @@ export async function processScanJob(
           repo,
           issueNumber: prNumber,
           body,
+          ...(enrichedFindings.length === 0 && !commentOnClean ? { onlyIfExists: true } : {}),
         });
       }
 
