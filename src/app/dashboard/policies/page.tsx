@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { ArmorIQService } from "@/lib/armor/iq";
 import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
-import { PolicyCard } from "./policy-card"; // <-- Import the new Client Component
+import { PolicyCatalog, type PolicyCatalogItem } from "./policy-catalog";
 import { TestPolicyPanel } from "./test-policy-panel";
 import { PolicyExportImport } from "./policy-export-import";
 import { PolicyCreateModal } from "./policy-create-modal";
@@ -21,8 +21,14 @@ import { resolveEffectivePolicySeverity } from "@/lib/policies/severity-override
 export const dynamic = "force-dynamic";
 
 // --- Page Component ---
-export default async function PoliciesPage() {
-  const [session, t] = await Promise.all([auth(), getTranslations("policies")]);
+export default async function PoliciesPage(props?: {
+  searchParams?: Promise<{ q?: string; category?: string }>;
+}) {
+  const [session, t, resolvedSearchParams] = await Promise.all([
+    auth(),
+    getTranslations("policies"),
+    props?.searchParams ?? Promise.resolve({}),
+  ]);
 
   if (!session?.user?.id || !session?.user?.email) {
     redirect("/api/auth/signin");
@@ -67,6 +73,21 @@ export default async function PoliciesPage() {
   const armoriqConfigured = ArmorIQService.isConfigured();
   const activePolicies = policiesToRender.filter((p: any) => p.isActive);
   const compiledPolicy = ArmorIQService.compileToArmorIQPolicy(activePolicies);
+  const catalogItems: PolicyCatalogItem[] = policiesToRender.map((policy: any) => ({
+    id: policy.id,
+    name: policy.name,
+    description: policy.description,
+    isActive: policy.isActive,
+    severity: policy.severity,
+    defaultSeverity: policy.defaultSeverity,
+    severityOverride: policy.severityOverride,
+    action: policy.action,
+    rules: policy.rules,
+    category: policy.category ?? null,
+    helpUrl: policy.helpUrl ?? null,
+    guidance: policy.guidance ?? null,
+    isBuiltIn: isBuiltInPolicyName(policy.name),
+  }));
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2">
@@ -150,42 +171,18 @@ export default async function PoliciesPage() {
       {/* Policy Effectiveness & Dismissal Analytics Report (#2019) */}
       <PolicyEffectivenessCard />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {policiesToRender.length === 0 && (
-          <div className="col-span-full text-center text-muted-foreground p-8 border border-dashed border-white/10 rounded-xl">
-            {t("noTemplates")}
-          </div>
-        )}
-
-        {policiesToRender.map((policy: any) => {
-          const rulesMeta = (policy.rules as any) || {};
-          const conditions = Array.isArray(rulesMeta) ? rulesMeta : rulesMeta.conditions || [];
-
-          return (
-            <PolicyCard
-              key={policy.id}
-              id={policy.id}
-              title={policy.name}
-              description={policy.description}
-              isActive={policy.isActive}
-              severity={policy.severity}
-              defaultSeverity={policy.defaultSeverity}
-              severityOverride={policy.severityOverride}
-              action={policy.action}
-              rules={conditions}
-              helpUrl={policy.helpUrl}
-              guidance={policy.guidance}
-              canToggle={canTogglePolicies}
-              canEdit={canEditPolicies}
-              isBuiltIn={isBuiltInPolicyName(policy.name)}
-              toggleAction={togglePolicy} // <-- Pass the Server Action here
-              deleteAction={deletePolicy}
-              overrideSeverityAction={overridePolicySeverity}
-              resetSeverityAction={resetPolicySeverity}
-            />
-          );
-        })}
-      </div>
+      <PolicyCatalog
+        policies={catalogItems}
+        canToggle={canTogglePolicies}
+        canEdit={canEditPolicies}
+        noTemplatesMessage={t("noTemplates")}
+        initialQuery={resolvedSearchParams?.q ?? ""}
+        initialCategory={resolvedSearchParams?.category ?? "all"}
+        toggleAction={togglePolicy}
+        deleteAction={deletePolicy}
+        overrideSeverityAction={overridePolicySeverity}
+        resetSeverityAction={resetPolicySeverity}
+      />
     </div>
   );
 }
