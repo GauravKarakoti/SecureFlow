@@ -44,6 +44,7 @@
   - [PR Description Template](#pr-description-template)
   - [Interactive Checklist](#interactive-checklist)
 - [💻 Coding Standards](#-coding-standards)
+- [🛡️ Adding a Built-In Policy](#adding-a-built-in-policy)
 - [📚 Documentation Standards](#-documentation-standards)
 - [📦 Changelog (Changesets)](#-changelog-changesets)
 - [📁 Folder Structure Explained](#-folder-structure-explained)
@@ -807,6 +808,7 @@ Closes #
 - [ ] **Documentation Updated**: Relevant sections in `README.md`, `docs/`, or JSDocs are updated.
 - [ ] **Architecture Diagrams Updated**: Update the Mermaid sequence, component, or ER diagrams in [`docs/architecture.md`](./docs/architecture.md) whenever modifying the scan/webhook pipeline or `prisma/schema.prisma`.
 - [ ] **Changeset Created**: Changeset file exists in `.changeset/` for runtime changes.
+- [ ] **Built-In Policy Checklist** _(if adding a built-in policy)_: Completed every item in the [Adding a Built-In Policy Checklist](./docs/adding-a-policy.md#pre-merge-checklist).
 
 ---
 
@@ -843,6 +845,14 @@ export async function generateRemediation(options: any) {
 
 - Run `npm run lint` to catch syntax and linting errors.
 - Run `npm run format` to automatically format all TypeScript, JavaScript, JSON, and Markdown files.
+
+---
+
+<a id="adding-a-built-in-policy"></a>
+
+## 🛡️ Adding a Built-In Policy
+
+When adding a new built-in security policy template to `BUILT_IN_POLICIES` (`src/lib/policies/built-in.ts`), follow the end-to-end walkthrough and copy-paste Vitest template in **[docs/adding-a-policy.md](./docs/adding-a-policy.md)**, and verify every item in the **[Pre-Merge Checklist](./docs/adding-a-policy.md#pre-merge-checklist)** (definition, severity/action justification, remediation `guidance` + HTTPS `helpUrl`, `docs/policies/<slug>.md` entry, unit tests, and `npm run db:seed` / Defense Strategy dashboard check).
 
 ---
 
