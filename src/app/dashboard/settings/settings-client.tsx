@@ -20,6 +20,7 @@ import {
   updateWeeklyDigestPreference,
   updatePrCommentFormat,
   updateTimezonePreference,
+  updateRepositoryRequestChangesOnCritical,
 } from "@/lib/actions/settings";
 import { FRAMEWORK_PRESETS } from "@/lib/policies/presets";
 import {
@@ -390,6 +391,34 @@ export default function SettingsClient({
           prev.map((r) => (r.id === repoId ? { ...r, publicBadgeEnabled: !checked } : r)),
         );
         toast.error(e instanceof Error ? e.message : "Failed to update badge setting.");
+      }
+    });
+  };
+
+  const handleRequestChangesOnCriticalToggle = (repoId: string, checked: boolean) => {
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, requestChangesOnCritical: checked } : r)),
+    );
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryRequestChangesOnCritical(repoId, checked);
+        if (res.success) {
+          toast.success(
+            checked
+              ? "PR REQUEST_CHANGES review on CRITICAL findings enabled."
+              : "PR REQUEST_CHANGES review on CRITICAL findings disabled.",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, requestChangesOnCritical: !checked } : r)),
+          );
+          toast.error(res.error || "Failed to update PR review setting.");
+        }
+      } catch (e: any) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, requestChangesOnCritical: !checked } : r)),
+        );
+        toast.error(e.message || "Failed to update PR review setting.");
       }
     });
   };
@@ -1162,6 +1191,29 @@ export default function SettingsClient({
                       onCheckedChange={(checked) => handleCodeScanningToggle(repo.id, checked)}
                       disabled={isBadgePending}
                       aria-label={`Toggle code scanning for ${repo.fullName}`}
+                    />
+                  </div>
+
+                  {/* Opt-in PR Review Blocking on CRITICAL findings (#2728) */}
+                  <div className="flex items-center justify-between border-t border-border/40 pt-3">
+                    <div>
+                      <p className="text-sm font-medium">
+                        Request changes on CRITICAL findings (PR Review)
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {repo.requestChangesOnCritical
+                          ? "Enabled — submits a REQUEST_CHANGES review for CRITICAL findings and dismisses SecureFlow's review once resolved (requires pull_requests: write)"
+                          : "Disabled by default — relies on Check Run status alone"}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={repo.requestChangesOnCritical ?? false}
+                      onCheckedChange={(checked) =>
+                        handleRequestChangesOnCriticalToggle(repo.id, checked)
+                      }
+                      disabled={isBadgePending}
+                      data-testid={`request-changes-critical-toggle-${repo.id}`}
+                      aria-label={`Toggle request changes on CRITICAL findings for ${repo.fullName}`}
                     />
                   </div>
 

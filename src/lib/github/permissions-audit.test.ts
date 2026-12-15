@@ -173,6 +173,8 @@ describe("GitHub App Permission Audit & Least-Privilege Verification (#2101)", (
       "octokit.rest.pulls.list": { permission: "pull_requests", level: "read" },
       "octokit.rest.pulls.create": { permission: "pull_requests", level: "write" },
       "octokit.rest.pulls.createReview": { permission: "pull_requests", level: "write" },
+      "octokit.rest.pulls.listReviews": { permission: "pull_requests", level: "read" },
+      "octokit.rest.pulls.dismissReview": { permission: "pull_requests", level: "write" },
       "octokit.rest.pulls.listReviewComments": { permission: "pull_requests", level: "read" },
       "octokit.rest.checks.create": { permission: "checks", level: "write" },
       "octokit.rest.checks.update": { permission: "checks", level: "write" },

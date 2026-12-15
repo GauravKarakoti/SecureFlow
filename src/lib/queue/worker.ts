@@ -65,7 +65,12 @@ import {
   formatGateSummaryLine,
   isAuthorSkipped,
   findMatchingSkipLabel,
+  resolvePullRequestReviewConfig,
 } from "@/lib/scanner/gate-config";
+import {
+  syncPullRequestReview,
+  shouldRequestChangesForScan,
+} from "@/lib/github/pull-request-review";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
 import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
@@ -2111,6 +2116,32 @@ export async function runPullRequestScan({
         issueNumber: pullRequest.number,
         commentId: pendingComment.data.id,
         body: cleanBody,
+      });
+    }
+
+    const prReviewConfig = resolvePullRequestReviewConfig(gateConfig as any, {
+      requestChangesOnCritical: (dbRepo as any)?.requestChangesOnCritical,
+    });
+    if (
+      prReviewConfig.enabled &&
+      typeof (octokit as any)?.rest?.pulls?.createReview === "function"
+    ) {
+      const reviewEval = shouldRequestChangesForScan({
+        config: prReviewConfig,
+        decision,
+        findings: enrichedFindings,
+        isOverridden: Boolean(breakglassOverride?.isOverridden),
+      });
+      await assertLatestHead();
+      await syncPullRequestReview({
+        client: octokit as any,
+        owner: repository.owner.login,
+        repo: repository.name,
+        prNumber: pullRequest.number,
+        isBlocked: reviewEval.shouldBlockReview,
+        findingsCount: reviewEval.matchingFindingsCount,
+        config: prReviewConfig,
+        headSha: pullRequest.head?.sha,
       });
     }
 
