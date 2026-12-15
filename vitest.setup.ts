@@ -17,6 +17,22 @@ process.env.ARMORIQ_PROOF_SIGNING_KEY ??= "test-armoriq-proof-signing-key";
 vi.mock("@/lib/prisma", () => ({
   default: {
     user: { count: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(async () => []), create: vi.fn() },
+    session: {
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      create: vi.fn(async (args: any) => ({
+        sessionToken: args?.data?.sessionToken ?? "mock-session-1",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        lastSeenAt: new Date(),
+        revokedAt: null,
+        ...args?.data,
+      })),
+      upsert: vi.fn(async (args: any) => ({ ...args?.create })),
+      update: vi.fn(async (args: any) => ({ ...args?.data })),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
     pullRequest: {
       count: vi.fn(),
       findUnique: vi.fn(),

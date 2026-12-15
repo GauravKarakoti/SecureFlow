@@ -18,6 +18,7 @@ import {
 } from "@/lib/actions/settings";
 import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
 import { getNotificationPreferences } from "@/lib/actions/notifications";
+import { listUserSessions } from "@/lib/auth/sessions";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,8 @@ export default async function SettingsPage() {
   const canEditSettings = can(effectiveUser, null, "settings:edit");
   const canManageTokens = can(effectiveUser, null, "api_tokens:manage");
 
+  const currentSessionId = (session as { sessionId?: string | null }).sessionId ?? null;
+
   const [
     chatWebhookStatus,
     initialWebhookUrl,
@@ -46,6 +49,7 @@ export default async function SettingsPage() {
     initialTimezone,
     initialNotificationPreferences,
     initialChatAlertChannels,
+    initialSessions,
   ] = await Promise.all([
     getChatWebhookStatus(),
     getSlackWebhook(),
@@ -59,6 +63,7 @@ export default async function SettingsPage() {
     getTimezonePreference(),
     getNotificationPreferences(),
     getChatAlertChannels(),
+    listUserSessions(session.user.id, { currentSessionId }),
   ]);
 
   const accountName = getExpectedAccountConfirmationName({
@@ -87,6 +92,7 @@ export default async function SettingsPage() {
       canEditSettings={canEditSettings}
       canManageTokens={canManageTokens}
       initialChatAlertChannels={initialChatAlertChannels}
+      initialSessions={initialSessions}
     />
   );
 }
