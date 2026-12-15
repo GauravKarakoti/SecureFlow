@@ -264,6 +264,45 @@ Draft PRs, opted-out PRs (`skip-secureflow` label), and automated PRs (dependenc
 - **Early feedback**: When a scan is skipped, SecureFlow posts a short neutral check run (`SecureFlow — Scan Skipped`) explaining why the scan was skipped, and records the event in webhook delivery diagnostics (`DRAFT_PR`, `LABEL_SKIPPED`, or `AUTHOR_SKIPPED`).
 - **Precedence**: Admin baseline locks in Installation Settings take precedence over repository settings; otherwise dashboard repository overrides and `.secureflow.json` from the repository's **base branch** govern scan behavior.
 
+## Pull Request Status Labels (`statusLabels` / `statusLabelsEnabled`)
+
+To help reviewers filter pull request lists by scan result without opening each PR, SecureFlow can automatically apply a single status label representing the latest scan outcome.
+
+**Off by default**: Status labeling is disabled unless you enable **Pull Request Status Labels** per repository in **Dashboard Settings** (`/dashboard/settings`) or opt in via `.secureflow.json` on the repository's **base branch**:
+
+```json
+{
+  "statusLabels": {
+    "enabled": true,
+    "labels": {
+      "blocked": "secureflow: blocked",
+      "warnings": "secureflow: warnings",
+      "clean": "secureflow: clean"
+    }
+  }
+}
+```
+
+Or concisely with a top-level boolean:
+
+```json
+{
+  "statusLabelsEnabled": true
+}
+```
+
+### Label Mapping & Documented Colors
+
+Missing repository labels are created on demand via the GitHub Labels API using the following documented hex colors (requiring `issues: write`, included in the standard GitHub App permission set):
+
+| Scan Verdict                                         | Default Label          | Hex Color | Preview Swatch                                  |
+| :--------------------------------------------------- | :--------------------- | :-------- | :---------------------------------------------- |
+| `BLOCKED` policy verdict                             | `secureflow: blocked`  | `d73a4a`  | Red — policy gate blocked merge                 |
+| `REVIEW REQUIRED`, `PARTIAL`, or non-blocking alerts | `secureflow: warnings` | `fbca04`  | Yellow — non-blocking findings or partial scan  |
+| `PASS` with zero active findings                     | `secureflow: clean`    | `0e8a16`  | Green — scan completed cleanly with no findings |
+
+- **Single active status label**: Whenever a PR's scan verdict changes across pushes or triages (for example `secureflow: blocked` → `secureflow: warnings` → `secureflow: clean`), SecureFlow adds the new status label and removes any other SecureFlow status labels on the PR while leaving unrelated repository labels untouched.
+
 ## Blocking Pull Request Reviews (`requestChangesOnCritical` / `pullRequestReview`)
 
 By default, SecureFlow reports violations via Check Runs (`SecureFlow Scan`) and PR comments without submitting formal Pull Request Reviews (`enabled: false`). Repositories can opt in to automated `REQUEST_CHANGES` reviews on `CRITICAL` findings via Dashboard Settings (`/dashboard/settings`) or `.secureflow.json` on the base branch:

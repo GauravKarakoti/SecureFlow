@@ -57,6 +57,7 @@ import {
   isPullRequestArchived,
   isPullRequestArchivedSync,
 } from "@/lib/github/pull-request-archive";
+import { syncPullRequestStatusLabels } from "@/lib/github/pull-request-labels";
 import { isMergedPayload } from "@/lib/github/pull-request-facts";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
@@ -67,6 +68,7 @@ import {
   formatGateSummaryLine,
   isAuthorSkipped,
   findMatchingSkipLabel,
+  resolveStatusLabelsConfig,
   resolvePullRequestReviewConfig,
 } from "@/lib/scanner/gate-config";
 import {
@@ -2119,7 +2121,7 @@ export async function runPullRequestScan({
 
       await assertLatestHead();
 
-      await upsertSecureFlowComment(octokit, {
+            await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
@@ -2128,30 +2130,56 @@ export async function runPullRequestScan({
       });
     }
 
+    const statusLabelsConfig = resolveStatusLabelsConfig(gateConfig, {
+      statusLabelsEnabled:
+        (dbRepo as { statusLabelsEnabled?: boolean | null } | null)?.statusLabelsEnabled ?? null,
+    });
+    const shouldSyncStatusLabels = statusLabelsConfig.enabled && pullRequest.number > 0;
+
     const prReviewConfig = resolvePullRequestReviewConfig(gateConfig as any, {
       requestChangesOnCritical: (dbRepo as any)?.requestChangesOnCritical,
     });
-    if (
+    const shouldSyncPrReview =
       prReviewConfig.enabled &&
-      typeof (octokit as any)?.rest?.pulls?.createReview === "function"
-    ) {
-      const reviewEval = shouldRequestChangesForScan({
-        config: prReviewConfig,
-        decision,
-        findings: enrichedFindings,
-        isOverridden: Boolean(breakglassOverride?.isOverridden),
-      });
+      typeof (octokit as any)?.rest?.pulls?.createReview === "function";
+
+    const reviewEval = shouldSyncPrReview
+      ? shouldRequestChangesForScan({
+          config: prReviewConfig,
+          decision,
+          findings: enrichedFindings,
+          isOverridden: Boolean(breakglassOverride?.isOverridden),
+        })
+      : null;
+
+    if (shouldSyncStatusLabels || shouldSyncPrReview) {
       await assertLatestHead();
-      await syncPullRequestReview({
-        client: octokit as any,
-        owner: repository.owner.login,
-        repo: repository.name,
-        prNumber: pullRequest.number,
-        isBlocked: reviewEval.shouldBlockReview,
-        findingsCount: reviewEval.matchingFindingsCount,
-        config: prReviewConfig,
-        headSha: pullRequest.head?.sha,
-      });
+
+      if (shouldSyncStatusLabels) {
+        await syncPullRequestStatusLabels({
+          client: octokit as any,
+          owner: repository.owner.login,
+          repo: repository.name,
+          prNumber: pullRequest.number,
+          decision,
+          findingsCount: activeFindings.length,
+          isPartial: isPartialScan,
+          config: statusLabelsConfig,
+        });
+      }
+
+      if (shouldSyncPrReview && reviewEval) {
+        await syncPullRequestReview({
+          client: octokit as any,
+          owner: repository.owner.login,
+          repo: repository.name,
+          prNumber: pullRequest.number,
+          isBlocked: reviewEval.shouldBlockReview,
+          findingsCount: reviewEval.matchingFindingsCount,
+          config: prReviewConfig,
+          headSha: pullRequest.head?.sha,
+        });
+      }
     }
 
     const postingMs = Math.max(0, Date.now() - postingStartedAt);

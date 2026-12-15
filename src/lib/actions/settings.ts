@@ -368,6 +368,7 @@ export interface RepoBadgeSetting {
   skipDrafts?: boolean | null;
   skipLabelEnabled?: boolean;
   skipLabel?: string;
+  statusLabelsEnabled?: boolean;
   requestChangesOnCritical?: boolean;
   effectiveSettings?: EffectiveResolvedSettings;
 }
@@ -396,6 +397,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
         skipDrafts: true,
         skipLabelEnabled: true,
         skipLabel: true,
+        statusLabelsEnabled: true,
         requestChangesOnCritical: true,
         pullRequests: {
           orderBy: { createdAt: "desc" },
@@ -432,6 +434,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipDrafts?: boolean | null;
       skipLabelEnabled?: boolean;
       skipLabel?: string;
+      statusLabelsEnabled?: boolean;
       requestChangesOnCritical?: boolean;
       pullRequests: Array<{
         status: string;
@@ -463,6 +466,7 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipDrafts: repo.skipDrafts ?? null,
       skipLabelEnabled: repo.skipLabelEnabled ?? true,
       skipLabel: repo.skipLabel || DEFAULT_SKIP_LABEL,
+      statusLabelsEnabled: repo.statusLabelsEnabled ?? false,
       requestChangesOnCritical: repo.requestChangesOnCritical ?? false,
       effectiveSettings,
     };
@@ -739,6 +743,54 @@ export async function updateRepositoryScanSkipSettings(
     skipLabelEnabled: updated.skipLabelEnabled,
     skipLabel: updated.skipLabel,
   };
+}
+
+/**
+ * Enable or disable automatic PR status labels (`secureflow: blocked`, `secureflow: warnings`,
+ * `secureflow: clean`) for a specific repository (#2727). Off by default.
+ */
+export async function updateRepositoryStatusLabels(
+  repositoryId: string,
+  enabled: boolean,
+): Promise<{ success: boolean; statusLabelsEnabled?: boolean; error?: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: { id: true, fullName: true },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const nextValue = Boolean(enabled);
+  await prisma.repository.update({
+    where: { id: repositoryId },
+    data: { statusLabelsEnabled: nextValue },
+  });
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_STATUS_LABELS_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: { repositoryId, statusLabelsEnabled: nextValue },
+      }),
+    });
+  } catch (err) {
+    console.warn("[Settings] Audit log recording failed for status labels update:", err);
+  }
+
+  revalidatePath("/dashboard/settings");
+  return { success: true, statusLabelsEnabled: nextValue };
 }
 
 export async function getWeeklyDigestPreference(): Promise<boolean> {

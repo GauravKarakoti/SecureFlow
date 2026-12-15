@@ -136,11 +136,13 @@ import {
   resolveSuggestionsConfig,
   resolveBreakglassConfig,
   resolvePullRequestReviewConfig,
+  resolveStatusLabelsConfig,
 } from "./gate-config";
 import {
   syncPullRequestReview,
   shouldRequestChangesForScan,
 } from "@/lib/github/pull-request-review";
+import { syncPullRequestStatusLabels } from "@/lib/github/pull-request-labels";
 import {
   evaluateBreakglassOverride,
   recordOverrideAuditLog,
@@ -441,15 +443,19 @@ export async function processScanJob(
   }
 
   let repoPersistedPresets: string[] = [];
+  let repoStatusLabelsEnabled: boolean | null = null;
   let repoRequestChangesOnCritical = false;
   if (repositoryId) {
     try {
       const repoRecord = await (prisma as any).repository?.findUnique?.({
         where: { id: repositoryId },
-        select: { enabledPresets: true, requestChangesOnCritical: true },
+        select: { enabledPresets: true, statusLabelsEnabled: true, requestChangesOnCritical: true },
       });
       if (Array.isArray(repoRecord?.enabledPresets)) {
         repoPersistedPresets = repoRecord.enabledPresets;
+      }
+      if (typeof repoRecord?.statusLabelsEnabled === "boolean") {
+        repoStatusLabelsEnabled = repoRecord.statusLabelsEnabled;
       }
       if (typeof repoRecord?.requestChangesOnCritical === "boolean") {
         repoRequestChangesOnCritical = repoRecord.requestChangesOnCritical;
@@ -1907,6 +1913,24 @@ export async function processScanJob(
           findingsCount: reviewEval.matchingFindingsCount,
           config: prReviewConfig,
           headSha,
+        });
+      }
+
+      const statusLabelsConfig = resolveStatusLabelsConfig(repositoryGateConfig, {
+        statusLabelsEnabled: repoStatusLabelsEnabled,
+      });
+      if (statusLabelsConfig.enabled && prNumber > 0) {
+        options.assertExecution?.();
+        assertTrackedHead();
+        await syncPullRequestStatusLabels({
+          client: octokit as any,
+          owner,
+          repo,
+          prNumber,
+          decision,
+          findingsCount: enrichedFindings.length,
+          isPartial: isPartialScan,
+          config: statusLabelsConfig,
         });
       }
     } catch (err) {

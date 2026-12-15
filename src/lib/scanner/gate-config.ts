@@ -331,6 +331,17 @@ export interface GateConfig {
     blockedMessage?: string;
     passedMessage?: string;
   };
+  statusLabelsEnabled?: boolean;
+  statusLabels?:
+    | boolean
+    | {
+        enabled?: boolean;
+        labels?: {
+          blocked?: string;
+          warnings?: string;
+          clean?: string;
+        };
+      };
   presets?: string[] | Record<string, boolean>;
 }
 
@@ -535,6 +546,20 @@ export interface SecureFlowConfig {
   skipAuthors?: string[];
   skipLabelEnabled?: boolean;
   skipLabels?: string[];
+  statusLabelsEnabled?: boolean;
+  statusLabels?:
+    | boolean
+    | {
+        enabled?: boolean;
+        blocked?: string;
+        warnings?: string;
+        clean?: string;
+        labels?: {
+          blocked?: string;
+          warnings?: string;
+          clean?: string;
+        };
+      };
   contextLines?: number;
   scanner?: {
     timeoutBudget?: number;
@@ -1784,6 +1809,67 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     };
   }
 
+  // #2727: parse pull request status labels configuration (opt-in, off by default)
+  const rawStatusLabelsEnabled = root.statusLabelsEnabled ?? gateObj.statusLabelsEnabled;
+  let statusLabelsEnabled: boolean | undefined = undefined;
+  if (rawStatusLabelsEnabled !== undefined) {
+    if (typeof rawStatusLabelsEnabled === "boolean") {
+      statusLabelsEnabled = rawStatusLabelsEnabled;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown statusLabelsEnabled value '${String(rawStatusLabelsEnabled)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawStatusLabels = root.statusLabels ?? gateObj.statusLabels;
+  let statusLabels: GateConfig["statusLabels"] = undefined;
+  if (typeof rawStatusLabels === "boolean") {
+    statusLabels = rawStatusLabels;
+  } else if (
+    rawStatusLabels &&
+    typeof rawStatusLabels === "object" &&
+    !Array.isArray(rawStatusLabels)
+  ) {
+    const sObj = rawStatusLabels as Record<string, unknown>;
+    const rawNested =
+      sObj.labels && typeof sObj.labels === "object" && !Array.isArray(sObj.labels)
+        ? (sObj.labels as Record<string, unknown>)
+        : {};
+    const blockedName =
+      typeof rawNested.blocked === "string" && rawNested.blocked.trim()
+        ? rawNested.blocked.trim()
+        : typeof sObj.blocked === "string" && sObj.blocked.trim()
+          ? sObj.blocked.trim()
+          : undefined;
+    const warningsName =
+      typeof rawNested.warnings === "string" && rawNested.warnings.trim()
+        ? rawNested.warnings.trim()
+        : typeof sObj.warnings === "string" && sObj.warnings.trim()
+          ? sObj.warnings.trim()
+          : undefined;
+    const cleanName =
+      typeof rawNested.clean === "string" && rawNested.clean.trim()
+        ? rawNested.clean.trim()
+        : typeof sObj.clean === "string" && sObj.clean.trim()
+          ? sObj.clean.trim()
+          : undefined;
+
+    const labels =
+      blockedName || warningsName || cleanName
+        ? {
+            ...(blockedName ? { blocked: blockedName } : {}),
+            ...(warningsName ? { warnings: warningsName } : {}),
+            ...(cleanName ? { clean: cleanName } : {}),
+          }
+        : undefined;
+
+    statusLabels = {
+      ...(typeof sObj.enabled === "boolean" ? { enabled: sObj.enabled } : {}),
+      ...(labels ? { labels } : {}),
+    };
+  }
+
   // #2166: parse framework policy presets (array of IDs or { [presetId]: boolean })
   const rawPresets = root.presets ?? gateObj.presets ?? rawRulesObj?.presets;
   let presets: GateConfig["presets"] = undefined;
@@ -1871,6 +1957,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(breakglass !== undefined ? { breakglass } : {}),
     ...(requestChangesOnCritical !== undefined ? { requestChangesOnCritical } : {}),
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
+    ...(statusLabelsEnabled !== undefined ? { statusLabelsEnabled } : {}),
+    ...(statusLabels !== undefined ? { statusLabels } : {}),
     ...(override !== undefined ? { override } : {}),
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
@@ -2317,6 +2405,45 @@ export function resolvePullRequestReviewConfig(
     dismissOnPass: prReview?.dismissOnPass,
     blockedMessage: prReview?.blockedMessage,
     passedMessage: prReview?.passedMessage,
+  };
+}
+
+/**
+ * Resolves options for pull request status labels (#2727).
+ * Off by default unless explicitly enabled in `.secureflow.json` or repository settings.
+ */
+export function resolveStatusLabelsConfig(
+  config?: GateConfig | null,
+  repoOverride?: { statusLabelsEnabled?: boolean | null } | null,
+): {
+  enabled: boolean;
+  labels?: {
+    blocked?: string;
+    warnings?: string;
+    clean?: string;
+  };
+} {
+  const rawStatusLabels = config?.statusLabels;
+  const configExplicitEnabled =
+    typeof rawStatusLabels === "boolean"
+      ? rawStatusLabels
+      : typeof rawStatusLabels?.enabled === "boolean"
+        ? rawStatusLabels.enabled
+        : typeof config?.statusLabelsEnabled === "boolean"
+          ? config.statusLabelsEnabled
+          : undefined;
+
+  const enabled =
+    configExplicitEnabled !== undefined
+      ? configExplicitEnabled
+      : Boolean(repoOverride?.statusLabelsEnabled);
+
+  const labels =
+    rawStatusLabels && typeof rawStatusLabels === "object" ? rawStatusLabels.labels : undefined;
+
+  return {
+    enabled,
+    ...(labels ? { labels } : {}),
   };
 }
 

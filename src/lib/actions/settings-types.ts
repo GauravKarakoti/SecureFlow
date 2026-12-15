@@ -27,6 +27,7 @@ export interface RepoBadgeSetting {
   skipDrafts?: boolean | null;
   skipLabelEnabled?: boolean;
   skipLabel?: string;
+  statusLabelsEnabled?: boolean;
   requestChangesOnCritical?: boolean;
   effectiveSettings?: EffectiveResolvedSettings;
 }

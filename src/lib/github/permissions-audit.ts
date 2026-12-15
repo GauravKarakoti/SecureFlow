@@ -94,6 +94,25 @@ export const FEATURE_PERMISSION_REQUIREMENTS: readonly FeaturePermissionRequirem
     ],
   },
   {
+    id: "pr-status-labels",
+    name: "Pull Request Status Labels",
+    featureKey: "statusLabels",
+    category: "review",
+    description:
+      "Optionally create and swap secureflow: blocked / warnings / clean status labels on scanned PRs.",
+    requiredPermissions: {
+      issues: "write",
+    },
+    apiEndpoints: [
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}",
+      "GET /repos/{owner}/{repo}/labels/{name}",
+      "POST /repos/{owner}/{repo}/labels",
+    ],
+    isOptional: true,
+  },
+  {
     id: "suggested-changes",
     name: "Suggested Code Fixes & Reviews",
     featureKey: "suggestedChanges",

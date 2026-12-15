@@ -17,6 +17,7 @@ import {
   updateRepositoryCodeScanning,
   updateRepositoryPresets,
   updateRepositoryScanSkipSettings,
+  updateRepositoryStatusLabels,
   updateWeeklyDigestPreference,
   updatePrCommentFormat,
   updateTimezonePreference,
@@ -619,6 +620,37 @@ export default function SettingsClient({
         }
       } catch (e: unknown) {
         toast.error(e instanceof Error ? e.message : "Failed to update skip label.");
+      }
+    });
+  };
+
+  const handleStatusLabelsToggle = (repoId: string, checked: boolean) => {
+    const previousValue = repositories.find((r) => r.id === repoId)?.statusLabelsEnabled ?? false;
+
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, statusLabelsEnabled: checked } : r)),
+    );
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryStatusLabels(repoId, checked);
+        if (res.success) {
+          toast.success(
+            checked
+              ? "Pull request status labels enabled."
+              : "Pull request status labels disabled.",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, statusLabelsEnabled: previousValue } : r)),
+          );
+          toast.error(res.error || "Failed to update PR status labels setting.");
+        }
+      } catch (e: unknown) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, statusLabelsEnabled: previousValue } : r)),
+        );
+        toast.error(e instanceof Error ? e.message : "Failed to update PR status labels setting.");
       }
     });
   };
@@ -1272,6 +1304,25 @@ export default function SettingsClient({
                       </div>
                     </div>
                   )}
+
+                  {/* Pull Request Status Labels (#2727) */}
+                  <div className="flex items-center justify-between border-t border-border/40 pt-3">
+                    <div>
+                      <p className="text-sm font-medium">Pull Request Status Labels</p>
+                      <p className="text-xs text-muted-foreground">
+                        {repo.statusLabelsEnabled
+                          ? "Enabled — applies secureflow: blocked, secureflow: warnings, or secureflow: clean to scanned PRs"
+                          : "Disabled by default — relies on Check Run status without adding PR labels"}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={repo.statusLabelsEnabled ?? false}
+                      onCheckedChange={(checked) => handleStatusLabelsToggle(repo.id, checked)}
+                      disabled={isBadgePending}
+                      data-testid={`status-labels-toggle-${repo.id}`}
+                      aria-label={`Toggle PR status labels for ${repo.fullName}`}
+                    />
+                  </div>
 
                   {/* Scheduled Baseline Security Scan (#2011) */}
                   <div className="flex flex-col gap-3 border-t border-border/40 pt-3">
