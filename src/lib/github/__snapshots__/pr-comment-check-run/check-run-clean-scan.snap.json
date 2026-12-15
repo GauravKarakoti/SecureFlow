@@ -2,5 +2,6 @@
   "conclusion": "success",
   "title": "Policy Decision: PASS",
   "summary": "SecureFlow detected 0 potential security issues across 14 analyzed file(s).",
-  "annotationBatches": []
+  "annotationBatches": [],
+  "unannotatedCount": 0
 }

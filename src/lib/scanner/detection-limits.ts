@@ -109,7 +109,10 @@ export const DEFAULT_DIFF_CHUNK_MAX_TOKENS = 8_000;
 export const DEFAULT_SCAN_CHUNK_CONCURRENCY = 3;
 export const MAX_SCAN_CHUNK_CONCURRENCY = 10;
 
-function parsePositiveInt(raw: string | undefined, fallback: number): number {
+function parsePositiveInt(raw: string | number | undefined, fallback: number): number {
+  if (typeof raw === "number") {
+    return Number.isInteger(raw) && raw > 0 ? raw : fallback;
+  }
   const n = Number(raw?.trim());
   return Number.isInteger(n) && n > 0 ? n : fallback;
 }
@@ -135,7 +138,7 @@ export function resolveDiffChunkMaxTokens(configured?: string): number {
   );
 }
 
-export function resolveScanChunkConcurrency(configured?: string): number {
+export function resolveScanChunkConcurrency(configured?: string | number): number {
   const parsed = parsePositiveInt(
     configured ?? process.env.SCAN_CHUNK_CONCURRENCY,
     DEFAULT_SCAN_CHUNK_CONCURRENCY,
