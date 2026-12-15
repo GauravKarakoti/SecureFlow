@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, Wrench, X, Info } from "lucide-react";
 import { PatchDiffViewer } from "@/components/findings/patch-diff-viewer";
 import { FindingAudioPlayer } from "@/components/findings/finding-audio-player";
+import { validateBulkTriageTransition } from "@/components/findings/bulk-triage-state";
 import { useToast } from "@/hooks/use-toast";
 import type { FindingRow } from "@/lib/actions/findings";
 
@@ -78,9 +79,20 @@ export function BulkRemediationBar({
   const isHomogeneous = selectedTypes.length === 1;
   const commonType = isHomogeneous ? selectedTypes[0] : null;
 
+  const bulkTriageEligibility = useMemo(
+    () =>
+      validateBulkTriageTransition({
+        targetStatus: "RESOLVED",
+        selectedFindings,
+      }),
+    [selectedFindings],
+  );
+
   if (count === 0) {
     return null;
   }
+
+  void bulkTriageEligibility;
 
   const handleGeneratePatch = () => {
     if (!isHomogeneous) {
