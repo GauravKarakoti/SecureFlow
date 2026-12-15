@@ -27,7 +27,12 @@ import {
 } from "@/lib/github/sticky-comment";
 import { App } from "octokit";
 import { logger } from "@/lib/logger";
-import { postScanCheckRun } from "./check-run";
+import {
+  SCAN_CHECK_NAME,
+  buildCheckRunDetailsUrl,
+  buildScanCheckRunOutput,
+  postScanCheckRun,
+} from "./check-run";
 import {
   assertCurrentPullRequestHead,
   getLatestPullRequestHeadSync,
@@ -1657,6 +1662,9 @@ export async function processScanJob(
     progress: 95,
   });
 
+  let postedCheckRunId: number | undefined;
+  let scanCheckRunParams: Parameters<typeof postScanCheckRun>[1] | null = null;
+
   if (report) {
     try {
       const { owner, repo } = splitRepositoryFullName(repositoryFullName);
@@ -1690,7 +1698,7 @@ export async function processScanJob(
 
       options.assertExecution?.();
       assertTrackedHead();
-      await postScanCheckRun(octokit as any, {
+      scanCheckRunParams = {
         owner,
         repo,
         headSha,
@@ -1707,7 +1715,15 @@ export async function processScanJob(
         isOverridden: overrideResult.isOverridden,
         overrideReason: overrideResult.reason,
         overrideActor: overrideResult.actor,
-      });
+        ...(repositoryId ? { repositoryId } : {}),
+      };
+      const checkRunRes = await postScanCheckRun(octokit as any, scanCheckRunParams);
+      const rawRunId =
+        (checkRunRes as { data?: { id?: unknown }; id?: unknown } | undefined)?.data?.id ??
+        (checkRunRes as { id?: unknown } | undefined)?.id;
+      if (typeof rawRunId === "number" && Number.isFinite(rawRunId)) {
+        postedCheckRunId = rawRunId;
+      }
 
       const expiredRules = repositoryIgnoreConfig.expiredRules ?? [];
       const previouslyDismissedCount = allFindings.length - nonDismissedFindings.length;
@@ -2015,6 +2031,47 @@ export async function processScanJob(
           error: err instanceof Error ? err.message : String(err),
         });
       });
+
+      if (
+        report &&
+        postedCheckRunId &&
+        createdScanResult?.id &&
+        scanCheckRunParams &&
+        typeof octokit?.rest?.checks?.update === "function" &&
+        typeof buildCheckRunDetailsUrl === "function" &&
+        typeof buildScanCheckRunOutput === "function"
+      ) {
+        const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+        const scanDetailsUrl = buildCheckRunDetailsUrl({
+          scanResultId: createdScanResult.id,
+          pullRequestId: dbPr.id,
+          repositoryId,
+        });
+        if (scanDetailsUrl) {
+          try {
+            const builtWithScanUrl = buildScanCheckRunOutput({
+              ...scanCheckRunParams,
+              detailsUrl: scanDetailsUrl,
+            });
+            await octokit.rest.checks.update({
+              owner,
+              repo,
+              check_run_id: postedCheckRunId,
+              name: SCAN_CHECK_NAME,
+              head_sha: headSha,
+              status: "completed",
+              conclusion: builtWithScanUrl.conclusion,
+              details_url: scanDetailsUrl,
+              output: {
+                title: builtWithScanUrl.title,
+                summary: builtWithScanUrl.summary,
+              },
+            });
+          } catch {
+            // Non-fatal; Check Run verdict already posted
+          }
+        }
+      }
 
       if (
         (prisma as any).storedScanInput &&

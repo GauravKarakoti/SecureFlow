@@ -2,6 +2,9 @@ import { Worker, Job, DelayedError } from "bullmq";
 import { withSpan, extractTraceContext, type Context } from "@/lib/tracing";
 import { attachScanCacheMetadata } from "@/lib/scans/cache-status";
 import {
+  SCAN_CHECK_NAME,
+  buildCheckRunDetailsUrl,
+  buildScanCheckRunOutput,
   postScanCheckRun,
   postScanErrorCheckRun,
   postScanCancelledCheckRun,
@@ -853,6 +856,8 @@ export async function runPullRequestScan({
           checkRunId: inFlightScan.checkRunId,
           reason,
           conclusion: "neutral",
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
         });
       } catch (err: any) {
         log.error("[Worker] Failed to post cancelled check run during shutdown:", {
@@ -875,6 +880,8 @@ export async function runPullRequestScan({
           headSha: pullRequest.head?.sha,
           checkRunId: inFlightScan.checkRunId,
           reason,
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
         });
       } catch (err: any) {
         log.error("[Worker] Failed to post failed check run during shutdown timeout:", {
@@ -960,6 +967,19 @@ export async function runPullRequestScan({
           data: identity,
         });
       }
+      if (!dbPrId && pullRequest?.id != null) {
+        try {
+          const existingPr = await (prisma as any)?.pullRequest?.findUnique?.({
+            where: { githubId: BigInt(pullRequest.id) },
+            select: { id: true },
+          });
+          if (existingPr?.id) {
+            dbPrId = existingPr.id;
+          }
+        } catch {
+          // Non-fatal lookup; dbPrId will be populated after upsert below
+        }
+      }
     }
 
     if (dbRepo && !dbRepo.isActive) {
@@ -993,6 +1013,8 @@ export async function runPullRequestScan({
             repo: repository.name,
             headSha: pullRequest.head?.sha,
             checkRunId: activeCheckRunId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
             onCheckRunId: (id) => {
               activeCheckRunId = id;
               inFlightScan.checkRunId = id;
@@ -1092,6 +1114,8 @@ export async function runPullRequestScan({
           headSha: pullRequest.head?.sha,
           reason: skipReason,
           checkRunId: inFlightScan.checkRunId,
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
         });
       } catch (checkErr) {
         log.warn(`[Worker] Failed to post skipped check run:`, checkErr);
@@ -1219,6 +1243,8 @@ export async function runPullRequestScan({
               headSha: pullRequest.head?.sha,
               reason: budgetNotice,
               checkRunId: inFlightScan.checkRunId,
+              repositoryId: dbRepoId,
+              pullRequestId: dbPrId,
             });
           } catch (checkErr) {
             log.warn(`[Worker] Failed to post paused check run:`, checkErr);
@@ -1376,6 +1402,8 @@ export async function runPullRequestScan({
             unscannedFiles: pullRequestFilesResult.unscannedFiles,
             findings: [],
             checkRunId: activeCheckRunId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
           });
           const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;
           if (returnedRunId && typeof returnedRunId === "number") {
@@ -1442,6 +1470,50 @@ export async function runPullRequestScan({
           },
         });
         dbPrId = dbPr.id;
+        if (
+          activeCheckRunId &&
+          typeof octokit?.rest?.checks?.update === "function" &&
+          typeof buildCheckRunDetailsUrl === "function" &&
+          typeof buildScanCheckRunOutput === "function"
+        ) {
+          const prDetailsUrl = buildCheckRunDetailsUrl({
+            pullRequestId: dbPr.id,
+            repositoryId: dbRepo.id,
+          });
+          if (prDetailsUrl) {
+            try {
+              const builtWithUrl = buildScanCheckRunOutput({
+                decision: "PASS",
+                findingsCount: 0,
+                fileCount: 0,
+                emptyReason: zeroReason,
+                notice: combinedNotice,
+                isPartial:
+                  pullRequestFilesResult.truncated ||
+                  (pullRequestFilesResult.unscannedFiles?.length ?? 0) > 0,
+                unscannedFiles: pullRequestFilesResult.unscannedFiles,
+                findings: [],
+                detailsUrl: prDetailsUrl,
+              });
+              await octokit.rest.checks.update({
+                owner: repository.owner.login,
+                repo: repository.name,
+                check_run_id: activeCheckRunId,
+                name: SCAN_CHECK_NAME,
+                head_sha: pullRequest.head?.sha,
+                status: "completed",
+                conclusion: builtWithUrl.conclusion,
+                details_url: prDetailsUrl,
+                output: {
+                  title: builtWithUrl.title,
+                  summary: builtWithUrl.summary,
+                },
+              });
+            } catch {
+              // Non-fatal; Check Run verdict already posted
+            }
+          }
+        }
       }
 
       if (userId) {
@@ -1802,6 +1874,8 @@ export async function runPullRequestScan({
           isPartial: isPartialScan,
           unscannedFiles: unscannedFilesList,
           conclusion: isPartialScan ? "neutral" : undefined,
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
         });
         const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;
         if (returnedRunId && typeof returnedRunId === "number") {
@@ -2351,6 +2425,54 @@ export async function runPullRequestScan({
         { parentContext },
       );
 
+      const persistedScanRecordId = (persistedScanRecord as { id?: string } | null)?.id;
+      if (
+        persistedScanRecordId &&
+        activeCheckRunId &&
+        typeof octokit?.rest?.checks?.update === "function" &&
+        typeof buildCheckRunDetailsUrl === "function" &&
+        typeof buildScanCheckRunOutput === "function"
+      ) {
+        const scanDetailsUrl = buildCheckRunDetailsUrl({
+          scanResultId: persistedScanRecordId,
+          pullRequestId: dbPr.id,
+          repositoryId: dbRepo.id,
+        });
+        if (scanDetailsUrl) {
+          try {
+            const builtWithScanUrl = buildScanCheckRunOutput({
+              decision,
+              findingsCount: activeFindings.length,
+              fileCount: analyzedFilesCount,
+              emptyReason: analyzedFilesCount === 0 ? zeroReason : undefined,
+              notice: combinedNotice,
+              findings: enrichedFindings,
+              commentableLinesByFile: commentableLines,
+              isPartial: isPartialScan,
+              unscannedFiles: unscannedFilesList,
+              conclusion: isPartialScan ? "neutral" : undefined,
+              detailsUrl: scanDetailsUrl,
+            });
+            await octokit.rest.checks.update({
+              owner: repository.owner.login,
+              repo: repository.name,
+              check_run_id: activeCheckRunId,
+              name: SCAN_CHECK_NAME,
+              head_sha: pullRequest.head?.sha,
+              status: "completed",
+              conclusion: builtWithScanUrl.conclusion,
+              details_url: scanDetailsUrl,
+              output: {
+                title: builtWithScanUrl.title,
+                summary: builtWithScanUrl.summary,
+              },
+            });
+          } catch {
+            // Non-fatal; Check Run verdict already posted
+          }
+        }
+      }
+
       await syncFindingLifecycle({
         repositoryId: (dbRepo?.id || repository.id).toString(),
         pullRequestId: dbPr.id,
@@ -2656,6 +2778,8 @@ export async function runPullRequestScan({
               reason:
                 "The security scan timed out before completion. Push a new commit or click Re-run to try again.",
               checkRunId: activeCheckRunId,
+              repositoryId: dbRepoId,
+              pullRequestId: dbPrId,
             });
           } else {
             const checkRunReason = isPaginationErr
@@ -2669,6 +2793,8 @@ export async function runPullRequestScan({
               headSha: pullRequest.head?.sha,
               reason: checkRunReason,
               checkRunId: activeCheckRunId,
+              repositoryId: dbRepoId,
+              pullRequestId: dbPrId,
             });
           }
           (err as any).__checkRunConcluded = true;
@@ -3546,6 +3672,7 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
           findings: findingsToReport,
           commentableLinesByFile: mergeGroupCommentableLines,
           checkRunId: job.data?.checkRunId,
+          repositoryId: dbRepo?.id,
         });
 
         if (userId) {
