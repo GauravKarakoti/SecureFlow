@@ -71,6 +71,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
@@ -88,6 +89,7 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
@@ -1427,6 +1429,32 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic git submodule & gitlink security rules are present (#2846)
+  const submoduleOptions = resolveSubmoduleRuleOptions(repositoryGateConfig);
+  const submoduleFindings = runSubmoduleSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: submoduleOptions.enabled,
+    disabledRules: submoduleOptions.disabledRules,
+    allowedHosts: submoduleOptions.allowedHosts,
+  });
+  for (const smf of submoduleFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === smf.fileLocation && f.lineStart === smf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === smf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === smf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        smf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = smf;
+    } else {
+      allFindings.push(smf);
     }
   }
 
