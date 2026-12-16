@@ -315,6 +315,10 @@ export interface GateConfig {
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
   jwtMaxExpirySeconds?: number;
+  /** Toggle deterministic git submodule & gitlink security rules (#2846). Default true. */
+  submoduleRulesEnabled?: boolean;
+  /** Allowlisted submodule hosts (empty = require review on new/changed submodules) (#2846). */
+  submoduleAllowedHosts?: string[];
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -1461,6 +1465,29 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #2846: rules.submodules / rules.submodule configuration
+  let submoduleRulesEnabled: boolean | undefined = undefined;
+  const submoduleAllowedHostsSet = new Set<string>();
+  const rawSubmodules = rawRulesObj?.submodules ?? rawRulesObj?.submodule;
+  if (typeof rawSubmodules === "boolean") {
+    submoduleRulesEnabled = rawSubmodules;
+  } else if (rawSubmodules && typeof rawSubmodules === "object" && !Array.isArray(rawSubmodules)) {
+    const subObj = rawSubmodules as Record<string, unknown>;
+    if (typeof subObj.enabled === "boolean") {
+      submoduleRulesEnabled = subObj.enabled;
+    }
+    const rawAllow = subObj.allowedHosts ?? subObj.allowHosts;
+    if (Array.isArray(rawAllow)) {
+      for (const item of rawAllow) {
+        if (typeof item === "string" && item.trim()) {
+          submoduleAllowedHostsSet.add(item.trim().toLowerCase());
+        }
+      }
+    }
+  }
+  const submoduleAllowedHosts =
+    submoduleAllowedHostsSet.size > 0 ? Array.from(submoduleAllowedHostsSet) : undefined;
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1585,6 +1612,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawJwt as Record<string, unknown>).disabledRules);
   }
 
+  if (
+    typeof rawSubmodules === "object" &&
+    rawSubmodules !== null &&
+    !Array.isArray(rawSubmodules)
+  ) {
+    collectRules((rawSubmodules as Record<string, unknown>).disabled);
+    collectRules((rawSubmodules as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1617,7 +1653,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "pathTraversalRules" &&
         key !== "zipSlip" &&
         key !== "jwt" &&
-        key !== "jwtRules"
+        key !== "jwtRules" &&
+        key !== "submodule" &&
+        key !== "submodules"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1828,6 +1866,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
+    ...(submoduleRulesEnabled !== undefined ? { submoduleRulesEnabled } : {}),
+    ...(submoduleAllowedHosts && submoduleAllowedHosts.length > 0 ? { submoduleAllowedHosts } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -2215,6 +2255,29 @@ export function resolveJwtRuleOptions(config?: GateConfig | null): {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
     maxExpirySeconds,
+  };
+}
+
+/**
+ * Resolves options for git submodule & gitlink security rules from `.secureflow.json` (#2846).
+ */
+export function resolveSubmoduleRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  allowedHosts: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [], allowedHosts: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.submoduleRulesEnabled === false ||
+    disabled.includes("submodule") ||
+    disabled.includes("submodules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    allowedHosts: config.submoduleAllowedHosts ?? [],
   };
 }
 
