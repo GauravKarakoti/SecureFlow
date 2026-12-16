@@ -66,6 +66,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -1399,6 +1400,26 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic frontend security rules are present (#2851)
+  const frontendFindings = runFrontendSecurityRules(fileChanges, { repositoryId });
+  for (const fef of frontendFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === fef.fileLocation && f.lineStart === fef.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === fef.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === fef.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        fef.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = fef;
+    } else {
+      allFindings.push(fef);
     }
   }
 
