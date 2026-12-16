@@ -295,6 +295,22 @@ describe("maskFindingText and auditSecretMasking", () => {
     expect(audit.appliedRuleIds).toEqual([]);
     expect(audit.entropyRedactedTokenCount).toBe(0);
   });
+
+  it("redacts BIP-39 phrases, Bitcoin WIFs, and Ethereum private keys (#2852)", () => {
+    const bip39 =
+      "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    const btcWif = "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ";
+    const ethKey = "0x" + "7d4c9a1b2e3f405162738495a6b7c8d9e0f102132435465768798a9bacbdcedf";
+
+    const audit = auditSecretMasking(
+      `mnemonic = "${bip39}"; wif = "${btcWif}"; ETH_PRIVATE_KEY = "${ethKey}";`,
+    );
+    expect(audit.containsMaskedSecrets).toBe(true);
+    expect(audit.appliedRuleIds).toContain("wallet-secret");
+    expect(audit.maskedText).not.toContain(bip39);
+    expect(audit.maskedText).not.toContain(btcWif);
+    expect(audit.maskedText).not.toContain(ethKey);
+  });
 });
 
 describe("mutation-killing boundary & ingress redaction tests", () => {

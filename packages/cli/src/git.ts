@@ -22,6 +22,7 @@
 
 import { execFileSync } from "child_process";
 import path from "path";
+import { decodeTextBuffer } from "./encoding.js";
 
 /**
  * Buffer ceiling for git output.
@@ -201,7 +202,36 @@ export function getChangedFilesSince(ref: string, cwd?: string): string[] {
  */
 export function readStagedContent(path: string, cwd?: string): string | null {
   try {
-    return git(["show", `:${path}`], cwd);
+    const raw = execFileSync("git", ["show", `:${path}`], {
+      maxBuffer: MAX_GIT_BUFFER,
+      cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+    }) as Buffer | string;
+    if (typeof raw === "string") {
+      return raw;
+    }
+    const decoded = decodeTextBuffer(raw);
+    if (decoded.isBinary || decoded.text === null) {
+      // Preserve binary detection downstream so binary files are marked skipped cleanly.
+      return raw.toString("utf-8").includes("\u0000") ? raw.toString("utf-8") : "\u0000";
+    }
+    return decoded.text;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Raw-byte equivalent of {@link readStagedContent} so UTF-16LE/BE and UTF-8
+ * BOM staged blobs can be decoded accurately without UTF-8 replacement garbling.
+ */
+export function readStagedBuffer(path: string, cwd?: string): Buffer | null {
+  try {
+    return execFileSync("git", ["show", `:${path}`], {
+      maxBuffer: MAX_GIT_BUFFER,
+      cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
   } catch {
     return null;
   }

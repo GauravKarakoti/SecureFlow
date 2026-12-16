@@ -56,4 +56,18 @@ describe("secret-verifier (#2479)", () => {
     expect(highEntropy16.classification).toBe("CONFIRMED_SECRET");
     expect(highEntropy16.entropy).toBeGreaterThanOrEqual(3.5);
   });
+
+  it("identifies valid BIP-39 mnemonics, Bitcoin WIFs, and Ethereum keys (#2852)", () => {
+    const btcWif = "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ";
+    const ethKey = "0x" + "7d4c9a1b2e3f405162738495a6b7c8d9e0f102132435465768798a9bacbdcedf";
+    const bip39 =
+      "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+
+    expect(verifySecretCandidate(btcWif).providerFormat).toBe("BITCOIN_WIF_KEY");
+    expect(verifySecretCandidate(ethKey).providerFormat).toBe("ETHEREUM_PRIVATE_KEY");
+    expect(verifySecretCandidate(bip39).providerFormat).toBe("BIP39_SEED_PHRASE");
+    expect(verifySecretCandidate(ethKey, { customPlaceholders: [ethKey] }).classification).toBe(
+      "PLACEHOLDER",
+    );
+  });
 });

@@ -34,6 +34,10 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
+import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
+import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
+import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { buildLanguageSecurityHintsSection } from "./language-hints";
@@ -672,6 +676,14 @@ export class ArmorIQScanner {
     const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
     // Deterministic JWT misuse detection rules (#2134).
     const jwtFindings = runJwtSecurityRules(files, { repositoryId });
+    // Deterministic git submodule & gitlink security rules (#2846).
+    const submoduleFindings = runSubmoduleSecurityRules(files, { repositoryId });
+    // Deterministic Ansible & Serverless security rules (#2848).
+    const ansibleServerlessFindings = runAnsibleServerlessRules(files, { repositoryId });
+    // Deterministic mobile config rules (#2849).
+    const mobileConfigFindings = runMobileConfigRules(files, { repositoryId });
+    // Deterministic frontend storage/postMessage/noopener rules (#2851).
+    const frontendFindings = runFrontendSecurityRules(files, { repositoryId });
     const allDeterministicFindings = [
       ...deterministicFindings,
       ...dependencyFindings,
@@ -687,6 +699,10 @@ export class ArmorIQScanner {
       ...redosFindings,
       ...pathTraversalFindings,
       ...jwtFindings,
+      ...submoduleFindings,
+      ...ansibleServerlessFindings,
+      ...mobileConfigFindings,
+      ...frontendFindings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -1366,6 +1382,13 @@ export {
 } from "@/lib/rules/workflow-rules";
 export { runIacSecurityRules, scanIacFile, isIacFile, IAC_RULE_IDS } from "@/lib/rules/iac-rules";
 export {
+  runAzureIacRules,
+  scanFileWithAzureIacRules,
+  scanSourceForAzureIac,
+  classifyAzureTemplateFormat,
+  AZURE_IAC_RULE_IDS,
+} from "@/lib/rules/azure-iac-rules";
+export {
   runLicenseSecurityRules,
   scanFileWithLicenseRules,
   LICENSE_RULE_IDS,
@@ -1444,6 +1467,35 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  runSubmoduleSecurityRules,
+  parseGitmodulesChanges,
+  analyzeSubmoduleUrl,
+  isGitmodulesFile,
+  isGitlinkPatch,
+  isHostAllowlisted,
+  SUBMODULE_RULE_IDS,
+} from "@/lib/rules/submodule-rules";
+export {
+  runAnsibleServerlessRules,
+  scanFileWithAnsibleServerlessRules,
+  scanSourceForAnsibleAndServerless,
+  ANSIBLE_SERVERLESS_RULE_IDS,
+} from "@/lib/rules/ansible-serverless-rules";
+export {
+  runMobileConfigRules,
+  scanFileWithMobileConfigRules,
+  scanSourceForMobileConfig,
+  classifyMobileConfigFormat,
+  MOBILE_CONFIG_RULE_IDS,
+} from "@/lib/rules/mobile-config-rules";
+export {
+  runFrontendSecurityRules,
+  scanFileWithFrontendSecurityRules,
+  scanSourceForFrontendSecurity,
+  mergeFrontendSecurityWithFindings,
+  FRONTEND_SECURITY_RULE_IDS,
+} from "@/lib/rules/frontend-security-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

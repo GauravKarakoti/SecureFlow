@@ -11,6 +11,8 @@
  *  4. Transparent auditing helper `auditSecretMasking` for finding inspection and observability.
  */
 
+import { maskWalletSecretsInText } from "./wallet-secrets";
+
 /** Kept verbatim: it is asserted on in tests and appears in stored findings. */
 export const REDACTION_PLACEHOLDER = "[REDACTED_BY_THE_PROFESSOR]";
 
@@ -280,7 +282,7 @@ export function maskKnownSecretFormats(text: string): string {
       : sanitized.replace(rule.pattern, REDACTION_PLACEHOLDER);
   }
 
-  return sanitized;
+  return maskWalletSecretsInText(sanitized, REDACTION_PLACEHOLDER);
 }
 
 /**
@@ -336,6 +338,12 @@ export function auditSecretMasking(text: string): SecretMaskingAuditResult {
     if (intermediate !== before) {
       appliedRuleIds.push(rule.id);
     }
+  }
+
+  const afterWalletMask = maskWalletSecretsInText(intermediate, REDACTION_PLACEHOLDER);
+  if (afterWalletMask !== intermediate) {
+    appliedRuleIds.push("wallet-secret");
+    intermediate = afterWalletMask;
   }
 
   let entropyTokens = 0;

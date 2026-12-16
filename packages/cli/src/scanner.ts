@@ -10,6 +10,7 @@
 import { formatSarifJson } from "./sarif.js";
 import { getExporter, type JunitGroupBy } from "./exporters.js";
 import { maskSecrets } from "./secret-masker.js";
+import { decodeTextInput } from "./encoding.js";
 import {
   calculateShannonEntropy,
   isBenignSecretCandidate,
@@ -533,19 +534,21 @@ export function scanFile(
     return { path, violations: [], skipped: "excluded by type or size" };
   }
 
-  if (looksBinary(content)) {
+  const decodedInput = decodeTextInput(content);
+  if (decodedInput.isBinary || decodedInput.text === null || looksBinary(decodedInput.text)) {
     return { path, violations: [], skipped: "binary content" };
   }
+  const decodedText = decodedInput.text;
 
-  const rawViolations = findSecretLogging(content);
-  for (const hs of findHardcodedSecrets(path, content)) {
+  const rawViolations = findSecretLogging(decodedText);
+  for (const hs of findHardcodedSecrets(path, decodedText)) {
     const alreadyOnLine = rawViolations.some((v) => v.line === hs.line && v.ruleId === hs.ruleId);
     if (!alreadyOnLine) {
       rawViolations.push(hs);
     }
   }
   // QNX buildfiles, toolchain scripts and CI jobs (#2212)
-  const qnxBuildViolations = scanQnxBuildFile(path, content);
+  const qnxBuildViolations = scanQnxBuildFile(path, decodedText);
   for (const qv of qnxBuildViolations) {
     // Prefer domain-specific QNX-SECRET-002 over generic hardcoded-private-key on the same line
     if (qv.ruleId === "QNX-SECRET-002") {
@@ -562,12 +565,12 @@ export function scanFile(
   }
   // CI workflow security rules (#2002)
   if (isWorkflowFile(path)) {
-    rawViolations.push(...scanWorkflowFile(path, content));
+    rawViolations.push(...scanWorkflowFile(path, decodedText));
   }
   if (options.customRules && options.customRules.length > 0) {
     const { violations: customViolations } = scanFileWithCustomRules(
       path,
-      content,
+      decodedText,
       options.customRules,
     );
     rawViolations.push(...customViolations);
@@ -575,7 +578,7 @@ export function scanFile(
 
   // AST Semantic Taint Analysis (#2062)
   if (shouldRunAstAnalysis(path)) {
-    const astViolations = scanFileWithAst(path, content);
+    const astViolations = scanFileWithAst(path, decodedText);
     for (const av of astViolations) {
       // One line can break several QNX rules, so those only de-duplicate per rule
       const perRule = av.ruleId?.startsWith("QNX-") ?? false;
@@ -593,7 +596,7 @@ export function scanFile(
 
   const { activeViolations, suppressedViolations } = applyInlineSuppressions(
     rawViolations,
-    content,
+    decodedText,
     options,
   );
 

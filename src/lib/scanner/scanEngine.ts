@@ -71,6 +71,10 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
+import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
+import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
+import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -85,6 +89,8 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveSubmoduleRuleOptions,
+  resolveAnsibleServerlessRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -1423,6 +1429,97 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic git submodule & gitlink security rules are present (#2846)
+  const submoduleOptions = resolveSubmoduleRuleOptions(repositoryGateConfig);
+  const submoduleFindings = runSubmoduleSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: submoduleOptions.enabled,
+    disabledRules: submoduleOptions.disabledRules,
+    allowedHosts: submoduleOptions.allowedHosts,
+  });
+  for (const smf of submoduleFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === smf.fileLocation && f.lineStart === smf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === smf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === smf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        smf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = smf;
+    } else {
+      allFindings.push(smf);
+    }
+  }
+
+  // Ensure deterministic Ansible & Serverless security rules are present (#2848)
+  const ansibleServerlessOptions = resolveAnsibleServerlessRuleOptions(repositoryGateConfig);
+  const ansibleServerlessFindings = runAnsibleServerlessRules(fileChanges, {
+    repositoryId,
+    enabled: ansibleServerlessOptions.enabled,
+    disabledRules: ansibleServerlessOptions.disabledRules,
+  });
+  for (const asf of ansibleServerlessFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === asf.fileLocation && f.lineStart === asf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === asf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === asf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        asf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = asf;
+    } else {
+      allFindings.push(asf);
+    }
+  }
+
+  // Ensure deterministic mobile config security rules are present (#2849)
+  const mobileFindings = runMobileConfigRules(fileChanges, { repositoryId });
+  for (const mcf of mobileFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === mcf.fileLocation && f.lineStart === mcf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === mcf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === mcf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        mcf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = mcf;
+    } else {
+      allFindings.push(mcf);
+    }
+  }
+
+  // Ensure deterministic frontend security rules are present (#2851)
+  const frontendFindings = runFrontendSecurityRules(fileChanges, { repositoryId });
+  for (const fef of frontendFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === fef.fileLocation && f.lineStart === fef.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === fef.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === fef.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        fef.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = fef;
+    } else {
+      allFindings.push(fef);
     }
   }
 
