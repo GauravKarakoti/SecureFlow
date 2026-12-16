@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   escapeCsv,
@@ -10,8 +12,10 @@ import {
   MarkdownExporter,
   SarifExporter,
   JunitExporter,
+  validateJunitXml,
   getExporter,
 } from "./exporters.js";
+import { parseJunitGroupByArg } from "./lib/output-args.js";
 import {
   blockingAiFindings,
   filterBySeverity,
@@ -869,6 +873,166 @@ describe("--severity and --fail-on combined", () => {
       expect(xml).not.toContain(fakeAwsKey);
       expect(xml).not.toContain(fakeGhp);
       expect(xml).toContain("[REDACTED]");
+      expect(validateJunitXml(xml)).toEqual({ valid: true, errors: [] });
+    });
+  });
+
+  describe("JunitExporter schema, policy grouping, skipped status, and golden file (#2648)", () => {
+    it("matches the golden XML file byte-for-byte with policy grouping, escaped chars, masked secrets, failure, skipped, and passing suites", () => {
+      const fakeAws = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+      const goldenInput: FileScanResult[] = [
+        {
+          path: "src/auth.ts",
+          violations: [
+            {
+              line: 12,
+              text: `logger.warn("entry <debug> &", "${fakeAws}");`,
+              reason: `Raw credential & "token" <leak>`,
+              severity: "CRITICAL",
+              ruleId: "console-secret-logging",
+            },
+            {
+              line: 25,
+              text: "const hint = 'check <config>';",
+              reason: "Minor debug trace 'hint'",
+              severity: "LOW",
+              ruleId: "console-secret-logging",
+            },
+          ],
+        },
+        {
+          path: "src/clean.ts",
+          violations: [],
+        },
+      ];
+
+      const actual = new JunitExporter().export(goldenInput, {
+        groupBy: "policy",
+        policies: ["console-secret-logging", "no-eval"],
+      });
+      const goldenPath = path.resolve(__dirname, "__fixtures__/junit-report.golden.xml");
+      const expected = fs.readFileSync(goldenPath, "utf-8");
+
+      expect(actual).toBe(expected);
+      expect(validateJunitXml(actual)).toEqual({ valid: true, errors: [] });
+    });
+
+    it("maps severity thresholds to <failure> vs <skipped> and handles skipped files", () => {
+      const results: FileScanResult[] = [
+        {
+          path: "src/mixed.ts",
+          violations: [
+            {
+              line: 1,
+              text: "critical",
+              reason: "critical issue",
+              severity: "CRITICAL",
+              ruleId: "r-crit",
+            },
+            { line: 2, text: "high", reason: "high issue", severity: "HIGH", ruleId: "r-high" },
+            {
+              line: 3,
+              text: "medium",
+              reason: "medium issue",
+              severity: "MEDIUM",
+              ruleId: "r-med",
+            },
+          ],
+        },
+        {
+          path: "vendor/ignored.min.js",
+          violations: [],
+          skipped: "matched .secureflowignore",
+        },
+      ];
+
+      const exporter = new JunitExporter();
+      const xmlCritical = exporter.export(results, { failOnThreshold: "CRITICAL" });
+      expect(xmlCritical).toContain('failures="1"');
+      expect(xmlCritical).toContain('skipped="3"');
+      expect(xmlCritical).toContain('<skipped message="Advisory HIGH: high issue" />');
+      expect(xmlCritical).toContain('<skipped message="matched .secureflowignore" />');
+      expect(validateJunitXml(xmlCritical)).toEqual({ valid: true, errors: [] });
+
+      const xmlLow = exporter.export(results, { failOnThreshold: "LOW" });
+      expect(xmlLow).toContain('failures="3"');
+      expect(xmlLow).toContain('skipped="1"');
+      expect(validateJunitXml(xmlLow)).toEqual({ valid: true, errors: [] });
+    });
+
+    it("groups passing files into passing-files suite and includes aiFindings in policy mode", () => {
+      const exporter = new JunitExporter();
+      const fakeToken = ["ghp", "1234567890abcdef1234567890abcdef1234"].join("_");
+      const xml = exporter.export([{ path: "src/ok.ts", violations: [] }], {
+        groupBy: "policy",
+        aiFindings: [
+          {
+            filePath: "src/ai.ts",
+            lineNumber: 9,
+            severity: "HIGH",
+            policyId: "ai-secret-flow",
+            description: `Leaked token ${fakeToken} <script>`,
+            codeSnippet: `log("${fakeToken}")`,
+          },
+        ],
+      });
+
+      expect(xml).toContain(
+        '<testsuite name="ai-secret-flow" tests="1" failures="1" errors="0" time="0.000">',
+      );
+      expect(xml).toContain(
+        '<testsuite name="passing-files" tests="1" failures="0" errors="0" time="0.000">',
+      );
+      expect(xml).toContain(
+        '<testcase name="Security scan: no violations" classname="src/ok.ts" time="0.000" />',
+      );
+      expect(xml).not.toContain(fakeToken);
+      expect(xml).not.toContain("<script>");
+      expect(xml).toContain("[REDACTED]");
+      expect(validateJunitXml(xml)).toEqual({ valid: true, errors: [] });
+    });
+
+    it("masks secrets embedded inside violation reason as well as violation text", () => {
+      const fakeSecret = ["AKIA", "ZZZZZZZZZZZZZZZZ"].join("");
+      const xml = new JunitExporter().export([
+        {
+          path: "src/reason.ts",
+          violations: [
+            {
+              line: 4,
+              text: "console.log(key)",
+              reason: `Detected ${fakeSecret} in output`,
+              severity: "HIGH",
+              ruleId: "rule-reason",
+            },
+          ],
+        },
+      ]);
+
+      expect(xml).not.toContain(fakeSecret);
+      expect(xml).toContain("[REDACTED]");
+      expect(validateJunitXml(xml)).toEqual({ valid: true, errors: [] });
+    });
+
+    it("validateJunitXml detects schema violations", () => {
+      expect(validateJunitXml("<invalid/>").valid).toBe(false);
+      const badCounts =
+        '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<testsuites tests="5" failures="0" errors="0" time="0.000">\n' +
+        '  <testsuite name="a" tests="1" failures="0" errors="0" time="0.000">\n' +
+        '    <testcase name="ok" classname="a" time="0.000" />\n' +
+        "  </testsuite>\n" +
+        "</testsuites>\n";
+      const result = validateJunitXml(badCounts);
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes("does not match"))).toBe(true);
+    });
+
+    it("parseJunitGroupByArg parses --junit-group-by values safely", () => {
+      expect(parseJunitGroupByArg(["node", "cli"])).toBe("file");
+      expect(parseJunitGroupByArg(["node", "cli", "--junit-group-by", "policy"])).toBe("policy");
+      expect(parseJunitGroupByArg(["node", "cli", "--junit-group-by=file"])).toBe("file");
+      expect(() => parseJunitGroupByArg(["node", "cli", "--junit-group-by", "invalid"])).toThrow();
     });
   });
 

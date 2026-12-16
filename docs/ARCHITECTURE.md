@@ -2,7 +2,7 @@
 
 This document provides a comprehensive technical overview of SecureFlow's architecture: how the **CLI**, **GitHub Action**, **Dashboard**, and **AI Layer** fit together, along with an end-to-end data flow diagram and step-by-step instructions for extending the system.
 
-Every module, class, function, and database table name documented here matches the production codebase so new and existing contributors can navigate and search directly.
+Every module, class, function, and database table name documented here matches the production codebase so new and existing contributors can navigate and search directly. For the _why_ behind our foundational choices (BullMQ/Redis workers, Genkit LLM orchestration, PostgreSQL + Prisma, Auth.js OAuth/RBAC), see the **[Architecture Decision Records](./adr/index.md)**.
 
 ---
 

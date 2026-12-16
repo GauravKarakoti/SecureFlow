@@ -1,5 +1,116 @@
 # secureflow-cli
 
+## 3.31.0
+
+### Minor Changes
+
+- b874735: feat(badge): add dynamic SVG security posture badge renderer with ETag and SWR caching (#2786)
+- 0b825e2: Enforce per-PR rate limiting on `check_run.rerequested` and `check_suite.rerequested` webhook reruns, harden foreign-app check run filtering, and add sanitized GitHub event fixtures and tests (#2726).
+- 04ce165: Set `details_url` and append a matching summary footer link across created and updated GitHub Check Runs pointing to the dashboard page for the PR scan (`/dashboard/scans/<id>`, `/dashboard/pull-requests/<id>`, `/dashboard/repositories/<id>`, or `/dashboard`), with safe URL sanitization and clean fallback when base URL configuration is absent (#2720).
+- 407a8d2: Add `docs/ci-examples/` workflow gallery (monorepo, matrix builds, caching, fail-on-severity, and fork PRs) with pinned action SHAs, least-privilege permissions, README link, and automated CI YAML linting (#2723).
+- f655457: feat(cli): add SARIF 2.1.0 CI gate negotiator with fail-on severity thresholds (#2788)
+- e1bd11f: Add the `commentOnClean` repository/config setting (default `true`). When set to `false` via `.secureflow.json` or Dashboard Settings, clean scans with zero findings only update the Check Run without creating a new PR comment, while updating any earlier findings comment in place to reflect the clean result (#2721).
+- db5c01d: feat(dashboard): add UTC time-series risk-trend aggregator and MTTR velocity calculator (#2792)
+- 999db59: Add a search box (`?q=`) and category filter chips (`?category=`) with URL synchronization and empty-filter state to the Defense Strategy page (`/dashboard/policies`) (#2719).
+- ec321a7: feat(github): add multi-chunk Check Run annotation batcher with diff-hunk line clamping (#2783)
+- 4ab706f: Append token-budgeted, extension-scoped security hints from a single reviewed catalog (`language-security-hints.json`) to scanner LLM prompts (#2725).
+- 883d7e7: feat(openapi): add programmatic OpenAPI 3.1 spec generator and Zod schema-drift verifier (#2789)
+- 401b776: Add opt-in `requestChangesOnCritical` / `pullRequestReview` mode (off by default) to submit `REQUEST_CHANGES` PR reviews on `CRITICAL` findings and automatically dismiss only SecureFlow's own earlier review once findings are resolved, enforce strict marker/author checks against dismissing human reviews, wire PR review synchronization into the background webhook worker, add a repository toggle in `/dashboard/settings`, and document required `pull_requests: write` permissions (#2728).
+- 25e22b2: Add opt-in pull request status labels (`secureflow: blocked`, `secureflow: warnings`, `secureflow: clean`) created on demand with documented colors and swapped cleanly on scan transitions (#2727).
+- fdf5afd: feat(privacy): add streaming GDPR data-portability export assembler with SHA-256 manifest (#2791)
+- 6c820bb: feat(queue): add weighted PR scan priority scheduler and stalled-job lock watchdog (#2785)
+- a2762b3: feat(sbom): add transitive dependency graph builder with root-cause path and cycle detection (#2790)
+- 4a34bc7: Ensure diff-plus-enabled-policy scan caching records `reusedFromCache` on `ScanResult` records, displays a `Cached result` indicator on scan detail and PR scan history views, surfaces cache reuse notices in GitHub Check Runs, ignores disabled-policy edits in cache keys, and skips full-diff cache writes on timed-out partial scans (#2731).
+- ee598a0: Generate `public/schema.json` directly from `secureFlowConfigSchema` via Zod v4 (`npm run schema:generate`), enforce schema freshness in CI (`npm run schema:check`), document `$schema` and VS Code `json.schemas` autocomplete setup, and test valid and invalid `.secureflow.json` samples against the generated JSON Schema (#2722).
+- c411ab8: feat(sse): add real-time scan progress multiplexer with Last-Event-ID replay buffer (#2784)
+- 8953036: feat(ui): add interactive findings bulk-triage state machine with optimistic rollback (#2787)
+
+### Patch Changes
+
+- d8d089a: Add `docs/adding-a-policy.md` documenting how to define, document, seed, test, and verify built-in policies end to end with a pre-merge checklist and copy-paste Vitest template, linked from `CONTRIBUTING.md`, `README.md`, and VitePress navigation (#2717).
+- 2030094: Add a centralized Troubleshooting Guide (`docs/troubleshooting.md`) covering common GitHub App permission, event subscription, webhook URL/secret mismatch, worker, and Check Run symptoms with concrete fixes and GitHub Recent Deliveries inspection/redelivery steps, linked from `README.md`, `docs/setup.md`, and VitePress navigation (#2718).
+- 3c9b7cd: Enforce supported Node.js LTS versions consistently (`>=22.0.0`, Node 22 LTS and 24 LTS) across `.nvmrc`, root and CLI `package.json` `engines`, CI test/CLI matrices, README documentation, and `scripts/check-node-versions.mjs` (#2724).
+
+## 3.30.0
+
+### Minor Changes
+
+- 77d8e2a: feat(armor): add deterministic prompt-injection and delimiter-escape guard for AI diff scanning (#2743)
+- 82ba0dd: feat(armor): add deterministic taint-source-to-sink precheck flow scorer (#2744)
+- 96b5917: feat(baseline): add deterministic baseline-snapshot drift and new-regression isolator (#2763)
+- 9922eef: Harden `scripts/check-bundle-budgets.ts` to filter first-load `.js`/`.mjs` chunks, fail cleanly when build manifests or configured routes are missing, write `$GITHUB_STEP_SUMMARY` tables, print remediation guidance, align `bundle-budget.json` routes with `src/app/` (`/login`), and expand docs and tests (#2645).
+- 7bbabe3: Coordinate diff chunk concurrency with a shared cross-job LLM rate-limit budget, deterministic index-order merging, and early abort on fatal errors (#2735).
+- 97c5013: Centralize CLI color (`NO_COLOR`, `--no-color`, non-TTY), verbosity (`--quiet`, `--verbose`), and secret-redacting diagnostic output in `createCliOutput` (`src/lib/output.ts`) with full unit and e2e test coverage (#2647).
+- a288997: Append a Markdown-escaped, masked scan summary table (severity counts and top findings) to `$GITHUB_STEP_SUMMARY` when running in GitHub Actions (#2733).
+- 345cb20: Compute `--since <ref>` diffs from the merge base with `HEAD`, filter reported findings to added/modified diff lines, and report clear shallow-clone history guidance (#2732).
+- 36f5c8f: Harden `docker-compose.yml` for self-hosting with `restart: unless-stopped` on long-running services, env-overridable `mem_limit` defaults, Redis AOF persistence + `redis_data` volume, optional `.env` loading for clean checkouts, and supporting docs and tests (#2646).
+- 9807a10: feat(findings): add deterministic findings cursor-pagination query normalizer and filter-preserving builder (#2695)
+- c6ed79c: Add dedicated `.github/workflows/lighthouse.yml` CI workflow targeting web/UI PRs (skipping docs-only changes), include `/` and `/login` in `lighthouse-budget.json`, add `lighthouserc.json`, support `--strict` manifest enforcement and `.lighthouseci/summary.md` output in `scripts/lighthouse-summary.ts`, upload CI artifacts, and update `CONTRIBUTING.md` and tests (#2644).
+- 2950480: feat(patch): add deterministic remediation patch safety and scope-drift guard (#2747)
+- 54ebfbc: feat(policies): add deterministic policy conflict-resolution and rule-precedence evaluator (#2761)
+- d83d8a5: Add optional masked gzip JSONL archiving (`RETENTION_ARCHIVE_DIR` / `--archive-dir`) before retention deletion and document archive restoration (#2734).
+- c862537: feat(rules): add deterministic hardcoded default-credential and fallback-secret analyzer (#2741)
+- ee44cfb: feat(rules): add deterministic stack-trace and debug-endpoint exposure analyzer (#2740)
+- 9e21f51: feat(rules): add deterministic outbound HTTP TLS-bypass and unencrypted-transport analyzer (#2742)
+- 12aa0c1: feat(rules): add deterministic prototype-pollution and unsafe-merge analyzer (#2738)
+- dffe341: feat(rules): add deterministic sensitive-file and secret-artifact path classifier (#2739)
+- 4f45bf9: feat(sbom): add deterministic SPDX/CycloneDX license-compatibility and copyleft risk evaluator (#2745)
+- 89253fd: Harden scan-to-scan comparison with server/UI finding secret redaction, arbitrary scan-pair URL selection, and access-control ordering (#2736).
+- 2b4faf0: feat(security): add deterministic API-key scope-hierarchy and least-privilege permission evaluator (#2764)
+- 566cc53: Centralize root SEO/OpenGraph/Twitter card metadata in `src/lib/seo/metadata.ts` (`src/app/layout.tsx`), add dynamic brand social image routes (`src/app/opengraph-image.tsx`, `src/app/twitter-image.tsx`), add `src/app/robots.ts` disallowing `/dashboard` and `/api` plus `src/app/sitemap.ts` for public pages only, exempt metadata routes in `src/proxy.ts`, and add unit tests in `src/lib/seo/metadata.test.ts` (#2643).
+- 6e35a68: Add `docs/severity-levels.md` (registered in `docs/.vitepress/config.ts`) and an in-app `#severity-levels` guide section in `src/app/docs/page.tsx` defining `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, and `NONE` with concrete examples and exact `SecureFlow Scan` Check Run conclusion rules (`failure`, `action_required`, `success`, `neutral`); link to the guide from Dashboard Findings, Dashboard Policies, and PR comment footers (`src/lib/github/scan-report.ts`) (#2642).
+- 4626716: feat(suppression): add deterministic inline-suppression expiry, reason-code, and wildcard-abuse guard (#2762)
+- 268eedf: feat(triage): add deterministic SLA-breach escalation and finding-aging priority calculator (#2760)
+- 0b35051: feat(webhooks): add deterministic inbound webhook payload-size, timestamp-skew, and replay validator (#2746)
+
+### Patch Changes
+
+- bb1efd0: Extend `scripts/verify-openapi.ts` and `scripts/verify-openapi.test.ts` to verify bidirectional path and HTTP method parity between `src/app/api` route handlers and `openapi.yaml`, document `/api/baseline/rerun`, `/api/dashboard/severity-trend`, `/api/preferences/locale`, `/api/privacy/export`, `/api/privacy/account`, and `/api/setup/check` in `openapi.yaml`, and regenerate `@secureflow/api-client` schema types (#2545).
+
+## 3.29.0
+
+### Minor Changes
+
+- 5c5e26d: Enhance `--format junit` with policy grouping (`--junit-group-by <file|policy>`), standard `<skipped>` severity/file mapping, complete secret masking, JUnit XML schema validation (`validateJunitXml`), golden XML tests, and updated documentation (#2648).
+- 702610a: Add deterministic CORS wildcard-credentials and insecure-cookie flag analyzer (`src/lib/rules/cors-cookie-hardening.ts`) wired into `src/lib/rules/cors-cookie-rules.ts`.
+- 751ac4b: Add deterministic weak-cipher, ECB-mode, and static-IV crypto analyzer (`src/lib/rules/crypto-hardening.ts`) wired into `src/lib/rules/weak-crypto-rules.ts`.
+- be080b8: feat(rules): add deterministic base64/hex-eval and dynamic-require obfuscation analyzer (#2693)
+- 4fc6f8f: Add deterministic open-redirect and protocol-relative URL bypass analyzer (`src/lib/rules/open-redirect-hardening.ts`) wired into `src/lib/rules/open-redirect-rules.ts`.
+- c391c13: Add deterministic path-traversal canonicalization and zip-slip static analyzer (`src/lib/rules/path-traversal-hardening.ts`) wired into `src/lib/rules/path-traversal-rules.ts`.
+- 7e86703: Add deterministic catastrophic-backtracking ReDoS quantifier analyzer (`src/lib/rules/redos-hardening.ts`) wired into `src/lib/rules/redos-rules.ts`.
+- 5f90fed: feat(rules): add deterministic bidirectional-override and homoglyph Trojan-Source analyzer (#2692)
+- 75c1d5c: feat(sbom): add deterministic CVSS v3.1 vector parser and EPSS-weighted exploitability scorer (#2694)
+- a663d07: feat(scanner): add deterministic LLM token-budget estimator and adaptive hunk-priority packer (#2696)
+
+## 3.28.0
+
+### Minor Changes
+
+- df839df: Add deterministic ArmorIQ policy-gate quorum and weighted risk-threshold evaluator (`src/lib/armor/policy-quorum.ts`) wired into `src/lib/armor/iq.ts`.
+- 8c97825: Add deterministic taint-sink and source-to-sink heuristic precheck analyzer (`src/lib/armor/taint-precheck.ts`) wired into `src/lib/armor/precheck.ts`.
+- e2bc70c: Ensure CLI baseline files store fingerprints/hashes without raw code snippets or secrets, report disappeared baselined findings as fixed in scan summaries, and validate `--baseline` filtering and exit codes end-to-end (#2649).
+- 9a89075: Add CWE and OWASP Top 10 (2021) category metadata (or explicit `"none"`) to all built-in policies, persist `owaspCategory` on findings, display linked OWASP and CWE badges in findings and policy views, and add category filtering to the Findings dashboard and API (#2655).
+- 34055f4: Persist finding confidence (`confidence`, `confidenceReason`) with schema-validated `MEDIUM` fallback, display and filter by confidence in the Findings dashboard and API, and expose optional `filterBlocking` / `minBlockingConfidence` settings for blocking decisions (#2656).
+- 4f1dbd2: Enforce `422 Unprocessable Entity` on `Idempotency-Key` payload mismatches, wire `Idempotency-Key` protection into policy import and scan creation endpoints, document the 24-hour expiration window, and add replay/mismatch/expiry tests (#2651).
+- 04c2fc8: Add server-side PR security & audit PDF report generation (`GET /api/pull-requests/[id]/report`) with RBAC/ownership enforcement, summary, severity-grouped findings, remediation, policy/triage decisions, masked secrets/snippets, and a "Download report" action on the PR detail page (#2654).
+- 68c56c5: Ensure all rate-limited API and SSE routes emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` on responses plus `Retry-After` on `429` blocks, harden immutable-header response cloning, and document all rate-limit headers in `openapi.yaml` and `docs/api.md` (#2650).
+- f90c8a9: Add deterministic Terraform/Kubernetes IaC hardening analyzer (`src/lib/rules/iac-hardening.ts`) wired into `src/lib/rules/iac-rules.ts`.
+- d7d55c5: Add deterministic JWT `alg=none`, weak-HMAC, and unverified-claims static analyzer (`src/lib/rules/jwt-hardening.ts`) wired into `src/lib/rules/jwt-rules.ts`.
+- acfd9f7: Add deterministic SSRF sink-pattern and redirect-chain bypass static analyzer (`src/lib/rules/ssrf-hardening.ts`) wired into `src/lib/rules/ssrf-rules.ts`.
+- 7275359: Add deterministic GitHub Actions OIDC, `pull_request_target`, and unpinned-SHA workflow analyzer (`src/lib/rules/workflow-hardening.ts`) wired into `src/lib/rules/workflow-rules.ts`.
+- 29a0803: Add deterministic transitive dependency-tree cycle detector and lockfile integrity verifier (`src/lib/sbom/lockfile-integrity.ts`) wired into `src/lib/sbom/dependency-parser.ts`.
+- 0cfa1f1: Configure Stryker mutation testing for scanner, secret masking, and blocking-decision modules, add targeted tests covering surviving mutants (fixing an internal-domain URL redaction bug), and add a scheduled/manual GitHub Actions workflow uploading the HTML report (#2660).
+- 6171f6a: Add actor filtering, URL query persistence, cursor+search AND composition fix, indexed Prisma actor lookup, and actionable empty states to Vault Logs (#2653).
+- 90b5caf: Add weak ETag generation, `If-None-Match` (`304 Not Modified`) handling, and `Cache-Control: private, no-cache` headers across findings, policy, audit, and dashboard severity-trend GET endpoints (#2652).
+- e44cd5e: Add deterministic DLQ exponential-jitter backoff scheduler and poison-message circuit-tripper (`src/lib/webhooks/dlq-scheduler.ts`) wired into `src/lib/webhooks/dlq.ts`.
+
+### Patch Changes
+
+- fb26b57: Enforce Vitest coverage thresholds for both the root app and `packages/cli`, add `scripts/write-coverage-summary.mjs` to publish per-package coverage tables to `$GITHUB_STEP_SUMMARY` cleanly on forked PRs without secrets, and document thresholds in `CONTRIBUTING.md` (#2658).
+- 08a0bbb: Add Helm unit tests for app/worker HPAs, wire `postgresql.external.existingSecret` and `redis.external.existingSecret` references across all workloads, expand `helm lint` / `helm template` contract checks, and document all HPA, Ingress, and Secret values in `helm/secureflow/README.md` (#2657).
+- 13ff9ec: Expand `fast-check` property-based tests to cover secret masking invariants, multi-hunk diff parsing, and reproducible seed reporting, and fix the `internal-domain-url` redaction capture-group bug uncovered during fuzzing (#2659).
+- d770280: Preserve active Findings dashboard filters when loading subsequent pages (#2676).
+
 ## 3.27.0
 
 ### Minor Changes

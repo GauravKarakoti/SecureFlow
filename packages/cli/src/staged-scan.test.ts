@@ -10,6 +10,7 @@ import {
   getGitHooksDir,
 } from "./git.js";
 import { installHook, uninstallHook, HOOK_MARKER } from "./hook.js";
+import { computeContentHash, setCacheEntry } from "./cache.js";
 
 const CLI_DIR = path.resolve(__dirname, "..");
 const BIN_PATH = path.resolve(CLI_DIR, "dist/index.js");
@@ -339,5 +340,74 @@ describe("Staged Diff Scanning and Git Hook Integration (#2020)", () => {
       });
       expect(okOut).toContain("clean commit");
     });
+  });
+
+  describe("Staged caching and inline suppression consistency (#2452)", () => {
+    it("isolates --ignore-suppressions staged scans so suppressed findings do not leak into cached normal scans", () => {
+      initGitRepo(tempDir);
+      const file = path.join(tempDir, "waived.ts");
+      fs.writeFileSync(
+        file,
+        [
+          "// secureflow-ignore[expires=2099-12-31]: approved fixture token",
+          "console.log(process.env.AWS_SECRET_ACCESS_KEY);",
+        ].join("\n"),
+      );
+      runGit(["add", "waived.ts"], tempDir);
+
+      // 1. Normal staged scan caches clean active violations (suppressed)
+      const normalFirst = runCli(["scan", "--staged"], tempDir);
+      expect(normalFirst.status).toBe(0);
+
+      // 2. --staged --ignore-suppressions must bypass clean cache and surface the finding
+      const ignoredRun = runCli(["scan", "--staged", "--ignore-suppressions"], tempDir);
+      expect(ignoredRun.status).toBe(1);
+
+      // 3. Subsequent normal staged and local scans must still reuse clean suppression state
+      const normalSecond = runCli(["scan", "--staged"], tempDir);
+      expect(normalSecond.status).toBe(0);
+
+      const localAfter = runCli(["scan", "--local"], tempDir);
+      expect(localAfter.status).toBe(0);
+    }, 15_000);
+
+    it("invalidates stale cached staged results when a cached inline suppression has expired", () => {
+      initGitRepo(tempDir);
+      const file = path.join(tempDir, "expired-waiver.ts");
+      const content = [
+        "// secureflow-ignore[expires=2020-01-01]: expired migration waiver",
+        "console.log(process.env.AWS_SECRET_ACCESS_KEY);",
+      ].join("\n");
+      fs.writeFileSync(file, content, "utf-8");
+      runGit(["add", "expired-waiver.ts"], tempDir);
+
+      // Seed a pre-existing valid-checksum cache entry from before expiry
+      const cacheDir = path.join(tempDir, ".secureflow", "cache");
+      setCacheEntry({
+        filePath: "expired-waiver.ts",
+        contentHash: computeContentHash(content),
+        cacheDir,
+        result: {
+          path: "expired-waiver.ts",
+          violations: [],
+          suppressedViolations: [
+            {
+              line: 2,
+              text: "console.log(process.env.AWS_SECRET_ACCESS_KEY);",
+              reason: "environment variable",
+              severity: "HIGH",
+              suppression: {
+                reason: "expired migration waiver",
+                expires: "2020-01-01",
+                line: 1,
+              },
+            },
+          ],
+        },
+      });
+
+      const stagedRes = runCli(["scan", "--staged"], tempDir);
+      expect(stagedRes.status).toBe(1);
+    }, 15_000);
   });
 });

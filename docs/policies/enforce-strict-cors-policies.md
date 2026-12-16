@@ -1,19 +1,21 @@
 # Enforce Strict CORS Policies
 
-## Problem
+## Why It Matters
 
 Configuring Cross-Origin Resource Sharing (CORS) with wildcard origins (`Access-Control-Allow-Origin: *`) on authenticated or private endpoints allows malicious third-party websites to execute cross-origin requests via victim browsers and read confidential responses.
 
-## Example
+## Vulnerable Example
 
 ```javascript
 // Vulnerable: wildcard origin allows any website to read API responses
 app.use(cors({ origin: "*", credentials: true }));
 ```
 
-## Fix
+## How to Fix
 
 Explicitly declare allowed domain origins, or evaluate origin headers dynamically against an approved domain allowlist.
+
+## Remediated Example
 
 ```javascript
 // Remediated: allow only specific trusted frontends
@@ -32,3 +34,8 @@ app.use(
   }),
 );
 ```
+
+## Configuration References
+
+- [`.secureflow.yml`](../../.secureflow.yml) - Repository-level YAML configuration.
+- [`.secureflow.json`](../../.secureflow.json) - Repository-level JSON configuration.

@@ -1,10 +1,10 @@
 # Require Range Checks on ZK Circuit Field Elements
 
-## Problem
+## Why It Matters
 
 In zero-knowledge circuits, all variables are elements of a Galois field modulo a large prime. If input values representing bounded integers or booleans lack explicit range constraints, a malicious prover can provide numbers greater than the expected bit length that wrap around and bypass logic.
 
-## Example
+## Vulnerable Example
 
 ```circom
 // Vulnerable: no range proof verifying that amount <= balance
@@ -16,9 +16,11 @@ template Transfer() {
 }
 ```
 
-## Fix
+## How to Fix
 
 Add explicit range-check components (e.g. `Num2Bits` or `LessThan` templates) to constrain the bit width of field elements.
+
+## Remediated Example
 
 ```circom
 // Remediated: range constraint enforces amount <= balance
@@ -33,3 +35,8 @@ template Transfer(n) {
     remainder <== balance - amount;
 }
 ```
+
+## Configuration References
+
+- [`.secureflow.yml`](../../.secureflow.yml) - Repository-level YAML configuration.
+- [`.secureflow.json`](../../.secureflow.json) - Repository-level JSON configuration.
