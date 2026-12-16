@@ -20,6 +20,7 @@ import type { CompiledCustomRule } from "./custom-rules.js";
 import { getCacheEntry } from "./cache.js";
 import { filterResultsWithBaseline, type BaselineFile } from "./baseline.js";
 import { getDefaultConcurrency } from "./lib/output-args.js";
+import { decodeTextInput } from "./encoding.js";
 
 export interface ScanWorkerTask {
   id: number;
@@ -429,7 +430,23 @@ export async function scanFilesInPool(
             };
             return;
           }
-          content = fs.readFileSync(resolvedPath, "utf-8");
+          const rawRead = fs.readFileSync(resolvedPath) as Buffer | string;
+          const decodedFile = decodeTextInput(rawRead);
+          if (decodedFile.isBinary || decodedFile.text === null) {
+            slots[index] = {
+              index,
+              filePath,
+              result: {
+                path: filePath,
+                violations: [],
+                skipped: "binary content",
+              },
+              elapsedMs: performance.now() - startFileTime,
+              baselineSuppressed: 0,
+            };
+            return;
+          }
+          content = decodedFile.text;
         } else if (readStagedContent) {
           content = readStagedContent(filePath);
         }

@@ -10,6 +10,7 @@ import { parseUnifiedPatch, addedLines } from "./diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "./scanner";
 import { verifySecretCandidate } from "./secret-verifier";
+import { decodeTextBuffer, splitDecodedTextIntoLines, stripUtf8Bom } from "./text-encoding";
 import { detectWalletSecretsInLine, maskWalletSecretValue } from "./wallet-secrets";
 
 export interface SecretFamily {
@@ -293,14 +294,15 @@ export function extractAddedLinesFromPatch(
   patch: string,
 ): Array<{ number: number; content: string }> {
   if (!patch) return [];
+  const normalized = stripUtf8Bom(patch);
 
-  if (patch.includes("@@")) {
-    const parsed = parseUnifiedPatch(patch);
+  if (normalized.includes("@@")) {
+    const parsed = parseUnifiedPatch(normalized);
     return addedLines(parsed);
   }
 
   // Fallback for bare diffs without standard hunk headers
-  const lines = patch.split("\n");
+  const lines = normalized.split(/\r?\n/);
   const result: Array<{ number: number; content: string }> = [];
   let lineNum = 1;
 
@@ -309,9 +311,10 @@ export function extractAddedLinesFromPatch(
       continue;
     }
     if (line.startsWith("+")) {
+      const rawContent = line.slice(1);
       result.push({
         number: lineNum,
-        content: line.slice(1),
+        content: lineNum === 1 ? stripUtf8Bom(rawContent) : rawContent,
       });
       lineNum++;
     } else if (!line.startsWith("-")) {
@@ -320,6 +323,24 @@ export function extractAddedLinesFromPatch(
   }
 
   return result;
+}
+
+/**
+ * Decodes a raw file buffer (UTF-8, UTF-8 with BOM, UTF-16LE, UTF-16BE) and
+ * scans the decoded lines for secrets. Binary buffers are skipped (`[]`).
+ */
+export function detectSecretsInFileBuffer(
+  filename: string,
+  rawBytes: Uint8Array | Buffer,
+  customPlaceholders: string[] = [],
+  repositoryId: string = "default-repo",
+): ScanFinding[] {
+  const decoded = decodeTextBuffer(rawBytes);
+  if (decoded.isBinary || decoded.text === null) {
+    return [];
+  }
+  const lines = splitDecodedTextIntoLines(decoded.text);
+  return detectSecretsInAddedLines(filename, lines, customPlaceholders, repositoryId);
 }
 
 /**
