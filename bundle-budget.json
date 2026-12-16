@@ -14,9 +14,9 @@
       "baselineKb": 180,
       "description": "Landing page and public redirect"
     },
-    "/api/auth/signin": {
-      "budgetKb": 150,
-      "baselineKb": 90,
+    "/login": {
+      "budgetKb": 180,
+      "baselineKb": 120,
       "description": "Authentication and sign-in page"
     },
     "/dashboard": {

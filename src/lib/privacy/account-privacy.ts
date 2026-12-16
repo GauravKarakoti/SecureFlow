@@ -54,6 +54,7 @@ export interface PrivacyExportArchive {
     skipDrafts: boolean | null;
     skipLabelEnabled: boolean;
     skipLabel: string;
+    commentOnClean: boolean | null;
     createdAt: string;
   }>;
   pullRequests: Array<{
@@ -588,6 +589,7 @@ export async function exportUserPrivacyArchive(
       skipDrafts: typeof r.skipDrafts === "boolean" ? r.skipDrafts : null,
       skipLabelEnabled: r.skipLabelEnabled !== false,
       skipLabel: r.skipLabel ?? "skip-secureflow",
+      commentOnClean: typeof r.commentOnClean === "boolean" ? r.commentOnClean : null,
       createdAt: toIso(r.createdAt) || "",
     })),
     pullRequests: (pullRequests as any[]).map((pr) => ({

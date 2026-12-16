@@ -19,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { useTimezone } from "@/components/timezone-provider";
+import { maskFindingText } from "@/lib/armor/secret-masking";
 import {
   type ScanComparisonResult,
   type ScanFindingItem,
@@ -234,6 +235,18 @@ export function ScanComparisonView({
               <p className="font-semibold text-sm">Failed to compare scans</p>
               <p className="text-xs text-red-300 mt-1">{error}</p>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Empty / waiting state when fewer than two scans exist */}
+      {!comparison && !loading && !error && scans.length < 2 && (
+        <Card
+          className="border-dashed border-border/70 bg-card/40"
+          data-testid="compare-needs-two-scans"
+        >
+          <CardContent className="pt-6 text-center text-sm text-muted-foreground">
+            At least two scans of this pull request are needed to compare findings across pushes.
           </CardContent>
         </Card>
       )}
@@ -471,12 +484,14 @@ function FindingsDiffList({
 
           {f.codeSnippet && (
             <pre className="rounded bg-black/40 border border-white/5 p-2 text-xs font-mono overflow-x-auto text-muted-foreground max-h-32">
-              <code>{f.codeSnippet}</code>
+              <code>{maskFindingText(f.codeSnippet)}</code>
             </pre>
           )}
 
           {f.explanation && (
-            <p className="text-xs text-muted-foreground line-clamp-2">{f.explanation}</p>
+            <p className="text-xs text-muted-foreground line-clamp-2">
+              {maskFindingText(f.explanation)}
+            </p>
           )}
         </div>
       ))}

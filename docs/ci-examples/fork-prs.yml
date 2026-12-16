@@ -1,0 +1,47 @@
+# Purpose: Safely scan untrusted fork pull requests with read-only permissions, zero secrets, and local SARIF artifact output.
+name: SecureFlow Fork Pull Request Scan
+
+on:
+  pull_request:
+    branches: [main]
+
+# Strict least privilege: fork PRs run in an untrusted context without write tokens or secrets.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fork-pr-scan:
+    name: Fork-Safe Security Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout PR head without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Run local SecureFlow Action without API keys or PR comments
+        id: secureflow
+        uses: GauravKarakoti/SecureFlow@c15461e4640ff80837c6977ff82ec1b1f1cbbaab # v3
+        with:
+          paths: "."
+          scan-pr-diff: "true"
+          fail-on-severity: "high"
+          comment-on-pr: "false"
+          format: "sarif"
+          output: "fork-pr-results.sarif"
+
+      - name: Upload SARIF report for maintainer review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fork-pr-secureflow-sarif
+          path: fork-pr-results.sarif
+          retention-days: 14

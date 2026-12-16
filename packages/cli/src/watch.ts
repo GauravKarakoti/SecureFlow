@@ -244,6 +244,7 @@ export interface WatchModeOptions {
   severityFilter?: Set<Severity> | null;
   failOnThreshold?: FailOnSeverity | null;
   ignoreSuppressions?: boolean;
+  now?: Date;
   initialScan?: boolean;
   watcherFactory?: WatcherFactory;
   registerSignalHandlers?: boolean;
@@ -286,7 +287,35 @@ export async function startWatchMode(options: WatchModeOptions = {}): Promise<Wa
   let isRunning = true;
   const debounceTimers = new Map<string, NodeJS.Timeout>();
   const findingsStore = new Map<string, TrackedFinding[]>();
+  const scanGenerations = new Map<string, number>();
   let activeWatcher: FileWatcher | null = null;
+
+  const buildScanOptions = () => ({
+    ...(options.ignoreSuppressions ? { ignoreSuppressions: options.ignoreSuppressions } : {}),
+    ...(customRules.length > 0 ? { customRules } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  });
+
+  const clearTrackedFindings = (relPath: string, reasonMessage: string): FindingDiff | null => {
+    const prev = findingsStore.get(relPath) || [];
+    if (prev.length === 0) {
+      findingsStore.delete(relPath);
+      return null;
+    }
+    findingsStore.delete(relPath);
+    const diff = diffFindings(relPath, prev, []);
+    for (const resolved of diff.resolved) {
+      options.onResolvedFinding?.(relPath, resolved);
+      logger.log(
+        `${colors.green("✨ Resolved:")} [${colors.bold(resolved.severity)}] ${resolved.rule} in ${resolved.filePath}:${resolved.line}`,
+      );
+    }
+    logger.log(
+      `${colors.green("✅")} ${reasonMessage} ${diff.resolved.length} previous finding(s) cleared for ${relPath}.`,
+    );
+    options.onScanComplete?.(relPath, diff);
+    return diff;
+  };
 
   // Converts a Violation to a TrackedFinding
   const toTrackedFinding = (relPath: string, v: Violation): TrackedFinding => {
@@ -316,8 +345,13 @@ export async function startWatchMode(options: WatchModeOptions = {}): Promise<Wa
     if (!isRunning) return null;
 
     const relPath = rawRelPath.replace(/\\/g, "/").replace(/^\.\//, "");
+    const generation = (scanGenerations.get(relPath) ?? 0) + 1;
+    scanGenerations.set(relPath, generation);
+    const isStaleRun = (): boolean => !isRunning || scanGenerations.get(relPath) !== generation;
+
     if (isIgnoredWatchPath(relPath, customIgnores)) {
-      return null;
+      if (isStaleRun()) return null;
+      return clearTrackedFindings(relPath, "File ignored.");
     }
 
     const fullPath = path.resolve(workspaceRoot, relPath);
@@ -325,23 +359,8 @@ export async function startWatchMode(options: WatchModeOptions = {}): Promise<Wa
 
     // 1. Handle deleted or unreadable file
     if (!fs.existsSync(fullPath)) {
-      const prev = findingsStore.get(relPath) || [];
-      if (prev.length > 0) {
-        findingsStore.delete(relPath);
-        const diff = diffFindings(relPath, prev, []);
-        for (const resolved of diff.resolved) {
-          options.onResolvedFinding?.(relPath, resolved);
-          logger.log(
-            `${colors.green("✨ Resolved:")} [${colors.bold(resolved.severity)}] ${resolved.rule} in ${resolved.filePath}:${resolved.line}`,
-          );
-        }
-        logger.log(
-          `${colors.green("✅")} File deleted or moved. ${diff.resolved.length} previous finding(s) cleared for ${relPath}.`,
-        );
-        options.onScanComplete?.(relPath, diff);
-        return diff;
-      }
-      return null;
+      if (isStaleRun()) return null;
+      return clearTrackedFindings(relPath, "File deleted or moved.");
     }
 
     // 2. Ignore directory changes (directories are traversed via recursive watcher)
@@ -355,11 +374,9 @@ export async function startWatchMode(options: WatchModeOptions = {}): Promise<Wa
     }
 
     // 3. Check file suitability
-    if (!shouldScanFile(relPath, undefined, customIgnores)) {
-      return null;
-    }
-    if (isBinaryFile(fullPath)) {
-      return null;
+    if (!shouldScanFile(relPath, undefined, customIgnores) || isBinaryFile(fullPath)) {
+      if (isStaleRun()) return null;
+      return clearTrackedFindings(relPath, "File excluded or binary.");
     }
 
     let content: string;
@@ -369,11 +386,17 @@ export async function startWatchMode(options: WatchModeOptions = {}): Promise<Wa
       return null;
     }
 
+    if (isStaleRun()) return null;
+
     // 4. Scan file
-    const scanResult: FileScanResult = scanFile(relPath, content, customIgnores, {
-      ...(options.ignoreSuppressions ? { ignoreSuppressions: options.ignoreSuppressions } : {}),
-      ...(customRules.length > 0 ? { customRules } : {}),
-    });
+    const scanResult: FileScanResult = scanFile(
+      relPath,
+      content,
+      customIgnores,
+      buildScanOptions(),
+    );
+
+    if (isStaleRun()) return null;
 
     let violations = scanResult.violations;
     if (options.severityFilter) {
@@ -444,8 +467,9 @@ export async function startWatchMode(options: WatchModeOptions = {}): Promise<Wa
       const relFromTarget = path.relative(workspaceRoot, path.join(targetDir, relPath));
       relPath = relFromTarget.replace(/\\/g, "/");
     }
+    relPath = relPath.replace(/^\.\//, "");
 
-    if (isIgnoredWatchPath(relPath, customIgnores)) {
+    if (isIgnoredWatchPath(relPath, customIgnores) && !findingsStore.has(relPath)) {
       return;
     }
 
@@ -484,12 +508,7 @@ export async function startWatchMode(options: WatchModeOptions = {}): Promise<Wa
 
         try {
           const content = fs.readFileSync(fullPath, "utf-8");
-          const res = scanFile(relPath, content, customIgnores, {
-            ...(options.ignoreSuppressions
-              ? { ignoreSuppressions: options.ignoreSuppressions }
-              : {}),
-            ...(customRules.length > 0 ? { customRules } : {}),
-          });
+          const res = scanFile(relPath, content, customIgnores, buildScanOptions());
 
           let violations = res.violations;
           if (options.severityFilter) {

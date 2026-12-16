@@ -174,6 +174,7 @@ import {
   recordWebhookSecretRotation,
   resetInMemoryWebhookSecretStore,
 } from "@/lib/github/webhook-secret-store";
+import { resetPrRescanMemoryRateLimit } from "@/lib/github/rescan-command";
 
 // ---- Helpers ----
 
@@ -247,6 +248,7 @@ describe("GitHub webhook route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetInMemoryWebhookSecretStore();
+    resetPrRescanMemoryRateLimit();
     process.env.GITHUB_WEBHOOK_SECRET = SECRET;
     delete process.env.GITHUB_WEBHOOK_MAX_BYTES;
     mockRedisSet.mockResolvedValue("OK");
@@ -1534,6 +1536,30 @@ describe("GitHub webhook route", () => {
         message: "Check suite not created by SecureFlow ignored",
       });
       expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("ignores foreign check_run spoofing check name when GITHUB_APP_ID is unset (#2726)", async () => {
+      const prevAppId = process.env.GITHUB_APP_ID;
+      delete process.env.GITHUB_APP_ID;
+      try {
+        const spoofedPayload = JSON.stringify({
+          action: "rerequested",
+          check_run: {
+            id: 5005,
+            name: "SecureFlow Scan",
+            app: { id: 9999, name: "Other App", slug: "other-app" },
+          },
+        });
+        const req = makeRequest(spoofedPayload, {}, "check_run");
+        const res = await POST(req);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({
+          message: "Check run not created by SecureFlow ignored",
+        });
+        expect(addWebhookJob).not.toHaveBeenCalled();
+      } finally {
+        if (prevAppId !== undefined) process.env.GITHUB_APP_ID = prevAppId;
+      }
     });
   });
 

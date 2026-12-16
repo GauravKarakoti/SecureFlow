@@ -39,7 +39,17 @@ vi.mock("next/server", () => {
 });
 
 import { NextRequest, NextResponse } from "next/server";
-import { TIERS, buildRateLimitHeaders, secondsUntilReset, withRateLimit } from "./rate-limit";
+import fs from "node:fs";
+import path from "node:path";
+import { parse as parseYaml } from "yaml";
+import {
+  TIERS,
+  attachRateLimitHeaders,
+  buildRateLimit429Headers,
+  buildRateLimitHeaders,
+  secondsUntilReset,
+  withRateLimit,
+} from "./rate-limit";
 
 function decision(overrides: Partial<RateLimitResult> = {}): RateLimitResult {
   return {
@@ -178,5 +188,66 @@ describe("withRateLimit", () => {
     expect(TIERS.AUTH.fallbackStrategy).toBe("fail-closed");
     expect(TIERS.STANDARD.fallbackStrategy).toBe("fail-open");
     expect(TIERS.ADMIN.fallbackStrategy).toBe("fail-closed");
+  });
+
+  it("clones response when headers are immutable so X-RateLimit-* headers are never dropped (#2650)", async () => {
+    checkRateLimitDetailed.mockResolvedValueOnce(decision());
+    const realImmutableHeaders = new Headers({ "Content-Type": "application/json" });
+    realImmutableHeaders.set = () => {
+      throw new TypeError("Headers are immutable");
+    };
+    const immutableResponse = {
+      status: 200,
+      statusText: "OK",
+      body: JSON.stringify({ ok: true }),
+      headers: realImmutableHeaders,
+    } as unknown as NextResponse;
+
+    const res: any = await withRateLimit(async () => immutableResponse, config)(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+    expect(res.headers.get("X-RateLimit-Limit")).toBe("50");
+    expect(res.headers.get("X-RateLimit-Remaining")).toBe("49");
+    expect(res.headers.get("X-RateLimit-Reset")).toBe("1800000000");
+  });
+
+  it("preserves stricter inner 429 headers rather than overwriting with outer tier headers", () => {
+    const inner429 = NextResponse.json(
+      { error: "Too Many Requests" },
+      {
+        status: 429,
+        headers: {
+          "X-RateLimit-Limit": "10",
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": "1800000010",
+          "Retry-After": "10",
+        },
+      },
+    );
+
+    const out: any = attachRateLimitHeaders(inner429 as unknown as Response, decision());
+    expect(out.headers.get("X-RateLimit-Limit")).toBe("10");
+    expect(out.headers.get("X-RateLimit-Remaining")).toBe("0");
+    expect(buildRateLimit429Headers(decision({ allowed: false, remaining: 0 }))).toMatchObject({
+      "X-RateLimit-Limit": "50",
+      "X-RateLimit-Remaining": "0",
+      "Retry-After": expect.any(String),
+    });
+  });
+
+  it("documents X-RateLimit-* and Retry-After headers in openapi.yaml (#2650)", () => {
+    const raw = fs.readFileSync(path.resolve(process.cwd(), "openapi.yaml"), "utf8");
+    const spec = parseYaml(raw);
+
+    expect(spec.components?.headers).toHaveProperty("X-RateLimit-Limit");
+    expect(spec.components?.headers).toHaveProperty("X-RateLimit-Remaining");
+    expect(spec.components?.headers).toHaveProperty("X-RateLimit-Reset");
+    expect(spec.components?.headers).toHaveProperty("Retry-After");
+
+    const tooManyRequests = spec.components?.responses?.TooManyRequests;
+    expect(tooManyRequests?.headers).toHaveProperty("Retry-After");
+    expect(tooManyRequests?.headers).toHaveProperty("X-RateLimit-Limit");
+    expect(tooManyRequests?.headers).toHaveProperty("X-RateLimit-Remaining");
+    expect(tooManyRequests?.headers).toHaveProperty("X-RateLimit-Reset");
   });
 });

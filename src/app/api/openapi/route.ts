@@ -1,13 +1,21 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { buildGeneratedOpenApiSpec } from "@/lib/validation/openapi-generator";
 
 export const dynamic = "force-dynamic";
 
 const SPEC_PATH = path.join(process.cwd(), "openapi.yaml");
 
-/** Serves openapi.yaml for /docs/api-playground. */
-export async function GET() {
+/** Serves openapi.yaml (or generated OpenAPI 3.1 JSON when ?format=json) for /docs/api-playground. */
+export async function GET(req?: NextRequest) {
+  if (req?.nextUrl?.searchParams?.get("format") === "json") {
+    return NextResponse.json(buildGeneratedOpenApiSpec(), {
+      status: 200,
+      headers: { "Cache-Control": "no-cache" },
+    });
+  }
+
   try {
     let spec = await readFile(SPEC_PATH, "utf8");
     // The spec is written in 3.0 syntax, so serve it as 3.0.3.

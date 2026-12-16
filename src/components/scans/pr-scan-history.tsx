@@ -8,6 +8,7 @@ import {
   formatStageDuration,
   type ScanStageTimings,
 } from "@/lib/scans/stage-timings";
+import { extractScanCacheStatus } from "@/lib/scans/cache-status";
 
 export interface PullRequestScanHistoryItem {
   id: string;
@@ -18,8 +19,10 @@ export interface PullRequestScanHistoryItem {
   riskScore?: number;
   findingsCount: number;
   isPartial?: boolean;
+  reusedFromCache?: boolean;
   stageTimings?: ScanStageTimings | null;
   gateConfig?: unknown;
+  hunkHashes?: unknown;
 }
 
 export interface PullRequestScanHistoryProps {
@@ -86,6 +89,15 @@ export function PullRequestScanHistory({ scans }: PullRequestScanHistoryProps) {
                       <span className="text-muted-foreground">
                         Findings: <strong>{scan.findingsCount}</strong>
                       </span>
+                      {extractScanCacheStatus(scan).reusedFromCache && (
+                        <Badge
+                          variant="outline"
+                          data-testid="scan-cached-badge"
+                          className="border-sky-500/40 text-sky-400 bg-sky-500/10"
+                        >
+                          Cached result
+                        </Badge>
+                      )}
                       {scan.archivedAt && (
                         <Badge
                           variant="outline"
