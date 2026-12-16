@@ -49,18 +49,28 @@ describe("cvss-epss-scorer (#2694)", () => {
   it("prioritizes VulnerabilityMatch arrays by composite exploitability score", () => {
     const matches: VulnerabilityMatch[] = [
       {
-        id: "CVE-2024-0001",
-        packageName: "pkg-a",
-        packageVersion: "1.0.0",
+        dependency: {
+          name: "pkg-a",
+          version: "1.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+        },
+        cveId: "CVE-2024-0001",
         severity: "HIGH",
-        summary: "High without EPSS",
+        description: "High without EPSS",
+        patchedVersion: null,
       },
       {
-        id: "CVE-2024-0002",
-        packageName: "pkg-b",
-        packageVersion: "2.0.0",
+        dependency: {
+          name: "pkg-b",
+          version: "2.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+        },
+        cveId: "CVE-2024-0002",
         severity: "HIGH",
-        summary: "High with KEV + EPSS",
+        description: "High with KEV + EPSS",
+        patchedVersion: null,
       },
     ];
 
@@ -69,7 +79,39 @@ describe("cvss-epss-scorer (#2694)", () => {
       "CVE-2024-0002": { cvssScore: 7.5, epssScore: 0.88, kevListed: true },
     });
 
-    expect(ranked.map((r) => r.id)).toEqual(["CVE-2024-0002", "CVE-2024-0001"]);
+    expect(ranked.map((r) => r.cveId)).toEqual(["CVE-2024-0002", "CVE-2024-0001"]);
     expect(ranked[0].exploitability.slaTier).toBe("P0_IMMEDIATE");
+  });
+
+  it("breaks tied exploitability scores by cveId without throwing", () => {
+    const matches: VulnerabilityMatch[] = [
+      {
+        dependency: {
+          name: "pkg-b",
+          version: "1.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+        },
+        cveId: "CVE-2026-0002",
+        severity: "HIGH",
+        description: "Tied high",
+        patchedVersion: null,
+      },
+      {
+        dependency: {
+          name: "pkg-a",
+          version: "1.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+        },
+        cveId: "CVE-2026-0001",
+        severity: "HIGH",
+        description: "Tied high",
+        patchedVersion: null,
+      },
+    ];
+
+    const ranked = prioritizeVulnerabilityMatches(matches);
+    expect(ranked.map((r) => r.cveId)).toEqual(["CVE-2026-0001", "CVE-2026-0002"]);
   });
 });

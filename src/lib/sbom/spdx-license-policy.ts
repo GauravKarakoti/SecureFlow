@@ -578,11 +578,7 @@ export function evaluateSbomDistributionCompatibility(
 ) {
   const matrix = evaluateDependenciesDistributionMatrix(dependencies, distributionModel);
   const profile: DistributionProfile =
-    distributionModel === "PROPRIETARY_BINARY" || distributionModel === "SAAS_HOSTED"
-      ? "proprietary"
-      : distributionModel === "OPEN_SOURCE_PERMISSIVE"
-        ? "permissive-oss"
-        : "copyleft-compatible";
+    distributionModel === "OPEN_SOURCE" ? "permissive-oss" : "proprietary";
   const compatibilityEvaluations = dependencies.map((dep) =>
     evaluateLicenseCompatibility(dep.license ?? "", profile),
   );

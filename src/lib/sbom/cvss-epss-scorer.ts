@@ -217,12 +217,11 @@ export function prioritizeVulnerabilityMatches(
   signalsById: Record<string, ExploitabilityInput> = {},
 ): ScoredVulnerabilityMatch[] {
   const scored: ScoredVulnerabilityMatch[] = matches.map((m) => {
-    const signal = signalsById[m.id] ?? {};
+    const signal = signalsById[m.cveId] ?? {};
     const fallbackScore =
       signal.cvssScore ??
-      (typeof m.cvssScore === "number"
-        ? m.cvssScore
-        : SEVERITY_FALLBACK_SCORE[String(m.severity).toUpperCase()] ?? 0);
+      SEVERITY_FALLBACK_SCORE[String(m.severity).toUpperCase()] ??
+      0;
     const exploitability = computeExploitabilityScore({
       cvssVector: signal.cvssVector,
       cvssScore: fallbackScore,
@@ -235,6 +234,6 @@ export function prioritizeVulnerabilityMatches(
   return scored.sort(
     (a, b) =>
       b.exploitability.compositeScore - a.exploitability.compositeScore ||
-      a.id.localeCompare(b.id),
+      a.cveId.localeCompare(b.cveId),
   );
 }
