@@ -141,5 +141,32 @@ describe("ScanDetailPage (/dashboard/scans/[id]) (#1923)", () => {
     expect(telemetryBox).toHaveTextContent("1,200");
     expect(telemetryBox).toHaveTextContent("350");
     expect(telemetryBox).toHaveTextContent("1,550");
+    expect(screen.queryByTestId("scan-cached-badge")).toBeNull();
+  });
+
+  it("displays Cached result badge when the scan record reused cached results (#2731)", async () => {
+    authMock.mockResolvedValueOnce({ user: { id: "user-123" } });
+    scanResultFindFirstMock.mockResolvedValueOnce({
+      id: "scan-cached",
+      headSha: "sha4444444",
+      createdAt: new Date("2026-12-14T10:00:00Z"),
+      reusedFromCache: true,
+      gateConfig: { reusedFromCache: true, cacheStatus: "reused from cache" },
+      riskScore: 0,
+      policyDecision: "PASS",
+      findings: [],
+      pullRequest: {
+        id: "pr-1",
+        prNumber: 99,
+        title: "Clean rebase",
+        repository: { id: "repo-1", fullName: "acme/api", userId: "user-123" },
+        scans: [{ id: "scan-cached", headSha: "sha4444444", createdAt: new Date(), findings: [] }],
+      },
+    });
+
+    const jsx = await ScanDetailPage({ params: Promise.resolve({ id: "scan-cached" }) });
+    render(jsx);
+
+    expect(screen.getByTestId("scan-cached-badge")).toHaveTextContent("Cached result");
   });
 });

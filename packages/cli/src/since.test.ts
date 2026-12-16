@@ -275,4 +275,92 @@ describe("--since REF CLI Integration Tests", () => {
       "❌ [SecureFlow] --since requires a git reference (e.g. --since origin/main)",
     );
   });
+
+  it("diffs against the merge base rather than ref tip when main has diverged (#2732)", () => {
+    tempBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-since-mergebase-"));
+    initGitRepo(tempBaseDir);
+
+    // Base commit shared by main and feature-branch
+    fs.writeFileSync(path.join(tempBaseDir, "shared.ts"), "export const v = 1;\n");
+    fs.writeFileSync(
+      path.join(tempBaseDir, "legacy.ts"),
+      'console.log("legacy", process.env.LEGACY_SECRET);\nexport const safe = 1;\n',
+    );
+    runGit(["add", "."], tempBaseDir);
+    runGit(["commit", "--no-verify", "-m", '"base commit"'], tempBaseDir);
+
+    // Create feature branch BEFORE main moves forward
+    runGit(["checkout", "-b", "feature-long-lived"], tempBaseDir);
+    fs.writeFileSync(path.join(tempBaseDir, "feature.ts"), "export const feat = true;\n");
+    // Modify only line 2 of legacy.ts cleanly without introducing any new secret on changed lines
+    fs.writeFileSync(
+      path.join(tempBaseDir, "legacy.ts"),
+      'console.log("legacy", process.env.LEGACY_SECRET);\nexport const safe = 2;\n',
+    );
+    runGit(["add", "."], tempBaseDir);
+    runGit(["commit", "--no-verify", "-m", '"feature work"'], tempBaseDir);
+
+    // Advance main with a new commit that only main has
+    runGit(["checkout", "main"], tempBaseDir);
+    fs.writeFileSync(
+      path.join(tempBaseDir, "main-only.ts"),
+      'console.log("main leak", process.env.MAIN_ONLY_SECRET);\n',
+    );
+    runGit(["add", "."], tempBaseDir);
+    runGit(["commit", "--no-verify", "-m", '"main advances"'], tempBaseDir);
+
+    // Return to feature branch and scan --since main
+    runGit(["checkout", "feature-long-lived"], tempBaseDir);
+    const res = runCli(["--since", "main", "--format", "json", "--no-cache"], tempBaseDir);
+
+    expect(res.status, res.stderr).toBe(0);
+    const parsed = JSON.parse(res.stdout) as Array<{ path: string; violations: unknown[] }>;
+    const scannedPaths = parsed.map((entry) => entry.path).sort();
+
+    // Must scan only files changed on feature-branch since merge-base, NOT main-only.ts from main tip
+    expect(scannedPaths).toEqual(["feature.ts", "legacy.ts"]);
+    expect(scannedPaths).not.toContain("main-only.ts");
+
+    // Pre-existing violation on unchanged line 1 of legacy.ts must NOT fail the branch diff scan
+    const legacyEntry = parsed.find((entry) => entry.path === "legacy.ts");
+    expect(legacyEntry?.violations).toEqual([]);
+  });
+
+  it("reports helpful error in a shallow clone when merge-base history is missing (#2732)", () => {
+    tempBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-since-shallow-mergebase-"));
+    const source = path.join(tempBaseDir, "source");
+    const clone = path.join(tempBaseDir, "clone");
+    initGitRepo(source);
+
+    fs.writeFileSync(path.join(source, "base.ts"), "export const a = 1;\n");
+    runGit(["add", "."], source);
+    runGit(["commit", "--no-verify", "-m", '"base"'], source);
+
+    runGit(["checkout", "-b", "feature"], source);
+    fs.writeFileSync(path.join(source, "feat.ts"), "export const f = 1;\n");
+    runGit(["add", "."], source);
+    runGit(["commit", "--no-verify", "-m", '"feat1"'], source);
+    fs.writeFileSync(path.join(source, "feat.ts"), "export const f = 2;\n");
+    runGit(["add", "."], source);
+    runGit(["commit", "--no-verify", "-m", '"feat2"'], source);
+
+    runGit(["checkout", "main"], source);
+    fs.writeFileSync(path.join(source, "main.ts"), "export const m = 1;\n");
+    runGit(["add", "."], source);
+    runGit(["commit", "--no-verify", "-m", '"main1"'], source);
+
+    // Depth-1 clone with both branches fetched at depth=1 drops their common ancestor
+    execFileSync(
+      "git",
+      ["clone", "--depth=1", "--no-single-branch", pathToFileURL(source).href, clone],
+      { stdio: "pipe" },
+    );
+    runGit(["checkout", "feature"], clone);
+    expect(runGit(["rev-parse", "--is-shallow-repository"], clone).trim()).toBe("true");
+
+    const res = runCli(["--since", "origin/main", "--no-cache"], clone);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toMatch(/shallow clone/i);
+    expect(res.stderr).toMatch(/fetch --unshallow|fetch/i);
+  });
 });

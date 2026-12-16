@@ -653,3 +653,13 @@ export function runCorsCookieSecurityRules(
 
   return findings;
 }
+
+import { analyzeCorsCookieHardening } from "./cors-cookie-hardening";
+export { analyzeCorsCookieHardening } from "./cors-cookie-hardening";
+
+export function runCorsCookieHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeCorsCookieHardening(files, repositoryId);
+}

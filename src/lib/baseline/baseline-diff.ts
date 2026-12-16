@@ -6,6 +6,22 @@
  * and enforcing configurable zero-regression PR gate policies.
  */
 
+import {
+  isolateBaselineRegressions,
+  resolveFindingIdentityKey,
+  type RegressionIsolationResult,
+  type SnapshotFinding,
+} from "./regression-isolator";
+
+export {
+  isolateBaselineRegressions,
+  resolveFindingIdentityKey,
+};
+export type {
+  RegressionIsolationResult,
+  SnapshotFinding,
+};
+
 export type BaselineSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 
 export type BaselineDiffStatus = "NEW" | "PERSISTENT" | "RESOLVED" | "SEVERITY_ESCALATED";
@@ -47,6 +63,7 @@ export interface BaselineDiffResult<T extends BaselineFindingLike = BaselineFind
   netDelta: number;
   verdict: BaselineGateVerdict;
   blockReasons: string[];
+  regressionIsolation?: RegressionIsolationResult<T>;
   summary: {
     baselineTotal: number;
     currentTotal: number;
@@ -192,6 +209,11 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
     );
   }
 
+  const regressionIsolation = isolateBaselineRegressions(
+    Array.from(currentMap.values()),
+    Array.from(baselineMap.values()),
+  );
+
   return {
     newFindings,
     persistentFindings,
@@ -200,6 +222,7 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
     netDelta,
     verdict: blockReasons.length > 0 ? "BLOCK" : "PASS",
     blockReasons,
+    regressionIsolation,
     summary: {
       // Totals describe logical findings after duplicate reconciliation.
       baselineTotal: baselineMap.size,

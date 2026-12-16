@@ -15,6 +15,7 @@ import {
   ASSIGNMENT_MIN_ENTROPY,
   type SecretFamily,
 } from "./secret-detector";
+import { detectWalletSecretsInLine } from "./wallet-secrets";
 import { parseUnifiedPatch, addedLines } from "./diff";
 import { computeDynamicFingerprint } from "./fingerprint";
 import { ignoreReasonFor, compileIgnorePatterns } from "./ignore-rules";
@@ -116,12 +117,50 @@ export function precheckFilePatch(
     const detectedInLine: string[] = [];
     let activeFinding: ScanFinding | null = null;
 
+    const walletMatches = detectWalletSecretsInLine(content, {
+      filename,
+      customPlaceholders,
+    });
+    for (const walletMatch of walletMatches) {
+      if (isPlaceholder(walletMatch.rawValue, customPlaceholders)) {
+        continue;
+      }
+      detectedInLine.push(walletMatch.rawValue);
+      if (!activeFinding) {
+        const redacted = redactSecret(walletMatch.rawValue);
+        const dynFp = computeDynamicFingerprint(repositoryId, filename, "Secret", redacted);
+        const detected = detectFileLanguage(filename, patch);
+
+        activeFinding = {
+          type: "Secret",
+          severity: walletMatch.severity,
+          confidence: "HIGH",
+          confidenceReason: `Deterministic pre-scan: ${walletMatch.familyName} pattern match.`,
+          description: `Deterministic pre-scan: ${walletMatch.familyName} detected on line ${line.number}.`,
+          fileLocation: filename,
+          codeSnippet: content,
+          lineStart: line.number,
+          lineEnd: line.number,
+          dynamicFingerprint: dynFp.fingerprint,
+          signatureVersion: dynFp.signatureVersion,
+          matchedSignatures: [walletMatch.familyId, "precheck-deterministic"],
+          isZeroDay: false,
+          language: detected.language,
+          ...(detected.framework ? { framework: detected.framework } : {}),
+        };
+      }
+    }
+
     for (const family of SECRET_FAMILIES) {
       family.pattern.lastIndex = 0;
       let match: RegExpExecArray | null;
 
       while ((match = family.pattern.exec(content)) !== null) {
         const rawSecret = family.extractValue ? family.extractValue(match) : match[0];
+
+        if (detectedInLine.includes(rawSecret)) {
+          continue;
+        }
 
         // Filter out obvious placeholders and documentation samples
         if (isPlaceholder(rawSecret, customPlaceholders)) {
@@ -235,4 +274,16 @@ export function mergePrecheckWithLlmFindings(
   }
 
   return merged;
+}
+
+import { analyzeDiffTaintFlows } from "./taint-precheck";
+export { analyzeDiffTaintFlows } from "./taint-precheck";
+
+export function runComprehensivePrecheck(
+  files: FileChange[],
+  options: PrecheckOptions = {},
+): ScanFinding[] {
+  const secretFindings = runDeterministicPrecheck(files, options);
+  const taintFindings = analyzeDiffTaintFlows(files, options.repositoryId);
+  return mergePrecheckWithLlmFindings(secretFindings, taintFindings);
 }

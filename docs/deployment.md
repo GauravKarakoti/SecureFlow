@@ -273,6 +273,22 @@ To resolve this, SecureFlow natively supports the `<NAME>_FILE` pattern across a
 - **Strict Mutual Exclusivity**: If both `<NAME>` and `<NAME>_FILE` are set, startup immediately terminates with an error identifying both variables. Neither variable's value is ever leaked in error messages or logs.
 - **Readability & Permissions**: Missing, directory, or unreadable secret paths fail fast with a descriptive error.
 
+### Docker Compose Self-Hosting Resilience, Limits & Redis Persistence (#2646)
+
+For self-hosted deployments using [`docker-compose.yml`](../docker-compose.yml):
+
+- **Restart Policy**: `db`, `redis`, and `app` set `restart: unless-stopped` so containers come back automatically after host reboots or crashes (`migrate` keeps `restart: "no"` as a one-shot migration job).
+- **Redis Persistence**: `redis` mounts `redis_data:/data` and runs `redis-server --appendonly yes --appendfsync everysec --maxmemory ${REDIS_MAXMEMORY:-192mb} --maxmemory-policy noeviction`. Append-Only File (AOF) persistence ensures queued BullMQ work survives restarts, `everysec` fsync balances durability and latency, and `noeviction` avoids dropping pending jobs under memory pressure.
+- **Environment-Overridable Memory Limits**: Defaults can be tuned per host without editing `docker-compose.yml`:
+  - `APP_MEMORY_LIMIT` (default `1g`)
+  - `DB_MEMORY_LIMIT` (default `512m`)
+  - `MIGRATE_MEMORY_LIMIT` (default `512m`)
+  - `REDIS_MEMORY_LIMIT` (default `256m`)
+  - `REDIS_MAXMEMORY` (default `192mb` — sized below `REDIS_MEMORY_LIMIT` so AOF rewrites stay within the container limit)
+- **Clean Checkout Startup**: `app` marks `.env` as optional (`required: false`) so `docker compose up` succeeds immediately from a clean checkout without failing on a missing `.env` file.
+
+---
+
 ### Docker Compose Secrets Example
 
 ```yaml
