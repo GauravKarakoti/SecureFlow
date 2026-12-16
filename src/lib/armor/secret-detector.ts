@@ -11,6 +11,7 @@ import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "./scanner";
 import { verifySecretCandidate } from "./secret-verifier";
 import { decodeTextBuffer, splitDecodedTextIntoLines, stripUtf8Bom } from "./text-encoding";
+import { detectWalletSecretsInLine, maskWalletSecretValue } from "./wallet-secrets";
 
 export interface SecretFamily {
   id: string;
@@ -76,6 +77,9 @@ export function isPlaceholder(val: string, customPlaceholders: string[] = []): b
 export function maskSecretValue(secret: string): string {
   if (secret.startsWith("-----BEGIN")) {
     return "-----BEGIN PRIVATE KEY [MASKED]-----";
+  }
+  if (secret.includes(" ")) {
+    return maskWalletSecretValue(secret);
   }
   if (secret.startsWith("github_pat_")) {
     return `github_pat_${secret.slice(11, 14)}...${secret.slice(-4)}`;
@@ -179,12 +183,49 @@ export function detectSecretsInAddedLines(
     const detectedSecretsInLine: string[] = [];
     let lineFinding: ScanFinding | null = null;
 
+    const walletMatches = detectWalletSecretsInLine(content, {
+      filename,
+      customPlaceholders,
+    });
+    for (const walletMatch of walletMatches) {
+      if (isPlaceholder(walletMatch.rawValue, customPlaceholders)) {
+        continue;
+      }
+      detectedSecretsInLine.push(walletMatch.rawValue);
+      if (!lineFinding) {
+        const dynFp = computeDynamicFingerprint(
+          repositoryId,
+          filename,
+          "Secret",
+          maskSecretValue(walletMatch.rawValue),
+        );
+
+        lineFinding = {
+          type: "Secret",
+          severity: walletMatch.severity,
+          description: `Deterministic detection: ${walletMatch.familyName} leaked in added line.`,
+          fileLocation: filename,
+          codeSnippet: content,
+          lineStart: line.number,
+          lineEnd: line.number,
+          dynamicFingerprint: dynFp.fingerprint,
+          signatureVersion: dynFp.signatureVersion,
+          matchedSignatures: [walletMatch.familyId],
+          isZeroDay: false,
+        };
+      }
+    }
+
     for (const family of SECRET_FAMILIES) {
       family.pattern.lastIndex = 0;
       let match: RegExpExecArray | null;
 
       while ((match = family.pattern.exec(content)) !== null) {
         const rawSecret = family.extractValue ? family.extractValue(match) : match[0];
+
+        if (detectedSecretsInLine.includes(rawSecret)) {
+          continue;
+        }
 
         if (isPlaceholder(rawSecret, customPlaceholders)) {
           continue;

@@ -120,6 +120,8 @@ export interface CachePolicyInput {
   id?: string;
   name?: string;
   severity?: string;
+  isActive?: boolean;
+  enabled?: boolean;
   [key: string]: unknown;
 }
 
@@ -135,8 +137,16 @@ export interface ComputeScanCacheHashInput {
   detectorRevision?: string;
 }
 
+function isPolicyEnabled(policy: CachePolicyInput | null | undefined): boolean {
+  if (!policy || typeof policy !== "object") return false;
+  return policy.isActive !== false && policy.enabled !== false;
+}
+
 function normalizePoliciesForHash(activePolicies: readonly CachePolicyInput[] = []): string[] {
-  return activePolicies.map((policy) => JSON.stringify(canonical(policy))).sort();
+  return activePolicies
+    .filter((policy) => isPolicyEnabled(policy))
+    .map((policy) => JSON.stringify(canonical(policy)))
+    .sort();
 }
 
 /**

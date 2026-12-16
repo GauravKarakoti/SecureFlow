@@ -505,3 +505,19 @@ export function parseMaxCommitsArg(argv: readonly string[]): number | undefined 
   }
   return num;
 }
+
+/**
+ * Parse `--junit-group-by <file|policy>` or `--junit-group-by=<file|policy>`, defaulting to `"file"`.
+ */
+export function parseJunitGroupByArg(argv: readonly string[]): "file" | "policy" {
+  const raw = optionValue(argv, ["--junit-group-by"]);
+  if (raw === undefined) return "file";
+  if (raw === null || raw.trim().length === 0) {
+    throw new CliUsageError("--junit-group-by requires a value (expected one of: file, policy)");
+  }
+  const value = raw.trim().toLowerCase();
+  if (value !== "file" && value !== "policy") {
+    throw new CliUsageError(`Unknown --junit-group-by "${raw}" (expected one of: file, policy)`);
+  }
+  return value;
+}

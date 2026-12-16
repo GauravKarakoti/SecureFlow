@@ -256,6 +256,8 @@ export interface ScanFilesInPoolOptions {
   readStagedContent?: ((filePath: string) => string | null) | undefined;
   getStagedDiffLineNumbers?:
     ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined;
+  getSinceDiffLineNumbers?:
+    ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined;
   onProgress?: ((current: number, total: number, filePath: string) => void) | undefined;
   onNotice?: ((message: string) => void) | undefined;
   onError?: ((filePath: string, error: Error) => void) | undefined;
@@ -273,6 +275,57 @@ export interface ScanFilesInPoolResult {
   violationCount: number;
   baselineSuppressedCount: number;
   fileTimings: Map<string, { elapsedMs: number; cached: boolean }>;
+}
+
+function applyStagedDiffFilter(
+  result: FileScanResult,
+  filePath: string,
+  repoRoot: string | undefined,
+  getStagedDiffLineNumbers:
+    ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined,
+): FileScanResult {
+  if (!getStagedDiffLineNumbers) {
+    return result;
+  }
+  const diffLines = getStagedDiffLineNumbers(filePath, repoRoot);
+  if (!diffLines || diffLines.size === 0) {
+    return result;
+  }
+  return {
+    ...result,
+    violations: result.violations.filter((v) => diffLines.has(v.line)),
+    ...(result.suppressedViolations
+      ? {
+          suppressedViolations: result.suppressedViolations.filter((v) => diffLines.has(v.line)),
+        }
+      : {}),
+  };
+}
+
+function applyDiffLineFilter(
+  result: FileScanResult,
+  filePath: string,
+  repoRoot: string | undefined,
+  getDiffLineNumbers:
+    ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined,
+  requireNonEmptyLines: boolean,
+): FileScanResult {
+  if (!getDiffLineNumbers) {
+    return result;
+  }
+  const diffLines = getDiffLineNumbers(filePath, repoRoot);
+  if (!diffLines || (requireNonEmptyLines && diffLines.size === 0)) {
+    return result;
+  }
+  return {
+    ...result,
+    violations: result.violations.filter((v) => diffLines.has(v.line)),
+    ...(result.suppressedViolations
+      ? {
+          suppressedViolations: result.suppressedViolations.filter((v) => diffLines.has(v.line)),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -297,10 +350,19 @@ export async function scanFilesInPool(
     loadedBaseline,
     readStagedContent,
     getStagedDiffLineNumbers,
+    getSinceDiffLineNumbers,
     onProgress,
     onNotice,
     onError,
   } = options;
+
+  const scanOptions: ScanFileOptions | undefined = Array.isArray(optionsOrCustomRules)
+    ? { customRules: optionsOrCustomRules }
+    : optionsOrCustomRules;
+  const effectiveCustomRules = scanOptions?.customRules;
+  const ignoreSuppressions = Boolean(scanOptions?.ignoreSuppressions);
+  const evaluationNow = scanOptions?.now;
+  const bypassCache = Boolean(noCache || ignoreSuppressions);
 
   const total = filesToScan.length;
   const ownsPool = !options.pool;
@@ -318,6 +380,16 @@ export async function scanFilesInPool(
     elapsedMs: number;
     baselineSuppressed: number;
   }
+
+  const filterResultToDiffLines = (filePath: string, result: FileScanResult): FileScanResult => {
+    if (isStagedMode) {
+      return applyDiffLineFilter(result, filePath, repoRoot, getStagedDiffLineNumbers, true);
+    }
+    if (isSinceMode) {
+      return applyDiffLineFilter(result, filePath, repoRoot, getSinceDiffLineNumbers, false);
+    }
+    return result;
+  };
 
   // Pre-allocate slots to maintain deterministic input order
   const slots: ProcessedSlot[] = new Array(total);
@@ -424,8 +496,18 @@ export async function scanFilesInPool(
       return;
     }
 
-    // 2. Cache lookup
-    const cached = !noCache ? getCacheEntry({ filePath, content, cacheDir: customCacheDir }) : null;
+    // 2. Cache lookup (bypass when --no-cache or --ignore-suppressions, and validate custom rules / ignores / expiry)
+    const cached = !bypassCache
+      ? getCacheEntry({
+          filePath,
+          content,
+          cacheDir: customCacheDir,
+          ignoreSuppressions,
+          now: evaluationNow,
+          customRules: effectiveCustomRules,
+          customIgnores,
+        })
+      : null;
 
     if (cached) {
       const elapsedMs = performance.now() - startFileTime;
@@ -434,16 +516,9 @@ export async function scanFilesInPool(
         path: filePath,
       };
 
-      if (isStagedMode && getStagedDiffLineNumbers) {
-        const diffLines = getStagedDiffLineNumbers(filePath, repoRoot);
-        if (diffLines && diffLines.size > 0) {
-          result.violations = result.violations.filter((v) => diffLines.has(v.line));
-        }
-      }
-
-      let effectiveResult = result;
+      let effectiveResult = filterResultToDiffLines(filePath, result);
       if (loadedBaseline) {
-        const filtered = filterResultsWithBaseline([result], loadedBaseline);
+        const filtered = filterResultsWithBaseline([effectiveResult], loadedBaseline);
         effectiveResult = filtered.results[0]!;
         baselineSuppressed = filtered.suppressedCount;
       }
@@ -476,17 +551,7 @@ export async function scanFilesInPool(
       const rawResult = await pool.runTask(task);
 
       const elapsedMs = performance.now() - startFileTime;
-      let effectiveResult = rawResult;
-
-      if (isStagedMode && getStagedDiffLineNumbers) {
-        const diffLines = getStagedDiffLineNumbers(filePath, repoRoot);
-        if (diffLines && diffLines.size > 0) {
-          effectiveResult = {
-            ...effectiveResult,
-            violations: effectiveResult.violations.filter((v) => diffLines.has(v.line)),
-          };
-        }
-      }
+      let effectiveResult = filterResultToDiffLines(filePath, rawResult);
 
       if (loadedBaseline) {
         const filtered = filterResultsWithBaseline([effectiveResult], loadedBaseline);

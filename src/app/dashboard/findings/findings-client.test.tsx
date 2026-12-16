@@ -2,12 +2,20 @@
  * @vitest-environment jsdom
  */
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import React from "react";
+import { getUserFindings } from "@/lib/actions/findings";
 import FindingsClient from "./findings-client";
 
 let currentParams = new URLSearchParams();
+
+vi.mock("@/lib/actions/findings", () => ({ getUserFindings: vi.fn() }));
+
+afterEach(() => {
+  currentParams = new URLSearchParams();
+  vi.mocked(getUserFindings).mockReset();
+});
 
 // Mock Next.js app router hooks
 vi.mock("next/navigation", () => ({
@@ -337,6 +345,83 @@ describe("FindingsClient Component (#633)", () => {
     expect(skeletonRows.length).toBeGreaterThan(0);
   });
 
+  it.each([
+    ["from=2026-11-01", { from: "2026-11-01" }],
+    ["to=2026-11-30", { to: "2026-11-30" }],
+    ["assignee=assigned_to_me", { assignee: "me" }],
+    ["expiring=true", { expiring: "14d" }],
+    ["source=post-merge", { source: "post_merge" }],
+    ["tab=prs", { tab: "prs" }],
+    ["tag=baseline", { tag: "BASELINE" }],
+    ["path=src%2Fapi", { pathPrefix: "src/api" }],
+    ["pathPrefix=src%2Fapi", { pathPrefix: "src/api" }],
+  ])("preserves %s when loading more findings", async (query, expectedFilter) => {
+    currentParams = new URLSearchParams(query);
+    vi.mocked(getUserFindings).mockResolvedValueOnce({
+      ...defaultProps,
+      findings: [],
+      nextCursor: null,
+    });
+    render(<FindingsClient {...defaultProps} nextCursor="next-page" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more findings" }));
+
+    expect(getUserFindings).toHaveBeenCalledWith(expect.objectContaining(expectedFilter));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Load more findings" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("keeps combined filters while appending findings and advancing the forward cursor", async () => {
+    currentParams = new URLSearchParams(
+      "q=+token+&severity=critical,high&severity=medium&type=secret&type=vulnerability" +
+        "&status=open,resolved&repo=repo-1&sort=oldest&from=2026-11-30&to=2026-11-01" +
+        "&assignee=unassigned&expiring=14&source=post-merge&tab=post-merge&tag=post_merge" +
+        "&path=src%2Fauth&cursor=url-cursor&dir=prev&page=4&pageSize=100&limit=25",
+    );
+    const lastFinding = { ...mockFindings[1], id: "f-3", fileLocation: "src/auth/session.ts" };
+    vi.mocked(getUserFindings)
+      .mockResolvedValueOnce({ ...defaultProps, findings: [mockFindings[1]], nextCursor: "page-3" })
+      .mockResolvedValueOnce({ ...defaultProps, findings: [lastFinding], nextCursor: null });
+    render(<FindingsClient {...defaultProps} findings={[mockFindings[0]]} nextCursor="page-2" />);
+
+    const expectedQuery = {
+      page: 1,
+      pageSize: 50,
+      cursorDir: "next",
+      search: "token",
+      severity: ["CRITICAL", "HIGH", "MEDIUM"],
+      type: ["SECRET", "VULNERABILITY"],
+      status: ["OPEN", "RESOLVED"],
+      repositoryId: "repo-1",
+      sort: "oldest",
+      from: "2026-11-01",
+      to: "2026-11-30",
+      assignee: "unassigned",
+      expiring: "14d",
+      source: "post_merge",
+      tab: "post-merge",
+      tag: "POST_MERGE",
+      pathPrefix: "src/auth",
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Load more findings" }));
+    expect(await screen.findByText("src/auth/token.ts")).toBeInTheDocument();
+    expect(getUserFindings).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ ...expectedQuery, cursor: "page-2" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more findings" }));
+    expect(await screen.findByText("src/auth/session.ts")).toBeInTheDocument();
+    expect(getUserFindings).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ ...expectedQuery, cursor: "page-3" }),
+    );
+    expect(screen.getByText("src/config/keys.ts")).toBeInTheDocument();
+    expect(screen.getByText("src/auth/token.ts")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more findings" })).not.toBeInTheDocument();
+  });
+
   it("copies plain-text finding summary from finding card without code snippet by default (#2589)", async () => {
     const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -370,5 +455,60 @@ describe("FindingsClient Component (#633)", () => {
         delete (navigator as { clipboard?: unknown }).clipboard;
       }
     }
+  });
+
+  it("renders CWE and OWASP category badges with links to official documentation (#2655)", () => {
+    render(
+      <FindingsClient
+        {...defaultProps}
+        findings={[
+          {
+            ...mockFindings[0],
+            cwe: "CWE-89",
+            owaspCategory: "A03:2021",
+          },
+        ]}
+        total={1}
+      />,
+    );
+
+    const cweBadge = screen.getByTestId("cwe-badge");
+    expect(cweBadge).toHaveTextContent("CWE-89");
+    expect(screen.getByRole("link", { name: /view definition for cwe-89/i })).toHaveAttribute(
+      "href",
+      "https://cwe.mitre.org/data/definitions/89.html",
+    );
+
+    const owaspBadge = screen.getByTestId("owasp-badge");
+    expect(owaspBadge).toHaveTextContent("A03:2021");
+    expect(screen.getByRole("link", { name: /view owasp category a03:2021/i })).toHaveAttribute(
+      "href",
+      "https://owasp.org/Top10/A03_2021-Injection/",
+    );
+  });
+
+  it("renders confidence badges with normalized fallback to MEDIUM in Findings table (#2656)", () => {
+    render(
+      <FindingsClient
+        {...defaultProps}
+        findings={[
+          {
+            ...mockFindings[0],
+            confidence: "HIGH",
+            confidenceReason: "Confirmed active API credential",
+          },
+          {
+            ...mockFindings[1],
+            // omit confidence to test MEDIUM default
+          },
+        ]}
+      />,
+    );
+
+    const badges = screen.getAllByTestId("finding-confidence");
+    expect(badges).toHaveLength(2);
+    expect(badges[0]).toHaveTextContent("HIGH confidence");
+    expect(badges[0]).toHaveAttribute("title", "HIGH confidence: Confirmed active API credential");
+    expect(badges[1]).toHaveTextContent("MEDIUM confidence");
   });
 });
