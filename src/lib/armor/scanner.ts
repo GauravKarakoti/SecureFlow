@@ -1216,6 +1216,13 @@ export {
 } from "@/lib/rules/workflow-rules";
 export { runIacSecurityRules, scanIacFile, isIacFile, IAC_RULE_IDS } from "@/lib/rules/iac-rules";
 export {
+  runAzureIacRules,
+  scanFileWithAzureIacRules,
+  scanSourceForAzureIac,
+  classifyAzureTemplateFormat,
+  AZURE_IAC_RULE_IDS,
+} from "@/lib/rules/azure-iac-rules";
+export {
   runLicenseSecurityRules,
   scanFileWithLicenseRules,
   LICENSE_RULE_IDS,
