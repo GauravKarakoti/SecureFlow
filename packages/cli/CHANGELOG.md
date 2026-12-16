@@ -1,5 +1,23 @@
 # secureflow-cli
 
+## 3.32.0
+
+### Minor Changes
+
+- 12fb5a8: Add deterministic Ansible playbook and Serverless Framework rules detecting unencrypted secrets outside Ansible Vault, missing `no_log`, disabled TLS certificate validation, wildcard IAM statements, and hardcoded Serverless `environment` secrets with `.secureflow.json` per-rule disable support (#2848).
+- 9ea6aa9: feat(audit): add Merkle-tree audit log checkpoint signer and O(log N) inclusion-proof verifier (#2814)
+- 3dda441: feat(auth): add concurrent-session cap and device-fingerprint anomaly revocation guard (#2815)
+- a8315b5: Add deterministic Azure Bicep and ARM JSON IaC security rules flagging public blob access, HTTP endpoints, missing/weak TLS versions, and unencrypted secret parameters while ignoring `@secure()` / `securestring` parameters and skipping malformed templates (#2847).
+- 6246486: feat(compliance): add CycloneDX 1.5 VEX statement exporter and OpenVEX converter (#2816)
+- 93d00ba: Add deterministic frontend security rules flagging auth tokens written to `localStorage`/`sessionStorage`, wildcard or origin-unchecked `postMessage` usage, and external `target="_blank"` links missing `rel="noopener"` with remediation examples (#2851).
+- a590006: Add deterministic mobile config security rules parsing Firebase JSON, iOS `.plist`, Android `strings.xml`, and `gradle.properties` to flag service-account credentials and signing passwords (`HIGH`) separately from public client identifiers (`INFO`) while skipping malformed files (#2849).
+- c732fde: Add severity-filtered, secret-masked Slack Block Kit and Discord Embed payload formatter in `src/lib/notifications/` with >10 finding overflow truncation and wire it into dispatch preparation (#2875).
+- 8e3ae71: Detect added git submodules, changed submodule URLs, embedded credentials (`HIGH`), non-HTTPS URLs, untrusted hosts, and modified gitlink entries (`160000`) with configurable host allowlists in `.secureflow.json` (#2846).
+- ed837b7: feat(triage): add CODEOWNERS glob parser and automatic finding assignee router (#2817)
+- 2c7a333: Detect UTF-8 with BOM and UTF-16LE/BE files (via BOM and null-byte heuristics), decode them cleanly with exact line numbers before scanning, and continue skipping true binary files (#2850).
+- b8e1037: Detect 12- and 24-word BIP-39 recovery phrases, Bitcoin WIF private keys, and Ethereum private keys with cryptographic/scalar validation, masking, and configurable allowlisting (#2852).
+- b07d869: feat(webhooks): add DLQ exponential-backoff redelivery coordinator with circuit-breaker half-open probing (#2813)
+
 ## 3.31.0
 
 ### Minor Changes
