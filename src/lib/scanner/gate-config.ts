@@ -315,6 +315,8 @@ export interface GateConfig {
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
   jwtMaxExpirySeconds?: number;
+  /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
+  ansibleServerlessRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -1461,6 +1463,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #2848: rules.ansible / rules.serverless / rules.ansibleServerless configuration
+  let ansibleServerlessRulesEnabled: boolean | undefined = undefined;
+  const rawAnsibleServerless =
+    rawRulesObj?.ansibleServerless ?? rawRulesObj?.ansible ?? rawRulesObj?.serverless;
+  if (typeof rawAnsibleServerless === "boolean") {
+    ansibleServerlessRulesEnabled = rawAnsibleServerless;
+  } else if (
+    rawAnsibleServerless &&
+    typeof rawAnsibleServerless === "object" &&
+    !Array.isArray(rawAnsibleServerless)
+  ) {
+    const asObj = rawAnsibleServerless as Record<string, unknown>;
+    if (typeof asObj.enabled === "boolean") {
+      ansibleServerlessRulesEnabled = asObj.enabled;
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1585,6 +1604,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawJwt as Record<string, unknown>).disabledRules);
   }
 
+  if (
+    typeof rawAnsibleServerless === "object" &&
+    rawAnsibleServerless !== null &&
+    !Array.isArray(rawAnsibleServerless)
+  ) {
+    collectRules((rawAnsibleServerless as Record<string, unknown>).disabled);
+    collectRules((rawAnsibleServerless as Record<string, unknown>).disabledRules);
+  }
+
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
       if (
@@ -1617,7 +1645,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "pathTraversalRules" &&
         key !== "zipSlip" &&
         key !== "jwt" &&
-        key !== "jwtRules"
+        key !== "jwtRules" &&
+        key !== "ansible" &&
+        key !== "serverless" &&
+        key !== "ansibleServerless"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1828,6 +1859,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
+    ...(ansibleServerlessRulesEnabled !== undefined ? { ansibleServerlessRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -2215,6 +2247,27 @@ export function resolveJwtRuleOptions(config?: GateConfig | null): {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
     maxExpirySeconds,
+  };
+}
+
+/**
+ * Resolves options for deterministic Ansible & Serverless security rules from `.secureflow.json` (#2848).
+ */
+export function resolveAnsibleServerlessRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isDisabled =
+    config.ansibleServerlessRulesEnabled === false ||
+    disabled.includes("ansible-serverless") ||
+    disabled.includes("ansibleServerless");
+  return {
+    enabled: !isDisabled,
+    disabledRules: disabled,
   };
 }
 
