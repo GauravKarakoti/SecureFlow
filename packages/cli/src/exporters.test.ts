@@ -911,7 +911,7 @@ describe("--severity and --fail-on combined", () => {
         policies: ["console-secret-logging", "no-eval"],
       });
       const goldenPath = path.resolve(__dirname, "__fixtures__/junit-report.golden.xml");
-      const expected = fs.readFileSync(goldenPath, "utf-8");
+      const expected = fs.readFileSync(goldenPath, "utf-8").replace(/\r\n/g, "\n");
 
       expect(actual).toBe(expected);
       expect(validateJunitXml(actual)).toEqual({ valid: true, errors: [] });

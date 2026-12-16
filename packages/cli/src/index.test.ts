@@ -61,9 +61,10 @@ const m = vi.hoisted(() => ({
   parseVerbosityArg: vi.fn(),
   parseQuietArg: vi.fn(),
   parseVerboseArg: vi.fn(),
-  parseConcurrencyArg: vi.fn(() => 4),
+  parseConcurrencyArg: vi.fn(() => 1),
   parseHistoryArg: vi.fn(() => false),
   parseMaxCommitsArg: vi.fn<(_argv?: readonly string[]) => number | undefined>(() => undefined),
+  parseJunitGroupByArg: vi.fn<(_argv?: readonly string[]) => "file" | "policy">(() => "file"),
   scanGitHistory: vi.fn(),
   formatHistoryReport: vi.fn(),
   discoverWorkspaceFiles: vi.fn(),
@@ -163,6 +164,7 @@ vi.mock("./lib/output-args.js", () => ({
   parseConcurrencyArg: m.parseConcurrencyArg,
   parseHistoryArg: m.parseHistoryArg,
   parseMaxCommitsArg: m.parseMaxCommitsArg,
+  parseJunitGroupByArg: m.parseJunitGroupByArg,
 }));
 vi.mock("./history.js", () => ({
   DEFAULT_MAX_COMMITS: 500,
@@ -248,9 +250,10 @@ beforeEach(() => {
   m.parseNoCacheArg.mockReturnValue(false);
   m.parseCacheClearArg.mockReturnValue(false);
   m.parseCacheDirArg.mockReturnValue(undefined);
-  m.parseConcurrencyArg.mockReturnValue(4);
+  m.parseConcurrencyArg.mockReturnValue(1);
   m.parseHistoryArg.mockReturnValue(false);
   m.parseMaxCommitsArg.mockReturnValue(undefined);
+  m.parseJunitGroupByArg.mockReturnValue("file");
   m.parseVerbosityArg.mockImplementation((argv: readonly string[] = process.argv) => {
     let q = false;
     let v = false;
@@ -663,8 +666,12 @@ describe("validate command (#1898)", () => {
   it("exits with code 0 when all configuration files are valid", async () => {
     const existsSpy = vi.spyOn(fs, "existsSync").mockReturnValue(true);
     const readSpy = vi.spyOn(fs, "readFileSync").mockImplementation((p: any) => {
-      if (String(p).endsWith(".json")) {
+      const filePath = String(p);
+      if (filePath.endsWith(".json")) {
         return JSON.stringify({ gate: { blockOn: "HIGH" } });
+      }
+      if (filePath.endsWith(".yml") || filePath.endsWith(".yaml")) {
+        return 'version: 1\nminSeverity: HIGH\nignore:\n  - "node_modules/**"\n';
       }
       return "[paths]\nnode_modules/**\n";
     });
@@ -704,6 +711,7 @@ describe("--since flag (#1760)", () => {
     m.getRepoRoot.mockReturnValue("/repo");
 
     const existsSpy = vi.spyOn(fs, "existsSync").mockReturnValue(true);
+    const statSpy = vi.spyOn(fs, "statSync").mockReturnValue({ size: 12 } as fs.Stats);
     const readSpy = vi.spyOn(fs, "readFileSync").mockReturnValue("const x = 1;" as never);
 
     const code = await runCli("--since", "origin/main");
@@ -716,6 +724,7 @@ describe("--since flag (#1760)", () => {
     );
 
     existsSpy.mockRestore();
+    statSpy.mockRestore();
     readSpy.mockRestore();
   });
 

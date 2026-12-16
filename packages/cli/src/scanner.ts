@@ -545,7 +545,21 @@ export function scanFile(
     }
   }
   // QNX buildfiles, toolchain scripts and CI jobs (#2212)
-  rawViolations.push(...scanQnxBuildFile(path, content));
+  const qnxBuildViolations = scanQnxBuildFile(path, content);
+  for (const qv of qnxBuildViolations) {
+    // Prefer domain-specific QNX-SECRET-002 over generic hardcoded-private-key on the same line
+    if (qv.ruleId === "QNX-SECRET-002") {
+      for (let i = rawViolations.length - 1; i >= 0; i--) {
+        if (
+          rawViolations[i]?.line === qv.line &&
+          rawViolations[i]?.ruleId === "hardcoded-private-key"
+        ) {
+          rawViolations.splice(i, 1);
+        }
+      }
+    }
+    rawViolations.push(qv);
+  }
   // CI workflow security rules (#2002)
   if (isWorkflowFile(path)) {
     rawViolations.push(...scanWorkflowFile(path, content));
