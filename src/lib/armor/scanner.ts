@@ -34,6 +34,7 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { logger } from "@/lib/logger";
@@ -674,6 +675,8 @@ export class ArmorIQScanner {
     const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
     // Deterministic JWT misuse detection rules (#2134).
     const jwtFindings = runJwtSecurityRules(files, { repositoryId });
+    // Deterministic Ansible & Serverless security rules (#2848).
+    const ansibleServerlessFindings = runAnsibleServerlessRules(files, { repositoryId });
     // Deterministic mobile config rules (#2849).
     const mobileConfigFindings = runMobileConfigRules(files, { repositoryId });
     // Deterministic frontend storage/postMessage/noopener rules (#2851).
@@ -693,6 +696,7 @@ export class ArmorIQScanner {
       ...redosFindings,
       ...pathTraversalFindings,
       ...jwtFindings,
+      ...ansibleServerlessFindings,
       ...mobileConfigFindings,
       ...frontendFindings,
     ];
@@ -1452,6 +1456,12 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  runAnsibleServerlessRules,
+  scanFileWithAnsibleServerlessRules,
+  scanSourceForAnsibleAndServerless,
+  ANSIBLE_SERVERLESS_RULE_IDS,
+} from "@/lib/rules/ansible-serverless-rules";
 export {
   runMobileConfigRules,
   scanFileWithMobileConfigRules,

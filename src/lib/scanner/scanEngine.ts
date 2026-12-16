@@ -71,6 +71,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import {
@@ -87,6 +88,7 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveAnsibleServerlessRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -1425,6 +1427,31 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic Ansible & Serverless security rules are present (#2848)
+  const ansibleServerlessOptions = resolveAnsibleServerlessRuleOptions(repositoryGateConfig);
+  const ansibleServerlessFindings = runAnsibleServerlessRules(fileChanges, {
+    repositoryId,
+    enabled: ansibleServerlessOptions.enabled,
+    disabledRules: ansibleServerlessOptions.disabledRules,
+  });
+  for (const asf of ansibleServerlessFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === asf.fileLocation && f.lineStart === asf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === asf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === asf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        asf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = asf;
+    } else {
+      allFindings.push(asf);
     }
   }
 
