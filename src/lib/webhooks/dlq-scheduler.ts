@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DeadLetterEntry } from "./dlq";
+import { evaluateEndpointCircuitGate } from "./dlq-probe-coordinator";
 
 export type DlqScheduleAction = "SCHEDULE_RETRY" | "QUARANTINE_POISON" | "TRIP_ENDPOINT_CIRCUIT";
 
@@ -50,6 +51,7 @@ export function scheduleDlqRedelivery(
     maxAttempts?: number;
     consecutiveEndpointFailures?: number;
     circuitTripThreshold?: number;
+    endpointUrl?: string;
     nowMs?: number;
   } = {},
 ): DlqScheduleDecision {
@@ -82,8 +84,13 @@ export function scheduleDlqRedelivery(
     };
   }
 
+  const circuitGate = options.endpointUrl
+    ? evaluateEndpointCircuitGate(options.endpointUrl)
+    : null;
+
   if (
     entry.circuitBroken ||
+    (circuitGate && !circuitGate.allowDelivery) ||
     (typeof options.consecutiveEndpointFailures === "number" &&
       options.consecutiveEndpointFailures >= circuitThreshold)
   ) {
@@ -94,7 +101,10 @@ export function scheduleDlqRedelivery(
       delayMs: 0,
       nextRetryAtIso: null,
       remainingRetries,
-      reason: `Endpoint circuit tripped after ${options.consecutiveEndpointFailures ?? circuitThreshold} consecutive failures`,
+      reason:
+        circuitGate && !circuitGate.allowDelivery
+          ? circuitGate.reason
+          : `Endpoint circuit tripped after ${options.consecutiveEndpointFailures ?? circuitThreshold} consecutive failures`,
     };
   }
 
@@ -110,6 +120,8 @@ export function scheduleDlqRedelivery(
     delayMs,
     nextRetryAtIso: new Date(nowMs + delayMs).toISOString(),
     remainingRetries,
-    reason: `Scheduled attempt ${entry.attempts + 1}/${maxAttempts}`,
+    reason: circuitGate?.isHalfOpenProbe
+      ? `Scheduled HALF_OPEN canary probe attempt ${entry.attempts + 1}/${maxAttempts}`
+      : `Scheduled attempt ${entry.attempts + 1}/${maxAttempts}`,
   };
 }
