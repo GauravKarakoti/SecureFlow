@@ -16,6 +16,7 @@ import {
   type SecretFamily,
 } from "./secret-detector";
 import { parseUnifiedPatch, addedLines } from "./diff";
+import { decodeTextBuffer, splitDecodedTextIntoLines, stripUtf8Bom } from "./text-encoding";
 import { computeDynamicFingerprint } from "./fingerprint";
 import { ignoreReasonFor, compileIgnorePatterns } from "./ignore-rules";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
@@ -61,14 +62,15 @@ export function redactSnippetLine(line: string, rawSecrets: string[]): string {
  */
 export function extractAddedLinesOnly(patch: string): Array<{ number: number; content: string }> {
   if (!patch) return [];
+  const normalized = stripUtf8Bom(patch);
 
-  if (patch.includes("@@")) {
-    const parsed = parseUnifiedPatch(patch);
+  if (normalized.includes("@@")) {
+    const parsed = parseUnifiedPatch(normalized);
     return addedLines(parsed);
   }
 
   // Fallback line parser for diffs without hunk headers
-  const lines = patch.split("\n");
+  const lines = normalized.split(/\r?\n/);
   const result: Array<{ number: number; content: string }> = [];
   let lineNum = 1;
 
@@ -77,9 +79,10 @@ export function extractAddedLinesOnly(patch: string): Array<{ number: number; co
       continue;
     }
     if (line.startsWith("+")) {
+      const rawContent = line.slice(1);
       result.push({
         number: lineNum,
-        content: line.slice(1),
+        content: lineNum === 1 ? stripUtf8Bom(rawContent) : rawContent,
       });
       lineNum++;
     } else if (!line.startsWith("-")) {
@@ -88,6 +91,25 @@ export function extractAddedLinesOnly(patch: string): Array<{ number: number; co
   }
 
   return result;
+}
+
+/**
+ * Decodes a raw file buffer (UTF-16LE/BE, UTF-8 with BOM, UTF-8) before running
+ * deterministic secret precheck rules, skipping true binary payloads.
+ */
+export function precheckFileBuffer(
+  filename: string,
+  rawBytes: Uint8Array | Buffer,
+  options: PrecheckOptions = {},
+): ScanFinding[] {
+  const decoded = decodeTextBuffer(rawBytes);
+  if (decoded.isBinary || decoded.text === null) {
+    return [];
+  }
+  const lines = splitDecodedTextIntoLines(decoded.text);
+  if (lines.length === 0) return [];
+  const syntheticPatch = `@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l.content}`).join("\n")}`;
+  return precheckFilePatch(filename, syntheticPatch, options);
 }
 
 /**

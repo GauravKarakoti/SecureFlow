@@ -43,6 +43,7 @@ import {
   type StagedFileForAiScan,
 } from "./lib/api-client.js";
 import { hostedAiScanSkipReason, localModeEnv, validateCliAiConfig } from "./lib/local-mode.js";
+import { decodeTextInput } from "./encoding.js";
 import {
   CliUsageError,
   parseVerbosityArg,
@@ -873,10 +874,12 @@ Description:
       for (const file of files) {
         const resolved = path.resolve(repoRoot, file);
         try {
-          const content = staged
+          const rawContent = staged
             ? readStagedContent(file, repoRoot)
-            : fs.readFileSync(resolved, "utf-8");
-          if (content === null) throw new Error("Staged content unavailable");
+            : (fs.readFileSync(resolved) as Buffer | string);
+          if (rawContent === null) throw new Error("Staged content unavailable");
+          const decoded = decodeTextInput(rawContent);
+          const content = decoded.isBinary || decoded.text === null ? "\u0000" : decoded.text;
           const result = scanFile(file, content, customIgnores);
           scanResults.push(result);
           coverage.push({ path: file, status: result.skipped ? "skipped" : "scanned" });
