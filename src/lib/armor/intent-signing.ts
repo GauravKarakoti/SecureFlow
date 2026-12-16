@@ -233,3 +233,27 @@ export function verifySignedIntent(
 
   return { valid: true };
 }
+
+import {
+  createIntentReplayCache,
+  evaluateIntentPolicyGuards,
+  verifyScopeAttenuation,
+  type IntentReplayCache,
+} from "./intent-verifier";
+
+export { createIntentReplayCache, verifyScopeAttenuation, type IntentReplayCache };
+
+export function verifySignedIntentWithPolicy(
+  signedIntent: SignedIntent,
+  options: {
+    signingKey?: string;
+    nowMs?: number;
+    maxAgeMs?: number;
+    parentPlan?: ExecutionPlan;
+    replayCache?: IntentReplayCache;
+  } = {},
+): { valid: boolean; reason?: string } {
+  const sigCheck = verifySignedIntent(signedIntent, options.signingKey);
+  if (!sigCheck.valid) return sigCheck;
+  return evaluateIntentPolicyGuards(signedIntent, options);
+}

@@ -348,4 +348,49 @@ describe('"use server" module contract', () => {
     expect(res.totalIsApproximate).toBe(false);
     expect(res.hasNextPage).toBe(false);
   });
+
+  it("combines actor, action, decision, date range, search, and cursor without clobbering search OR (#2653)", async () => {
+    const cursor = encodeCursor({
+      timestamp: new Date("2026-12-05T00:00:00.000Z"),
+      id: "log-9",
+    });
+    const startDate = new Date("2026-12-01T00:00:00.000Z");
+    const endDate = new Date("2026-12-10T23:59:59.999Z");
+
+    mockFindMany.mockResolvedValueOnce([logRow(1)]);
+    mockCount.mockResolvedValueOnce(1);
+
+    await getUserAuditLogs({
+      actor: "alice",
+      action: "SCAN_COMPLETED",
+      decision: "BLOCK",
+      search: "acme/repo",
+      startDate,
+      endDate,
+      cursor,
+      pageSize: 25,
+    });
+
+    const findArgs = mockFindMany.mock.calls[0][0];
+    expect(findArgs.where).toMatchObject({
+      AND: [
+        {
+          userId: "user-1",
+          actor: "alice",
+          action: "SCAN_COMPLETED",
+          decision: "BLOCK",
+          timestamp: { gte: startDate, lte: endDate },
+          OR: [
+            { action: { contains: "acme/repo", mode: "insensitive" } },
+            { actor: { contains: "acme/repo", mode: "insensitive" } },
+            { resource: { contains: "acme/repo", mode: "insensitive" } },
+            { decision: { contains: "acme/repo", mode: "insensitive" } },
+          ],
+        },
+        expect.objectContaining({
+          OR: expect.any(Array),
+        }),
+      ],
+    });
+  });
 });

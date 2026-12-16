@@ -1,7 +1,11 @@
 import { App } from "octokit";
 import prisma from "@/lib/prisma";
 import { getGitHubAppCredentials } from "@/lib/github/app-auth";
-import { SCAN_CHECK_NAME } from "@/lib/scanner/check-run";
+import {
+  SCAN_CHECK_NAME,
+  appendCheckRunDetailsFooter,
+  buildCheckRunDetailsUrl,
+} from "@/lib/scanner/check-run";
 import { checkRunConclusion } from "@/lib/scanner/scan-persistence";
 import { DEFAULT_GATE_CONFIG, type GateConfig } from "@/lib/scanner/gate-config";
 import { normalizePolicyDecisionEnum, normalizePrStatusEnum } from "@/lib/finding-taxonomy";
@@ -139,6 +143,16 @@ export async function reconcileTriageVerdicts(
         savedGateConfig(scan.gateConfig),
       );
 
+      const detailsUrl = buildCheckRunDetailsUrl({
+        scanResultId: scan.id,
+        pullRequestId: pr.id,
+        repositoryId,
+      });
+      const summary = appendCheckRunDetailsFooter(
+        `SecureFlow has ${active.length} active finding(s) after repository-owner triage. The scanned commit is ${scan.headSha}.`,
+        detailsUrl,
+      );
+
       // Keep GitHub's merge gate in sync before changing the dashboard verdict.
       // In particular, reopening a finding must not leave an old passing check.
       await octokit.rest.checks.update({
@@ -147,9 +161,10 @@ export async function reconcileTriageVerdicts(
         check_run_id: check.id,
         status: "completed",
         conclusion: checkRunConclusion(decision),
+        ...(detailsUrl ? { details_url: detailsUrl } : {}),
         output: {
           title: `Policy Decision: ${decision}`,
-          summary: `SecureFlow has ${active.length} active finding(s) after repository-owner triage. The scanned commit is ${scan.headSha}.`,
+          summary,
         },
       });
 

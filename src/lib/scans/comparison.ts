@@ -1,4 +1,5 @@
 import type { Dependency } from "@/types/sbom";
+import { maskFindingText } from "@/lib/armor/secret-masking";
 import { diffSbomSnapshots, type SbomDiffResult } from "@/lib/sbom/sbom-diff";
 
 /**
@@ -92,6 +93,59 @@ export interface ScanComparisonResult {
     unchanged: DiffGroup;
   };
   sbomDiff?: SbomDiffResult;
+}
+
+/**
+ * Checks whether a gateConfig metadata blob records skipped files or a partial scan.
+ */
+export function isGateConfigPartial(gateConfig: unknown): boolean {
+  if (!gateConfig || typeof gateConfig !== "object") return false;
+  const gc = gateConfig as Record<string, unknown>;
+  if (gc.isPartialScan === true) return true;
+  if (Array.isArray(gc.skippedFiles) && gc.skippedFiles.length > 0) return true;
+  return false;
+}
+
+/**
+ * Masks sensitive values in finding text fields before comparison output leaves the server.
+ */
+export function sanitizeFindingForComparison(finding: ScanFindingItem): ScanFindingItem {
+  return {
+    ...finding,
+    ...(typeof finding.codeSnippet === "string"
+      ? { codeSnippet: maskFindingText(finding.codeSnippet) }
+      : {}),
+    ...(typeof finding.explanation === "string"
+      ? { explanation: maskFindingText(finding.explanation) }
+      : {}),
+    ...(typeof finding.remediation === "string"
+      ? { remediation: maskFindingText(finding.remediation) }
+      : {}),
+  };
+}
+
+/**
+ * Maps a database ScanResult row into a ComparableScanInput.
+ */
+export function mapScanResultToComparableInput(scanResult: {
+  id: string;
+  headSha?: string | null;
+  createdAt: Date | string;
+  riskScore?: number;
+  policyDecision?: string;
+  gateConfig?: unknown;
+  findings?: ScanFindingItem[];
+}): ComparableScanInput {
+  return {
+    id: scanResult.id,
+    headSha: scanResult.headSha,
+    createdAt: scanResult.createdAt,
+    riskScore: scanResult.riskScore,
+    policyDecision: scanResult.policyDecision,
+    findings: scanResult.findings || [],
+    isPartial: isGateConfigPartial(scanResult.gateConfig),
+    status: "COMPLETED",
+  };
 }
 
 /**
@@ -327,17 +381,18 @@ export function compareScans(
 
   // Findings in target: either UNCHANGED or NEW
   for (const [identity, f] of targetFindings) {
+    const sanitized = sanitizeFindingForComparison(f);
     if (baseFindings.has(identity)) {
-      unchangedFindings.push(f);
+      unchangedFindings.push(sanitized);
     } else {
-      newFindings.push(f);
+      newFindings.push(sanitized);
     }
   }
 
   // Findings in base: if not in target, then FIXED
   for (const [identity, f] of baseFindings) {
     if (!targetFindings.has(identity)) {
-      fixedFindings.push(f);
+      fixedFindings.push(sanitizeFindingForComparison(f));
     }
   }
 

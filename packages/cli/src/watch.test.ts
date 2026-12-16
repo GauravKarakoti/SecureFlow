@@ -406,5 +406,103 @@ describe("SecureFlow CLI Watch Mode (--watch)", () => {
       expect(session.isWatching()).toBe(false);
       expect(fakeWatcher.closed).toBe(true);
     });
+
+    it("tracks inline suppression additions, removals, and expiry transitions cleanly (#2452)", async () => {
+      const fakeWatcher = new FakeFileWatcher();
+      const resolvedMock = vi.fn();
+      const newFindingMock = vi.fn();
+      const scanStartMock = vi.fn();
+      const watchClock = new Date("2026-06-05T12:00:00Z");
+
+      const filePath = path.join(tempDir, "src", "suppressed.ts");
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, "console.log(process.env.AWS_SECRET_ACCESS_KEY);\n");
+
+      const session = await startWatchMode({
+        workspaceRoot: tempDir,
+        debounceMs: 50,
+        initialScan: true,
+        now: watchClock,
+        registerSignalHandlers: false,
+        watcherFactory: (_dir, _opts, cb) => {
+          fakeWatcher.addCallback(cb);
+          return fakeWatcher;
+        },
+        onScanStart: scanStartMock,
+        onResolvedFinding: resolvedMock,
+        onNewFinding: newFindingMock,
+      });
+
+      expect(session.getTotalActiveFindings()).toBe(1);
+
+      // Add a valid inline suppression and emit with ./ and canonical path to test debounce coalescing
+      fs.writeFileSync(
+        filePath,
+        [
+          "// secureflow-ignore[expires=2026-06-10]: temporary migration",
+          "console.log(process.env.AWS_SECRET_ACCESS_KEY);",
+        ].join("\n"),
+      );
+      fakeWatcher.emit("change", "./src/suppressed.ts");
+      fakeWatcher.emit("change", "src/suppressed.ts");
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(scanStartMock).toHaveBeenCalledTimes(1);
+      expect(resolvedMock).toHaveBeenCalledTimes(1);
+      expect(session.getTotalActiveFindings()).toBe(0);
+
+      // Advancing past expiry date surfaces the active finding again without changing the file
+      watchClock.setUTCDate(15);
+      await session.rescanFile("src/suppressed.ts");
+      expect(newFindingMock).toHaveBeenCalledTimes(1);
+      expect(session.getTotalActiveFindings()).toBe(1);
+
+      // Re-suppressing clears it, and removing suppression surfaces it again
+      watchClock.setUTCDate(5);
+      await session.rescanFile("src/suppressed.ts");
+      expect(resolvedMock).toHaveBeenCalledTimes(2);
+      expect(session.getTotalActiveFindings()).toBe(0);
+
+      fs.writeFileSync(filePath, "console.log(process.env.AWS_SECRET_ACCESS_KEY);\n");
+      fakeWatcher.emit("change", "src/suppressed.ts");
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(newFindingMock).toHaveBeenCalledTimes(2);
+      expect(session.getTotalActiveFindings()).toBe(1);
+
+      await session.stop();
+    });
+
+    it("clears previously tracked findings when a file transitions to ignored (#2452)", async () => {
+      const fakeWatcher = new FakeFileWatcher();
+      const resolvedMock = vi.fn();
+      const dynamicIgnores: RegExp[] = [];
+
+      const filePath = path.join(tempDir, "src", "transient.ts");
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, "console.log(process.env.AWS_SECRET_ACCESS_KEY);\n");
+
+      const session = await startWatchMode({
+        workspaceRoot: tempDir,
+        debounceMs: 50,
+        initialScan: true,
+        registerSignalHandlers: false,
+        customIgnores: dynamicIgnores,
+        watcherFactory: (_dir, _opts, cb) => {
+          fakeWatcher.addCallback(cb);
+          return fakeWatcher;
+        },
+        onResolvedFinding: resolvedMock,
+      });
+
+      expect(session.getTotalActiveFindings()).toBe(1);
+
+      dynamicIgnores.push(/transient\.ts$/);
+      await session.rescanFile("src/transient.ts");
+      expect(resolvedMock).toHaveBeenCalledTimes(1);
+      expect(session.getTotalActiveFindings()).toBe(0);
+
+      await session.stop();
+    });
   });
 });
