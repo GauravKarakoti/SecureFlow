@@ -53,6 +53,7 @@ import { useTimezone } from "@/components/timezone-provider";
 import { TimeAgo } from "@/components/time-ago";
 import { AUTO_TIMEZONE, COMMON_TIMEZONES, normalizePreferredTimezone } from "@/lib/timezone";
 import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
+import IncidentAlertChannelsCard from "@/components/settings/incident-alert-channels-card";
 import type {
   OutboundWebhookView,
   RepoBadgeSetting,
@@ -61,6 +62,7 @@ import type {
   PrCommentFormat,
 } from "@/lib/actions/settings-types";
 import { type ChatAlertChannelView } from "@/lib/actions/chat-alert-channels";
+import { type IncidentAlertChannelView } from "@/lib/actions/incident-alert-channels";
 import { updateNotificationPreferences } from "@/lib/actions/notifications";
 import { NotificationPreferencesDto } from "@/lib/notifications/format";
 
@@ -121,6 +123,7 @@ export default function SettingsClient({
   initialApiTokens = [],
   initialOutboundWebhooks = [],
   initialChatAlertChannels = [],
+  initialIncidentAlertChannels = [],
   initialWeeklyDigestEnabled = true,
   initialPrCommentFormat = "detailed",
   initialTimezone = null,
@@ -142,6 +145,7 @@ export default function SettingsClient({
   initialApiTokens?: ApiTokenItem[];
   initialOutboundWebhooks?: OutboundWebhookView[];
   initialChatAlertChannels?: ChatAlertChannelView[];
+  initialIncidentAlertChannels?: IncidentAlertChannelView[];
   initialWeeklyDigestEnabled?: boolean;
   initialPrCommentFormat?: PrCommentFormat;
   initialTimezone?: string | null;
@@ -716,6 +720,12 @@ export default function SettingsClient({
 
       {/* ── Multi-Channel Chat Alerts (Slack, Discord, Microsoft Teams) (#2357) ── */}
       <ChatAlertChannelsCard initialChannels={initialChatAlertChannels} />
+
+      {/* ── On-Call Incident Escalation (PagerDuty & Opsgenie) (#2841) ── */}
+      <IncidentAlertChannelsCard
+        initialChannels={initialIncidentAlertChannels}
+        canEdit={canEditSettings}
+      />
 
       {/* ── Chat Alerts Integration (Slack & Discord) ── */}
       <Card className="glass-card">

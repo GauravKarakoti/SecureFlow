@@ -632,6 +632,7 @@ export async function dispatchScanChatAlerts(
         where: {
           userId: params.userId,
           enabled: true,
+          provider: { in: [...CHAT_ALERT_PROVIDERS] },
           ...(repoOwner
             ? {
                 OR: [{ organizationLogin: null }, { organizationLogin: repoOwner }],

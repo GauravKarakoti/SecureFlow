@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { assertCan } from "@/lib/auth/permissions";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import {
+  CHAT_ALERT_PROVIDERS,
   assertChatAlertChannelUrl,
   decryptChatChannelUrl,
   deliverChatAlertToUrl,
@@ -66,7 +67,10 @@ export async function getChatAlertChannels(): Promise<ChatAlertChannelView[]> {
   if (!userId) return [];
 
   const rows = await (prisma as any).chatAlertChannel?.findMany?.({
-    where: { userId },
+    where: {
+      userId,
+      provider: { in: [...CHAT_ALERT_PROVIDERS] },
+    },
     orderBy: { createdAt: "desc" },
   });
 
