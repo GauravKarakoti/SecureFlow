@@ -150,10 +150,10 @@ export function attachRateLimitHeaders<T extends Response>(
   }
 
   const rateHeaders = buildRateLimitHeaders(result);
-  if (typeof (response as NextResponse).headers?.set === "function") {
+  if (typeof response.headers?.set === "function") {
     try {
       for (const [header, value] of Object.entries(rateHeaders)) {
-        (response as NextResponse).headers.set(header, value);
+        response.headers.set(header, value);
       }
       return response;
     } catch {

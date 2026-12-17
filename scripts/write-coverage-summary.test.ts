@@ -11,8 +11,8 @@ import {
 } from "./write-coverage-summary.mjs";
 
 describe("write-coverage-summary (#2658)", () => {
-  let tmpDir;
-  let origSummaryEnv;
+  let tmpDir: string;
+  let origSummaryEnv: string | undefined;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-cov-summary-"));

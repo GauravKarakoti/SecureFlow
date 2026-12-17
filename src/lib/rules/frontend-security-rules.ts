@@ -805,7 +805,12 @@ export function scanFileWithFrontendSecurityRules(
     .map((finding) => {
       const mappedStart = extracted.lineNumberMap[finding.lineStart - 1] ?? finding.lineStart;
       const mappedEnd = extracted.lineNumberMap[finding.lineEnd - 1] ?? finding.lineEnd;
-      const standardFp = computeFingerprint(file.filename, finding.type, finding.snippet);
+      const standardFp = computeFingerprint(
+        repositoryId,
+        file.filename,
+        finding.type,
+        finding.snippet,
+      );
       const dynFp = computeDynamicFingerprint(
         repositoryId,
         file.filename,

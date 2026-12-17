@@ -27,7 +27,7 @@ export default async function PoliciesPage(props?: {
   const [session, t, resolvedSearchParams] = await Promise.all([
     auth(),
     getTranslations("policies"),
-    props?.searchParams ?? Promise.resolve({}),
+    props?.searchParams ?? Promise.resolve({} as { q?: string; category?: string }),
   ]);
 
   if (!session?.user?.id || !session?.user?.email) {

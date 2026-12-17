@@ -357,7 +357,7 @@ describe("report fields other than the source line (#2453)", () => {
     expect(JSON.stringify(leaky)).not.toContain(token);
 
     const safe = sarif("const t = process.env.GITHUB_TOKEN;").runs[0]!.results[0]!.fixes![0]!;
-    expect(safe.artifactChanges[0]!.replacements[0]!.insertedContent.text).toBe(
+    expect(safe.artifactChanges?.[0]?.replacements?.[0]?.insertedContent?.text).toBe(
       "const t = process.env.GITHUB_TOKEN;",
     );
   });

@@ -21,10 +21,7 @@ describe("license-compatibility (#2745)", () => {
     const dual = evaluateLicenseCompatibility("MIT OR GPL-3.0-only", "proprietary");
     expect(dual.verdict).toBe("allow");
 
-    const conjunctive = evaluateLicenseCompatibility(
-      "Apache-2.0 AND GPL-3.0-only",
-      "proprietary",
-    );
+    const conjunctive = evaluateLicenseCompatibility("Apache-2.0 AND GPL-3.0-only", "proprietary");
     expect(conjunctive.verdict).toBe("block");
     expect(conjunctive.riskClass).toBe("strong-copyleft");
 
@@ -37,13 +34,19 @@ describe("license-compatibility (#2745)", () => {
 
   it("warns on weak copyleft or unknown licenses under proprietary distribution", () => {
     expect(evaluateLicenseCompatibility("MPL-2.0", "proprietary").verdict).toBe("warn");
-    expect(evaluateLicenseCompatibility("CUSTOM-PROPRIETARY", "proprietary").verdict).toBe(
-      "warn",
-    );
+    expect(evaluateLicenseCompatibility("CUSTOM-PROPRIETARY", "proprietary").verdict).toBe("warn");
     expect(classifySpdxLicense("Apache 2.0")).toBe("permissive");
     const dist = evaluateSbomDistributionCompatibility(
-      [{ name: "foo", version: "1.0.0", ecosystem: "npm", license: "GPL-3.0-only" }],
-      "PROPRIETARY_BINARY",
+      [
+        {
+          name: "foo",
+          version: "1.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+          license: "GPL-3.0-only",
+        },
+      ],
+      "PROPRIETARY",
     );
     expect(dist.compatibilityEvaluations[0].verdict).toBe("block");
   });

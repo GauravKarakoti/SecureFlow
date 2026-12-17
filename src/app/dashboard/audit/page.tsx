@@ -14,11 +14,11 @@ async function loadDistinctAuditActors(userId: string): Promise<string[]> {
     return [];
   }
   try {
-    const groups = await prisma.auditLog.groupBy({
+    const groups = (await prisma.auditLog.groupBy({
       by: ["actor"],
       where: { userId, actor: { not: null } },
       orderBy: { actor: "asc" },
-    });
+    })) as Array<{ actor?: string | null }>;
     return groups
       .map((row) => row.actor)
       .filter((actor): actor is string => typeof actor === "string" && actor.trim().length > 0);

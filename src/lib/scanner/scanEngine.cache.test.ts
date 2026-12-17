@@ -471,7 +471,6 @@ describe("processScanJob caching behavior", () => {
       {
         ...jobData,
         fileChanges: files,
-        gateConfig: { timeoutBudgetSeconds: 1 },
       },
       undefined,
       { enrich: false },

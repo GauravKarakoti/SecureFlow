@@ -50,6 +50,18 @@ describe("checkConfigSchema", () => {
     expect(checkConfigSchema(tmpDir).ok).toBe(true);
   });
 
+  it("treats CRLF-encoded schema.json identically to LF", () => {
+    const tmpDir = createTempDir();
+    const publicDir = path.join(tmpDir, "public");
+    fs.mkdirSync(publicDir, { recursive: true });
+    const expected = checkConfigSchema(process.cwd()).expectedText;
+    fs.writeFileSync(path.join(publicDir, "schema.json"), expected.replace(/\n/g, "\r\n"), "utf8");
+
+    const crlfResult = checkConfigSchema(tmpDir);
+    expect(crlfResult.ok).toBe(true);
+    expect(crlfResult.errors).toEqual([]);
+  });
+
   it("fails when public/schema.json is missing", () => {
     const tmpDir = createTempDir();
     const missingResult = checkConfigSchema(tmpDir);
