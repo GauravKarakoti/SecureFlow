@@ -53,6 +53,11 @@ vi.mock("@/lib/actions/settings", () => ({
   updateTimezonePreference: updateTimezonePreferenceMock,
 }));
 
+vi.mock("@/lib/actions/sso", () => ({
+  saveSsoConfigAction: vi.fn(),
+  testSsoConnectionAction: vi.fn(),
+}));
+
 vi.mock("@/lib/actions/baseline", () => ({
   updateRepositoryBaselineConfig: vi.fn().mockResolvedValue({ ok: true }),
   triggerRepositoryBaselineScan: vi.fn().mockResolvedValue({ ok: true, scanResultId: "scan-1" }),
@@ -427,6 +432,7 @@ describe("SettingsClient component (#1333)", () => {
     });
 
     const skipLabelToggle = screen.getByLabelText("Skip labeled pull requests for acme/skip-repo");
+    await waitFor(() => expect(skipLabelToggle).not.toBeDisabled());
     fireEvent.click(skipLabelToggle);
 
     await waitFor(() => {

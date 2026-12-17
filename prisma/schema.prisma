@@ -63,17 +63,17 @@ model User {
   accounts      Account[]
   sessions      Session[]
 
-  repositories     Repository[]
-  policyToggles    UserPolicyToggle[]
-  policyVersions   PolicyVersion[]
-  roles            UserRole[]
-  auditLogs        AuditLog[]
-  savedViews       SavedView[]
-  apiTokens        ApiToken[]
+  repositories      Repository[]
+  policyToggles     UserPolicyToggle[]
+  policyVersions    PolicyVersion[]
+  roles             UserRole[]
+  auditLogs         AuditLog[]
+  savedViews        SavedView[]
+  apiTokens         ApiToken[]
   outboundWebhooks  OutboundWebhook[]
   chatAlertChannels ChatAlertChannel[]
   suppressionRules  SuppressionRule[]
-  assignedTriages  FindingTriage[]    @relation("FindingTriageAssignee")
+  assignedTriages   FindingTriage[]    @relation("FindingTriageAssignee")
 
   /**
    * Incoming Slack webhook URL for real-time alerts on CRITICAL/HIGH findings.
@@ -296,13 +296,13 @@ model PullRequest {
 }
 
 model ScanResult {
-  id             String         @id @default(cuid())
-  pullRequestId  String
-  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
-  findings       Finding[]
-  headSha        String?
-  gateConfig     Json?
-  hunkHashes     Json?
+  id               String         @id @default(cuid())
+  pullRequestId    String
+  pullRequest      PullRequest    @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  findings         Finding[]
+  headSha          String?
+  gateConfig       Json?
+  hunkHashes       Json?
   riskScore        Int
   policyDecision   PolicyDecision @default(REVIEW)
   scanType         String         @default("PR")
@@ -472,30 +472,30 @@ model StoredScanInput {
 }
 
 model FindingTriage {
-  id                String              @id @default(cuid())
-  repositoryId      String
-  repository        Repository          @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
-  fingerprint       String
-  status            FindingTriageStatus @default(OPEN)
-  dismissalReason   DismissalReason?
-  dismissedAt       DateTime?
-  dismissedById     String?
-  assigneeId        String?
-  assignee          User?               @relation("FindingTriageAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  note              String?
-  resolvedById       String?
-  resolvedAt         DateTime?
-  resolvedCommitSha  String?
-  firstSeenCommitSha String?
-  lastSeenCommitSha  String?
-  firstSeenAt        DateTime?
-  lastSeenAt         DateTime?
+  id                    String              @id @default(cuid())
+  repositoryId          String
+  repository            Repository          @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  fingerprint           String
+  status                FindingTriageStatus @default(OPEN)
+  dismissalReason       DismissalReason?
+  dismissedAt           DateTime?
+  dismissedById         String?
+  assigneeId            String?
+  assignee              User?               @relation("FindingTriageAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  note                  String?
+  resolvedById          String?
+  resolvedAt            DateTime?
+  resolvedCommitSha     String?
+  firstSeenCommitSha    String?
+  lastSeenCommitSha     String?
+  firstSeenAt           DateTime?
+  lastSeenAt            DateTime?
   rotationConfirmedAt   DateTime?
   rotationConfirmedById String?
   rotationNote          String?
-  expiresAt          DateTime?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  expiresAt             DateTime?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
 
   @@unique([repositoryId, fingerprint])
   @@index([repositoryId])
@@ -1014,4 +1014,37 @@ model ChatAlertChannel {
   @@index([userId, enabled])
   @@index([organizationLogin])
   @@map("chat_alert_channels")
+}
+
+/**
+ * Per-organization Enterprise SSO configuration supporting SAML 2.0 and OIDC (#2834).
+ * Disabled by default; keeps GitHub OAuth available as a fallback.
+ */
+model OrganizationSsoConfig {
+  id                    String    @id @default(cuid())
+  organizationSlug      String    @unique @default("default")
+  enabled               Boolean   @default(false)
+  providerType          String    @default("oidc") // "saml" | "oidc"
+  displayName           String    @default("Corporate SSO")
+  issuer                String
+  ssoUrl                String?
+  tokenUrl              String?
+  jwksUri               String?
+  clientId              String?
+  encryptedClientSecret String?
+  samlCertificatePem    String?
+  audience              String?
+  groupClaimName        String    @default("groups")
+  groupRoleMappings     Json      @default("[]")
+  defaultRole           String    @default("VIEWER")
+  allowGithubFallback   Boolean   @default(true)
+  lastTestedAt          DateTime?
+  lastTestStatus        String?
+  lastTestMessage       String?
+  updatedBy             String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([organizationSlug, enabled])
+  @@map("organization_sso_configs")
 }

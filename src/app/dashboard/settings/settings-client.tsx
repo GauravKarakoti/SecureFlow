@@ -53,6 +53,8 @@ import { useTimezone } from "@/components/timezone-provider";
 import { TimeAgo } from "@/components/time-ago";
 import { AUTO_TIMEZONE, COMMON_TIMEZONES, normalizePreferredTimezone } from "@/lib/timezone";
 import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
+import SsoConfigCard from "@/components/settings/sso-config-card";
+import type { OrganizationSsoConfigView } from "@/lib/auth/sso";
 import type {
   OutboundWebhookView,
   RepoBadgeSetting,
@@ -121,6 +123,7 @@ export default function SettingsClient({
   initialApiTokens = [],
   initialOutboundWebhooks = [],
   initialChatAlertChannels = [],
+  initialSsoConfig = null,
   initialWeeklyDigestEnabled = true,
   initialPrCommentFormat = "detailed",
   initialTimezone = null,
@@ -150,6 +153,7 @@ export default function SettingsClient({
   canManageWebhooks?: boolean;
   canEditSettings?: boolean;
   canManageTokens?: boolean;
+  initialSsoConfig?: OrganizationSsoConfigView | null;
 }) {
   // --- In-app notification preferences state (#1979) ---
   const t = useTranslations("settings");
@@ -1604,6 +1608,9 @@ export default function SettingsClient({
           )}
         </CardContent>
       </Card>
+
+      {/* Enterprise SSO (SAML 2.0 / OIDC) (#2834) */}
+      <SsoConfigCard initialConfig={initialSsoConfig} canEdit={canEditSettings} />
 
       {/* Personal API Tokens (#1867) */}
       <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />
