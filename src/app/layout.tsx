@@ -5,6 +5,7 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { I18nProvider } from "@/components/i18n-provider";
+import { getLocaleDirection } from "@/lib/i18n/config";
 import { getRequestLocale } from "@/lib/i18n/server";
 
 export const metadata: Metadata = {
@@ -33,9 +34,10 @@ export default async function RootLayout({
   // Fetch the session once on the server and reuse it for locale resolution
   const session = await auth();
   const locale = await getRequestLocale(session);
+  const dir = getLocaleDirection(locale);
 
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} dir={dir} suppressHydrationWarning>
       <head>
         <script
           id="theme-initializer"

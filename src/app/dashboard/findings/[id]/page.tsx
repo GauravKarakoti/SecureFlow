@@ -359,7 +359,7 @@ export default async function FindingDetailPage({
                 <span>•</span>
                 <span className="flex items-center gap-1">
                   <FileCode className="w-3 h-3" />
-                  {finding.fileLocation}
+                  <span dir="ltr">{finding.fileLocation}</span>
                   {lineInfo && <span className="text-primary font-semibold">({lineInfo})</span>}
                 </span>
                 <span>•</span>

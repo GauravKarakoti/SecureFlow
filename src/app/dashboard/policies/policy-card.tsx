@@ -232,10 +232,10 @@ export function PolicyCard({
         aria-hidden="true"
       />
       <div
-        className="forced-colors-decorative absolute -right-12 -top-12 h-28 w-28 rotate-45 border border-primary/20 bg-primary/5"
+        className="forced-colors-decorative absolute -end-12 -top-12 h-28 w-28 rotate-45 rtl:-rotate-45 border border-primary/20 bg-primary/5"
         aria-hidden="true"
       />
-      <div className="absolute top-3 right-3 z-10 min-h-[44px] min-w-[44px] flex items-center justify-center">
+      <div className="absolute top-3 end-3 z-10 min-h-[44px] min-w-[44px] flex items-center justify-center">
         <Switch
           checked={optimisticActive}
           disabled={isPending || !canToggle}
@@ -246,7 +246,7 @@ export function PolicyCard({
       </div>
 
       <CardHeader className="relative z-[1] pt-7 pb-4">
-        <div className="flex items-center justify-between gap-3 mb-5 pr-12 text-[9px] font-mono uppercase tracking-[0.24em] text-muted-foreground">
+        <div className="flex items-center justify-between gap-3 mb-5 pe-12 text-[9px] font-mono uppercase tracking-[0.24em] text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <FileKey2 className="w-3 h-3 text-primary" aria-hidden="true" /> The Rules
           </span>
@@ -291,7 +291,7 @@ export function PolicyCard({
         <TooltipProvider delayDuration={150}>
           <Tooltip>
             <TooltipTrigger asChild>
-              <CardTitle className="text-lg leading-tight pr-12 cursor-help select-none">
+              <CardTitle className="text-lg leading-tight pe-12 cursor-help select-none">
                 {title}
               </CardTitle>
             </TooltipTrigger>
@@ -309,7 +309,7 @@ export function PolicyCard({
       </CardHeader>
 
       <CardContent className="relative z-[1] space-y-4 flex-1 pt-0">
-        <div className="mb-3 border-l-2 border-primary/50 pl-3 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+        <div className="mb-3 border-s-2 border-primary/50 ps-3 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
           {t("ruleConditions")}
         </div>
         <div className="space-y-2">
@@ -329,7 +329,7 @@ export function PolicyCard({
             <div className="text-xs text-muted-foreground italic p-2">{t("standardRuleSet")}</div>
           )}
           {rules.length > 3 && (
-            <div className="text-[10px] text-muted-foreground pl-2 italic">
+            <div className="text-[10px] text-muted-foreground ps-2 italic">
               + {rules.length - 3} more rule{rules.length - 3 > 1 ? "s" : ""}
             </div>
           )}
@@ -381,7 +381,7 @@ export function PolicyCard({
               value={effectiveSeverity}
               disabled={isSeverityUpdating}
               onChange={(e) => void handleSeverityChange(e.target.value)}
-              className="ml-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-mono uppercase text-foreground"
+              className="ms-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-mono uppercase text-foreground"
             >
               <option value="CRITICAL">CRITICAL</option>
               <option value="HIGH">HIGH</option>
@@ -427,7 +427,7 @@ export function PolicyCard({
             aria-label={`Edit ${title}`}
             data-testid={`edit-policy-${id}`}
           >
-            <Edit3 className="w-3.5 h-3.5 mr-1" />
+            <Edit3 className="w-3.5 h-3.5 me-1" />
             {t("edit")}
           </Button>
           <Button
@@ -438,7 +438,7 @@ export function PolicyCard({
             aria-label={`History for ${title}`}
             data-testid={`history-policy-${id}`}
           >
-            <History className="w-3.5 h-3.5 mr-1" />
+            <History className="w-3.5 h-3.5 me-1" />
             {t("history")}
           </Button>
           {!isBuiltIn && canEdit && typeof deleteAction === "function" && (
@@ -450,7 +450,7 @@ export function PolicyCard({
               aria-label={`Delete ${title}`}
               data-testid={`delete-policy-${id}`}
             >
-              <Trash2 className="w-3.5 h-3.5 mr-1" />
+              <Trash2 className="w-3.5 h-3.5 me-1" />
               Delete
             </Button>
           )}

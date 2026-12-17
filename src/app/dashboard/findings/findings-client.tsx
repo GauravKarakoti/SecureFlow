@@ -1113,7 +1113,7 @@ function FindingsClientInner({
                                   preferences.density === "compact"
                                     ? "gap-1.5 md:gap-2.5"
                                     : "gap-2.5 md:gap-4"
-                                } w-full text-left pr-2 md:pr-0`}
+                                } w-full text-start pe-2 md:pe-0`}
                               >
                                 {/* On mobile: flex header row. On desktop: contents unwraps children into the row */}
                                 <div className="flex items-start justify-between md:contents gap-2">
@@ -1127,7 +1127,7 @@ function FindingsClientInner({
                                       )}
                                       <div className="text-[10px] font-mono text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 break-all">
                                         {preferences.visibleColumns.file && (
-                                          <span>{finding.fileLocation}</span>
+                                          <span dir="ltr">{finding.fileLocation}</span>
                                         )}
                                         {finding.isBaseline && (
                                           <Badge
@@ -1272,7 +1272,7 @@ function FindingsClientInner({
                                       }
                                       title={`Dismissal expiry: ${expiryDate.toLocaleDateString()}`}
                                     >
-                                      <Clock className="w-3 h-3 mr-1 inline" />
+                                      <Clock className="w-3 h-3 me-1 inline" />
                                       {isExpired
                                         ? "expired"
                                         : `expires on ${expiryDate.toLocaleDateString()}`}
@@ -1294,7 +1294,7 @@ function FindingsClientInner({
                                       className="bg-red-700 dark:bg-red-600/80 text-white border-red-500/60 font-mono text-[10px] animate-pulse shrink-0"
                                       title="This finding has exceeded its target resolution age"
                                     >
-                                      <AlertCircle className="w-3 h-3 mr-1" />
+                                      <AlertCircle className="w-3 h-3 me-1" />
                                       Overdue
                                     </Badge>
                                   )}
@@ -1393,7 +1393,7 @@ function FindingsClientInner({
                             <div className="flex items-center gap-1.5 shrink-0">
                               <CopyFindingSummaryButton finding={finding} compact />
                             </div>
-                            <div className="hidden sm:flex items-center gap-1.5 shrink-0 pr-2">
+                            <div className="hidden sm:flex items-center gap-1.5 shrink-0 pe-2">
                               <CreateIssueDialog
                                 findingId={finding.id}
                                 existingIssueUrl={finding.issueUrl}
@@ -1407,7 +1407,7 @@ function FindingsClientInner({
                               />
                             </div>
                             {finding.repositoryId && finding.fingerprint && (
-                              <div className="hidden lg:block shrink-0 pr-2">
+                              <div className="hidden lg:block shrink-0 pe-2">
                                 <FindingAssigneeSelect
                                   repositoryId={finding.repositoryId}
                                   fingerprint={finding.fingerprint}
@@ -1514,7 +1514,10 @@ function FindingsClientInner({
                                     Side-by-side review & fix &rarr;
                                   </Link>
                                 </div>
-                                <div className="rounded-xl border border-primary/20 bg-black/60 p-6 font-mono text-[11px] text-primary overflow-x-auto whitespace-pre shadow-inner">
+                                <div
+                                  dir="ltr"
+                                  className="rounded-xl border border-primary/20 bg-black/60 p-6 font-mono text-[11px] text-primary overflow-x-auto whitespace-pre text-left shadow-inner"
+                                >
                                   {finding.codeSnippet
                                     ? maskSecrets(finding.codeSnippet)
                                     : "Code snippet unavailable."}

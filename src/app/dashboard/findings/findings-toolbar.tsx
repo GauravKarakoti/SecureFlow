@@ -269,7 +269,7 @@ export default function FindingsToolbar({
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-0 w-full sm:min-w-[220px] sm:flex-1">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
@@ -277,7 +277,7 @@ export default function FindingsToolbar({
             onChange={(event) => setSearchDraft(event.target.value)}
             placeholder="Search type, file path, explanation or remediation"
             aria-label="Search findings"
-            className="pl-9 min-h-[44px]"
+            className="ps-9 min-h-[44px]"
           />
         </div>
 
