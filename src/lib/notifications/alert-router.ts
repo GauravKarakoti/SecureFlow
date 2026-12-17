@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { severityRank } from "@/lib/severity";
 
-export type AlertChannelType = "SLACK" | "DISCORD" | "TEAMS" | "EMAIL";
+export type AlertChannelType = "SLACK" | "DISCORD" | "TEAMS" | "TELEGRAM" | "EMAIL";
 
 export interface AlertChannelRule {
   id: string;
