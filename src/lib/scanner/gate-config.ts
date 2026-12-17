@@ -315,6 +315,8 @@ export interface GateConfig {
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
   jwtMaxExpirySeconds?: number;
+  /** Toggle deterministic CI pipeline security rules (#2839). Default true. */
+  ciPipelineRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -423,6 +425,13 @@ export interface RulesConfig {
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
       };
+  ciPipelines?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   [ruleName: string]: unknown;
 }
 
@@ -514,6 +523,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
+      };
+  ciPipelines?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
@@ -1461,6 +1477,30 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #2839: rules.ciPipelines / ciPipelineRules configuration
+  let ciPipelineRulesEnabled: boolean | undefined = undefined;
+  const rawCiPipelines =
+    root.ciPipelines ??
+    (root as Record<string, unknown>).ciPipelineRules ??
+    gateObj.ciPipelines ??
+    (gateObj as Record<string, unknown>).ciPipelineRules ??
+    rawRulesObj?.ciPipelines ??
+    (rawRulesObj as Record<string, unknown>)?.ciPipelineRules;
+  if (rawCiPipelines === false || gateObj.ciPipelineRulesEnabled === false) {
+    ciPipelineRulesEnabled = false;
+  } else if (rawCiPipelines === true) {
+    ciPipelineRulesEnabled = true;
+  } else if (
+    rawCiPipelines &&
+    typeof rawCiPipelines === "object" &&
+    !Array.isArray(rawCiPipelines)
+  ) {
+    const ciObj = rawCiPipelines as Record<string, unknown>;
+    if (typeof ciObj.enabled === "boolean") {
+      ciPipelineRulesEnabled = ciObj.enabled;
+    }
+  }
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -1495,6 +1535,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectRules(gateObj.disabledRules);
   collectRules(rawRulesObj?.disabled);
   collectRules(rawRulesObj?.disabledRules);
+
+  if (
+    typeof rawCiPipelines === "object" &&
+    rawCiPipelines !== null &&
+    !Array.isArray(rawCiPipelines)
+  ) {
+    collectRules((rawCiPipelines as Record<string, unknown>).disabled);
+    collectRules((rawCiPipelines as Record<string, unknown>).disabledRules);
+  }
 
   if (typeof rawIac === "object" && rawIac !== null && !Array.isArray(rawIac)) {
     collectRules((rawIac as Record<string, unknown>).disabled);
@@ -1828,6 +1877,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
+    ...(ciPipelineRulesEnabled !== undefined ? { ciPipelineRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -2215,6 +2265,29 @@ export function resolveJwtRuleOptions(config?: GateConfig | null): {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
     maxExpirySeconds,
+  };
+}
+
+/**
+ * Resolves options for deterministic CI pipeline rules (#2839).
+ */
+export function resolveCiPipelineRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.ciPipelineRulesEnabled === false ||
+    disabled.includes("ci-pipelines") ||
+    disabled.includes("ciPipelines") ||
+    disabled.includes("ci-pipeline") ||
+    disabled.includes("ciPipeline");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
   };
 }
 

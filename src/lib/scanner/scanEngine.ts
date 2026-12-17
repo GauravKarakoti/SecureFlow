@@ -66,6 +66,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -80,6 +81,7 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveCiPipelineRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -1399,6 +1401,32 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic non-GitHub-Actions CI pipeline rules are present (#2839)
+  const ciPipelineOptions = resolveCiPipelineRuleOptions(repositoryGateConfig);
+  const ciPipelineFindings = runCiPipelineSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: ciPipelineOptions.enabled,
+    disabledRules: ciPipelineOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const cipf of ciPipelineFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === cipf.fileLocation && f.lineStart === cipf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === cipf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === cipf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        cipf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = cipf;
+    } else {
+      allFindings.push(cipf);
     }
   }
 
