@@ -9,6 +9,8 @@ const METRICS = ["lines", "statements", "functions", "branches"];
 /**
  * Extracts numeric coverage thresholds from a Vitest config file so
  * vitest.config.ts and packages/cli/vitest.config.ts remain the single source of truth.
+ * @param {string} configPath
+ * @returns {Record<string, number>}
  */
 export function readThresholdsFromConfig(configPath) {
   const source = fs.readFileSync(configPath, "utf8");
@@ -18,6 +20,7 @@ export function readThresholdsFromConfig(configPath) {
   }
 
   const block = blockMatch[1];
+  /** @type {Record<string, number>} */
   const thresholds = {};
   for (const metric of METRICS) {
     const metricMatch = block.match(new RegExp(`${metric}\\s*:\\s*(\\d+(?:\\.\\d+)?)`));
@@ -50,9 +53,17 @@ export function parseCoverageTotal(raw) {
 
 /**
  * Evaluates a package's measured coverage metrics against configured thresholds.
+ * @param {{ name: string; configPath?: string; summaryTotal: Record<string, { pct: number }> | null; thresholds?: Record<string, number> }} input
  */
 export function evaluatePackageCoverage({ name, configPath, summaryTotal, thresholds }) {
-  const resolvedThresholds = thresholds ?? readThresholdsFromConfig(configPath);
+  const resolvedThresholds =
+    thresholds ??
+    readThresholdsFromConfig(
+      (() => {
+        if (!configPath) throw new Error("Missing configPath when thresholds are omitted");
+        return configPath;
+      })(),
+    );
   if (!summaryTotal) {
     return {
       name,
@@ -63,6 +74,7 @@ export function evaluatePackageCoverage({ name, configPath, summaryTotal, thresh
     };
   }
 
+  /** @type {Record<string, { pct: number; min: number; ok: boolean }>} */
   const metrics = {};
   let passed = true;
   for (const metric of METRICS) {

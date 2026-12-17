@@ -79,6 +79,7 @@ export const POST = withErrorHandler(async function POST(req: NextRequest) {
     limit: hourlyLimit,
     remaining: Math.max(0, rateLimit.remainingInHour ?? (rateLimit.allowed ? hourlyLimit - 1 : 0)),
     resetAt: Date.now() + (rateLimit.retryAfterSeconds ?? 3600) * 1000,
+    degraded: false,
   });
 
   if (!rateLimit.allowed) {

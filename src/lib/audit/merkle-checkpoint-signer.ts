@@ -37,6 +37,9 @@ export function signMerkleCheckpoint(input: {
   issuedAtIso?: string;
 }): SignedMerkleCheckpoint {
   const tree = buildMerkleTree(input.events.map((e) => e.entryHash));
+  if (!tree.root) {
+    throw new Error("Cannot sign Merkle checkpoint from an empty event set.");
+  }
   const keyId = input.keyId ?? "audit-v1";
   const issuedAtIso = input.issuedAtIso ?? new Date().toISOString();
   const signatureHex = computeCheckpointHmac(
@@ -76,10 +79,7 @@ export function verifySignedMerkleCheckpoint(input: {
   const actualBuf = Buffer.from(input.checkpoint.signatureHex.trim().toLowerCase(), "utf8");
   const expectedBuf = Buffer.from(expectedHex, "utf8");
 
-  if (
-    actualBuf.length !== expectedBuf.length ||
-    !timingSafeEqual(actualBuf, expectedBuf)
-  ) {
+  if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
     return { valid: false, reason: "INVALID_CHECKPOINT_SIGNATURE" };
   }
 

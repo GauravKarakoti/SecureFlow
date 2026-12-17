@@ -33,8 +33,8 @@ export function checkConfigSchema(
     return { ok: false, errors, expectedText };
   }
 
-  const currentText = fs.readFileSync(schemaPath, "utf8");
-  if (currentText !== expectedText) {
+  const currentText = fs.readFileSync(schemaPath, "utf8").replace(/\r\n/g, "\n");
+  if (currentText !== expectedText.replace(/\r\n/g, "\n")) {
     errors.push(`${SCHEMA_RELATIVE_PATH} is out of date. Run: npm run schema:generate`);
   }
 

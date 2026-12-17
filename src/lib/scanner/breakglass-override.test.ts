@@ -292,6 +292,7 @@ describe("Break-Glass Override Label & Policy (#2094)", () => {
           labels: [DEFAULT_OVERRIDE_LABEL],
           comments: [],
           sender: { login: "alice", role: "admin" },
+          currentHeadSha: "abc1234",
         },
         { requireReason: false, expiresInMinutes: DEFAULT_OVERRIDE_EXPIRY_MINUTES },
       );

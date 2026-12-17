@@ -608,7 +608,7 @@ describe("critical finding attention mentions (#2497)", () => {
     expect(findMany).toHaveBeenCalledWith({
       where: {
         severity: "CRITICAL",
-        scanResult: { pullRequest: { githubId: 12345n } },
+        scanResult: { pullRequest: { githubId: BigInt(12345) } },
       },
       select: { fingerprint: true },
     });

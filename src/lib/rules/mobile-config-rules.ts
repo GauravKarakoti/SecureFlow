@@ -540,7 +540,12 @@ export function scanFileWithMobileConfigRules(
     .filter((f) => !disabledSet.has(f.ruleId))
     .filter((f) => !addedLineNumbers || addedLineNumbers.has(f.lineStart))
     .map((finding) => {
-      const standardFp = computeFingerprint(file.filename, finding.type, finding.snippet);
+      const standardFp = computeFingerprint(
+        repositoryId,
+        file.filename,
+        finding.type,
+        finding.snippet,
+      );
       const dynFp = computeDynamicFingerprint(
         repositoryId,
         file.filename,

@@ -278,7 +278,10 @@ describe("CLI Scan Cache Atomic Write, Locking & Checksum Integrity (#2070)", ()
 
       const realReadFileSync = fs.readFileSync;
       let transientAttempts = 0;
-      const readSpy = vi.spyOn(fs, "readFileSync").mockImplementation(((filePath, options) => {
+      const readSpy = vi.spyOn(fs, "readFileSync").mockImplementation(((
+        filePath: Parameters<typeof fs.readFileSync>[0],
+        options?: Parameters<typeof fs.readFileSync>[1],
+      ) => {
         if (String(filePath) === cacheFile && transientAttempts < 2) {
           transientAttempts++;
           const err = new Error("busy") as NodeJS.ErrnoException;
@@ -296,7 +299,10 @@ describe("CLI Scan Cache Atomic Write, Locking & Checksum Integrity (#2070)", ()
 
         // If EBUSY persists past all retries, return null without deleting valid file
         transientAttempts = 0;
-        readSpy.mockImplementation(((filePath, options) => {
+        readSpy.mockImplementation(((
+          filePath: Parameters<typeof fs.readFileSync>[0],
+          options?: Parameters<typeof fs.readFileSync>[1],
+        ) => {
           if (String(filePath) === cacheFile) {
             const err = new Error("busy") as NodeJS.ErrnoException;
             err.code = "EBUSY";

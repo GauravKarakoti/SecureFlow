@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  analyzeDiffTaintFlows,
-  rankTaintFindings,
-  scoreTaintFinding,
-} from "./taint-precheck";
+import { analyzeDiffTaintFlows, rankTaintFindings, scoreTaintFinding } from "./taint-precheck";
 
 describe("taint-flow-scorer (#2744)", () => {
   it("scores direct source-to-sink flows in sensitive routes higher than generic sinks", () => {
@@ -11,9 +7,6 @@ describe("taint-flow-scorer (#2744)", () => {
       [
         {
           filename: "src/app/api/admin/route.ts",
-          status: "modified",
-          additions: 1,
-          deletions: 0,
           patch: [
             "@@ -1,1 +1,2 @@",
             " export async function POST(req: Request) {",
@@ -23,9 +16,6 @@ describe("taint-flow-scorer (#2744)", () => {
         },
         {
           filename: "src/utils/helper.ts",
-          status: "modified",
-          additions: 1,
-          deletions: 0,
           patch: [
             "@@ -1,1 +1,2 @@",
             " export function run(code: string) {",
@@ -53,6 +43,7 @@ describe("taint-flow-scorer (#2744)", () => {
       confidence: "LOW",
       description: "Low",
       fileLocation: "src/misc/foo.ts",
+      codeSnippet: "const ok = 1;",
     });
     expect(low.score).toBeGreaterThanOrEqual(0);
     expect(low.score).toBeLessThanOrEqual(100);

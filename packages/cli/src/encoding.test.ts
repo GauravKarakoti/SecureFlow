@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { decodeTextBuffer } from "./encoding.js";
 import { scanFile } from "./scanner.js";
-import { scanFilesInPool } from "./worker-pool.js";
+import { WorkerPool, scanFilesInPool } from "./worker-pool.js";
 
 const FAKE_GH = "ghp_" + "9876543210abcdef9876543210abcdef9876";
 
@@ -48,19 +48,23 @@ describe("CLI UTF-16 & BOM decoding (#2850)", () => {
     expect(decodeTextBuffer(fs.readFileSync(binaryPath)).isBinary).toBe(true);
 
     // Worker pool directory scan reads buffers from disk, decodes UTF-16/BOM, and skips binaries
-    const poolResult = await scanFilesInPool(
-      ["le-bom.ts", "be-nobom.ts", "utf8-bom.ts", "blob.dat"],
-      {
-        isDirMode: true,
-        isSinceMode: false,
-        repoRoot: tmpDir,
-        maxFileSizeBytes: 512 * 1024,
-        customIgnores: [],
-        noCache: true,
-        optionsOrCustomRules: {},
-        poolOptions: { inProcess: true, concurrency: 2 },
-      },
-    );
+    const pool = new WorkerPool({ inProcess: true, concurrency: 2 });
+    const poolResult = await (async () => {
+      try {
+        return await scanFilesInPool(["le-bom.ts", "be-nobom.ts", "utf8-bom.ts", "blob.dat"], {
+          pool,
+          isDirMode: true,
+          isSinceMode: false,
+          repoRoot: tmpDir,
+          maxFileSizeBytes: 512 * 1024,
+          customIgnores: [],
+          noCache: true,
+          optionsOrCustomRules: {},
+        });
+      } finally {
+        await pool.terminate();
+      }
+    })();
 
     const byPath = new Map(poolResult.fileResults.map((r) => [r.path, r]));
 

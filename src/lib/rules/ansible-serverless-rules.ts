@@ -898,7 +898,12 @@ export function scanFileWithAnsibleServerlessRules(
     .filter((finding) => !disabledSet.has(finding.ruleId))
     .filter((finding) => !addedLinesSet || addedLinesSet.has(finding.lineStart))
     .map((finding) => {
-      const standardFp = computeFingerprint(file.filename, finding.type, finding.snippet);
+      const standardFp = computeFingerprint(
+        repositoryId,
+        file.filename,
+        finding.type,
+        finding.snippet,
+      );
       const dynFp = computeDynamicFingerprint(
         repositoryId,
         file.filename,

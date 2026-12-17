@@ -68,6 +68,7 @@ describe("check-run-batcher (#2783)", () => {
     }));
 
     const payload = buildScanCheckRunOutput({
+      decision: "BLOCK",
       findingsCount: findings.length,
       fileCount: 65,
       findings,

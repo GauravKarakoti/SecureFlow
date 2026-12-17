@@ -18,12 +18,18 @@ export interface LockfileIntegrityReport {
   issues: LockfileIntegrityIssue[];
 }
 
+function isReadonlyMapGraph(
+  graph: ReadonlyMap<string, readonly string[]> | Readonly<Record<string, readonly string[]>>,
+): graph is ReadonlyMap<string, readonly string[]> {
+  return graph instanceof Map;
+}
+
 export function detectDependencyCycles(
   graph: ReadonlyMap<string, readonly string[]> | Readonly<Record<string, readonly string[]>>,
 ): string[][] {
   const getNeighbors = (node: string): readonly string[] =>
-    graph instanceof Map ? (graph.get(node) ?? []) : (graph[node] ?? []);
-  const nodes = (graph instanceof Map ? Array.from(graph.keys()) : Object.keys(graph)).sort();
+    isReadonlyMapGraph(graph) ? (graph.get(node) ?? []) : (graph[node] ?? []);
+  const nodes = (isReadonlyMapGraph(graph) ? Array.from(graph.keys()) : Object.keys(graph)).sort();
 
   const state = new Map<string, "VISITING" | "VISITED">();
   const stack: string[] = [];
@@ -71,7 +77,9 @@ export function verifyPackageLockIntegrity(content: string): LockfileIntegrityRe
       valid: false,
       checkedPackages: 0,
       cycles: [],
-      issues: [{ code: "INVALID_JSON", packageName: "package-lock.json", message: "Malformed JSON" }],
+      issues: [
+        { code: "INVALID_JSON", packageName: "package-lock.json", message: "Malformed JSON" },
+      ],
     };
   }
 

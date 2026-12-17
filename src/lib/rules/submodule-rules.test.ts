@@ -18,7 +18,7 @@ describe("submodule-rules (#2846)", () => {
     expect(findings[0].matchedSignatures).toContain(SUBMODULE_RULE_IDS.ADDED_SUBMODULE);
     expect(findings[0].description).toContain("Review required");
     expect(findings[0].description).toContain("https://github.com/external-org/sdk.git");
-    expect(findings[0].remediation.length).toBeGreaterThan(20);
+    expect(findings[0]?.remediation?.length).toBeGreaterThan(20);
   });
 
   it("flags changed submodule URLs showing both old and new URLs", () => {
