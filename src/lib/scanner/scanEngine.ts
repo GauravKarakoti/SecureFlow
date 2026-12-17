@@ -66,6 +66,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { inspectNotebooks } from "@/lib/rules/notebook-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -80,6 +81,7 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveNotebookRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -1399,6 +1401,35 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic Jupyter Notebook (.ipynb) secret rules are present (#2833)
+  const notebookOptions = resolveNotebookRuleOptions(repositoryGateConfig);
+  const notebookInspection = inspectNotebooks(fileChanges, {
+    repositoryId,
+    enabled: notebookOptions.enabled,
+    disabledRules: notebookOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const sn of notebookInspection.skippedNotebooks) {
+    logger.warn(`[ScanEngine] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
+  }
+  for (const nbf of notebookInspection.findings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === nbf.fileLocation && f.lineStart === nbf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === nbf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === nbf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        nbf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = nbf;
+    } else {
+      allFindings.push(nbf);
     }
   }
 

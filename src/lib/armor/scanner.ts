@@ -34,6 +34,7 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { inspectNotebooks } from "@/lib/rules/notebook-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { type ConfidenceLevel, normalizeConfidence, DEFAULT_CONFIDENCE } from "@/lib/confidence";
@@ -606,6 +607,19 @@ export class ArmorIQScanner {
     const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
     // Deterministic JWT misuse detection rules (#2134).
     const jwtFindings = runJwtSecurityRules(files, { repositoryId });
+    // Deterministic Jupyter Notebook (.ipynb) cell & output secret checks (#2833).
+    const notebookInspection = inspectNotebooks(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    const skippedNotebookFilenames = new Set<string>();
+    for (const sn of notebookInspection.skippedNotebooks) {
+      if (sn.reason === "oversized-notebook" || sn.reason === "malformed-notebook") {
+        skippedNotebookFilenames.add(sn.filename);
+        addSkippedFile(sn.filename, sn.reason);
+      }
+      logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
+    }
     const allDeterministicFindings = [
       ...deterministicFindings,
       ...dependencyFindings,
@@ -621,6 +635,7 @@ export class ArmorIQScanner {
       ...redosFindings,
       ...pathTraversalFindings,
       ...jwtFindings,
+      ...notebookInspection.findings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -648,6 +663,10 @@ export class ArmorIQScanner {
         );
         skippedFiles.push({ filename: file.filename, reason: "deadline" });
         break;
+      }
+
+      if (skippedNotebookFilenames.has(file.filename)) {
+        continue;
       }
 
       if (skippedByDefault.has(file.filename)) {
@@ -1294,6 +1313,14 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  inspectNotebooks,
+  runNotebookSecurityRules,
+  isNotebookFile,
+  NOTEBOOK_RULE_IDS,
+  DEFAULT_MAX_NOTEBOOK_BYTES,
+  DEFAULT_MAX_OUTPUT_BYTES,
+} from "@/lib/rules/notebook-rules";
 export const scanner = new ArmorIQScanner();
 
 /**
