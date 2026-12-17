@@ -8,6 +8,10 @@ import {
   formatRateLimitPolicyHeader,
   type TenantTierQuota,
 } from "@/lib/rate-limit/sliding-window";
+import {
+  AdaptiveTenantBucketController,
+  type TenantBucketConfig,
+} from "@/lib/rate-limit/tenant-bucket-controller";
 
 export interface RateLimitConfig {
   limit: number;
@@ -111,6 +115,12 @@ export function createTenantBurstLimiter(
   tenantQuotas?: Record<string, TenantTierQuota>,
 ): TenantQuotaBurstLimiter {
   return new TenantQuotaBurstLimiter({ defaultQuota, tenantQuotas });
+}
+
+export function createTenantAdaptiveBucketController(
+  config: TenantBucketConfig,
+): AdaptiveTenantBucketController {
+  return new AdaptiveTenantBucketController(config);
 }
 
 export function buildRateLimit429Headers(result: RateLimitResult): Record<string, string> {
