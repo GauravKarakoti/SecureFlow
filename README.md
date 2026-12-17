@@ -642,22 +642,50 @@ When upgrading between releases, follow our step-by-step checklist covering data
 
 ### 1. SecureFlow CLI & Pre-Commit Hooks
 
-Build the workspace CLI and use it locally in any Git repository:
+Install the standalone CLI via Homebrew, prebuilt binaries, or npm — or build it from workspace source:
+
+#### Option A: Homebrew (macOS & Linux — no Node.js required)
 
 ```bash
-# 1. Build the CLI binary from packages/cli/
+brew install GauravKarakoti/tap/secureflow
+secureflow --version
+```
+
+#### Option B: Standalone Prebuilt Binaries (Linux, macOS & Windows)
+
+Download the archive and checksums for your platform from the [GitHub Releases](https://github.com/GauravKarakoti/SecureFlow/releases) page and verify before installing:
+
+```bash
+# Example (Linux x86_64) — adjust version/target for linux-arm64, darwin-arm64, darwin-x64, or win32-x64 (.zip)
+VERSION="3.27.0"
+curl -fsSLO "https://github.com/GauravKarakoti/SecureFlow/releases/download/cli-v${VERSION}/secureflow-${VERSION}-linux-x64.tar.gz"
+curl -fsSLO "https://github.com/GauravKarakoti/SecureFlow/releases/download/cli-v${VERSION}/SHA256SUMS.txt"
+sha256sum -c SHA256SUMS.txt --ignore-missing
+tar -xzf "secureflow-${VERSION}-linux-x64.tar.gz"
+sudo install -m 0755 secureflow /usr/local/bin/secureflow
+secureflow --version
+```
+
+#### Option C: npm or Workspace Source Build
+
+```bash
+# Install globally from npm (unchanged Node.js package)
+npm install -g secureflow-cli
+secureflow --version
+
+# Or build the CLI binary locally from packages/cli/
 npm run cli:build
 
-# 2. Verify installation & available commands
+# Verify installation & available commands
 npx secureflow --help
 
-# 3. Validate .secureflow.json and .secureflowignore schemas
+# Validate .secureflow.json and .secureflowignore schemas
 npx secureflow validate
 
-# 4. Initialize hooks and config in a target repo (non-interactive)
+# Initialize hooks and config in a target repo (non-interactive)
 npx secureflow --init --husky
 
-# 5. Run an offline local scan or export SARIF
+# Run an offline local scan or export SARIF
 npx secureflow scan --local --fail-on high
 npx secureflow scan --local --format sarif -o results.sarif
 ```
@@ -667,6 +695,8 @@ To verify local environment health (`.env`, database/Redis connectivity, and Git
 ```bash
 npx secureflow doctor
 ```
+
+> **Maintainers:** See the [CLI Publishing & Release Guide](./docs/cli-publishing.md) for npm, standalone binary, checksum, and Homebrew tap release workflows.
 
 ### 2. Threat Intelligence MCP Server (Cursor / Claude Desktop / Windsurf)
 

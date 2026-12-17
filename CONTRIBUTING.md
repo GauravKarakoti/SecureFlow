@@ -272,6 +272,8 @@ npm run cli:test
 npm run cli:typecheck
 ```
 
+For instructions on cutting npm, standalone binary, and Homebrew releases, see [docs/cli-publishing.md](./docs/cli-publishing.md).
+
 ---
 
 ### 2. Running the Mission Control Dashboard
