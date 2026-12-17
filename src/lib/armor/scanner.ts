@@ -34,6 +34,7 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { type ConfidenceLevel, normalizeConfidence, DEFAULT_CONFIDENCE } from "@/lib/confidence";
@@ -69,6 +70,7 @@ export type ScanFinding = {
   verificationReason?: string;
   verificationRawResponse?: string;
   policyName?: string;
+  category?: string;
   helpUrl?: string;
   guidance?: string;
 };
@@ -606,6 +608,11 @@ export class ArmorIQScanner {
     const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
     // Deterministic JWT misuse detection rules (#2134).
     const jwtFindings = runJwtSecurityRules(files, { repositoryId });
+    // Deterministic PII & privacy detectors (#2837).
+    const piiFindings = runPiiSecurityRules(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
     const allDeterministicFindings = [
       ...deterministicFindings,
       ...dependencyFindings,
@@ -621,6 +628,7 @@ export class ArmorIQScanner {
       ...redosFindings,
       ...pathTraversalFindings,
       ...jwtFindings,
+      ...piiFindings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -1294,6 +1302,16 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  runPiiSecurityRules,
+  isValidLuhn,
+  isValidVerhoeff,
+  isPaymentCardCandidate,
+  isAadhaarCandidate,
+  isUsSsnCandidate,
+  PII_RULE_IDS,
+  PII_PRIVACY_CATEGORY,
+} from "@/lib/rules/pii-rules";
 export const scanner = new ArmorIQScanner();
 
 /**
