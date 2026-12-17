@@ -23,6 +23,7 @@ import {
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
   resolvePostMergeScanEnabled,
+  resolveGraphqlRuleOptions,
 } from "./gate-config";
 import { ArmorIQPolicyEngine } from "@/lib/armor/iq";
 import type { ScanFinding } from "@/lib/armor/scanner";
@@ -856,6 +857,33 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
         }),
       ).toBe("custom-skip");
       expect(findMatchingSkipLabel([{ name: "bug" }])).toBeNull();
+    });
+  });
+
+  describe("GraphQL security rule configuration (#2838)", () => {
+    it("parses rules.graphql and disabledRules from .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            graphql: false,
+          },
+        }),
+      );
+      expect(resolveGraphqlRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const partialCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            graphql: {
+              enabled: true,
+              disabledRules: ["SEC_GRAPHQL_INTROSPECTION_ENABLED"],
+            },
+          },
+        }),
+      );
+      const resolved = resolveGraphqlRuleOptions(partialCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.disabledRules).toContain("SEC_GRAPHQL_INTROSPECTION_ENABLED");
     });
   });
 });

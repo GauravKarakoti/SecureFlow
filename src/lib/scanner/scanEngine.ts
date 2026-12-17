@@ -66,6 +66,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runGraphqlSecurityRules } from "@/lib/rules/graphql-rules";
 import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -80,6 +81,7 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveGraphqlRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -1399,6 +1401,31 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic GraphQL security rules are present (#2838)
+  const graphqlOptions = resolveGraphqlRuleOptions(repositoryGateConfig);
+  const graphqlFindings = runGraphqlSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: graphqlOptions.enabled,
+    disabledRules: graphqlOptions.disabledRules,
+  });
+  for (const gqlf of graphqlFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === gqlf.fileLocation && f.lineStart === gqlf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === gqlf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === gqlf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        gqlf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = gqlf;
+    } else {
+      allFindings.push(gqlf);
     }
   }
 
