@@ -136,6 +136,8 @@ Teams that cannot install the GitHub App—or want scans directly inside their o
 
 ### Copy-Paste Minimal Workflow
 
+> Looking for **monorepo**, **matrix builds**, **caching**, **fail-on-severity**, or **fork PR** setups? Browse the **[CI Examples Gallery](./docs/ci-examples/index.md)** for ready-to-use workflows with pinned action SHAs and least-privilege permissions.
+
 Add this file as `.github/workflows/security.yml` using a pinned tag or commit SHA:
 
 ```yaml
@@ -420,7 +422,7 @@ What happens automatically during setup (`.devcontainer/post-create.sh` and `.de
 
 Make sure you have the following installed depending on which components you want to run:
 
-- **[Node.js 22 (latest 22.x patch)](https://nodejs.org/)** (matches `.nvmrc` and CI; includes `npm`; monorepo workspaces use a single root `package-lock.json`)
+- **[Node.js 22 LTS or 24 LTS](https://nodejs.org/)** (`>=22.0.0`, supported LTS releases: **22 LTS**, **24 LTS** — enforced via `.nvmrc`, `engines.node` in root `package.json` & `packages/cli/package.json`, CI matrix, and `npm run verify:node-versions`; monorepo workspaces use a single root `package-lock.json`)
 - **Database** (choose one):
   - **Quickstart UI / Test Mode**: No database needed (use the mock database and login flags in Option A)
   - **Local Docker Stack**: [Docker Desktop](https://www.docker.com/) (provisions PostgreSQL 16 and Redis 7 automatically)
@@ -575,7 +577,7 @@ Open **[http://localhost:9002](http://localhost:9002)** in your browser:
 
 1. Verify backend health at **[http://localhost:9002/api/health](http://localhost:9002/api/health)**.
 2. Sign in on `/login` (with **GitHub OAuth**, or one-click **Mock Login** when Mock Mode is enabled).
-3. Complete the onboarding checklist on `/dashboard` / `/setup`: connect your GitHub App installation, verify a signed test webhook ping, enable policies under `/dashboard/policies`, and open or update a pull request in the installed repository. Read the SecureFlow check and PR comment on GitHub, then inspect the result under `/dashboard/findings`.
+3. Complete the onboarding checklist on `/dashboard` / `/setup`: connect your GitHub App installation, verify a signed test webhook ping, enable policies under `/dashboard/policies`, and open or update a pull request in the installed repository. Read the SecureFlow check and PR comment on GitHub, then inspect the result under `/dashboard/findings`. If no comment appears or GitHub deliveries return `401`/`403`, see the [Troubleshooting Guide](./docs/troubleshooting.md).
 
 **Optional — Genkit AI dev inspector** (for debugging AI explanation flows):
 
@@ -587,9 +589,20 @@ npm run genkit:dev
 
 ## 🐳 Docker Setup
 
-1. Copy `.env.example` to `.env` and fill in values (note: `DATABASE_URL` is auto-set by compose)
+1. Copy `.env.example` to `.env` and fill in values (note: `DATABASE_URL` and `REDIS_URL` are preconfigured by Compose, and `.env` is optional for clean-checkout starts)
 2. `docker compose up --build`
 3. App runs at [http://localhost:9002](http://localhost:9002)
+
+### Self-Hosting Defaults (`docker-compose.yml`)
+
+- **Restart Policy**: `db`, `redis`, and `app` use `restart: unless-stopped` to recover automatically after host reboots or crashes (`migrate` uses `restart: "no"` as a one-shot job).
+- **Redis Persistence**: `redis` runs with `--appendonly yes --appendfsync everysec` and mounts the `redis_data` volume at `/data` with `--maxmemory-policy noeviction` so queued BullMQ jobs survive container restarts.
+- **Overridable Memory Limits**: Defaults can be tuned via environment variables without editing `docker-compose.yml`:
+  - `APP_MEMORY_LIMIT` (default `1g`)
+  - `DB_MEMORY_LIMIT` (default `512m`)
+  - `MIGRATE_MEMORY_LIMIT` (default `512m`)
+  - `REDIS_MEMORY_LIMIT` (default `256m`)
+  - `REDIS_MAXMEMORY` (default `192mb`, sized below `REDIS_MEMORY_LIMIT` for AOF rewrite headroom)
 
 ### Container Security & Non-Root Execution
 
@@ -681,8 +694,12 @@ npx secureflow --help
 
 # Validate .secureflow.json and .secureflowignore schemas
 npx secureflow validate
+```
+
+To get IDE autocomplete and typo checking when editing `.secureflow.json`, include `"$schema": "https://secure-flow-six.vercel.app/schema.json"` or configure VS Code `json.schemas` — see [Editor Autocomplete & Schema Validation](./docs/gate-configuration.md#editor-autocomplete--schema-validation).
 
 # Initialize hooks and config in a target repo (non-interactive)
+```bash
 npx secureflow --init --husky
 
 # Run an offline local scan or export SARIF
@@ -1035,7 +1052,7 @@ SecureFlow links local developer workflows, automated CI/CD pipelines, and pull 
 - **Mission Control Dashboard (`src/app/dashboard/`)**: Next.js App Router command center for repository monitoring, findings triage, policy management, and audit logs.
 - **Database**: PostgreSQL with Prisma ORM for persistent scan telemetry and cryptographic audit ledgers.
 
-> 📐 For the complete architecture, interactive Mermaid diagrams of data flow from scan to dashboard, and step-by-step contributor guides on adding rules, AI providers, and dashboard pages, see the **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)**.
+> 📐 For the complete architecture, interactive Mermaid diagrams of data flow from scan to dashboard, and step-by-step contributor guides on adding rules, AI providers, and dashboard pages, see the **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)** and the **[Architecture Decision Records (`docs/adr/`)](./docs/adr/index.md)** explaining key design trade-offs.
 
 ---
 
@@ -1044,10 +1061,13 @@ SecureFlow links local developer workflows, automated CI/CD pipelines, and pull 
 For more in-depth details about the architecture, developer API, and security practices of SecureFlow, check out:
 
 - **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)**: Comprehensive architectural blueprint explaining how **Next.js**, **Prisma**, **Groq**, **Genkit**, **Octokit**, and **ArmorIQ** connect, including Mermaid component, webhook-to-comment sequence, and Prisma ER diagrams, failure-path handling, and contributor extension guides.
+- **[Architecture Decision Records (`docs/adr/`)](./docs/adr/index.md)**: Design rationale (`Context`, `Decision`, `Consequences`) for SecureFlow's core architecture choices—BullMQ/Redis workers, Genkit multi-provider LLM orchestration, PostgreSQL/Prisma persistence, and Auth.js GitHub OAuth & RBAC.
 - **[Safe Upgrade Guide](./docs/upgrade.md)**: Standardized step-by-step operator checklist for upgrading SecureFlow releases, applying Prisma migrations, verifying `/api/health` and `/api/version`, and executing zero-data-loss rollbacks.
 - **[Backup & Restore Guide (Shell Scripts & Managed Postgres)](./docs/backup-restore.md)**: Step-by-step `pg_dump` / `pg_restore` backup and restore workflows using `scripts/backup.sh` and `scripts/restore.sh` for Docker Compose, Neon, and Supabase, including post-restore Prisma migration handling.
 - **[Database Backup, Restore & Verification Guide](./docs/database-backup-restore.md)**: Procedures for compressed PostgreSQL dumps (`pg_dump`), safe restores with non-empty database safety guards, ephemeral database verification, Linux `cron`, and Kubernetes `CronJob` scheduling.
 - **[Local Development Setup](./docs/setup.md)**: Step-by-step guide to acquiring every credential (Prisma/PostgreSQL, Groq, GitHub App, GitHub OAuth/NextAuth, Redis) needed to run SecureFlow locally.
+- **[Adding a Built-In Policy](./docs/adding-a-policy.md)**: Step-by-step contributor guide with an end-to-end example, pre-merge checklist, and copy-paste Vitest test template for extending `BUILT_IN_POLICIES`.
+- **[Troubleshooting Guide](./docs/troubleshooting.md)**: Symptom → cause → fix reference for missing PR comments, `401`/`403` GitHub API and webhook errors, missing permissions/events, stuck checks, and inspecting/redelivering GitHub **Recent Deliveries**.
 - **[Kubernetes Deployment & Egress Hardening](./docs/deployment.md)**: Production deployment architecture, zero-trust network policies, and egress rule whitelisting for backend worker pods.
 - **[System Blueprint](./docs/blueprint.md)**: Explains the application blueprint, core capabilities, style guidelines, visual tokens, and heist-themed copywriting dictionary.
 - **[API Reference](./docs/api.md)**: Provides exhaustive details on HTTP endpoints, authentication, rate limits, error formats, and system types.
@@ -1132,7 +1152,7 @@ git commit -m "docs: description of documentation change"
 SecureFlow uses AI to detect hardcoded secrets and sensitive data in your code. It's designed to catch API keys, passwords, tokens, and other credentials that might accidentally be committed to your repository.
 
 **Can I customize the scanning rules?**
-Yes! You can create, toggle, and manage custom policies through the dashboard. You can also define custom regex rules directly in `.secureflow.json` (e.g. for internal token formats or banned APIs) with built-in ReDoS backtracking protection.
+Yes! You can create, toggle, and manage custom policies through the dashboard, define custom regex rules directly in `.secureflow.json` with built-in ReDoS backtracking protection, or contribute new built-in templates following [Adding a Built-In Policy](./docs/adding-a-policy.md).
 
 **Can I define custom rules for internal tokens or banned APIs?**
 Yes! In `.secureflow.json`, define rules with an `id`, `pattern`, `globs`, `severity`, and `message`. Evaluations are sandboxed with timeouts to prevent regex backtracking hangs, and findings are labeled with `[Custom Rule: <id>]`.

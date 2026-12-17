@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { REDACTION_PLACEHOLDER } from "@/lib/armor/secret-masking";
 
 const { authMock, pullRequestFindUniqueMock, scanResultFindUniqueMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
@@ -278,5 +279,96 @@ describe("GET /api/scans/compare (#1923)", () => {
     expect(res.status).toBe(400);
     const json = await res.json();
     expect(json.error).toContain("same pull request");
+  });
+
+  it("returns 403 when querying by scan IDs belonging to another user's repository (#2736)", async () => {
+    scanResultFindUniqueMock
+      .mockResolvedValueOnce({
+        id: "scan-a",
+        pullRequestId: "pr-1",
+        pullRequest: { repository: { userId: "other-user" } },
+        findings: [],
+      })
+      .mockResolvedValueOnce({
+        id: "scan-b",
+        pullRequestId: "pr-2",
+        pullRequest: { repository: { userId: "user-123" } },
+        findings: [],
+      });
+
+    const res = await GET(makeRequest("/api/scans/compare?baseScanId=scan-a&targetScanId=scan-b"));
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.error).toContain("do not have access");
+  });
+
+  it("masks secrets in snippets and selects any two scans of a PR (#2736)", async () => {
+    const rawSecret = ["ghp", "1234567890abcdefghijklmnopqrstuvwxyz"].join("_");
+    const scan3 = {
+      id: "scan-3",
+      headSha: "sha3333",
+      createdAt: new Date("2026-11-24T10:00:00Z"),
+      riskScore: 30,
+      policyDecision: "BLOCK",
+      findings: [
+        {
+          id: "f-3",
+          fingerprint: "fp-new-secret",
+          type: "Secret",
+          severity: "CRITICAL",
+          fileLocation: "src/env.ts",
+          codeSnippet: `export const token = "${rawSecret}";`,
+          explanation: `Leaked ${rawSecret}`,
+        },
+      ],
+    };
+    const scan2 = {
+      id: "scan-2",
+      headSha: "sha2222",
+      createdAt: new Date("2026-11-23T10:00:00Z"),
+      riskScore: 0,
+      policyDecision: "PASS",
+      findings: [],
+    };
+    const scan1 = {
+      id: "scan-1",
+      headSha: "sha1111",
+      createdAt: new Date("2026-11-22T10:00:00Z"),
+      riskScore: 10,
+      policyDecision: "REVIEW",
+      findings: [
+        {
+          id: "f-1",
+          fingerprint: "fp-old",
+          type: "Vulnerability",
+          severity: "MEDIUM",
+          fileLocation: "src/old.ts",
+          codeSnippet: "eval(input);",
+        },
+      ],
+    };
+
+    pullRequestFindUniqueMock.mockResolvedValueOnce({
+      id: "pr-1",
+      prNumber: 42,
+      title: "Multi scan PR",
+      repository: { id: "repo-1", fullName: "acme/api", userId: "user-123" },
+      scans: [scan3, scan2, scan1],
+    });
+
+    const res = await GET(
+      makeRequest("/api/scans/compare?pullRequestId=pr-1&baseScanId=scan-1&targetScanId=scan-3"),
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+
+    expect(json.isComparable).toBe(true);
+    expect(json.baseScan.id).toBe("scan-1");
+    expect(json.targetScan.id).toBe("scan-3");
+    expect(json.scans).toHaveLength(3);
+    expect(json.summary).toMatchObject({ newCount: 1, fixedCount: 1, unchangedCount: 0 });
+    expect(json.groups.new.findings[0].codeSnippet).toContain(REDACTION_PLACEHOLDER);
+    expect(json.groups.new.findings[0].codeSnippet).not.toContain(rawSecret);
+    expect(json.groups.new.findings[0].explanation).not.toContain(rawSecret);
   });
 });

@@ -5,6 +5,7 @@ import {
   parseAllDirectives,
   isViolationSuppressed,
   applyInlineSuppressions,
+  hasExpiredSuppression,
 } from "./suppression.js";
 import { scanFile } from "./scanner.js";
 import { generateSarifReport, validateSarifDocument } from "./sarif.js";
@@ -205,6 +206,121 @@ console.log(secret_key); // secureflow-ignore: test fixture credentials
       const validation = validateSarifDocument(sarif);
       expect(validation.valid).toBe(true);
       expect(validation.errors).toHaveLength(0);
+    });
+  });
+
+  describe("hardened directive validation and ruleId matching (#2452)", () => {
+    const fixedNow = new Date("2026-06-01T12:00:00Z");
+
+    it("parses block comments with trailing whitespace after closing delimiter", () => {
+      const d = parseInlineDirective(
+        "/* secureflow-ignore[rule=CUSTOM-001]: benchmark fixture */   ",
+        1,
+        fixedNow,
+      );
+      expect(d).not.toBeNull();
+      expect(d?.isValid).toBe(true);
+      expect(d?.rule).toBe("CUSTOM-001");
+      expect(d?.reason).toBe("benchmark fixture");
+    });
+
+    it("rejects empty, duplicate, or unknown bracket attributes instead of permanently suppressing", () => {
+      const emptyExpiry = parseInlineDirective(
+        "// secureflow-ignore[expires=]: temp waiver",
+        1,
+        fixedNow,
+      );
+      expect(emptyExpiry?.isValid).toBe(false);
+      expect(emptyExpiry?.rejectionReason).toMatch(/Missing expiration date/i);
+
+      const emptyRule = parseInlineDirective(
+        "// secureflow-ignore[rule=]: missing filter",
+        1,
+        fixedNow,
+      );
+      expect(emptyRule?.isValid).toBe(false);
+      expect(emptyRule?.rejectionReason).toMatch(/Missing rule filter/i);
+
+      const unknownAttr = parseInlineDirective(
+        "// secureflow-ignore[expres=2099-12-31]: typo must fail closed",
+        1,
+        fixedNow,
+      );
+      expect(unknownAttr?.isValid).toBe(false);
+      expect(unknownAttr?.rejectionReason).toMatch(/Unknown suppression attribute/i);
+
+      const dupExpiry = parseInlineDirective(
+        "// secureflow-ignore[expires=2025-01-01, expires=2099-12-31]: smuggled",
+        1,
+        fixedNow,
+      );
+      expect(dupExpiry?.isValid).toBe(false);
+      expect(dupExpiry?.rejectionReason).toMatch(/Duplicate "expires"/i);
+    });
+
+    it("matches [rule=<ruleId>] case-insensitively without reverse-substring false matches", () => {
+      const content = [
+        "// secureflow-ignore[rule=custom-001]: approved mock secret",
+        'const token = "custom";',
+      ].join("\n");
+
+      const { activeViolations, suppressedViolations } = applyInlineSuppressions(
+        [
+          {
+            line: 2,
+            text: 'const token = "custom";',
+            reason: "Custom regex secret pattern",
+            severity: "HIGH",
+            ruleId: "CUSTOM-001",
+          },
+          {
+            line: 2,
+            text: 'const token = "custom";',
+            reason: "custom",
+            severity: "HIGH",
+            ruleId: "OTHER-999",
+          },
+        ],
+        content,
+        { now: fixedNow },
+      );
+
+      // CUSTOM-001 matches ruleId; OTHER-999 has short reason "custom" that previously matched via target.includes(actual)
+      expect(suppressedViolations).toHaveLength(1);
+      expect(suppressedViolations[0]?.ruleId).toBe("CUSTOM-001");
+      expect(activeViolations).toHaveLength(1);
+      expect(activeViolations[0]?.ruleId).toBe("OTHER-999");
+    });
+
+    it("checks cached suppression expiration via hasExpiredSuppression", () => {
+      const suppressed = [
+        {
+          line: 2,
+          text: "console.log(process.env.SECRET_TOKEN);",
+          reason: "environment variable",
+          suppression: {
+            reason: "temporary waiver",
+            expires: "2026-06-10",
+            line: 1,
+          },
+        },
+      ];
+
+      expect(hasExpiredSuppression(suppressed, new Date("2026-06-05T00:00:00Z"))).toBe(false);
+      expect(hasExpiredSuppression(suppressed, new Date("2026-06-11T00:00:00Z"))).toBe(true);
+      expect(
+        hasExpiredSuppression(
+          [
+            {
+              line: 2,
+              text: "x",
+              reason: "r",
+              suppression: { reason: "ok", line: 1 },
+            },
+          ],
+          new Date("2026-06-11T00:00:00Z"),
+        ),
+      ).toBe(false);
     });
   });
 });

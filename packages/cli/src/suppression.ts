@@ -59,7 +59,7 @@ export interface SuppressionMatchResult {
  * - Group 2: optional justification reason following colon
  */
 export const DIRECTIVE_REGEX =
-  /(?:^|\s)(?:\/\/|#|\/\*)\s*secureflow-ignore(?:\s*\[([^\]]*)\])?(?:\s*:\s*(.*?))?(?:\s*\*\/)?$/i;
+  /(?:^|\s)(?:\/\/|#|\/\*)\s*secureflow-ignore(?:\s*\[([^\]]*)\])?(?:\s*:\s*(.*?))?(?:\s*\*\/)?\s*$/i;
 
 /**
  * Parse and validate a calendar date in YYYY-MM-DD format (UTC).
@@ -107,19 +107,44 @@ export function parseInlineDirective(
 
   let rawExpiry: string | undefined;
   let rule: string | undefined;
+  let bracketError: string | undefined;
 
   if (bracketContent) {
-    const parts = bracketContent.split(/[,;]+/);
+    const parts = bracketContent
+      .split(/[,;]+/)
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0);
     for (const part of parts) {
       const eqIdx = part.indexOf("=");
-      if (eqIdx !== -1) {
-        const key = part.slice(0, eqIdx).trim().toLowerCase();
-        const val = part.slice(eqIdx + 1).trim();
-        if (key === "expires" && val) {
-          rawExpiry = val;
-        } else if (key === "rule" && val) {
-          rule = val;
+      if (eqIdx === -1) {
+        bracketError = `Malformed suppression attribute "${part}" (expected key=value)`;
+        break;
+      }
+      const key = part.slice(0, eqIdx).trim().toLowerCase();
+      const val = part.slice(eqIdx + 1).trim();
+      if (key === "expires") {
+        if (!val) {
+          bracketError = 'Missing expiration date in "expires="';
+          break;
         }
+        if (rawExpiry !== undefined) {
+          bracketError = 'Duplicate "expires" attribute';
+          break;
+        }
+        rawExpiry = val;
+      } else if (key === "rule") {
+        if (!val) {
+          bracketError = 'Missing rule filter in "rule="';
+          break;
+        }
+        if (rule !== undefined) {
+          bracketError = 'Duplicate "rule" attribute';
+          break;
+        }
+        rule = val;
+      } else {
+        bracketError = `Unknown suppression attribute "${key}"`;
+        break;
       }
     }
   }
@@ -131,6 +156,9 @@ export function parseInlineDirective(
   if (!hasReason) {
     isValid = false;
     rejectionReason = "Missing required suppression justification reason";
+  } else if (bracketError) {
+    isValid = false;
+    rejectionReason = bracketError;
   } else if (rawExpiry) {
     const parsed = parseIsoDateUtc(rawExpiry);
     if (!parsed) {
@@ -180,13 +208,23 @@ export function parseAllDirectives(
 }
 
 /**
- * Checks if a violation rule matches an optional directive rule filter.
+ * Checks if a violation matches an optional directive rule filter by ruleId or reason.
  */
-function matchesRule(violationReason: string, directiveRule?: string): boolean {
+function matchesRule(
+  violation: Pick<Violation, "reason" | "ruleId">,
+  directiveRule?: string,
+): boolean {
   if (!directiveRule) return true;
   const target = directiveRule.toLowerCase().trim();
-  const actual = violationReason.toLowerCase().trim();
-  return actual.includes(target) || target.includes(actual);
+  if (!target) return false;
+
+  const actualRuleId = violation.ruleId?.toLowerCase().trim() ?? "";
+  if (actualRuleId && actualRuleId === target) {
+    return true;
+  }
+
+  const actualReason = violation.reason?.toLowerCase().trim() ?? "";
+  return actualReason.length > 0 && actualReason.includes(target);
 }
 
 /**
@@ -198,46 +236,30 @@ export function isViolationSuppressed(
   directivesByLine: Map<number, InlineDirective>,
   options?: InlineSuppressionOptions,
 ): SuppressionMatchResult {
-  if (options?.ignoreSuppressions) {
+  if (options?.ignoreSuppressions || !Number.isFinite(violation.line) || violation.line < 1) {
     return { isSuppressed: false };
   }
 
-  // Check 1: Directive on the same line as the violation (trailing comment)
-  const sameLineDirective = directivesByLine.get(violation.line);
-  if (sameLineDirective) {
-    if (matchesRule(violation.reason, sameLineDirective.rule)) {
-      if (!sameLineDirective.isValid) {
-        return {
-          isSuppressed: false,
-          directive: sameLineDirective,
-          rejectionReason: sameLineDirective.rejectionReason,
-        };
-      }
-      return {
-        isSuppressed: true,
-        directive: sameLineDirective,
-      };
-    }
+  const candidates = [directivesByLine.get(violation.line)];
+  if (violation.line > 1) {
+    candidates.push(directivesByLine.get(violation.line - 1));
   }
 
-  // Check 2: Directive on the immediately preceding line
-  if (violation.line > 1) {
-    const prevLineDirective = directivesByLine.get(violation.line - 1);
-    if (prevLineDirective) {
-      if (matchesRule(violation.reason, prevLineDirective.rule)) {
-        if (!prevLineDirective.isValid) {
-          return {
-            isSuppressed: false,
-            directive: prevLineDirective,
-            rejectionReason: prevLineDirective.rejectionReason,
-          };
-        }
-        return {
-          isSuppressed: true,
-          directive: prevLineDirective,
-        };
-      }
+  for (const directive of candidates) {
+    if (!directive || !matchesRule(violation, directive.rule)) {
+      continue;
     }
+    if (!directive.isValid) {
+      return {
+        isSuppressed: false,
+        directive,
+        rejectionReason: directive.rejectionReason,
+      };
+    }
+    return {
+      isSuppressed: true,
+      directive,
+    };
   }
 
   return { isSuppressed: false };
@@ -284,4 +306,29 @@ export function applyInlineSuppressions(
   }
 
   return { activeViolations, suppressedViolations };
+}
+
+/**
+ * Returns true if any cached suppressed violation carries an expired or malformed expiry date
+ * relative to `now`, so callers know not to reuse stale cached suppression results.
+ */
+export function hasExpiredSuppression(
+  suppressedViolations: Violation[] | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!suppressedViolations || suppressedViolations.length === 0) {
+    return false;
+  }
+  const nowMs = now.getTime();
+  for (const violation of suppressedViolations) {
+    const rawExpiry = violation.suppression?.expires;
+    if (!rawExpiry) {
+      continue;
+    }
+    const parsed = parseIsoDateUtc(rawExpiry);
+    if (!parsed || nowMs > parsed.getTime()) {
+      return true;
+    }
+  }
+  return false;
 }

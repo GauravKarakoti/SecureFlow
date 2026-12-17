@@ -375,5 +375,57 @@ describe("critical finding secondary verification pass (#2007)", () => {
       // findingB is confirmed critical, so scan decision is BLOCKED
       expect(iq.evaluateFindings(findings)).toBe("BLOCKED");
     });
+
+    it("handles malformed JSON, missing reason, empty choices, policy context, and env/clamped limits", async () => {
+      expect(parseVerificationResponse("{ invalid: json }")).toEqual({
+        decision: "CONFIRM",
+        reason: "Failed to parse verification response JSON",
+        rawResponse: "{ invalid: json }",
+      });
+      expect(parseVerificationResponse(JSON.stringify({ confirmed: true }))).toEqual({
+        decision: "CONFIRM",
+        reason: "No reason provided",
+        rawResponse: JSON.stringify({ confirmed: true }),
+      });
+
+      const createMock = vi.fn().mockResolvedValue({
+        choices: [{ message: { content: "" } }],
+      });
+      const mockGroq = { chat: { completions: { create: createMock } } } as any;
+
+      const fMissingSnippet = createFinding({ codeSnippet: "" });
+      const res = await verifySingleCriticalFinding(fMissingSnippet, {
+        groqClient: mockGroq,
+        model: "custom-verify-model",
+        policies: [{ description: "Block unsanitized eval calls" }],
+      });
+      expect(res.decision).toBe("CONFIRM");
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: "custom-verify-model",
+          messages: expect.arrayContaining([
+            expect.objectContaining({
+              role: "user",
+              content: expect.stringContaining("No snippet provided"),
+            }),
+            expect.objectContaining({
+              role: "user",
+              content: expect.stringContaining("Rule 1: Block unsanitized eval calls"),
+            }),
+          ]),
+        }),
+      );
+
+      // Verify MOCK_LLM short-circuit when no groqClient passed & VERIFY_CRITICAL_FINDINGS env toggle
+      vi.stubEnv("MOCK_LLM", "true");
+      vi.stubEnv("VERIFY_CRITICAL_FINDINGS", "true");
+      vi.stubEnv("MAX_VERIFICATION_CALLS", "0"); // clamped to >= 1
+      const alreadyVerified = createFinding({ verificationStatus: "CONFIRMED" });
+      const pendingFinding = createFinding();
+      const out = await verifyCriticalFindings([alreadyVerified, pendingFinding]);
+      expect(out[1]?.verificationStatus).toBe("CONFIRMED");
+      expect(out[1]?.verificationReason).toContain("MOCK_LLM enabled");
+      expect(DEFAULT_MAX_VERIFICATION_CALLS).toBe(5);
+    });
   });
 });

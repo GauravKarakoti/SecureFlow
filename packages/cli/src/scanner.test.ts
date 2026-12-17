@@ -949,7 +949,9 @@ describe("QNX driver and real-time C/C++ rules (#2211)", () => {
         "CUSTOM-QNX-IOCTL-002",
         "CUSTOM-QNX-MSG-002",
       ]);
-      expect(run.tool.driver.rules[0]!.helpUri).toContain("/docs/policies/");
+      expect(run.tool.driver.rules[0]!.helpUri).toMatch(
+        /^https:\/\/secureflow-docs\.netlify\.app\/policies\/[a-z0-9-]+$/,
+      );
       expect(run.results[0]!.level).toBe("error");
       expect(run.results[0]!.locations[0]!.physicalLocation.artifactLocation.uri).toBe(
         "src/driver.c",
@@ -964,7 +966,8 @@ describe("QNX driver and real-time C/C++ rules (#2211)", () => {
     it("points every rule at a policy page that documents it", () => {
       const policyDir = path.resolve(__dirname, "../../../docs/policies");
       for (const qnxRule of Object.values(QNX_RULES)) {
-        const page = fs.readFileSync(path.join(policyDir, qnxRule.policy), "utf-8");
+        const policyFile = qnxRule.policy.endsWith(".md") ? qnxRule.policy : `${qnxRule.policy}.md`;
+        const page = fs.readFileSync(path.join(policyDir, policyFile), "utf-8");
         expect(page).toContain(qnxRule.id);
       }
     });

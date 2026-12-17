@@ -189,6 +189,11 @@ export function buildOpenVexStatement(
   return statement;
 }
 
+import {
+  convertOpenVexToCycloneDxVex,
+  type CycloneDxVexDocument,
+} from "./cyclonedx-vex-exporter";
+
 /**
  * Generate an OpenVEX v0.2.0 document from statement inputs.
  */
@@ -214,6 +219,16 @@ export function exportOpenVexDocument(
     tooling: options.tooling ?? "SecureFlow/0.1.0",
     statements,
   };
+}
+
+/**
+ * Generate a CycloneDX 1.5 VEX document from triage statement inputs (#2816).
+ */
+export function exportCycloneDxVexDocument(
+  inputs: OpenVexStatementInput[],
+  options: OpenVexDocumentOptions = {},
+): CycloneDxVexDocument {
+  return convertOpenVexToCycloneDxVex(exportOpenVexDocument(inputs, options));
 }
 
 /**

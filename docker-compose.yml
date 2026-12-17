@@ -15,6 +15,10 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
+    # Sensible 512 MB cap for self-hosted Postgres; override via DB_MEMORY_LIMIT in `.env` or shell.
+    mem_limit: ${DB_MEMORY_LIMIT:-512m}
+    # Automatically recover from crashes and host reboots unless manually stopped.
+    restart: unless-stopped
 
   migrate:
     build:
@@ -28,15 +32,35 @@ services:
       # Secrets can alternatively be passed via file paths (e.g. DATABASE_URL_FILE: /run/secrets/database_url) (#1893)
       DATABASE_URL: postgresql://secureflow:secureflow@db:5432/secureflow
       DATABASE_POOL_URL: postgresql://secureflow:secureflow@db:5432/secureflow
+    mem_limit: ${MIGRATE_MEMORY_LIMIT:-512m}
+    # One-shot schema migration job must exit after finishing so `app` starts cleanly.
     restart: "no"
 
   redis:
     image: redis:7-alpine
+    # Persist queued BullMQ work via Append-Only File (AOF) synced once per second (`everysec`)
+    # so queued scans survive container restarts or crashes with minimal I/O overhead (#2646).
+    # Keep `--maxmemory` below `REDIS_MEMORY_LIMIT` to leave headroom for AOF rewrite buffers,
+    # and use `noeviction` so queued scan jobs are never silently evicted under memory pressure.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-192mb}
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5
+    mem_limit: ${REDIS_MEMORY_LIMIT:-256m}
+    restart: unless-stopped
 
   app:
     build:
@@ -52,8 +76,11 @@ services:
         condition: service_healthy
     ports:
       - "9002:9002"
+    # Optional `.env` (requires Docker Compose v2.24+) so `docker compose up` succeeds from a
+    # clean checkout; copy `.env.example` to `.env` to supply LLM and GitHub App credentials.
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql://secureflow:secureflow@db:5432/secureflow
       DATABASE_POOL_URL: postgresql://secureflow:secureflow@db:5432/secureflow
@@ -67,7 +94,10 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    # Sensible 1 GB cap for Next.js + AST/scanner workload; override via APP_MEMORY_LIMIT.
+    mem_limit: ${APP_MEMORY_LIMIT:-1g}
     restart: unless-stopped
 
 volumes:
   postgres_data:
+  redis_data:
