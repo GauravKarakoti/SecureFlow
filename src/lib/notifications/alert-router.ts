@@ -5,6 +5,11 @@ import {
   type FormattedChannelPayload,
   type NotificationFinding,
 } from "./payload-formatter";
+import {
+  formatSeverityDigestForChannel,
+  type DigestAlertEntry,
+  type SeverityDigestSummary,
+} from "./digest-formatter";
 
 export type AlertChannelType = "SLACK" | "DISCORD" | "TEAMS" | "EMAIL";
 
@@ -264,4 +269,70 @@ export function prepareAlertDispatches(
   }
 
   return { routing, prepared };
+}
+
+/**
+ * Aggregates all DIGEST-routed alerts per channel across repositories and formats
+ * a unified Slack Block Kit or Discord Embed severity-digest payload.
+ */
+export function prepareDigestDispatches(
+  alerts: readonly SecurityAlertEvent[],
+  channels: readonly AlertChannelRule[],
+  options?: { nowUtc?: Date; appUrl?: string; dashboardUrl?: string },
+): SeverityDigestSummary[] {
+  const routing = routeSecurityAlerts(alerts, channels, options);
+  const channelById = new Map(channels.map((c) => [c.id, c]));
+  const alertById = new Map(alerts.map((a) => [a.id, a]));
+  const entriesByChannel = new Map<string, DigestAlertEntry[]>();
+
+  for (const dispatch of routing.dispatches) {
+    if (dispatch.deliveryMode !== "DIGEST") continue;
+    const alert = alertById.get(dispatch.alertId);
+    if (!alert) continue;
+
+    const list = entriesByChannel.get(dispatch.channelId) ?? [];
+    list.push({
+      repositoryFullName: alert.repository,
+      dashboardUrl: alert.dashboardUrl,
+      finding: {
+        id: alert.id,
+        type: alert.type || "Alert",
+        severity: alert.severity,
+        fileLocation: alert.fileLocation || alert.repository,
+        lineStart: alert.lineStart ?? null,
+        title: alert.title,
+        description: alert.description ?? alert.title,
+        explanation: alert.explanation ?? null,
+        codeSnippet: alert.codeSnippet ?? null,
+        fingerprint: alert.fingerprint ?? null,
+      },
+    });
+    entriesByChannel.set(dispatch.channelId, list);
+  }
+
+  const summaries: SeverityDigestSummary[] = [];
+  for (const [channelId, entries] of entriesByChannel.entries()) {
+    const channel = channelById.get(channelId);
+    if (!channel) continue;
+    const summary = formatSeverityDigestForChannel(
+      entries,
+      {
+        channelId: channel.id,
+        channelType: channel.type,
+        minSeverity: channel.minSeverity as SeverityDigestSummary["countsBySeverity"] extends Record<
+          infer K,
+          number
+        >
+          ? K
+          : never,
+        appUrl: options?.appUrl,
+        dashboardUrl: options?.dashboardUrl,
+      },
+      options?.nowUtc,
+    );
+    if (summary) {
+      summaries.push(summary);
+    }
+  }
+  return summaries;
 }
