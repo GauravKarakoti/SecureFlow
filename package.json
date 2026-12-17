@@ -72,7 +72,7 @@
     "audit:verify": "tsx scripts/verify-audit-chain.ts",
     "changeset": "changeset",
     "changeset:version": "changeset version",
-    "changeset:publish": "changeset publish",
+    "changeset:publish": "npm run homebrew:publish && changeset publish",
     "prepare": "husky",
     "ngrok": "ngrok http 9002",
     "secureflow": "npx secureflow",
@@ -98,7 +98,12 @@
     "env:check": "tsx scripts/check-env-docs.ts",
     "env:docs": "tsx scripts/check-env-docs.ts --write",
     "forge:deploy": "npm run --workspace=forge/SecureFlow deploy",
-    "forge:install": "npm run --workspace=forge/SecureFlow install:upgrade"
+    "forge:install": "npm run --workspace=forge/SecureFlow install:upgrade",
+    "homebrew:build": "node scripts/build-cli-binaries.mjs --out-dir dist/cli-binaries && (cd dist/cli-binaries && sha256sum *.tar.gz *.zip 2>/dev/null > SHA256SUMS.txt)",
+    "homebrew:gen": "node scripts/generate-homebrew-formula.mjs --repo GauravKarakoti/SecureFlow --sums dist/cli-binaries/SHA256SUMS.txt --out dist/cli-binaries/secureflow.rb --allow-missing",
+    "homebrew:upload": "TAG=\"cli-v$(node -p \"require('./packages/cli/package.json').version\")\" && git tag \"$TAG\" && git push origin \"$TAG\" && gh release create \"$TAG\" dist/cli-binaries/* --title \"$TAG\" --generate-notes",
+    "homebrew:copy": "cp dist/cli-binaries/secureflow.rb /tmp/homebrew-tap/Formula/secureflow.rb && git -C /tmp/homebrew-tap add Formula/secureflow.rb && git -C /tmp/homebrew-tap commit -m \"chore(Formula/secureflow): update formula\" && git -C /tmp/homebrew-tap push -u origin main",
+    "homebrew:publish": "npm run homebrew:build && npm run homebrew:gen && npm run homebrew:upload && npm run homebrew:copy"
   },
   "dependencies": {
     "@armoriq/sdk": "^0.8.24",

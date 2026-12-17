@@ -137,17 +137,24 @@ function parseArgs(argv) {
 }
 
 function resolveEsbuildBinary(repoRoot = REPO_ROOT) {
-  const candidates = [
-    path.join(
-      repoRoot,
-      "node_modules",
-      ".bin",
-      process.platform === "win32" ? "esbuild.cmd" : "esbuild",
-    ),
-    "esbuild",
-  ];
+  const winArchSuffix = process.arch === "arm64" ? "win32-arm64" : "win32-x64";
+  const candidates =
+    process.platform === "win32"
+      ? [
+          path.join(repoRoot, "node_modules", "@esbuild", winArchSuffix, "esbuild.exe"),
+          path.join(repoRoot, "node_modules", ".bin", "esbuild.cmd"),
+          "esbuild.exe",
+        ]
+      : [
+          path.join(repoRoot, "node_modules", ".bin", "esbuild"),
+          "esbuild",
+        ];
+
   for (const candidate of candidates) {
-    if (candidate === "esbuild" || fs.existsSync(candidate)) {
+    if (!candidate.includes(path.sep) && !candidate.includes("/")) {
+      return candidate;
+    }
+    if (fs.existsSync(candidate)) {
       return candidate;
     }
   }
@@ -169,7 +176,11 @@ function bundleCliToCjs(repoRoot, version, outCjsPath) {
       `--define:__SECUREFLOW_CLI_VERSION__=${JSON.stringify(version)}`,
       "--log-level=warning",
     ],
-    { cwd: repoRoot, stdio: "inherit" },
+    {
+      cwd: repoRoot,
+      stdio: "inherit",
+      shell: process.platform === "win32" && esbuild.toLowerCase().endsWith(".cmd"),
+    },
   );
 }
 
@@ -191,8 +202,11 @@ function injectSeaBlob(binaryPath, blobPath, target) {
     postjectArgs.push("--macho-segment-name", "NODE_SEA");
   }
 
-  const npxCmd = process.platform === "win32" ? "npx.cmd" : "npx";
-  execFileSync(npxCmd, postjectArgs, { stdio: "inherit" });
+  const npxCmd = process.platform === "win32" ? "npx" : "npx";
+  execFileSync(npxCmd, postjectArgs, {
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
 
   if (target.platform === "darwin") {
     execFileSync("codesign", ["--sign", "-", binaryPath], { stdio: "inherit" });
