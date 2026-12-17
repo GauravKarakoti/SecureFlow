@@ -13,6 +13,7 @@ import {
   isGitRepository,
 } from "./git.js";
 import { installHook, uninstallHook, printHookHelp } from "./hook.js";
+import { resolveCliVersion } from "./version.js";
 import {
   scanFile,
   formatScanResults,
@@ -260,6 +261,7 @@ Options:
   -v, --voice            Play an audio summary debrief of scan findings upon completion
   --color                Force colored output even on non-TTY terminals
   --no-color             Disable colored output
+  -V, --version          Print the CLI version
   -h, --help             Show this help message
 `);
 }
@@ -377,7 +379,12 @@ async function runAiScanIfAvailable(
 }
 
 async function main(): Promise<number> {
-  if (process.argv[2] === "completion") {
+  const firstArg = process.argv[2];
+  if (firstArg === "--version" || firstArg === "-V") {
+    console.log(resolveCliVersion());
+    return 0;
+  }
+  if (firstArg === "completion") {
     const result = handleCompletionCommand(process.argv.slice(3));
     if (result.stdout) {
       process.stdout.write(result.stdout);

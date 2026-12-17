@@ -47,7 +47,26 @@ export interface WorkerPoolOptions {
   inProcess?: boolean;
 }
 
+function hasWorkerScriptOnDisk(): boolean {
+  try {
+    if (typeof import.meta === "undefined" || typeof import.meta.url !== "string") {
+      return false;
+    }
+    const candidates = [
+      new URL("./scanner-worker.js", import.meta.url),
+      new URL("../dist/scanner-worker.js", import.meta.url),
+      new URL("./scanner-worker.ts", import.meta.url),
+    ];
+    return candidates.some((candidate) => fs.existsSync(candidate));
+  } catch {
+    return false;
+  }
+}
+
 function resolveWorkerScriptPath(): string {
+  if (typeof import.meta === "undefined" || typeof import.meta.url !== "string") {
+    return "";
+  }
   const distSameDir = new URL("./scanner-worker.js", import.meta.url);
   if (fs.existsSync(distSameDir)) {
     return distSameDir.href;
@@ -85,7 +104,8 @@ export class WorkerPool {
 
   constructor(options: WorkerPoolOptions = {}) {
     this.concurrency = options.concurrency ?? getDefaultConcurrency();
-    this.inProcess = options.inProcess ?? this.concurrency <= 1;
+    // Standalone SEA executables bundle everything into a single binary without external worker files on disk.
+    this.inProcess = options.inProcess ?? (this.concurrency <= 1 || !hasWorkerScriptOnDisk());
   }
 
   private initWorkers(): void {
