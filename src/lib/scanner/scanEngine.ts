@@ -71,6 +71,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
 import { runGraphqlSecurityRules } from "@/lib/rules/graphql-rules";
 import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
 import { runClientEnvSecurityRules } from "@/lib/rules/client-env-rules";
@@ -92,6 +93,7 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolvePiiRuleOptions,
   resolveGraphqlRuleOptions,
   resolveCiPipelineRuleOptions,
   resolveClientEnvRuleOptions,
@@ -1435,6 +1437,33 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic PII & privacy detectors are present (#2837)
+  const piiOptions = resolvePiiRuleOptions(repositoryGateConfig);
+  const piiFindings = runPiiSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: piiOptions.enabled,
+    disabledRules: piiOptions.disabledRules,
+    severity: piiOptions.severity,
+    customPlaceholders,
+  });
+  for (const piif of piiFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === piif.fileLocation && f.lineStart === piif.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === piif.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === piif.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        piif.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = piif;
+    } else {
+      allFindings.push(piif);
     }
   }
 

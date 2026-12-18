@@ -319,6 +319,10 @@ export interface GateConfig {
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
   jwtMaxExpirySeconds?: number;
+  /** Toggle deterministic PII & privacy detectors (#2837). Default true. */
+  piiRulesEnabled?: boolean;
+  /** Configurable severity for PII & privacy detectors (#2837). Default HIGH. */
+  piiSeverity?: Severity;
   /** Toggle deterministic GraphQL security rules (#2838). Default true. */
   graphqlRulesEnabled?: boolean;
   /** Toggle deterministic CI pipeline security rules (#2839). Default true. */
@@ -454,6 +458,14 @@ export interface RulesConfig {
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
       };
+  pii?:
+    | boolean
+    | {
+        enabled?: boolean;
+        severity?: Severity | string;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   graphql?:
     | boolean
     | {
@@ -568,6 +580,14 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
+      };
+  pii?:
+    | boolean
+    | {
+        enabled?: boolean;
+        severity?: Severity | string;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   graphql?:
     | boolean
@@ -1582,6 +1602,39 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #2837: rules.pii / piiRules configuration
+  let piiRulesEnabled: boolean | undefined = undefined;
+  let piiSeverity: Severity | undefined = undefined;
+  const rawPii =
+    root.pii ??
+    (root as Record<string, unknown>).privacy ??
+    (root as Record<string, unknown>).piiRules ??
+    gateObj.pii ??
+    (gateObj as Record<string, unknown>).privacy ??
+    (gateObj as Record<string, unknown>).piiRules ??
+    rawRulesObj?.pii ??
+    (rawRulesObj as Record<string, unknown>)?.privacy ??
+    (rawRulesObj as Record<string, unknown>)?.piiRules;
+  if (rawPii === false || gateObj.piiRulesEnabled === false) {
+    piiRulesEnabled = false;
+  } else if (rawPii === true) {
+    piiRulesEnabled = true;
+  } else if (rawPii && typeof rawPii === "object" && !Array.isArray(rawPii)) {
+    const piiObj = rawPii as Record<string, unknown>;
+    if (typeof piiObj.enabled === "boolean") {
+      piiRulesEnabled = piiObj.enabled;
+    }
+    if (typeof piiObj.severity === "string" && piiObj.severity.trim()) {
+      const parsedSev = parseSeverity(piiObj.severity.trim());
+      if (parsedSev) piiSeverity = parsedSev;
+    }
+  }
+  const rawPiiSeverity = (root as Record<string, unknown>).piiSeverity ?? gateObj.piiSeverity;
+  if (typeof rawPiiSeverity === "string" && rawPiiSeverity.trim() && !piiSeverity) {
+    const parsedSev = parseSeverity(rawPiiSeverity.trim());
+    if (parsedSev) piiSeverity = parsedSev;
+  }
+  
   // #2838: rules.graphql / graphqlRules configuration
   let graphqlRulesEnabled: boolean | undefined = undefined;
   const rawGraphql =
@@ -1748,6 +1801,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectRules(rawRulesObj?.disabled);
   collectRules(rawRulesObj?.disabledRules);
 
+  if (typeof rawPii === "object" && rawPii !== null && !Array.isArray(rawPii)) {
+    collectRules((rawPii as Record<string, unknown>).disabled);
+    collectRules((rawPii as Record<string, unknown>).disabledRules);
+  }
+  
   if (typeof rawGraphql === "object" && rawGraphql !== null && !Array.isArray(rawGraphql)) {
     collectRules((rawGraphql as Record<string, unknown>).disabled);
     collectRules((rawGraphql as Record<string, unknown>).disabledRules);
@@ -2203,6 +2261,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
+    ...(piiRulesEnabled !== undefined ? { piiRulesEnabled } : {}),
+    ...(piiSeverity !== undefined ? { piiSeverity } : {}),
     ...(graphqlRulesEnabled !== undefined ? { graphqlRulesEnabled } : {}),
     ...(ciPipelineRulesEnabled !== undefined ? { ciPipelineRulesEnabled } : {}),
     ...(clientEnvRulesEnabled !== undefined ? { clientEnvRulesEnabled } : {}),
@@ -2619,6 +2679,31 @@ export function resolveJwtRuleOptions(config?: GateConfig | null): {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
     maxExpirySeconds,
+  };
+}
+
+/**
+ * Resolves options for deterministic PII & privacy detectors (#2837).
+ */
+export function resolvePiiRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  severity: Severity;
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [], severity: "HIGH" };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.piiRulesEnabled === false ||
+    disabled.includes("pii") ||
+    disabled.includes("privacy") ||
+    disabled.includes("piiRules") ||
+    disabled.includes("pii-rules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    severity: config.piiSeverity ?? "HIGH",
   };
 }
 

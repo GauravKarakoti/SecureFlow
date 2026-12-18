@@ -23,6 +23,7 @@ import {
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
   resolvePostMergeScanEnabled,
+  resolvePiiRuleOptions,
   resolveGraphqlRuleOptions,
   resolveCiPipelineRuleOptions,
   resolveClientEnvRuleOptions,
@@ -860,6 +861,35 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
         }),
       ).toBe("custom-skip");
       expect(findMatchingSkipLabel([{ name: "bug" }])).toBeNull();
+    });
+  });
+
+  describe("PII & privacy rule configuration (#2837)", () => {
+    it("supports disabling and configuring severity through .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            pii: false,
+          },
+        }),
+      );
+      expect(resolvePiiRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const customSeverityCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            pii: {
+              enabled: true,
+              severity: "CRITICAL",
+              disabledRules: ["SEC_PII_US_SSN"],
+            },
+          },
+        }),
+      );
+      const resolved = resolvePiiRuleOptions(customSeverityCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.severity).toBe("CRITICAL");
+      expect(resolved.disabledRules).toContain("SEC_PII_US_SSN");
     });
   });
 

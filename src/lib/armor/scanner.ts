@@ -34,6 +34,7 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
 import { runGraphqlSecurityRules } from "@/lib/rules/graphql-rules";
 import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
 import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
@@ -81,6 +82,7 @@ export type ScanFinding = {
   verificationReason?: string;
   verificationRawResponse?: string;
   policyName?: string;
+  category?: string;
   helpUrl?: string;
   guidance?: string;
 };
@@ -678,6 +680,11 @@ export class ArmorIQScanner {
     const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
     // Deterministic JWT misuse detection rules (#2134).
     const jwtFindings = runJwtSecurityRules(files, { repositoryId });
+    // Deterministic PII & privacy detectors (#2837).
+    const piiFindings = runPiiSecurityRules(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
     // Deterministic GraphQL server security rules (#2838).
     const graphqlFindings = runGraphqlSecurityRules(files, { repositoryId });
     // Deterministic non-GitHub-Actions CI pipeline rules (#2839).
@@ -708,6 +715,7 @@ export class ArmorIQScanner {
       ...redosFindings,
       ...pathTraversalFindings,
       ...jwtFindings,
+      ...piiFindings,
       ...graphqlFindings,
       ...ciPipelineFindings,
       ...submoduleFindings,
@@ -1478,6 +1486,16 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  runPiiSecurityRules,
+  isValidLuhn,
+  isValidVerhoeff,
+  isPaymentCardCandidate,
+  isAadhaarCandidate,
+  isUsSsnCandidate,
+  PII_RULE_IDS,
+  PII_PRIVACY_CATEGORY,
+} from "@/lib/rules/pii-rules";
 export { runGraphqlSecurityRules, GRAPHQL_RULE_IDS } from "@/lib/rules/graphql-rules";
 export {
   runCiPipelineSecurityRules,
