@@ -773,6 +773,8 @@ export interface OutboundWebhookRequest {
   secret?: string;
   /** Correlates the delivery across our logs and the receiver's. */
   deliveryId?: string;
+  /** Optional extra headers (for example Authorization for incident APIs). */
+  headers?: Record<string, string>;
 }
 
 export interface DispatchOptions {
@@ -822,6 +824,7 @@ export async function dispatchOutboundWebhook(
     typeof request.payload === "string" ? request.payload : JSON.stringify(request.payload);
 
   const headers: Record<string, string> = {
+    ...(request.headers ?? {}),
     "Content-Type": "application/json",
     "User-Agent": "SecureFlow-Webhooks/1.0",
     [DELIVERY_HEADER]: deliveryId,

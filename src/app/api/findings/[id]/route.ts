@@ -29,6 +29,7 @@ import type { FindingSeverity } from "@prisma/client";
 import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { decryptFinding } from "@/lib/security/finding-encryption";
+import { resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveFindingCategories } from "@/lib/owasp";
@@ -258,6 +259,19 @@ const patchHandler = withErrorHandler(async function PATCH(
         resolvedById: userId,
       },
     });
+
+    if (
+      triageStatus === "RESOLVED" ||
+      triageStatus === "FALSE_POSITIVE" ||
+      triageStatus === "IGNORED"
+    ) {
+      await resolveIncidentAlerts({
+        userId,
+        repositoryId,
+        fingerprints: [fingerprint],
+        note: `Finding marked ${triageStatus} in SecureFlow.`,
+      }).catch(() => {});
+    }
   }
 
   await prisma.auditLog.create({

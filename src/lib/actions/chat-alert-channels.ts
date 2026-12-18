@@ -71,7 +71,10 @@ export async function getChatAlertChannels(): Promise<ChatAlertChannelView[]> {
   if (!userId) return [];
 
   const rows = await (prisma as any).chatAlertChannel?.findMany?.({
-    where: { userId },
+    where: {
+      userId,
+      provider: { in: [...CHAT_ALERT_PROVIDERS] },
+    },
     orderBy: { createdAt: "desc" },
   });
 

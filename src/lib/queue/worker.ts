@@ -154,6 +154,7 @@ import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
 import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
+import { dispatchIncidentAlerts, resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 import { publishVoiceAlert } from "@/lib/voice-alert-events";
 import { publishScanStatusEvent } from "@/lib/scan-status-events";
 import {
@@ -2500,7 +2501,7 @@ export async function runPullRequestScan({
       });
 
       // Auto-resolve open findings from earlier scans of this PR that are now gone (#1869)
-      await autoResolveFixedFindings({
+      const autoResolveRes = await autoResolveFixedFindings({
         repositoryId: (dbRepo?.id || repository.id).toString(),
         pullRequestId: dbPr.id,
         headSha: pullRequest.head?.sha,
@@ -2513,7 +2514,26 @@ export async function runPullRequestScan({
         log.warn(
           `[WORKER] Failed to auto-resolve fixed findings: ${sanitize(err?.message || String(err))}`,
         );
+        return null;
       });
+
+      if (
+        userId &&
+        autoResolveRes?.resolvedFingerprints &&
+        autoResolveRes.resolvedFingerprints.length > 0
+      ) {
+        await resolveIncidentAlerts({
+          userId,
+          repositoryId: (dbRepo?.id || repository.id).toString(),
+          repositoryFullName: repository.full_name,
+          fingerprints: autoResolveRes.resolvedFingerprints,
+          note: "Finding auto-resolved after disappearing in subsequent PR scan.",
+        }).catch((err: any) => {
+          log.warn(
+            `[WORKER] Failed to resolve PagerDuty/Opsgenie alerts: ${sanitize(err?.message || String(err))}`,
+          );
+        });
+      }
 
       await markSupersededPullRequestFindings({
         db: prisma as any,
@@ -2564,6 +2584,15 @@ export async function runPullRequestScan({
             deliveryId,
             correlationId,
             userId,
+            repositoryFullName: repository.full_name,
+            prNumber: pullRequest.number,
+            findings: enrichedFindings,
+          });
+
+          // On-call incident alerts (PagerDuty Events v2 & Opsgenie) with per-finding dedup (#2841)
+          await dispatchIncidentAlerts({
+            userId,
+            repositoryId: (dbRepo?.id || repository.id).toString(),
             repositoryFullName: repository.full_name,
             prNumber: pullRequest.number,
             findings: enrichedFindings,
