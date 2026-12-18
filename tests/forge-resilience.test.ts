@@ -40,6 +40,9 @@ import {
   pushContextToTeamworkGraph,
 } from "../forge/SecureFlow/src/teamwork-graph.js";
 import {
+  VALID_ENVIRONMENTS,
+  VALID_PRIORITIES,
+  VALID_SEVERITIES,
   ValidationError,
   escapeQueryLiteral,
   extractPayload,
@@ -707,6 +710,80 @@ describe("Forge resilience, validation, and Rovo skill workflows (#2459)", () =>
         const manifestTools = [...(skill.dependencies?.tools ?? [])].sort();
         expect(mdTools, `${skill.key} allowed-tools vs manifest`).toEqual(manifestTools);
       }
+    });
+
+    it("documents every environment, severity and priority that validation.js accepts", async () => {
+      const forgeDir = path.resolve(process.cwd(), "forge/SecureFlow");
+      const result = await validateForgeManifest(false, path.join(forgeDir, "manifest.yml"));
+      const actions =
+        (
+          result.manifestObject?.yamlContent as {
+            modules?: {
+              action?: Array<{
+                key: string;
+                inputs?: Record<string, { description?: string }>;
+              }>;
+            };
+          }
+        )?.modules?.action ?? [];
+      const inputDescription = (action: string, input: string) =>
+        actions.find((a) => a.key === action)?.inputs?.[input]?.description ?? "";
+      const skillMd = (skill: string) =>
+        fs.readFileSync(path.join(forgeDir, "skills", skill, "SKILL.md"), "utf8");
+
+      const expectAllListed = (text: string, values: readonly string[], where: string) => {
+        for (const value of values) {
+          // Whole words only, so "Low" cannot be satisfied by "Lowest".
+          expect(text, `${where} must list "${value}"`).toMatch(new RegExp(`\\b${value}\\b`));
+        }
+      };
+      const expectAllBackticked = (text: string, values: readonly string[], where: string) => {
+        for (const value of values) {
+          expect(text, `${where} must list \`${value}\``).toContain(`\`${value}\``);
+        }
+      };
+
+      expectAllListed(
+        inputDescription("evaluate-release-readiness", "environment"),
+        VALID_ENVIRONMENTS,
+        "evaluate-release-readiness.environment",
+      );
+      expectAllListed(
+        inputDescription("evaluate-release-readiness", "maxAllowedSeverity"),
+        VALID_SEVERITIES,
+        "evaluate-release-readiness.maxAllowedSeverity",
+      );
+      expectAllListed(
+        inputDescription("assign-security-followup", "priority"),
+        VALID_PRIORITIES,
+        "assign-security-followup.priority",
+      );
+      expectAllListed(
+        inputDescription("post-remediation-checklist", "severity"),
+        VALID_SEVERITIES,
+        "post-remediation-checklist.severity",
+      );
+      expectAllListed(
+        inputDescription("triage-security-context", "severityFilter"),
+        VALID_SEVERITIES,
+        "triage-security-context.severityFilter",
+      );
+
+      expectAllBackticked(
+        skillMd("teamwork-risk-assessment"),
+        [...VALID_ENVIRONMENTS, ...VALID_SEVERITIES],
+        "teamwork-risk-assessment/SKILL.md",
+      );
+      expectAllBackticked(
+        skillMd("remediation-handoff"),
+        [...VALID_SEVERITIES, ...VALID_PRIORITIES],
+        "remediation-handoff/SKILL.md",
+      );
+      expectAllBackticked(
+        skillMd("security-context-triage"),
+        VALID_SEVERITIES,
+        "security-context-triage/SKILL.md",
+      );
     });
 
     it("executes security-context-triage skill workflow including Confluence fallback", async () => {

@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   buildWebhookCommitKey,
@@ -404,5 +406,56 @@ describe("webhook-scan-job durable lifecycle", () => {
 
     const healthyRow = await db.scanJob.findUnique({ where: { id: "sj-healthy-running" } });
     expect(healthyRow?.status).toBe("RUNNING");
+  });
+
+  it("enqueues a fresh scan for the same commit SHA when check_run/check_suite rerequested fixtures arrive (#2726)", async () => {
+    const fixturesDir = path.resolve(__dirname, "../../app/api/webhooks/github/__fixtures__");
+    const commitSha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+    const commitKey = buildWebhookCommitKey("example-org/sample-app", 101, commitSha);
+    expect(commitKey).toBe(`pr:example-org/sample-app#101@${commitSha}`);
+
+    const db = createInMemoryScanJobDb([
+      {
+        id: "sj-initial-done",
+        deliveryId: "del-initial",
+        repositoryFullName: "example-org/sample-app",
+        prNumber: 101,
+        headSha: commitSha,
+        commitKey,
+        status: "DONE",
+        attempts: 1,
+        maxAttempts: 3,
+      },
+    ]);
+
+    for (const [event, filename] of [
+      ["check_run", "check_run.rerequested.json"],
+      ["check_suite", "check_suite.rerequested.json"],
+    ] as const) {
+      const payload = JSON.parse(fs.readFileSync(path.join(fixturesDir, filename), "utf8"));
+      const enqueued = await enqueueWebhookScanJob({
+        deliveryId: `del-${filename}`,
+        correlationId: `corr-${filename}`,
+        event,
+        payload,
+        db,
+      });
+
+      expect(enqueued.created).toBe(true);
+      expect(enqueued.commitDeduplicated).toBe(false);
+      expect(enqueued.scanJob.headSha).toBe(commitSha);
+      expect(enqueued.scanJob.commitKey).toBe(commitKey);
+      expect(enqueued.scanJob.status).toBe("PENDING");
+
+      const claimed = await claimWebhookScanJob(enqueued.scanJob.id, {
+        db,
+        allowRerunOfDone: true,
+      });
+      expect(claimed.claimed).toBe(true);
+
+      if (claimed.claimed) {
+        await completeWebhookScanJob(enqueued.scanJob.id, claimed.processingToken, { db });
+      }
+    }
   });
 });

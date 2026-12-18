@@ -222,7 +222,7 @@ export default function FindingsPagination({
             onClick={() => (isCursorActive ? navigateCursor("prev") : goTo(page - 1))}
             aria-label="Previous page"
           >
-            <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
+            <ChevronLeft className="me-1 h-4 w-4 rtl:rotate-180" aria-hidden="true" />
             Previous
           </Button>
         </PageButtonSlot>
@@ -243,7 +243,7 @@ export default function FindingsPagination({
             aria-label="Next page"
           >
             Next
-            <ChevronRight className="ml-1 h-4 w-4" aria-hidden="true" />
+            <ChevronRight className="ms-1 h-4 w-4 rtl:rotate-180" aria-hidden="true" />
           </Button>
         </PageButtonSlot>
       </div>

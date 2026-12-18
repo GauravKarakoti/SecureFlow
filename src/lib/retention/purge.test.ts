@@ -1,4 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { gunzipSync } from "node:zlib";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { REDACTION_PLACEHOLDER } from "@/lib/armor/secret-masking";
 import {
   DEFAULT_BATCH_SIZE,
   MAX_BATCHES_PER_TARGET,
@@ -385,5 +390,128 @@ describe("formatReport", () => {
     const output = formatReport(await runRetention(db, { now: NOW, env: {}, batchSize: 10 }));
 
     expect(output).toContain("more remain");
+  });
+});
+
+describe("runRetention — pre-delete archiving (#2734)", () => {
+  const archiveDirs: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(archiveDirs.splice(0).map((d) => fs.rm(d, { recursive: true, force: true })));
+  });
+
+  it("writes masked gzip JSONL archives before deleting scanResult findings and audit logs", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "secureflow-purge-archive-"));
+    archiveDirs.push(dir);
+    const ghSecret = ["ghp", "1234567890abcdefghijklmnopqrstuvwxyz"].join("_");
+
+    const auditRows = [
+      {
+        id: "audit-old-1",
+        action: "SECRET_VIEWED",
+        resource: "finding-1",
+        metadata: { apiKey: "plain-key", note: `leaked ${ghSecret}` },
+        timestamp: new Date("2025-01-01T00:00:00.000Z"),
+      },
+    ];
+    const findingRows = [
+      {
+        id: "finding-old-1",
+        scanResultId: "scan-old-1",
+        type: "Secret",
+        severity: "CRITICAL",
+        fileLocation: "src/auth.ts",
+        codeSnippet: `const key = "${ghSecret}";`,
+        createdAt: new Date("2025-01-01T00:00:00.000Z"),
+      },
+    ];
+    const scanRows = [{ id: "scan-old-1" }];
+    const callOrder: string[] = [];
+
+    const db: PurgeClient = {
+      auditLog: {
+        count: vi.fn(async () => auditRows.length),
+        findMany: vi.fn(async () => auditRows.splice(0)),
+        deleteMany: vi.fn(async (args: any) => {
+          callOrder.push("auditLog.deleteMany");
+          return { count: args?.where?.id?.in?.length ?? 0 };
+        }),
+        create: vi.fn(async () => ({})),
+      },
+      webhookEvent: {
+        count: vi.fn(async () => 0),
+        findMany: vi.fn(async () => []),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+      },
+      scanResult: {
+        count: vi.fn(async () => scanRows.length),
+        findMany: vi.fn(async () => scanRows.splice(0)),
+        deleteMany: vi.fn(async (args: any) => {
+          callOrder.push("scanResult.deleteMany");
+          return { count: args?.where?.id?.in?.length ?? 0 };
+        }),
+      },
+      finding: {
+        count: vi.fn(async () => 0),
+        findMany: vi.fn(async () => findingRows),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+      findingTriage: {
+        findMany: vi.fn(async () => []),
+      },
+    };
+
+    const report = await runRetention(db, {
+      dryRun: false,
+      now: NOW,
+      env: {},
+      only: ["auditLog", "scanResult"],
+      archiveDir: dir,
+      archiveWriter: async (filePath, data) => {
+        callOrder.push(`archive:${path.basename(filePath)}`);
+        await fs.writeFile(filePath, data);
+      },
+    });
+
+    expect(report.hadErrors).toBe(false);
+    expect(report.archivedCount).toBe(2);
+    expect(report.archiveFiles).toHaveLength(2);
+    expect(callOrder[0]).toMatch(/^archive:retention-findings/);
+    expect(callOrder[1]).toBe("scanResult.deleteMany");
+    expect(callOrder[2]).toMatch(/^archive:retention-audit-logs/);
+    expect(callOrder[3]).toBe("auditLog.deleteMany");
+
+    for (const file of report.archiveFiles) {
+      const content = gunzipSync(await fs.readFile(file)).toString("utf8");
+      expect(content).not.toContain(ghSecret);
+      expect(content).not.toContain("plain-key");
+      expect(content).toContain(REDACTION_PLACEHOLDER);
+    }
+  });
+
+  it("aborts target deletion if archive file write fails", async () => {
+    const { db, raw, tables } = makeClient({
+      auditLog: ids("a", 2),
+      scanResult: ids("s", 1),
+      finding: ids("f", 1),
+    });
+
+    const report = await runRetention(db, {
+      dryRun: false,
+      now: NOW,
+      env: {},
+      only: ["auditLog", "scanResult"],
+      archiveDir: "/tmp/nonexistent-archive-dir",
+      archiveWriter: async () => {
+        throw new Error("EACCES: permission denied");
+      },
+    });
+
+    expect(report.hadErrors).toBe(true);
+    expect(raw.auditLog.deleteMany).not.toHaveBeenCalled();
+    expect(raw.scanResult.deleteMany).not.toHaveBeenCalled();
+    expect(tables.auditLog).toHaveLength(2);
+    expect(tables.scanResult).toHaveLength(1);
+    expect(report.outcomes.find((o) => o.target === "auditLog")?.error).toContain("EACCES");
   });
 });

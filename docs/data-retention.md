@@ -190,6 +190,83 @@ DATA_RETENTION_DAYS=90
 
 ---
 
+## Archiving Before Deletion (Audit Evidence)
+
+By default, purged records are permanently removed from the database (`RETENTION_ARCHIVE_DIR` is unset). Teams that must retain compliance or audit evidence can opt in to writing purged `Finding` and `AuditLog` records as masked, gzip-compressed JSON Lines (`.jsonl.gz`) files **before** deletion runs.
+
+### Enabling archiving
+
+Set `RETENTION_ARCHIVE_DIR` or pass `--archive-dir=<path>` when running retention:
+
+```bash
+RETENTION_ARCHIVE_DIR=/var/backups/secureflow-retention npm run retention -- --apply
+# or explicitly on the CLI:
+npm run retention -- --apply --archive-dir=/var/backups/secureflow-retention
+```
+
+### How it works
+
+1. **Off by default**: When `RETENTION_ARCHIVE_DIR` is unset or empty (and `--archive-dir` is omitted), no archive files are created. Dry runs (`--dry-run` / default) never write archive files.
+2. **Secret masking**: Before serialization, string values (including `codeSnippet`, `explanation`, `remediation`, and `AuditLog.metadata`) are passed through SecureFlow's secret masker (`maskFindingText`), and sensitive credential fields are replaced with `[REDACTED_BY_THE_PROFESSOR]`.
+3. **Write-before-delete guarantee**: Each batch is compressed to UTF-8 JSONL (`gzipSync`) and atomically renamed (`.tmp` → `.jsonl.gz`) in the target directory **before** any `deleteMany` statement executes. If writing the archive fails (permissions, full disk, invalid path), deletion is aborted for that batch so records remain in the database.
+
+### Archive file format (`.jsonl.gz`)
+
+Each line in the decompressed `.jsonl` stream is a JSON envelope:
+
+```json
+{"recordType":"finding","archivedAt":"2026-08-16T12:00:00.000Z","retentionCutoff":"2026-05-18T12:00:00.000Z","data":{"id":"...","scanResultId":"...","type":"Secret","severity":"HIGH","fileLocation":"src/config.ts","codeSnippet":"const apiKey = \"[REDACTED_BY_THE_PROFESSOR]\";","fingerprint":"..."}}
+{"recordType":"auditLog","archivedAt":"2026-08-16T12:00:00.000Z","retentionCutoff":"2026-05-18T12:00:00.000Z","data":{"id":"...","action":"POLICY_UPDATE","resource":"policy-1","decision":"ALLOW","timestamp":"2026-05-01T10:00:00.000Z"}}
+```
+
+### Restoring from Archive
+
+Inspect archived evidence without touching the live database:
+
+```bash
+# Count archived records by type
+gzip -dc /var/backups/secureflow-retention/*.jsonl.gz | jq -r '.recordType' | sort | uniq -c
+
+# Filter archived audit logs for a specific actor or timeframe
+gzip -dc /var/backups/secureflow-retention/retention-audit-logs-*.jsonl.gz \
+  | jq 'select(.recordType == "auditLog") | .data'
+```
+
+To restore rows into PostgreSQL for audit review or recovery (note that secret values remain permanently masked with `[REDACTED_BY_THE_PROFESSOR]`):
+
+1. **Extract `AuditLog` rows** to CSV/JSON or insert via Prisma/`psql`:
+
+   ```bash
+   gzip -dc /var/backups/secureflow-retention/*.jsonl.gz \
+     | jq -c 'select(.recordType == "auditLog") | .data' \
+     > restored-audit-logs.jsonl
+   ```
+
+   Import idempotently with a one-off Node/Prisma script (skipping duplicate IDs):
+
+   ```bash
+   npx tsx -e '
+   import fs from "node:fs";
+   import prisma from "./src/lib/prisma";
+   const rows = fs.readFileSync("restored-audit-logs.jsonl", "utf8")
+     .trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+   await prisma.auditLog.createMany({ data: rows, skipDuplicates: true });
+   console.log("Restored", rows.length, "auditLog rows");
+   '
+   ```
+
+2. **Extract `Finding` rows** (ensure the parent `ScanResult` row still exists or restore parent scans first if restoring into the live `Finding` table):
+
+   ```bash
+   gzip -dc /var/backups/secureflow-retention/*.jsonl.gz \
+     | jq -c 'select(.recordType == "finding") | .data' \
+     > restored-findings.jsonl
+   ```
+
+   Or load archived `.jsonl.gz` evidence directly into an isolated read-only audit database / compliance warehouse (`CREATE TABLE archived_evidence (payload jsonb);` + `\copy`) so historical evidence never interferes with live retention windows.
+
+---
+
 ## Handling an erasure request
 
 Users can self-service data requests directly from **Dashboard → Settings → Privacy** (`GET /api/privacy/export` and `DELETE /api/privacy/account`), which exports all user-scoped records without secrets and performs idempotent transactional erasure, audit anonymization, session/token revocation, and personal GitHub App installation disconnection.
