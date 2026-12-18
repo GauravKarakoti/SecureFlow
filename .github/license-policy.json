@@ -1,0 +1,48 @@
+{
+  "allowlist": [
+    "MIT",
+    "Apache-2.0",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSD",
+    "0BSD",
+    "BlueOak-1.0.0",
+    "Python-2.0",
+    "CC0-1.0",
+    "CC-BY-4.0",
+    "Unlicense"
+  ],
+  "exceptions": [
+    {
+      "package": "@img/sharp-libvips-*",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Transitive prebuilt libvips native binary required by sharp / Next.js image optimization; distributed unmodified as an optional platform binary under LGPL-3.0-or-later."
+    },
+    {
+      "package": "@img/sharp-wasm32",
+      "license": "Apache-2.0 AND LGPL-3.0-or-later AND MIT",
+      "reason": "Optional sharp WebAssembly image-processing binary wrapping libvips (LGPL-3.0-or-later) with Apache-2.0/MIT glue code."
+    },
+    {
+      "package": "@img/sharp-win32-*",
+      "license": "Apache-2.0 AND LGPL-3.0-or-later",
+      "reason": "Optional sharp Windows prebuilt binary linking unmodified libvips (LGPL-3.0-or-later) under Apache-2.0 bindings."
+    },
+    {
+      "package": "@forge/*",
+      "license": "SEE LICENSE IN LICENSE.txt",
+      "reason": "Atlassian Forge App workspace dependencies under forge/SecureFlow licensed per bundled LICENSE.txt under Atlassian Developer Terms (not shipped in Next.js server/CLI runtime)."
+    },
+    {
+      "package": "@forge/teamwork-graph",
+      "license": "UNLICENSED",
+      "reason": "Atlassian Forge App transitive SDK package under forge/SecureFlow governed by Atlassian Developer Terms; never bundled in SecureFlow server or CLI packages."
+    },
+    {
+      "package": "uri-templates",
+      "license": "http://geraintluff.github.io/tv4/LICENSE.txt",
+      "reason": "Legacy transitive package metadata referencing upstream public-domain/MIT license URL; reviewed and verified permissive."
+    }
+  ]
+}

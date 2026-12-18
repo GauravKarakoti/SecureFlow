@@ -83,6 +83,10 @@ jobs:
       - name: Verify Policy Preset Data Files
         run: npm run verify:presets
 
+      # Enforces production dependency license allowlist and exception policy (#2913).
+      - name: Check Production Dependency Licenses
+        run: npm run check:licenses
+
       # Fails when openapi.yaml has changed without regenerating packages/api-client.
       - name: Verify API client is in sync with OpenAPI spec
         run: npm run client:check-drift
