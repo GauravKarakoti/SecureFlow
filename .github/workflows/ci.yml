@@ -92,6 +92,10 @@ jobs:
       - name: Verify Policy Preset Data Files
         run: npm run verify:presets
 
+      # Enforces production dependency license allowlist and exception policy (#2913).
+      - name: Check Production Dependency Licenses
+        run: npm run check:licenses
+        
       # Fails when docs/rules.md is out of date with the deterministic rule catalog (#2916).
       - name: Verify Generated Rules Documentation
         run: npm run verify:rules-docs

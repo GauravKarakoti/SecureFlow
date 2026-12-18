@@ -1070,6 +1070,39 @@ Unmarked destructive statements will fail CI. For full details, see [docs/safe-m
 
 ---
 
+## 📜 Dependency License Allowlist & Exceptions
+
+CI enforces production dependency license compliance via `npm run check:licenses` (implemented in [scripts/check-dependency-licenses.ts](./scripts/check-dependency-licenses.ts) and wired into `.github/workflows/ci.yml` and `.github/workflows/dependency-audit.yml`). Every production package in `package-lock.json` is listed in CI output and verified against the SPDX allowlist in [`.github/license-policy.json`](./.github/license-policy.json). Disallowed or unknown licenses fail the build.
+
+### Approved Production SPDX Licenses
+
+- `MIT`
+- `Apache-2.0`
+- `ISC`
+- `BSD-2-Clause`
+- `BSD-3-Clause`
+- `BSD`
+- `0BSD`
+- `BlueOak-1.0.0`
+- `Python-2.0`
+- `CC0-1.0`
+- `CC-BY-4.0`
+- `Unlicense`
+
+Compound SPDX expressions (e.g., `(MIT OR Apache-2.0)` or `(MIT AND BSD-3-Clause)`) are evaluated deterministically: `OR` succeeds if at least one branch is allowlisted, while `AND` succeeds only when all branches are allowlisted.
+
+### Recording Exceptions
+
+When a legitimate transitive dependency uses a license outside the allowlist (or an unparseable legacy `SEE LICENSE IN ...` / URL field), document it under `exceptions` in [`.github/license-policy.json`](./.github/license-policy.json) with:
+
+- `package`: exact package name or prefix wildcard (e.g., `@img/sharp-libvips-*`)
+- `license`: exact expected license string (if omitted, `reason` must still explain the exception)
+- `reason`: clear justification (minimum 15 characters) explaining why the dependency is safe to ship and why it is scoped/runtime-compatible
+
+Exceptions without a valid `reason` fail the CI check immediately.
+
+---
+
 ## 📦 Changelog (Changesets)
 
 SecureFlow uses [Changesets](https://github.com/changesets/changesets) to manage versioning and maintain [`CHANGELOG.md`](./CHANGELOG.md) across releases.

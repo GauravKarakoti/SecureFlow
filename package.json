@@ -90,6 +90,7 @@
     "lint:openapi": "spectral lint openapi.yaml --fail-severity=error",
     "verify:openapi": "tsx scripts/verify-openapi.ts",
     "verify:presets": "tsx scripts/validate-policy-presets.ts",
+    "check:licenses": "tsx scripts/check-dependency-licenses.ts",
     "docs:rules": "tsx scripts/generate-rules-docs.ts",
     "verify:rules-docs": "tsx scripts/generate-rules-docs.ts --check",
     "verify:armoriq": "cross-env SKIP_ENV_VALIDATION=true tsx scripts/armoriq-verify.ts",

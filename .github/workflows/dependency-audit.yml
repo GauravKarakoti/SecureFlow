@@ -42,3 +42,11 @@ jobs:
         run: |
           echo "Running npm audit for CLI workspace dependencies (fails on high or critical advisories)..."
           npm audit --audit-level=high --workspace=packages/cli
+
+      - name: Install dependencies for license compliance check
+        if: always()
+        run: npm ci --ignore-scripts
+
+      - name: Check production dependency licenses
+        if: always()
+        run: npm run check:licenses
