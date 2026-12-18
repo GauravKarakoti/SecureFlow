@@ -40,6 +40,7 @@
     "eval:prompts": "tsx scripts/eval-prompts.ts --recorded",
     "eval:prompts:live": "tsx scripts/eval-prompts.ts --live",
     "test:stability": "tsx scripts/test-scanner-stability.ts",
+    "fingerprints:update": "tsx scripts/update-fingerprint-snapshot.ts",
     "test:helm": "helm unittest helm/secureflow",
     "test:helm:all": "bash scripts/test-helm-chart.sh",
     "threat-feed:sync": "tsx scripts/sync-threat-feed.ts",
