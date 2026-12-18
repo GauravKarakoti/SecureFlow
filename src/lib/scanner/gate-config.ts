@@ -19,9 +19,17 @@ import {
 } from "@/lib/confidence";
 import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
 import { DEFAULT_JWT_MAX_EXPIRY_SECONDS, parseJwtDurationSeconds } from "@/lib/rules/jwt-rules";
+import { DEFAULT_CLIENT_ENV_PREFIXES } from "@/lib/rules/client-env-rules";
 import { normalizePresetIds } from "@/lib/policies/presets";
+import {
+  parseRuleDisableConfig,
+  resolveRuleFamilyOptions,
+  type RuleConfigWarning,
+} from "@/lib/rules/disable-resolver";
+import { DEFAULT_MAX_LINE_LENGTH, MIN_MAX_LINE_LENGTH } from "./long-line-guard";
 
-export { type PolicyScopeRule, type IacExceptionConfig };
+export { type PolicyScopeRule, type IacExceptionConfig, type RuleConfigWarning };
+export { resolveRuleFamilyOptions };
 
 export const SECUREFLOW_CONFIG_FILE = ".secureflow.json";
 
@@ -141,6 +149,72 @@ export function resolveContextLines(
   return n;
 }
 
+/** Default line proximity window for near-duplicate deterministic/model finding merging (#2926). */
+export const DEFAULT_DEDUP_PROXIMITY_LINES = 5;
+
+/** Minimum line proximity window (0 = exact line / overlapping spans only). */
+export const MIN_DEDUP_PROXIMITY_LINES = 0;
+
+/** Maximum line proximity window for near-duplicate merging. */
+export const MAX_DEDUP_PROXIMITY_LINES = 500;
+
+/**
+ * Resolves the line proximity window used when clustering near-duplicate
+ * deterministic and model findings sharing a CWE and file (#2926).
+ */
+export function resolveDedupProximityLines(
+  configured?:
+    | number
+    | string
+    | {
+        dedupProximityLines?: number;
+        mergeProximityLines?: number;
+        dedup?: { proximityLines?: number };
+        scanner?: { dedupProximityLines?: number; mergeProximityLines?: number };
+        gate?: { dedupProximityLines?: number; mergeProximityLines?: number };
+      }
+    | null,
+): number {
+  let raw: unknown = configured;
+  if (configured && typeof configured === "object") {
+    raw =
+      configured.dedupProximityLines ??
+      configured.mergeProximityLines ??
+      configured.dedup?.proximityLines ??
+      configured.scanner?.dedupProximityLines ??
+      configured.scanner?.mergeProximityLines ??
+      configured.gate?.dedupProximityLines ??
+      configured.gate?.mergeProximityLines;
+  }
+  const val =
+    typeof raw === "number"
+      ? raw
+      : (raw ?? process.env.SCAN_DEDUP_PROXIMITY_LINES)?.toString().trim();
+  if (val === undefined || val === null || val === "") {
+    return DEFAULT_DEDUP_PROXIMITY_LINES;
+  }
+  const n = typeof val === "number" ? val : Number(val);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) {
+    console.warn(
+      `[GateConfig] Invalid dedupProximityLines value '${String(val)}' (expected integer between ${MIN_DEDUP_PROXIMITY_LINES} and ${MAX_DEDUP_PROXIMITY_LINES}); using default ${DEFAULT_DEDUP_PROXIMITY_LINES}.`,
+    );
+    return DEFAULT_DEDUP_PROXIMITY_LINES;
+  }
+  if (n < MIN_DEDUP_PROXIMITY_LINES) {
+    console.warn(
+      `[GateConfig] dedupProximityLines value ${n} is below minimum ${MIN_DEDUP_PROXIMITY_LINES}; clamping to ${MIN_DEDUP_PROXIMITY_LINES}.`,
+    );
+    return MIN_DEDUP_PROXIMITY_LINES;
+  }
+  if (n > MAX_DEDUP_PROXIMITY_LINES) {
+    console.warn(
+      `[GateConfig] dedupProximityLines value ${n} exceeds maximum ${MAX_DEDUP_PROXIMITY_LINES}; capping at ${MAX_DEDUP_PROXIMITY_LINES}.`,
+    );
+    return MAX_DEDUP_PROXIMITY_LINES;
+  }
+  return n;
+}
+
 /**
  * Resolves the total scan timeout budget in milliseconds from configuration or environment (#1981).
  * Default is 120 seconds (120,000 ms).
@@ -203,6 +277,37 @@ export function resolveScanRequestTimeoutMs(
   return Number.isInteger(n) && n > 0 ? n * 1000 : DEFAULT_SCAN_REQUEST_TIMEOUT_SECONDS * 1000;
 }
 
+/** Default per-rule execution timeout budget in milliseconds (#2925). */
+export const DEFAULT_RULE_TIMEOUT_MS = 2_000;
+
+/**
+ * Resolves the per-rule execution time budget in milliseconds from configuration or environment (#2925).
+ * Defaults to 2000ms.
+ */
+export function resolveRuleTimeoutMs(
+  configured?:
+    | number
+    | string
+    | {
+        ruleTimeoutMs?: number;
+        scanner?: { ruleTimeoutMs?: number };
+        gate?: { ruleTimeoutMs?: number };
+      }
+    | null,
+): number {
+  let raw: unknown = configured;
+  if (configured && typeof configured === "object") {
+    raw =
+      configured.ruleTimeoutMs ??
+      configured.scanner?.ruleTimeoutMs ??
+      configured.gate?.ruleTimeoutMs;
+  }
+  const val =
+    typeof raw === "number" ? raw : (raw ?? process.env.SCAN_RULE_TIMEOUT_MS)?.toString().trim();
+  const n = val ? Number(val) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_RULE_TIMEOUT_MS;
+}
+
 /** Gate threshold level including NONE (which turns that gate level off). */
 export type GateLevel = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "NONE";
 
@@ -222,6 +327,7 @@ export interface GatePathRule {
 
 export interface ConfidenceConfig {
   minCommentConfidence?: ConfidenceLevel;
+  minBlockingConfidence?: ConfidenceLevel;
   minConfidence?: ConfidenceLevel;
   filterBlocking?: boolean;
 }
@@ -266,6 +372,10 @@ export interface GateConfig {
   verifyCriticalFindings?: boolean;
   maxVerificationCalls?: number;
   contextLines?: number;
+  /** Maximum line length before lines are skipped for regex rules (#2920). */
+  maxLineLength?: number;
+  ruleTimeoutMs?: number;
+  dedupProximityLines?: number;
   suggestions?:
     | boolean
     | {
@@ -297,6 +407,8 @@ export interface GateConfig {
   skipAuthors?: string[];
   skipLabelEnabled?: boolean;
   skipLabels?: string[];
+  /** Post a PR comment when a scan finishes with zero findings (#2721). Defaults to true. */
+  commentOnClean?: boolean;
   disabledRules?: string[];
   iacRulesEnabled?: boolean;
   dependencyCveEnabled?: boolean;
@@ -315,19 +427,62 @@ export interface GateConfig {
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
   jwtMaxExpirySeconds?: number;
+  licenseRulesEnabled?: boolean;
+  obfuscationRulesEnabled?: boolean;
+  outboundRulesEnabled?: boolean;
+  sensitiveFileRulesEnabled?: boolean;
+  dependencyRulesEnabled?: boolean;
+  workflowRulesEnabled?: boolean;
+  /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
+  ruleConfigWarnings?: RuleConfigWarning[];
+  /** Toggle deterministic Jupyter Notebook (.ipynb) secret rules (#2833). Default true. */
+  notebookRulesEnabled?: boolean;
+  /** Toggle deterministic API collection & HAR security rules (#2836). Default true. */
+  apiCollectionHarRulesEnabled?: boolean;
+  /** Toggle deterministic PII & privacy detectors (#2837). Default true. */
+  piiRulesEnabled?: boolean;
+  /** Configurable severity for PII & privacy detectors (#2837). Default HIGH. */
+  piiSeverity?: Severity;
+  /** Toggle deterministic GraphQL security rules (#2838). Default true. */
+  graphqlRulesEnabled?: boolean;
+  /** Toggle deterministic CI pipeline security rules (#2839). Default true. */
+  ciPipelineRulesEnabled?: boolean;
+  /** Toggle deterministic client-exposed env prefix secret detection rules (#2840). Default true. */
+  clientEnvRulesEnabled?: boolean;
+  /** Configured client-exposed environment variable prefixes (#2840). */
+  clientEnvPrefixes?: string[];
+  /** Toggle deterministic git submodule & gitlink security rules (#2846). Default true. */
+  submoduleRulesEnabled?: boolean;
+  /** Allowlisted submodule hosts (empty = require review on new/changed submodules) (#2846). */
+  submoduleAllowedHosts?: string[];
+  /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
+  ansibleServerlessRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
   postMergeScan?: boolean;
   postMerge?: boolean | { enabled?: boolean };
+  requestChangesOnCritical?: boolean;
   pullRequestReview?: {
     enabled?: boolean;
+    triggerOn?: "CRITICAL" | "BLOCKED";
     blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
     dismissOnPass?: boolean;
     blockedMessage?: string;
     passedMessage?: string;
   };
+  statusLabelsEnabled?: boolean;
+  statusLabels?:
+    | boolean
+    | {
+        enabled?: boolean;
+        labels?: {
+          blocked?: string;
+          warnings?: string;
+          clean?: string;
+        };
+      };
   presets?: string[] | Record<string, boolean>;
 }
 
@@ -423,6 +578,51 @@ export interface RulesConfig {
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
       };
+  notebook?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  apiCollectionHar?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  pii?:
+    | boolean
+    | {
+        enabled?: boolean;
+        severity?: Severity | string;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  graphql?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  ciPipelines?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  clientEnv?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        prefixes?: string[];
+        additionalPrefixes?: string[];
+      };
   [ruleName: string]: unknown;
 }
 
@@ -515,6 +715,51 @@ export interface SecureFlowConfig {
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
       };
+  notebook?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  apiCollectionHar?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  pii?:
+    | boolean
+    | {
+        enabled?: boolean;
+        severity?: Severity | string;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  graphql?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  ciPipelines?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  clientEnv?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        prefixes?: string[];
+        additionalPrefixes?: string[];
+      };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
@@ -532,7 +777,23 @@ export interface SecureFlowConfig {
   skipAuthors?: string[];
   skipLabelEnabled?: boolean;
   skipLabels?: string[];
+  commentOnClean?: boolean;
+  statusLabelsEnabled?: boolean;
+  statusLabels?:
+    | boolean
+    | {
+        enabled?: boolean;
+        blocked?: string;
+        warnings?: string;
+        clean?: string;
+        labels?: {
+          blocked?: string;
+          warnings?: string;
+          clean?: string;
+        };
+      };
   contextLines?: number;
+  dedupProximityLines?: number;
   scanner?: {
     timeoutBudget?: number;
     timeoutBudgetSeconds?: number;
@@ -542,6 +803,9 @@ export interface SecureFlowConfig {
     verifyCriticalFindings?: boolean;
     maxVerificationCalls?: number;
     contextLines?: number;
+    ruleTimeoutMs?: number;
+    dedupProximityLines?: number;
+    mergeProximityLines?: number;
   };
   verifyCritical?: boolean;
   verifyCriticalFindings?: boolean;
@@ -955,6 +1219,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  const rawMinBlockingConfidence =
+    rawConfidenceObj?.minBlockingConfidence ??
+    root.minBlockingConfidence ??
+    gateObj.minBlockingConfidence;
+
+  let minBlockingConfidence: ConfidenceLevel | undefined;
+  if (rawMinBlockingConfidence !== undefined) {
+    const parsedBlockingConf = parseConfidence(rawMinBlockingConfidence);
+    if (parsedBlockingConf !== null) {
+      minBlockingConfidence = parsedBlockingConf;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown minBlockingConfidence '${String(rawMinBlockingConfidence)}'; using default ${minCommentConfidence}.`,
+      );
+    }
+  }
+
   const rawFilterBlocking =
     rawConfidenceObj?.filterBlocking ??
     rawConfidenceObj?.filterBlockingByConfidence ??
@@ -1049,6 +1330,18 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     } else {
       console.warn(
         `[GateConfig] Unknown skipDrafts value '${String(rawSkipDrafts)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawCommentOnClean = root.commentOnClean ?? gateObj.commentOnClean;
+  let commentOnClean: boolean | undefined = undefined;
+  if (rawCommentOnClean !== undefined) {
+    if (typeof rawCommentOnClean === "boolean") {
+      commentOnClean = rawCommentOnClean;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown commentOnClean value '${String(rawCommentOnClean)}' (expected boolean); ignoring.`,
       );
     }
   }
@@ -1156,6 +1449,22 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
 
   const rawContextLines = root.contextLines ?? rawScannerObj?.contextLines ?? gateObj.contextLines;
+  const rawMaxLineLength =
+    root.maxLineLength ?? rawScannerObj?.maxLineLength ?? gateObj.maxLineLength;
+  let maxLineLength: number | undefined = undefined;
+  if (rawMaxLineLength !== undefined && rawMaxLineLength !== null) {
+    const num =
+      typeof rawMaxLineLength === "number"
+        ? rawMaxLineLength
+        : Number(String(rawMaxLineLength).trim());
+    if (Number.isInteger(num) && num >= MIN_MAX_LINE_LENGTH) {
+      maxLineLength = num;
+    } else {
+      console.warn(
+        `[GateConfig] Invalid maxLineLength value '${String(rawMaxLineLength)}' (expected integer >= ${MIN_MAX_LINE_LENGTH}); using default ${DEFAULT_MAX_LINE_LENGTH}.`,
+      );
+    }
+  }
   let contextLines: number | undefined = undefined;
   if (rawContextLines !== undefined && rawContextLines !== null) {
     const num =
@@ -1179,6 +1488,62 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     } else {
       console.warn(
         `[GateConfig] Invalid contextLines value '${String(rawContextLines)}' (expected integer between ${MIN_CONTEXT_LINES} and ${MAX_CONTEXT_LINES}); ignoring.`,
+      );
+    }
+  }
+
+  const rawRuleTimeoutMs =
+    root.ruleTimeoutMs ?? rawScannerObj?.ruleTimeoutMs ?? gateObj.ruleTimeoutMs;
+  let ruleTimeoutMs: number | undefined = undefined;
+  if (rawRuleTimeoutMs !== undefined && rawRuleTimeoutMs !== null) {
+    const num =
+      typeof rawRuleTimeoutMs === "number"
+        ? rawRuleTimeoutMs
+        : Number(String(rawRuleTimeoutMs).trim());
+    if (Number.isInteger(num) && num > 0) {
+      ruleTimeoutMs = num;
+    } else {
+      console.warn(
+        `[GateConfig] Invalid ruleTimeoutMs value '${String(rawRuleTimeoutMs)}' (expected positive integer ms); ignoring.`,
+      );
+    }
+  }
+  
+  const rawDedupObj =
+    root.dedup && typeof root.dedup === "object" && !Array.isArray(root.dedup)
+      ? (root.dedup as Record<string, unknown>)
+      : undefined;
+  const rawDedupProximityLines =
+    root.dedupProximityLines ??
+    root.mergeProximityLines ??
+    rawDedupObj?.proximityLines ??
+    rawScannerObj?.dedupProximityLines ??
+    rawScannerObj?.mergeProximityLines ??
+    gateObj.dedupProximityLines ??
+    gateObj.mergeProximityLines;
+  let dedupProximityLines: number | undefined = undefined;
+  if (rawDedupProximityLines !== undefined && rawDedupProximityLines !== null) {
+    const num =
+      typeof rawDedupProximityLines === "number"
+        ? rawDedupProximityLines
+        : Number(String(rawDedupProximityLines).trim());
+    if (Number.isInteger(num)) {
+      if (num < MIN_DEDUP_PROXIMITY_LINES) {
+        console.warn(
+          `[GateConfig] dedupProximityLines value ${num} is below minimum ${MIN_DEDUP_PROXIMITY_LINES}; clamping to ${MIN_DEDUP_PROXIMITY_LINES}.`,
+        );
+        dedupProximityLines = MIN_DEDUP_PROXIMITY_LINES;
+      } else if (num > MAX_DEDUP_PROXIMITY_LINES) {
+        console.warn(
+          `[GateConfig] dedupProximityLines value ${num} exceeds maximum ${MAX_DEDUP_PROXIMITY_LINES}; capping at ${MAX_DEDUP_PROXIMITY_LINES}.`,
+        );
+        dedupProximityLines = MAX_DEDUP_PROXIMITY_LINES;
+      } else {
+        dedupProximityLines = num;
+      }
+    } else {
+      console.warn(
+        `[GateConfig] Invalid dedupProximityLines value '${String(rawDedupProximityLines)}' (expected integer between ${MIN_DEDUP_PROXIMITY_LINES} and ${MAX_DEDUP_PROXIMITY_LINES}); ignoring.`,
       );
     }
   }
@@ -1216,240 +1581,35 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ? (rawRules as Record<string, unknown>)
       : undefined;
 
-  let iacRulesEnabled: boolean | undefined = undefined;
-  const rawIac = root.iac ?? gateObj.iac ?? rawRulesObj?.iac;
-  if (rawIac === false) {
-    iacRulesEnabled = false;
-  } else if (typeof rawIac === "object" && rawIac !== null && !Array.isArray(rawIac)) {
-    if ((rawIac as Record<string, unknown>).enabled === false) {
-      iacRulesEnabled = false;
-    }
+  const ruleDisable = parseRuleDisableConfig(root, gateObj, rawRulesObj);
+  for (const warning of ruleDisable.warnings) {
+    console.warn(`[GateConfig] ${warning.message}`);
   }
 
-  let dependencyCveEnabled: boolean | undefined = undefined;
-  const rawDepCve = root.dependencyCve ?? gateObj.dependencyCve ?? rawRulesObj?.dependencyCve;
-  if (typeof rawDepCve === "boolean") {
-    dependencyCveEnabled = rawDepCve;
-  } else if (typeof rawDepCve === "object" && rawDepCve !== null && !Array.isArray(rawDepCve)) {
-    if (typeof (rawDepCve as Record<string, unknown>).enabled === "boolean") {
-      dependencyCveEnabled = (rawDepCve as Record<string, unknown>).enabled as boolean;
-    }
-  }
+  const iacRulesEnabled = ruleDisable.familyEnabled.iac;
+  const dependencyCveEnabled = ruleDisable.familyEnabled.dependencyCve;
+  const patternRulesEnabled = ruleDisable.familyEnabled.patterns;
+  const unicodeRulesEnabled = ruleDisable.familyEnabled.unicode;
+  const ssrfRulesEnabled = ruleDisable.familyEnabled.ssrf;
+  const openRedirectRulesEnabled = ruleDisable.familyEnabled.openRedirect;
+  const corsCookieRulesEnabled = ruleDisable.familyEnabled.corsCookie;
+  const defaultCredentialRulesEnabled = ruleDisable.familyEnabled.defaultCredentials;
+  const errorStackDebugRulesEnabled = ruleDisable.familyEnabled.errorStackDebug;
+  const weakCryptoRulesEnabled = ruleDisable.familyEnabled.weakCrypto;
+  const redosRulesEnabled = ruleDisable.familyEnabled.redos;
+  const pathTraversalRulesEnabled = ruleDisable.familyEnabled.pathTraversal;
+  const jwtRulesEnabled = ruleDisable.familyEnabled.jwt;
+  const licenseRulesEnabled = ruleDisable.familyEnabled.licenses;
+  const obfuscationRulesEnabled = ruleDisable.familyEnabled.obfuscation;
+  const outboundRulesEnabled = ruleDisable.familyEnabled.outbound;
+  const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
+  const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
+  const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
 
-  let patternRulesEnabled: boolean | undefined = undefined;
-  const rawPatterns =
-    root.patterns ??
-    (root as Record<string, unknown>).patternRules ??
-    gateObj.patterns ??
-    (gateObj as Record<string, unknown>).patternRules ??
-    rawRulesObj?.patterns ??
-    (rawRulesObj as Record<string, unknown>)?.patternRules;
-  if (rawPatterns === false || gateObj.patternRulesEnabled === false) {
-    patternRulesEnabled = false;
-  } else if (
-    typeof rawPatterns === "object" &&
-    rawPatterns !== null &&
-    !Array.isArray(rawPatterns)
-  ) {
-    if ((rawPatterns as Record<string, unknown>).enabled === false) {
-      patternRulesEnabled = false;
-    }
-  }
-
-  let unicodeRulesEnabled: boolean | undefined = undefined;
-  const rawUnicode =
-    root.unicode ??
-    (root as Record<string, unknown>).unicodeRules ??
-    gateObj.unicode ??
-    (gateObj as Record<string, unknown>).unicodeRules ??
-    rawRulesObj?.unicode ??
-    (rawRulesObj as Record<string, unknown>)?.unicodeRules;
-  if (rawUnicode === false || gateObj.unicodeRulesEnabled === false) {
-    unicodeRulesEnabled = false;
-  } else if (typeof rawUnicode === "object" && rawUnicode !== null && !Array.isArray(rawUnicode)) {
-    if ((rawUnicode as Record<string, unknown>).enabled === false) {
-      unicodeRulesEnabled = false;
-    }
-  }
-
-  let ssrfRulesEnabled: boolean | undefined = undefined;
-  const rawSsrf =
-    root.ssrf ??
-    (root as Record<string, unknown>).ssrfRules ??
-    gateObj.ssrf ??
-    (gateObj as Record<string, unknown>).ssrfRules ??
-    rawRulesObj?.ssrf ??
-    (rawRulesObj as Record<string, unknown>)?.ssrfRules;
-  if (rawSsrf === false || gateObj.ssrfRulesEnabled === false) {
-    ssrfRulesEnabled = false;
-  } else if (typeof rawSsrf === "object" && rawSsrf !== null && !Array.isArray(rawSsrf)) {
-    if ((rawSsrf as Record<string, unknown>).enabled === false) {
-      ssrfRulesEnabled = false;
-    }
-  }
-
-  let openRedirectRulesEnabled: boolean | undefined = undefined;
-  const rawOpenRedirect =
-    root.openRedirect ??
-    (root as Record<string, unknown>).openRedirectRules ??
-    gateObj.openRedirect ??
-    (gateObj as Record<string, unknown>).openRedirectRules ??
-    rawRulesObj?.openRedirect ??
-    (rawRulesObj as Record<string, unknown>)?.openRedirectRules;
-  if (rawOpenRedirect === false || gateObj.openRedirectRulesEnabled === false) {
-    openRedirectRulesEnabled = false;
-  } else if (
-    typeof rawOpenRedirect === "object" &&
-    rawOpenRedirect !== null &&
-    !Array.isArray(rawOpenRedirect)
-  ) {
-    if ((rawOpenRedirect as Record<string, unknown>).enabled === false) {
-      openRedirectRulesEnabled = false;
-    }
-  }
-
-  let corsCookieRulesEnabled: boolean | undefined = undefined;
-  const rawCorsCookie =
-    root.corsCookie ??
-    (root as Record<string, unknown>).corsCookieRules ??
-    (root as Record<string, unknown>).cors ??
-    gateObj.corsCookie ??
-    (gateObj as Record<string, unknown>).corsCookieRules ??
-    (gateObj as Record<string, unknown>).cors ??
-    rawRulesObj?.corsCookie ??
-    (rawRulesObj as Record<string, unknown>)?.corsCookieRules ??
-    (rawRulesObj as Record<string, unknown>)?.cors;
-  if (rawCorsCookie === false || gateObj.corsCookieRulesEnabled === false) {
-    corsCookieRulesEnabled = false;
-  } else if (
-    typeof rawCorsCookie === "object" &&
-    rawCorsCookie !== null &&
-    !Array.isArray(rawCorsCookie)
-  ) {
-    if ((rawCorsCookie as Record<string, unknown>).enabled === false) {
-      corsCookieRulesEnabled = false;
-    }
-  }
-
-  let defaultCredentialRulesEnabled: boolean | undefined = undefined;
-  const rawDefaultCreds =
-    (root as Record<string, unknown>).defaultCredentials ??
-    (root as Record<string, unknown>).defaultCredentialRules ??
-    (gateObj as Record<string, unknown>).defaultCredentials ??
-    (gateObj as Record<string, unknown>).defaultCredentialRules ??
-    (rawRulesObj as Record<string, unknown>)?.defaultCredentials ??
-    (rawRulesObj as Record<string, unknown>)?.defaultCredentialRules;
-  if (rawDefaultCreds === false || gateObj.defaultCredentialRulesEnabled === false) {
-    defaultCredentialRulesEnabled = false;
-  } else if (
-    typeof rawDefaultCreds === "object" &&
-    rawDefaultCreds !== null &&
-    !Array.isArray(rawDefaultCreds)
-  ) {
-    if ((rawDefaultCreds as Record<string, unknown>).enabled === false) {
-      defaultCredentialRulesEnabled = false;
-    }
-  }
-
-  let errorStackDebugRulesEnabled: boolean | undefined = undefined;
-  const rawErrorStackDebug =
-    root.errorStackDebug ??
-    (root as Record<string, unknown>).errorStackDebugRules ??
-    (root as Record<string, unknown>).errorStack ??
-    (root as Record<string, unknown>).errorExposure ??
-    gateObj.errorStackDebug ??
-    (gateObj as Record<string, unknown>).errorStackDebugRules ??
-    (gateObj as Record<string, unknown>).errorStack ??
-    (gateObj as Record<string, unknown>).errorExposure ??
-    rawRulesObj?.errorStackDebug ??
-    (rawRulesObj as Record<string, unknown>)?.errorStackDebugRules ??
-    (rawRulesObj as Record<string, unknown>)?.errorStack ??
-    (rawRulesObj as Record<string, unknown>)?.errorExposure;
-  if (rawErrorStackDebug === false || gateObj.errorStackDebugRulesEnabled === false) {
-    errorStackDebugRulesEnabled = false;
-  } else if (
-    typeof rawErrorStackDebug === "object" &&
-    rawErrorStackDebug !== null &&
-    !Array.isArray(rawErrorStackDebug)
-  ) {
-    if ((rawErrorStackDebug as Record<string, unknown>).enabled === false) {
-      errorStackDebugRulesEnabled = false;
-    }
-  }
-
-  let weakCryptoRulesEnabled: boolean | undefined = undefined;
-  const rawWeakCrypto =
-    root.weakCrypto ??
-    (root as Record<string, unknown>).weakCryptoRules ??
-    (root as Record<string, unknown>).crypto ??
-    gateObj.weakCrypto ??
-    (gateObj as Record<string, unknown>).weakCryptoRules ??
-    (gateObj as Record<string, unknown>).crypto ??
-    rawRulesObj?.weakCrypto ??
-    (rawRulesObj as Record<string, unknown>)?.weakCryptoRules ??
-    (rawRulesObj as Record<string, unknown>)?.crypto;
-  if (rawWeakCrypto === false || gateObj.weakCryptoRulesEnabled === false) {
-    weakCryptoRulesEnabled = false;
-  } else if (
-    typeof rawWeakCrypto === "object" &&
-    rawWeakCrypto !== null &&
-    !Array.isArray(rawWeakCrypto)
-  ) {
-    if ((rawWeakCrypto as Record<string, unknown>).enabled === false) {
-      weakCryptoRulesEnabled = false;
-    }
-  }
-
-  let redosRulesEnabled: boolean | undefined = undefined;
-  const rawRedos =
-    root.redos ??
-    (root as Record<string, unknown>).redosRules ??
-    gateObj.redos ??
-    (gateObj as Record<string, unknown>).redosRules ??
-    rawRulesObj?.redos ??
-    (rawRulesObj as Record<string, unknown>)?.redosRules;
-  if (rawRedos === false || gateObj.redosRulesEnabled === false) {
-    redosRulesEnabled = false;
-  } else if (typeof rawRedos === "object" && rawRedos !== null && !Array.isArray(rawRedos)) {
-    if ((rawRedos as Record<string, unknown>).enabled === false) {
-      redosRulesEnabled = false;
-    }
-  }
-
-  let pathTraversalRulesEnabled: boolean | undefined = undefined;
-  const rawPathTraversal =
-    root.pathTraversal ??
-    (root as Record<string, unknown>).pathTraversalRules ??
-    (root as Record<string, unknown>).zipSlip ??
-    gateObj.pathTraversal ??
-    (gateObj as Record<string, unknown>).pathTraversalRules ??
-    (gateObj as Record<string, unknown>).zipSlip ??
-    rawRulesObj?.pathTraversal ??
-    (rawRulesObj as Record<string, unknown>)?.pathTraversalRules ??
-    (rawRulesObj as Record<string, unknown>)?.zipSlip;
-  if (rawPathTraversal === false || gateObj.pathTraversalRulesEnabled === false) {
-    pathTraversalRulesEnabled = false;
-  } else if (
-    typeof rawPathTraversal === "object" &&
-    rawPathTraversal !== null &&
-    !Array.isArray(rawPathTraversal)
-  ) {
-    if ((rawPathTraversal as Record<string, unknown>).enabled === false) {
-      pathTraversalRulesEnabled = false;
-    }
-  }
-
-  // #2134: rules.jwt / rules.jwtRules configuration
-  let jwtRulesEnabled: boolean | undefined = undefined;
   let jwtMaxExpirySeconds: number | undefined = undefined;
-  const rawJwt = rawRulesObj?.jwt ?? rawRulesObj?.jwtRules;
-  if (typeof rawJwt === "boolean") {
-    jwtRulesEnabled = rawJwt;
-  } else if (rawJwt && typeof rawJwt === "object" && !Array.isArray(rawJwt)) {
+  const rawJwt = ruleDisable.rawFamilyValues.jwt;
+  if (rawJwt && typeof rawJwt === "object" && !Array.isArray(rawJwt)) {
     const jwtObj = rawJwt as Record<string, unknown>;
-    if (typeof jwtObj.enabled === "boolean") {
-      jwtRulesEnabled = jwtObj.enabled;
-    }
     const rawLimit = jwtObj.maxExpirySeconds ?? jwtObj.maxExpiry;
     if (typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0) {
       jwtMaxExpirySeconds = Math.floor(rawLimit);
@@ -1458,6 +1618,217 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       if (parsedLimit !== null && Number.isFinite(parsedLimit) && parsedLimit > 0) {
         jwtMaxExpirySeconds = Math.floor(parsedLimit);
       }
+    }
+  }
+
+  // #2833: rules.notebook / notebookRules configuration
+  let notebookRulesEnabled: boolean | undefined = undefined;
+  const rawNotebook =
+    root.notebook ??
+    (root as Record<string, unknown>).notebooks ??
+    (root as Record<string, unknown>).notebookRules ??
+    gateObj.notebook ??
+    (gateObj as Record<string, unknown>).notebooks ??
+    (gateObj as Record<string, unknown>).notebookRules ??
+    rawRulesObj?.notebook ??
+    (rawRulesObj as Record<string, unknown>)?.notebooks ??
+    (rawRulesObj as Record<string, unknown>)?.notebookRules;
+  if (rawNotebook === false || gateObj.notebookRulesEnabled === false) {
+    notebookRulesEnabled = false;
+  } else if (rawNotebook === true) {
+    notebookRulesEnabled = true;
+  } else if (rawNotebook && typeof rawNotebook === "object" && !Array.isArray(rawNotebook)) {
+    const nbObj = rawNotebook as Record<string, unknown>;
+    if (typeof nbObj.enabled === "boolean") {
+      notebookRulesEnabled = nbObj.enabled;
+    }
+  }
+  
+  // #2836: rules.apiCollectionHar / apiCollectionHarRules configuration
+  let apiCollectionHarRulesEnabled: boolean | undefined = undefined;
+  const rawApiCollectionHar =
+    root.apiCollectionHar ??
+    (root as Record<string, unknown>).apiCollectionHarRules ??
+    gateObj.apiCollectionHar ??
+    (gateObj as Record<string, unknown>).apiCollectionHarRules ??
+    rawRulesObj?.apiCollectionHar ??
+    (rawRulesObj as Record<string, unknown>)?.apiCollectionHarRules;
+  if (rawApiCollectionHar === false || gateObj.apiCollectionHarRulesEnabled === false) {
+    apiCollectionHarRulesEnabled = false;
+  } else if (rawApiCollectionHar === true) {
+    apiCollectionHarRulesEnabled = true;
+  } else if (
+    rawApiCollectionHar &&
+    typeof rawApiCollectionHar === "object" &&
+    !Array.isArray(rawApiCollectionHar)
+  ) {
+    const achObj = rawApiCollectionHar as Record<string, unknown>;
+    if (typeof achObj.enabled === "boolean") {
+      apiCollectionHarRulesEnabled = achObj.enabled;
+    }
+  }
+  
+  // #2837: rules.pii / piiRules configuration
+  let piiRulesEnabled: boolean | undefined = undefined;
+  let piiSeverity: Severity | undefined = undefined;
+  const rawPii =
+    root.pii ??
+    (root as Record<string, unknown>).privacy ??
+    (root as Record<string, unknown>).piiRules ??
+    gateObj.pii ??
+    (gateObj as Record<string, unknown>).privacy ??
+    (gateObj as Record<string, unknown>).piiRules ??
+    rawRulesObj?.pii ??
+    (rawRulesObj as Record<string, unknown>)?.privacy ??
+    (rawRulesObj as Record<string, unknown>)?.piiRules;
+  if (rawPii === false || gateObj.piiRulesEnabled === false) {
+    piiRulesEnabled = false;
+  } else if (rawPii === true) {
+    piiRulesEnabled = true;
+  } else if (rawPii && typeof rawPii === "object" && !Array.isArray(rawPii)) {
+    const piiObj = rawPii as Record<string, unknown>;
+    if (typeof piiObj.enabled === "boolean") {
+      piiRulesEnabled = piiObj.enabled;
+    }
+    if (typeof piiObj.severity === "string" && piiObj.severity.trim()) {
+      const parsedSev = parseSeverity(piiObj.severity.trim());
+      if (parsedSev) piiSeverity = parsedSev;
+    }
+  }
+  const rawPiiSeverity = (root as Record<string, unknown>).piiSeverity ?? gateObj.piiSeverity;
+  if (typeof rawPiiSeverity === "string" && rawPiiSeverity.trim() && !piiSeverity) {
+    const parsedSev = parseSeverity(rawPiiSeverity.trim());
+    if (parsedSev) piiSeverity = parsedSev;
+  }
+  
+  // #2838: rules.graphql / graphqlRules configuration
+  let graphqlRulesEnabled: boolean | undefined = undefined;
+  const rawGraphql =
+    root.graphql ??
+    (root as Record<string, unknown>).graphqlRules ??
+    gateObj.graphql ??
+    (gateObj as Record<string, unknown>).graphqlRules ??
+    rawRulesObj?.graphql ??
+    (rawRulesObj as Record<string, unknown>)?.graphqlRules;
+  if (rawGraphql === false || gateObj.graphqlRulesEnabled === false) {
+    graphqlRulesEnabled = false;
+  } else if (rawGraphql === true) {
+    graphqlRulesEnabled = true;
+  } else if (rawGraphql && typeof rawGraphql === "object" && !Array.isArray(rawGraphql)) {
+    const gqlObj = rawGraphql as Record<string, unknown>;
+    if (typeof gqlObj.enabled === "boolean") {
+      graphqlRulesEnabled = gqlObj.enabled;
+    }
+  }
+  
+  // #2839: rules.ciPipelines / ciPipelineRules configuration
+  let ciPipelineRulesEnabled: boolean | undefined = undefined;
+  const rawCiPipelines =
+    root.ciPipelines ??
+    (root as Record<string, unknown>).ciPipelineRules ??
+    gateObj.ciPipelines ??
+    (gateObj as Record<string, unknown>).ciPipelineRules ??
+    rawRulesObj?.ciPipelines ??
+    (rawRulesObj as Record<string, unknown>)?.ciPipelineRules;
+  if (rawCiPipelines === false || gateObj.ciPipelineRulesEnabled === false) {
+    ciPipelineRulesEnabled = false;
+  } else if (rawCiPipelines === true) {
+    ciPipelineRulesEnabled = true;
+  } else if (
+    rawCiPipelines &&
+    typeof rawCiPipelines === "object" &&
+    !Array.isArray(rawCiPipelines)
+  ) {
+    const ciObj = rawCiPipelines as Record<string, unknown>;
+    if (typeof ciObj.enabled === "boolean") {
+      ciPipelineRulesEnabled = ciObj.enabled;
+    }
+  }
+  
+  // #2840: rules.clientEnv / clientEnvPrefixes configuration
+  let clientEnvRulesEnabled: boolean | undefined = undefined;
+  const clientEnvPrefixesSet = new Set<string>();
+  const collectClientPrefixes = (arr: unknown) => {
+    if (Array.isArray(arr)) {
+      for (const item of arr) {
+        if (typeof item === "string" && item.trim()) {
+          clientEnvPrefixesSet.add(item.trim());
+        }
+      }
+    }
+  };
+
+  const rawClientEnv =
+    root.clientEnv ??
+    (root as Record<string, unknown>).clientEnvRules ??
+    gateObj.clientEnv ??
+    (gateObj as Record<string, unknown>).clientEnvRules ??
+    rawRulesObj?.clientEnv ??
+    (rawRulesObj as Record<string, unknown>)?.clientEnvRules;
+
+  if (rawClientEnv === false || gateObj.clientEnvRulesEnabled === false) {
+    clientEnvRulesEnabled = false;
+  } else if (rawClientEnv === true) {
+    clientEnvRulesEnabled = true;
+  } else if (rawClientEnv && typeof rawClientEnv === "object" && !Array.isArray(rawClientEnv)) {
+    const ceObj = rawClientEnv as Record<string, unknown>;
+    if (typeof ceObj.enabled === "boolean") {
+      clientEnvRulesEnabled = ceObj.enabled;
+    }
+    if (Array.isArray(ceObj.prefixes)) {
+      collectClientPrefixes(ceObj.prefixes);
+    } else if (Array.isArray(ceObj.additionalPrefixes)) {
+      for (const defPrefix of DEFAULT_CLIENT_ENV_PREFIXES) {
+        clientEnvPrefixesSet.add(defPrefix);
+      }
+    }
+    if (Array.isArray(ceObj.additionalPrefixes)) {
+      collectClientPrefixes(ceObj.additionalPrefixes);
+    }
+  }
+  collectClientPrefixes((root as Record<string, unknown>).clientEnvPrefixes);
+  collectClientPrefixes(gateObj.clientEnvPrefixes);
+  collectClientPrefixes((rawRulesObj as Record<string, unknown>)?.clientEnvPrefixes);
+  const clientEnvPrefixes =
+    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined
+  
+  // #2846: rules.submodules / rules.submodule configuration
+  let submoduleRulesEnabled: boolean | undefined = undefined;
+  const submoduleAllowedHostsSet = new Set<string>();
+  const rawSubmodules = rawRulesObj?.submodules ?? rawRulesObj?.submodule;
+  if (typeof rawSubmodules === "boolean") {
+    submoduleRulesEnabled = rawSubmodules;
+  } else if (rawSubmodules && typeof rawSubmodules === "object" && !Array.isArray(rawSubmodules)) {
+    const subObj = rawSubmodules as Record<string, unknown>;
+    if (typeof subObj.enabled === "boolean") {
+      submoduleRulesEnabled = subObj.enabled;
+    }
+    const rawAllow = subObj.allowedHosts ?? subObj.allowHosts;
+    if (Array.isArray(rawAllow)) {
+      for (const item of rawAllow) {
+        if (typeof item === "string" && item.trim()) {
+          submoduleAllowedHostsSet.add(item.trim().toLowerCase());
+        }
+      }
+    }
+  }
+  const submoduleAllowedHosts =
+    submoduleAllowedHostsSet.size > 0 ? Array.from(submoduleAllowedHostsSet) : undefined;
+  
+  // #2848: rules.ansible / rules.serverless / rules.ansibleServerless configuration
+  let ansibleServerlessRulesEnabled: boolean | undefined = undefined;
+  const rawAnsibleServerless =
+    rawRulesObj?.ansibleServerless ?? rawRulesObj?.ansible ?? rawRulesObj?.serverless;
+  if (typeof rawAnsibleServerless === "boolean") {
+    ansibleServerlessRulesEnabled = rawAnsibleServerless;
+  } else if (
+    rawAnsibleServerless &&
+    typeof rawAnsibleServerless === "object" &&
+    !Array.isArray(rawAnsibleServerless)
+  ) {
+    const asObj = rawAnsibleServerless as Record<string, unknown>;
+    if (typeof asObj.enabled === "boolean") {
+      ansibleServerlessRulesEnabled = asObj.enabled;
     }
   }
 
@@ -1471,162 +1842,22 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       }
     }
   };
+  const rawUnicode = ruleDisable.rawFamilyValues.unicode;
   if (typeof rawUnicode === "object" && rawUnicode !== null && !Array.isArray(rawUnicode)) {
     collectAllowPatterns((rawUnicode as Record<string, unknown>).allowPatterns);
     collectAllowPatterns((rawUnicode as Record<string, unknown>).allow);
   }
   collectAllowPatterns((root as Record<string, unknown>).unicodeAllowPatterns);
   collectAllowPatterns(gateObj.unicodeAllowPatterns);
-  const unicodeAllowPatterns =
+    const unicodeAllowPatterns =
     unicodeAllowPatternsSet.size > 0 ? Array.from(unicodeAllowPatternsSet) : undefined;
 
-  const disabledRulesSet = new Set<string>();
-  const collectRules = (arr: unknown) => {
-    if (Array.isArray(arr)) {
-      for (const item of arr) {
-        if (typeof item === "string" && item.trim()) {
-          disabledRulesSet.add(item.trim());
-        }
-      }
-    }
-  };
-
-  collectRules(root.disabledRules);
-  collectRules(gateObj.disabledRules);
-  collectRules(rawRulesObj?.disabled);
-  collectRules(rawRulesObj?.disabledRules);
-
-  if (typeof rawIac === "object" && rawIac !== null && !Array.isArray(rawIac)) {
-    collectRules((rawIac as Record<string, unknown>).disabled);
-    collectRules((rawIac as Record<string, unknown>).disabledRules);
-  }
-
-  if (typeof rawDepCve === "object" && rawDepCve !== null && !Array.isArray(rawDepCve)) {
-    collectRules((rawDepCve as Record<string, unknown>).disabled);
-    collectRules((rawDepCve as Record<string, unknown>).disabledRules);
-  }
-
-  if (typeof rawPatterns === "object" && rawPatterns !== null && !Array.isArray(rawPatterns)) {
-    collectRules((rawPatterns as Record<string, unknown>).disabled);
-    collectRules((rawPatterns as Record<string, unknown>).disabledRules);
-  }
-
-  if (typeof rawUnicode === "object" && rawUnicode !== null && !Array.isArray(rawUnicode)) {
-    collectRules((rawUnicode as Record<string, unknown>).disabled);
-    collectRules((rawUnicode as Record<string, unknown>).disabledRules);
-  }
-
-  if (typeof rawSsrf === "object" && rawSsrf !== null && !Array.isArray(rawSsrf)) {
-    collectRules((rawSsrf as Record<string, unknown>).disabled);
-    collectRules((rawSsrf as Record<string, unknown>).disabledRules);
-  }
-
-  if (
-    typeof rawOpenRedirect === "object" &&
-    rawOpenRedirect !== null &&
-    !Array.isArray(rawOpenRedirect)
-  ) {
-    collectRules((rawOpenRedirect as Record<string, unknown>).disabled);
-    collectRules((rawOpenRedirect as Record<string, unknown>).disabledRules);
-  }
-
-  if (
-    typeof rawCorsCookie === "object" &&
-    rawCorsCookie !== null &&
-    !Array.isArray(rawCorsCookie)
-  ) {
-    collectRules((rawCorsCookie as Record<string, unknown>).disabled);
-    collectRules((rawCorsCookie as Record<string, unknown>).disabledRules);
-  }
-
-  if (
-    typeof rawDefaultCreds === "object" &&
-    rawDefaultCreds !== null &&
-    !Array.isArray(rawDefaultCreds)
-  ) {
-    collectRules((rawDefaultCreds as Record<string, unknown>).disabled);
-    collectRules((rawDefaultCreds as Record<string, unknown>).disabledRules);
-  }
-
-  if (
-    typeof rawErrorStackDebug === "object" &&
-    rawErrorStackDebug !== null &&
-    !Array.isArray(rawErrorStackDebug)
-  ) {
-    collectRules((rawErrorStackDebug as Record<string, unknown>).disabled);
-    collectRules((rawErrorStackDebug as Record<string, unknown>).disabledRules);
-  }
-
-  if (
-    typeof rawWeakCrypto === "object" &&
-    rawWeakCrypto !== null &&
-    !Array.isArray(rawWeakCrypto)
-  ) {
-    collectRules((rawWeakCrypto as Record<string, unknown>).disabled);
-    collectRules((rawWeakCrypto as Record<string, unknown>).disabledRules);
-  }
-
-  if (typeof rawRedos === "object" && rawRedos !== null && !Array.isArray(rawRedos)) {
-    collectRules((rawRedos as Record<string, unknown>).disabled);
-    collectRules((rawRedos as Record<string, unknown>).disabledRules);
-  }
-
-  if (
-    typeof rawPathTraversal === "object" &&
-    rawPathTraversal !== null &&
-    !Array.isArray(rawPathTraversal)
-  ) {
-    collectRules((rawPathTraversal as Record<string, unknown>).disabled);
-    collectRules((rawPathTraversal as Record<string, unknown>).disabledRules);
-  }
-
-  if (typeof rawJwt === "object" && rawJwt !== null && !Array.isArray(rawJwt)) {
-    collectRules((rawJwt as Record<string, unknown>).disabled);
-    collectRules((rawJwt as Record<string, unknown>).disabledRules);
-  }
-
-  if (rawRulesObj) {
-    for (const [key, val] of Object.entries(rawRulesObj)) {
-      if (
-        val === false &&
-        key !== "iac" &&
-        key !== "dependencyCve" &&
-        key !== "patterns" &&
-        key !== "patternRules" &&
-        key !== "unicode" &&
-        key !== "unicodeRules" &&
-        key !== "ssrf" &&
-        key !== "ssrfRules" &&
-        key !== "openRedirect" &&
-        key !== "openRedirectRules" &&
-        key !== "corsCookie" &&
-        key !== "corsCookieRules" &&
-        key !== "cors" &&
-        key !== "defaultCredentials" &&
-        key !== "defaultCredentialRules" &&
-        key !== "errorStackDebug" &&
-        key !== "errorStackDebugRules" &&
-        key !== "errorStack" &&
-        key !== "errorExposure" &&
-        key !== "weakCrypto" &&
-        key !== "weakCryptoRules" &&
-        key !== "crypto" &&
-        key !== "redos" &&
-        key !== "redosRules" &&
-        key !== "pathTraversal" &&
-        key !== "pathTraversalRules" &&
-        key !== "zipSlip" &&
-        key !== "jwt" &&
-        key !== "jwtRules"
-      ) {
-        disabledRulesSet.add(key);
-      }
-    }
-  }
-
-  const disabledRules = disabledRulesSet.size > 0 ? Array.from(disabledRulesSet) : undefined;
+  const disabledRules =
+    ruleDisable.disabledRules.length > 0 ? ruleDisable.disabledRules : undefined;
+  const ruleConfigWarnings = ruleDisable.warnings.length > 0 ? ruleDisable.warnings : undefined;
 
   const rawLicenses = root.licenses ?? gateObj.licenses ?? rawRulesObj?.licenses;
+
   let licenses: GateConfig["licenses"] = undefined;
   if (rawLicenses && typeof rawLicenses === "object" && !Array.isArray(rawLicenses)) {
     const licObj = rawLicenses as Record<string, unknown>;
@@ -1728,13 +1959,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
-  // #2095: parse pullRequestReview configuration
+  // #2095, #2728: parse pullRequestReview and requestChangesOnCritical configuration
+  const rawRequestChangesOnCritical =
+    root.requestChangesOnCritical ?? gateObj.requestChangesOnCritical;
+  const requestChangesOnCritical =
+    typeof rawRequestChangesOnCritical === "boolean" ? rawRequestChangesOnCritical : undefined;
+
   const rawReviewMode = root.pullRequestReview ?? gateObj.pullRequestReview;
   let pullRequestReview: GateConfig["pullRequestReview"] = undefined;
   if (rawReviewMode && typeof rawReviewMode === "object" && !Array.isArray(rawReviewMode)) {
     const rObj = rawReviewMode as Record<string, unknown>;
+    const rawTrigger =
+      typeof rObj.triggerOn === "string" ? rObj.triggerOn.trim().toUpperCase() : undefined;
     pullRequestReview = {
       ...(typeof rObj.enabled === "boolean" ? { enabled: rObj.enabled } : {}),
+      ...(rawTrigger === "CRITICAL" || rawTrigger === "BLOCKED"
+        ? { triggerOn: rawTrigger as "CRITICAL" | "BLOCKED" }
+        : {}),
       ...(rObj.blockedEvent === "COMMENT" || rObj.blockedEvent === "REQUEST_CHANGES"
         ? { blockedEvent: rObj.blockedEvent }
         : {}),
@@ -1745,6 +1986,73 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ...(typeof rObj.passedMessage === "string"
         ? { passedMessage: rObj.passedMessage.trim() }
         : {}),
+    };
+  } else if (requestChangesOnCritical !== undefined) {
+    pullRequestReview = {
+      enabled: requestChangesOnCritical,
+      triggerOn: "CRITICAL",
+      dismissOnPass: true,
+    };
+  }
+
+  // #2727: parse pull request status labels configuration (opt-in, off by default)
+  const rawStatusLabelsEnabled = root.statusLabelsEnabled ?? gateObj.statusLabelsEnabled;
+  let statusLabelsEnabled: boolean | undefined = undefined;
+  if (rawStatusLabelsEnabled !== undefined) {
+    if (typeof rawStatusLabelsEnabled === "boolean") {
+      statusLabelsEnabled = rawStatusLabelsEnabled;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown statusLabelsEnabled value '${String(rawStatusLabelsEnabled)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawStatusLabels = root.statusLabels ?? gateObj.statusLabels;
+  let statusLabels: GateConfig["statusLabels"] = undefined;
+  if (typeof rawStatusLabels === "boolean") {
+    statusLabels = rawStatusLabels;
+  } else if (
+    rawStatusLabels &&
+    typeof rawStatusLabels === "object" &&
+    !Array.isArray(rawStatusLabels)
+  ) {
+    const sObj = rawStatusLabels as Record<string, unknown>;
+    const rawNested =
+      sObj.labels && typeof sObj.labels === "object" && !Array.isArray(sObj.labels)
+        ? (sObj.labels as Record<string, unknown>)
+        : {};
+    const blockedName =
+      typeof rawNested.blocked === "string" && rawNested.blocked.trim()
+        ? rawNested.blocked.trim()
+        : typeof sObj.blocked === "string" && sObj.blocked.trim()
+          ? sObj.blocked.trim()
+          : undefined;
+    const warningsName =
+      typeof rawNested.warnings === "string" && rawNested.warnings.trim()
+        ? rawNested.warnings.trim()
+        : typeof sObj.warnings === "string" && sObj.warnings.trim()
+          ? sObj.warnings.trim()
+          : undefined;
+    const cleanName =
+      typeof rawNested.clean === "string" && rawNested.clean.trim()
+        ? rawNested.clean.trim()
+        : typeof sObj.clean === "string" && sObj.clean.trim()
+          ? sObj.clean.trim()
+          : undefined;
+
+    const labels =
+      blockedName || warningsName || cleanName
+        ? {
+            ...(blockedName ? { blocked: blockedName } : {}),
+            ...(warningsName ? { warnings: warningsName } : {}),
+            ...(cleanName ? { clean: cleanName } : {}),
+          }
+        : undefined;
+
+    statusLabels = {
+      ...(typeof sObj.enabled === "boolean" ? { enabled: sObj.enabled } : {}),
+      ...(labels ? { labels } : {}),
     };
   }
 
@@ -1795,6 +2103,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(paths.length > 0 ? { paths } : {}),
     ...(policyScopes.length > 0 ? { policyScopes } : {}),
     minCommentConfidence,
+    ...(minBlockingConfidence !== undefined ? { minBlockingConfidence } : {}),
     filterBlocking,
     ...(includeDefaults !== undefined ? { includeDefaults } : {}),
     ...(forceInclude.length > 0 ? { forceInclude } : {}),
@@ -1806,11 +2115,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(skipAuthors && skipAuthors.length > 0 ? { skipAuthors } : {}),
     ...(skipLabelEnabled !== undefined ? { skipLabelEnabled } : {}),
     ...(skipLabels && skipLabels.length > 0 ? { skipLabels } : {}),
+    ...(commentOnClean !== undefined ? { commentOnClean } : {}),
     ...(verifyCritical !== undefined
       ? { verifyCritical, verifyCriticalFindings: verifyCritical }
       : {}),
     ...(maxVerificationCalls !== undefined ? { maxVerificationCalls } : {}),
     ...(contextLines !== undefined ? { contextLines } : {}),
+    ...(maxLineLength !== undefined ? { maxLineLength } : {}),
+    ...(ruleTimeoutMs !== undefined ? { ruleTimeoutMs } : {}),
+    ...(dedupProximityLines !== undefined ? { dedupProximityLines } : {}),
     ...(suggestions !== undefined ? { suggestions } : {}),
     ...(maxInlineComments !== undefined ? { maxInlineComments } : {}),
     ...(iacRulesEnabled !== undefined ? { iacRulesEnabled } : {}),
@@ -1828,11 +2141,32 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
+    ...(licenseRulesEnabled !== undefined ? { licenseRulesEnabled } : {}),
+    ...(obfuscationRulesEnabled !== undefined ? { obfuscationRulesEnabled } : {}),
+    ...(outboundRulesEnabled !== undefined ? { outboundRulesEnabled } : {}),
+    ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
+    ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
+    ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
+    ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
+    ...(apiCollectionHarRulesEnabled !== undefined ? { apiCollectionHarRulesEnabled } : {}),
+    ...(piiRulesEnabled !== undefined ? { piiRulesEnabled } : {}),
+    ...(piiSeverity !== undefined ? { piiSeverity } : {}),
+    ...(graphqlRulesEnabled !== undefined ? { graphqlRulesEnabled } : {}),
+    ...(ciPipelineRulesEnabled !== undefined ? { ciPipelineRulesEnabled } : {}),
+    ...(clientEnvRulesEnabled !== undefined ? { clientEnvRulesEnabled } : {}),
+    ...(clientEnvPrefixes && clientEnvPrefixes.length > 0 ? { clientEnvPrefixes } : {}),
+    ...(submoduleRulesEnabled !== undefined ? { submoduleRulesEnabled } : {}),
+    ...(submoduleAllowedHosts && submoduleAllowedHosts.length > 0 ? { submoduleAllowedHosts } : {}),
+    ...(ansibleServerlessRulesEnabled !== undefined ? { ansibleServerlessRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
     ...(breakglass !== undefined ? { breakglass } : {}),
+    ...(requestChangesOnCritical !== undefined ? { requestChangesOnCritical } : {}),
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
+    ...(statusLabelsEnabled !== undefined ? { statusLabelsEnabled } : {}),
+    ...(statusLabels !== undefined ? { statusLabels } : {}),
     ...(override !== undefined ? { override } : {}),
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
@@ -1874,6 +2208,25 @@ export function resolveActivePresetIds(
     }
   }
   return normalizePresetIds(Array.from(active));
+}
+
+/**
+ * Resolves whether clean scans (zero findings) should create a PR summary comment (#2721).
+ * Defaults to true unless explicitly configured as false.
+ */
+export function resolveCommentOnClean(configured?: unknown): boolean {
+  if (configured && typeof configured === "object" && !Array.isArray(configured)) {
+    const obj = configured as Record<string, unknown>;
+    const gate =
+      obj.gate && typeof obj.gate === "object" && !Array.isArray(obj.gate)
+        ? (obj.gate as Record<string, unknown>)
+        : undefined;
+    const raw = obj.commentOnClean ?? gate?.commentOnClean;
+    if (typeof raw === "boolean") {
+      return raw;
+    }
+  }
+  return true;
 }
 
 /**
@@ -1931,13 +2284,13 @@ export function resolveIacRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
   exceptions: IacExceptionConfig[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [], exceptions: [] };
-  }
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "iac",
+  );
   return {
-    enabled: config.iacRulesEnabled !== false,
-    disabledRules: config.disabledRules ?? [],
-    exceptions: config.iacExceptions ?? [],
+    ...base,
+    exceptions: config?.iacExceptions ?? [],
   };
 }
 
@@ -1952,13 +2305,14 @@ export function resolveLicenseRuleOptions(config?: GateConfig | null): {
   reportUnknown?: boolean | undefined;
   packageLicenseOverrides?: Record<string, string> | undefined;
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const lic = config.licenses;
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "licenses",
+  );
+  const lic = config?.licenses;
   return {
-    enabled: lic?.enabled !== false,
-    disabledRules: config.disabledRules ?? [],
+    enabled: base.enabled && lic?.enabled !== false,
+    disabledRules: base.disabledRules,
     ...(lic?.allowList !== undefined ? { allowList: lic.allowList } : {}),
     ...(lic?.denyList !== undefined ? { denyList: lic.denyList } : {}),
     ...(lic?.reportUnknown !== undefined ? { reportUnknown: lic.reportUnknown } : {}),
@@ -1975,13 +2329,7 @@ export function resolvePatternRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  return {
-    enabled: config.patternRulesEnabled !== false,
-    disabledRules: config.disabledRules ?? [],
-  };
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "patterns");
 }
 
 /**
@@ -1992,13 +2340,13 @@ export function resolveUnicodeRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
   allowPatterns: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [], allowPatterns: [] };
-  }
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "unicode",
+  );
   return {
-    enabled: config.unicodeRulesEnabled !== false,
-    disabledRules: config.disabledRules ?? [],
-    allowPatterns: config.unicodeAllowPatterns ?? [],
+    ...base,
+    allowPatterns: config?.unicodeAllowPatterns ?? [],
   };
 }
 
@@ -2009,19 +2357,7 @@ export function resolveSsrfRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.ssrfRulesEnabled === false ||
-    disabled.includes("SEC_SSRF") ||
-    disabled.includes("ssrf") ||
-    disabled.includes("ssrfRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "ssrf");
 }
 
 /**
@@ -2031,19 +2367,10 @@ export function resolveOpenRedirectRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.openRedirectRulesEnabled === false ||
-    disabled.includes("SEC_OPEN_REDIRECT") ||
-    disabled.includes("open-redirect") ||
-    disabled.includes("openRedirect");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "openRedirect",
+  );
 }
 
 /**
@@ -2053,20 +2380,10 @@ export function resolveCorsCookieRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.corsCookieRulesEnabled === false ||
-    disabled.includes("cors") ||
-    disabled.includes("cors-cookie") ||
-    disabled.includes("corsCookie") ||
-    disabled.includes("corsCookieRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "corsCookie",
+  );
 }
 
 /**
@@ -2076,19 +2393,10 @@ export function resolveDefaultCredentialRuleOptions(config?: GateConfig | null):
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.defaultCredentialRulesEnabled === false ||
-    disabled.includes("default-credentials") ||
-    disabled.includes("defaultCredentials") ||
-    disabled.includes("defaultCredentialRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "defaultCredentials",
+  );
 }
 
 /**
@@ -2098,22 +2406,10 @@ export function resolveErrorStackDebugRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.errorStackDebugRulesEnabled === false ||
-    disabled.includes("error-stack") ||
-    disabled.includes("errorStack") ||
-    disabled.includes("error-exposure") ||
-    disabled.includes("errorExposure") ||
-    disabled.includes("errorStackDebug") ||
-    disabled.includes("errorStackDebugRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "errorStackDebug",
+  );
 }
 
 /**
@@ -2123,20 +2419,10 @@ export function resolveWeakCryptoRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.weakCryptoRulesEnabled === false ||
-    disabled.includes("weak-crypto") ||
-    disabled.includes("weakCrypto") ||
-    disabled.includes("weakCryptoRules") ||
-    disabled.includes("crypto");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "weakCrypto",
+  );
 }
 
 /**
@@ -2146,18 +2432,7 @@ export function resolveRedosRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.redosRulesEnabled === false ||
-    disabled.includes("redos") ||
-    disabled.includes("redosRules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "redos");
 }
 
 /**
@@ -2167,21 +2442,10 @@ export function resolvePathTraversalRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.pathTraversalRulesEnabled === false ||
-    disabled.includes("path-traversal") ||
-    disabled.includes("pathTraversal") ||
-    disabled.includes("pathTraversalRules") ||
-    disabled.includes("zip-slip") ||
-    disabled.includes("zipSlip");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "pathTraversal",
+  );
 }
 
 /**
@@ -2192,29 +2456,254 @@ export function resolveJwtRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
   maxExpirySeconds: number;
 } {
-  if (!config) {
-    return {
-      enabled: true,
-      disabledRules: [],
-      maxExpirySeconds: DEFAULT_JWT_MAX_EXPIRY_SECONDS,
-    };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.jwtRulesEnabled === false ||
-    disabled.includes("jwt") ||
-    disabled.includes("jwt-rules") ||
-    disabled.includes("jwtRules");
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "jwt",
+  );
   const maxExpirySeconds =
-    typeof config.jwtMaxExpirySeconds === "number" &&
+    typeof config?.jwtMaxExpirySeconds === "number" &&
     Number.isFinite(config.jwtMaxExpirySeconds) &&
     config.jwtMaxExpirySeconds > 0
       ? config.jwtMaxExpirySeconds
       : DEFAULT_JWT_MAX_EXPIRY_SECONDS;
   return {
+    ...base,
+    maxExpirySeconds,
+  };
+}
+
+export function resolveObfuscationRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "obfuscation",
+  );
+}
+
+export function resolveOutboundRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "outbound");
+}
+
+export function resolveSensitiveFileRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "sensitiveFile",
+  );
+}
+
+export function resolveDependencyRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "dependency",
+  );
+}
+
+export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic Jupyter Notebook (.ipynb) secret rules (#2833).
+ */
+export function resolveNotebookRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.notebookRulesEnabled === false ||
+    disabled.includes("notebook") ||
+    disabled.includes("notebooks") ||
+    disabled.includes("ipynb");
+  return {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
-    maxExpirySeconds,
+  };
+}
+
+/**
+ * Resolves options for deterministic Postman/HAR credential rules (#2836).
+ */
+export function resolveApiCollectionHarRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.apiCollectionHarRulesEnabled === false ||
+    disabled.includes("apiCollectionHar") ||
+    disabled.includes("api-collection-har") ||
+    disabled.includes("postman") ||
+    disabled.includes("har");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic PII & privacy detectors (#2837).
+ */
+export function resolvePiiRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  severity: Severity;
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [], severity: "HIGH" };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.piiRulesEnabled === false ||
+    disabled.includes("pii") ||
+    disabled.includes("privacy") ||
+    disabled.includes("piiRules") ||
+    disabled.includes("pii-rules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    severity: config.piiSeverity ?? "HIGH",
+  };
+}
+
+/**
+ * Resolves options for deterministic GraphQL security rules (#2838).
+ */
+export function resolveGraphqlRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.graphqlRulesEnabled === false ||
+    disabled.includes("graphql") ||
+    disabled.includes("graphqlRules") ||
+    disabled.includes("graphql-rules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic CI pipeline rules (#2839).
+ */
+export function resolveCiPipelineRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.ciPipelineRulesEnabled === false ||
+    disabled.includes("ci-pipelines") ||
+    disabled.includes("ciPipelines") ||
+    disabled.includes("ci-pipeline") ||
+    disabled.includes("ciPipeline");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
+ * Resolves options for deterministic client-exposed env prefix secret detection (#2840).
+ */
+export function resolveClientEnvRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  prefixes: string[];
+} {
+  if (!config) {
+    return {
+      enabled: true,
+      disabledRules: [],
+      prefixes: [...DEFAULT_CLIENT_ENV_PREFIXES],
+    };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.clientEnvRulesEnabled === false ||
+    disabled.includes("client-env") ||
+    disabled.includes("clientEnv") ||
+    disabled.includes("clientEnvRules");
+  const prefixes =
+    config.clientEnvPrefixes && config.clientEnvPrefixes.length > 0
+      ? [...config.clientEnvPrefixes]
+      : [...DEFAULT_CLIENT_ENV_PREFIXES];
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    prefixes,
+  };
+}
+
+/**
+ * Resolves options for git submodule & gitlink security rules from `.secureflow.json` (#2846).
+ */
+export function resolveSubmoduleRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  allowedHosts: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [], allowedHosts: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.submoduleRulesEnabled === false ||
+    disabled.includes("submodule") ||
+    disabled.includes("submodules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    allowedHosts: config.submoduleAllowedHosts ?? [],
+  };
+}
+
+/**
+ * Resolves options for deterministic Ansible & Serverless security rules from `.secureflow.json` (#2848).
+ */
+export function resolveAnsibleServerlessRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isDisabled =
+    config.ansibleServerlessRulesEnabled === false ||
+    disabled.includes("ansible-serverless") ||
+    disabled.includes("ansibleServerless");
+  return {
+    enabled: !isDisabled,
+    disabledRules: disabled,
   };
 }
 
@@ -2241,25 +2730,83 @@ export function resolveBreakglassConfig(config?: GateConfig | null): BreakglassO
 }
 
 /**
- * Resolves options for pull request review mode from repository gate configuration (#2095).
+ * Resolves options for pull request review mode from repository gate configuration (#2095, #2728).
+ * Disabled by default unless explicitly opted in via `.secureflow.json` or repository settings.
  */
-export function resolvePullRequestReviewConfig(config?: GateConfig | null): {
+export function resolvePullRequestReviewConfig(
+  config?: GateConfig | null,
+  repoOverride?: { requestChangesOnCritical?: boolean | null } | null,
+): {
   enabled: boolean;
+  triggerOn?: "CRITICAL" | "BLOCKED";
   blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
   dismissOnPass?: boolean;
   blockedMessage?: string;
   passedMessage?: string;
 } {
-  if (!config) {
+  const prReview = config?.pullRequestReview;
+  const repoEnabled = repoOverride?.requestChangesOnCritical === true;
+
+  if (prReview?.enabled === false) {
     return { enabled: false };
   }
-  const prReview = config.pullRequestReview;
+
+  const enabled =
+    prReview?.enabled === true || config?.requestChangesOnCritical === true || repoEnabled;
+  if (!enabled) {
+    return { enabled: false };
+  }
+
+  const triggerOn: "CRITICAL" | "BLOCKED" =
+    prReview?.triggerOn ??
+    (config?.requestChangesOnCritical === true || repoEnabled ? "CRITICAL" : "BLOCKED");
+
   return {
-    enabled: prReview?.enabled === true,
+    enabled: true,
+    triggerOn,
     blockedEvent: prReview?.blockedEvent,
     dismissOnPass: prReview?.dismissOnPass,
     blockedMessage: prReview?.blockedMessage,
     passedMessage: prReview?.passedMessage,
+  };
+}
+
+/**
+ * Resolves options for pull request status labels (#2727).
+ * Off by default unless explicitly enabled in `.secureflow.json` or repository settings.
+ */
+export function resolveStatusLabelsConfig(
+  config?: GateConfig | null,
+  repoOverride?: { statusLabelsEnabled?: boolean | null } | null,
+): {
+  enabled: boolean;
+  labels?: {
+    blocked?: string;
+    warnings?: string;
+    clean?: string;
+  };
+} {
+  const rawStatusLabels = config?.statusLabels;
+  const configExplicitEnabled =
+    typeof rawStatusLabels === "boolean"
+      ? rawStatusLabels
+      : typeof rawStatusLabels?.enabled === "boolean"
+        ? rawStatusLabels.enabled
+        : typeof config?.statusLabelsEnabled === "boolean"
+          ? config.statusLabelsEnabled
+          : undefined;
+
+  const enabled =
+    configExplicitEnabled !== undefined
+      ? configExplicitEnabled
+      : Boolean(repoOverride?.statusLabelsEnabled);
+
+  const labels =
+    rawStatusLabels && typeof rawStatusLabels === "object" ? rawStatusLabels.labels : undefined;
+
+  return {
+    enabled,
+    ...(labels ? { labels } : {}),
   };
 }
 

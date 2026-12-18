@@ -163,6 +163,21 @@ html:not(.dark) .bg-white\/\[0\.03\] {
     -moz-osx-font-smoothing: grayscale;
   }
 
+  /* Keep code snippets, keyboard shortcuts, and file paths left-to-right under RTL (#2844) */
+  pre,
+  code,
+  kbd,
+  samp,
+  [data-ltr="true"] {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  pre,
+  [data-ltr-block="true"] {
+    text-align: left;
+  }
+
   /* Ensure consistent visible keyboard focus outlines across interactive controls */
   a:focus-visible,
   button:focus-visible,

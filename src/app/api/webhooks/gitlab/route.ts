@@ -17,6 +17,7 @@ import { createLogger } from "@/lib/logger";
 import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
 import { readBoundedRequestBody } from "@/lib/request-body";
 import { resolveMaxWebhookBodyBytes } from "@/lib/security/webhookGuard";
+import { normalizeGitLabPrEvent } from "@/lib/webhooks/scm-pr-normalizer";
 import {
   parseGitLabToken,
   parseGitLabEvent,
@@ -109,7 +110,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
   switch (event) {
     case "Merge Request Hook": {
       const action = String((payload.object_attributes as Record<string, unknown>)?.action ?? "");
-      logger.info("GitLab MR event", { action });
+      const normalized = normalizeGitLabPrEvent(payload);
+      logger.info("GitLab MR event", {
+        action,
+        repositorySlug: normalized?.repositorySlug,
+        prNumber: normalized?.prNumber,
+        headSha: normalized?.headSha,
+      });
       return NextResponse.json(
         { status: "queued", message: "Merge request event accepted for processing" },
         { status: 200 },

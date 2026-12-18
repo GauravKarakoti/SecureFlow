@@ -175,12 +175,25 @@ describe("findingCreateInput", () => {
   it("resolves and populates cwe on finding create input (#2008)", () => {
     const inputWithCwe = findingCreateInput(finding({ type: "Secret" }));
     expect(inputWithCwe.cwe).toBe("CWE-798");
+    expect(inputWithCwe.owaspCategory).toBe("A07:2021");
 
     const inputExplicit = findingCreateInput(finding({ cwe: "CWE-89" }));
     expect(inputExplicit.cwe).toBe("CWE-89");
+    expect(inputExplicit.owaspCategory).toBe("A03:2021");
+
+    const inputPolicy = findingCreateInput(
+      finding({
+        type: "Misconfig",
+        policyName: "Enforce Strict CORS Policies",
+        description: "Wildcard CORS",
+      }),
+    );
+    expect(inputPolicy.cwe).toBe("CWE-942");
+    expect(inputPolicy.owaspCategory).toBe("A05:2021");
 
     const inputUnknown = findingCreateInput(finding({ type: "UnknownWhateverType" }));
     expect(inputUnknown.cwe).toBeNull();
+    expect(inputUnknown.owaspCategory).toBeNull();
   });
 
   it("persists suppressionStatus and suppressionRuleId when set", () => {
@@ -332,6 +345,43 @@ describe("scanResultCreateData", () => {
 
     expect(data.modelUsed).toBe("llama-3.3-70b-versatile");
   });
+
+  it("records reusedFromCache on both top-level ScanResult and gateConfig metadata (#2731)", () => {
+    const cachedData = scanResultCreateData({
+      pullRequestId: "pr-42",
+      gateConfig: { blockOn: "HIGH", reviewOn: "MEDIUM" },
+      reusedFromCache: true,
+      cacheStats: { totalHunks: 2, cachedHunks: 2, scannedHunks: 0 },
+      decision: "PASS",
+      scoredFindings: [],
+      findingsToPersist: [],
+    });
+
+    expect(cachedData.reusedFromCache).toBe(true);
+    expect(cachedData.gateConfig).toEqual({
+      blockOn: "HIGH",
+      reviewOn: "MEDIUM",
+      reusedFromCache: true,
+      cacheStatus: "reused from cache",
+      cacheStats: { totalHunks: 2, cachedHunks: 2, scannedHunks: 0 },
+    });
+
+    const partialHunkData = scanResultCreateData({
+      pullRequestId: "pr-42",
+      reusedFromCache: false,
+      cacheStats: { totalHunks: 3, cachedHunks: 1, scannedHunks: 2 },
+      decision: "REVIEW",
+      scoredFindings: [],
+      findingsToPersist: [],
+    });
+
+    expect(partialHunkData.reusedFromCache).toBe(false);
+    expect(partialHunkData.gateConfig).toEqual({
+      reusedFromCache: false,
+      cacheStatus: "partial hunk cache hit",
+      cacheStats: { totalHunks: 3, cachedHunks: 1, scannedHunks: 2 },
+    });
+  });
 });
 
 describe("scanJobCompletion", () => {
@@ -420,5 +470,28 @@ describe("ScanPersistenceError", () => {
     expect(error.name).toBe("ScanPersistenceError");
     expect(error.message).toContain("could not be persisted");
     expect(error.message).toContain("policyDecision");
+  });
+});
+
+describe("findingCreateInput confidence persistence (#2656)", () => {
+  it("stores normalized confidence and confidenceReason when provided", () => {
+    const input = findingCreateInput(
+      finding({
+        confidence: "HIGH",
+        confidenceReason: "Confirmed leaked AWS production key",
+      }),
+    );
+
+    expect(input.confidence).toBe("HIGH");
+    expect(input.confidenceReason).toBe("Confirmed leaked AWS production key");
+  });
+
+  it("defaults invalid or omitted confidence values to MEDIUM", () => {
+    const omitted = findingCreateInput(finding());
+    expect(omitted.confidence).toBe("MEDIUM");
+    expect(omitted.confidenceReason).toBeNull();
+
+    const invalid = findingCreateInput(finding({ confidence: "INVALID" as any }));
+    expect(invalid.confidence).toBe("MEDIUM");
   });
 });

@@ -112,4 +112,38 @@ describe("Inline Pragma Suppression Parser & Evaluator", () => {
     expect(combined.pragmaResult.suppressedFindings).toHaveLength(1);
     expect(combined.ruleResult.suppressedFindings).toHaveLength(1);
   });
+
+  it('supports unbracketed RULE_ID reason="..." until=YYYY-MM-DD in JS and Python comments (#2923)', () => {
+    const source = [
+      'const q = db.raw(sql); // secureflow-ignore SQL_INJECTION reason="Validated builder" until=2027-06-01',
+      '# secureflow-ignore-next-line HARDCODED_SECRET reason="Pytest mock" until=2026-01-01',
+      'API_TOKEN = "mock"',
+      "const x = raw; // secureflow-ignore XSS until=2027-06-01",
+    ].join("\n");
+
+    const pragmas = parseInlinePragmas(source, {
+      now: new Date("2026-12-18T12:00:00Z"),
+      strictReason: true,
+    });
+    expect(pragmas).toHaveLength(3);
+    expect(pragmas[0]).toMatchObject({
+      ruleIds: ["SQL_INJECTION"],
+      reason: "Validated builder",
+      expiresAt: "2027-06-01",
+      active: true,
+    });
+    expect(pragmas[1]).toMatchObject({
+      ruleIds: ["HARDCODED_SECRET"],
+      reason: "Pytest mock",
+      expiresAt: "2026-01-01",
+      expired: true,
+      active: false,
+      inactiveReason: "expired",
+    });
+    expect(pragmas[2]).toMatchObject({
+      ruleIds: ["XSS"],
+      active: false,
+      inactiveReason: "missing_reason",
+    });
+  });
 });

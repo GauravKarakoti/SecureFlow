@@ -22,6 +22,7 @@ import { compileIgnorePatterns } from "@/lib/armor/ignore-rules";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const DEFAULT_CREDENTIAL_RULE_IDS = {
   DEFAULT_CREDENTIAL_PAIR: "SEC_DEFAULT_CREDENTIAL_PAIR",
@@ -610,6 +611,13 @@ function extractCandidatesForFile(
   return matches;
 }
 
+import {
+  analyzeDefaultCredentialPatch,
+  runDefaultCredentialHardeningRules,
+} from "./default-credential-hardening";
+
+export { analyzeDefaultCredentialPatch, runDefaultCredentialHardeningRules };
+
 /**
  * Runs deterministic default & weak credential detection across config, seed,
  * Docker Compose, and CI files (#2165).
@@ -618,16 +626,8 @@ export function runDefaultCredentialRules(
   files: readonly FileChange[],
   options: DefaultCredentialRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false || files.length === 0) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("default-credentials") ||
-    disabledSet.has("defaultCredentials") ||
-    disabledSet.has("defaultCredentialRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "defaultCredentials");
+  if (disableFilter.familyDisabled || files.length === 0) return [];
 
   const repositoryId = options.repositoryId || "default-repo";
   const customPlaceholders = options.customPlaceholders ?? [];
@@ -702,7 +702,7 @@ export function runDefaultCredentialRules(
   });
 
   const allCandidates = [...productionCandidates, ...promotedExampleOrTest].filter(
-    (c) => !disabledSet.has(c.ruleId),
+    (c) => !disableFilter.isRuleDisabled(c.ruleId),
   );
 
   const findings: ScanFinding[] = [];
@@ -746,6 +746,14 @@ export function runDefaultCredentialRules(
       signatureVersion: dynFp.signatureVersion,
     });
   }
+
+  const covered = new Set(
+    findings.map((f) => `${f.fileLocation ?? f.file ?? ""}:${f.lineStart ?? f.line ?? 0}`),
+  );
+  const hardening = runDefaultCredentialHardeningRules(files, repositoryId).filter(
+    (f) => !covered.has(`${f.fileLocation ?? ""}:${f.lineStart ?? 0}`),
+  );
+  findings.push(...hardening);
 
   return findings;
 }

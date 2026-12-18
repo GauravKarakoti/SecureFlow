@@ -17,6 +17,7 @@ import {
   getTimezonePreference,
 } from "@/lib/actions/settings";
 import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
+import { getIncidentAlertChannels } from "@/lib/actions/incident-alert-channels";
 import { getNotificationPreferences } from "@/lib/actions/notifications";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +47,7 @@ export default async function SettingsPage() {
     initialTimezone,
     initialNotificationPreferences,
     initialChatAlertChannels,
+    initialIncidentAlertChannels,
   ] = await Promise.all([
     getChatWebhookStatus(),
     getSlackWebhook(),
@@ -59,6 +61,7 @@ export default async function SettingsPage() {
     getTimezonePreference(),
     getNotificationPreferences(),
     getChatAlertChannels(),
+    getIncidentAlertChannels(),
   ]);
 
   const accountName = getExpectedAccountConfirmationName({
@@ -87,6 +90,7 @@ export default async function SettingsPage() {
       canEditSettings={canEditSettings}
       canManageTokens={canManageTokens}
       initialChatAlertChannels={initialChatAlertChannels}
+      initialIncidentAlertChannels={initialIncidentAlertChannels}
     />
   );
 }

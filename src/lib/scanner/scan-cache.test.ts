@@ -137,6 +137,38 @@ describe("scan-cache", () => {
 
       expect(hash1).not.toBe(hash2);
     });
+
+    it("ignores disabled policy edits while invalidating when a policy is enabled/disabled (#2731)", () => {
+      const enabledOnly = computeScanCacheHash({
+        files: sampleFiles,
+        activePolicies: [{ id: "p1", description: "Flag secrets", isActive: true }],
+      });
+      const withDisabled = computeScanCacheHash({
+        files: sampleFiles,
+        activePolicies: [
+          { id: "p1", description: "Flag secrets", isActive: true },
+          { id: "p2", description: "Disabled draft policy", isActive: false },
+        ],
+      });
+      const withEditedDisabled = computeScanCacheHash({
+        files: sampleFiles,
+        activePolicies: [
+          { id: "p1", description: "Flag secrets", isActive: true },
+          { id: "p2", description: "Edited disabled draft policy", isActive: false },
+        ],
+      });
+      const withEnabledSecond = computeScanCacheHash({
+        files: sampleFiles,
+        activePolicies: [
+          { id: "p1", description: "Flag secrets", isActive: true },
+          { id: "p2", description: "Disabled draft policy", isActive: true },
+        ],
+      });
+
+      expect(enabledOnly).toBe(withDisabled);
+      expect(withDisabled).toBe(withEditedDisabled);
+      expect(withEnabledSecond).not.toBe(enabledOnly);
+    });
   });
 
   describe("getScanCacheTtlSeconds", () => {

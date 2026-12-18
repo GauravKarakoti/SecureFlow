@@ -23,6 +23,24 @@ function escapeSqlLiteral(val: unknown): string {
   return `'${String(val).replace(/'/g, "''")}'`;
 }
 
+async function updateChunksViaOrm(
+  tx: any,
+  updates: Array<{ id: any; previousHash: string; entryHash: string }>,
+  concurrency: number,
+): Promise<void> {
+  for (let i = 0; i < updates.length; i += concurrency) {
+    const chunk = updates.slice(i, i + concurrency);
+    await Promise.all(
+      chunk.map((u) =>
+        tx.auditLog.update({
+          where: { id: u.id },
+          data: { previousHash: u.previousHash, entryHash: u.entryHash },
+        }),
+      ),
+    );
+  }
+}
+
 export async function backfillAuditChain(
   dbClient: any,
   options: BackfillAuditChainOptions = {},
@@ -32,10 +50,12 @@ export async function backfillAuditChain(
   const concurrency = Math.max(1, Math.min(options.batchSize ?? 25, 100));
 
   const execute = async (tx: any): Promise<BackfillAuditChainResult> => {
+    let pgLocksAcquired = false;
     if (apply && typeof tx.$executeRawUnsafe === "function") {
       try {
         await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '5s'`);
         await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${AUDIT_CHAIN_LOCK_KEY})`);
+        pgLocksAcquired = true;
       } catch {
         // Ignore on SQLite or in-memory test clients
       }
@@ -99,9 +119,16 @@ export async function backfillAuditChain(
     }
 
     if (apply && pendingUpdates.length > 0) {
-      const sqlChunkSize = Math.max(50, Math.min(options.batchSize ?? 500, 1000));
+      // Only use the PostgreSQL-specific VALUES...UPDATE batch query when Postgres session locks
+      // succeeded and the client looks like a full Prisma client ($queryRawUnsafe), rather than
+      // partial test mocks that stub $executeRawUnsafe solely for the advisory lock probe.
+      const canUsePgRawBatch =
+        pgLocksAcquired &&
+        typeof tx.$executeRawUnsafe === "function" &&
+        typeof tx.$queryRawUnsafe === "function";
 
-      if (typeof tx.$executeRawUnsafe === "function") {
+      if (canUsePgRawBatch) {
+        const sqlChunkSize = Math.max(50, Math.min(options.batchSize ?? 500, 1000));
         for (let i = 0; i < pendingUpdates.length; i += sqlChunkSize) {
           const chunk = pendingUpdates.slice(i, i + sqlChunkSize);
           const valuesSql = chunk
@@ -111,32 +138,30 @@ export async function backfillAuditChain(
             )
             .join(",\n");
 
-          // Adjust table/column names if your Prisma schema uses @@map / @map (e.g. audit_logs / previous_hash)
-          await tx.$executeRawUnsafe(`
-            WITH chain_updates (id, previous_hash, entry_hash) AS (
-              VALUES
-                ${valuesSql}
-            )
-            UPDATE "AuditLog" AS t
-            SET
-              "previousHash" = u.previous_hash,
-              "entryHash" = u.entry_hash
-            FROM chain_updates AS u
-            WHERE t."id" = u.id
-          `);
+          try {
+            // Adjust table/column names if your Prisma schema uses @@map / @map (e.g. audit_logs / previous_hash)
+            const affected = await tx.$executeRawUnsafe(`
+              WITH chain_updates (id, previous_hash, entry_hash) AS (
+                VALUES
+                  ${valuesSql}
+              )
+              UPDATE "AuditLog" AS t
+              SET
+                "previousHash" = u.previous_hash,
+                "entryHash" = u.entry_hash
+              FROM chain_updates AS u
+              WHERE t."id" = u.id
+            `);
+            if (typeof affected === "number" && affected !== chunk.length) {
+              await updateChunksViaOrm(tx, chunk, concurrency);
+            }
+          } catch {
+            await updateChunksViaOrm(tx, pendingUpdates.slice(i), concurrency);
+            break;
+          }
         }
       } else {
-        for (let i = 0; i < pendingUpdates.length; i += concurrency) {
-          const chunk = pendingUpdates.slice(i, i + concurrency);
-          await Promise.all(
-            chunk.map((u) =>
-              tx.auditLog.update({
-                where: { id: u.id },
-                data: { previousHash: u.previousHash, entryHash: u.entryHash },
-              }),
-            ),
-          );
-        }
+        await updateChunksViaOrm(tx, pendingUpdates, concurrency);
       }
     }
 

@@ -6,6 +6,7 @@ import { scrubSensitiveData } from "@/lib/redaction";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { ENCRYPTION_PREFIX } from "@/lib/security/finding-encryption";
 import { markUserSessionRevoked } from "./session-revocation";
+import { serializeBigIntId } from "@/lib/serialization/bigint";
 
 export const PRIVACY_EXPORT_SCHEMA_VERSION = "1.0";
 
@@ -54,6 +55,7 @@ export interface PrivacyExportArchive {
     skipDrafts: boolean | null;
     skipLabelEnabled: boolean;
     skipLabel: string;
+    commentOnClean: boolean | null;
     createdAt: string;
   }>;
   pullRequests: Array<{
@@ -575,7 +577,7 @@ export async function exportUserPrivacyArchive(
     },
     repositories: (repositories as any[]).map((r) => ({
       id: r.id,
-      githubId: r.githubId != null ? r.githubId.toString() : "",
+      githubId: serializeBigIntId(r.githubId) ?? "",
       fullName: r.fullName,
       owner: r.owner,
       isActive: Boolean(r.isActive),
@@ -588,11 +590,12 @@ export async function exportUserPrivacyArchive(
       skipDrafts: typeof r.skipDrafts === "boolean" ? r.skipDrafts : null,
       skipLabelEnabled: r.skipLabelEnabled !== false,
       skipLabel: r.skipLabel ?? "skip-secureflow",
+      commentOnClean: typeof r.commentOnClean === "boolean" ? r.commentOnClean : null,
       createdAt: toIso(r.createdAt) || "",
     })),
     pullRequests: (pullRequests as any[]).map((pr) => ({
       id: pr.id,
-      githubId: pr.githubId != null ? pr.githubId.toString() : "",
+      githubId: serializeBigIntId(pr.githubId) ?? "",
       repositoryId: pr.repositoryId,
       prNumber: pr.prNumber,
       title: pr.title,

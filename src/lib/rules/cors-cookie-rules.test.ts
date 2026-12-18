@@ -151,6 +151,95 @@ describe("CORS and Cookie Misconfiguration Security Rules (#2163)", () => {
     });
   });
 
+  describe("Java / Spring & Servlet Fixtures (Vulnerable vs Safe)", () => {
+    const vulnSpring = readFixture("cors-cookie-spring.vulnerable.java");
+    const safeSpring = readFixture("cors-cookie-spring.safe.java");
+
+    it("flags wildcard CORS with credentials, origin reflection, and insecure cookies in Spring/Servlet", () => {
+      const findings = scanSourceForCorsAndCookies(
+        vulnSpring,
+        "src/main/java/com/example/security/config/InsecureWebConfig.java",
+      );
+      expect(findings.length).toBeGreaterThanOrEqual(5);
+
+      expect(
+        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.CORS_WILDCARD_CREDENTIALS),
+      ).toBe(true);
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.CORS_ORIGIN_REFLECTION)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE)).toBe(
+        true,
+      );
+    });
+
+    it("passes safe Java / Spring configuration with explicit origins and secure cookies", () => {
+      const findings = scanSourceForCorsAndCookies(
+        safeSpring,
+        "src/main/java/com/example/security/config/SafeWebConfig.java",
+      );
+      expect(findings.length).toBe(0);
+    });
+
+    it("respects rules.corsCookie: false and disabledRules on Java files", () => {
+      const config = parseSecureFlowConfig(JSON.stringify({ rules: { corsCookie: false } }));
+      const options = resolveCorsCookieRuleOptions(config);
+      const file: FileChange = {
+        filename: "InsecureWebConfig.java",
+        patch: makeUnifiedPatch("InsecureWebConfig.java", vulnSpring),
+      };
+      expect(runCorsCookieSecurityRules([file], options)).toEqual([]);
+      expect(runCorsCookieSecurityRules([file], { disabledRules: ["cors-cookie"] })).toEqual([]);
+    });
+  });
+
+  describe("Go (net/http & Gin) Fixtures (Vulnerable vs Safe)", () => {
+    const vulnGo = readFixture("cors-cookie-go.vulnerable.go");
+    const safeGo = readFixture("cors-cookie-go.safe.go");
+
+    it("flags wildcard CORS with credentials, origin reflection, and insecure net/http or Gin cookies", () => {
+      const findings = scanSourceForCorsAndCookies(vulnGo, "internal/security/cors.go");
+      expect(findings.length).toBeGreaterThanOrEqual(5);
+
+      expect(
+        findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.CORS_WILDCARD_CREDENTIALS),
+      ).toBe(true);
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.CORS_ORIGIN_REFLECTION)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE)).toBe(
+        true,
+      );
+      expect(findings.some((f) => f.ruleId === CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE)).toBe(
+        true,
+      );
+    });
+
+    it("passes safe Go configuration with explicit origins, allowlist check, and secure cookie flags", () => {
+      const findings = scanSourceForCorsAndCookies(safeGo, "internal/security/cors.go");
+      expect(findings.length).toBe(0);
+    });
+
+    it("respects corsCookie: false on Go files", () => {
+      const config = parseSecureFlowConfig(JSON.stringify({ corsCookie: false }));
+      const options = resolveCorsCookieRuleOptions(config);
+      const file: FileChange = {
+        filename: "internal/security/cors.go",
+        patch: makeUnifiedPatch("internal/security/cors.go", vulnGo),
+      };
+      expect(runCorsCookieSecurityRules([file], options)).toEqual([]);
+    });
+  });
+
   describe("Development Settings Downgrade", () => {
     const devFixture = readFixture("cors-cookie-dev.vulnerable.ts");
 

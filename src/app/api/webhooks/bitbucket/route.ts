@@ -19,6 +19,7 @@ import { createLogger } from "@/lib/logger";
 import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
 import { readBoundedRequestBytes } from "@/lib/request-body";
 import { resolveMaxWebhookBodyBytes } from "@/lib/security/webhookGuard";
+import { normalizeBitbucketPrEvent } from "@/lib/webhooks/scm-pr-normalizer";
 import {
   parseBitbucketSignature,
   parseBitbucketRequestUuid,
@@ -121,7 +122,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     case "pullrequest:created":
     case "pullrequest:updated": {
       const pr = payload.pullrequest as Record<string, unknown> | undefined;
-      logger.info("Bitbucket PR event", { event: eventKey, prId: String(pr?.id ?? "") });
+      const normalized = normalizeBitbucketPrEvent(eventKey, payload);
+      logger.info("Bitbucket PR event", {
+        event: eventKey,
+        prId: String(pr?.id ?? ""),
+        repositorySlug: normalized?.repositorySlug,
+        headSha: normalized?.headSha,
+      });
       return NextResponse.json(
         { status: "queued", message: "Pull request event accepted for processing" },
         { status: 200 },

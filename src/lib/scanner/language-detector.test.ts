@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { detectFileLanguage } from "./language-detector";
+import {
+  detectFileLanguage,
+  detectFramework,
+  resolveFrameworkRuleContext,
+} from "./language-detector";
 
 describe("detectFileLanguage", () => {
   describe("Extension mapping", () => {
@@ -165,19 +169,98 @@ describe("detectFileLanguage", () => {
       });
     });
 
-    it("detects Spring in Java", () => {
+    it("detects Spring and Servlet in Java", () => {
       const content = `import org.springframework.web.bind.annotation.RestController;\n@RestController\npublic class App {}`;
       expect(detectFileLanguage("App.java", content)).toEqual({
         language: "java",
         framework: "spring",
       });
+
+      expect(
+        detectFileLanguage(
+          "RedirectController.java",
+          `@Controller\npublic class RedirectController {\n  @GetMapping("/go")\n  public String go() { return "redirect:/home"; }\n}`,
+        ),
+      ).toEqual({
+        language: "java",
+        framework: "spring",
+      });
+
+      expect(
+        detectFileLanguage(
+          "LoginServlet.java",
+          `import jakarta.servlet.http.HttpServletResponse;\npublic class LoginServlet {}`,
+        ),
+      ).toEqual({
+        language: "java",
+        framework: "servlet",
+      });
     });
 
-    it("detects Gin and Echo in Go", () => {
+    it("detects Gin, Echo, Fiber, Chi, and net/http in Go", () => {
       expect(detectFileLanguage("main.go", 'import "github.com/gin-gonic/gin"')).toEqual({
         language: "go",
         framework: "gin",
       });
+      expect(
+        detectFileLanguage(
+          "handler.go",
+          'import (\n  "net/http"\n  "github.com/labstack/echo/v4"\n)',
+        ),
+      ).toEqual({
+        language: "go",
+        framework: "echo",
+      });
+      expect(
+        detectFileLanguage("fiber.go", "func login(c *fiber.Ctx) error { return nil }"),
+      ).toEqual({
+        language: "go",
+        framework: "fiber",
+      });
+      expect(detectFileLanguage("chi.go", 'import "github.com/go-chi/chi/v5"')).toEqual({
+        language: "go",
+        framework: "chi",
+      });
+      expect(
+        detectFileLanguage(
+          "stdlib.go",
+          'import "net/http"\nfunc handler(w http.ResponseWriter, r *http.Request) {}',
+        ),
+      ).toEqual({
+        language: "go",
+        framework: "net/http",
+      });
+      expect(
+        detectFramework("go", "routes.go", "http.Redirect(w, r, target, http.StatusFound)"),
+      ).toBe("net/http");
+    });
+
+    it("resolves shared framework rule contexts and excludes manifests", () => {
+      expect(
+        resolveFrameworkRuleContext(
+          "Controller.java",
+          "import org.springframework.web.client.RestTemplate;",
+        ),
+      ).toMatchObject({
+        language: "java",
+        framework: "spring",
+        stackLanguage: "java",
+        isJava: true,
+        isGo: false,
+      });
+      expect(resolveFrameworkRuleContext("handlers/proxy.go", 'import "net/http"')).toMatchObject({
+        language: "go",
+        framework: "net/http",
+        stackLanguage: "go",
+        isGo: true,
+        isJava: false,
+      });
+      expect(
+        resolveFrameworkRuleContext("go.mod", "module example.com/app").stackLanguage,
+      ).toBeNull();
+      expect(
+        resolveFrameworkRuleContext("requirements.txt", "flask==3.0.0").stackLanguage,
+      ).toBeNull();
     });
 
     it("detects Actix in Rust", () => {
