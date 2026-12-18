@@ -1030,6 +1030,7 @@ For more in-depth details about the architecture, developer API, and security pr
 - **[Operator Runbook](./docs/runbook.md)**: Operational troubleshooting guide for scan outages, webhook delivery failures, queue/Redis stalls, Groq rate limits, database pooling errors, and proxy configuration.
 - **[Webhook Load Testing](./docs/load-testing.md)**: Performance benchmarks and k6 load testing suite for webhook ingestion throughput and response latency.
 - **[Status Badge](./docs/status-badge.md)**: Embed a live SVG badge in your README showing the latest scan status.
+- **[VS Code Extension & Publishing](./docs/vscode-extension.md)**: Run SecureFlow scans on save or on demand inside VS Code with Problems diagnostics, hover fixes, and Marketplace publishing steps.
 
 ---
 

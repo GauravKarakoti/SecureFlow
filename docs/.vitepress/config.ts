@@ -136,6 +136,7 @@ export default defineConfig({
           { text: "Operations Runbook", link: "/runbook" },
           { text: "Logging & Metrics Observability", link: "/observability" },
           { text: "Threat Intelligence MCP Server", link: "/mcp-server" },
+          { text: "VS Code Extension & Publishing", link: "/vscode-extension" },
           { text: "QNX 8.0 Build Provenance", link: "/qnx-build-provenance" },
         ],
       },
