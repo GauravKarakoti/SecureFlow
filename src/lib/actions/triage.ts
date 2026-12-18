@@ -22,6 +22,7 @@ import {
 import { can } from "@/lib/auth/permissions";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
+import { resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 
 export type TriageStatus = SharedTriageStatus;
 export type { DismissalReason };
@@ -192,6 +193,23 @@ export async function setFindingStatus(
     } catch (whErr) {
       console.error("[Triage] Failed to dispatch outbound webhook for finding.dismissed:", whErr);
     }
+  }
+
+  if (
+    status === "RESOLVED" ||
+    status === "DISMISSED" ||
+    status === "FALSE_POSITIVE" ||
+    status === "IGNORED"
+  ) {
+    await resolveIncidentAlerts({
+      userId,
+      repositoryId,
+      repositoryFullName: repo.fullName,
+      fingerprints: [fingerprint],
+      note: `Finding marked ${status}${dismissalReason ? ` (${dismissalReason})` : ""} in SecureFlow.`,
+    }).catch((err) => {
+      console.warn("[Triage] Failed to resolve incident alerts:", err);
+    });
   }
 
   let warning: string | undefined;
@@ -414,6 +432,34 @@ export async function setFindingStatuses(
       } catch (whErr) {
         console.error("[Triage] Failed to dispatch outbound webhook for finding.dismissed:", whErr);
       }
+    }
+  }
+
+  if (
+    status === "RESOLVED" ||
+    status === "DISMISSED" ||
+    status === "FALSE_POSITIVE" ||
+    status === "IGNORED"
+  ) {
+    const repoMap = new Map<string, string>(
+      (repos as any[]).map((r: any) => [String(r.id), String(r.fullName)]),
+    );
+    const fpsByRepo = new Map<string, string[]>();
+    for (const item of accessibleItems) {
+      const list = fpsByRepo.get(item.repositoryId) ?? [];
+      list.push(String(item.fingerprint));
+      fpsByRepo.set(item.repositoryId, list);
+    }
+    for (const [repoId, fps] of fpsByRepo.entries()) {
+      await resolveIncidentAlerts({
+        userId,
+        repositoryId: repoId,
+        repositoryFullName: repoMap.get(repoId),
+        fingerprints: fps,
+        note: `Finding marked ${status}${dismissalReason ? ` (${dismissalReason})` : ""} in SecureFlow.`,
+      }).catch((err) => {
+        console.warn("[Triage] Failed to resolve incident alerts in bulk triage:", err);
+      });
     }
   }
 

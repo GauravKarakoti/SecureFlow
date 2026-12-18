@@ -2,10 +2,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "SecureFlow Lighthouse CI Performance Budgets",
   "version": 1,
-  "description": "Lighthouse CI score and timing budgets for critical authentication and dashboard surfaces (#1872)",
+  "description": "Lighthouse CI score and timing budgets for landing, authentication, and dashboard surfaces (#1872, #2644)",
   "pages": {
-    "/api/auth/signin": {
-      "name": "Sign-in & Authentication Page",
+    "/": {
+      "name": "Landing Page",
+      "minScores": {
+        "performance": 0.75,
+        "accessibility": 0.9,
+        "bestPractices": 0.85
+      },
+      "maxTimingsMs": {
+        "firstContentfulPaint": 2500,
+        "interactive": 4000
+      }
+    },
+    "/login": {
+      "name": "Login Page",
       "minScores": {
         "performance": 0.7,
         "accessibility": 0.85,

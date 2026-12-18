@@ -56,6 +56,8 @@ import {
 import { ANALYTICS_RANGES, DEFAULT_ANALYTICS_RANGE } from "@/lib/analytics/range";
 import { useTranslations } from "@/components/i18n-provider";
 import { formatScanDuration, formatTokenCount } from "@/lib/scans/telemetry";
+import type { RuleDismissalAnalyticsResponse } from "@/lib/analytics/rule-dismissal";
+import { RuleDismissalTable } from "@/components/analytics/rule-dismissal-table";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -132,6 +134,7 @@ interface AnalyticsClientProps {
   scanVelocity: ScanVelocity[];
   summary: AnalyticsSummary;
   hotspots?: RepoHotspotGroup[];
+  ruleDismissals?: RuleDismissalAnalyticsResponse | null;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -179,8 +182,9 @@ export default function AnalyticsClient({
   scanVelocity,
   summary,
   hotspots = [],
+  ruleDismissals = null,
 }: AnalyticsClientProps) {
-  const [activeTab, setActiveTab] = useState<"overview" | "hotspots">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "hotspots" | "rules">("overview");
   const [selectedHotspotRepoId, setSelectedHotspotRepoId] = useState<string>(() => {
     return hotspots[0]?.repositoryId || repoSummaries[0]?.repositoryId || "";
   });
@@ -362,10 +366,10 @@ export default function AnalyticsClient({
         </div>
       </div>
 
-      {/* Tabs: Overview & Trends vs Hotspots */}
+      {/* Tabs: Overview & Trends vs Hotspots vs Rule Dismissal Rates */}
       <Tabs
         value={activeTab}
-        onValueChange={(val) => setActiveTab(val as "overview" | "hotspots")}
+        onValueChange={(val) => setActiveTab(val as "overview" | "hotspots" | "rules")}
         className="w-full space-y-6"
       >
         <TabsList className="bg-white/5 border border-white/10 p-1">
@@ -384,6 +388,15 @@ export default function AnalyticsClient({
           >
             <Folder className="w-4 h-4" />
             <span>Hotspots</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="rules"
+            onClick={() => setActiveTab("rules")}
+            data-testid="rule-dismissals-tab-trigger"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex items-center gap-2"
+          >
+            <Filter className="w-4 h-4" />
+            <span>Rule Dismissals</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1344,6 +1357,10 @@ export default function AnalyticsClient({
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="rules" className="space-y-6 mt-0">
+          <RuleDismissalTable initialData={ruleDismissals} defaultDays={rangeDays} />
         </TabsContent>
       </Tabs>
     </div>

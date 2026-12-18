@@ -15,6 +15,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/armor/scanner", () => ({
+  ScannerTimeoutError: class ScannerTimeoutError extends Error {
+    constructor(message = "Request timed out") {
+      super(message);
+      this.name = "ScannerTimeoutError";
+    }
+  },
   scanner: {
     scanPullRequest: mocks.scanPullRequest,
     lastSkippedFiles: [],
@@ -23,6 +29,10 @@ vi.mock("@/lib/armor/scanner", () => ({
 
 vi.mock("./check-run", () => ({
   postScanCheckRun: mocks.postScanCheckRun,
+}));
+
+vi.mock("@/lib/github/scan-report", () => ({
+  renderExcludedFilesSection: vi.fn(() => ""),
 }));
 
 vi.mock("@/lib/github/sticky-comment", async () => {
@@ -164,6 +174,17 @@ describe("processScanJob caching behavior", () => {
     expect(result.reusedFromCache).toBe(false);
     expect(result.vulnerabilitiesFound).toBe(1);
 
+    // ScanResult DB record explicitly states it was not reused from cache
+    expect(mocks.scanResultCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        reusedFromCache: false,
+        gateConfig: expect.objectContaining({
+          reusedFromCache: false,
+          cacheStatus: "fresh scan",
+        }),
+      }),
+    });
+
     // Verify audit log recorded without cache notice
     expect(mocks.auditLogCreate).toHaveBeenCalled();
     const auditCall = mocks.auditLogCreate.mock.calls[0][0];
@@ -190,6 +211,23 @@ describe("processScanJob caching behavior", () => {
     expect(mocks.setCachedScan).not.toHaveBeenCalled();
     expect(result.reusedFromCache).toBe(true);
     expect(result.vulnerabilitiesFound).toBe(1);
+
+    // Check Run and persisted ScanResult record state that cached results were reused (#2731)
+    expect(mocks.postScanCheckRun).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        notice: expect.stringContaining("Cached scan result reused"),
+      }),
+    );
+    expect(mocks.scanResultCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        reusedFromCache: true,
+        gateConfig: expect.objectContaining({
+          reusedFromCache: true,
+          cacheStatus: "reused from cache",
+        }),
+      }),
+    });
 
     // Verify audit log recorded "reused from cache"
     expect(mocks.auditLogCreate).toHaveBeenCalled();
@@ -335,5 +373,110 @@ describe("processScanJob caching behavior", () => {
       "src/auth.ts",
       "src/clean.ts",
     ]);
+  });
+
+  it("reuses full scan cache on identical force-push/rebase diffs and invalidates when any enabled policy changes (#2731)", async () => {
+    const cacheStore = new Map<string, any[]>();
+    mocks.getCachedScan.mockImplementation(async (key: string) => cacheStore.get(key) ?? null);
+    mocks.setCachedScan.mockImplementation(async (key: string, findings: any[]) => {
+      cacheStore.set(key, findings);
+    });
+
+    const cachedFinding = {
+      type: "Secret",
+      severity: "CRITICAL",
+      description: "Flagged token",
+      fileLocation: "src/app.ts",
+      codeSnippet: "const x = 1;",
+    };
+    mocks.scanPullRequest.mockResolvedValueOnce([cachedFinding]);
+
+    // 1. First push -> cache miss, calls LLM, writes cache, ScanResult reusedFromCache = false
+    const first = await processScanJob(jobData, undefined, { enrich: false });
+    expect(mocks.scanPullRequest).toHaveBeenCalledTimes(1);
+    expect(first.reusedFromCache).toBe(false);
+    expect(cacheStore.size).toBe(1);
+
+    // 2. Rebase / force-push with identical diff + identical policies -> cache hit, 0 LLM calls
+    vi.clearAllMocks();
+    mocks.pullsGet.mockResolvedValue({
+      data: { title: "PR", state: "open", head: { sha: "rebased-sha-2" } },
+    });
+    mocks.getPolicyVersion.mockResolvedValue("1");
+    mocks.scanResultCreate.mockResolvedValue({ id: "res-cached" });
+    mocks.auditLogCreate.mockResolvedValue({ id: "audit-cached" });
+    mocks.getCachedScan.mockImplementation(async (key: string) => cacheStore.get(key) ?? null);
+    mocks.setCachedScan.mockImplementation(async (key: string, findings: any[]) => {
+      cacheStore.set(key, findings);
+    });
+
+    const second = await processScanJob({ ...jobData, headSha: "rebased-sha-2" }, undefined, {
+      enrich: false,
+    });
+    expect(mocks.scanPullRequest).not.toHaveBeenCalled();
+    expect(second.reusedFromCache).toBe(true);
+    expect(mocks.scanResultCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        headSha: "rebased-sha-2",
+        reusedFromCache: true,
+        gateConfig: expect.objectContaining({
+          reusedFromCache: true,
+          cacheStatus: "reused from cache",
+        }),
+      }),
+    });
+
+    // 3. Enabled policy changes -> cache key changes, invalidates full cache & invokes LLM
+    vi.clearAllMocks();
+    mocks.pullsGet.mockResolvedValue({
+      data: { title: "PR", state: "open", head: { sha: "rebased-sha-3" } },
+    });
+    mocks.getPolicyVersion.mockResolvedValue("1");
+    mocks.scanResultCreate.mockResolvedValue({ id: "res-invalidated" });
+    mocks.auditLogCreate.mockResolvedValue({ id: "audit-invalidated" });
+    mocks.getCachedScan.mockImplementation(async (key: string) => cacheStore.get(key) ?? null);
+    mocks.setCachedScan.mockImplementation(async (key: string, findings: any[]) => {
+      cacheStore.set(key, findings);
+    });
+    mocks.scanPullRequest.mockResolvedValueOnce([]);
+
+    const third = await processScanJob(
+      {
+        ...jobData,
+        headSha: "rebased-sha-3",
+        activePolicies: [{ id: "p1", description: "Flag secrets and internal tokens" }],
+      },
+      undefined,
+      { enrich: false },
+    );
+    expect(mocks.scanPullRequest).toHaveBeenCalledTimes(1);
+    expect(third.reusedFromCache).toBe(false);
+    expect(mocks.scanResultCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        reusedFromCache: false,
+      }),
+    });
+  });
+
+  it("does not populate the full-PR scan cache when scanning exceeds the timeout budget (#2731)", async () => {
+    mocks.getCachedScan.mockResolvedValueOnce(null);
+    mocks.scanPullRequest.mockRejectedValueOnce(new Error("Request timed out (timeout)"));
+
+    const files = [
+      { filename: "src/a.ts", patch: "@@ -1,1 +1,2 @@\n+const a = 1;" },
+      { filename: "src/b.ts", patch: "@@ -1,1 +1,2 @@\n+const b = 2;" },
+    ];
+
+    const result = await processScanJob(
+      {
+        ...jobData,
+        fileChanges: files,
+      },
+      undefined,
+      { enrich: false },
+    );
+
+    expect(result.reusedFromCache).toBe(false);
+    expect(mocks.setCachedScan).not.toHaveBeenCalled();
   });
 });

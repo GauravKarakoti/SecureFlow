@@ -141,7 +141,7 @@ function extractShebangLanguage(contentOrPatch: string): string | undefined {
 /**
  * Cheap framework detection by inspecting content/patch imports, annotations, or manifests.
  */
-function detectFramework(
+export function detectFramework(
   language: string,
   filename: string,
   contentOrPatch: string,
@@ -223,23 +223,68 @@ function detectFramework(
     }
   }
 
-  // Java frameworks
+  // Java / Kotlin frameworks
   if (language === "java" || language === "kotlin") {
     if (
       lowerContent.includes("org.springframework") ||
       lowerContent.includes("@springbootapplication") ||
       lowerContent.includes("@restcontroller") ||
-      lowerContent.includes("@autowired")
+      lowerContent.includes("@controller") ||
+      lowerContent.includes("@requestmapping") ||
+      lowerContent.includes("@getmapping") ||
+      lowerContent.includes("@postmapping") ||
+      lowerContent.includes("@putmapping") ||
+      lowerContent.includes("@deletemapping") ||
+      lowerContent.includes("@autowired") ||
+      lowerContent.includes("@crossorigin") ||
+      lowerContent.includes("resttemplate") ||
+      lowerContent.includes("webclient") ||
+      lowerContent.includes("responsecookie") ||
+      lowerContent.includes("corsregistry") ||
+      lowerContent.includes("redirectview")
     ) {
       return "spring";
     }
+    if (
+      lowerContent.includes("javax.servlet") ||
+      lowerContent.includes("jakarta.servlet") ||
+      lowerContent.includes("httpservletresponse") ||
+      lowerContent.includes("httpservletrequest")
+    ) {
+      return "servlet";
+    }
   }
 
-  // Go frameworks
+  // Go frameworks (check third-party routers before net/http because they often also import net/http)
   if (language === "go") {
-    if (lowerContent.includes("github.com/gin-gonic/gin")) return "gin";
-    if (lowerContent.includes("github.com/labstack/echo")) return "echo";
-    if (lowerContent.includes("github.com/gofiber/fiber")) return "fiber";
+    if (
+      lowerContent.includes("github.com/gin-gonic/gin") ||
+      lowerContent.includes("*gin.context")
+    ) {
+      return "gin";
+    }
+    if (
+      lowerContent.includes("github.com/labstack/echo") ||
+      lowerContent.includes("echo.context")
+    ) {
+      return "echo";
+    }
+    if (lowerContent.includes("github.com/gofiber/fiber") || lowerContent.includes("*fiber.ctx")) {
+      return "fiber";
+    }
+    if (lowerContent.includes("github.com/go-chi/chi")) {
+      return "chi";
+    }
+    if (
+      lowerContent.includes('"net/http"') ||
+      lowerContent.includes("http.responsewriter") ||
+      lowerContent.includes("http.redirect(") ||
+      lowerContent.includes("http.setcookie(") ||
+      lowerContent.includes("http.newrequest") ||
+      lowerContent.includes("http.get(")
+    ) {
+      return "net/http";
+    }
   }
 
   // Rust frameworks
@@ -357,5 +402,55 @@ export function detectFileLanguage(
   return {
     language: detectedLang,
     ...(framework ? { framework } : {}),
+  };
+}
+
+export type FrameworkStackLanguage = "js" | "python" | "java" | "go";
+
+export interface FrameworkRuleContext extends DetectedLanguageContext {
+  stackLanguage: FrameworkStackLanguage | null;
+  isJsOrTs: boolean;
+  isPython: boolean;
+  isJava: boolean;
+  isGo: boolean;
+}
+
+const JS_TS_SOURCE_EXTENSIONS = new Set(["js", "ts", "jsx", "tsx", "mjs", "cjs"]);
+
+/**
+ * Resolves shared language and framework metadata for deterministic HTTP/web security rules
+ * (SSRF, Open Redirect, CORS/Cookie), excluding dependency manifests like requirements.txt or go.mod.
+ */
+export function resolveFrameworkRuleContext(
+  filename: string,
+  contentOrPatch?: string | null,
+): FrameworkRuleContext {
+  const detected = detectFileLanguage(filename, contentOrPatch);
+  const lower = filename.trim().toLowerCase();
+  const dotIdx = lower.lastIndexOf(".");
+  const ext = dotIdx >= 0 ? lower.slice(dotIdx + 1) : "";
+
+  const isJsOrTs =
+    (detected.language === "javascript" || detected.language === "typescript") &&
+    JS_TS_SOURCE_EXTENSIONS.has(ext);
+  const isPython = detected.language === "python" && ext === "py";
+  const isJava =
+    (detected.language === "java" || detected.language === "kotlin") &&
+    (ext === "java" || ext === "kt");
+  const isGo = detected.language === "go" && ext === "go";
+
+  let stackLanguage: FrameworkStackLanguage | null = null;
+  if (isJsOrTs) stackLanguage = "js";
+  else if (isPython) stackLanguage = "python";
+  else if (isJava) stackLanguage = "java";
+  else if (isGo) stackLanguage = "go";
+
+  return {
+    ...detected,
+    stackLanguage,
+    isJsOrTs,
+    isPython,
+    isJava,
+    isGo,
   };
 }

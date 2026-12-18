@@ -173,7 +173,10 @@ describe("PolicyExportImport Component", () => {
     fireEvent.click(applyBtn);
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith("/api/policies/import", expect.any(Object));
+      expect(global.fetch).toHaveBeenCalledWith(
+        "/api/policies/import?conflictStrategy=overwrite",
+        expect.any(Object),
+      );
       expect(sonner.toast.success).toHaveBeenCalledWith(
         "Successfully applied 1 policies (1 created, 0 updated)",
       );

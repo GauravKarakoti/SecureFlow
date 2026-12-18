@@ -16,19 +16,6 @@ import { env } from "./env";
 
 const log = createLogger({ context: { component: "prisma" } });
 
-// BigInt serialization fix: standard JSON.stringify() does not support BigInt values.
-// Patching BigInt.prototype.toJSON allows objects with BigInt fields (such as Repository/PullRequest githubId)
-// to be serialized safely in API responses.
-declare global {
-  interface BigInt {
-    toJSON(): string;
-  }
-}
-
-BigInt.prototype.toJSON = function (this: bigint): string {
-  return this.toString();
-};
-
 const mockTriageStore = new Map<string, any>();
 const mockFindingStore = new Map<string, any>();
 const mockNotificationStore = new Map<string, any>();

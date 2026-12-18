@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateBadgeSvg, type BadgeState } from "@/lib/badge";
+import { buildConditionalBadgeResponse } from "@/lib/badge-posture";
 import { withErrorHandler } from "@/lib/middleware/error-handler";
 import { withRateLimit, TIERS } from "@/lib/middleware/rate-limit";
 import { logger } from "@/lib/logger";
@@ -79,13 +80,7 @@ async function handler(req: NextRequest, context: RouteParams): Promise<NextResp
   // never leaking the actual scan status.
   const svg = generateBadgeSvg(state);
 
-  return new NextResponse(svg, {
-    status: 200,
-    headers: {
-      "Content-Type": "image/svg+xml",
-      "Cache-Control": unavailable ? "no-store" : "public, max-age=300, s-maxage=300",
-    },
-  });
+  return buildConditionalBadgeResponse({ req, svg, unavailable });
 }
 
 /**

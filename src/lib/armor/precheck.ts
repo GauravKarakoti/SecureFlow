@@ -15,7 +15,9 @@ import {
   ASSIGNMENT_MIN_ENTROPY,
   type SecretFamily,
 } from "./secret-detector";
+import { detectWalletSecretsInLine } from "./wallet-secrets";
 import { parseUnifiedPatch, addedLines } from "./diff";
+import { decodeTextBuffer, splitDecodedTextIntoLines, stripUtf8Bom } from "./text-encoding";
 import { computeDynamicFingerprint } from "./fingerprint";
 import { ignoreReasonFor, compileIgnorePatterns } from "./ignore-rules";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
@@ -61,14 +63,15 @@ export function redactSnippetLine(line: string, rawSecrets: string[]): string {
  */
 export function extractAddedLinesOnly(patch: string): Array<{ number: number; content: string }> {
   if (!patch) return [];
+  const normalized = stripUtf8Bom(patch);
 
-  if (patch.includes("@@")) {
-    const parsed = parseUnifiedPatch(patch);
+  if (normalized.includes("@@")) {
+    const parsed = parseUnifiedPatch(normalized);
     return addedLines(parsed);
   }
 
   // Fallback line parser for diffs without hunk headers
-  const lines = patch.split("\n");
+  const lines = normalized.split(/\r?\n/);
   const result: Array<{ number: number; content: string }> = [];
   let lineNum = 1;
 
@@ -77,9 +80,10 @@ export function extractAddedLinesOnly(patch: string): Array<{ number: number; co
       continue;
     }
     if (line.startsWith("+")) {
+      const rawContent = line.slice(1);
       result.push({
         number: lineNum,
-        content: line.slice(1),
+        content: lineNum === 1 ? stripUtf8Bom(rawContent) : rawContent,
       });
       lineNum++;
     } else if (!line.startsWith("-")) {
@@ -88,6 +92,25 @@ export function extractAddedLinesOnly(patch: string): Array<{ number: number; co
   }
 
   return result;
+}
+
+/**
+ * Decodes a raw file buffer (UTF-16LE/BE, UTF-8 with BOM, UTF-8) before running
+ * deterministic secret precheck rules, skipping true binary payloads.
+ */
+export function precheckFileBuffer(
+  filename: string,
+  rawBytes: Uint8Array | Buffer,
+  options: PrecheckOptions = {},
+): ScanFinding[] {
+  const decoded = decodeTextBuffer(rawBytes);
+  if (decoded.isBinary || decoded.text === null) {
+    return [];
+  }
+  const lines = splitDecodedTextIntoLines(decoded.text);
+  if (lines.length === 0) return [];
+  const syntheticPatch = `@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l.content}`).join("\n")}`;
+  return precheckFilePatch(filename, syntheticPatch, options);
 }
 
 /**
@@ -116,12 +139,50 @@ export function precheckFilePatch(
     const detectedInLine: string[] = [];
     let activeFinding: ScanFinding | null = null;
 
+    const walletMatches = detectWalletSecretsInLine(content, {
+      filename,
+      customPlaceholders,
+    });
+    for (const walletMatch of walletMatches) {
+      if (isPlaceholder(walletMatch.rawValue, customPlaceholders)) {
+        continue;
+      }
+      detectedInLine.push(walletMatch.rawValue);
+      if (!activeFinding) {
+        const redacted = redactSecret(walletMatch.rawValue);
+        const dynFp = computeDynamicFingerprint(repositoryId, filename, "Secret", redacted);
+        const detected = detectFileLanguage(filename, patch);
+
+        activeFinding = {
+          type: "Secret",
+          severity: walletMatch.severity,
+          confidence: "HIGH",
+          confidenceReason: `Deterministic pre-scan: ${walletMatch.familyName} pattern match.`,
+          description: `Deterministic pre-scan: ${walletMatch.familyName} detected on line ${line.number}.`,
+          fileLocation: filename,
+          codeSnippet: content,
+          lineStart: line.number,
+          lineEnd: line.number,
+          dynamicFingerprint: dynFp.fingerprint,
+          signatureVersion: dynFp.signatureVersion,
+          matchedSignatures: [walletMatch.familyId, "precheck-deterministic"],
+          isZeroDay: false,
+          language: detected.language,
+          ...(detected.framework ? { framework: detected.framework } : {}),
+        };
+      }
+    }
+
     for (const family of SECRET_FAMILIES) {
       family.pattern.lastIndex = 0;
       let match: RegExpExecArray | null;
 
       while ((match = family.pattern.exec(content)) !== null) {
         const rawSecret = family.extractValue ? family.extractValue(match) : match[0];
+
+        if (detectedInLine.includes(rawSecret)) {
+          continue;
+        }
 
         // Filter out obvious placeholders and documentation samples
         if (isPlaceholder(rawSecret, customPlaceholders)) {
@@ -235,4 +296,16 @@ export function mergePrecheckWithLlmFindings(
   }
 
   return merged;
+}
+
+import { analyzeDiffTaintFlows } from "./taint-precheck";
+export { analyzeDiffTaintFlows } from "./taint-precheck";
+
+export function runComprehensivePrecheck(
+  files: FileChange[],
+  options: PrecheckOptions = {},
+): ScanFinding[] {
+  const secretFindings = runDeterministicPrecheck(files, options);
+  const taintFindings = analyzeDiffTaintFlows(files, options.repositoryId);
+  return mergePrecheckWithLlmFindings(secretFindings, taintFindings);
 }

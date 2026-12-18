@@ -65,6 +65,15 @@ jobs:
       - name: Run Linter
         run: npm run lint
 
+      - name: Verify SARIF 2.1.0 Schema Compliance & Limits
+        run: npm run verify:sarif
+        
+      - name: Enforce Safe Rule Regexes (ReDoS Linter)
+        run: npm run lint:regex
+        
+      - name: Verify Node.js Version Consistency
+        run: npm run verify:node-versions
+
       - name: Verify i18n Localization Key Alignment
         run: npm run lint:i18n
 
@@ -90,6 +99,10 @@ jobs:
       # Fails when openapi.yaml has changed without regenerating packages/api-client.
       - name: Verify API client is in sync with OpenAPI spec
         run: npm run client:check-drift
+
+      # Fails when public/schema.json is out of sync with the Zod config schema (#2722).
+      - name: Verify .secureflow.json Schema Is Up To Date
+        run: npm run schema:check
 
       # Enforce ArmorIQ policy guardrails and intent verification quality gate (#1710).
       - name: Enforce ArmorIQ Policy Guardrails
@@ -133,14 +146,18 @@ jobs:
       # Compare per-route JavaScript bundle size against stored budgets (#1872).
       - name: Check JavaScript Bundle Size Budgets
         run: npm run check:bundle-budget
-
-      # Run Lighthouse CI audit on authentication and dashboard surfaces (#1872).
-      - name: Run Lighthouse CI Audits
-        run: npm run lhci:audit
+      # Note: Real Lighthouse collection & strict budget checks run in `.github/workflows/lighthouse.yml` (#2644, #2934).
 
   cli:
     name: CLI Build & Test
     runs-on: ubuntu-latest
+    outputs:
+      summary_json: ${{ steps.cli-coverage-output.outputs.summary_json }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22", "24"]
 
     steps:
       - name: Checkout repository
@@ -151,7 +168,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: ${{ matrix.node-version }}
           cache: "npm"
           # packages/cli/ is an npm workspace, so its dependencies are locked in the root lockfile.
           cache-dependency-path: package-lock.json
@@ -166,12 +183,27 @@ jobs:
         run: npm run build
         working-directory: packages/cli
 
-      - name: Test CLI
-        run: npm test
+      - name: Test CLI with Coverage
+        run: npm run test:coverage
         working-directory: packages/cli
+        
+      - name: Capture CLI coverage summary output
+        id: cli-coverage-output
+        if: always()
+        run: |
+          SUMMARY_JSON=$(node -e 'const fs=require("fs");const p="packages/cli/coverage/coverage-summary.json";console.log(fs.existsSync(p)?JSON.stringify(JSON.parse(fs.readFileSync(p,"utf8")).total):"");')
+          echo "summary_json=$SUMMARY_JSON" >> "$GITHUB_OUTPUT"
 
-  test:
-    name: Unit Tests
+      - name: Upload CLI Coverage Report Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cli-coverage-report
+          path: packages/cli/coverage/
+          retention-days: 14
+
+  vscode-extension:
+    name: VS Code Extension Build & Test
     runs-on: ubuntu-latest
 
     steps:
@@ -187,28 +219,70 @@ jobs:
           cache: "npm"
           cache-dependency-path: package-lock.json
 
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Typecheck VS Code extension
+        run: npm --workspace=vscode-extension run typecheck
+
+      - name: Test VS Code extension
+        run: npm --workspace=vscode-extension run test
+
+      - name: Build VS Code extension
+        run: npm --workspace=vscode-extension run build
+
+      - name: Verify VS Code extension bundle exists
+        run: test -f vscode-extension/dist/extension.js
+
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    outputs:
+      summary_json: ${{ steps.root-coverage-output.outputs.summary_json }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22", "24"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
       - name: Cache node_modules
         id: node-modules-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node${{ matrix.node-version }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
 
-      - name: Run Tests
-        run: npm test
-
-      - name: Install coverage provider
-        run: npm install --no-save @vitest/coverage-v8
-
       - name: Run Tests with Coverage
         run: npm run test:coverage
 
+      - name: Capture Root coverage summary output
+        id: root-coverage-output
+        if: always()
+        run: |
+          SUMMARY_JSON=$(node -e 'const fs=require("fs");const p="coverage/coverage-summary.json";console.log(fs.existsSync(p)?JSON.stringify(JSON.parse(fs.readFileSync(p,"utf8")).total):"");')
+          echo "summary_json=$SUMMARY_JSON" >> "$GITHUB_OUTPUT"
+
       - name: Upload Coverage to Codecov
+        if: github.event.pull_request.head.repo.fork != true
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        if: matrix.node-version == '22'
         continue-on-error: true
         with:
           files: ./coverage/lcov.info
@@ -218,11 +292,34 @@ jobs:
 
       - name: Upload Coverage Report Artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.node-version == '22'
         with:
           name: coverage-report
           path: coverage/
           retention-days: 14
+
+  coverage-summary:
+    name: Coverage Summary
+    needs: [test, cli]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Publish per-package coverage summary
+        env:
+          ROOT_COVERAGE_JSON: ${{ needs.test.outputs.summary_json }}
+          CLI_COVERAGE_JSON: ${{ needs.cli.outputs.summary_json }}
+        run: node scripts/write-coverage-summary.mjs --root-json "$ROOT_COVERAGE_JSON" --cli-json "$CLI_COVERAGE_JSON"
 
   prisma-drift-check:
     name: Prisma Schema Drift Check
@@ -409,7 +506,29 @@ jobs:
           persist-credentials: false
 
       - name: Run actionlint
-        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+
+  ci-examples-lint:
+    name: Lint CI Example Workflows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Lint docs/ci-examples YAML files
+        run: npm run lint:ci-examples
 
   zizmor:
     name: Zizmor Security Audit
