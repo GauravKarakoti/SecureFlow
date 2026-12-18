@@ -839,6 +839,27 @@ export async function generateRemediation(options: any) {
 }
 ```
 
+### BigInt Serialization & DTOs
+
+Database columns like `Repository.githubId` and `PullRequest.githubId` are stored as PostgreSQL `BigInt` values, which `JSON.stringify()` and `NextResponse.json()` reject by design. **Never** monkey-patch `BigInt.prototype.toJSON`.
+
+Instead, convert `BigInt` values explicitly at API route and Server Component boundaries using the helpers in [`src/lib/serialization/bigint.ts`](src/lib/serialization/bigint.ts):
+
+- `serializeBigIntId(value)` — converts a single `bigint | number | string | null | undefined` to `string | null`.
+- `serializeRepositoryDto(repo)` / `serializePullRequestDto(pr)` — maps Prisma records containing `githubId` into JSON-safe DTOs with string `githubId` fields while preserving `Date` values and other properties.
+- `serializeBigInts(payload)` / `jsonWithBigInt(payload, init)` — recursively converts nested `bigint` values to strings when returning structured payloads from API routes.
+- `assertNoRawBigInt(payload)` — test guard that throws if any raw `bigint` leaks into a serialized response.
+
+```typescript
+import { jsonWithBigInt, serializePullRequestDto } from "@/lib/serialization/bigint";
+
+// In a Server Component:
+const recentPRs = recentPRsRaw.map((pr) => serializePullRequestDto(pr));
+
+// In a Next.js Route Handler:
+return jsonWithBigInt({ pullRequests: recentPRs });
+```
+
 ### ESLint & Prettier
 
 - Run `npm run lint` to catch syntax and linting errors.
