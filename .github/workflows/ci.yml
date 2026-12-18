@@ -65,6 +65,9 @@ jobs:
       - name: Run Linter
         run: npm run lint
 
+      - name: Verify SARIF 2.1.0 Schema Compliance & Limits
+        run: npm run verify:sarif
+        
       - name: Enforce Safe Rule Regexes (ReDoS Linter)
         run: npm run lint:regex
         
