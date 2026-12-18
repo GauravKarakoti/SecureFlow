@@ -265,6 +265,23 @@ describe("Rule Explanation Engine (secureflow explain #2142)", () => {
       expect(listOutput).toContain("Rule ID");
       expect(listOutput).toContain("Severity");
       expect(listOutput).toContain("Name");
+      expect(listOutput).toContain("Java (Spring/Servlet)");
+      expect(listOutput).toContain("Go (net/http, Gin");
+    });
+
+    it("includes Java and Go in framework-aware rule explanations and aliases", () => {
+      for (const id of [
+        "SEC_SSRF",
+        "SEC_OPEN_REDIRECT",
+        "SEC_CORS_WILDCARD_CREDENTIALS",
+        "SEC_COOKIE_MISSING_HTTPONLY",
+      ]) {
+        const rule = findRuleExplanation(id);
+        expect(rule, `Alias ${id} must resolve`).toBeDefined();
+        const formatted = formatRuleExplanation(rule!);
+        expect(formatted).toContain("Java");
+        expect(formatted).toContain("Go");
+      }
     });
   });
 });

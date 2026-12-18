@@ -1,10 +1,12 @@
 /**
  * Deterministic Open Redirect Security Rules (#2161)
  *
- * Detects CWE-601 Open Redirect sinks across Express, Flask/Django, and FastAPI:
+ * Detects CWE-601 Open Redirect sinks across Express, Flask/Django, FastAPI, Spring/Java Servlet, and Go (net/http, Gin, Echo, Fiber):
  * - Express / Node: res.redirect(), response.redirect(), Response.redirect(), redirect()
  * - Flask / Django: redirect(), flask.redirect(), HttpResponseRedirect(), HttpResponsePermanentRedirect()
  * - FastAPI: RedirectResponse(), Response.redirect()
+ * - Java / Spring / Servlet: return "redirect:" + ..., RedirectView(), ModelAndView("redirect:" + ...), sendRedirect(), .location(URI.create())
+ * - Go (net/http, Gin, Echo, Fiber): http.Redirect(), c.Redirect(), Header().Set("Location", ...)
  *
  * Flags calls whose target comes directly or indirectly from user input
  * (query parameters, form fields, headers) without a visible validation step
@@ -13,7 +15,10 @@
 
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import { parseUnifiedPatch } from "@/lib/armor/diff";
-import { detectFileLanguage } from "@/lib/scanner/language-detector";
+import {
+  resolveFrameworkRuleContext,
+  type FrameworkStackLanguage,
+} from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 
@@ -64,6 +69,23 @@ const PY_REDIRECT_SINKS = [
   /(?:^|[^\w])RedirectResponse\s*\(/,
 ];
 
+/** Sinks for Java (Spring MVC, Spring Boot, Servlet API) */
+const JAVA_REDIRECT_SINKS = [
+  /\breturn\s+["']redirect:["']\s*\+/,
+  /\bnew\s+RedirectView\s*\(/,
+  /\bnew\s+ModelAndView\s*\(\s*["']redirect:["']\s*\+/,
+  /\.\s*sendRedirect\s*\(/,
+  /\.\s*location\s*\(\s*URI\s*\.\s*create\s*\(/,
+  /\.\s*(?:setHeader|addHeader)\s*\(\s*["']Location["']\s*,/,
+];
+
+/** Sinks for Go (net/http, Gin, Echo, Fiber, Chi) */
+const GO_REDIRECT_SINKS = [
+  /\bhttp\s*\.\s*Redirect\s*\(/,
+  /\b[a-zA-Z_]\w*\s*\.\s*Redirect\s*\(/,
+  /\.\s*(?:Set|Header)\s*\(\s*["']Location["']\s*,/,
+];
+
 /** Direct request input patterns */
 const JS_DIRECT_INPUT_PATTERNS = [
   /\breq(?:uest)?\s*\.\s*query\b/,
@@ -84,20 +106,43 @@ const PY_DIRECT_INPUT_PATTERNS = [
   /\b(?:request\.)?query_params\b/,
 ];
 
+const JAVA_DIRECT_INPUT_PATTERNS = [
+  /\brequest\s*\.\s*getParameter\s*\(/,
+  /\brequest\s*\.\s*getHeader\s*\(/,
+  /\brequest\s*\.\s*getQueryString\s*\(/,
+  /@RequestParam\b/,
+  /@PathVariable\b/,
+  /@RequestHeader\b/,
+];
+
+const GO_DIRECT_INPUT_PATTERNS = [
+  /\br\s*\.\s*URL\s*\.\s*Query\s*\(\s*\)\s*\.\s*Get\s*\(/,
+  /\br\s*\.\s*FormValue\s*\(/,
+  /\br\s*\.\s*PostFormValue\s*\(/,
+  /\b[a-zA-Z_]\w*\s*\.\s*(?:Query|DefaultQuery|QueryParam|FormValue|PostForm|Params)\s*\(/,
+];
+
 /** Parameter names commonly carrying redirect target URLs */
 const REDIRECT_PARAM_NAMES = new Set([
   "next",
   "redirect",
   "redirect_url",
   "redirecturl",
+  "redirect_uri",
+  "redirecturi",
   "returnurl",
   "return_url",
+  "returnto",
+  "return_to",
   "target",
   "target_url",
   "dest",
   "destination",
   "continue",
   "continue_url",
+  "callback",
+  "callback_url",
+  "callbackurl",
   "url",
   "to",
   "goto",
@@ -107,21 +152,26 @@ const REDIRECT_PARAM_NAMES = new Set([
 const VALIDATION_PATTERNS = [
   // Allowlist keywords & collection checks
   /\b(?:ALLOWED|ALLOWED_HOSTS|ALLOWED_DOMAINS|ALLOWED_URLS|SAFE_URLS|ALLOWLIST|WHITELIST|allowlist|whitelist|trusted_domains|TRUSTED_HOSTS|SAFE_DOMAINS)\b/,
-  /\.(?:includes|has)\s*\(/,
+  /\.(?:includes|has|contains|containsKey)\s*\(/,
   /\bin\s+(?:ALLOWED|allowlist|whitelist|trusted|allowed_hosts|allowed_urls|SAFE_URLS)/i,
-  // Relative path validation
+  /\ballowed\w*\s*\[/i,
+  /\bslices\s*\.\s*Contains\s*\(/,
+  // Relative path validation (JS, Python, Java, Go)
   /\.startsWith\s*\(\s*["']\/["']\s*\)\s*&&\s*!\s*.*\.startsWith\s*\(\s*["']\/\/["']\s*\)/,
   /\.startswith\s*\(\s*["']\/["']\s*\)\s+and\s+not\s+.*\.startswith\s*\(\s*["']\/\/["']\s*\)/,
   /\.startsWith\s*\(\s*["']\/["']\s*\)/,
   /\.startswith\s*\(\s*["']\/["']\s*\)/,
+  /\bstrings\s*\.\s*HasPrefix\s*\([^,]+,\s*["']\/["']\s*\)\s*&&\s*!\s*strings\s*\.\s*HasPrefix\s*\([^,]+,\s*["']\/\/["']\s*\)/,
   // Helper / library validations
   /\bis_safe_url\s*\(/,
   /\burl_has_allowed_host_and_scheme\s*\(/,
-  /\b(?:is_valid_url|isValidRedirect|isSafeRedirect|isAllowedRedirect|validateRedirect|isAllowedUrl)\s*\(/,
+  /\b(?:is_valid_url|isValidRedirect|isSafeRedirect|isAllowedRedirect|validateRedirect|isAllowedUrl|IsSafeRedirect|IsAllowedRedirect|ValidateRedirect|isSafeUrl)\s*\(/,
   // URL parsing host verification
   /\burlparse\s*\(.*?\)\s*\.netloc/,
   /\bnew\s+URL\s*\(.*?\)\s*\.(?:hostname|host)/,
-  /\bparsed\.(?:hostname|host|netloc)\b/,
+  /\bparsed\.(?:hostname|host|netloc|Host)\b/,
+  /\b(?:URI\s*\.\s*create|new\s+URI)\s*\(.*?\)\s*\.\s*getHost\s*\(/,
+  /\.\s*getHost\s*\(\s*\)/,
   // Regex relative path check
   /re\.(?:match|search)\s*\(\s*r?["']\^\/\[\^/,
   /\bvalidator\.isURL\s*\(/,
@@ -144,6 +194,7 @@ function isImportLine(line: string): boolean {
   const trimmed = line.trim();
   return (
     trimmed.startsWith("import ") ||
+    trimmed.startsWith("package ") ||
     trimmed.startsWith("from ") ||
     trimmed.startsWith("export ") ||
     (trimmed.startsWith("const ") && trimmed.includes("require("))
@@ -151,14 +202,15 @@ function isImportLine(line: string): boolean {
 }
 
 /** Check if argument is a safe constant literal or safe path template */
-function isConstantOrSafeLiteral(arg: string, isPython: boolean): boolean {
+function isConstantOrSafeLiteral(arg: string, stackLang: FrameworkStackLanguage): boolean {
   const trimmed = arg.trim();
   if (!trimmed) return false;
 
   // Simple string literal: "/home", 'https://trusted.corp.com', etc.
   if (
     (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+    (stackLang === "go" && trimmed.startsWith("`") && trimmed.endsWith("`"))
   ) {
     return true;
   }
@@ -169,14 +221,14 @@ function isConstantOrSafeLiteral(arg: string, isPython: boolean): boolean {
   }
 
   // Safe JS template string starting with a fixed single slash path: `/users/${id}`
-  if (!isPython && trimmed.startsWith("`")) {
+  if (stackLang === "js" && trimmed.startsWith("`")) {
     if (/^`\/[a-zA-Z0-9_\-\/]+(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/]*)*`$/.test(trimmed)) {
       return true;
     }
   }
 
   // Safe Python f-string starting with fixed single slash path: f"/users/{id}"
-  if (isPython && (trimmed.startsWith('f"') || trimmed.startsWith("f'"))) {
+  if (stackLang === "python" && (trimmed.startsWith('f"') || trimmed.startsWith("f'"))) {
     if (/^f["']\/[a-zA-Z0-9_\-\/]+(?:\{[^}]+\}[a-zA-Z0-9_\-\/]*)*["']$/.test(trimmed)) {
       return true;
     }
@@ -188,12 +240,12 @@ function isConstantOrSafeLiteral(arg: string, isPython: boolean): boolean {
 /** Extracts target argument string from a redirect call snippet */
 function extractRedirectTargetArg(
   line: string,
-  isPython: boolean,
+  stackLang: FrameworkStackLanguage,
 ): { targetArg: string; fullSnippet: string } | null {
   const trimmed = line.trim();
 
   // Python Sinks
-  if (isPython) {
+  if (stackLang === "python") {
     // RedirectResponse(url=target, ...) or RedirectResponse(target, ...)
     const redirectRespMatch = line.match(/\bRedirectResponse\s*\(\s*(?:url\s*=\s*)?([^,)]+)/);
     if (redirectRespMatch) {
@@ -214,6 +266,81 @@ function extractRedirectTargetArg(
     );
     if (pyRedirectMatch) {
       return { targetArg: pyRedirectMatch[1].trim(), fullSnippet: trimmed };
+    }
+  } else if (stackLang === "java") {
+    // Spring MVC: return "redirect:" + target;
+    const springReturnMatch = line.match(/\breturn\s+["']redirect:["']\s*\+\s*([^;]+)/);
+    if (springReturnMatch) {
+      return { targetArg: springReturnMatch[1].trim(), fullSnippet: trimmed };
+    }
+
+    // Spring MVC: new ModelAndView("redirect:" + target)
+    const mavMatch = line.match(/\bnew\s+ModelAndView\s*\(\s*["']redirect:["']\s*\+\s*([^,)]+)/);
+    if (mavMatch) {
+      return { targetArg: mavMatch[1].trim(), fullSnippet: trimmed };
+    }
+
+    // Spring MVC: new RedirectView(target)
+    const redirectViewMatch = line.match(/\bnew\s+RedirectView\s*\((.*)\)/);
+    if (redirectViewMatch) {
+      const parts = splitTopLevelArgs(redirectViewMatch[1].trim());
+      if (parts.length > 0) {
+        return { targetArg: parts[0].trim(), fullSnippet: trimmed };
+      }
+    }
+
+    // Servlet API: response.sendRedirect(target)
+    const sendRedirectMatch = line.match(/\.\s*sendRedirect\s*\((.*)\)/);
+    if (sendRedirectMatch) {
+      const parts = splitTopLevelArgs(sendRedirectMatch[1].trim());
+      if (parts.length > 0) {
+        return { targetArg: parts[0].trim(), fullSnippet: trimmed };
+      }
+    }
+
+    // Spring ResponseEntity.status(HttpStatus.FOUND).location(URI.create(target))
+    const locationUriMatch = line.match(/\.\s*location\s*\(\s*URI\s*\.\s*create\s*\(([^)]+)\)/);
+    if (locationUriMatch) {
+      return { targetArg: locationUriMatch[1].trim(), fullSnippet: trimmed };
+    }
+
+    // Servlet header: response.setHeader("Location", target)
+    const locationHeaderMatch = line.match(
+      /\.\s*(?:setHeader|addHeader)\s*\(\s*["']Location["']\s*,\s*([^)]+)\)/,
+    );
+    if (locationHeaderMatch) {
+      return { targetArg: locationHeaderMatch[1].trim(), fullSnippet: trimmed };
+    }
+  } else if (stackLang === "go") {
+    // Go net/http: http.Redirect(w, r, target, code)
+    const httpRedirectMatch = line.match(/\bhttp\s*\.\s*Redirect\s*\((.*)\)/);
+    if (httpRedirectMatch) {
+      const parts = splitTopLevelArgs(httpRedirectMatch[1].trim());
+      if (parts.length >= 3) {
+        return { targetArg: parts[2].trim(), fullSnippet: trimmed };
+      }
+    }
+
+    // Gin / Echo / Fiber: c.Redirect(http.StatusFound, target) or c.Redirect(target, fiber.StatusFound)
+    const ctxRedirectMatch = line.match(/\b[a-zA-Z_]\w*\s*\.\s*Redirect\s*\((.*)\)/);
+    if (ctxRedirectMatch) {
+      const parts = splitTopLevelArgs(ctxRedirectMatch[1].trim());
+      if (parts.length === 1) {
+        return { targetArg: parts[0].trim(), fullSnippet: trimmed };
+      }
+      if (parts.length >= 2) {
+        const first = parts[0].trim();
+        if (/^(?:\d{3}|http\.Status\w+)$/.test(first)) {
+          return { targetArg: parts[1].trim(), fullSnippet: trimmed };
+        }
+        return { targetArg: first, fullSnippet: trimmed };
+      }
+    }
+
+    // w.Header().Set("Location", target) or c.Header("Location", target)
+    const goHeaderMatch = line.match(/\.\s*(?:Set|Header)\s*\(\s*["']Location["']\s*,\s*([^)]+)\)/);
+    if (goHeaderMatch) {
+      return { targetArg: goHeaderMatch[1].trim(), fullSnippet: trimmed };
     }
   } else {
     // JavaScript / TypeScript Sinks
@@ -317,8 +444,10 @@ function hasVisibleValidation(contextLines: string[], targetVar?: string): boole
       return true;
     }
 
-    // Check if targetVar is checked in an allowlist Set/Array: allowed.has(targetVar)
-    const setHasRegex = new RegExp(`\\b\\w+\\.(?:has|includes)\\s*\\(\\s*${targetVar}\\s*\\)`);
+    // Check if targetVar is checked via allowlist helper or method: allowed.has(targetVar) / allowed.contains(targetVar) / allowed[targetVar]
+    const setHasRegex = new RegExp(
+      `\\b\\w+\\s*(?:\\.(?:has|includes|contains|containsKey)\\s*\\(\\s*${targetVar}\\s*\\)|\\[\\s*${targetVar}\\s*\\])`,
+    );
     if (setHasRegex.test(combined)) {
       return true;
     }
@@ -329,25 +458,26 @@ function hasVisibleValidation(contextLines: string[], targetVar?: string): boole
 
 /**
  * Checks whether the preceding lines assign user request input into the target variable,
- * or whether the surrounding function defines it as a FastAPI/route parameter.
+ * or whether the surrounding function defines it as a route/handler parameter.
  */
 function isUserControlledVariable(
   targetVar: string,
   contextLines: string[],
-  isPython: boolean,
+  stackLang: FrameworkStackLanguage,
 ): boolean {
   if (!targetVar || !/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(targetVar)) {
     return false;
   }
 
   const cleanVar = targetVar.trim();
+  const isPython = stackLang === "python";
 
   // Check preceding assignment statements
   for (const line of contextLines) {
     const trimmed = line.trim();
     if (isCommentLine(trimmed, isPython)) continue;
 
-    if (isPython) {
+    if (stackLang === "python") {
       // Python assignment: target = request.args.get(...) or target = request.GET.get(...)
       const assignMatch = trimmed.match(new RegExp(`^${cleanVar}\\s*=\\s*(.+)`));
       if (assignMatch) {
@@ -363,6 +493,36 @@ function isUserControlledVariable(
       );
       if (defMatch) {
         return true;
+      }
+    } else if (stackLang === "java") {
+      // Java assignment: String target = request.getParameter("next");
+      const javaAssignMatch = trimmed.match(
+        new RegExp(`(?:(?:final\\s+)?(?:String|var)\\s+)?\\b${cleanVar}\\s*=\\s*(.+)`),
+      );
+      if (javaAssignMatch) {
+        const rhs = javaAssignMatch[1];
+        if (JAVA_DIRECT_INPUT_PATTERNS.some((p) => p.test(rhs))) {
+          return true;
+        }
+      }
+
+      // Spring parameter binding: @RequestParam(...) String next, @PathVariable String target
+      const springParamRegex = new RegExp(
+        `@(?:RequestParam|PathVariable|RequestHeader)\\b[^;{]*\\bString\\s+${cleanVar}\\b`,
+      );
+      if (springParamRegex.test(trimmed)) {
+        return true;
+      }
+    } else if (stackLang === "go") {
+      // Go assignment: target := c.Query("next") or var target = r.URL.Query().Get("next")
+      const goAssignMatch = trimmed.match(
+        new RegExp(`(?:^var\\s+${cleanVar}(?:\\s+string)?\\s*=|^${cleanVar}\\s*:?=)\\s*(.+)`),
+      );
+      if (goAssignMatch) {
+        const rhs = goAssignMatch[1];
+        if (GO_DIRECT_INPUT_PATTERNS.some((p) => p.test(rhs))) {
+          return true;
+        }
       }
     } else {
       // JS assignment: const target = req.query.next
@@ -389,17 +549,38 @@ function isUserControlledVariable(
     }
   }
 
+  // Handle multi-line Spring parameter annotations like:
+  // @RequestParam("next")
+  // String next
+  if (stackLang === "java") {
+    const joined = contextLines.join("\n");
+    const multiLineSpringParam = new RegExp(
+      `@(?:RequestParam|PathVariable|RequestHeader)\\b[\\s\\S]{0,120}\\bString\\s+${cleanVar}\\b`,
+    );
+    if (multiLineSpringParam.test(joined)) {
+      return true;
+    }
+  }
+
   // If the variable name itself is a common redirect param and appears in the context without being a hardcoded constant
   if (REDIRECT_PARAM_NAMES.has(cleanVar.toLowerCase())) {
     for (const line of contextLines) {
       const trimmed = line.trim();
       if (isCommentLine(trimmed, isPython)) continue;
 
-      if (isPython) {
+      if (stackLang === "python") {
         if (PY_DIRECT_INPUT_PATTERNS.some((p) => p.test(trimmed) && trimmed.includes(cleanVar))) {
           return true;
         }
         if (new RegExp(`(?:def\\s+\\w+\\s*\\(|,\\s*)${cleanVar}\\b`).test(trimmed)) {
+          return true;
+        }
+      } else if (stackLang === "java") {
+        if (JAVA_DIRECT_INPUT_PATTERNS.some((p) => p.test(trimmed) && trimmed.includes(cleanVar))) {
+          return true;
+        }
+      } else if (stackLang === "go") {
+        if (GO_DIRECT_INPUT_PATTERNS.some((p) => p.test(trimmed) && trimmed.includes(cleanVar))) {
           return true;
         }
       } else {
@@ -420,23 +601,30 @@ export function scanLinesForOpenRedirect(
   lines: AnalyzedLine[],
   filename: string,
 ): OpenRedirectRuleFinding[] {
-  const ext = filename.toLowerCase();
-  const isPython = ext.endsWith(".py");
-  const isJsOrTs =
-    ext.endsWith(".js") ||
-    ext.endsWith(".ts") ||
-    ext.endsWith(".jsx") ||
-    ext.endsWith(".tsx") ||
-    ext.endsWith(".mjs") ||
-    ext.endsWith(".cjs");
+  const sourceText = lines.map((l) => l.content).join("\n");
+  const { stackLanguage, isPython } = resolveFrameworkRuleContext(filename, sourceText);
 
-  if (!isPython && !isJsOrTs) {
+  if (!stackLanguage) {
     return [];
   }
 
   const findings: OpenRedirectRuleFinding[] = [];
-  const sinkPatterns = isPython ? PY_REDIRECT_SINKS : JS_REDIRECT_SINKS;
-  const directInputPatterns = isPython ? PY_DIRECT_INPUT_PATTERNS : JS_DIRECT_INPUT_PATTERNS;
+  const sinkPatterns =
+    stackLanguage === "python"
+      ? PY_REDIRECT_SINKS
+      : stackLanguage === "java"
+        ? JAVA_REDIRECT_SINKS
+        : stackLanguage === "go"
+          ? GO_REDIRECT_SINKS
+          : JS_REDIRECT_SINKS;
+  const directInputPatterns =
+    stackLanguage === "python"
+      ? PY_DIRECT_INPUT_PATTERNS
+      : stackLanguage === "java"
+        ? JAVA_DIRECT_INPUT_PATTERNS
+        : stackLanguage === "go"
+          ? GO_DIRECT_INPUT_PATTERNS
+          : JS_DIRECT_INPUT_PATTERNS;
 
   for (let i = 0; i < lines.length; i++) {
     const item = lines[i];
@@ -457,7 +645,7 @@ export function scanLinesForOpenRedirect(
       continue;
     }
 
-    const redirectInfo = extractRedirectTargetArg(lineText, isPython);
+    const redirectInfo = extractRedirectTargetArg(lineText, stackLanguage);
     if (!redirectInfo) {
       continue;
     }
@@ -465,7 +653,7 @@ export function scanLinesForOpenRedirect(
     const { targetArg, fullSnippet } = redirectInfo;
 
     // 1. If target is a constant literal or safe path template, it is safe
-    if (isConstantOrSafeLiteral(targetArg, isPython)) {
+    if (isConstantOrSafeLiteral(targetArg, stackLanguage)) {
       continue;
     }
 
@@ -502,7 +690,7 @@ export function scanLinesForOpenRedirect(
     }
 
     // 3. Check if targetArg is a variable tracking back to user input
-    const isTaintedVar = isUserControlledVariable(targetArg, windowLines, isPython);
+    const isTaintedVar = isUserControlledVariable(targetArg, windowLines, stackLanguage);
 
     if (isTaintedVar) {
       // Check if variable has been validated in the window

@@ -429,3 +429,5 @@ npm run schema:generate
 # Verify public/schema.json matches the Zod validation schema
 npm run schema:check
 ```
+
+See [Framework-Aware Web Security Rules Reference](./framework-rules-reference.md) for rule IDs, supported stacks (JavaScript/TypeScript, Python, Java/Spring, Go), and per-rule `.secureflow.json` disable keys (`rules.openRedirect`, `rules.ssrf`, `rules.corsCookie`, `disabledRules`).

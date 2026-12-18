@@ -30,6 +30,47 @@ if (isPrivateOrMetadataIp(targetUrl.hostname)) {
 const response = await fetch(targetUrl.href);
 ```
 
+## Supported Languages & Frameworks
+
+`SEC_SSRF` inspects HTTP client sinks and request sources across:
+
+- **JavaScript / TypeScript** (`fetch`, `axios`, `http.get/request`, `https.get/request`, `got`)
+- **Python (Flask / Django / FastAPI)** (`requests`, `httpx`, `urllib.request.urlopen`)
+- **Java (Spring / Servlet)** (`RestTemplate.getForObject/getForEntity/postForObject/exchange`, `WebClient.uri()`, `HttpClient.uri()`, `new URL(...).openConnection()/openStream()`)
+- **Go (`net/http`, Gin, Echo, Fiber)** (`http.Get`, `http.Post`, `http.Head`, `http.NewRequest`, `http.NewRequestWithContext`, `client.Get/Post/Head`)
+
+### Java (Spring) Example
+
+```java
+// Safe: allowlist + private/loopback InetAddress check
+URI parsed = URI.create(url);
+if (!ALLOWED_HOSTS.contains(parsed.getHost())) {
+    throw new IllegalArgumentException("Untrusted host");
+}
+InetAddress addr = InetAddress.getByName(parsed.getHost());
+if (addr.isSiteLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()) {
+    throw new SecurityException("Private network address blocked");
+}
+return restTemplate.getForObject(url, String.class);
+```
+
+### Go (`net/http`) Example
+
+```go
+// Safe: allowlist + net.ParseIP private range check
+parsed, err := url.Parse(targetUrl)
+if err != nil || parsed.Scheme != "https" || !allowedWebhookHosts[parsed.Host] {
+	http.Error(w, "forbidden host", http.StatusForbidden)
+	return
+}
+ip := net.ParseIP(parsed.Hostname())
+if ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) {
+	http.Error(w, "private network blocked", http.StatusForbidden)
+	return
+}
+resp, err := http.Get(targetUrl)
+```
+
 ## Configuration References
 
 - [`.secureflow.yml`](../../.secureflow.yml) - Repository-level YAML configuration.
