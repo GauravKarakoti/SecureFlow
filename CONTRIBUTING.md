@@ -662,6 +662,18 @@ Every Pull Request title is automatically validated in CI by [`.github/workflows
   PR_TITLE="feat(cli): add output flag" npm run lint:pr-title
   ```
 
+### Threat Model & Security Checklist Gate (CI)
+
+When a Pull Request modifies security-sensitive code paths (webhooks, queues, redaction/LLM prompts, SSRF defenses, policy trust anchors, or auth/RBAC/audit logs), [`.github/workflows/pr-security-checklist.yml`](.github/workflows/pr-security-checklist.yml) verifies that the matching items under `## Threat Model & Security Checklist` in the PR description are present and checked off.
+
+- **Path-to-checklist mapping**: Managed centrally in [`.github/security-checklist.json`](.github/security-checklist.json).
+- **Non-sensitive changes**: PRs that do not touch mapped sensitive paths pass automatically.
+- **Forked PRs**: Handled without requiring repository secrets; missing items are reported in job logs and `$GITHUB_STEP_SUMMARY`, and explanatory PR comments are posted on non-fork PRs using the default `GITHUB_TOKEN`.
+- **Local check**:
+  ```bash
+  CHANGED_FILES="src/lib/webhooks/signature.ts" PR_BODY="$(cat .github/PULL_REQUEST_TEMPLATE.md)" npm run lint:security-checklist
+  ```
+
 ### Commit Types & Examples
 
 | Type       | Description                                             | Example                                                          |

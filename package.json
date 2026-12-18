@@ -20,6 +20,7 @@
     "lint:docs-links": "node scripts/check-docs-links.mjs --internal-only",
     "lint:docs-links:all": "node scripts/check-docs-links.mjs",
     "lint:pr-title": "node scripts/validate-pr-title.mjs",
+    "lint:security-checklist": "node scripts/verify-pr-security-checklist.mjs",
     "typecheck": "tsc --noEmit",
     "test": "cross-env GROQ_API_KEY=test-key npx vitest run -u",
     "test:coverage": "vitest run --coverage",
