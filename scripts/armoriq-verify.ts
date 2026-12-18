@@ -6,17 +6,9 @@
  * remediation intents from the dead-letter queue, ensuring audit chain inclusion.
  */
 
-import { ArmorIQGuardrailService, PolicyEvaluationContext } from "../src/lib/armoriq-guardrails";
+import type { PolicyEvaluationContext } from "../src/lib/armoriq-guardrails";
 import { execSync } from "node:child_process";
-import {
-  isArmorIQBreakerOpen,
-  replayUnverifiedRemediationIntents,
-  inspectRemediationDlqPayloads,
-  retriggerQuarantinedPayload,
-  getDlqTelemetryMetrics,
-} from "../src/lib/queue/remediationDlq";
-import { verifyAuditChain } from "../src/lib/audit/verify-chain";
-import prisma from "../src/lib/prisma";
+import { isArmorIQBreakerOpen } from "../src/ai/breaker-registry";
 
 export interface CliCheckOptions {
   prNumber?: number;
@@ -77,6 +69,7 @@ export async function replayRemediationIntentsFromDlq(
   }
 
   console.log("🔁 Replaying unverified remediation intents from Dead-Letter Queue (#1751)...");
+  const { replayUnverifiedRemediationIntents } = await import("../src/lib/queue/remediationDlq");
   const replayResult = await replayUnverifiedRemediationIntents({
     dbClient: options.dbClient,
     verifyIntentTokenFn: options.verifyIntentTokenFn,
@@ -89,7 +82,9 @@ export async function replayRemediationIntentsFromDlq(
   let auditChainValid: boolean | null = null;
   if (options.verifyChain !== false && replayResult.replayed > 0) {
     console.log("🔒 Verifying audit chain cryptographic integrity after replay...");
-    const chainResult = await verifyAuditChain(options.dbClient || prisma);
+    const { verifyAuditChain } = await import("../src/lib/audit/verify-chain");
+    const dbClient = options.dbClient ?? (await import("../src/lib/prisma")).default;
+    const chainResult = await verifyAuditChain(dbClient);
     auditChainValid = chainResult.valid;
     if (chainResult.valid) {
       console.log(`✅ Audit chain valid! Total verified: ${chainResult.totalVerified}`);
@@ -178,6 +173,7 @@ export async function runArmorIQCheck(options: CliCheckOptions = {}) {
 
   // Handle DLQ payload inspection if requested (#1765)
   if (options.inspectDlq) {
+    const { inspectRemediationDlqPayloads } = await import("../src/lib/queue/remediationDlq");
     console.log("🔍 Inspecting ArmorIQ Dead-Letter Queue Payloads & Telemetry (#1765)...");
     const dlqStatus = await inspectRemediationDlqPayloads();
     console.log(
@@ -198,6 +194,7 @@ export async function runArmorIQCheck(options: CliCheckOptions = {}) {
 
   // Handle re-trigger of quarantined payload if requested (#1765)
   if (options.retriggerDlqId) {
+    const { retriggerQuarantinedPayload } = await import("../src/lib/queue/remediationDlq");
     console.log(`🔁 Re-triggering DLQ payload "${options.retriggerDlqId}" (#1765)...`);
     const retriggerRes = await retriggerQuarantinedPayload(options.retriggerDlqId);
     if (retriggerRes.success) {
@@ -216,6 +213,8 @@ export async function runArmorIQCheck(options: CliCheckOptions = {}) {
 
   // Handle explicit audit chain verification
   if (options.verifyAuditChain && !options.replayDlq) {
+    const { verifyAuditChain } = await import("../src/lib/audit/verify-chain");
+    const prisma = (await import("../src/lib/prisma")).default;
     console.log("🔒 Verifying audit chain cryptographic integrity...");
     const chainResult = await verifyAuditChain(prisma);
     if (!chainResult.valid) {
@@ -228,6 +227,7 @@ export async function runArmorIQCheck(options: CliCheckOptions = {}) {
     }
   }
 
+  const { ArmorIQGuardrailService } = await import("../src/lib/armoriq-guardrails");
   const guardrails = new ArmorIQGuardrailService();
   const context = collectGitContext();
 
@@ -269,6 +269,7 @@ export async function runArmorIQCheck(options: CliCheckOptions = {}) {
 
 const isMain = process.argv[1] && /armoriq-verify(\.ts|\.js)?$/.test(process.argv[1]);
 if (isMain) {
+  process.env.SKIP_ENV_VALIDATION ??= "true";
   const options = parseCliArgs(process.argv.slice(2));
   runArmorIQCheck(options)
     .then(() => {

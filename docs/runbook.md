@@ -352,9 +352,10 @@ SecureFlow uses PostgreSQL with Prisma ORM and `@prisma/adapter-pg` backed by `p
 
 ### Relevant Environment Variables
 
-- `DATABASE_POOL_URL` _(Recommended for production runtime)_: Pooled PostgreSQL connection string (PgBouncer or Neon connection pooler). SecureFlow runtime queries prioritize this over `DATABASE_URL`.
-- `DATABASE_URL` _(Required)_: Direct PostgreSQL connection string. Used by Prisma CLI for running migrations (`npm run db:migrate`) and schema pushes, and as runtime fallback.
-- `DB_POOL_MAX` _(Optional, default: `10`, clamped between `1` and `100`)_: Maximum connections allocated per process instance pool.
+- `DATABASE_URL` _(Required)_: PostgreSQL connection string. In serverless environments using a pooler URL for `DATABASE_URL`, include `?pgbouncer=true&connection_limit=1` (and supply `DIRECT_URL` for migrations). Otherwise keep `DATABASE_URL` as the direct endpoint alongside `DATABASE_POOL_URL`.
+- `DATABASE_POOL_URL` _(Recommended for production runtime)_: Pooled PostgreSQL connection string (PgBouncer or Neon connection pooler, e.g. `?pgbouncer=true&connection_limit=1`). SecureFlow runtime queries prioritize this over `DATABASE_URL`.
+- `DIRECT_URL` _(Recommended for serverless migrations)_: Direct non-pooled PostgreSQL URL (port `5432`) prioritized by `prisma.config.ts` when running `prisma migrate deploy` or `pg_dump`.
+- `DB_POOL_MAX` _(Optional, default: `10`, clamped between `1` and `100`; use `1`–`5` in serverless)_: Maximum connections allocated per process instance pool.
 - `NEXT_PUBLIC_MOCK_DB` _(Development only)_: In-memory mock database flag. _Strictly refused in production runtime._
 
 ---

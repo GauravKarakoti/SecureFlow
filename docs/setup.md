@@ -1,6 +1,6 @@
 # Local Development Setup Guide
 
-Start with [Getting Started](../README.md#-joining-the-resistance-getting-started) to install dependencies and choose between the mock dashboard and a live PR review. This guide explains where to obtain credentials for the features you enable; the specialized CI workflows below are not local setup requirements.
+Start with [Getting Started](../README.md#-joining-the-resistance-getting-started) to install dependencies and choose between the mock dashboard and a live PR review. This guide explains where to obtain credentials for the features you enable; the specialized CI workflows below are not local setup requirements. If webhooks fail to arrive, PR comments do not appear, or GitHub returns `401`/`403` errors, see the [Troubleshooting Guide](./troubleshooting.md).
 
 ---
 
@@ -367,3 +367,5 @@ While `npm test` ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) run
 [ ] npm install completed with single root package-lock.json
 [ ] npm run dev starts without errors at http://localhost:9002
 ```
+
+Hit a setup snag (`401`/`403` webhook errors, missing PR comments, or stuck checks)? Check the **[Troubleshooting Guide](./troubleshooting.md)** for symptom-by-symptom fixes and how to read GitHub **Recent Deliveries**.

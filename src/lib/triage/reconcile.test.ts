@@ -24,6 +24,11 @@ vi.mock("@/lib/github/app-auth", () => ({
 }));
 
 vi.mock("octokit", () => ({
+  Octokit: class {
+    static plugin() {
+      return this;
+    }
+  },
   App: class {
     octokit = { rest: { apps: { getRepoInstallation: async () => ({ data: { id: 7 } }) } } };
     async getInstallationOctokit() {
@@ -132,5 +137,25 @@ describe("reconcileTriageVerdicts", () => {
     });
     expect(mocks.checksUpdate).not.toHaveBeenCalled();
     expect(mocks.pullUpdate).not.toHaveBeenCalled();
+  });
+
+  it("sets details_url and summary footer to the scan detail page when base URL is configured (#2720)", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_APP_URL;
+    process.env.NEXT_PUBLIC_APP_URL = "https://app.secureflow.test";
+    try {
+      await reconcileTriageVerdicts("repo-1", [high.fingerprint]);
+      expect(mocks.checksUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          check_run_id: 99,
+          details_url: "https://app.secureflow.test/dashboard/scans/scan-1",
+          output: expect.objectContaining({
+            summary: expect.stringContaining("https://app.secureflow.test/dashboard/scans/scan-1"),
+          }),
+        }),
+      );
+    } finally {
+      if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = prevUrl;
+    }
   });
 });

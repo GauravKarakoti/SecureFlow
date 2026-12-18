@@ -210,5 +210,37 @@ describe("Installation Settings Server Actions (#2010)", () => {
       expect(resolved.gateReviewOn.value).toBe("LOW");
       expect(resolved.gateReviewOn.source).toBe("repository");
     });
+
+    it("persists filterBlocking and minBlockingConfidence updates (#2656)", async () => {
+      mockAuth.mockResolvedValue({
+        user: { id: "admin-1", roles: ["ADMIN"] },
+      });
+
+      mockPrisma.installationSettings.findUnique.mockResolvedValue(null);
+      mockPrisma.installationSettings.upsert.mockResolvedValue({
+        installationId: "default",
+        gateBlockOn: "CRITICAL",
+        gateReviewOn: "MEDIUM",
+        minCommentConfidence: "MEDIUM",
+        minBlockingConfidence: "HIGH",
+        filterBlocking: true,
+        includeDefaults: true,
+        skipDrafts: false,
+        skipAuthors: [],
+        lockedSettings: ["filterBlocking"],
+      });
+      mockPrisma.auditLog.create.mockResolvedValue({ id: "audit-conf-1" });
+
+      const res = await updateInstallationSettings("default", {
+        filterBlocking: true,
+        minBlockingConfidence: "HIGH",
+        lockedSettings: ["filterBlocking"],
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.settings?.filterBlocking).toBe(true);
+      expect(res.settings?.minBlockingConfidence).toBe("HIGH");
+      expect(res.settings?.lockedSettings).toEqual(["filterBlocking"]);
+    });
   });
 });

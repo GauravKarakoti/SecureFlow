@@ -15,6 +15,12 @@
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/redis";
 import {
+  simulatePolicyPackImpact,
+  type HistoricalScanSnapshot,
+  type PolicyPackImpactReport,
+  type PolicyRuleSpec,
+} from "./pack-impact-simulator";
+import {
   scanner,
   type FileChange,
   type ScanFinding,
@@ -484,4 +490,16 @@ export async function previewPolicyImpact(
  */
 export function simulatePolicyConflicts(rules: ScopedPolicyRule[]): PolicyResolutionResult {
   return resolvePolicyConflicts(rules);
+}
+
+/**
+ * Simulates baseline vs. candidate policy packs over historical scan snapshots
+ * to report PASS/WARN/BLOCK flip counts and newly triggered rule attributions.
+ */
+export function simulatePolicyPackRollout(input: {
+  baselineRules: readonly PolicyRuleSpec[];
+  candidateRules: readonly PolicyRuleSpec[];
+  snapshots: readonly HistoricalScanSnapshot[];
+}): PolicyPackImpactReport {
+  return simulatePolicyPackImpact(input);
 }

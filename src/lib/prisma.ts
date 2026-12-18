@@ -16,19 +16,6 @@ import { env } from "./env";
 
 const log = createLogger({ context: { component: "prisma" } });
 
-// BigInt serialization fix: standard JSON.stringify() does not support BigInt values.
-// Patching BigInt.prototype.toJSON allows objects with BigInt fields (such as Repository/PullRequest githubId)
-// to be serialized safely in API responses.
-declare global {
-  interface BigInt {
-    toJSON(): string;
-  }
-}
-
-BigInt.prototype.toJSON = function (this: bigint): string {
-  return this.toString();
-};
-
 const mockTriageStore = new Map<string, any>();
 const mockFindingStore = new Map<string, any>();
 const mockNotificationStore = new Map<string, any>();
@@ -1040,11 +1027,12 @@ const prismaClientSingleton = () => {
 };
 
 declare const globalThis: {
-  prismaGlobal: ReturnType<typeof prismaClientSingleton>;
+  prismaGlobal: ReturnType<typeof prismaClientSingleton> | undefined;
 } & typeof global;
 
 const prisma = globalThis.prismaGlobal ?? prismaClientSingleton();
+// Cache the shared PrismaClient instance in both development and production
+// runtimes so serverless warm starts and module reloads reuse one pool (#2914).
+globalThis.prismaGlobal = prisma;
 
 export default prisma;
-
-if (process.env.NODE_ENV !== "production") globalThis.prismaGlobal = prisma;
