@@ -287,7 +287,7 @@ export function scanLinesForErrorStackAndDebug(
     // Python: returning str(e) or exception object in jsonify / Response / HTTPException
     if (isPython) {
       const sendsPyException =
-        /\bjsonify\s*\(\s*[^)]*(?:error|message|detail)\s*=\s*(?:str\s*\(\s*[a-zA-Z0-9_]*e(?:rr)?\s*\)|[a-zA-Z0-9_]*e(?:rr)?\b)/i.test(
+        /\bjsonify\s*\([^)]*(?:error|message|detail)\s*=\s*(?:str\s*\(\s*[a-zA-Z0-9_]*e(?:rr)?\s*\)|[a-zA-Z0-9_]*e(?:rr)?\b)/i.test(
           line,
         ) ||
         /\bjsonify\s*\(\s*\{\s*['"][^'"]*['"]\s*:\s*str\s*\(\s*[a-zA-Z0-9_]*e(?:rr)?\s*\)\s*\}\s*\)/i.test(

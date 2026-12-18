@@ -41,9 +41,15 @@ import {
   resolveScanTimeoutBudgetMs,
   resolveScanRequestTimeoutMs,
   resolveContextLines,
+  resolveRuleTimeoutMs,
   DEFAULT_CONTEXT_LINES,
   MAX_CONTEXT_LINES,
 } from "@/lib/scanner/gate-config";
+import {
+  runSingleRuleWithGuard,
+  runDeterministicRulesWithGuard,
+  type GuardedRuleSkipReport,
+} from "@/lib/rules/rule-guard";
 export { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 
 export type ScanFinding = {
@@ -478,6 +484,7 @@ export class ArmorIQScanner {
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
   public lastModelUsed: string | null = null;
+  public lastSkippedRules: GuardedRuleSkipReport[] = [];
   public lastTokenUsage: {
     promptTokens: number;
     completionTokens: number;
@@ -501,6 +508,7 @@ export class ArmorIQScanner {
       timeoutBudgetMs?: number;
       requestTimeoutMs?: number;
       contextLines?: number;
+      ruleTimeoutMs?: number;
       deterministicOnly?: boolean;
       maxChunkChars?: number;
       maxChunkTokens?: number;
@@ -517,12 +525,14 @@ export class ArmorIQScanner {
     };
     this.lastModelUsed = null;
     this.lastExcludedFiles = [];
+    this.lastSkippedRules = [];
     const deterministicOnly = timeoutOptions?.deterministicOnly === true;
     const scanStartedAt = Date.now();
     const effectiveTotalScanMs = timeoutOptions?.timeoutBudgetMs ?? resolveScanTimeoutBudgetMs();
     const effectiveRequestTimeoutMs =
       timeoutOptions?.requestTimeoutMs ?? resolveScanRequestTimeoutMs();
     const effectiveContextLines = resolveContextLines(timeoutOptions?.contextLines);
+    const effectiveRuleTimeoutMs = resolveRuleTimeoutMs(timeoutOptions?.ruleTimeoutMs);
     const deadlineExceeded = () => Date.now() - scanStartedAt > effectiveTotalScanMs;
 
     const allFindings: ScanFinding[] = [];
@@ -574,54 +584,85 @@ export class ArmorIQScanner {
     }
 
     let deadlineHit = false;
-    const deterministicFindings = runDeterministicPrecheck(files, {
-      customPlaceholders: combinedPlaceholders,
-      customIgnores: combinedIgnores,
-      repositoryId,
-    });
+    const skippedRules: GuardedRuleSkipReport[] = [];
+    const precheckOutcome = await runSingleRuleWithGuard(
+      {
+        ruleName: "deterministic-precheck",
+        run: () =>
+          runDeterministicPrecheck(files, {
+            customPlaceholders: combinedPlaceholders,
+            customIgnores: combinedIgnores,
+            repositoryId,
+          }),
+      },
+      effectiveRuleTimeoutMs,
+    );
+    if (precheckOutcome.skipped) {
+      skippedRules.push(precheckOutcome.skipped);
+      logger.warn(`[Scanner] ${precheckOutcome.skipped.detail}`);
+    }
+    const deterministicFindings = precheckOutcome.findings;
 
-    // Deterministic dependency security checks for manifests (#2003).
-    const dependencyFindings = runDependencySecurityRules(files, { repositoryId });
-    // Deterministic workflow security rules for files under .github/workflows/ (#2002).
-    const workflowFindings = runWorkflowSecurityRules(files, { repositoryId });
-    // Deterministic infrastructure-as-code rules for Dockerfile, Kubernetes, Terraform (#2004).
-    const iacFindings = runIacSecurityRules(files, { repositoryId });
-    // Deterministic license compliance rules for dependencies (#2093).
-    const licenseFindings = runLicenseSecurityRules(files, { repositoryId });
-    // Deterministic pattern security rules for dangerous APIs (#2088).
-    const patternFindings = runPatternSecurityRules(files, { repositoryId });
-    // Deterministic hidden Unicode / Trojan Source rules (#2089).
-    const unicodeFindings = runUnicodeSecurityRules(files, { repositoryId });
-    // Deterministic obfuscation detection rules (#2090).
-    const obfuscationFindings = runObfuscationSecurityRules(files, { repositoryId });
-    // Deterministic outbound-destination rules (#2091).
-    const outboundFindings = runOutboundSecurityRules(files, { repositoryId });
-    // Deterministic sensitive filename rules (#2092).
-    const sensitiveFileFindings = runSensitiveFileRules(files, { repositoryId });
-    // Deterministic weak cryptography rules (#2131).
-    const weakCryptoFindings = runWeakCryptoRules(files, { repositoryId });
-    // Deterministic ReDoS detection rules (#2132).
-    const redosFindings = runRedosSecurityRules(files, { repositoryId });
-    // Deterministic path traversal & zip slip rules (#2133).
-    const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
-    // Deterministic JWT misuse detection rules (#2134).
-    const jwtFindings = runJwtSecurityRules(files, { repositoryId });
-    const allDeterministicFindings = [
-      ...deterministicFindings,
-      ...dependencyFindings,
-      ...workflowFindings,
-      ...iacFindings,
-      ...licenseFindings,
-      ...patternFindings,
-      ...unicodeFindings,
-      ...obfuscationFindings,
-      ...outboundFindings,
-      ...sensitiveFileFindings,
-      ...weakCryptoFindings,
-      ...redosFindings,
-      ...pathTraversalFindings,
-      ...jwtFindings,
-    ];
+    const guardedRuleSuite = await runDeterministicRulesWithGuard(
+      [
+        {
+          ruleName: "dependency-rules",
+          run: () => runDependencySecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "workflow-rules",
+          run: () => runWorkflowSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "iac-rules",
+          run: () => runIacSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "license-rules",
+          run: () => runLicenseSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "pattern-rules",
+          run: () => runPatternSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "unicode-rules",
+          run: () => runUnicodeSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "obfuscation-rules",
+          run: () => runObfuscationSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "outbound-rules",
+          run: () => runOutboundSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "sensitive-file-rules",
+          run: () => runSensitiveFileRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "weak-crypto-rules",
+          run: () => runWeakCryptoRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "redos-rules",
+          run: () => runRedosSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "path-traversal-rules",
+          run: () => runPathTraversalRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "jwt-rules",
+          run: () => runJwtSecurityRules(files, { repositoryId }),
+        },
+      ],
+      { budgetMs: effectiveRuleTimeoutMs },
+    );
+    skippedRules.push(...guardedRuleSuite.skippedRules);
+    this.lastSkippedRules = skippedRules;
+    const allDeterministicFindings = [...deterministicFindings, ...guardedRuleSuite.findings];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
 

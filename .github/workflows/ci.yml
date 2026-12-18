@@ -65,6 +65,9 @@ jobs:
       - name: Run Linter
         run: npm run lint
 
+      - name: Enforce Safe Rule Regexes (ReDoS Linter)
+        run: npm run lint:regex
+
       - name: Verify i18n Localization Key Alignment
         run: npm run lint:i18n
 

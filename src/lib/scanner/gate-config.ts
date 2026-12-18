@@ -203,6 +203,37 @@ export function resolveScanRequestTimeoutMs(
   return Number.isInteger(n) && n > 0 ? n * 1000 : DEFAULT_SCAN_REQUEST_TIMEOUT_SECONDS * 1000;
 }
 
+/** Default per-rule execution timeout budget in milliseconds (#2925). */
+export const DEFAULT_RULE_TIMEOUT_MS = 2_000;
+
+/**
+ * Resolves the per-rule execution time budget in milliseconds from configuration or environment (#2925).
+ * Defaults to 2000ms.
+ */
+export function resolveRuleTimeoutMs(
+  configured?:
+    | number
+    | string
+    | {
+        ruleTimeoutMs?: number;
+        scanner?: { ruleTimeoutMs?: number };
+        gate?: { ruleTimeoutMs?: number };
+      }
+    | null,
+): number {
+  let raw: unknown = configured;
+  if (configured && typeof configured === "object") {
+    raw =
+      configured.ruleTimeoutMs ??
+      configured.scanner?.ruleTimeoutMs ??
+      configured.gate?.ruleTimeoutMs;
+  }
+  const val =
+    typeof raw === "number" ? raw : (raw ?? process.env.SCAN_RULE_TIMEOUT_MS)?.toString().trim();
+  const n = val ? Number(val) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_RULE_TIMEOUT_MS;
+}
+
 /** Gate threshold level including NONE (which turns that gate level off). */
 export type GateLevel = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "NONE";
 
@@ -266,6 +297,7 @@ export interface GateConfig {
   verifyCriticalFindings?: boolean;
   maxVerificationCalls?: number;
   contextLines?: number;
+  ruleTimeoutMs?: number;
   suggestions?:
     | boolean
     | {
@@ -542,6 +574,7 @@ export interface SecureFlowConfig {
     verifyCriticalFindings?: boolean;
     maxVerificationCalls?: number;
     contextLines?: number;
+    ruleTimeoutMs?: number;
   };
   verifyCritical?: boolean;
   verifyCriticalFindings?: boolean;
@@ -1183,6 +1216,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  const rawRuleTimeoutMs =
+    root.ruleTimeoutMs ?? rawScannerObj?.ruleTimeoutMs ?? gateObj.ruleTimeoutMs;
+  let ruleTimeoutMs: number | undefined = undefined;
+  if (rawRuleTimeoutMs !== undefined && rawRuleTimeoutMs !== null) {
+    const num =
+      typeof rawRuleTimeoutMs === "number"
+        ? rawRuleTimeoutMs
+        : Number(String(rawRuleTimeoutMs).trim());
+    if (Number.isInteger(num) && num > 0) {
+      ruleTimeoutMs = num;
+    } else {
+      console.warn(
+        `[GateConfig] Invalid ruleTimeoutMs value '${String(rawRuleTimeoutMs)}' (expected positive integer ms); ignoring.`,
+      );
+    }
+  }
+
   const rawSuggestions =
     root.suggestions ??
     root.suggestedChanges ??
@@ -1811,6 +1861,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(maxVerificationCalls !== undefined ? { maxVerificationCalls } : {}),
     ...(contextLines !== undefined ? { contextLines } : {}),
+    ...(ruleTimeoutMs !== undefined ? { ruleTimeoutMs } : {}),
     ...(suggestions !== undefined ? { suggestions } : {}),
     ...(maxInlineComments !== undefined ? { maxInlineComments } : {}),
     ...(iacRulesEnabled !== undefined ? { iacRulesEnabled } : {}),

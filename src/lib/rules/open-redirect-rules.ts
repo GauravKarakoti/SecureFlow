@@ -110,8 +110,8 @@ const VALIDATION_PATTERNS = [
   /\.(?:includes|has)\s*\(/,
   /\bin\s+(?:ALLOWED|allowlist|whitelist|trusted|allowed_hosts|allowed_urls|SAFE_URLS)/i,
   // Relative path validation
-  /\.startsWith\s*\(\s*["']\/["']\s*\)\s*&&\s*!\s*.*\.startsWith\s*\(\s*["']\/\/["']\s*\)/,
-  /\.startswith\s*\(\s*["']\/["']\s*\)\s+and\s+not\s+.*\.startswith\s*\(\s*["']\/\/["']\s*\)/,
+  /\.startsWith\s*\(\s*["']\/["']\s*\)\s*&&\s*![^;\n]*\.startsWith\s*\(\s*["']\/\/["']\s*\)/,
+  /\.startswith\s*\(\s*["']\/["']\s*\)\s+and\s+not\b[^;\n]*\.startswith\s*\(\s*["']\/\/["']\s*\)/,
   /\.startsWith\s*\(\s*["']\/["']\s*\)/,
   /\.startswith\s*\(\s*["']\/["']\s*\)/,
   // Helper / library validations
@@ -169,15 +169,21 @@ function isConstantOrSafeLiteral(arg: string, isPython: boolean): boolean {
   }
 
   // Safe JS template string starting with a fixed single slash path: `/users/${id}`
-  if (!isPython && trimmed.startsWith("`")) {
-    if (/^`\/[a-zA-Z0-9_\-\/]+(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/]*)*`$/.test(trimmed)) {
+  if (!isPython && trimmed.startsWith("`") && trimmed.endsWith("`")) {
+    const inner = trimmed.slice(1, -1).replace(/\$\{[^}]+\}/g, "x");
+    if (/^\/[a-zA-Z0-9_\-\/]+$/.test(inner)) {
       return true;
     }
   }
 
   // Safe Python f-string starting with fixed single slash path: f"/users/{id}"
-  if (isPython && (trimmed.startsWith('f"') || trimmed.startsWith("f'"))) {
-    if (/^f["']\/[a-zA-Z0-9_\-\/]+(?:\{[^}]+\}[a-zA-Z0-9_\-\/]*)*["']$/.test(trimmed)) {
+  if (
+    isPython &&
+    ((trimmed.startsWith('f"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("f'") && trimmed.endsWith("'")))
+  ) {
+    const inner = trimmed.slice(2, -1).replace(/\{[^}]+\}/g, "x");
+    if (/^\/[a-zA-Z0-9_\-\/]+$/.test(inner)) {
       return true;
     }
   }
