@@ -41,6 +41,9 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { CweBadge } from "@/components/ui/cwe-badge";
+import { OwaspBadge } from "@/components/ui/owasp-badge";
+import { resolveOwaspCategory } from "@/lib/owasp";
+import { ConfidenceBadge } from "@/components/ui/confidence-badge";
 import StreamingExplanation from "@/components/streaming-explanation";
 import FindingTriageControls, { BulkTriageBar } from "./finding-triage-controls";
 import FindingAssigneeSelect from "./finding-assignee-select";
@@ -60,7 +63,7 @@ import type { SbomScanResult } from "@/types/sbom"; // [NEW] Import SBOM Type
 import { TimeAgo } from "@/components/time-ago";
 import { formatAgeDays } from "@/lib/findings/age";
 import { maskSecrets } from "@/lib/armor/secret-masking";
-import { parseSort } from "@/lib/findings/query";
+import { fromSearchParams, parseSort } from "@/lib/findings/query";
 import type { SavedViewDto } from "@/lib/actions/saved-views";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import {
@@ -290,15 +293,16 @@ function FindingsClientInner({
     if (!cursor || isLoadingMore) return;
     setIsLoadingMore(true);
     try {
+      const params = searchParams ?? new URLSearchParams();
+      const query = fromSearchParams(
+        Object.fromEntries(Array.from(new Set(params.keys()), (key) => [key, params.getAll(key)])),
+      );
       const res = await getUserFindings({
+        ...query,
+        page: 1,
         cursor,
+        cursorDir: "next",
         pageSize,
-        repositoryId: searchParams?.get("repo") ?? undefined,
-        search: searchParams?.get("q") ?? undefined,
-        severity: searchParams?.getAll("severity"),
-        type: searchParams?.getAll("type"),
-        status: searchParams?.getAll("status"),
-        sort: searchParams?.get("sort") ?? undefined,
       });
       setDisplayedFindings((prev) => [...prev, ...res.findings]);
       setCursor(res.nextCursor);
@@ -917,8 +921,12 @@ function FindingsClientInner({
                     const params = new URLSearchParams(searchParams?.toString() ?? "");
                     for (const key of [
                       "severity",
+                      "confidence",
                       "type",
                       "status",
+                      "category",
+                      "cwe",
+                      "owasp",
                       "repo",
                       "q",
                       "from",
@@ -1035,6 +1043,11 @@ function FindingsClientInner({
                           Assignee
                         </span>
                       )}
+                      {preferences.visibleColumns.confidence && (
+                        <span role="columnheader" className="hidden md:inline-block">
+                          Confidence
+                        </span>
+                      )}
                       <div
                         role="columnheader"
                         aria-sort={currentSort === "severity" ? "descending" : "none"}
@@ -1113,7 +1126,7 @@ function FindingsClientInner({
                                   preferences.density === "compact"
                                     ? "gap-1.5 md:gap-2.5"
                                     : "gap-2.5 md:gap-4"
-                                } w-full text-left pr-2 md:pr-0`}
+                                } w-full text-start pe-2 md:pe-0`}
                               >
                                 {/* On mobile: flex header row. On desktop: contents unwraps children into the row */}
                                 <div className="flex items-start justify-between md:contents gap-2">
@@ -1127,7 +1140,7 @@ function FindingsClientInner({
                                       )}
                                       <div className="text-[10px] font-mono text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 break-all">
                                         {preferences.visibleColumns.file && (
-                                          <span>{finding.fileLocation}</span>
+                                          <span dir="ltr">{finding.fileLocation}</span>
                                         )}
                                         {finding.isBaseline && (
                                           <Badge
@@ -1195,7 +1208,24 @@ function FindingsClientInner({
 
                                 {/* Badges: wrapped row on mobile, inline on desktop */}
                                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5 md:pt-0 md:contents">
+                                  {preferences.visibleColumns.confidence && (
+                                    <ConfidenceBadge
+                                      confidence={finding.confidence}
+                                      reason={finding.confidenceReason}
+                                    />
+                                  )}
                                   {preferences.visibleColumns.cwe && <CweBadge cwe={finding.cwe} />}
+                                  {preferences.visibleColumns.owasp && (
+                                    <OwaspBadge
+                                      owasp={
+                                        finding.owaspCategory ??
+                                        resolveOwaspCategory({
+                                          cwe: finding.cwe,
+                                          complianceTags: finding.complianceTags,
+                                        })
+                                      }
+                                    />
+                                  )}
                                   {finding.promptInjectionSuspected && (
                                     <Badge
                                       className="bg-yellow-500 text-black shrink-0 text-[10px]"
@@ -1272,7 +1302,7 @@ function FindingsClientInner({
                                       }
                                       title={`Dismissal expiry: ${expiryDate.toLocaleDateString()}`}
                                     >
-                                      <Clock className="w-3 h-3 mr-1 inline" />
+                                      <Clock className="w-3 h-3 me-1 inline" />
                                       {isExpired
                                         ? "expired"
                                         : `expires on ${expiryDate.toLocaleDateString()}`}
@@ -1294,7 +1324,7 @@ function FindingsClientInner({
                                       className="bg-red-700 dark:bg-red-600/80 text-white border-red-500/60 font-mono text-[10px] animate-pulse shrink-0"
                                       title="This finding has exceeded its target resolution age"
                                     >
-                                      <AlertCircle className="w-3 h-3 mr-1" />
+                                      <AlertCircle className="w-3 h-3 me-1" />
                                       Overdue
                                     </Badge>
                                   )}
@@ -1393,7 +1423,7 @@ function FindingsClientInner({
                             <div className="flex items-center gap-1.5 shrink-0">
                               <CopyFindingSummaryButton finding={finding} compact />
                             </div>
-                            <div className="hidden sm:flex items-center gap-1.5 shrink-0 pr-2">
+                            <div className="hidden sm:flex items-center gap-1.5 shrink-0 pe-2">
                               <CreateIssueDialog
                                 findingId={finding.id}
                                 existingIssueUrl={finding.issueUrl}
@@ -1407,7 +1437,7 @@ function FindingsClientInner({
                               />
                             </div>
                             {finding.repositoryId && finding.fingerprint && (
-                              <div className="hidden lg:block shrink-0 pr-2">
+                              <div className="hidden lg:block shrink-0 pe-2">
                                 <FindingAssigneeSelect
                                   repositoryId={finding.repositoryId}
                                   fingerprint={finding.fingerprint}
@@ -1514,7 +1544,10 @@ function FindingsClientInner({
                                     Side-by-side review & fix &rarr;
                                   </Link>
                                 </div>
-                                <div className="rounded-xl border border-primary/20 bg-black/60 p-6 font-mono text-[11px] text-primary overflow-x-auto whitespace-pre shadow-inner">
+                                <div
+                                  dir="ltr"
+                                  className="rounded-xl border border-primary/20 bg-black/60 p-6 font-mono text-[11px] text-primary overflow-x-auto whitespace-pre text-left shadow-inner"
+                                >
                                   {finding.codeSnippet
                                     ? maskSecrets(finding.codeSnippet)
                                     : "Code snippet unavailable."}

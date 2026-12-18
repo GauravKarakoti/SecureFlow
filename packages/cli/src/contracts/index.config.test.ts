@@ -87,12 +87,21 @@ describe("validateSecureFlowJson", () => {
           "paths": ["terraform/**", "*.tf"],
           "enable": ["Infrastructure Security"]
         }
-      ]
+      ],
+      "commentOnClean": false
     }
     `;
 
     const errors = validateSecureFlowJson(content);
     expect(errors).toHaveLength(0);
+  });
+
+  it("rejects non-boolean commentOnClean at root or gate level (#2721)", () => {
+    const content = `{\n  "gate": {\n    "blockOn": "HIGH",\n    "commentOnClean": "no"\n  },\n  "commentOnClean": "yes"\n}`;
+    const errors = validateSecureFlowJson(content);
+    expect(
+      errors.some((e) => e.code === "INVALID_TYPE" && e.message.includes("commentOnClean")),
+    ).toBe(true);
   });
 
   it("reports unknown keys at root level with line numbers", () => {

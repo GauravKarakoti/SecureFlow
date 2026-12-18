@@ -191,12 +191,13 @@ export function parseUnifiedPatch(patch: string): ParsedPatch {
   /** New-side lines still expected in the current hunk. */
   let newLinesRemaining = 0;
 
-  // Normalize CRLF line endings and drop trailing newline so empty context lines are preserved.
-  const normalized = patch.replace(/\r\n/g, "\n");
+  // Normalize leading BOM, CRLF line endings, and drop trailing newline so line numbers never shift.
+  const normalized = (patch.startsWith("\uFEFF") ? patch.slice(1) : patch).replace(/\r\n/g, "\n");
   const body = normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized;
 
   const pushLine = (content: string, kind: DiffLineKind) => {
-    lines.push({ number: newLine, content, kind });
+    const cleanContent = newLine === 1 && content.startsWith("\uFEFF") ? content.slice(1) : content;
+    lines.push({ number: newLine, content: cleanContent, kind });
     newLine += 1;
     if (newLinesRemaining > 0) {
       newLinesRemaining -= 1;
@@ -260,7 +261,7 @@ export function parseUnifiedPatch(patch: string): ParsedPatch {
 export function splitPatchIntoHunks(patch: string): ParsedHunk[] {
   if (!patch || !patch.trim()) return [];
 
-  const normalized = patch.replace(/\r\n/g, "\n");
+  const normalized = (patch.startsWith("\uFEFF") ? patch.slice(1) : patch).replace(/\r\n/g, "\n");
   const body = normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized;
   const rawLines = body.split("\n");
 
@@ -604,8 +605,7 @@ export { extractPatchHunkHashes, compareHunkHashes, type HashedDiffHunk, type In
 export function buildIncrementalDiffPlan(
   files: ReadonlyArray<{ filename: string; patch: string }>,
   previousHashesByFile:
-    | ReadonlyMap<string, readonly string[]>
-    | Readonly<Record<string, readonly string[]>>,
+    ReadonlyMap<string, readonly string[]> | Readonly<Record<string, readonly string[]>>,
 ): IncrementalDiffPlan {
   const allHunks = files.flatMap((f) => extractPatchHunkHashes(f.filename, f.patch));
   return compareHunkHashes(allHunks, previousHashesByFile);

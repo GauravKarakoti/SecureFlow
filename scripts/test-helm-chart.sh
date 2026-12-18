@@ -25,7 +25,7 @@ invalid_values_file="$chart_dir/tests/invalid-values.yaml"
 if [ -f "$invalid_values_file" ]; then
   echo "Testing schema validation rejection on invalid values file..."
   schema_output="$("$helm_bin" lint "$chart_dir" -f "$invalid_values_file" 2>&1 || true)"
-  if grep -q -E "additional properties|got string, want integer|maximum:|value must be one of|minimum:" <<< "$schema_output"; then
+  if grep -q -E "additional properties|Additional property|got string, want integer|Invalid type|maximum:|Must be less|value must be one of|must be one of the following|minimum:|Must be greater" <<< "$schema_output"; then
     echo "Helm schema correctly rejected invalid values file."
   else
     echo "Helm schema failed to reject invalid values file!" >&2
@@ -230,7 +230,7 @@ fi
 retention_disabled="$("$helm_bin" template check "$chart_dir" \
   --show-only templates/retention-cronjob.yaml \
   --set secrets.authSecret=local-test-only \
-  --set retention.enabled=false)"
+  --set retention.enabled=false 2>/dev/null || true)"
 if [ -n "$retention_disabled" ] && grep -Fq 'kind: CronJob' <<< "$retention_disabled"; then
   echo 'Disabled retention must not render retention CronJob' >&2
   exit 1
@@ -311,8 +311,8 @@ for release in check alternate; do
   args=(--set secrets.authSecret=local-test-only --set nameOverride=custom-name --set worker.podDisruptionBudget.enabled=true)
   worker="$("$helm_bin" template "$release" "$chart_dir" "${args[@]}" --show-only templates/worker-deployment.yaml)"
   pdb="$("$helm_bin" template "$release" "$chart_dir" "${args[@]}" --show-only templates/worker-pdb.yaml)"
-  pod_labels="$(awk '/^  template:/ {t=1} t && /^      labels:/ {l=1; next} l && /^    spec:/ {exit} l {sub(/^ +/, ""); print}' <<< "$worker" | sort)"
-  pdb_selector="$(awk '/^    matchLabels:/ {s=1; next} s {sub(/^ +/, ""); print}' <<< "$pdb" | sort)"
+  pod_labels="$(awk '{sub(/\r$/, "")} /^  template:/ {t=1} t && /^      labels:/ {l=1; next} l && /^    spec:/ {exit} l {sub(/^ +/, ""); print}' <<< "$worker" | sort)"
+  pdb_selector="$(awk '{sub(/\r$/, "")} /^    matchLabels:/ {s=1; next} s {sub(/^ +/, ""); print}' <<< "$pdb" | sort)"
   if [ -z "$pod_labels" ] || [ "$pod_labels" != "$pdb_selector" ]; then
     echo 'Worker PDB selector must match worker pod labels for release/name overrides' >&2
     exit 1
@@ -537,3 +537,48 @@ worker_hpa_avg="$("$helm_bin" template check "$chart_dir" \
 
 grep -Fq 'type: AverageValue' <<< "$worker_hpa_avg"
 grep -Fq 'averageValue: 15' <<< "$worker_hpa_avg"
+
+# Verify HPA, Ingress (with TLS), ExternalSecret, and SealedSecret are disabled by default
+for disabled_kind in "kind: HorizontalPodAutoscaler" "kind: Ingress" "kind: ExternalSecret" "kind: SealedSecret"; do
+  if grep -Fq "$disabled_kind" <<< "$default_render"; then
+    echo "Default render must not include $disabled_kind when disabled by default" >&2
+    exit 1
+  fi
+done
+
+# Verify HPA + Ingress with TLS + existingSecret pass both helm lint and helm template (#2657)
+"$helm_bin" lint "$chart_dir" \
+  --set secrets.existingSecret=precreated-secret \
+  --set app.autoscaling.enabled=true \
+  --set worker.autoscaling.enabled=true \
+  --set ingress.enabled=true \
+  --set 'ingress.tls[0].secretName=secureflow-tls' \
+  --set 'ingress.tls[0].hosts[0]=secureflow.example.com'
+
+enabled_render="$("$helm_bin" template check "$chart_dir" \
+  --set secrets.existingSecret=precreated-secret \
+  --set app.autoscaling.enabled=true \
+  --set worker.autoscaling.enabled=true \
+  --set ingress.enabled=true \
+  --set 'ingress.tls[0].secretName=secureflow-tls' \
+  --set 'ingress.tls[0].hosts[0]=secureflow.example.com')"
+
+grep -Fq 'name: check-secureflow-app' <<< "$enabled_render"
+grep -Fq 'kind: HorizontalPodAutoscaler' <<< "$enabled_render"
+grep -Fq 'kind: Ingress' <<< "$enabled_render"
+grep -Fq 'secretName: secureflow-tls' <<< "$enabled_render"
+if grep -Fq '# Source: secureflow/templates/secret.yaml' <<< "$enabled_render"; then
+  echo 'existingSecret mode must not render templates/secret.yaml' >&2
+  exit 1
+fi
+
+# Verify external PostgreSQL and Redis existingSecrets wire secretKeyRef overrides
+ext_conn_render="$("$helm_bin" template check "$chart_dir" \
+  --show-only templates/app-deployment.yaml \
+  --set secrets.existingSecret=precreated-secret \
+  --set postgresql.enabled=false \
+  --set postgresql.external.existingSecret=rds-conn-secret \
+  --set redis.enabled=false \
+  --set redis.external.existingSecret=redis-conn-secret)"
+grep -Fq 'name: "rds-conn-secret"' <<< "$ext_conn_render"
+grep -Fq 'name: "redis-conn-secret"' <<< "$ext_conn_render"

@@ -1,5 +1,7 @@
 import type { Severity } from "@/lib/severity";
 
+export type PolicyTaxonomyValue<T extends string = string> = T | "none";
+
 export interface BuiltInPolicyDefinition {
   id: string;
   slug: string;
@@ -8,6 +10,8 @@ export interface BuiltInPolicyDefinition {
   severity: Severity;
   action: string;
   isDefault: boolean;
+  cwe: PolicyTaxonomyValue;
+  owasp: PolicyTaxonomyValue;
   rules: {
     conditions: string[];
   };
@@ -33,6 +37,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "REVIEW REQUIRED",
     isDefault: true,
+    cwe: "CWE-89",
+    owasp: "A03:2021",
     rules: { conditions: ["db/raw_query/*", "sql/raw_query", "code/sql/injection"] },
     helpUrl: `${GITHUB_DOCS_BASE_URL}/enforce-parameterized-queries`,
     guidance:
@@ -49,6 +55,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "CRITICAL",
     action: "DENY",
     isDefault: false,
+    cwe: "CWE-532",
+    owasp: "A09:2021",
     rules: { conditions: ["logging/pii/*", "code/print/sensitive_data_*", "pii/leak"] },
     helpUrl: `${GITHUB_DOCS_BASE_URL}/prevent-pii-logging`,
     guidance:
@@ -65,6 +73,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-918",
+    owasp: "A10:2021",
     rules: {
       conditions: [
         "network/request/internal_ip",
@@ -85,6 +95,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "MEDIUM",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-942",
+    owasp: "A05:2021",
     rules: {
       conditions: ["config/cors/wildcard_origin", "config/cors/allow_all", "cors/wildcard"],
     },
@@ -101,6 +113,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "CRITICAL",
     action: "DENY",
     isDefault: false,
+    cwe: "CWE-502",
+    owasp: "A08:2021",
     rules: {
       conditions: [
         "code/deserialization/unsafe_*",
@@ -124,6 +138,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-327",
+    owasp: "A02:2021",
     rules: {
       conditions: ["crypto/hash/md5", "crypto/hash/sha1", "crypto/cipher/des", "crypto/weak_hash"],
     },
@@ -142,6 +158,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "CRITICAL",
     action: "DENY",
     isDefault: false,
+    cwe: "CWE-732",
+    owasp: "A01:2021",
     rules: {
       conditions: ["iac/aws/s3/public_read", "iac/gcp/storage/allUsers", "iac/storage/public"],
     },
@@ -158,6 +176,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "MEDIUM",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-250",
+    owasp: "A05:2021",
     rules: {
       conditions: ["docker/user/root", "k8s/security_context/run_as_root", "container/root_user"],
     },
@@ -176,6 +196,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "CRITICAL",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-841",
+    owasp: "none",
     rules: {
       conditions: [
         "web3/solidity/reentrancy_pattern",
@@ -196,6 +218,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "DENY",
     isDefault: false,
+    cwe: "CWE-477",
+    owasp: "none",
     rules: {
       conditions: ["web3/solidity/tx_origin_auth", "web3/solidity/tx_origin_access_control"],
     },
@@ -212,6 +236,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-190",
+    owasp: "none",
     rules: {
       conditions: [
         "web3/solidity/unchecked_arithmetic",
@@ -232,6 +258,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "CRITICAL",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-862",
+    owasp: "none",
     rules: {
       conditions: [
         "web3/rust/cpi_missing_signer_check",
@@ -252,6 +280,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "CRITICAL",
     action: "DENY",
     isDefault: false,
+    cwe: "none",
+    owasp: "none",
     rules: {
       conditions: [
         "web3/zk/underconstrained_signal",
@@ -273,6 +303,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "none",
+    owasp: "none",
     rules: {
       conditions: [
         "web3/zk/missing_range_check",
@@ -295,6 +327,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "MEDIUM",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-613",
+    owasp: "A07:2021",
     rules: { conditions: ["auth/token/no_expiry", "auth/token/long_lived", "token/no_expiry"] },
     helpUrl: `${GITHUB_DOCS_BASE_URL}/flag-long-lived-or-non-expiring-access-tokens`,
     guidance:
@@ -311,6 +345,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-308",
+    owasp: "A07:2021",
     rules: { conditions: ["auth/mfa/not_enforced", "auth/admin/no_mfa", "mfa/required"] },
     helpUrl: `${GITHUB_DOCS_BASE_URL}/require-mfa-for-privileged-accounts`,
     guidance:
@@ -325,6 +361,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "CRITICAL",
     action: "DENY",
     isDefault: false,
+    cwe: "CWE-862",
+    owasp: "A01:2021",
     rules: {
       conditions: [
         "api/route/admin_no_authz",
@@ -345,6 +383,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-732",
+    owasp: "A01:2021",
     rules: {
       conditions: ["iac/aws/iam/wildcard_action", "iac/aws/iam/wildcard_resource", "iam/wildcard"],
     },
@@ -363,6 +403,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "REVIEW REQUIRED",
     isDefault: true,
+    cwe: "CWE-1395",
+    owasp: "A06:2021",
     rules: {
       conditions: ["deps/vulnerability/known_cve", "deps/audit/high_severity", "deps/vulnerable"],
     },
@@ -379,6 +421,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "MEDIUM",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-1395",
+    owasp: "A08:2021",
     rules: {
       conditions: ["docker/image/tag_latest", "docker/image/unpinned_digest", "docker/unpinned"],
     },
@@ -397,6 +441,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "CRITICAL",
     action: "DENY",
     isDefault: false,
+    cwe: "CWE-79",
+    owasp: "A03:2021",
     rules: {
       conditions: [
         "frontend/dom/dangerously_set_inner_html",
@@ -418,6 +464,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "MEDIUM",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-693",
+    owasp: "A05:2021",
     rules: {
       conditions: ["http/headers/missing_csp", "http/headers/csp_unsafe_inline", "csp/missing"],
     },
@@ -436,6 +484,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "HIGH",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-319",
+    owasp: "A02:2021",
     rules: {
       conditions: [
         "network/protocol/http_no_tls",
@@ -458,6 +508,8 @@ export const BUILT_IN_POLICIES: readonly BuiltInPolicyDefinition[] = [
     severity: "MEDIUM",
     action: "REVIEW REQUIRED",
     isDefault: false,
+    cwe: "CWE-778",
+    owasp: "A09:2021",
     rules: {
       conditions: [
         "audit/log/missing_privileged_action",
@@ -534,6 +586,38 @@ export function getBuiltInPolicy(key: string): BuiltInPolicyDefinition | undefin
 }
 
 /**
+ * Resolves the built-in CWE and OWASP category metadata for a finding or policy reference.
+ */
+export function resolvePolicyTaxonomy(findingOrPolicy: {
+  policyName?: string | null;
+  policy?: string | null;
+  ruleId?: string | null;
+  type?: string | null;
+  name?: string | null;
+}): { cwe?: string; owasp?: string; policyName?: string } {
+  const candidates = [
+    findingOrPolicy.policyName,
+    findingOrPolicy.policy,
+    findingOrPolicy.name,
+    findingOrPolicy.ruleId,
+    findingOrPolicy.type,
+  ].filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+
+  for (const candidate of candidates) {
+    const match = getBuiltInPolicy(candidate);
+    if (match) {
+      return {
+        policyName: match.name,
+        ...(match.cwe !== "none" ? { cwe: match.cwe } : {}),
+        ...(match.owasp !== "none" ? { owasp: match.owasp } : {}),
+      };
+    }
+  }
+
+  return {};
+}
+
+/**
  * Resolves the appropriate helpUrl and guidance text for a finding or policy reference.
  */
 export function resolvePolicyGuidance(findingOrPolicy: {
@@ -543,7 +627,7 @@ export function resolvePolicyGuidance(findingOrPolicy: {
   name?: string | null;
   helpUrl?: string | null;
   guidance?: string | null;
-}): { helpUrl?: string; guidance?: string; policyName?: string } {
+}): { helpUrl?: string; guidance?: string; policyName?: string; cwe?: string; owasp?: string } {
   // 1. Direct properties specified on the finding/custom policy take priority
   if (findingOrPolicy.helpUrl) {
     return {
@@ -568,6 +652,8 @@ export function resolvePolicyGuidance(findingOrPolicy: {
         helpUrl: match.helpUrl,
         guidance: findingOrPolicy.guidance || match.guidance,
         policyName: match.name,
+        ...(match.cwe !== "none" ? { cwe: match.cwe } : {}),
+        ...(match.owasp !== "none" ? { owasp: match.owasp } : {}),
       };
     }
   }
@@ -623,6 +709,8 @@ export function resolvePolicyGuidance(findingOrPolicy: {
           helpUrl: policy.helpUrl,
           guidance: policy.guidance,
           policyName: policy.name,
+          ...(policy.cwe !== "none" ? { cwe: policy.cwe } : {}),
+          ...(policy.owasp !== "none" ? { owasp: policy.owasp } : {}),
         };
       }
     }

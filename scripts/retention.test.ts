@@ -263,5 +263,13 @@ describe("scripts/retention.ts - CLI and Data Deletion Boundaries (#1330)", () =
       const code = await runRetentionCli(["--days=30", "--only=webhookEvent"], mockPrisma);
       expect(code).toBe(0);
     });
+
+    it("parses --archive-dir and rejects empty --archive-dir= (#2734)", () => {
+      expect(parseArgs(["--apply", "--archive-dir=/var/backups/retention"])).toMatchObject({
+        dryRun: false,
+        archiveDir: "/var/backups/retention",
+      });
+      expect(() => parseArgs(["--archive-dir="])).toThrow(/--archive-dir/);
+    });
   });
 });

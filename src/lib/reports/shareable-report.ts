@@ -961,6 +961,22 @@ export function verifyShareableReportAccess(
   return verifyReportToken(token, signingSecret, { requiredScope });
 }
 
+import {
+  renderExecutivePostureHtml,
+  type ExecutivePostureSummary,
+} from "./executive-posture";
+
+export function generateExecutivePostureReport(
+  options: ShareableReportOptions,
+): { html: string; executiveHtml: string; summary: ExecutivePostureSummary } {
+  const html = generateShareableReportHtml(options);
+  const { summary, html: executiveHtml } = renderExecutivePostureHtml({
+    repositoryName: options.repositoryName,
+    findings: options.findings,
+  });
+  return { html, executiveHtml, summary };
+}
+
 export {
   signReportToken,
   verifyReportToken,

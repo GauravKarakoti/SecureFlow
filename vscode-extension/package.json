@@ -1,0 +1,85 @@
+{
+  "name": "secureflow-vscode",
+  "displayName": "SecureFlow",
+  "description": "Scan files on save or on demand with the SecureFlow CLI and view security findings, explanations, and fixes directly in the Problems panel and hover tooltips.",
+  "version": "0.1.1",
+  "publisher": "gauravkarakoti",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "icon": "media/logo.png",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GauravKarakoti/SecureFlow.git"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "security",
+    "secrets",
+    "scanner",
+    "secureflow",
+    "sast"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "secureflow.scanFile",
+        "title": "SecureFlow: Scan Current File"
+      },
+      {
+        "command": "secureflow.scanWorkspace",
+        "title": "SecureFlow: Scan Workspace"
+      },
+      {
+        "command": "secureflow.clearDiagnostics",
+        "title": "SecureFlow: Clear Findings"
+      }
+    ],
+    "configuration": {
+      "title": "SecureFlow",
+      "properties": {
+        "secureflow.scanMode": {
+          "type": "string",
+          "enum": [
+            "onSave",
+            "onDemand",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Automatically scan saved files with the SecureFlow CLI.",
+            "Only scan when invoked manually via SecureFlow commands.",
+            "Disable automatic and background scanning."
+          ],
+          "default": "onSave",
+          "description": "Controls when SecureFlow scans files in the editor."
+        },
+        "secureflow.cliPath": {
+          "type": "string",
+          "default": "secureflow",
+          "description": "Path or executable name for the SecureFlow CLI."
+        },
+        "secureflow.enableAi": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable AI-assisted analysis when running SecureFlow CLI scans."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run src/extension.test.ts",
+    "package": "rm -f *.vsix && npx @vscode/vsce package --no-dependencies"
+  }
+}

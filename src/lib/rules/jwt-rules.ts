@@ -784,3 +784,13 @@ export function runJwtSecurityRules(
   }
   return findings;
 }
+
+import { analyzeJwtHardening } from "./jwt-hardening";
+export { analyzeJwtHardening } from "./jwt-hardening";
+
+export function runJwtHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeJwtHardening(files, repositoryId);
+}

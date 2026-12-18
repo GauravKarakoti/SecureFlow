@@ -18,6 +18,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { runAzureIacRules } from "@/lib/rules/azure-iac-rules";
 
 export const IAC_RULE_IDS = {
   DOCKERFILE_USER_ROOT: "IAC_DOCKERFILE_USER_ROOT",
@@ -1922,5 +1923,23 @@ export function runIacSecurityRules(
     findings.push(...fileFindings);
   }
 
+  findings.push(
+    ...runAzureIacRules(files, {
+      repositoryId: options.repositoryId,
+      enabled: options.enabled,
+      disabledRules: options.disabledRules,
+    }),
+  );
+
   return findings;
+}
+
+import { analyzeIacHardening } from "./iac-hardening";
+export { analyzeIacHardening } from "./iac-hardening";
+
+export function runIacHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeIacHardening(files, repositoryId);
 }

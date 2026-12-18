@@ -72,11 +72,13 @@ describe("Prisma Schema Drift Check (#2602)", () => {
     expect(opts).toMatchObject({ timeout: 12_345, encoding: "utf8" });
   });
 
-  it("wires SHADOW_DATABASE_URL into prisma.config.ts and configures throwaway Postgres + drift checks in CI", () => {
+  it("keeps prisma.config.ts Neon-compatible without wiring shadowDatabaseUrl and configures CI drift checks", () => {
     const rootDir = path.resolve(__dirname, "..");
     const prismaConfig = fs.readFileSync(path.join(rootDir, "prisma.config.ts"), "utf8");
-    expect(prismaConfig).toContain('process.env["SHADOW_DATABASE_URL"]');
-    expect(prismaConfig).toContain("shadowDatabaseUrl");
+    expect(prismaConfig).toContain('process.env["DATABASE_POOL_URL"]');
+    expect(prismaConfig).toContain('process.env["DATABASE_URL"]');
+    expect(prismaConfig).not.toContain("shadowDatabaseUrl");
+    expect(prismaConfig).not.toContain("SHADOW_DATABASE_URL");
 
     const ciYaml = fs.readFileSync(path.join(rootDir, ".github/workflows/ci.yml"), "utf8");
     const driftSection = ciYaml.slice(ciYaml.indexOf("prisma-drift-check:"));
