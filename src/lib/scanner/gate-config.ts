@@ -319,6 +319,8 @@ export interface GateConfig {
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
   jwtMaxExpirySeconds?: number;
+  /** Toggle deterministic GraphQL security rules (#2838). Default true. */
+  graphqlRulesEnabled?: boolean;
   /** Toggle deterministic CI pipeline security rules (#2839). Default true. */
   ciPipelineRulesEnabled?: boolean;
   /** Toggle deterministic client-exposed env prefix secret detection rules (#2840). Default true. */
@@ -452,6 +454,13 @@ export interface RulesConfig {
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
       };
+  graphql?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   ciPipelines?:
     | boolean
     | {
@@ -559,6 +568,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
+      };
+  graphql?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   ciPipelines?:
     | boolean
@@ -1566,6 +1582,26 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #2838: rules.graphql / graphqlRules configuration
+  let graphqlRulesEnabled: boolean | undefined = undefined;
+  const rawGraphql =
+    root.graphql ??
+    (root as Record<string, unknown>).graphqlRules ??
+    gateObj.graphql ??
+    (gateObj as Record<string, unknown>).graphqlRules ??
+    rawRulesObj?.graphql ??
+    (rawRulesObj as Record<string, unknown>)?.graphqlRules;
+  if (rawGraphql === false || gateObj.graphqlRulesEnabled === false) {
+    graphqlRulesEnabled = false;
+  } else if (rawGraphql === true) {
+    graphqlRulesEnabled = true;
+  } else if (rawGraphql && typeof rawGraphql === "object" && !Array.isArray(rawGraphql)) {
+    const gqlObj = rawGraphql as Record<string, unknown>;
+    if (typeof gqlObj.enabled === "boolean") {
+      graphqlRulesEnabled = gqlObj.enabled;
+    }
+  }
+  
   // #2839: rules.ciPipelines / ciPipelineRules configuration
   let ciPipelineRulesEnabled: boolean | undefined = undefined;
   const rawCiPipelines =
@@ -1712,6 +1748,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectRules(rawRulesObj?.disabled);
   collectRules(rawRulesObj?.disabledRules);
 
+  if (typeof rawGraphql === "object" && rawGraphql !== null && !Array.isArray(rawGraphql)) {
+    collectRules((rawGraphql as Record<string, unknown>).disabled);
+    collectRules((rawGraphql as Record<string, unknown>).disabledRules);
+  }
+  
   if (
     typeof rawCiPipelines === "object" &&
     rawCiPipelines !== null &&
@@ -2162,6 +2203,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
+    ...(graphqlRulesEnabled !== undefined ? { graphqlRulesEnabled } : {}),
     ...(ciPipelineRulesEnabled !== undefined ? { ciPipelineRulesEnabled } : {}),
     ...(clientEnvRulesEnabled !== undefined ? { clientEnvRulesEnabled } : {}),
     ...(clientEnvPrefixes && clientEnvPrefixes.length > 0 ? { clientEnvPrefixes } : {}),
@@ -2577,6 +2619,28 @@ export function resolveJwtRuleOptions(config?: GateConfig | null): {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
     maxExpirySeconds,
+  };
+}
+
+/**
+ * Resolves options for deterministic GraphQL security rules (#2838).
+ */
+export function resolveGraphqlRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.graphqlRulesEnabled === false ||
+    disabled.includes("graphql") ||
+    disabled.includes("graphqlRules") ||
+    disabled.includes("graphql-rules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
   };
 }
 
