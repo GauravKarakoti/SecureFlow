@@ -123,6 +123,7 @@ export default defineConfig({
           { text: "Repository YAML Configuration (.secureflow.yml)", link: "/yaml-configuration" },
           { text: "Blocking Merges on Critical Findings", link: "/block-merge-on-critical" },
           { text: "Policy Export and Import Format", link: "/policy-export-import" },
+          { text: "Deterministic Security Rules Reference", link: "/rules" },
           { text: "Adding a Built-In Policy", link: "/adding-a-policy" },
           { text: "QNX Real-Time Paths", link: "/policies/bound-qnx-real-time-paths" },
           {
