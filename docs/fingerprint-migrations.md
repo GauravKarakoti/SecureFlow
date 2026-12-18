@@ -1,0 +1,42 @@
+# Fingerprint Stability & Migration Process
+
+Finding fingerprints tie together scan results across pushes, persistent triage decisions (dismissals, false positives, resolutions), and deduplication between deterministic rules and LLM findings.
+
+Every deterministic rule fixture under `src/lib/rules/fixtures/` (plus inline rule-family fixtures) has its computed `fingerprint` and `dynamicFingerprint` recorded in `src/lib/rules/__snapshots__/fixture-fingerprints.snapshot.json` and verified offline in CI by `src/lib/rules/fingerprint-stability.test.ts`.
+
+## Why Fingerprint Stability Matters
+
+- **Cross-push continuity**: `computeFingerprint()` in `src/lib/armor/fingerprint.ts` hashes `(repositoryId, fileLocation, type, normalizeSnippetForFingerprint(codeSnippet))` without line numbers so code shifting up or down keeps the same identity.
+- **Dismissal & suppression retention**: Triage dismissals and ignore records match findings by `fingerprint`. A silent change to normalization, separator format, `type`, or rule snippet extraction breaks existing dismissals and creates duplicate findings.
+- **Zero-day signature composition**: `computeDynamicFingerprint()` combines `baseHash` with `dynamicFingerprintEngine.getActiveVersion()` and matched signature IDs.
+
+## When a Test Fails
+
+If `src/lib/rules/fingerprint-stability.test.ts` fails:
+
+1. **Unintended drift**: If a refactor to normalization, rule matching, or `codeSnippet` extraction unintentionally altered hashes, revert or adjust the refactor until existing fixture fingerprints match again.
+2. **New fixture added**: Every `*.vulnerable.*` file in `src/lib/rules/fixtures/` must have a stored fingerprint entry. If you added a brand-new fixture without changing fingerprint computation, run `npm run fingerprints:update` (`--force` is not needed when existing fixture hashes match).
+3. **Intentional fingerprint algorithm or signature change**: Follow the migration process below.
+
+## Intentional Fingerprint Change Process
+
+Follow all steps before merging an intentional fingerprint change:
+
+1. **Bump the explicit version**:
+   - Update `FINGERPRINT_ALGORITHM_VERSION` in `src/lib/armor/fingerprint.ts` when changing `computeFingerprint()` or `normalizeSnippetForFingerprint()`, or bump the dynamic signature version when changing `DEFAULT_PAYLOAD_SIGNATURES` / `computeDynamicFingerprint()`.
+2. **Record a migration note below**:
+   - Add a new entry under **Migration History** with the new version, date, summary of the hash/normalization change, and operator guidance (whether historical findings/dismissals need a backfill or expire naturally).
+3. **Regenerate the offline fixture snapshot**:
+   ```bash
+   npx tsx scripts/update-fingerprint-snapshot.ts --note "Bump FINGERPRINT_ALGORITHM_VERSION to X.Y.Z: <short reason>"
+   ```
+4. **Verify offline tests pass**:
+   ```bash
+   npx vitest run src/lib/rules/fingerprint-stability.test.ts
+   ```
+
+## Migration History
+
+| Version | Dynamic Version | Date       | Migration Note                                                                                                                      | Dismissal Impact                 |
+| ------- | --------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `1.0.0` | `1.0.0`         | 2026-12-18 | Initial baseline fingerprint snapshot covering all `.vulnerable.*` rule fixtures and offline deterministic rule families (`#2917`). | Baseline; no migration required. |

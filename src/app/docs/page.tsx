@@ -28,6 +28,7 @@ const sections = [
   { id: "ci-cd", label: "CI/CD Integration", icon: Workflow },
   { id: "authentication", label: "Authentication", icon: LockKeyhole },
   { id: "alerts", label: "Security Alerts", icon: BellRing },
+  { id: "severity-levels", label: "Severity Levels & Blocking", icon: ShieldCheck },
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "leaderboard", label: "Leaderboard", icon: Trophy },
   { id: "faq", label: "FAQ", icon: CircleHelp },
@@ -269,14 +270,98 @@ export default function DocumentationPage() {
               </p>
               <div className="mt-6 flex flex-wrap gap-2">
                 {["CRITICAL", "HIGH", "MEDIUM", "LOW"].map((severity) => (
-                  <span
+                  <a
                     key={severity}
-                    className="border border-primary/30 px-3 py-2 text-xs font-bold tracking-widest text-primary"
+                    href="#severity-levels"
+                    className="border border-primary/30 px-3 py-2 text-xs font-bold tracking-widest text-primary hover:bg-primary/10"
                   >
                     {severity}
-                  </span>
+                  </a>
                 ))}
               </div>
+            </DocSection>
+
+            <DocSection
+              id="severity-levels"
+              eyebrow="06.5 / Gate Verdict Rules"
+              title="Severity Levels & PR Blocking"
+              icon={<ShieldCheck />}
+            >
+              <p>
+                Each finding carries a severity tier that decides whether the{" "}
+                <strong className="text-foreground">SecureFlow Scan</strong> GitHub Check Run
+                concludes as <code className="text-primary">failure</code>,{" "}
+                <code className="text-primary">action_required</code>,{" "}
+                <code className="text-primary">success</code>, or{" "}
+                <code className="text-primary">neutral</code>.
+              </p>
+              <div className="mt-6 overflow-x-auto border border-white/10">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-foreground">
+                    <tr>
+                      <th className="px-4 py-3">Severity</th>
+                      <th className="px-4 py-3">Definition &amp; Example</th>
+                      <th className="px-4 py-3">Default Check Run</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/10">
+                    <tr>
+                      <td className="px-4 py-3 font-bold text-red-400">CRITICAL</td>
+                      <td className="px-4 py-3">
+                        Immediately exploitable flaw or live credential leak (e.g., hardcoded{" "}
+                        <code>AKIA...</code> key, RSA private key, unauthenticated SQLi/RCE).
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-red-400">
+                        failure (Blocks PR)
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-3 font-bold text-orange-400">HIGH</td>
+                      <td className="px-4 py-3">
+                        Serious authorization, SSRF, XSS, or webhook verification bypass bug. Blocks
+                        when <code>gate.blockOn</code> is set to <code>HIGH</code>.
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-amber-300">
+                        action_required
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-3 font-bold text-yellow-300">MEDIUM</td>
+                      <td className="px-4 py-3">
+                        Hardening gap or context-dependent risk (e.g., missing CSRF check,{" "}
+                        <code>Math.random()</code> token, logging <code>process.env.SECRET</code>).
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-amber-300">
+                        action_required
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-3 font-bold text-sky-400">LOW</td>
+                      <td className="px-4 py-3">
+                        Minor hygiene or informational recommendation (e.g., verbose debug logging).
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-emerald-400">
+                        success (Pass)
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <Callout>
+                <strong className="text-foreground">Neutral conclusions:</strong> Check Runs
+                conclude as <code>neutral</code> when a PR touches only ignored paths (zero-scan), a
+                new commit supersedes an in-flight scan, or a huge PR exceeds GitHub&apos;s
+                3,000-file API limit. Configure custom thresholds in <code>.secureflow.json</code> (
+                <a
+                  href="https://github.com/GauravKarakoti/SecureFlow/blob/main/docs/severity-levels.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary underline"
+                >
+                  docs/severity-levels.md
+                </a>
+                ).
+              </Callout>
             </DocSection>
 
             <DocSection

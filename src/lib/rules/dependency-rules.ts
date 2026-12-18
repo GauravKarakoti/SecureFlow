@@ -924,7 +924,8 @@ export function scanLockfile(filename: string, lines: ManifestLine[]): Dependenc
         currentYamlPkg &&
         (currentYamlPkgAdded || /^requiresBuild\s*:\s*true\b/i.test(trimmed)) &&
         (/^(?:requiresBuild|hasInstallScript)\s*:\s*true\b/i.test(trimmed) ||
-          /^(?:preinstall|install|postinstall)\s*:\s*.+$/i.test(trimmed))
+          (/^(?:preinstall|install|postinstall)\s*:/i.test(trimmed) &&
+            trimmed.slice(trimmed.indexOf(":") + 1).trim().length > 0))
       ) {
         const scriptMatch = trimmed.match(/^(preinstall|install|postinstall)\s*:/i);
         const detail = scriptMatch
@@ -1001,7 +1002,8 @@ export function scanLockfile(filename: string, lines: ManifestLine[]): Dependenc
         currentYamlPkg &&
         (currentYamlPkgAdded || /^hasInstallScript\s*:\s*true\b/i.test(trimmed)) &&
         (/^(?:hasInstallScript|requiresBuild)\s*:\s*true\b/i.test(trimmed) ||
-          /^(?:preinstall|install|postinstall)\s*:\s*.+$/i.test(trimmed))
+          (/^(?:preinstall|install|postinstall)\s*:/i.test(trimmed) &&
+            trimmed.slice(trimmed.indexOf(":") + 1).trim().length > 0))
       ) {
         const scriptMatch = trimmed.match(/^(preinstall|install|postinstall)\s*:/i);
         const detail = scriptMatch

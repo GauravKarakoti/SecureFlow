@@ -1,6 +1,13 @@
-import { describe, it, expect, vi } from "vitest";
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, it, expect, vi, afterEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+
+afterEach(() => {
+  cleanup();
+});
 import AuditLogTable, { buildAuditExportHref } from "./audit-log-table";
 import type { UserAuditLogResult } from "@/lib/actions/audit";
 
@@ -221,5 +228,115 @@ describe("AuditLogTable component", () => {
     expect(mockReplace).toHaveBeenCalledWith("/dashboard/audit?mergedCritical=1", {
       scroll: false,
     });
+  });
+
+  it("combines actor filter with action, decision, date range, and search in URL & export links (#2653)", () => {
+    mockReplace.mockClear();
+
+    const csvUrl = buildAuditExportHref(
+      {
+        search: "jwt secret",
+        actor: "alice",
+        action: "POLICY_CHECK",
+        decision: "BLOCK",
+        dateFrom: "2026-09-01",
+        dateTo: "2026-09-15",
+      },
+      "csv",
+    );
+    expect(csvUrl).toBe(
+      "/api/audit/export?q=jwt+secret&action=POLICY_CHECK&actor=alice&decision=BLOCK&from=2026-09-01&to=2026-09-15&format=csv",
+    );
+
+    const resultWithActor: UserAuditLogResult = {
+      logs: [
+        {
+          id: "log-actor-1",
+          action: "POLICY_CHECK",
+          actor: "alice",
+          resource: "acme/api#10",
+          decision: "BLOCK",
+          timestamp: new Date("2026-09-10T10:00:00Z"),
+          userId: "user-1",
+          metadata: null,
+        },
+      ],
+      total: 1,
+      totalPages: 1,
+      page: 1,
+      pageSize: 25,
+    };
+
+    render(
+      React.createElement(AuditLogTable, {
+        initialResult: resultWithActor,
+        actions: ["POLICY_CHECK", "SCAN_COMPLETED"],
+        actors: ["alice", "bob"],
+        decisions: ["ALLOW", "BLOCK"],
+        ownName: "Test User",
+        initialFilters: {
+          search: "jwt",
+          actor: "alice",
+          action: "POLICY_CHECK",
+          decision: "BLOCK",
+          dateFrom: "2026-09-01",
+          dateTo: "2026-09-15",
+        },
+      }),
+    );
+
+    expect(screen.getByLabelText("Filter audit logs by actor")).toBeTruthy();
+    expect(screen.getAllByText("alice").length).toBeGreaterThanOrEqual(1);
+
+    // Updating the date filter preserves all other active filters (including actor) and syncs URL
+    fireEvent.change(screen.getByLabelText("Filter to date"), {
+      target: { value: "2026-09-20" },
+    });
+    expect(mockReplace).toHaveBeenCalledWith(
+      "/dashboard/audit?q=jwt&action=POLICY_CHECK&actor=alice&decision=BLOCK&from=2026-09-01&to=2026-09-20",
+      { scroll: false },
+    );
+  });
+
+  it("renders helpful empty state with active filter badges and Clear filters reset action (#2653)", () => {
+    mockReplace.mockClear();
+
+    const emptyFiltered: UserAuditLogResult = {
+      logs: [],
+      total: 0,
+      totalPages: 1,
+      page: 1,
+      pageSize: 25,
+    };
+
+    render(
+      React.createElement(AuditLogTable, {
+        initialResult: emptyFiltered,
+        actions: ["SCAN_COMPLETED"],
+        actors: ["alice"],
+        decisions: ["BLOCK"],
+        ownName: "Test User",
+        initialFilters: {
+          search: "nonexistent",
+          actor: "alice",
+          action: "SCAN_COMPLETED",
+          decision: "BLOCK",
+          dateFrom: "2026-09-01",
+          dateTo: "2026-09-15",
+        },
+      }),
+    );
+
+    expect(screen.getAllByText("No audit logs match your filters.").length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(screen.getAllByText(/Try widening your date range/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Actor: alice").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Action: SCAN_COMPLETED").length).toBeGreaterThanOrEqual(1);
+
+    const clearButtons = screen.getAllByRole("button", { name: /^Clear filters$/i });
+    fireEvent.click(clearButtons[0]);
+
+    expect(mockReplace).toHaveBeenCalledWith("/dashboard/audit", { scroll: false });
   });
 });

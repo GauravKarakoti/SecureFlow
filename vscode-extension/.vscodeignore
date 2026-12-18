@@ -1,0 +1,10 @@
+cat > .vscodeignore <<'EOF'
+**
+!dist/
+!dist/extension.js
+!package.json
+!README.md
+!CHANGELOG.md
+!media/logo.png
+!LICENSE
+EOF

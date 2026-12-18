@@ -1,0 +1,121 @@
+{
+  "version": "1",
+  "maxDefaultTokens": 240,
+  "groups": {
+    "python": {
+      "label": "Python (.py/.pyw)",
+      "extensions": [".py", ".pyw"],
+      "hints": [
+        "Unsafe deserialization (pickle.loads, marshal.loads, yaml.load without SafeLoader).",
+        "Command or code injection (subprocess with shell=True, os.system, eval/exec, SQL formatting).",
+        "Zip Slip or path traversal via unsanitized tarfile/zipfile extraction."
+      ]
+    },
+    "javascript": {
+      "label": "JavaScript/TypeScript (.js/.jsx/.mjs/.cjs/.ts/.tsx)",
+      "extensions": [".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"],
+      "hints": [
+        "Prototype pollution (__proto__, constructor.prototype, unsafe recursive merge/assign).",
+        "DOM XSS (dangerouslySetInnerHTML, innerHTML, eval, new Function) and child_process command injection.",
+        "ReDoS-prone regexes and leaking process.env secrets in logs."
+      ]
+    },
+    "go": {
+      "label": "Go (.go)",
+      "extensions": [".go"],
+      "hints": [
+        "Command injection via os/exec and path traversal from unvalidated filepath.Join.",
+        "Unparameterized database/sql queries and SSRF via unvalidated HTTP client URLs.",
+        "Disabled TLS verification (InsecureSkipVerify: true)."
+      ]
+    },
+    "java_kotlin": {
+      "label": "Java/Kotlin (.java/.kt/.kts)",
+      "extensions": [".java", ".kt", ".kts"],
+      "hints": [
+        "Unsafe deserialization (ObjectInputStream.readObject, XMLDecoder) and JNDI injection.",
+        "XXE in XML parsers (DocumentBuilderFactory without disallow-doctype) and JDBC SQL concatenation."
+      ]
+    },
+    "ruby": {
+      "label": "Ruby (.rb)",
+      "extensions": [".rb"],
+      "hints": [
+        "Unsafe deserialization (Marshal.load, YAML.load) and command/ERB injection.",
+        "Mass assignment (permit!) and unparameterized ActiveRecord SQL interpolation."
+      ]
+    },
+    "php": {
+      "label": "PHP (.php)",
+      "extensions": [".php"],
+      "hints": [
+        "Unsafe unserialize(), local file inclusion via dynamic include/require, and shell execution.",
+        "Unescaped HTML output XSS and concatenated SQL statements."
+      ]
+    },
+    "rust": {
+      "label": "Rust (.rs)",
+      "extensions": [".rs"],
+      "hints": [
+        "Unsound unsafe blocks, raw pointer dereferences, and unchecked FFI slice lengths.",
+        "Shell command injection via std::process::Command and release-mode integer truncation."
+      ]
+    },
+    "csharp": {
+      "label": "C# (.cs)",
+      "extensions": [".cs"],
+      "hints": [
+        "Unsafe deserializers (BinaryFormatter, TypeNameHandling.All) and SQL string concatenation.",
+        "XXE in XmlDocument/XmlReader and Process.Start command injection."
+      ]
+    },
+    "c_cpp": {
+      "label": "C/C++ (.c/.cc/.cpp/.cxx/.h/.hh/.hpp/.hxx)",
+      "extensions": [".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"],
+      "hints": [
+        "Memory corruption (strcpy, sprintf, gets, unbounded memcpy), use-after-free, or double-free.",
+        "Format-string bugs (printf(input)) and signed/unsigned integer overflow in buffer sizing."
+      ]
+    },
+    "shell": {
+      "label": "Shell (.sh/.bash/.zsh)",
+      "extensions": [".sh", ".bash", ".zsh"],
+      "hints": [
+        "Command injection from unquoted variable expansion, eval, or piped remote scripts.",
+        "Predictable /tmp paths enabling symlink race conditions."
+      ]
+    },
+    "terraform": {
+      "label": "Terraform/HCL (.tf/.tfvars/.hcl)",
+      "extensions": [".tf", ".tfvars", ".hcl"],
+      "hints": [
+        "Overly permissive ingress (0.0.0.0/0), wildcard IAM policies (*), and public storage ACLs.",
+        "Unencrypted storage/databases or plaintext credentials in variables."
+      ]
+    },
+    "solidity": {
+      "label": "Solidity (.sol)",
+      "extensions": [".sol"],
+      "hints": [
+        "Reentrancy from external calls before state updates, tx.origin auth checks, and unchecked delegatecall.",
+        "Missing access-control modifiers and unchecked low-level call return values."
+      ]
+    },
+    "sql": {
+      "label": "SQL (.sql)",
+      "extensions": [".sql"],
+      "hints": [
+        "Dynamic SQL execution (EXEC/EXECUTE) built from concatenated parameters.",
+        "Over-privileged GRANT ALL permissions or embedded credentials."
+      ]
+    },
+    "yaml": {
+      "label": "YAML/Workflows (.yml/.yaml)",
+      "extensions": [".yml", ".yaml"],
+      "hints": [
+        "CI workflow expression injection (${{ github.event.* }}) in run steps and untrusted pull_request_target checkouts.",
+        "Unpinned third-party GitHub Actions or excessive workflow token permissions."
+      ]
+    }
+  }
+}

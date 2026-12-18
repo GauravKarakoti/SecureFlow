@@ -1,0 +1,14 @@
+{
+  "ci": {
+    "collect": {
+      "numberOfRuns": 1,
+      "startServerCommand": "npm run start -- -p 9002",
+      "startServerReadyPattern": "Ready in",
+      "startServerReadyTimeout": 60000,
+      "url": ["http://127.0.0.1:9002/", "http://127.0.0.1:9002/login"],
+      "settings": {
+        "chromeFlags": "--no-sandbox --headless=new --disable-gpu"
+      }
+    }
+  }
+}

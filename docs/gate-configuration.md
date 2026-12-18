@@ -8,6 +8,7 @@ SecureFlow allows repository maintainers to configure pull-request policy decisi
 
 ```json
 {
+  "$schema": "https://secure-flow-six.vercel.app/schema.json",
   "gate": {
     "blockOn": "HIGH",
     "reviewOn": "MEDIUM",
@@ -280,6 +281,90 @@ Draft PRs, opted-out PRs (`skip-secureflow` label), and automated PRs (dependenc
 - **Early feedback**: When a scan is skipped, SecureFlow posts a short neutral check run (`SecureFlow — Scan Skipped`) explaining why the scan was skipped, and records the event in webhook delivery diagnostics (`DRAFT_PR`, `LABEL_SKIPPED`, or `AUTHOR_SKIPPED`).
 - **Precedence**: Admin baseline locks in Installation Settings take precedence over repository settings; otherwise dashboard repository overrides and `.secureflow.json` from the repository's **base branch** govern scan behavior.
 
+## Suppressing Comments on Clean Scans (`commentOnClean`)
+
+By default (`commentOnClean: true`), SecureFlow posts a summary PR comment on every completed scan, including clean scans with zero findings. On busy repositories you can reduce PR comment noise by disabling clean-scan comments in Dashboard Settings (`/dashboard/settings`) or in `.secureflow.json`:
+
+```json
+{
+  "commentOnClean": false
+}
+```
+
+- **`commentOnClean`** (Optional, boolean, default `true`):
+  - When `true` (default), clean scans post/update the sticky summary comment as usual.
+  - When `false`, clean scans update only the GitHub Check Run (`success`) without creating any new PR comment. If a previous commit on the PR had posted a SecureFlow findings comment, that earlier comment is updated in place to show the clean result instead of being left stale.
+
+## Pull Request Status Labels (`statusLabels` / `statusLabelsEnabled`)
+
+To help reviewers filter pull request lists by scan result without opening each PR, SecureFlow can automatically apply a single status label representing the latest scan outcome.
+
+**Off by default**: Status labeling is disabled unless you enable **Pull Request Status Labels** per repository in **Dashboard Settings** (`/dashboard/settings`) or opt in via `.secureflow.json` on the repository's **base branch**:
+
+```json
+{
+  "statusLabels": {
+    "enabled": true,
+    "labels": {
+      "blocked": "secureflow: blocked",
+      "warnings": "secureflow: warnings",
+      "clean": "secureflow: clean"
+    }
+  }
+}
+```
+
+Or concisely with a top-level boolean:
+
+```json
+{
+  "statusLabelsEnabled": true
+}
+```
+
+### Label Mapping & Documented Colors
+
+Missing repository labels are created on demand via the GitHub Labels API using the following documented hex colors (requiring `issues: write`, included in the standard GitHub App permission set):
+
+| Scan Verdict                                         | Default Label          | Hex Color | Preview Swatch                                  |
+| :--------------------------------------------------- | :--------------------- | :-------- | :---------------------------------------------- |
+| `BLOCKED` policy verdict                             | `secureflow: blocked`  | `d73a4a`  | Red — policy gate blocked merge                 |
+| `REVIEW REQUIRED`, `PARTIAL`, or non-blocking alerts | `secureflow: warnings` | `fbca04`  | Yellow — non-blocking findings or partial scan  |
+| `PASS` with zero active findings                     | `secureflow: clean`    | `0e8a16`  | Green — scan completed cleanly with no findings |
+
+- **Single active status label**: Whenever a PR's scan verdict changes across pushes or triages (for example `secureflow: blocked` → `secureflow: warnings` → `secureflow: clean`), SecureFlow adds the new status label and removes any other SecureFlow status labels on the PR while leaving unrelated repository labels untouched.
+
+## Blocking Pull Request Reviews (`requestChangesOnCritical` / `pullRequestReview`)
+
+By default, SecureFlow reports violations via Check Runs (`SecureFlow Scan`) and PR comments without submitting formal Pull Request Reviews (`enabled: false`). Repositories can opt in to automated `REQUEST_CHANGES` reviews on `CRITICAL` findings via Dashboard Settings (`/dashboard/settings`) or `.secureflow.json` on the base branch:
+
+```json
+{
+  "gate": {
+    "requestChangesOnCritical": true
+  }
+}
+```
+
+Or with advanced options:
+
+```json
+{
+  "gate": {
+    "pullRequestReview": {
+      "enabled": true,
+      "triggerOn": "CRITICAL",
+      "dismissOnPass": true
+    }
+  }
+}
+```
+
+- **Default**: Off (`false`).
+- **`triggerOn`**: `"CRITICAL"` (submits `REQUEST_CHANGES` whenever `>= 1` active `CRITICAL` finding exists) or `"BLOCKED"` (submits whenever the policy gate blocks).
+- **`dismissOnPass`**: Defaults to `true`. Dismisses **only SecureFlow's own earlier `CHANGES_REQUESTED` review** once blocking/critical findings are resolved; human reviews are never touched and SecureFlow never submits `APPROVE`.
+- **Required GitHub App Permissions**: `pull_requests: write` (`Pull requests: Read & Write`) to list, create, and dismiss SecureFlow PR reviews.
+
 ## CLI Initialization and Validation (`secureflow --init` & `secureflow validate`)
 
 To simplify repository setup and avoid manual syntax mistakes, use the SecureFlow CLI:
@@ -312,3 +397,53 @@ npx secureflow validate .secureflow.yml
 ```
 
 `secureflow validate` reports unknown keys, invalid severity levels, and malformed globs with exact file and line numbers, exiting non-zero when errors are detected.
+
+## Editor Autocomplete & Schema Validation
+
+SecureFlow publishes a Draft-07 JSON Schema at `public/schema.json` (served at `https://secure-flow-six.vercel.app/schema.json`), generated directly from the CLI's Zod configuration schema (`secureFlowConfigSchema`).
+
+### 1. Inline `$schema` Property
+
+Add `"$schema"` to the top of your `.secureflow.json` to enable inline key suggestions, enum autocomplete, hover descriptions, and typo detection in editors that support JSON Schema (VS Code, Cursor, JetBrains IDEs, Neovim):
+
+```json
+{
+  "$schema": "https://secure-flow-six.vercel.app/schema.json",
+  "gate": {
+    "blockOn": "HIGH"
+  }
+}
+```
+
+When working offline inside this repository, you can also point `"$schema"` to `"./public/schema.json"`.
+
+### 2. Automatic VS Code Workspace Autocomplete (`json.schemas`)
+
+To enable autocomplete for `.secureflow.json` across your team in VS Code without requiring every file to declare `"$schema"`, add a `json.schemas` mapping in `.vscode/settings.json`:
+
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["/.secureflow.json", "**/.secureflow.json"],
+      "url": "https://secure-flow-six.vercel.app/schema.json"
+    }
+  ]
+}
+```
+
+In this repository itself, you can set `"url": "./public/schema.json"` to validate offline against your local checkout.
+
+### 3. Regenerating and Checking Schema Sync
+
+Because `public/schema.json` is derived from `packages/cli/src/contracts/index.ts`, CI runs `npm run schema:check` and fails if runtime validation diverges from the committed schema:
+
+```bash
+# Regenerate public/schema.json after updating config contracts
+npm run schema:generate
+
+# Verify public/schema.json matches the Zod validation schema
+npm run schema:check
+```
+
+See [Framework-Aware Web Security Rules Reference](./framework-rules-reference.md) for rule IDs, supported stacks (JavaScript/TypeScript, Python, Java/Spring, Go), and per-rule `.secureflow.json` disable keys (`rules.openRedirect`, `rules.ssrf`, `rules.corsCookie`, `disabledRules`).

@@ -18,6 +18,7 @@ export interface RuleExplanation {
   fixedExample: string;
   links: string[];
   aliases?: string[];
+  languages?: string[];
 }
 
 export const ALL_BUILTIN_RULES: RuleExplanation[] = [
@@ -526,67 +527,97 @@ export const ALL_BUILTIN_RULES: RuleExplanation[] = [
     name: "Server-Side Request Forgery via Unvalidated URL",
     severity: "HIGH",
     category: "Web Security",
+    languages: ["JavaScript/TypeScript", "Python", "Java (Spring/Servlet)", "Go (net/http, Gin)"],
     description:
-      "Making outgoing HTTP requests using client-provided URLs without IP whitelisting or loopback address filtering allows internal service enumeration and cloud metadata theft.",
+      "Making outgoing HTTP requests using client-provided URLs without IP allowlisting or loopback/private address filtering allows internal service enumeration and cloud metadata theft across JS/TS (fetch, axios), Python (requests, httpx), Java (RestTemplate, WebClient, HttpClient, URL.openConnection), and Go (net/http).",
     vulnerableExample:
-      'app.get("/fetch", async (req, res) => {\n  const response = await fetch(req.query.url);\n  res.send(await response.text());\n});',
+      '// Java / Spring\nreturn restTemplate.getForObject(url, String.class);\n// Go (net/http)\nresp, err := http.Get(r.URL.Query().Get("url"))',
     fixedExample:
-      'app.get("/fetch", async (req, res) => {\n  const url = validateAllowedExternalDomain(req.query.url);\n  const response = await safeFetchWithDnsPinning(url);\n  res.send(await response.text());\n});',
+      "// Java / Spring\nURI parsed = URI.create(url);\nif (!ALLOWED_HOSTS.contains(parsed.getHost())) throw new IllegalArgumentException();\nInetAddress addr = InetAddress.getByName(parsed.getHost());\nif (addr.isSiteLocalAddress() || addr.isLoopbackAddress()) throw new SecurityException();\nreturn restTemplate.getForObject(url, String.class);",
     links: [
       "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html",
       "https://cwe.mitre.org/data/definitions/918.html",
     ],
-    aliases: ["SSRF"],
+    aliases: ["SSRF", "SEC_SSRF"],
   },
   {
     id: "OPEN-REDIRECT",
     name: "Unvalidated Open URL Redirection",
     severity: "MEDIUM",
     category: "Web Security",
+    languages: [
+      "JavaScript/TypeScript",
+      "Python",
+      "Java (Spring/Servlet)",
+      "Go (net/http, Gin, Echo, Fiber)",
+    ],
     description:
-      "Redirecting users to untrusted, parameter-supplied URLs facilitates phishing attacks where users believe they are navigating on legitimate domains.",
+      'Redirecting users to untrusted, parameter-supplied URLs facilitates phishing attacks across Express, Flask/Django/FastAPI, Java Spring/Servlet ("redirect:" + ..., RedirectView, sendRedirect), and Go (http.Redirect, Gin/Echo/Fiber c.Redirect).',
     vulnerableExample:
-      'app.get("/login", (req, res) => {\n  res.redirect(req.query.returnUrl);\n});',
+      '// Express / Node\napp.get("/login", (req, res) => {\n  res.redirect(req.query.returnUrl);\n});\n// Java Spring\nreturn "redirect:" + next;\n// Go\nhttp.Redirect(w, r, r.URL.Query().Get("next"), http.StatusFound)',
     fixedExample:
-      'app.get("/login", (req, res) => {\n  const target = req.query.returnUrl;\n  if (target && target.startsWith("/") && !target.startsWith("//")) {\n    return res.redirect(target);\n  }\n  res.redirect("/dashboard");\n});',
+      '// Relative single-slash guard or host allowlist\nif (target.startsWith("/") && !target.startsWith("//")) {\n  return res.redirect(target);\n}',
     links: [
       "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html",
       "https://cwe.mitre.org/data/definitions/601.html",
     ],
-    aliases: ["OPEN_REDIRECT"],
+    aliases: ["OPEN_REDIRECT", "SEC_OPEN_REDIRECT"],
   },
   {
     id: "CORS-WILDCARD-WITH-CREDENTIALS",
     name: "CORS Wildcard Origin with Credentials Allowed",
     severity: "HIGH",
     category: "Web Security",
+    languages: [
+      "JavaScript/TypeScript",
+      "Python",
+      "Java (Spring/Servlet)",
+      "Go (net/http, Gin, Echo, Fiber)",
+    ],
     description:
-      "Reflecting arbitrary Origin headers or allowing wildcards alongside Access-Control-Allow-Credentials: true permits third-party sites to read authenticated responses.",
+      "Reflecting arbitrary Origin headers or allowing wildcards alongside credentials permits third-party sites to read authenticated responses across Express, Flask/Django/FastAPI, Spring (CorsRegistry, @CrossOrigin), and Go (net/http, Gin cors.Config).",
     vulnerableExample:
-      'res.setHeader("Access-Control-Allow-Origin", req.headers.origin);\nres.setHeader("Access-Control-Allow-Credentials", "true");',
+      '// Spring MVC\nregistry.addMapping("/api/**").allowedOrigins("*").allowCredentials(true);\n// Go Gin CORS\ncors.Config{ AllowOrigins: []string{"*"}, AllowCredentials: true }',
     fixedExample:
-      'const ALLOWED_ORIGINS = new Set(["https://app.secureflow.dev"]);\nif (ALLOWED_ORIGINS.has(req.headers.origin)) {\n  res.setHeader("Access-Control-Allow-Origin", req.headers.origin);\n  res.setHeader("Access-Control-Allow-Credentials", "true");\n}',
+      '// Explicit origin allowlist\nregistry.addMapping("/api/**").allowedOrigins("https://app.secureflow.dev").allowCredentials(true);',
     links: [
       "https://portswigger.net/web-security/cors",
       "https://cwe.mitre.org/data/definitions/942.html",
     ],
-    aliases: ["CORS_WILDCARD_CREDENTIALS"],
+    aliases: [
+      "CORS_WILDCARD_CREDENTIALS",
+      "SEC_CORS_WILDCARD_CREDENTIALS",
+      "SEC_CORS_ORIGIN_REFLECTION",
+    ],
   },
   {
     id: "COOKIE-MISSING-SECURITY-FLAGS",
     name: "Cookie Missing HttpOnly, Secure, or SameSite Flags",
     severity: "MEDIUM",
     category: "Web Security",
+    languages: [
+      "JavaScript/TypeScript",
+      "Python",
+      "Java (Spring/Servlet)",
+      "Go (net/http, Gin, Echo, Fiber)",
+    ],
     description:
-      "Setting session cookies without HttpOnly (accessible to client scripts), Secure (transmissible over HTTP), or SameSite flags leaves cookies susceptible to XSS and CSRF theft.",
-    vulnerableExample: 'res.setHeader("Set-Cookie", "sessionid=xyz123");',
+      "Setting session cookies without HttpOnly, Secure, or SameSite flags leaves cookies susceptible to XSS and CSRF theft across Express, Flask/Django/FastAPI, Java (ResponseCookie, Servlet Cookie), and Go (http.Cookie, Gin c.SetCookie, fiber.Cookie).",
+    vulnerableExample:
+      '// Go net/http\nhttp.SetCookie(w, &http.Cookie{ Name: "session", Value: token, Path: "/" })\n// Java Spring\nResponseCookie.from("session", token).path("/").build()',
     fixedExample:
-      'res.setHeader("Set-Cookie", "sessionid=xyz123; HttpOnly; Secure; SameSite=Lax; Path=/");',
+      '// Go net/http\nhttp.SetCookie(w, &http.Cookie{ Name: "session", Value: token, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode })',
     links: [
       "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#cookies-attributes",
       "https://cwe.mitre.org/data/definitions/614.html",
     ],
-    aliases: ["COOKIE_MISSING_SECURE", "COOKIE_MISSING_HTTPONLY"],
+    aliases: [
+      "COOKIE_MISSING_SECURE",
+      "COOKIE_MISSING_HTTPONLY",
+      "SEC_COOKIE_MISSING_HTTPONLY",
+      "SEC_COOKIE_MISSING_SECURE",
+      "SEC_COOKIE_MISSING_SAMESITE",
+    ],
   },
   {
     id: "DEPENDENCY-TYPOSQUAT",
@@ -980,6 +1011,9 @@ export function formatRuleExplanation(rule: RuleExplanation): string {
   if (rule.category) {
     lines.push(`📂 Category: ${rule.category}`);
   }
+  if (rule.languages && rule.languages.length > 0) {
+    lines.push(`🌐 Languages: ${rule.languages.join(", ")}`);
+  }
   lines.push(`\n📖 Description:\n   ${rule.description.trim()}`);
   lines.push(`\n❌ Vulnerable Example:\n${indent(rule.vulnerableExample, "   ")}`);
   lines.push(`\n✅ Fixed Example:\n${indent(rule.fixedExample, "   ")}`);
@@ -1006,7 +1040,8 @@ export function formatRuleList(rules = ALL_BUILTIN_RULES): string {
   for (const r of rules) {
     const idPad = r.id.padEnd(38);
     const sevPad = r.severity.padEnd(10);
-    lines.push(`  ${idPad} ${sevPad} ${r.name}`);
+    const langSuffix = r.languages?.length ? ` [${r.languages.join(", ")}]` : "";
+    lines.push(`  ${idPad} ${sevPad} ${r.name}${langSuffix}`);
   }
   lines.push(`\nRun "secureflow explain <RULE_ID>" for detailed explanations and fix examples.\n`);
   return lines.join("\n");

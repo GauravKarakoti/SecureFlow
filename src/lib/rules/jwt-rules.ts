@@ -295,10 +295,14 @@ function extractSecretFromArg(
   if (kw) expr = kw[1].trim();
 
   // Strip TypeScript non-null / type assertions (`"abc" as string`, `secret!`)
-  expr = expr
-    .replace(/\s+as\s+[A-Za-z0-9_<>\[\]| ]+$/, "")
-    .replace(/!+$/, "")
-    .trim();
+  const asIndex = expr.lastIndexOf(" as ");
+  if (asIndex > 0) {
+    const candidateType = expr.slice(asIndex + 4).trim();
+    if (/^[A-Za-z0-9_<>\[\]| ]+$/.test(candidateType)) {
+      expr = expr.slice(0, asIndex);
+    }
+  }
+  expr = expr.replace(/!+$/, "").trim();
 
   const literal = isStringLiteral(expr);
   if (literal !== null) {
@@ -772,4 +776,14 @@ export function runJwtSecurityRules(
     findings.push(...scanFileWithJwtRules(file, options));
   }
   return findings;
+}
+
+import { analyzeJwtHardening } from "./jwt-hardening";
+export { analyzeJwtHardening } from "./jwt-hardening";
+
+export function runJwtHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeJwtHardening(files, repositoryId);
 }
