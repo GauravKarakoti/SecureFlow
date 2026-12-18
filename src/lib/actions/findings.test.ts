@@ -113,6 +113,8 @@ describe("getUserFindings", () => {
       id: "a",
       type: "SECRET",
       severity: "HIGH",
+      confidence: "MEDIUM",
+      confidenceReason: null,
       fileLocation: "src/app.ts",
       language: "typescript",
       lineStart: 3,
@@ -134,6 +136,14 @@ describe("getUserFindings", () => {
       assignee: null,
       resolvedAt: null,
       resolvedCommitSha: null,
+      firstSeenCommitSha: null,
+      lastSeenCommitSha: null,
+      firstSeenAt: null,
+      lastSeenAt: null,
+      rotationConfirmedAt: null,
+      rotationConfirmedById: null,
+      rotationNote: null,
+      rotationState: null,
       ageDays: 81,
       isOverdue: true,
       complianceTags: [],
@@ -143,8 +153,10 @@ describe("getUserFindings", () => {
       noteCount: 0,
       issueUrl: null,
       tag: null,
+      source: "PR",
       isBaseline: false,
-      cwe: null,
+      cwe: "CWE-798",
+      owaspCategory: "A07:2021",
     });
     expect(result.findings[1]).toMatchObject({
       triageStatus: "OPEN",
@@ -329,10 +341,11 @@ describe("getUserFindingFilters", () => {
     await expect(getUserFindingFilters()).rejects.toThrow("Unauthorized");
   });
 
-  it("offers only the severities, types and repositories the user has", async () => {
+  it("offers only the severities, types, categories and repositories the user has", async () => {
     prismaMock.finding.findMany
       .mockResolvedValueOnce([{ severity: "HIGH" }, { severity: "LOW" }])
-      .mockResolvedValueOnce([{ type: "SECRET" }]);
+      .mockResolvedValueOnce([{ type: "SECRET" }])
+      .mockResolvedValueOnce([{ cwe: "CWE-798", owaspCategory: null }]);
     prismaMock.repository.findMany.mockResolvedValue([
       { id: "repo-1", fullName: "org/api", extra: "ignored" },
     ]);
@@ -343,6 +356,7 @@ describe("getUserFindingFilters", () => {
       severities: ["HIGH", "LOW"],
       types: ["SECRET"],
       repositories: [{ id: "repo-1", fullName: "org/api" }],
+      categories: ["A07:2021", "CWE-798"],
     });
     const owned = { scanResult: { pullRequest: { repository: { userId: "user-1" } } } };
     expect(prismaMock.finding.findMany).toHaveBeenNthCalledWith(
@@ -353,9 +367,33 @@ describe("getUserFindingFilters", () => {
       2,
       expect.objectContaining({ where: owned, distinct: ["type"] }),
     );
+    expect(prismaMock.finding.findMany).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: { ...owned, OR: [{ cwe: { not: null } }, { owaspCategory: { not: null } }] },
+        distinct: ["cwe", "owaspCategory"],
+      }),
+    );
     expect(prismaMock.repository.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: "user-1" } }),
     );
+  });
+
+  it("handles undefined or non-iterable filter rows gracefully", async () => {
+    prismaMock.finding.findMany
+      .mockResolvedValueOnce([{ severity: "HIGH" }])
+      .mockResolvedValueOnce([{ type: "SECRET" }])
+      .mockResolvedValueOnce(undefined);
+    prismaMock.repository.findMany.mockResolvedValue([]);
+
+    const filters = await getUserFindingFilters();
+
+    expect(filters).toEqual({
+      severities: ["HIGH"],
+      types: ["SECRET"],
+      repositories: [],
+      categories: [],
+    });
   });
 });
 
