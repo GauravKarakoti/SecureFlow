@@ -135,4 +135,45 @@ describe("LandingPage Component (#632)", () => {
       expect(link).toHaveTextContent(label);
     }
   });
+
+  it("links Homebrew, the VS Code extension and the extensions releases page from the navbar (#2948)", async () => {
+    vi.spyOn(landingStatsModule, "getLandingStats").mockResolvedValue({
+      prsCount: 10,
+      secretsCount: 2,
+      reposCount: 1,
+      scanAverage: 1.0,
+      isLive: true,
+    });
+
+    const pageElement = await LandingPage();
+    render(pageElement);
+
+    const [navbar] = screen.getAllByRole("navigation");
+    const cases = [
+      {
+        name: /cli on homebrew/i,
+        href: "https://github.com/GauravKarakoti/homebrew-tap/blob/main/Formula/secureflow.rb",
+        label: "Homebrew",
+      },
+      {
+        name: /vs code extension on open vsx/i,
+        href: "https://open-vsx.org/extension/gauravkarakoti/secureflow-vscode",
+        label: "VS Code",
+      },
+      {
+        name: /extensions and releases on github/i,
+        href: "https://github.com/GauravKarakoti/SecureFlow/releases",
+        label: "Extensions",
+      },
+    ];
+
+    for (const { name, href, label } of cases) {
+      const link = within(navbar).getByRole("link", { name });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(link.getAttribute("aria-label")).toMatch(/opens in a new tab/i);
+      expect(link).toHaveTextContent(label);
+    }
+  });
 });
