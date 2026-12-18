@@ -19,6 +19,7 @@ import {
 } from "@/lib/confidence";
 import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
 import { DEFAULT_JWT_MAX_EXPIRY_SECONDS, parseJwtDurationSeconds } from "@/lib/rules/jwt-rules";
+import { DEFAULT_CLIENT_ENV_PREFIXES } from "@/lib/rules/client-env-rules";
 import { normalizePresetIds } from "@/lib/policies/presets";
 
 export { type PolicyScopeRule, type IacExceptionConfig };
@@ -318,6 +319,10 @@ export interface GateConfig {
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
   jwtMaxExpirySeconds?: number;
+  /** Toggle deterministic client-exposed env prefix secret detection rules (#2840). Default true. */
+  clientEnvRulesEnabled?: boolean;
+  /** Configured client-exposed environment variable prefixes (#2840). */
+  clientEnvPrefixes?: string[];
   /** Toggle deterministic git submodule & gitlink security rules (#2846). Default true. */
   submoduleRulesEnabled?: boolean;
   /** Allowlisted submodule hosts (empty = require review on new/changed submodules) (#2846). */
@@ -445,6 +450,15 @@ export interface RulesConfig {
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
       };
+  clientEnv?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        prefixes?: string[];
+        additionalPrefixes?: string[];
+      };
   [ruleName: string]: unknown;
 }
 
@@ -536,6 +550,15 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
+      };
+  clientEnv?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        prefixes?: string[];
+        additionalPrefixes?: string[];
       };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
@@ -1527,6 +1550,53 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #2840: rules.clientEnv / clientEnvPrefixes configuration
+  let clientEnvRulesEnabled: boolean | undefined = undefined;
+  const clientEnvPrefixesSet = new Set<string>();
+  const collectClientPrefixes = (arr: unknown) => {
+    if (Array.isArray(arr)) {
+      for (const item of arr) {
+        if (typeof item === "string" && item.trim()) {
+          clientEnvPrefixesSet.add(item.trim());
+        }
+      }
+    }
+  };
+
+  const rawClientEnv =
+    root.clientEnv ??
+    (root as Record<string, unknown>).clientEnvRules ??
+    gateObj.clientEnv ??
+    (gateObj as Record<string, unknown>).clientEnvRules ??
+    rawRulesObj?.clientEnv ??
+    (rawRulesObj as Record<string, unknown>)?.clientEnvRules;
+
+  if (rawClientEnv === false || gateObj.clientEnvRulesEnabled === false) {
+    clientEnvRulesEnabled = false;
+  } else if (rawClientEnv === true) {
+    clientEnvRulesEnabled = true;
+  } else if (rawClientEnv && typeof rawClientEnv === "object" && !Array.isArray(rawClientEnv)) {
+    const ceObj = rawClientEnv as Record<string, unknown>;
+    if (typeof ceObj.enabled === "boolean") {
+      clientEnvRulesEnabled = ceObj.enabled;
+    }
+    if (Array.isArray(ceObj.prefixes)) {
+      collectClientPrefixes(ceObj.prefixes);
+    } else if (Array.isArray(ceObj.additionalPrefixes)) {
+      for (const defPrefix of DEFAULT_CLIENT_ENV_PREFIXES) {
+        clientEnvPrefixesSet.add(defPrefix);
+      }
+    }
+    if (Array.isArray(ceObj.additionalPrefixes)) {
+      collectClientPrefixes(ceObj.additionalPrefixes);
+    }
+  }
+  collectClientPrefixes((root as Record<string, unknown>).clientEnvPrefixes);
+  collectClientPrefixes(gateObj.clientEnvPrefixes);
+  collectClientPrefixes((rawRulesObj as Record<string, unknown>)?.clientEnvPrefixes);
+  const clientEnvPrefixes =
+    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined
+  
   // #2846: rules.submodules / rules.submodule configuration
   let submoduleRulesEnabled: boolean | undefined = undefined;
   const submoduleAllowedHostsSet = new Set<string>();
@@ -1691,6 +1761,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawJwt as Record<string, unknown>).disabledRules);
   }
 
+  if (typeof rawClientEnv === "object" && rawClientEnv !== null && !Array.isArray(rawClientEnv)) {
+    collectRules((rawClientEnv as Record<string, unknown>).disabled);
+    collectRules((rawClientEnv as Record<string, unknown>).disabledRules);
+  }
+  
   if (
     typeof rawSubmodules === "object" &&
     rawSubmodules !== null &&
@@ -1742,6 +1817,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "zipSlip" &&
         key !== "jwt" &&
         key !== "jwtRules" &&
+        key !== "clientEnv" &&
+        key !== "clientEnvRules" &&
         key !== "submodule" &&
         key !== "submodules" &&
         key !== "ansible" &&
@@ -2036,6 +2113,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
+    ...(clientEnvRulesEnabled !== undefined ? { clientEnvRulesEnabled } : {}),
+    ...(clientEnvPrefixes && clientEnvPrefixes.length > 0 ? { clientEnvPrefixes } : {}),
     ...(submoduleRulesEnabled !== undefined ? { submoduleRulesEnabled } : {}),
     ...(submoduleAllowedHosts && submoduleAllowedHosts.length > 0 ? { submoduleAllowedHosts } : {}),
     ...(ansibleServerlessRulesEnabled !== undefined ? { ansibleServerlessRulesEnabled } : {}),
@@ -2448,6 +2527,38 @@ export function resolveJwtRuleOptions(config?: GateConfig | null): {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
     maxExpirySeconds,
+  };
+}
+
+/**
+ * Resolves options for deterministic client-exposed env prefix secret detection (#2840).
+ */
+export function resolveClientEnvRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  prefixes: string[];
+} {
+  if (!config) {
+    return {
+      enabled: true,
+      disabledRules: [],
+      prefixes: [...DEFAULT_CLIENT_ENV_PREFIXES],
+    };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.clientEnvRulesEnabled === false ||
+    disabled.includes("client-env") ||
+    disabled.includes("clientEnv") ||
+    disabled.includes("clientEnvRules");
+  const prefixes =
+    config.clientEnvPrefixes && config.clientEnvPrefixes.length > 0
+      ? [...config.clientEnvPrefixes]
+      : [...DEFAULT_CLIENT_ENV_PREFIXES];
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    prefixes,
   };
 }
 

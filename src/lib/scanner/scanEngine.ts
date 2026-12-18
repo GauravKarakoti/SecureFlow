@@ -71,6 +71,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runClientEnvSecurityRules } from "@/lib/rules/client-env-rules";
 import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
@@ -89,6 +90,7 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
   resolveActivePresetIds,
@@ -1432,6 +1434,33 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic client-exposed env prefix secret detection runs (#2840)
+  const clientEnvOptions = resolveClientEnvRuleOptions(repositoryGateConfig);
+  const clientEnvFindings = runClientEnvSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: clientEnvOptions.enabled,
+    disabledRules: clientEnvOptions.disabledRules,
+    prefixes: clientEnvOptions.prefixes,
+    customPlaceholders,
+  });
+  for (const cef of clientEnvFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === cef.fileLocation && f.lineStart === cef.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === cef.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === cef.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic =
+        existing.matchedSignatures?.includes("precheck-deterministic") ||
+        existing.matchedSignatures?.some((s) => cef.matchedSignatures?.includes(s));
+      if (!isDeterministic) allFindings[existingIndex] = cef;
+    } else {
+      allFindings.push(cef);
+    }
+  }
+  
   // Ensure deterministic git submodule & gitlink security rules are present (#2846)
   const submoduleOptions = resolveSubmoduleRuleOptions(repositoryGateConfig);
   const submoduleFindings = runSubmoduleSecurityRules(fileChanges, {

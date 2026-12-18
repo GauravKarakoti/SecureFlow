@@ -23,6 +23,7 @@ import {
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
   resolvePostMergeScanEnabled,
+  resolveClientEnvRuleOptions,
   resolveCommentOnClean,
 } from "./gate-config";
 import { ArmorIQPolicyEngine } from "@/lib/armor/iq";
@@ -857,6 +858,50 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
         }),
       ).toBe("custom-skip");
       expect(findMatchingSkipLabel([{ name: "bug" }])).toBeNull();
+    });
+  });
+
+  describe("Client-exposed env prefix configuration (#2840)", () => {
+    it("parses rules.clientEnv prefixes, additionalPrefixes, and disabled flags from .secureflow.json", () => {
+      const customCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            clientEnv: {
+              enabled: true,
+              prefixes: ["APP_PUBLIC_", "BROWSER_"],
+              additionalPrefixes: ["CUSTOM_WEB_"],
+              disabledRules: ["NONE"],
+            },
+          },
+        }),
+      );
+      const customResolved = resolveClientEnvRuleOptions(customCfg);
+      expect(customResolved.enabled).toBe(true);
+      expect(customResolved.prefixes).toEqual(["APP_PUBLIC_", "BROWSER_", "CUSTOM_WEB_"]);
+      expect(customResolved.disabledRules).toEqual(["NONE"]);
+
+      const additionalOnlyCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            clientEnv: {
+              additionalPrefixes: ["MY_FRONTEND_"],
+            },
+          },
+        }),
+      );
+      const additionalResolved = resolveClientEnvRuleOptions(additionalOnlyCfg);
+      expect(additionalResolved.enabled).toBe(true);
+      expect(additionalResolved.prefixes).toContain("NEXT_PUBLIC_");
+      expect(additionalResolved.prefixes).toContain("MY_FRONTEND_");
+
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            clientEnv: false,
+          },
+        }),
+      );
+      expect(resolveClientEnvRuleOptions(disabledCfg).enabled).toBe(false);
     });
   });
 
