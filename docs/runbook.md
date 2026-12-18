@@ -27,7 +27,8 @@ Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are valid
 ### Relevant Environment Variables
 
 - `GITHUB_WEBHOOK_SECRET` _(Required)_: The secret string configured in the GitHub App settings used to verify the HMAC-SHA256 signature in the `X-Hub-Signature-256` header.
-- `GITHUB_WEBHOOK_MAX_BYTES` _(Optional, default: `5242880` / 5 MB)_: Maximum allowable byte length for inbound webhook payloads. Exceeding requests are rejected immediately with HTTP 413.
+- `GITHUB_WEBHOOK_MAX_BYTES` _(Optional, default: `5242880` / 5 MiB)_: Maximum allowable byte length for inbound GitHub webhook payloads (intentionally stricter than GitHub's 25 MB maximum). Both `Content-Length` headers and chunked request streams are bounded before signature hashing or JSON parsing; exceeding requests abort the stream and return HTTP `413` immediately.
+- `WEBHOOK_MAX_BYTES` _(Optional, default: `1048576` / 1 MiB)_: Maximum allowable byte length for generic, Bitbucket, and GitLab inbound webhooks, enforced via the same pre-hash streaming guard (`readBoundedRequestBytes`).
 - `GITHUB_APP_ID` _(Required)_: Numeric GitHub App ID used for authenticating API operations.
 - `GITHUB_PRIVATE_KEY` _(Required)_: RSA private key (`.pem`) used to generate installation access tokens.
 - `GITHUB_APP_URL` _(Required)_: Canonical public URL of the GitHub App.

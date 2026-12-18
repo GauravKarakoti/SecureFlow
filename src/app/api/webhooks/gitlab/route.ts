@@ -15,6 +15,8 @@ import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { createLogger } from "@/lib/logger";
 import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
+import { readBoundedRequestBody } from "@/lib/request-body";
+import { resolveMaxWebhookBodyBytes } from "@/lib/security/webhookGuard";
 import {
   parseGitLabToken,
   parseGitLabEvent,
@@ -30,14 +32,6 @@ export const dynamic = "force-dynamic";
 
 const logger = createLogger({ context: { component: "webhook-gitlab" } });
 
-/** Maximum payload size from env, falling back to 1 MiB. */
-function resolveMaxBytes(): number {
-  const raw = process.env.WEBHOOK_MAX_BYTES;
-  if (!raw) return GITLAB_MAX_PAYLOAD_BYTES;
-  const parsed = parseInt(raw, 10);
-  return isNaN(parsed) || parsed <= 0 ? GITLAB_MAX_PAYLOAD_BYTES : parsed;
-}
-
 const handler = withErrorHandler(async function POST(req: NextRequest) {
   if (isServerShuttingDown()) {
     return webhookShuttingDownResponse();
@@ -49,13 +43,16 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     throw new AppError("Server misconfiguration: GITLAB_WEBHOOK_TOKEN is not set.", 500);
   }
 
-  const maxBytes = resolveMaxBytes();
+  const maxBytes = resolveMaxWebhookBodyBytes(
+    process.env.WEBHOOK_MAX_BYTES,
+    GITLAB_MAX_PAYLOAD_BYTES,
+  );
 
   // 2. Size check before reading any bytes
   const contentLengthHeader = req.headers.get("content-length");
   if (contentLengthHeader) {
-    const contentLength = parseInt(contentLengthHeader, 10);
-    if (!isNaN(contentLength) && contentLength > maxBytes) {
+    const contentLength = Number(contentLengthHeader.trim());
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
       throw new AppError("Webhook payload exceeds the configured size limit", 413);
     }
   }
@@ -72,11 +69,8 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     throw new AppError("Invalid X-Gitlab-Token", 401);
   }
 
-  // 4. Read and size-check the body
-  const body = await req.text();
-  if (Buffer.byteLength(body, "utf8") > maxBytes) {
-    throw new AppError("Webhook payload exceeds the configured size limit", 413);
-  }
+  // 4. Read bounded body (aborts stream early with 413 without full buffering)
+  const body = await readBoundedRequestBody(req, maxBytes);
 
   // 5. Parse JSON payload
   let payload: Record<string, unknown>;
