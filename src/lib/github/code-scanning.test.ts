@@ -6,11 +6,14 @@ import {
   FINGERPRINT_KEY,
   isValidCommitSha,
   MAX_RESULTS,
+  MAX_SARIF_GZIP_BYTES,
+  MAX_SARIF_JSON_BYTES,
   pullRequestRef,
   uploadSarifAnalysis,
   validateSarifDocumentSchema,
   type CodeScanningFinding,
 } from "./code-scanning";
+import { validateSarifAgainstOfficialSchema } from "./sarif-schema";
 
 const SHA = "a".repeat(40);
 
@@ -369,5 +372,195 @@ describe("isValidCommitSha", () => {
 describe("pullRequestRef", () => {
   it("builds the ref format the endpoint documents", () => {
     expect(pullRequestRef(7)).toBe("refs/pull/7/head");
+  });
+});
+
+describe("SARIF 2.1.0 schema, rule metadata, locations, and limits (#2924)", () => {
+  it("validates empty, small, and very large (6,000+) result sets against the official SARIF 2.1.0 schema", () => {
+    // 1. Empty result set
+    const emptyDoc = buildSarifDocument([]);
+    const emptyCheck = validateSarifAgainstOfficialSchema(emptyDoc);
+    expect(emptyCheck.valid).toBe(true);
+    expect(emptyCheck.errors).toEqual([]);
+    expect(emptyCheck.metrics.resultCount).toBe(0);
+
+    // 2. Small result set with explicit CWE + rule metadata + location normalization
+    const smallDoc = buildSarifDocument([
+      {
+        type: "SECRET",
+        severity: "CRITICAL",
+        fileLocation: "./src\\secrets\\config.ts",
+        lineStart: 12,
+        lineEnd: 14,
+        cwe: "cwe-798",
+        description: "Hardcoded AWS secret access key",
+        fingerprint: "fp-small-1",
+      },
+      {
+        type: "VULNERABILITY",
+        severity: "MEDIUM",
+        fileLocation: "/src//api//users.ts",
+        lineStart: 0,
+        explanation: "Missing input validation",
+        fingerprint: "fp-small-2",
+      },
+      {
+        type: "MISCONFIG",
+        severity: "LOW",
+        fileLocation: "",
+        description: "Insecure default option",
+        fingerprint: "fp-small-3",
+      },
+    ]);
+    const smallCheck = validateSarifAgainstOfficialSchema(smallDoc);
+    expect(smallCheck.valid).toBe(true);
+    expect(smallCheck.errors).toEqual([]);
+    expect(
+      smallDoc.runs[0].results.map((r) => r.locations[0].physicalLocation.artifactLocation.uri),
+    ).toEqual(["src/secrets/config.ts", "src/api/users.ts", "unknown"]);
+    // Unplaced/invalid line numbers must omit region rather than emitting line <= 0
+    expect(smallDoc.runs[0].results[1].locations[0].physicalLocation.region).toBeUndefined();
+    expect(smallDoc.runs[0].results[2].locations[0].physicalLocation.region).toBeUndefined();
+    // Every rule descriptor has id, help text, helpUri, and CWE-* tag
+    for (const rule of smallDoc.runs[0].tool.driver.rules) {
+      expect(rule.id.length).toBeGreaterThan(0);
+      expect(rule.help.text.length).toBeGreaterThan(0);
+      expect(rule.helpUri).toMatch(/^https:\/\//);
+      expect(rule.properties.tags.some((t) => /^CWE-\d+$/.test(t))).toBe(true);
+    }
+
+    // 3. Very large result set exceeding 5,000 results keeps highest severities with truncation note
+    const hugeFindings: CodeScanningFinding[] = [
+      ...Array.from({ length: 1_500 }, (_, i) => ({
+        type: "LOW_TEST",
+        severity: "LOW",
+        fileLocation: `src/low/${i}.ts`,
+        lineStart: i + 1,
+        description: `Low finding ${i}`,
+        fingerprint: `fp-low-${i}`,
+      })),
+      ...Array.from({ length: 4_500 }, (_, i) => ({
+        type: i % 2 === 0 ? "SECRET" : "VULNERABILITY",
+        severity: i < 100 ? "CRITICAL" : "HIGH",
+        fileLocation: `src/high/${i}.ts`,
+        lineStart: i + 1,
+        description: `Critical/High finding ${i}`,
+        fingerprint: `fp-high-${i}`,
+      })),
+    ];
+
+    const largeDoc = buildSarifDocument(hugeFindings);
+    const largeCheck = validateSarifAgainstOfficialSchema(largeDoc);
+    expect(largeCheck.valid).toBe(true);
+    expect(largeDoc.runs[0].results).toHaveLength(MAX_RESULTS);
+    // All 4,500 CRITICAL/HIGH findings plus top 500 LOW findings retained (all errors before notes)
+    expect(largeDoc.runs[0].results[0].level).toBe("error");
+    expect(largeDoc.runs[0].results[4499].level).toBe("error");
+    expect(largeDoc.runs[0].results[4500].level).toBe("note");
+    expect(
+      largeDoc.runs[0].invocations?.[0]?.toolExecutionNotifications?.[0]?.message.text,
+    ).toMatch(/truncated 1000 lower-severity finding\(s\)/);
+    expect(largeDoc.runs[0].properties).toMatchObject({
+      truncated: true,
+      totalFindingsCount: 6_000,
+      keptFindingsCount: MAX_RESULTS,
+      omittedFindingsCount: 1_000,
+    });
+  });
+
+  it("truncates to fit JSON and gzip byte limits while retaining highest-severity results and valid ruleIndex", () => {
+    expect(MAX_SARIF_JSON_BYTES).toBe(50 * 1024 * 1024);
+    expect(MAX_SARIF_GZIP_BYTES).toBe(10 * 1024 * 1024);
+
+    const mixed: CodeScanningFinding[] = [
+      {
+        type: "MISCONFIG",
+        severity: "LOW",
+        fileLocation: "src/low.ts",
+        lineStart: 1,
+        description: "Low finding " + "A".repeat(400),
+        fingerprint: "fp-low",
+      },
+      {
+        type: "SECRET",
+        severity: "CRITICAL",
+        fileLocation: "src/critical.ts",
+        lineStart: 10,
+        description: "Critical credential leak",
+        fingerprint: "fp-critical",
+      },
+      {
+        type: "VULNERABILITY",
+        severity: "MEDIUM",
+        fileLocation: "src/medium.ts",
+        lineStart: 20,
+        description: "Medium finding " + "B".repeat(400),
+        fingerprint: "fp-medium",
+      },
+    ];
+
+    const tightDoc = buildSarifDocument(mixed, {
+      maxJsonBytes: 2_600,
+      maxGzipBytes: 1_600,
+    });
+    const validation = validateSarifAgainstOfficialSchema(tightDoc, {
+      maxJsonBytes: 2_600,
+      maxGzipBytes: 1_600,
+    });
+    expect(validation.valid).toBe(true);
+    expect(tightDoc.runs[0].results.length).toBeGreaterThan(0);
+    expect(tightDoc.runs[0].results.length).toBeLessThan(mixed.length);
+    // Critical finding must be first
+    expect(tightDoc.runs[0].results[0].partialFingerprints?.[FINGERPRINT_KEY]).toBe("fp-critical");
+    expect(tightDoc.runs[0].properties?.truncated).toBe(true);
+    // Every remaining result ruleIndex must match rule in driver.rules
+    for (const res of tightDoc.runs[0].results) {
+      expect(tightDoc.runs[0].tool.driver.rules[res.ruleIndex]?.id).toBe(res.ruleId);
+    }
+  });
+
+  it("rejects documents missing CWE tags, help text, valid URIs, or exceeding result caps in validateSarifAgainstOfficialSchema", () => {
+    const malformed = {
+      $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+      version: "2.1.0",
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: "SecureFlow",
+              rules: [
+                {
+                  id: "RULE-NO-META",
+                  properties: { tags: ["security"] },
+                },
+              ],
+            },
+          },
+          results: [
+            {
+              ruleId: "RULE-NO-META",
+              ruleIndex: 99,
+              message: { text: "Missing metadata and invalid location" },
+              locations: [
+                {
+                  physicalLocation: {
+                    artifactLocation: { uri: "/abs\\bad.ts" },
+                    region: { startLine: 0 },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const res = validateSarifAgainstOfficialSchema(malformed);
+    expect(res.valid).toBe(false);
+    expect(res.errors.some((e) => e.includes("help.text and helpUri"))).toBe(true);
+    expect(res.errors.some((e) => e.includes("CWE-*"))).toBe(true);
+    expect(res.errors.some((e) => e.includes("out of bounds"))).toBe(true);
+    expect(res.errors.some((e) => e.includes("relative POSIX path"))).toBe(true);
+    expect(validateSarifDocumentSchema(malformed).valid).toBe(false);
   });
 });
