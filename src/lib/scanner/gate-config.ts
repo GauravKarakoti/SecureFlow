@@ -319,6 +319,8 @@ export interface GateConfig {
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
   jwtMaxExpirySeconds?: number;
+  /** Toggle deterministic Jupyter Notebook (.ipynb) secret rules (#2833). Default true. */
+  notebookRulesEnabled?: boolean;
   /** Toggle deterministic API collection & HAR security rules (#2836). Default true. */
   apiCollectionHarRulesEnabled?: boolean;
   /** Toggle deterministic PII & privacy detectors (#2837). Default true. */
@@ -460,6 +462,13 @@ export interface RulesConfig {
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
       };
+  notebook?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   apiCollectionHar?:
     | boolean
     | {
@@ -589,6 +598,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
+      };
+  notebook?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   apiCollectionHar?:
     | boolean
@@ -1618,6 +1634,29 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #2833: rules.notebook / notebookRules configuration
+  let notebookRulesEnabled: boolean | undefined = undefined;
+  const rawNotebook =
+    root.notebook ??
+    (root as Record<string, unknown>).notebooks ??
+    (root as Record<string, unknown>).notebookRules ??
+    gateObj.notebook ??
+    (gateObj as Record<string, unknown>).notebooks ??
+    (gateObj as Record<string, unknown>).notebookRules ??
+    rawRulesObj?.notebook ??
+    (rawRulesObj as Record<string, unknown>)?.notebooks ??
+    (rawRulesObj as Record<string, unknown>)?.notebookRules;
+  if (rawNotebook === false || gateObj.notebookRulesEnabled === false) {
+    notebookRulesEnabled = false;
+  } else if (rawNotebook === true) {
+    notebookRulesEnabled = true;
+  } else if (rawNotebook && typeof rawNotebook === "object" && !Array.isArray(rawNotebook)) {
+    const nbObj = rawNotebook as Record<string, unknown>;
+    if (typeof nbObj.enabled === "boolean") {
+      notebookRulesEnabled = nbObj.enabled;
+    }
+  }
+  
   // #2836: rules.apiCollectionHar / apiCollectionHarRules configuration
   let apiCollectionHarRulesEnabled: boolean | undefined = undefined;
   const rawApiCollectionHar =
@@ -1841,6 +1880,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectRules(rawRulesObj?.disabled);
   collectRules(rawRulesObj?.disabledRules);
 
+  if (typeof rawNotebook === "object" && rawNotebook !== null && !Array.isArray(rawNotebook)) {
+    collectRules((rawNotebook as Record<string, unknown>).disabled);
+    collectRules((rawNotebook as Record<string, unknown>).disabledRules);
+  }
+  
   if (
     typeof rawApiCollectionHar === "object" &&
     rawApiCollectionHar !== null &&
@@ -2310,6 +2354,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
+    ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
     ...(apiCollectionHarRulesEnabled !== undefined ? { apiCollectionHarRulesEnabled } : {}),
     ...(piiRulesEnabled !== undefined ? { piiRulesEnabled } : {}),
     ...(piiSeverity !== undefined ? { piiSeverity } : {}),
@@ -2729,6 +2774,28 @@ export function resolveJwtRuleOptions(config?: GateConfig | null): {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
     maxExpirySeconds,
+  };
+}
+
+/**
+ * Resolves options for deterministic Jupyter Notebook (.ipynb) secret rules (#2833).
+ */
+export function resolveNotebookRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.notebookRulesEnabled === false ||
+    disabled.includes("notebook") ||
+    disabled.includes("notebooks") ||
+    disabled.includes("ipynb");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
   };
 }
 

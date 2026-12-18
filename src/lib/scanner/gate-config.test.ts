@@ -23,6 +23,7 @@ import {
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
   resolvePostMergeScanEnabled,
+  resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
   resolvePiiRuleOptions,
   resolveGraphqlRuleOptions,
@@ -862,6 +863,33 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
         }),
       ).toBe("custom-skip");
       expect(findMatchingSkipLabel([{ name: "bug" }])).toBeNull();
+    });
+  });
+
+  describe("Jupyter Notebook (.ipynb) rule configuration (#2833)", () => {
+    it("parses rules.notebook and disabledRules from .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            notebook: false,
+          },
+        }),
+      );
+      expect(resolveNotebookRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const partialCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            notebook: {
+              enabled: true,
+              disabledRules: ["SEC_NOTEBOOK_OUTPUT_SECRET"],
+            },
+          },
+        }),
+      );
+      const resolved = resolveNotebookRuleOptions(partialCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.disabledRules).toContain("SEC_NOTEBOOK_OUTPUT_SECRET");
     });
   });
 
