@@ -1,5 +1,30 @@
 # secureflow-cli
 
+## 3.33.0
+
+### Minor Changes
+
+- 59728c1: feat(analytics): add weighted remediation-velocity and churn-guard leaderboard scoring engine (#2868)
+- f9f1efd: Detect exposed bearer tokens, API keys, sensitive headers, variables, and session cookies in exported Postman Collections, Postman Environments, and HTTP Archive (`.har`) captures (#2836).
+- c07720c: Add Chrome and Firefox Manifest V3 browser extension (`browser-extension`) showing SecureFlow PR scan verdicts, severity counts, top 3 findings, and a Mission Control link on connected GitHub pull requests via a scoped `scans:read` API endpoint (`/api/extension/pr-summary`), plus Chrome Web Store and Firefox AMO publish documentation (`docs/browser-extension.md`) (#2843).
+- 9bf0dee: Inspect `Jenkinsfile`, `.circleci/config.yml`, `azure-pipelines.yml`, and `.travis.yml` CI pipeline definitions for plaintext credentials in environment/variable blocks, embedded tokens in scripts, and unsafe pipe-to-shell steps while exempting each CI system's native secret-store references (#2839).
+- 6a37160: Distribute `secureflow` as standalone Node 22 Single Executable Application (SEA) binaries for Linux, macOS, and Windows alongside a generated Homebrew formula and SHA-256 checksums, add `-V`/`--version` support, fall back to in-process worker execution when worker scripts are bundled, and document installation and publishing flows (#2845).
+- 1a9ab4b: Detect secrets and sensitive variable names placed behind client-exposed environment variable prefixes (`NEXT_PUBLIC_`, `VITE_`, `REACT_APP_`, `NUXT_PUBLIC_`, `PUBLIC_`, `EXPO_PUBLIC_`, `GATSBY_`, `VUE_APP_`, or custom prefixes configured in `.secureflow.json` via `rules.clientEnv.prefixes`) across `.env` files, framework configs, and source code (#2840).
+- 8d04421: feat(emergency-intake): add P0 advisory parser and affected-SBOM blast-radius matcher (#2869)
+- 04a55af: Add deterministic GraphQL security rules for Apollo Server, GraphQL Yoga, and `graphql-js` (`express-graphql` / `graphql-http`) to flag unguarded introspection in production and servers configured without query depth or complexity limits, with remediation guidance (#2838).
+- 893c438: Parse Jupyter Notebook (`.ipynb`) files to scan code cells, markdown cells, and `text/plain` / stream / error cell outputs for secrets with cell index and line attribution, while skipping image outputs and safely reporting malformed or oversized notebooks as skipped (#2833).
+- 6253c6c: feat(notifications): add Slack Block Kit and Discord Embed cross-repo severity-digest formatter wired into alert routing
+- 0f79027: Add PagerDuty (Events API v2) and Opsgenie Alert API v2 incident escalation destinations to Notification Settings with encrypted key storage, per-finding deduplication, sanitized payload links (never secret values or code snippets), retry/backoff on failures with audit logging, and automatic resolve/close on fixed or dismissed findings (#2841).
+- ccdc1ef: Add deterministic PII and privacy detectors (`SEC_PII_PAYMENT_CARD` with Luhn validation, `SEC_PII_AADHAAR` with Verhoeff validation, and `SEC_PII_US_SSN` with SSA format checks), ignoring well-known test numbers and obvious placeholder contexts, mapping findings to the `privacy` category with configurable severity, and supporting `.secureflow.json` configuration (`rules.pii`) (#2837).
+- 659b1c0: feat(rate-limit): add adaptive token-bucket burst controller with tenant isolation (#2870)
+- 7ab2633: feat(reports): add executive HTML/PDF security posture report builder with strict escaping (#2866)
+- f463735: Add RTL dashboard layout support (`dir="rtl"` derived from active locale), migrate physical left/right spacing and positioning utilities to CSS logical properties, keep code snippets and file paths strictly LTR, add Arabic (`ar`) reference translations, and add unit and Playwright RTL screenshot tests (#2844).
+- dff65f9: feat(scanner): add cross-pass finding deduplicator with configurable line-window and CWE equivalence clustering
+- 8ba53ad: feat(security): add per-request CSP nonce generator and strict security-headers builder wired into API error middleware
+- fa06053: Add Telegram Bot API as a chat alert destination with encrypted bot token and chat ID storage, sanitized alert formatting (severity, repository, pull request link, and rule name without secrets or code snippets), HTTP 429 retry/backoff handling, invalid credential error reporting, and a Settings UI test-message workflow (#2842).
+- 7e2c354: feat(ui): add interactive repository health-score breakdown and prioritized remediation-hint card
+- 2b827e7: feat(webhooks): add unified GitLab and Bitbucket PR webhook verifier and NormalizedScmPrEvent normalizer
+
 ## 3.32.0
 
 ### Minor Changes
