@@ -17,6 +17,11 @@ import { NodeSDK } from "@opentelemetry/sdk-node";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
+import {
+  correlateScanStageSpans,
+  type ScanSpanCorrelationReport,
+  type ScanStageSpanRecord,
+} from "./span-correlator";
 
 const w3cPropagator = new W3CTraceContextPropagator();
 
@@ -324,4 +329,15 @@ export async function shutdownTracing(): Promise<void> {
       isInitialized = false;
     }
   }
+}
+
+/**
+ * Correlates scan-pipeline child spans and evaluates p95/p99 stage latency
+ * budgets across recorded scan traces.
+ */
+export function analyzeScanStageTelemetry(
+  spans: readonly ScanStageSpanRecord[],
+  options?: { budgetsMs?: Record<string, number>; expectedStages?: readonly string[] },
+): ScanSpanCorrelationReport {
+  return correlateScanStageSpans(spans, options);
 }
