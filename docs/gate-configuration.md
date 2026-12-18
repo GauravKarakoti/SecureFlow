@@ -296,3 +296,5 @@ npx secureflow validate .secureflow.yml
 ```
 
 `secureflow validate` reports unknown keys, invalid severity levels, and malformed globs with exact file and line numbers, exiting non-zero when errors are detected.
+
+See [Framework-Aware Web Security Rules Reference](./framework-rules-reference.md) for rule IDs, supported stacks (JavaScript/TypeScript, Python, Java/Spring, Go), and per-rule `.secureflow.json` disable keys (`rules.openRedirect`, `rules.ssrf`, `rules.corsCookie`, `disabledRules`).

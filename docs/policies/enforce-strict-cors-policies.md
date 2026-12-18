@@ -32,3 +32,43 @@ app.use(
   }),
 );
 ```
+
+## Supported Languages & Frameworks
+
+CORS and cookie security rules (`SEC_CORS_WILDCARD_CREDENTIALS`, `SEC_CORS_ORIGIN_REFLECTION`, `SEC_COOKIE_MISSING_HTTPONLY`, `SEC_COOKIE_MISSING_SECURE`, `SEC_COOKIE_MISSING_SAMESITE`) apply across:
+
+- **JavaScript / TypeScript (Express / Node)** (`cors()`, `res.setHeader()`, `res.cookie()`, `session()`)
+- **Python (Flask / Django / FastAPI)** (`CORSMiddleware`, `CORS_ALLOW_ALL_ORIGINS`, `set_cookie()`)
+- **Java (Spring / Servlet)** (`CorsRegistry`, `@CrossOrigin`, `ResponseCookie`, `HttpServletResponse` headers, `Cookie`)
+- **Go (`net/http`, Gin, Echo, Fiber)** (`cors.Config`, `w.Header().Set()`, `http.SetCookie` / `&http.Cookie{}`, Gin `c.SetCookie()` + `c.SetSameSite()`, `fiber.Cookie`)
+
+### Java (Spring) Example
+
+```java
+registry.addMapping("/api/**")
+        .allowedOrigins("https://app.secureflow.dev")
+        .allowCredentials(true);
+
+ResponseCookie cookie = ResponseCookie.from("session", token)
+        .httpOnly(true)
+        .secure(true)
+        .sameSite("Lax")
+        .path("/")
+        .build();
+```
+
+### Go (`net/http` & Gin) Example
+
+```go
+http.SetCookie(w, &http.Cookie{
+	Name:     "session",
+	Value:    token,
+	Path:     "/",
+	HttpOnly: true,
+	Secure:   true,
+	SameSite: http.SameSiteLaxMode,
+})
+
+c.SetSameSite(http.SameSiteStrictMode)
+c.SetCookie("auth_token", token, 3600, "/", "", true, true)
+```
