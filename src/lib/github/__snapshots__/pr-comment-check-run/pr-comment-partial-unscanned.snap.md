@@ -24,3 +24,5 @@ Validate redirect targets against an allowlist of relative paths.
 
 ---
 
+
+📖 [Severity levels & PR blocking guide](https://secureflow-docs.netlify.app/severity-levels)

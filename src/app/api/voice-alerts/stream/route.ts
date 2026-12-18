@@ -16,7 +16,11 @@ import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { subscribeVoiceAlert } from "@/lib/voice-alert-events";
 import { checkRateLimitDetailed } from "@/lib/redis";
-import { TIERS, buildRateLimitHeaders, secondsUntilReset } from "@/lib/middleware/rate-limit";
+import {
+  TIERS,
+  attachRateLimitHeaders,
+  buildRateLimit429Headers,
+} from "@/lib/middleware/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -59,10 +63,7 @@ export async function GET(request: NextRequest) {
       },
       {
         status: 429,
-        headers: {
-          ...buildRateLimitHeaders(userLimit),
-          "Retry-After": String(secondsUntilReset(userLimit.resetAt)),
-        },
+        headers: buildRateLimit429Headers(userLimit),
       },
     );
   }
@@ -74,7 +75,7 @@ export async function GET(request: NextRequest) {
   });
 
   if (!user?.voiceAlertsEnabled) {
-    return new Response(null, { status: 204 });
+    return attachRateLimitHeaders(new Response(null, { status: 204 }), userLimit);
   }
 
   // 3. Build the SSE stream.
@@ -139,12 +140,15 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    },
-  });
+  return attachRateLimitHeaders(
+    new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      },
+    }),
+    userLimit,
+  );
 }

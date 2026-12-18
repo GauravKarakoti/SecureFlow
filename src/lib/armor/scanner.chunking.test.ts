@@ -11,8 +11,12 @@ import {
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_SCAN_CHUNK_CONCURRENCY,
+  MAX_SCAN_CHUNK_CONCURRENCY,
   dedupeScanFindings,
   estimateTextTokens,
+  resetSharedLlmRateLimitBudget,
+  SharedLlmRateLimitBudget,
+  FatalScanError,
   type FileChange,
 } from "./scanner";
 
@@ -51,7 +55,11 @@ describe("Diff chunking & size limits configuration", () => {
 
     expect(resolveScanChunkConcurrency(undefined)).toBe(DEFAULT_SCAN_CHUNK_CONCURRENCY);
     expect(resolveScanChunkConcurrency("4")).toBe(4);
-    expect(resolveScanChunkConcurrency("99")).toBe(10);
+    expect(resolveScanChunkConcurrency(5)).toBe(5);
+    expect(resolveScanChunkConcurrency(0)).toBe(DEFAULT_SCAN_CHUNK_CONCURRENCY);
+    expect(resolveScanChunkConcurrency(-3)).toBe(DEFAULT_SCAN_CHUNK_CONCURRENCY);
+    expect(resolveScanChunkConcurrency("99")).toBe(MAX_SCAN_CHUNK_CONCURRENCY);
+    expect(resolveScanChunkConcurrency(99)).toBe(MAX_SCAN_CHUNK_CONCURRENCY);
     expect(resolveScanChunkConcurrency("abc")).toBe(DEFAULT_SCAN_CHUNK_CONCURRENCY);
     expect(estimateTextTokens("abcdefgh")).toBe(2);
   });
@@ -61,6 +69,7 @@ describe("scanner.scanPullRequest chunking and skipped files", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    resetSharedLlmRateLimitBudget();
     mockCreate.mockResolvedValue({
       choices: [
         {
@@ -366,5 +375,156 @@ describe("scanner.scanPullRequest chunking and skipped files", () => {
     expect(merged).toHaveLength(1);
     expect(merged[0].severity).toBe("HIGH");
     expect(merged[0].remediation).toBe("Avoid eval()");
+  });
+
+  it("merges findings deterministically in input order even when chunks finish out of order (#2735)", async () => {
+    vi.stubEnv("DIFF_CHUNK_MAX_CHARS", "500");
+
+    const delaysByFile: Record<string, number> = {
+      "src/order-0.ts": 45,
+      "src/order-1.ts": 25,
+      "src/order-2.ts": 5,
+    };
+
+    mockCreate.mockImplementation(async (params: any) => {
+      const prompt = params.messages[1].content as string;
+      const matched = Object.keys(delaysByFile).find((name) => prompt.includes(name))!;
+      await new Promise((resolve) => setTimeout(resolve, delaysByFile[matched]));
+      return {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                findings: [
+                  {
+                    type: "Vulnerability",
+                    severity: "HIGH",
+                    description: `Finding for ${matched}`,
+                    fileLocation: matched,
+                    codeSnippet: "eval(userInput);",
+                    lineStart: 1,
+                    lineEnd: 1,
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+      };
+    });
+
+    const files: FileChange[] = ["src/order-0.ts", "src/order-1.ts", "src/order-2.ts"].map(
+      (filename) => ({
+        filename,
+        patch: `@@ -0,0 +1,4 @@\n+eval(userInput);\n${"+const pad = 'diff_padding_text_chunk_boundary';\n".repeat(4)}`,
+      }),
+    );
+
+    const findings = await scanner.scanPullRequest(files, [], [], [], "repo-1", undefined, {
+      concurrency: 3,
+    });
+
+    expect(findings.map((f) => f.fileLocation)).toEqual([
+      "src/order-0.ts",
+      "src/order-1.ts",
+      "src/order-2.ts",
+    ]);
+  });
+
+  it("slows the whole pool and shares one rate-limit budget across concurrent jobs instead of failing chunks (#2735)", async () => {
+    vi.stubEnv("DIFF_CHUNK_MAX_CHARS", "500");
+
+    const sharedBudget = new SharedLlmRateLimitBudget({ initialSpacingMs: 35, maxSpacingMs: 120 });
+    let hit429Once = false;
+    const callTimestamps: number[] = [];
+
+    mockCreate.mockImplementation(async (params: any) => {
+      const prompt = params.messages[1].content as string;
+      callTimestamps.push(Date.now());
+
+      if (!hit429Once && prompt.includes("src/job-a-0.ts")) {
+        hit429Once = true;
+        throw Object.assign(new Error("Rate limit exceeded"), {
+          status: 429,
+          headers: { "retry-after-ms": "60" },
+        });
+      }
+
+      const fileMatch = prompt.match(/src\/job-[ab]-\d\.ts/)?.[0] ?? "src/unknown.ts";
+      return {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                findings: [
+                  {
+                    type: "Vulnerability",
+                    severity: "MEDIUM",
+                    description: `Checked ${fileMatch}`,
+                    fileLocation: fileMatch,
+                    codeSnippet: "runUnsafe();",
+                    lineStart: 1,
+                    lineEnd: 1,
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+      };
+    });
+
+    const makeFile = (filename: string): FileChange => ({
+      filename,
+      patch: `@@ -0,0 +1,4 @@\n+runUnsafe();\n${"+const pad = 'diff_padding_text_chunk_boundary';\n".repeat(4)}`,
+    });
+
+    const jobAFiles = [makeFile("src/job-a-0.ts"), makeFile("src/job-a-1.ts")];
+    const jobBFiles = [makeFile("src/job-b-0.ts"), makeFile("src/job-b-1.ts")];
+
+    const [jobAFindings, jobBFindings] = await Promise.all([
+      scanner.scanPullRequest(jobAFiles, [], [], [], "repo-a", undefined, {
+        concurrency: 2,
+        rateLimitBudget: sharedBudget,
+      }),
+      scanner.scanPullRequest(jobBFiles, [], [], [], "repo-b", undefined, {
+        concurrency: 2,
+        rateLimitBudget: sharedBudget,
+      }),
+    ]);
+
+    expect(hit429Once).toBe(true);
+    expect(sharedBudget.getSnapshot().rateLimitHits).toBe(1);
+    expect(jobAFindings.map((f) => f.fileLocation)).toEqual(["src/job-a-0.ts", "src/job-a-1.ts"]);
+    expect(jobBFindings.map((f) => f.fileLocation)).toEqual(["src/job-b-0.ts", "src/job-b-1.ts"]);
+    expect(scanner.lastSkippedFiles).toEqual([]);
+    expect(callTimestamps.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("stops remaining queued chunks early on a fatal LLM error (#2735)", async () => {
+    vi.stubEnv("DIFF_CHUNK_MAX_CHARS", "500");
+
+    let callsStarted = 0;
+    mockCreate.mockImplementation(async () => {
+      callsStarted += 1;
+      if (callsStarted === 1) {
+        throw new FatalScanError("Invalid API key configured", { status: 401 });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return { choices: [{ message: { content: JSON.stringify({ findings: [] }) } }] };
+    });
+
+    const patch = "+const line = 'padding_value_to_trigger_chunk_split';\n".repeat(4);
+    const files: FileChange[] = Array.from({ length: 6 }, (_, i) => ({
+      filename: `src/fatal-${i}.ts`,
+      patch: `@@ -0,0 +1,4 @@\n${patch}`,
+    }));
+
+    await expect(
+      scanner.scanPullRequest(files, [], [], [], "repo-fatal", undefined, { concurrency: 2 }),
+    ).rejects.toThrow("Invalid API key configured");
+
+    // Pool size is 2 over 6 chunks: at most 2 chunks could start before the fatal abort stops the rest.
+    expect(callsStarted).toBeLessThanOrEqual(2);
   });
 });

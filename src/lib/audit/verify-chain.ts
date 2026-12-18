@@ -227,6 +227,12 @@ export async function verifyFullAuditChain(
   }
 }
 
+import {
+  signMerkleCheckpoint,
+  verifySignedMerkleCheckpoint,
+  type SignedMerkleCheckpoint,
+} from "./merkle-checkpoint-signer";
+
 /**
  * Export a portable Merkle inclusion proof bundle for a verified audit event.
  */
@@ -238,8 +244,29 @@ export function exportAuditEventMerkleProof(
 }
 
 /**
+ * Sign a Merkle checkpoint over a batch of verified audit events (#2814).
+ */
+export function exportSignedAuditCheckpoint(
+  events: readonly AuditProofEventInput[],
+  signingSecret: string,
+  keyId?: string,
+): SignedMerkleCheckpoint {
+  return signMerkleCheckpoint({ events, signingSecret, keyId });
+}
+
+/**
  * Offline verification wrapper for a portable Merkle inclusion proof bundle.
  */
-export function verifyAuditEventMerkleProof(bundle: PortableAuditProofBundle) {
+export function verifyAuditEventMerkleProof(
+  bundle: PortableAuditProofBundle,
+  checkpointAuth?: { checkpoint: SignedMerkleCheckpoint; signingSecret: string },
+) {
+  if (checkpointAuth) {
+    return verifySignedMerkleCheckpoint({
+      checkpoint: checkpointAuth.checkpoint,
+      signingSecret: checkpointAuth.signingSecret,
+      bundle,
+    });
+  }
   return verifyPortableAuditProofBundle(bundle);
 }

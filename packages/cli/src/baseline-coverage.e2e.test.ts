@@ -61,4 +61,76 @@ describe("baseline CLI scan coverage", () => {
     expect(run(cwd, ["update"]).status).toBe(1);
     expect(fs.readFileSync(target, "utf8")).toBe(original);
   });
+
+  it("creates fingerprint-only baseline without code/secrets, exits non-zero only on new findings, and reports fixed stale entries (#2649)", () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "sf-baseline-e2e-2649-"));
+    temporary.push(cwd);
+
+    const legacySecret = ["ghp", "legacyTokenValue1234567890abcdef"].join("_");
+    const legacyCodeA = `const tokenA = "${legacySecret}";\nconsole.log("Token:", process.env.SECRET_A);\n`;
+    const legacyCodeB = `console.log("SecretB:", process.env.SECRET_B);\n`;
+
+    fs.writeFileSync(path.join(cwd, "legacy-a.js"), legacyCodeA);
+    fs.writeFileSync(path.join(cwd, "legacy-b.js"), legacyCodeB);
+
+    // 1. Create custom baseline file
+    const createRes = run(cwd, ["create", "custom-baseline.json"]);
+    expect(createRes.status).toBe(0);
+
+    const baselinePath = path.join(cwd, "custom-baseline.json");
+    const rawJson = fs.readFileSync(baselinePath, "utf8");
+    const parsed = JSON.parse(rawJson);
+    expect(parsed.violations.length).toBeGreaterThanOrEqual(2);
+
+    // Must never leak raw code snippets or secret values
+    expect(rawJson).not.toContain(legacySecret);
+    expect(rawJson).not.toContain("const tokenA");
+    expect(rawJson).not.toContain("SECRET_A");
+    expect(rawJson).not.toContain('"snippet"');
+
+    // 2. Apply baseline with no new findings -> exit code 0
+    const scanExisting = spawnSync(
+      process.execPath,
+      [cli, ".", "--baseline", "custom-baseline.json", "--local"],
+      {
+        cwd,
+        encoding: "utf8",
+        timeout: 30000,
+        env: { ...process.env, CI: "true", NO_COLOR: "1" },
+      },
+    );
+    expect(scanExisting.status).toBe(0);
+    expect(scanExisting.stdout).toContain("0 new");
+
+    // 3. Introduce a new violation missing from baseline -> fails exit code 1
+    fs.writeFileSync(path.join(cwd, "new-file.js"), "console.log(process.env.NEW_SECRET_TOKEN);\n");
+    const scanNew = spawnSync(
+      process.execPath,
+      [cli, ".", "--baseline", "custom-baseline.json", "--local"],
+      {
+        cwd,
+        encoding: "utf8",
+        timeout: 30000,
+        env: { ...process.env, CI: "true", NO_COLOR: "1" },
+      },
+    );
+    expect(scanNew.status).toBe(1);
+
+    // 4. Remove new violation and fix legacy-b.js -> exit code 0 and fixed findings summary reported
+    fs.unlinkSync(path.join(cwd, "new-file.js"));
+    fs.writeFileSync(path.join(cwd, "legacy-b.js"), 'console.log("safe now");\n');
+    const scanFixed = spawnSync(
+      process.execPath,
+      [cli, ".", "--baseline", "custom-baseline.json", "--local"],
+      {
+        cwd,
+        encoding: "utf8",
+        timeout: 30000,
+        env: { ...process.env, CI: "true", NO_COLOR: "1" },
+      },
+    );
+    expect(scanFixed.status).toBe(0);
+    expect(scanFixed.stdout).toMatch(/Fixed findings: 1 baselined finding\(s\) disappeared/i);
+    expect(scanFixed.stdout).toContain("legacy-b.js");
+  }, 30000);
 });

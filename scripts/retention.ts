@@ -35,6 +35,7 @@ function usage(): string {
     "  --days=<n>                 Retention period in days (overrides default/env windows).",
     `  --only=<target>            Restrict to one target. Repeatable. One of: ${targets}`,
     "  --batch-size=<n>           Rows per statement (default 500).",
+    "  --archive-dir=<dir>        Write masked .jsonl.gz archives of findings and audit logs before deletion.",
     "  --help, -h                 Show this message.",
     "",
     "Retention windows are read from the environment (or DATA_RETENTION_DAYS):",
@@ -90,6 +91,15 @@ export function parseArgs(argv: string[]): PurgeOptions & { help: boolean } {
         throw new Error(`--batch-size must be a whole number between 1 and 10000, got "${arg}".`);
       }
       options.batchSize = value;
+      continue;
+    }
+
+    if (arg.startsWith("--archive-dir=")) {
+      const value = arg.slice("--archive-dir=".length).trim();
+      if (!value) {
+        throw new Error(`--archive-dir requires a non-empty directory path, got "${arg}".`);
+      }
+      options.archiveDir = value;
       continue;
     }
 
