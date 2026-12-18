@@ -1,4 +1,10 @@
 import { redis } from "@/lib/redis";
+import {
+  enforceConcurrentSessionCap,
+  evaluateSessionAnomaly,
+  type ActiveSessionRecord,
+  type SessionFingerprint,
+} from "./session-anomaly-guard";
 
 const REVOKED_USER_KEY_PREFIX = "secureflow:revoked-user:";
 const REVOKED_USER_TTL_SECONDS = 365 * 24 * 60 * 60; // Matches 1-year JWT maxAge
@@ -54,4 +60,44 @@ export async function isUserSessionRevoked(userId: string): Promise<boolean> {
  */
 export function _clearRevokedUsersForTest(): void {
   localRevokedUsers.clear();
+}
+
+/**
+ * Validates a session against revocation, device-fingerprint drift, and
+ * concurrent-session caps (#2815).
+ */
+export async function validateSessionWithAnomalyGuard(input: {
+  userId: string;
+  baseline?: SessionFingerprint;
+  current?: SessionFingerprint;
+  activeSessions?: readonly ActiveSessionRecord[];
+  maxConcurrentSessions?: number;
+}): Promise<{
+  allowed: boolean;
+  reason: "REVOKED" | "ANOMALY_REVOKED" | null;
+  evictedSessionIds: string[];
+}> {
+  if (await isUserSessionRevoked(input.userId)) {
+    return { allowed: false, reason: "REVOKED", evictedSessionIds: [] };
+  }
+
+  if (input.baseline && input.current) {
+    const anomaly = evaluateSessionAnomaly({
+      baseline: input.baseline,
+      current: input.current,
+    });
+    if (anomaly.anomalous) {
+      await markUserSessionRevoked(input.userId);
+      return { allowed: false, reason: "ANOMALY_REVOKED", evictedSessionIds: [] };
+    }
+  }
+
+  const evictedSessionIds = input.activeSessions
+    ? enforceConcurrentSessionCap(
+        input.activeSessions,
+        input.maxConcurrentSessions,
+      ).evicted.map((s) => s.sessionId)
+    : [];
+
+  return { allowed: true, reason: null, evictedSessionIds };
 }

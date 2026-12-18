@@ -5,6 +5,7 @@ import {
   isConfidenceAtLeast,
   filterFindingsByConfidence,
   confidenceRank,
+  confidenceSchema,
   DEFAULT_CONFIDENCE,
 } from "./confidence";
 
@@ -114,6 +115,22 @@ describe("Confidence parsing and normalization (#1924)", () => {
       const result = filterFindingsByConfidence(findings, "LOW");
       expect(result.visible.map((f) => f.id)).toEqual(["1", "2", "3", "4"]);
       expect(result.hiddenCount).toBe(0);
+    });
+  });
+
+  describe("confidenceSchema (#2656)", () => {
+    it("accepts canonical and aliased confidence levels case-insensitively", () => {
+      expect(confidenceSchema.parse("HIGH")).toBe("HIGH");
+      expect(confidenceSchema.parse("medium")).toBe("MEDIUM");
+      expect(confidenceSchema.parse("lo")).toBe("LOW");
+    });
+
+    it("falls back any invalid or missing value to MEDIUM", () => {
+      expect(confidenceSchema.parse("CERTAIN")).toBe("MEDIUM");
+      expect(confidenceSchema.parse("")).toBe("MEDIUM");
+      expect(confidenceSchema.parse(undefined)).toBe("MEDIUM");
+      expect(confidenceSchema.parse(null)).toBe("MEDIUM");
+      expect(confidenceSchema.parse(99)).toBe("MEDIUM");
     });
   });
 });

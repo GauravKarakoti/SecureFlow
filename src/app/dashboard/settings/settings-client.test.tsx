@@ -15,6 +15,7 @@ const {
   updateRepositoryPublicBadgeMock,
   updateWeeklyDigestPreferenceMock,
   updateRepositoryScanSkipSettingsMock,
+  updateRepositoryCommentOnCleanMock,
   updatePrCommentFormatMock,
   updateTimezonePreferenceMock,
 } = vi.hoisted(() => ({
@@ -27,6 +28,7 @@ const {
   updateRepositoryPublicBadgeMock: vi.fn(),
   updateWeeklyDigestPreferenceMock: vi.fn(),
   updateRepositoryScanSkipSettingsMock: vi.fn(),
+  updateRepositoryCommentOnCleanMock: vi.fn(),
   updatePrCommentFormatMock: vi.fn(),
   updateTimezonePreferenceMock: vi.fn(),
 }));
@@ -49,6 +51,7 @@ vi.mock("@/lib/actions/settings", () => ({
   updateRepositoryCodeScanning: vi.fn(),
   updateRepositoryPresets: vi.fn(),
   updateRepositoryScanSkipSettings: updateRepositoryScanSkipSettingsMock,
+  updateRepositoryCommentOnClean: updateRepositoryCommentOnCleanMock,
   updatePrCommentFormat: updatePrCommentFormatMock,
   updateTimezonePreference: updateTimezonePreferenceMock,
 }));
@@ -434,6 +437,20 @@ describe("SettingsClient component (#1333)", () => {
         skipLabelEnabled: false,
       });
       expect(toastSuccessMock).toHaveBeenCalledWith("Label-based PR skipping disabled.");
+    });
+
+    updateRepositoryCommentOnCleanMock.mockResolvedValueOnce({
+      success: true,
+      commentOnClean: false,
+    });
+    const commentOnCleanToggle = screen.getByLabelText("Comment on clean scans for acme/skip-repo");
+    fireEvent.click(commentOnCleanToggle);
+
+    await waitFor(() => {
+      expect(updateRepositoryCommentOnCleanMock).toHaveBeenCalledWith("repo-skip", false);
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Clean scan PR comments disabled (Check Run only).",
+      );
     });
   });
 

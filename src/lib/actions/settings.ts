@@ -368,6 +368,9 @@ export interface RepoBadgeSetting {
   skipDrafts?: boolean | null;
   skipLabelEnabled?: boolean;
   skipLabel?: string;
+  commentOnClean?: boolean | null;
+  statusLabelsEnabled?: boolean;
+  requestChangesOnCritical?: boolean;
   effectiveSettings?: EffectiveResolvedSettings;
 }
 
@@ -395,6 +398,9 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
         skipDrafts: true,
         skipLabelEnabled: true,
         skipLabel: true,
+        commentOnClean: true,
+        statusLabelsEnabled: true,
+        requestChangesOnCritical: true,
         pullRequests: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -430,6 +436,9 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipDrafts?: boolean | null;
       skipLabelEnabled?: boolean;
       skipLabel?: string;
+      commentOnClean?: boolean | null;
+      statusLabelsEnabled?: boolean;
+      requestChangesOnCritical?: boolean;
       pullRequests: Array<{
         status: string;
         scanResults?: Array<{ gateConfig?: any }>;
@@ -441,7 +450,15 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipDrafts: repo.skipDrafts ?? null,
       skipLabelEnabled: repo.skipLabelEnabled ?? true,
       skipLabel: repo.skipLabel ?? DEFAULT_SKIP_LABEL,
+      commentOnClean: repo.commentOnClean ?? null,
     });
+
+    const effectiveCommentOnClean =
+      typeof repo.commentOnClean === "boolean"
+        ? repo.commentOnClean
+        : typeof latestGateConfig?.commentOnClean === "boolean"
+          ? latestGateConfig.commentOnClean
+          : true;
 
     return {
       id: repo.id,
@@ -460,6 +477,9 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       skipDrafts: repo.skipDrafts ?? null,
       skipLabelEnabled: repo.skipLabelEnabled ?? true,
       skipLabel: repo.skipLabel || DEFAULT_SKIP_LABEL,
+      commentOnClean: effectiveCommentOnClean,
+      statusLabelsEnabled: repo.statusLabelsEnabled ?? false,
+      requestChangesOnCritical: repo.requestChangesOnCritical ?? false,
       effectiveSettings,
     };
   });
@@ -524,6 +544,53 @@ export async function updateRepositoryCodeScanning(
 
   revalidatePath("/dashboard/settings");
   return { success: true };
+}
+
+/**
+ * Enable or disable opt-in PR review blocking (`REQUEST_CHANGES` on CRITICAL findings, #2728).
+ */
+export async function updateRepositoryRequestChangesOnCritical(
+  repositoryId: string,
+  enabled: boolean,
+): Promise<{ success: boolean; requestChangesOnCritical?: boolean; error?: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: { id: true, fullName: true },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const nextValue = Boolean(enabled);
+  await prisma.repository.update({
+    where: { id: repositoryId },
+    data: { requestChangesOnCritical: nextValue } as any,
+  });
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_REQUEST_CHANGES_CRITICAL_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: { repositoryId, requestChangesOnCritical: nextValue },
+      }),
+    });
+  } catch {
+    // Non-fatal
+  }
+
+  revalidatePath("/dashboard/settings");
+  return { success: true, requestChangesOnCritical: nextValue };
 }
 
 /**
@@ -689,6 +756,116 @@ export async function updateRepositoryScanSkipSettings(
     skipLabel: updated.skipLabel,
   };
 }
+
+/**
+ * Updates whether clean scans (zero findings) post a PR summary comment (#2721).
+ */
+export async function updateRepositoryCommentOnClean(
+  repositoryId: string,
+  commentOnClean: boolean | null,
+): Promise<{
+  success: boolean;
+  commentOnClean?: boolean | null;
+  error?: string;
+}> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: {
+      id: true,
+      fullName: true,
+    },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const nextValue = commentOnClean === null ? null : Boolean(commentOnClean);
+  const updated = (await prisma.repository.update({
+    where: { id: repositoryId },
+    data: { commentOnClean: nextValue },
+    select: { commentOnClean: true },
+  })) as { commentOnClean: boolean | null };
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_CLEAN_COMMENT_SETTING_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: {
+          repositoryId,
+          commentOnClean: updated.commentOnClean,
+        },
+      }),
+    });
+  } catch (err) {
+    console.warn("[Settings] Audit log recording failed for commentOnClean update:", err);
+  }
+
+  revalidatePath("/dashboard/settings");
+  return {
+    success: true,
+    commentOnClean: updated.commentOnClean,
+  };
+}
+
+/**
+ * Enable or disable automatic PR status labels (`secureflow: blocked`, `secureflow: warnings`,
+ * `secureflow: clean`) for a specific repository (#2727). Off by default.
+ */
+export async function updateRepositoryStatusLabels(
+  repositoryId: string,
+  enabled: boolean,
+): Promise<{ success: boolean; statusLabelsEnabled?: boolean; error?: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: { id: true, fullName: true },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const nextValue = Boolean(enabled);
+  await prisma.repository.update({
+    where: { id: repositoryId },
+    data: { statusLabelsEnabled: nextValue },
+  });
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_STATUS_LABELS_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: { repositoryId, statusLabelsEnabled: nextValue },
+      }),
+    });
+  } catch (err) {
+    console.warn("[Settings] Audit log recording failed for status labels update:", err);
+  }
+
+  revalidatePath("/dashboard/settings");
+  return { success: true, statusLabelsEnabled: nextValue };
+}
+
 
 export async function getWeeklyDigestPreference(): Promise<boolean> {
   const session = await auth();

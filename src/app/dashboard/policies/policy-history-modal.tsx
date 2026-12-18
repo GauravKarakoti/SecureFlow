@@ -181,7 +181,7 @@ export function PolicyHistoryModal({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 flex-1 min-h-0 pt-3">
             {/* Version List Sidebar */}
-            <div className="space-y-2 overflow-y-auto max-h-[50vh] pr-1 border-b md:border-b-0 md:border-r border-white/10 pb-4 md:pb-0">
+            <div className="space-y-2 overflow-y-auto max-h-[50vh] pe-1 border-b md:border-b-0 md:border-e border-white/10 pb-4 md:pb-0">
               <div className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
                 Versions ({versions.length})
               </div>
@@ -364,7 +364,7 @@ export function PolicyHistoryModal({
                     {diffLines.length === 0 || diffLines.every((l) => l.type === "unchanged") ? (
                       <div className="text-zinc-500 italic text-xs">No text differences found.</div>
                     ) : (
-                      <div className="font-mono text-[11px] space-y-0.5">
+                      <div dir="ltr" className="font-mono text-[11px] space-y-0.5 text-left">
                         {diffLines.map((line, idx) => (
                           <div
                             key={idx}
@@ -376,7 +376,7 @@ export function PolicyHistoryModal({
                                   : "text-zinc-500"
                             }`}
                           >
-                            <span className="select-none mr-2 font-bold">
+                            <span className="select-none me-2 font-bold">
                               {line.type === "added" ? "+" : line.type === "removed" ? "-" : " "}
                             </span>
                             {line.content || " "}

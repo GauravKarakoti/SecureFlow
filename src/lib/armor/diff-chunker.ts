@@ -253,29 +253,72 @@ export function packFileBlocksIntoChunks(
   return chunks;
 }
 
+export interface RunWithConcurrencyOptions {
+  /** Optional external abort signal to cancel pending/in-flight work early. */
+  signal?: AbortSignal;
+}
+
 /**
  * Executes async tasks with a strict concurrency cap, preserving input index order
- * in the returned result array.
+ * in the returned result array and aborting remaining queued work early if a task throws.
  */
 export async function runWithConcurrency<T>(
-  tasks: ReadonlyArray<() => Promise<T>>,
+  tasks: ReadonlyArray<(signal: AbortSignal) => Promise<T>>,
   concurrency: number,
+  options?: RunWithConcurrencyOptions,
 ): Promise<T[]> {
   if (tasks.length === 0) return [];
   const limit = Math.max(1, Math.floor(concurrency));
   const results = new Array<T>(tasks.length);
+  const controller = new AbortController();
   let nextIndex = 0;
+  let stopped = false;
+  let firstError: unknown = null;
+
+  const externalSignal = options?.signal;
+  const onExternalAbort = () => {
+    stopped = true;
+    firstError ??= externalSignal?.reason ?? new Error("Operation aborted");
+    controller.abort(firstError);
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      onExternalAbort();
+      throw firstError;
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
 
   async function worker() {
     for (;;) {
+      if (stopped || controller.signal.aborted) return;
       const idx = nextIndex++;
       if (idx >= tasks.length) return;
-      results[idx] = await tasks[idx]();
+      try {
+        results[idx] = await tasks[idx](controller.signal);
+      } catch (err) {
+        if (!stopped) {
+          stopped = true;
+          firstError = err;
+          controller.abort(err);
+        }
+        return;
+      }
     }
   }
 
-  const workerCount = Math.min(limit, tasks.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  try {
+    const workerCount = Math.min(limit, tasks.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  } finally {
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+  }
+
+  if (stopped && firstError !== null) {
+    throw firstError;
+  }
+
   return results;
 }
 

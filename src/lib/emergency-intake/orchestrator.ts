@@ -7,6 +7,13 @@ import { EmergencyIntakeInputSchema } from "./schemas";
 import { LifeSavingActionSchema, LifeSavingActionValidationError } from "./schemas";
 import { buildEmergencyIntakeSystemPrompt, buildEmergencyIntakeUserPrompt } from "./prompts";
 import { applyConfidenceThreshold } from "./confidence";
+import {
+  matchAdvisoryBlastRadius,
+  parseP0AdvisoryPayload,
+  type BlastRadiusImpact,
+  type EmergencyAdvisory,
+  type RepoSbomSnapshot,
+} from "./advisory-matcher";
 
 type GroqMessageContentPart =
   | { type: "text"; text: string }
@@ -182,4 +189,19 @@ export async function runEmergencyIntakePipeline(
 
   // 5. Validate the structured output, then apply the confidence threshold
   return applyConfidenceThreshold(validateLifeSavingAction(rawOutput));
+}
+
+/**
+ * Parses an incoming P0 CVE/GHSA advisory and evaluates affected-repository blast radius (#2869).
+ */
+export function evaluateEmergencyAdvisoryBlastRadius(
+  rawAdvisory: unknown,
+  snapshots: readonly RepoSbomSnapshot[],
+): { advisory: EmergencyAdvisory; impacts: BlastRadiusImpact[] } | null {
+  const advisory = parseP0AdvisoryPayload(rawAdvisory);
+  if (!advisory) return null;
+  return {
+    advisory,
+    impacts: matchAdvisoryBlastRadius(advisory, snapshots),
+  };
 }

@@ -1,6 +1,10 @@
 import { Worker, Job, DelayedError } from "bullmq";
 import { withSpan, extractTraceContext, type Context } from "@/lib/tracing";
+import { attachScanCacheMetadata } from "@/lib/scans/cache-status";
 import {
+  SCAN_CHECK_NAME,
+  buildCheckRunDetailsUrl,
+  buildScanCheckRunOutput,
   postScanCheckRun,
   postScanErrorCheckRun,
   postScanCancelledCheckRun,
@@ -42,7 +46,9 @@ import {
 import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/github/throttling";
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
+import { buildInlineSuppressionAuditMetadata } from "@/lib/armor/inline-suppression";
 import { processScanJob } from "@/lib/scanner/scanEngine";
+import { formatLongLineSkipNotice, type LongLineSummary } from "@/lib/scanner/long-line-guard";
 import { applyYamlBlockingSeverity, formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import {
   assertLatestPullRequestHead,
@@ -56,16 +62,25 @@ import {
   isPullRequestArchived,
   isPullRequestArchivedSync,
 } from "@/lib/github/pull-request-archive";
+import { syncPullRequestStatusLabels } from "@/lib/github/pull-request-labels";
 import { isMergedPayload } from "@/lib/github/pull-request-facts";
 import type { ScanJobData } from "@/lib/queue/scanQueue";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { iq } from "@/lib/armor/iq";
+import { confidenceSchema, DEFAULT_CONFIDENCE } from "@/lib/confidence";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
   isAuthorSkipped,
   findMatchingSkipLabel,
+  resolveCommentOnClean,
+  resolveStatusLabelsConfig,
+  resolvePullRequestReviewConfig,
 } from "@/lib/scanner/gate-config";
+import {
+  syncPullRequestReview,
+  shouldRequestChangesForScan,
+} from "@/lib/github/pull-request-review";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
 import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
 import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
@@ -127,6 +142,7 @@ import {
   parseIssueCommentRescanPayload,
 } from "@/lib/github/rescan-command";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
+import { resolveFindingCategories } from "@/lib/owasp";
 import { encryptFinding } from "@/lib/security/finding-encryption";
 import { severityBadge, toStoredSeverity, totalRiskScore } from "@/lib/severity";
 import {
@@ -140,6 +156,7 @@ import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
 import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
+import { dispatchIncidentAlerts, resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 import { publishVoiceAlert } from "@/lib/voice-alert-events";
 import { publishScanStatusEvent } from "@/lib/scan-status-events";
 import {
@@ -842,6 +859,8 @@ export async function runPullRequestScan({
           checkRunId: inFlightScan.checkRunId,
           reason,
           conclusion: "neutral",
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
         });
       } catch (err: any) {
         log.error("[Worker] Failed to post cancelled check run during shutdown:", {
@@ -864,6 +883,8 @@ export async function runPullRequestScan({
           headSha: pullRequest.head?.sha,
           checkRunId: inFlightScan.checkRunId,
           reason,
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
         });
       } catch (err: any) {
         log.error("[Worker] Failed to post failed check run during shutdown timeout:", {
@@ -949,6 +970,19 @@ export async function runPullRequestScan({
           data: identity,
         });
       }
+      if (!dbPrId && pullRequest?.id != null) {
+        try {
+          const existingPr = await (prisma as any)?.pullRequest?.findUnique?.({
+            where: { githubId: BigInt(pullRequest.id) },
+            select: { id: true },
+          });
+          if (existingPr?.id) {
+            dbPrId = existingPr.id;
+          }
+        } catch {
+          // Non-fatal lookup; dbPrId will be populated after upsert below
+        }
+      }
     }
 
     if (dbRepo && !dbRepo.isActive) {
@@ -982,6 +1016,8 @@ export async function runPullRequestScan({
             repo: repository.name,
             headSha: pullRequest.head?.sha,
             checkRunId: activeCheckRunId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
             onCheckRunId: (id) => {
               activeCheckRunId = id;
               inFlightScan.checkRunId = id;
@@ -1017,6 +1053,7 @@ export async function runPullRequestScan({
             skipLabelEnabled:
               (dbRepo as { skipLabelEnabled?: boolean | null }).skipLabelEnabled ?? null,
             skipLabel: (dbRepo as { skipLabel?: string | null }).skipLabel ?? null,
+            commentOnClean: (dbRepo as { commentOnClean?: boolean | null }).commentOnClean ?? null,
           }
         : null;
 
@@ -1028,6 +1065,8 @@ export async function runPullRequestScan({
             gateBlockOn: instRecord.gateBlockOn,
             gateReviewOn: instRecord.gateReviewOn,
             minCommentConfidence: instRecord.minCommentConfidence,
+            minBlockingConfidence: instRecord.minBlockingConfidence,
+            filterBlocking: instRecord.filterBlocking,
             includeDefaults: instRecord.includeDefaults,
             skipDrafts: instRecord.skipDrafts,
             skipAuthors: instRecord.skipAuthors,
@@ -1041,6 +1080,8 @@ export async function runPullRequestScan({
     } catch {
       // Safe fallback if installation settings cannot be loaded
     }
+
+    const commentOnClean = resolveCommentOnClean(gateConfig);
 
     const isDraft = pullRequest?.draft === true;
     const authorLogin = pullRequest?.user?.login;
@@ -1076,6 +1117,8 @@ export async function runPullRequestScan({
           headSha: pullRequest.head?.sha,
           reason: skipReason,
           checkRunId: inFlightScan.checkRunId,
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
         });
       } catch (checkErr) {
         log.warn(`[Worker] Failed to post skipped check run:`, checkErr);
@@ -1203,6 +1246,8 @@ export async function runPullRequestScan({
               headSha: pullRequest.head?.sha,
               reason: budgetNotice,
               checkRunId: inFlightScan.checkRunId,
+              repositoryId: dbRepoId,
+              pullRequestId: dbPrId,
             });
           } catch (checkErr) {
             log.warn(`[Worker] Failed to post paused check run:`, checkErr);
@@ -1360,6 +1405,8 @@ export async function runPullRequestScan({
             unscannedFiles: pullRequestFilesResult.unscannedFiles,
             findings: [],
             checkRunId: activeCheckRunId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
           });
           const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;
           if (returnedRunId && typeof returnedRunId === "number") {
@@ -1383,6 +1430,7 @@ export async function runPullRequestScan({
         repo: repository.name,
         issueNumber: pullRequest.number,
         body: emptyBody,
+        ...(commentOnClean ? {} : { onlyIfExists: true }),
       });
 
       if (userId) {
@@ -1425,6 +1473,50 @@ export async function runPullRequestScan({
           },
         });
         dbPrId = dbPr.id;
+        if (
+          activeCheckRunId &&
+          typeof octokit?.rest?.checks?.update === "function" &&
+          typeof buildCheckRunDetailsUrl === "function" &&
+          typeof buildScanCheckRunOutput === "function"
+        ) {
+          const prDetailsUrl = buildCheckRunDetailsUrl({
+            pullRequestId: dbPr.id,
+            repositoryId: dbRepo.id,
+          });
+          if (prDetailsUrl) {
+            try {
+              const builtWithUrl = buildScanCheckRunOutput({
+                decision: "PASS",
+                findingsCount: 0,
+                fileCount: 0,
+                emptyReason: zeroReason,
+                notice: combinedNotice,
+                isPartial:
+                  pullRequestFilesResult.truncated ||
+                  (pullRequestFilesResult.unscannedFiles?.length ?? 0) > 0,
+                unscannedFiles: pullRequestFilesResult.unscannedFiles,
+                findings: [],
+                detailsUrl: prDetailsUrl,
+              });
+              await octokit.rest.checks.update({
+                owner: repository.owner.login,
+                repo: repository.name,
+                check_run_id: activeCheckRunId,
+                name: SCAN_CHECK_NAME,
+                head_sha: pullRequest.head?.sha,
+                status: "completed",
+                conclusion: builtWithUrl.conclusion,
+                details_url: prDetailsUrl,
+                output: {
+                  title: builtWithUrl.title,
+                  summary: builtWithUrl.summary,
+                },
+              });
+            } catch {
+              // Non-fatal; Check Run verdict already posted
+            }
+          }
+        }
       }
 
       if (userId) {
@@ -1459,12 +1551,14 @@ export async function runPullRequestScan({
 
     await assertLatestHead();
 
-    const pendingComment = await upsertSecureFlowComment(octokit, {
-      owner: repository.owner.login,
-      repo: repository.name,
-      issueNumber: pullRequest.number,
-      body: pendingBody,
-    });
+    const pendingComment = commentOnClean
+      ? await upsertSecureFlowComment(octokit, {
+          owner: repository.owner.login,
+          repo: repository.name,
+          issueNumber: pullRequest.number,
+          body: pendingBody,
+        })
+      : null;
 
     log.info(`[DEBUG] Passing ${sanitize(activePolicies.length)} active policies to scanEngine.`);
     const scanJobData: ScanJobData = {
@@ -1690,6 +1784,10 @@ export async function runPullRequestScan({
             deliveryId,
             findingsCount: activeFindings.length,
             suppressedCount: findings.length - activeFindings.length,
+            ...buildInlineSuppressionAuditMetadata({
+              suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings ?? [],
+              rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions ?? [],
+            }),
             reusedFromCache: scanResult.reusedFromCache ?? false,
             cacheHit: scanResult.reusedFromCache ?? false,
             cacheStatus: scanResult.reusedFromCache ? "reused from cache" : "fresh scan",
@@ -1704,13 +1802,17 @@ export async function runPullRequestScan({
     }
 
     const gateSummary = formatGateSummaryLine(gateConfig);
+    const cacheNotice = scanResult.reusedFromCache
+      ? "♻️ Cached scan result reused (identical diff and active policy set)."
+      : undefined;
     const yamlWarningNotice =
       scanResult.yamlConfigErrors && scanResult.yamlConfigErrors.length > 0
         ? "⚠️ Invalid `.secureflow.yml` configuration on the base branch; fell back to dashboard policies."
         : undefined;
     const combinedNotice =
-      [gateSummary, yamlWarningNotice, budgetNotice, coverageNotice].filter(Boolean).join("\n\n") ||
-      undefined;
+      [gateSummary, cacheNotice, yamlWarningNotice, budgetNotice, coverageNotice]
+        .filter(Boolean)
+        .join("\n\n") || undefined;
     const analyzedFilesCount = scanResult.scannedFiles ?? fileChanges.length;
     const zeroReason =
       scanResult.zeroScanReason ||
@@ -1779,6 +1881,8 @@ export async function runPullRequestScan({
           isPartial: isPartialScan,
           unscannedFiles: unscannedFilesList,
           conclusion: isPartialScan ? "neutral" : undefined,
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
         });
         const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;
         if (returnedRunId && typeof returnedRunId === "number") {
@@ -1841,6 +1945,11 @@ export async function runPullRequestScan({
       }
     }
 
+    const longLineNotice = formatLongLineSkipNotice(
+      (scanResult as { skippedLongLines?: LongLineSummary }).skippedLongLines ??
+        scanner.lastLongLineSummary,
+    ).trim();
+
     if (enrichedFindings.length > 0) {
       // Badge rendering comes from `@/lib/severity`. The previous inline
       // ternary only special-cased CRITICAL and HIGH, so LOW and NONE findings
@@ -1902,7 +2011,9 @@ export async function runPullRequestScan({
         totalFindings: enrichedFindings.length,
         inlineCount: prCommentFormat === "compact" ? 0 : inlineComments.length,
         commentFormat: prCommentFormat,
-        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        coverageNotice:
+          [budgetNotice, coverageNotice, longLineNotice || null].filter(Boolean).join("\n\n") ||
+          undefined,
         unscannedFiles: unscannedFilesList,
         excludedFiles: excludedFilesList.length > 0 ? excludedFilesList : undefined,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
@@ -1969,7 +2080,7 @@ export async function runPullRequestScan({
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
-        commentId: pendingComment.data.id,
+        commentId: pendingComment?.data.id,
         body: yamlConfigErrorNotice
           ? `${renderedReportBody}\n\n${yamlConfigErrorNotice}`
           : renderedReportBody,
@@ -2062,8 +2173,9 @@ export async function runPullRequestScan({
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
-        commentId: pendingComment.data.id,
+        commentId: pendingComment?.data.id,
         body: emptyBody,
+        ...(commentOnClean ? {} : { onlyIfExists: true }),
       });
     } else {
       const cleanPresetsNotice =
@@ -2086,6 +2198,8 @@ export async function runPullRequestScan({
         commentFormat: prCommentFormat,
         previouslyDismissedCount: suppressedFindings.length,
         ruleSuppressedCount: ruleSuppressedFindings.length,
+        suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
+        rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         defaultSkippedCount: scanResult.defaultSkippedCount,
         unscannedFiles: unscannedFilesList,
@@ -2096,6 +2210,7 @@ export async function runPullRequestScan({
           [
             budgetNotice,
             coverageNotice,
+            longLineNotice || null,
             yamlConfigErrorNotice || null,
             cleanPresetsNotice ? cleanPresetsNotice.trim() : null,
           ]
@@ -2105,13 +2220,66 @@ export async function runPullRequestScan({
 
       await assertLatestHead();
 
-      await upsertSecureFlowComment(octokit, {
+            await upsertSecureFlowComment(octokit, {
         owner: repository.owner.login,
         repo: repository.name,
         issueNumber: pullRequest.number,
-        commentId: pendingComment.data.id,
+        commentId: pendingComment?.data.id,
         body: cleanBody,
+        ...(commentOnClean ? {} : { onlyIfExists: true }),
       });
+    }
+
+    const statusLabelsConfig = resolveStatusLabelsConfig(gateConfig, {
+      statusLabelsEnabled:
+        (dbRepo as { statusLabelsEnabled?: boolean | null } | null)?.statusLabelsEnabled ?? null,
+    });
+    const shouldSyncStatusLabels = statusLabelsConfig.enabled && pullRequest.number > 0;
+
+    const prReviewConfig = resolvePullRequestReviewConfig(gateConfig as any, {
+      requestChangesOnCritical: (dbRepo as any)?.requestChangesOnCritical,
+    });
+    const shouldSyncPrReview =
+      prReviewConfig.enabled &&
+      typeof (octokit as any)?.rest?.pulls?.createReview === "function";
+
+    const reviewEval = shouldSyncPrReview
+      ? shouldRequestChangesForScan({
+          config: prReviewConfig,
+          decision,
+          findings: enrichedFindings,
+          isOverridden: Boolean(breakglassOverride?.isOverridden),
+        })
+      : null;
+
+    if (shouldSyncStatusLabels || shouldSyncPrReview) {
+      await assertLatestHead();
+
+      if (shouldSyncStatusLabels) {
+        await syncPullRequestStatusLabels({
+          client: octokit as any,
+          owner: repository.owner.login,
+          repo: repository.name,
+          prNumber: pullRequest.number,
+          decision,
+          findingsCount: activeFindings.length,
+          isPartial: isPartialScan,
+          config: statusLabelsConfig,
+        });
+      }
+
+      if (shouldSyncPrReview && reviewEval) {
+        await syncPullRequestReview({
+          client: octokit as any,
+          owner: repository.owner.login,
+          repo: repository.name,
+          prNumber: pullRequest.number,
+          isBlocked: reviewEval.shouldBlockReview,
+          findingsCount: reviewEval.matchingFindingsCount,
+          config: prReviewConfig,
+          headSha: pullRequest.head?.sha,
+        });
+      }
     }
 
     const postingMs = Math.max(0, Date.now() - postingStartedAt);
@@ -2172,20 +2340,26 @@ export async function runPullRequestScan({
             postingMs,
             totalMs: Math.max(0, Date.now() - scanPipelineStartedAt),
           };
-          const scanGateConfig = isPartialScan
-            ? {
-                ...gateConfig,
-                isPartialScan: true,
-                isPartial: true,
-                skippedFiles: workerSkippedFiles.map((f: any) =>
-                  typeof f === "string" ? f : f.filename,
-                ),
-                stageTimings,
-              }
-            : {
-                ...gateConfig,
-                stageTimings,
-              };
+          const scanGateConfig = attachScanCacheMetadata(
+            isPartialScan
+              ? {
+                  ...gateConfig,
+                  isPartialScan: true,
+                  isPartial: true,
+                  skippedFiles: workerSkippedFiles.map((f: any) =>
+                    typeof f === "string" ? f : f.filename,
+                  ),
+                  stageTimings,
+                }
+              : {
+                  ...gateConfig,
+                  stageTimings,
+                },
+            {
+              reusedFromCache: Boolean(scanResult.reusedFromCache),
+              cacheStats: (scanResult as any).cacheStats,
+            },
+          );
 
           assertExecution();
           const scanCompletedAt = new Date();
@@ -2198,6 +2372,7 @@ export async function runPullRequestScan({
               pullRequestId: dbPr.id,
               headSha: pullRequest.head?.sha,
               gateConfig: scanGateConfig,
+              reusedFromCache: Boolean(scanResult.reusedFromCache),
               ...((scanResult as any).hunkHashes && (scanResult as any).hunkHashes.length > 0
                 ? { hunkHashes: (scanResult as any).hunkHashes }
                 : {}),
@@ -2222,6 +2397,20 @@ export async function runPullRequestScan({
                     codeSnippet: f.codeSnippet || null,
                     explanation: f.explanation || null,
                   });
+                  const { cwe: resolvedCweId, owaspCategory: resolvedOwasp } =
+                    resolveFindingCategories({
+                      cwe: f.cwe,
+                      owaspCategory: f.owaspCategory,
+                      policyName: f.policyName,
+                      policy: f.policy,
+                      ruleId: f.ruleId,
+                      type: f.type,
+                      explanation: f.explanation,
+                      description: f.description,
+                      codeSnippet: f.codeSnippet,
+                      fileLocation: f.fileLocation,
+                      complianceTags: f.complianceTags,
+                    });
                   return {
                     type: normalizeFindingTypeEnum(f.type),
                     // `toStoredSeverity`, not `normalizeSeverity`: the latter can return
@@ -2236,6 +2425,13 @@ export async function runPullRequestScan({
                     remediation: f.remediation || null,
                     promptInjectionSuspected: Boolean(f.promptInjectionSuspected),
                     fingerprint: f.fingerprint || "",
+                    cwe: resolvedCweId,
+                    owaspCategory: resolvedOwasp,
+                    confidence: confidenceSchema.parse(f.confidence ?? DEFAULT_CONFIDENCE),
+                    confidenceReason:
+                      typeof f.confidenceReason === "string" && f.confidenceReason.trim()
+                        ? f.confidenceReason.trim()
+                        : null,
                     encryptionKeyId: encrypted.encryptionKeyId || null,
                   };
                 }),
@@ -2245,6 +2441,54 @@ export async function runPullRequestScan({
         },
         { parentContext },
       );
+
+      const persistedScanRecordId = (persistedScanRecord as { id?: string } | null)?.id;
+      if (
+        persistedScanRecordId &&
+        activeCheckRunId &&
+        typeof octokit?.rest?.checks?.update === "function" &&
+        typeof buildCheckRunDetailsUrl === "function" &&
+        typeof buildScanCheckRunOutput === "function"
+      ) {
+        const scanDetailsUrl = buildCheckRunDetailsUrl({
+          scanResultId: persistedScanRecordId,
+          pullRequestId: dbPr.id,
+          repositoryId: dbRepo.id,
+        });
+        if (scanDetailsUrl) {
+          try {
+            const builtWithScanUrl = buildScanCheckRunOutput({
+              decision,
+              findingsCount: activeFindings.length,
+              fileCount: analyzedFilesCount,
+              emptyReason: analyzedFilesCount === 0 ? zeroReason : undefined,
+              notice: combinedNotice,
+              findings: enrichedFindings,
+              commentableLinesByFile: commentableLines,
+              isPartial: isPartialScan,
+              unscannedFiles: unscannedFilesList,
+              conclusion: isPartialScan ? "neutral" : undefined,
+              detailsUrl: scanDetailsUrl,
+            });
+            await octokit.rest.checks.update({
+              owner: repository.owner.login,
+              repo: repository.name,
+              check_run_id: activeCheckRunId,
+              name: SCAN_CHECK_NAME,
+              head_sha: pullRequest.head?.sha,
+              status: "completed",
+              conclusion: builtWithScanUrl.conclusion,
+              details_url: scanDetailsUrl,
+              output: {
+                title: builtWithScanUrl.title,
+                summary: builtWithScanUrl.summary,
+              },
+            });
+          } catch {
+            // Non-fatal; Check Run verdict already posted
+          }
+        }
+      }
 
       await syncFindingLifecycle({
         repositoryId: (dbRepo?.id || repository.id).toString(),
@@ -2273,7 +2517,7 @@ export async function runPullRequestScan({
       });
 
       // Auto-resolve open findings from earlier scans of this PR that are now gone (#1869)
-      await autoResolveFixedFindings({
+      const autoResolveRes = await autoResolveFixedFindings({
         repositoryId: (dbRepo?.id || repository.id).toString(),
         pullRequestId: dbPr.id,
         headSha: pullRequest.head?.sha,
@@ -2286,7 +2530,26 @@ export async function runPullRequestScan({
         log.warn(
           `[WORKER] Failed to auto-resolve fixed findings: ${sanitize(err?.message || String(err))}`,
         );
+        return null;
       });
+
+      if (
+        userId &&
+        autoResolveRes?.resolvedFingerprints &&
+        autoResolveRes.resolvedFingerprints.length > 0
+      ) {
+        await resolveIncidentAlerts({
+          userId,
+          repositoryId: (dbRepo?.id || repository.id).toString(),
+          repositoryFullName: repository.full_name,
+          fingerprints: autoResolveRes.resolvedFingerprints,
+          note: "Finding auto-resolved after disappearing in subsequent PR scan.",
+        }).catch((err: any) => {
+          log.warn(
+            `[WORKER] Failed to resolve PagerDuty/Opsgenie alerts: ${sanitize(err?.message || String(err))}`,
+          );
+        });
+      }
 
       await markSupersededPullRequestFindings({
         db: prisma as any,
@@ -2337,6 +2600,15 @@ export async function runPullRequestScan({
             deliveryId,
             correlationId,
             userId,
+            repositoryFullName: repository.full_name,
+            prNumber: pullRequest.number,
+            findings: enrichedFindings,
+          });
+
+          // On-call incident alerts (PagerDuty Events v2 & Opsgenie) with per-finding dedup (#2841)
+          await dispatchIncidentAlerts({
+            userId,
+            repositoryId: (dbRepo?.id || repository.id).toString(),
             repositoryFullName: repository.full_name,
             prNumber: pullRequest.number,
             findings: enrichedFindings,
@@ -2551,6 +2823,8 @@ export async function runPullRequestScan({
               reason:
                 "The security scan timed out before completion. Push a new commit or click Re-run to try again.",
               checkRunId: activeCheckRunId,
+              repositoryId: dbRepoId,
+              pullRequestId: dbPrId,
             });
           } else {
             const checkRunReason = isPaginationErr
@@ -2564,6 +2838,8 @@ export async function runPullRequestScan({
               headSha: pullRequest.head?.sha,
               reason: checkRunReason,
               checkRunId: activeCheckRunId,
+              repositoryId: dbRepoId,
+              pullRequestId: dbPrId,
             });
           }
           (err as any).__checkRunConcluded = true;
@@ -3000,16 +3276,54 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
     } else if (event === "check_run" || event === "check_suite") {
       if (action !== "rerequested") {
         log.info(`Action not tracked for ${sanitize(event)}: ${sanitize(action)}`);
+        if (deliveryId) {
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: event,
+            action: action ?? null,
+            repository: repository?.full_name ?? null,
+            outcome: "ignored",
+            reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
+          });
+        }
         return;
       }
 
-      const { appId } = getGitHubAppCredentials();
+      let appId: string | undefined;
+      try {
+        appId = getGitHubAppCredentials().appId;
+      } catch {
+        appId = process.env.GITHUB_APP_ID;
+      }
+
       if (event === "check_run" && !isSecureFlowCheckRun(payload.check_run, appId)) {
         log.info("Check run not created by SecureFlow ignored");
+        if (deliveryId) {
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: "check_run",
+            action: action ?? "rerequested",
+            repository: repository?.full_name ?? null,
+            outcome: "ignored",
+            reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
+            error: "Check run not created by SecureFlow ignored",
+          });
+        }
         return;
       }
       if (event === "check_suite" && !isSecureFlowCheckSuite(payload.check_suite, appId)) {
         log.info("Check suite not created by SecureFlow ignored");
+        if (deliveryId) {
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: "check_suite",
+            action: action ?? "rerequested",
+            repository: repository?.full_name ?? null,
+            outcome: "ignored",
+            reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
+            error: "Check suite not created by SecureFlow ignored",
+          });
+        }
         return;
       }
 
@@ -3403,6 +3717,7 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
           findings: findingsToReport,
           commentableLinesByFile: mergeGroupCommentableLines,
           checkRunId: job.data?.checkRunId,
+          repositoryId: dbRepo?.id,
         });
 
         if (userId) {

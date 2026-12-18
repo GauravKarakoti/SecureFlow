@@ -13,8 +13,14 @@ export interface WorkspacePaths {
 }
 
 // __dirname does not exist in the ESM build this package ships ("type":
-// "module"), so derive the default from import.meta.url instead.
-const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+// "module"), so derive the default from import.meta.url when available,
+// falling back to __dirname / cwd for CJS standalone binaries.
+const moduleDir =
+  typeof import.meta !== "undefined" && typeof import.meta.url === "string"
+    ? path.dirname(fileURLToPath(import.meta.url))
+    : typeof __dirname === "string"
+      ? __dirname
+      : process.cwd();
 
 export function getWorkspacePaths(baseDir: string = moduleDir): WorkspacePaths {
   const cliDir = path.resolve(baseDir, "..");

@@ -14,8 +14,9 @@ import { redis } from "./redis";
 import prisma from "@/lib/prisma";
 import { ArmorIQService } from "@/lib/armor/iq";
 import { writeChainedAuditLog } from "@/lib/audit/audit-chain";
-import { getModelCircuitBreaker, CircuitState } from "@/ai/resilience";
-import { ARMORIQ_BREAKER_KEY, withArmorIQBreaker } from "@/lib/armor/armoriq-breaker";
+import { isArmorIQBreakerOpen, withArmorIQBreaker } from "@/lib/armor/armoriq-breaker";
+
+export { isArmorIQBreakerOpen };
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger({ context: { component: "remediation-dlq" } });
@@ -281,17 +282,7 @@ export async function clearRemediationDlq(): Promise<void> {
   }
 }
 
-/**
- * Checks if the ArmorIQ circuit breaker is currently open (blocking execution).
- */
-export function isArmorIQBreakerOpen(): boolean {
-  try {
-    const breaker = getModelCircuitBreaker(ARMORIQ_BREAKER_KEY);
-    return breaker.getState() === CircuitState.OPEN;
-  } catch {
-    return false;
-  }
-}
+// Re-exported from `@/lib/armor/armoriq-breaker` above.
 
 /**
  * Replays unverified remediation intents from the dead-letter queue once ArmorIQ health recovers.

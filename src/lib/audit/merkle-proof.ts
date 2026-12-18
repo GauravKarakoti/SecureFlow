@@ -5,6 +5,11 @@ import {
   verifyMerkleInclusionProof,
   type MerkleInclusionProof,
 } from "./merkle-checkpoint";
+import {
+  verifyCheckpointSequence,
+  type AuditCheckpointRecord,
+  type CheckpointSequenceVerificationResult,
+} from "./checkpoint-sequence-verifier";
 
 /**
  * Tamper-Evident Portable Merkle Inclusion Proof Generator & Offline Verifier (#2228).
@@ -148,5 +153,28 @@ export function verifyAuditProofBatch(
     allValid: failedEventIds.length === 0 && bundles.length > 0,
     verifiedCount,
     failedEventIds,
+  };
+}
+
+/**
+ * Verifies a contiguous checkpoint sequence together with portable event
+ * inclusion proof bundles anchored to the latest checkpoint root.
+ */
+export function verifyCheckpointChainAndProofs(
+  checkpoints: readonly AuditCheckpointRecord[],
+  bundles: readonly PortableAuditProofBundle[],
+): {
+  valid: boolean;
+  sequenceResult: CheckpointSequenceVerificationResult;
+  proofBatch: { allValid: boolean; verifiedCount: number; failedEventIds: string[] };
+} {
+  const sequenceResult = verifyCheckpointSequence(checkpoints);
+  const latestRoot =
+    checkpoints.length > 0 ? checkpoints[checkpoints.length - 1]!.merkleRoot : "";
+  const proofBatch = verifyAuditProofBatch(bundles, latestRoot);
+  return {
+    valid: sequenceResult.valid && (bundles.length === 0 || proofBatch.allValid),
+    sequenceResult,
+    proofBatch,
   };
 }

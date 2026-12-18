@@ -69,6 +69,10 @@ export interface SarifReportingDescriptor {
   fullDescription?: {
     text: string;
   };
+  help?: {
+    text: string;
+    markdown?: string;
+  };
   defaultConfiguration?: {
     level: "error" | "warning" | "note" | "none";
   };
@@ -108,7 +112,16 @@ export interface SarifRun {
       rules: SarifReportingDescriptor[];
     };
   };
+  invocations?: Array<{
+    executionSuccessful: boolean;
+    toolExecutionNotifications?: Array<{
+      descriptor?: { id: string };
+      level: "error" | "warning" | "note" | "none";
+      message: { text: string };
+    }>;
+  }>;
   results: SarifResult[];
+  properties?: Record<string, unknown>;
 }
 
 export interface SarifDocument {
@@ -505,8 +518,14 @@ const DEFAULT_RULE_DEFINITIONS: Record<string, SarifReportingDescriptor> = {
     fullDescription: {
       text: "Passing process.env or other environment variable getters into console methods exposes credentials in build logs or standard output.",
     },
+    help: {
+      text: "Avoid logging environment variables directly; check presence with Boolean(...) or mask sensitive fields.",
+    },
     defaultConfiguration: {
       level: "error",
+    },
+    properties: {
+      tags: ["security", "CWE-532", "CWE-200"],
     },
     helpUri: "https://github.com/GauravKarakoti/SecureFlow#rules",
   },
@@ -519,8 +538,14 @@ const DEFAULT_RULE_DEFINITIONS: Record<string, SarifReportingDescriptor> = {
     fullDescription: {
       text: "Identifiers containing secret, password, apikey, token, or auth parameters passed directly into console logging statements.",
     },
+    help: {
+      text: "Redact credentials or log non-sensitive identifiers (such as user IDs) instead of raw tokens or passwords.",
+    },
     defaultConfiguration: {
       level: "error",
+    },
+    properties: {
+      tags: ["security", "CWE-532"],
     },
     helpUri: "https://github.com/GauravKarakoti/SecureFlow#rules",
   },
@@ -530,12 +555,54 @@ const DEFAULT_RULE_DEFINITIONS: Record<string, SarifReportingDescriptor> = {
     shortDescription: {
       text: "Potential secret credential logging in console output",
     },
+    fullDescription: {
+      text: "Potential credential, password, or token emitted into stdout/stderr logging statements.",
+    },
+    help: {
+      text: "Mask secret values or omit sensitive parameters before writing log statements.",
+    },
     defaultConfiguration: {
       level: "error",
+    },
+    properties: {
+      tags: ["security", "CWE-532"],
     },
     helpUri: "https://github.com/GauravKarakoti/SecureFlow#rules",
   },
 };
+
+export const CLI_SARIF_MAX_RESULTS = 5000;
+export const CLI_SARIF_MAX_BYTES = 25 * 1024 * 1024;
+
+function cliSeverityRank(severity?: string): number {
+  switch (severity?.toUpperCase()) {
+    case "CRITICAL":
+      return 0;
+    case "HIGH":
+      return 1;
+    case "MEDIUM":
+      return 2;
+    case "LOW":
+    case "INFO":
+      return 3;
+    default:
+      return 1;
+  }
+}
+
+function normalizeSarifUri(filePath: string): string {
+  const cleaned = filePath
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/|\/)+/, "")
+    .replace(/\/+/g, "/")
+    .trim();
+  return cleaned.length > 0 ? cleaned : "unknown";
+}
+
+function extractCweTagFromRule(text: string): string {
+  const match = text.toUpperCase().match(/\bCWE-(\d+)\b/);
+  return match ? `CWE-${match[1]}` : "CWE-532";
+}
 
 export function computeSnippetFingerprint(text: string): string {
   const normalized = text.trim().replace(/\s+/g, " ");
@@ -596,11 +663,18 @@ export function generateSarifReport(
     repoUri?: string;
     remediations?: Record<string, string>;
     aiFindings?: AiFinding[];
+    maxResults?: number;
+    maxBytes?: number;
   },
 ): SarifDocument {
   const version = options?.toolVersion || "0.1.0";
   const rulesMap = new Map<string, { descriptor: SarifReportingDescriptor; index: number }>();
-  const sarifResults: SarifResult[] = [];
+  const collectedEntries: Array<{
+    severityRank: number;
+    ruleKey: string;
+    descriptorFactory: (ruleCount: number) => SarifReportingDescriptor;
+    result: Omit<SarifResult, "ruleId" | "ruleIndex">;
+  }> = [];
 
   for (const fileResult of scanResults) {
     const allViolations = [
@@ -612,7 +686,7 @@ export function generateSarifReport(
       continue;
     }
 
-    const normalizedPath = fileResult.path.replace(/\\/g, "/");
+    const normalizedPath = normalizeSarifUri(fileResult.path);
 
     for (const violation of allViolations) {
       const isCustom = Boolean(
@@ -621,20 +695,24 @@ export function generateSarifReport(
       const reasonKey = isCustom
         ? `custom-${violation.ruleId || violation.reason}`
         : violation.reason || "generic-secret-logging";
-      let ruleInfo = rulesMap.get(reasonKey);
 
-      if (!ruleInfo) {
-        const descriptor = isCustom
+      const cweTag = extractCweTagFromRule(`${violation.ruleId || ""} ${violation.reason || ""}`);
+
+      const descriptorFactory = (ruleCount: number): SarifReportingDescriptor =>
+        isCustom
           ? {
               id: violation.ruleId
                 ? `CUSTOM-${violation.ruleId.toUpperCase().replace(/[^A-Z0-9_-]/g, "-")}`
-                : `CUSTOM-RULE-${rulesMap.size + 1}`,
-              name: violation.ruleId || `CustomRule${rulesMap.size + 1}`,
+                : `CUSTOM-RULE-${ruleCount + 1}`,
+              name: violation.ruleId || `CustomRule${ruleCount + 1}`,
               shortDescription: {
                 text: `[Custom Rule] ${violation.reason}`,
               },
               fullDescription: {
                 text: `Custom project-specific rule: ${violation.reason}`,
+              },
+              help: {
+                text: `Resolve custom policy violation: ${violation.reason}`,
               },
               defaultConfiguration: {
                 level: severityToSarifLevel(violation.severity),
@@ -642,31 +720,38 @@ export function generateSarifReport(
               properties: {
                 custom: true,
                 ruleId: violation.ruleId,
+                tags: ["security", cweTag],
               },
-              ...(violation.helpUrl ? { helpUri: violation.helpUrl } : {}),
+              helpUri: violation.helpUrl || "https://github.com/GauravKarakoti/SecureFlow#rules",
             }
           : DEFAULT_RULE_DEFINITIONS[reasonKey] || {
-              id: `SECUREFLOW-${rulesMap.size + 100}`,
-              name: `ConsoleSecretLoggingCustomRule${rulesMap.size + 1}`,
+              id: `SECUREFLOW-${ruleCount + 100}`,
+              name: `ConsoleSecretLoggingCustomRule${ruleCount + 1}`,
               shortDescription: {
                 text: `Console logging of ${violation.reason}`,
+              },
+              fullDescription: {
+                text: `Sensitive value matched '${violation.reason}' inside logging statement.`,
+              },
+              help: {
+                text: `Mask or remove sensitive '${violation.reason}' data before logging.`,
               },
               defaultConfiguration: {
                 level: severityToSarifLevel(violation.severity),
               },
+              properties: {
+                tags: ["security", cweTag],
+              },
               helpUri: "https://github.com/GauravKarakoti/SecureFlow#rules",
             };
 
-        ruleInfo = { descriptor, index: rulesMap.size };
-        rulesMap.set(reasonKey, ruleInfo);
-      }
+      const tempRule = descriptorFactory(rulesMap.size);
 
       // Compute deterministic fingerprint on raw snippet before redaction (#2080)
       const fingerprint = computeSnippetFingerprint(violation.text);
       const redactedText = maskSecrets(violation.text);
       const fixKey = `${normalizedPath}:${violation.line}`;
       const replacement = options?.remediations?.[fixKey] || options?.remediations?.[fingerprint];
-      // A patch must not write a credential back into the file it is fixing.
       const fix = buildSarifFix(
         normalizedPath,
         violation.line,
@@ -677,51 +762,54 @@ export function generateSarifReport(
         ? `[SecureFlow] [Custom Rule: ${violation.ruleId || "custom"}] ${violation.reason}: "${redactedText}"`
         : `[SecureFlow] ${violation.reason} passed to console call: "${redactedText}"`;
 
-      sarifResults.push({
-        ruleId: ruleInfo.descriptor.id,
-        ruleIndex: ruleInfo.index,
-        level: violation.severity
-          ? severityToSarifLevel(violation.severity)
-          : ruleInfo.descriptor.defaultConfiguration?.level || "error",
-        message: {
-          text: messageText,
-        },
-        locations: [
-          {
-            physicalLocation: {
-              artifactLocation: {
-                uri: normalizedPath,
-              },
-              region: {
-                startLine: Math.max(1, violation.line),
-                snippet: {
-                  text: redactedText,
+      collectedEntries.push({
+        severityRank: cliSeverityRank(violation.severity),
+        ruleKey: reasonKey,
+        descriptorFactory,
+        result: {
+          level: violation.severity
+            ? severityToSarifLevel(violation.severity)
+            : tempRule.defaultConfiguration?.level || "error",
+          message: {
+            text: messageText,
+          },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: {
+                  uri: normalizedPath,
+                },
+                region: {
+                  startLine: Math.max(1, violation.line),
+                  snippet: {
+                    text: redactedText,
+                  },
                 },
               },
             },
+          ],
+          partialFingerprints: {
+            "checksum/v1": fingerprint,
+            primaryLocationLineHash: fingerprint,
           },
-        ],
-        partialFingerprints: {
-          "checksum/v1": fingerprint,
-          primaryLocationLineHash: fingerprint,
-        },
-        ...(fix ? { fixes: [fix] } : {}),
-        ...(violation.suppression
-          ? {
-              suppressions: [
-                {
-                  kind: "inSource" as const,
-                  justification: maskSecrets(violation.suppression.reason),
-                  status: "accepted" as const,
-                },
-              ],
-            }
-          : {}),
-        ...(violation.baselineState ? { baselineState: violation.baselineState } : {}),
-        properties: {
-          reason: violation.reason,
-          severity: violation.severity || "HIGH",
-          ...(isCustom ? { custom: true, ruleId: violation.ruleId } : {}),
+          ...(fix ? { fixes: [fix] } : {}),
+          ...(violation.suppression
+            ? {
+                suppressions: [
+                  {
+                    kind: "inSource" as const,
+                    justification: maskSecrets(violation.suppression.reason),
+                    status: "accepted" as const,
+                  },
+                ],
+              }
+            : {}),
+          ...(violation.baselineState ? { baselineState: violation.baselineState } : {}),
+          properties: {
+            reason: violation.reason,
+            severity: violation.severity || "HIGH",
+            ...(isCustom ? { custom: true, ruleId: violation.ruleId } : {}),
+          },
         },
       });
     }
@@ -730,96 +818,197 @@ export function generateSarifReport(
   if (options?.aiFindings && options.aiFindings.length > 0) {
     for (const aiFinding of options.aiFindings) {
       const ruleKey = `AI-${aiFinding.type}`;
-      let ruleInfo = rulesMap.get(ruleKey);
-
       const redactedDescription = maskSecrets(aiFinding.description);
+      const aiCweTag = extractCweTagFromRule(`${aiFinding.type} ${redactedDescription}`);
 
-      if (!ruleInfo) {
-        const descriptor: SarifReportingDescriptor = {
-          id: `SECUREFLOW-AI-${rulesMap.size + 100}`,
-          name: aiFinding.type.replace(/[^A-Za-z0-9]/g, ""),
-          shortDescription: {
-            text: redactedDescription,
-          },
-          fullDescription: {
-            text: `AI-detected vulnerability of type ${aiFinding.type}: ${redactedDescription}`,
-          },
-          defaultConfiguration: {
-            level: severityToSarifLevel(aiFinding.severity),
-          },
-          helpUri: "https://github.com/GauravKarakoti/SecureFlow#rules",
-        };
+      const descriptorFactory = (ruleCount: number): SarifReportingDescriptor => ({
+        id: `SECUREFLOW-AI-${ruleCount + 100}`,
+        name: aiFinding.type.replace(/[^A-Za-z0-9]/g, "") || `SecureFlowAiRule${ruleCount + 1}`,
+        shortDescription: {
+          text: redactedDescription,
+        },
+        fullDescription: {
+          text: `AI-detected vulnerability of type ${aiFinding.type}: ${redactedDescription}`,
+        },
+        help: {
+          text: `Remediate ${aiFinding.type}: ${redactedDescription}`,
+        },
+        defaultConfiguration: {
+          level: severityToSarifLevel(aiFinding.severity),
+        },
+        properties: {
+          tags: ["security", aiCweTag],
+        },
+        helpUri: "https://github.com/GauravKarakoti/SecureFlow#rules",
+      });
 
-        ruleInfo = { descriptor, index: rulesMap.size };
-        rulesMap.set(ruleKey, ruleInfo);
-      }
-
-      const normUri = aiFinding.fileLocation.replace(/\\/g, "/");
+      const normUri = normalizeSarifUri(aiFinding.fileLocation);
       const line = aiFinding.lineStart && aiFinding.lineStart > 0 ? aiFinding.lineStart : 1;
       const rawSnippet = aiFinding.codeSnippet || aiFinding.description;
       const fingerprint = aiFinding.dynamicFingerprint || computeSnippetFingerprint(rawSnippet);
       const redactedSnippet = maskSecrets(rawSnippet);
 
-      sarifResults.push({
-        ruleId: ruleInfo.descriptor.id,
-        ruleIndex: ruleInfo.index,
-        level: severityToSarifLevel(aiFinding.severity),
-        message: {
-          text: `[SecureFlow AI] ${redactedDescription}`,
-        },
-        locations: [
-          {
-            physicalLocation: {
-              artifactLocation: {
-                uri: normUri,
-              },
-              region: {
-                startLine: line,
-                ...(aiFinding.lineEnd && aiFinding.lineEnd >= line
-                  ? { endLine: aiFinding.lineEnd }
-                  : {}),
-                snippet: {
-                  text: redactedSnippet,
+      collectedEntries.push({
+        severityRank: cliSeverityRank(aiFinding.severity),
+        ruleKey,
+        descriptorFactory,
+        result: {
+          level: severityToSarifLevel(aiFinding.severity),
+          message: {
+            text: `[SecureFlow AI] ${redactedDescription}`,
+          },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: {
+                  uri: normUri,
+                },
+                region: {
+                  startLine: line,
+                  ...(aiFinding.lineEnd && aiFinding.lineEnd >= line
+                    ? { endLine: aiFinding.lineEnd }
+                    : {}),
+                  snippet: {
+                    text: redactedSnippet,
+                  },
                 },
               },
             },
+          ],
+          partialFingerprints: {
+            "checksum/v1": fingerprint,
+            primaryLocationLineHash: fingerprint,
           },
-        ],
-        partialFingerprints: {
-          "checksum/v1": fingerprint,
-          primaryLocationLineHash: fingerprint,
-        },
-        properties: {
-          type: aiFinding.type,
-          severity: aiFinding.severity,
-          isZeroDay: aiFinding.isZeroDay,
+          properties: {
+            type: aiFinding.type,
+            severity: aiFinding.severity,
+            isZeroDay: aiFinding.isZeroDay,
+          },
         },
       });
     }
   }
 
-  const rulesArray = Array.from(rulesMap.values()).map((r) => r.descriptor);
-  if (rulesArray.length === 0) {
-    rulesArray.push(DEFAULT_RULE_DEFINITIONS["generic-secret-logging"]!);
-  }
+  const effectiveMaxResults =
+    typeof options?.maxResults === "number" &&
+    Number.isFinite(options.maxResults) &&
+    options.maxResults >= 0
+      ? Math.floor(options.maxResults)
+      : CLI_SARIF_MAX_RESULTS;
+  const effectiveMaxBytes =
+    typeof options?.maxBytes === "number" &&
+    Number.isFinite(options.maxBytes) &&
+    options.maxBytes > 0
+      ? Math.floor(options.maxBytes)
+      : CLI_SARIF_MAX_BYTES;
 
-  const sarifDoc: SarifDocument = {
-    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
-    version: "2.1.0",
-    runs: [
-      {
-        tool: {
-          driver: {
-            name: "SecureFlow CLI",
-            semanticVersion: version,
-            informationUri: "https://github.com/GauravKarakoti/SecureFlow",
-            rules: rulesArray,
+  const buildFromEntries = (
+    subset: typeof collectedEntries,
+    truncationReason?: string,
+  ): SarifDocument => {
+    rulesMap.clear();
+    const results: SarifResult[] = [];
+
+    for (const entry of subset) {
+      let ruleInfo = rulesMap.get(entry.ruleKey);
+      if (!ruleInfo) {
+        ruleInfo = { descriptor: entry.descriptorFactory(rulesMap.size), index: rulesMap.size };
+        rulesMap.set(entry.ruleKey, ruleInfo);
+      }
+      results.push({
+        ruleId: ruleInfo.descriptor.id,
+        ruleIndex: ruleInfo.index,
+        ...entry.result,
+      });
+    }
+
+    const rulesArray = Array.from(rulesMap.values()).map((r) => r.descriptor);
+    if (rulesArray.length === 0) {
+      rulesArray.push(DEFAULT_RULE_DEFINITIONS["generic-secret-logging"]!);
+    }
+
+    const omittedCount = collectedEntries.length - subset.length;
+    const truncationNote =
+      truncationReason && omittedCount > 0
+        ? `SecureFlow CLI truncated ${omittedCount} lower-severity finding(s) (kept top ${subset.length} of ${collectedEntries.length} highest-severity results; ${truncationReason}).`
+        : undefined;
+
+    return {
+      $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+      version: "2.1.0",
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: "SecureFlow CLI",
+              semanticVersion: version,
+              informationUri: "https://github.com/GauravKarakoti/SecureFlow",
+              rules: rulesArray,
+            },
           },
+          ...(truncationNote
+            ? {
+                invocations: [
+                  {
+                    executionSuccessful: true,
+                    toolExecutionNotifications: [
+                      {
+                        descriptor: { id: "secureflow/results-truncated" },
+                        level: "note" as const,
+                        message: { text: truncationNote },
+                      },
+                    ],
+                  },
+                ],
+                properties: {
+                  truncated: true,
+                  totalFindingsCount: collectedEntries.length,
+                  keptFindingsCount: subset.length,
+                  omittedFindingsCount: omittedCount,
+                  truncationReason,
+                  truncationNote,
+                },
+              }
+            : {}),
+          results,
         },
-        results: sarifResults,
-      },
-    ],
+      ],
+    };
   };
+
+  // Preserve exact input order when under limits; prioritize highest severity when truncating.
+  const exceedsCount = collectedEntries.length > effectiveMaxResults;
+  const candidateEntries = exceedsCount
+    ? [...collectedEntries].sort((a, b) => a.severityRank - b.severityRank)
+    : collectedEntries;
+
+  const initialCount = Math.min(candidateEntries.length, effectiveMaxResults);
+  let sarifDoc = buildFromEntries(
+    candidateEntries.slice(0, initialCount),
+    exceedsCount ? `result count ceiling (${effectiveMaxResults}) exceeded` : undefined,
+  );
+
+  if (Buffer.byteLength(JSON.stringify(sarifDoc), "utf8") > effectiveMaxBytes) {
+    const severitySorted = [...collectedEntries].sort((a, b) => a.severityRank - b.severityRank);
+    let lo = 0;
+    let hi = Math.min(severitySorted.length, effectiveMaxResults);
+    let bestDoc = buildFromEntries([], "SARIF byte size limit exceeded");
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const reason =
+        exceedsCount && mid === effectiveMaxResults
+          ? `result count ceiling (${effectiveMaxResults}) exceeded`
+          : "SARIF byte size limit exceeded";
+      const doc = buildFromEntries(severitySorted.slice(0, mid), reason);
+      if (Buffer.byteLength(JSON.stringify(doc), "utf8") <= effectiveMaxBytes) {
+        bestDoc = doc;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    sarifDoc = bestDoc;
+  }
 
   assertValidSarifDocument(sarifDoc);
 
@@ -833,6 +1022,8 @@ export function formatSarifJson(
     repoUri?: string;
     remediations?: Record<string, string>;
     aiFindings?: AiFinding[];
+    maxResults?: number;
+    maxBytes?: number;
   },
 ): string {
   const sarifDoc = generateSarifReport(scanResults, options);

@@ -1,0 +1,706 @@
+/**
+ * Shared Deterministic Rule Disable Resolver (#2915)
+ *
+ * Canonical configuration form (recommended):
+ * ```json
+ * {
+ *   "rules": {
+ *     "disabledRules": ["SEC_SSRF", "SEC_COOKIE_MISSING_SAMESITE"]
+ *   }
+ * }
+ * ```
+ *
+ * Deprecated legacy forms still supported for backward compatibility:
+ * - `rules.<family>: false` (or `rules.<ruleId>: false`)
+ * - Top-level `<family>RulesEnabled: false`
+ * - `rules.<family>.enabled: false` (or top-level `<family>.enabled: false`)
+ *
+ * Unknown rule IDs or unrecognized rule disable keys are recorded in
+ * `RuleDisableConfigResult.warnings` so scan output (PR comment & Check Run)
+ * notifies operators instead of silently leaving a rule enabled on a typo.
+ */
+
+export type RuleFamilyKey =
+  | "iac"
+  | "dependencyCve"
+  | "patterns"
+  | "unicode"
+  | "ssrf"
+  | "openRedirect"
+  | "corsCookie"
+  | "defaultCredentials"
+  | "errorStackDebug"
+  | "weakCrypto"
+  | "redos"
+  | "pathTraversal"
+  | "jwt"
+  | "licenses"
+  | "obfuscation"
+  | "outbound"
+  | "sensitiveFile"
+  | "dependency"
+  | "workflow";
+
+export interface RuleFamilySpec {
+  readonly family: RuleFamilyKey;
+  /** Canonical key inside `rules` (documented, though `rules.disabledRules` is preferred). */
+  readonly canonicalKey: string;
+  /** Object keys accepted under root / gate / rules for this family. */
+  readonly keyAliases: readonly string[];
+  /** Top-level `<key>RulesEnabled` flag in `GateConfig`. */
+  readonly topLevelFlag: string;
+  /** Family-level strings recognized inside `disabledRules` arrays. */
+  readonly disableAliases: readonly string[];
+  /** Canonical rule IDs belonging to this family. */
+  readonly ruleIds: readonly string[];
+}
+
+export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
+  iac: {
+    family: "iac",
+    canonicalKey: "iac",
+    keyAliases: ["iac", "iacRules"],
+    topLevelFlag: "iacRulesEnabled",
+    disableAliases: ["iac", "iac-rules", "iacRules"],
+    ruleIds: [
+      "IAC_DOCKERFILE_USER_ROOT",
+      "IAC_K8S_PRIVILEGED_CONTAINER",
+      "IAC_K8S_HOSTPATH_VOLUME",
+      "IAC_LATEST_IMAGE_TAG",
+      "IAC_TF_OPEN_INGRESS",
+      "IAC_TF_PUBLIC_S3_ACL",
+      "IAC_TF_UNENCRYPTED_STORAGE",
+      "IAC_DOCKER_SOCKET_MOUNT",
+      "IAC_CONTAINER_HOST_NAMESPACE",
+      "IAC_K8S_PRIVILEGE_ESCALATION_OR_CAP",
+      "IAC_TF_IAM_WILDCARD_POLICY",
+      "IAC_IAM_WILDCARD_FULL_ADMIN",
+      "IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS",
+      "IAC_IAM_PASSROLE_WILDCARD",
+      "IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC",
+      "IAC_DOCKERFILE_SECRET_ENV_ARG",
+      "IAC_DOCKERFILE_CURL_PIPE_SHELL",
+      "IAC_COMPOSE_PRIVILEGED_CONTAINER",
+    ],
+  },
+  dependencyCve: {
+    family: "dependencyCve",
+    canonicalKey: "dependencyCve",
+    keyAliases: ["dependencyCve", "dependencyCveRules"],
+    topLevelFlag: "dependencyCveEnabled",
+    disableAliases: ["dependency-cve", "dependencyCve", "dependencyCveRules"],
+    ruleIds: ["flag-known-vulnerable-dependencies"],
+  },
+  patterns: {
+    family: "patterns",
+    canonicalKey: "patterns",
+    keyAliases: ["patterns", "patternRules"],
+    topLevelFlag: "patternRulesEnabled",
+    disableAliases: [
+      "patterns",
+      "pattern-rules",
+      "patternRules",
+      "prototype-pollution",
+      "prototypePollution",
+    ],
+    ruleIds: [
+      "SEC_PY_TLS_VERIFY_DISABLED",
+      "SEC_PY_UNSAFE_YAML_LOAD",
+      "SEC_PY_UNSAFE_PICKLE",
+      "SEC_PY_DEBUG_ENABLED",
+      "SEC_JS_TLS_REJECT_UNAUTHORIZED",
+      "SEC_JS_EVAL_USAGE",
+      "SEC_JS_DANGEROUS_INNER_HTML",
+      "SEC_SHELL_CHMOD_777",
+      "SEC_SHELL_CURL_PIPE_SH",
+      "SEC_JS_PROTOTYPE_POLLUTION_DIRECT",
+      "SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN",
+      "SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN",
+    ],
+  },
+  unicode: {
+    family: "unicode",
+    canonicalKey: "unicode",
+    keyAliases: ["unicode", "unicodeRules"],
+    topLevelFlag: "unicodeRulesEnabled",
+    disableAliases: ["unicode", "unicode-rules", "unicodeRules"],
+    ruleIds: [
+      "SEC_UNICODE_BIDI_CONTROL",
+      "SEC_UNICODE_ZERO_WIDTH",
+      "SEC_UNICODE_HOMOGLYPH_IDENTIFIER",
+    ],
+  },
+  ssrf: {
+    family: "ssrf",
+    canonicalKey: "ssrf",
+    keyAliases: ["ssrf", "ssrfRules"],
+    topLevelFlag: "ssrfRulesEnabled",
+    disableAliases: ["ssrf", "ssrf-rules", "ssrfRules"],
+    ruleIds: ["SEC_SSRF"],
+  },
+  openRedirect: {
+    family: "openRedirect",
+    canonicalKey: "openRedirect",
+    keyAliases: ["openRedirect", "openRedirectRules"],
+    topLevelFlag: "openRedirectRulesEnabled",
+    disableAliases: ["open-redirect", "open-redirect-rules", "openRedirect", "openRedirectRules"],
+    ruleIds: ["SEC_OPEN_REDIRECT"],
+  },
+  corsCookie: {
+    family: "corsCookie",
+    canonicalKey: "corsCookie",
+    keyAliases: ["corsCookie", "corsCookieRules", "cors"],
+    topLevelFlag: "corsCookieRulesEnabled",
+    disableAliases: ["cors", "cors-cookie", "cors-cookie-rules", "corsCookie", "corsCookieRules"],
+    ruleIds: [
+      "SEC_CORS_WILDCARD_CREDENTIALS",
+      "SEC_CORS_ORIGIN_REFLECTION",
+      "SEC_COOKIE_MISSING_HTTPONLY",
+      "SEC_COOKIE_MISSING_SECURE",
+      "SEC_COOKIE_MISSING_SAMESITE",
+    ],
+  },
+  defaultCredentials: {
+    family: "defaultCredentials",
+    canonicalKey: "defaultCredentials",
+    keyAliases: ["defaultCredentials", "defaultCredentialRules"],
+    topLevelFlag: "defaultCredentialRulesEnabled",
+    disableAliases: ["default-credentials", "defaultCredentials", "defaultCredentialRules"],
+    ruleIds: ["SEC_DEFAULT_CREDENTIAL_PAIR", "SEC_WEAK_DEFAULT_PASSWORD"],
+  },
+  errorStackDebug: {
+    family: "errorStackDebug",
+    canonicalKey: "errorStackDebug",
+    keyAliases: ["errorStackDebug", "errorStackDebugRules", "errorStack", "errorExposure"],
+    topLevelFlag: "errorStackDebugRulesEnabled",
+    disableAliases: [
+      "error-stack",
+      "errorStack",
+      "error-exposure",
+      "errorExposure",
+      "errorStackDebug",
+      "errorStackDebugRules",
+    ],
+    ruleIds: [
+      "SEC_ERROR_STACK_EXPOSURE",
+      "SEC_ERROR_EXCEPTION_EXPOSURE",
+      "SEC_ERROR_DB_EXPOSURE",
+      "SEC_DEBUG_MODE_ENABLED",
+    ],
+  },
+  weakCrypto: {
+    family: "weakCrypto",
+    canonicalKey: "weakCrypto",
+    keyAliases: ["weakCrypto", "weakCryptoRules", "crypto"],
+    topLevelFlag: "weakCryptoRulesEnabled",
+    disableAliases: ["weak-crypto", "weakCrypto", "weakCryptoRules", "crypto"],
+    ruleIds: [
+      "SEC_CRYPTO_WEAK_HASH",
+      "SEC_CRYPTO_WEAK_CIPHER_OR_ECB",
+      "SEC_CRYPTO_STATIC_IV",
+      "SEC_CRYPTO_INSECURE_RANDOM",
+      "SEC_CRYPTO_WEAK_RSA_KEY",
+    ],
+  },
+  redos: {
+    family: "redos",
+    canonicalKey: "redos",
+    keyAliases: ["redos", "redosRules"],
+    topLevelFlag: "redosRulesEnabled",
+    disableAliases: ["redos", "redos-rules", "redosRules"],
+    ruleIds: ["SEC_REDOS"],
+  },
+  pathTraversal: {
+    family: "pathTraversal",
+    canonicalKey: "pathTraversal",
+    keyAliases: ["pathTraversal", "pathTraversalRules", "zipSlip"],
+    topLevelFlag: "pathTraversalRulesEnabled",
+    disableAliases: [
+      "path-traversal",
+      "pathTraversal",
+      "pathTraversalRules",
+      "zip-slip",
+      "zipSlip",
+    ],
+    ruleIds: ["SEC_PATH_TRAVERSAL", "SEC_ZIP_SLIP"],
+  },
+  jwt: {
+    family: "jwt",
+    canonicalKey: "jwt",
+    keyAliases: ["jwt", "jwtRules"],
+    topLevelFlag: "jwtRulesEnabled",
+    disableAliases: ["jwt", "jwt-rules", "jwtRules"],
+    ruleIds: [
+      "SEC_JWT_MISSING_VERIFICATION",
+      "SEC_JWT_NONE_ALGORITHM",
+      "SEC_JWT_WEAK_LITERAL_SECRET",
+      "SEC_JWT_EXCESSIVE_EXPIRY",
+    ],
+  },
+  licenses: {
+    family: "licenses",
+    canonicalKey: "licenses",
+    keyAliases: ["licenses", "licenseRules"],
+    topLevelFlag: "licenseRulesEnabled",
+    disableAliases: ["licenses", "license", "license-rules", "licenseRules"],
+    ruleIds: ["SEC_LICENSE_DENIED", "SEC_LICENSE_UNKNOWN"],
+  },
+  obfuscation: {
+    family: "obfuscation",
+    canonicalKey: "obfuscation",
+    keyAliases: ["obfuscation", "obfuscationRules"],
+    topLevelFlag: "obfuscationRulesEnabled",
+    disableAliases: ["obfuscation", "obfuscation-rules", "obfuscationRules"],
+    ruleIds: [
+      "SEC_OBFUSC_DECODE_EXECUTE",
+      "SEC_OBFUSC_LONG_BASE64_BLOB",
+      "SEC_OBFUSC_LONG_HEX_BLOB",
+    ],
+  },
+  outbound: {
+    family: "outbound",
+    canonicalKey: "outbound",
+    keyAliases: ["outbound", "outboundRules"],
+    topLevelFlag: "outboundRulesEnabled",
+    disableAliases: ["outbound", "outbound-rules", "outboundRules"],
+    ruleIds: ["SEC_OUTBOUND_RAW_IP", "SEC_OUTBOUND_URL_SHORTENER", "SEC_OUTBOUND_PASTE_SITE"],
+  },
+  sensitiveFile: {
+    family: "sensitiveFile",
+    canonicalKey: "sensitiveFile",
+    keyAliases: ["sensitiveFile", "sensitiveFiles", "sensitiveFileRules"],
+    topLevelFlag: "sensitiveFileRulesEnabled",
+    disableAliases: [
+      "sensitive-file",
+      "sensitive-files",
+      "sensitiveFile",
+      "sensitiveFiles",
+      "sensitiveFileRules",
+    ],
+    ruleIds: ["SEC_SENSITIVE_FILE_NAME"],
+  },
+  dependency: {
+    family: "dependency",
+    canonicalKey: "dependency",
+    keyAliases: ["dependency", "dependencies", "dependencyRules"],
+    topLevelFlag: "dependencyRulesEnabled",
+    disableAliases: ["dependency", "dependencies", "dependency-rules", "dependencyRules"],
+    ruleIds: ["DEPENDENCY_TYPOSQUAT", "DEPENDENCY_GIT_OR_TARBALL", "DEPENDENCY_LIFECYCLE_SCRIPT"],
+  },
+  workflow: {
+    family: "workflow",
+    canonicalKey: "workflow",
+    keyAliases: ["workflow", "workflows", "workflowRules"],
+    topLevelFlag: "workflowRulesEnabled",
+    disableAliases: ["workflow", "workflows", "workflow-rules", "workflowRules"],
+    ruleIds: [
+      "WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT",
+      "WORKFLOW_SCRIPT_INJECTION",
+      "WORKFLOW_UNPINNED_ACTION",
+      "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
+      "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
+    ],
+  },
+};
+
+export interface RuleConfigWarning {
+  kind: "unknown_rule_id" | "unknown_rule_key";
+  input: string;
+  location: string;
+  suggestion?: string;
+  message: string;
+}
+
+export interface RuleDisableConfigResult {
+  familyEnabled: Partial<Record<RuleFamilyKey, boolean>>;
+  disabledRules: string[];
+  rawFamilyValues: Partial<Record<RuleFamilyKey, unknown>>;
+  warnings: RuleConfigWarning[];
+  deprecatedShapesUsed: string[];
+}
+
+export interface RuleDisableFilter {
+  readonly familyDisabled: boolean;
+  isRuleDisabled(ruleId: string): boolean;
+}
+
+/** Reserved non-family keys accepted inside the `rules` block. */
+const KNOWN_RULES_RESERVED_KEYS = new Set(["disabled", "disabledRules", "presets", "licenses"]);
+
+/** Non-rule `*Enabled` top-level / `gate` flags allowed in `.secureflow.json`. */
+const KNOWN_NON_RULE_ENABLED_FLAGS = new Set([
+  "skipLabelEnabled",
+  "skipDrafts",
+  "verifyCritical",
+  "verifyCriticalFindings",
+  "postMergeScan",
+]);
+
+const ALL_KNOWN_RULE_IDS: readonly string[] = Object.values(RULE_FAMILY_SPECS).flatMap(
+  (spec) => spec.ruleIds,
+);
+
+const KNOWN_RULE_ID_UPPER_MAP = new Map<string, string>(
+  ALL_KNOWN_RULE_IDS.map((id) => [id.toUpperCase(), id]),
+);
+
+const KNOWN_DISABLE_TOKEN_LOWER_SET = new Set<string>(
+  Object.values(RULE_FAMILY_SPECS).flatMap((spec) => [
+    ...spec.ruleIds.map((id) => id.toLowerCase()),
+    ...spec.disableAliases.map((a) => a.toLowerCase()),
+  ]),
+);
+
+const KNOWN_RULES_OBJECT_KEYS = new Set<string>([
+  ...KNOWN_RULES_RESERVED_KEYS,
+  ...Object.values(RULE_FAMILY_SPECS).flatMap((spec) => spec.keyAliases),
+]);
+
+const KNOWN_TOP_LEVEL_RULE_FLAGS = new Set<string>(
+  Object.values(RULE_FAMILY_SPECS).map((spec) => spec.topLevelFlag),
+);
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const temp = dp[j];
+      if (a[i - 1] === b[j - 1]) {
+        dp[j] = prev;
+      } else {
+        dp[j] = 1 + Math.min(prev, dp[j], dp[j - 1]);
+      }
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
+function findClosestMatch(input: string, candidates: readonly string[]): string | undefined {
+  const needle = input.trim().toLowerCase();
+  if (!needle || candidates.length === 0) return undefined;
+
+  let best: string | undefined;
+  let bestDist = Infinity;
+  const maxAllowed = Math.max(2, Math.floor(needle.length * 0.45));
+
+  for (const candidate of candidates) {
+    const dist = levenshtein(needle, candidate.toLowerCase());
+    if (dist <= maxAllowed && dist < bestDist) {
+      bestDist = dist;
+      best = candidate;
+    }
+  }
+
+  return best;
+}
+
+function asPlainObject(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+/**
+ * Shared parser for all deterministic rule disable configurations across:
+ * 1. Canonical `rules.disabledRules: [...]` (also `rules.disabled`, root/gate `disabledRules`)
+ * 2. Deprecated `rules.<familyOrRuleId>: false`
+ * 3. Deprecated top-level `<family>RulesEnabled: false`
+ * 4. Deprecated `rules.<family>.enabled: false`
+ *
+ * Also validates supplied rule IDs and keys and collects actionable warnings for typos.
+ */
+export function parseRuleDisableConfig(
+  root: Record<string, unknown>,
+  gateObj: Record<string, unknown>,
+  rawRulesObj?: Record<string, unknown>,
+): RuleDisableConfigResult {
+  const familyEnabled: Partial<Record<RuleFamilyKey, boolean>> = {};
+  const rawFamilyValues: Partial<Record<RuleFamilyKey, unknown>> = {};
+  const disabledRulesSet = new Set<string>();
+  const warnings: RuleConfigWarning[] = [];
+  const deprecatedShapes = new Set<string>();
+  const seenWarningKeys = new Set<string>();
+
+  const pushWarning = (warning: RuleConfigWarning) => {
+    const dedupKey = `${warning.kind}:${warning.location}:${warning.input}`;
+    if (seenWarningKeys.has(dedupKey)) return;
+    seenWarningKeys.add(dedupKey);
+    warnings.push(warning);
+  };
+
+  const collectDisabledEntries = (arr: unknown, location: string) => {
+    if (!Array.isArray(arr)) return;
+    for (const item of arr) {
+      if (typeof item !== "string") continue;
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      disabledRulesSet.add(trimmed);
+
+      const lower = trimmed.toLowerCase();
+      const upper = trimmed.toUpperCase();
+      if (!KNOWN_RULE_ID_UPPER_MAP.has(upper) && !KNOWN_DISABLE_TOKEN_LOWER_SET.has(lower)) {
+        const candidates = [
+          ...ALL_KNOWN_RULE_IDS,
+          ...Object.values(RULE_FAMILY_SPECS).flatMap((s) => s.disableAliases),
+        ];
+        const suggestion = findClosestMatch(trimmed, candidates);
+        const hint = suggestion ? ` Did you mean \`${suggestion}\`?` : "";
+        pushWarning({
+          kind: "unknown_rule_id",
+          input: trimmed,
+          location,
+          ...(suggestion ? { suggestion } : {}),
+          message: `Unknown rule ID \`${trimmed}\` in \`${location}\`.${hint} Use \`rules.disabledRules\` with a valid rule ID (see \`docs/rules.md\`).`,
+        });
+      }
+    }
+  };
+
+  if (root.disabledRules !== undefined) {
+    deprecatedShapes.add("disabledRules");
+    collectDisabledEntries(root.disabledRules, "disabledRules");
+  }
+  if (gateObj.disabledRules !== undefined) {
+    deprecatedShapes.add("gate.disabledRules");
+    collectDisabledEntries(gateObj.disabledRules, "gate.disabledRules");
+  }
+  if (rawRulesObj?.disabled !== undefined) {
+    deprecatedShapes.add("rules.disabled");
+    collectDisabledEntries(rawRulesObj.disabled, "rules.disabled");
+  }
+  if (rawRulesObj?.disabledRules !== undefined) {
+    collectDisabledEntries(rawRulesObj.disabledRules, "rules.disabledRules");
+  }
+
+  for (const spec of Object.values(RULE_FAMILY_SPECS)) {
+    const candidates: Array<{ value: unknown; fromRulesBlock: boolean }> = [];
+    for (const alias of spec.keyAliases) {
+      if (root[alias] !== undefined) candidates.push({ value: root[alias], fromRulesBlock: false });
+      if (gateObj[alias] !== undefined)
+        candidates.push({ value: gateObj[alias], fromRulesBlock: false });
+      if (rawRulesObj && rawRulesObj[alias] !== undefined) {
+        candidates.push({ value: rawRulesObj[alias], fromRulesBlock: true });
+      }
+    }
+
+    const firstVal = candidates[candidates.length - 1]?.value;
+    if (firstVal !== undefined) {
+      rawFamilyValues[spec.family] = firstVal;
+    }
+
+    let resolvedEnabled: boolean | undefined;
+
+    for (const candidate of candidates) {
+      if (typeof candidate.value === "boolean") {
+        resolvedEnabled = candidate.value;
+        if (candidate.value === false) {
+          deprecatedShapes.add(`rules.${spec.canonicalKey}: false`);
+        }
+      } else {
+        const obj = asPlainObject(candidate.value);
+        if (obj) {
+          if (typeof obj.enabled === "boolean") {
+            resolvedEnabled = obj.enabled;
+            if (obj.enabled === false) {
+              deprecatedShapes.add(`rules.${spec.canonicalKey}.enabled: false`);
+            }
+          }
+          if (obj.disabled !== undefined) {
+            deprecatedShapes.add(`rules.${spec.canonicalKey}.disabled`);
+            collectDisabledEntries(obj.disabled, `rules.${spec.canonicalKey}.disabled`);
+          }
+          if (obj.disabledRules !== undefined) {
+            deprecatedShapes.add(`rules.${spec.canonicalKey}.disabledRules`);
+            collectDisabledEntries(obj.disabledRules, `rules.${spec.canonicalKey}.disabledRules`);
+          }
+        }
+      }
+    }
+
+    const rawTopLevel = root[spec.topLevelFlag] ?? gateObj[spec.topLevelFlag];
+    if (typeof rawTopLevel === "boolean") {
+      if (rawTopLevel === false) {
+        resolvedEnabled = false;
+        deprecatedShapes.add(`${spec.topLevelFlag}: false`);
+      } else if (resolvedEnabled === undefined) {
+        resolvedEnabled = rawTopLevel;
+      }
+    }
+
+    if (resolvedEnabled !== undefined) {
+      familyEnabled[spec.family] = resolvedEnabled;
+    }
+  }
+
+  // Handle `rules.<RULE_ID>: false` and catch unrecognized keys inside `rules`.
+  if (rawRulesObj) {
+    for (const [key, val] of Object.entries(rawRulesObj)) {
+      if (KNOWN_RULES_OBJECT_KEYS.has(key)) {
+        continue;
+      }
+
+      const canonicalRuleId = KNOWN_RULE_ID_UPPER_MAP.get(key.trim().toUpperCase());
+      if (canonicalRuleId) {
+        if (val === false) {
+          disabledRulesSet.add(canonicalRuleId);
+          deprecatedShapes.add(`rules.${canonicalRuleId}: false`);
+        }
+        continue;
+      }
+
+      // Unknown key inside `rules`
+      const suggestion = findClosestMatch(key, [
+        ...Object.values(RULE_FAMILY_SPECS).map((s) => s.canonicalKey),
+        ...ALL_KNOWN_RULE_IDS,
+      ]);
+      const hint = suggestion ? ` Did you mean \`${suggestion}\`?` : "";
+      pushWarning({
+        kind: "unknown_rule_key",
+        input: key,
+        location: `rules.${key}`,
+        ...(suggestion ? { suggestion } : {}),
+        message: `Unknown key \`rules.${key}\` in configuration.${hint} Use \`rules.disabledRules: ["RULE_ID"]\` to disable rules.`,
+      });
+    }
+  }
+
+  // Catch misspelled top-level `*RulesEnabled` or `*RuleEnabled` flags in root / gate.
+  const checkTopLevelFlags = (obj: Record<string, unknown>, prefix: string) => {
+    for (const key of Object.keys(obj)) {
+      if (KNOWN_TOP_LEVEL_RULE_FLAGS.has(key) || KNOWN_NON_RULE_ENABLED_FLAGS.has(key)) {
+        continue;
+      }
+      if (/rules?enabled$/i.test(key)) {
+        const location = prefix ? `${prefix}.${key}` : key;
+        const suggestion = findClosestMatch(key, Array.from(KNOWN_TOP_LEVEL_RULE_FLAGS));
+        const hint = suggestion ? ` Did you mean \`${suggestion}\`?` : "";
+        pushWarning({
+          kind: "unknown_rule_key",
+          input: key,
+          location,
+          ...(suggestion ? { suggestion } : {}),
+          message: `Unknown rule toggle \`${location}\` in configuration.${hint} Prefer \`rules.disabledRules: ["RULE_ID"]\`.`,
+        });
+      }
+    }
+  };
+  checkTopLevelFlags(root, "");
+  if (gateObj !== root) {
+    checkTopLevelFlags(gateObj, "gate");
+  }
+
+  return {
+    familyEnabled,
+    disabledRules: Array.from(disabledRulesSet),
+    rawFamilyValues,
+    warnings,
+    deprecatedShapesUsed: Array.from(deprecatedShapes),
+  };
+}
+
+/**
+ * Shared option resolver used by `gate-config.ts` and `scanEngine.ts` to read
+ * resolved `{ enabled, disabledRules }` for any rule family.
+ */
+export function resolveRuleFamilyOptions(
+  config: Record<string, unknown> | null | undefined,
+  family: RuleFamilyKey,
+): { enabled: boolean; disabledRules: string[] } {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+
+  const spec = RULE_FAMILY_SPECS[family];
+  const disabledRules = Array.isArray(config.disabledRules)
+    ? config.disabledRules.filter((x): x is string => typeof x === "string")
+    : [];
+
+  const topLevelEnabled = config[spec.topLevelFlag] !== false;
+  const filter = createRuleDisableFilter({ enabled: topLevelEnabled, disabledRules }, family);
+
+  return {
+    enabled: !filter.familyDisabled,
+    disabledRules,
+  };
+}
+
+/**
+ * Shared runtime rule-disable filter used directly inside every deterministic
+ * rule module (`src/lib/rules/*-rules.ts`), replacing duplicated per-file
+ * `disabledRules` / `enabled` parsing.
+ */
+export function createRuleDisableFilter(
+  options: { enabled?: boolean; disabledRules?: readonly string[] } | undefined,
+  family: RuleFamilyKey,
+): RuleDisableFilter {
+  if (options?.enabled === false) {
+    return {
+      familyDisabled: true,
+      isRuleDisabled: () => true,
+    };
+  }
+
+  const rawEntries = options?.disabledRules ?? [];
+  if (rawEntries.length === 0) {
+    return {
+      familyDisabled: false,
+      isRuleDisabled: () => false,
+    };
+  }
+
+  const spec = RULE_FAMILY_SPECS[family];
+  const exactSet = new Set<string>();
+  const lowerSet = new Set<string>();
+
+  for (const entry of rawEntries) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    exactSet.add(trimmed);
+    lowerSet.add(trimmed.toLowerCase());
+  }
+
+  const familyDisabled =
+    spec.disableAliases.some((alias) => lowerSet.has(alias.toLowerCase())) ||
+    (spec.ruleIds.length > 0 &&
+      spec.ruleIds.every((id) => exactSet.has(id) || lowerSet.has(id.toLowerCase())));
+
+  return {
+    familyDisabled,
+    isRuleDisabled: (ruleId: string) => {
+      if (familyDisabled) return true;
+      const trimmed = ruleId.trim();
+      return exactSet.has(trimmed) || lowerSet.has(trimmed.toLowerCase());
+    },
+  };
+}
+
+/**
+ * Formats unknown rule ID / key warnings for GitHub PR summary comments.
+ */
+export function formatRuleConfigWarningsSection(warnings: readonly RuleConfigWarning[]): string {
+  if (!warnings || warnings.length === 0) return "";
+  const lines = warnings.map((w) => `- ⚠️ ${w.message}`);
+  return [`### ⚠️ Unknown Rule Configuration Keys or IDs (${warnings.length})`, "", ...lines].join(
+    "\n",
+  );
+}
+
+/**
+ * Formats unknown rule ID / key warnings for GitHub Check Run notices.
+ */
+export function formatRuleConfigWarningsNotice(
+  warnings: readonly RuleConfigWarning[],
+): string | undefined {
+  if (!warnings || warnings.length === 0) return undefined;
+  return [
+    `⚠️ ${warnings.length} unknown rule configuration key(s) or ID(s) detected:`,
+    ...warnings.map((w) => `- ${w.message}`),
+  ].join("\n");
+}
