@@ -1167,6 +1167,18 @@ Description:
       optionsOrCustomRules: {
         ...(ignoreSuppressions ? { ignoreSuppressions } : {}),
         ...(customRules.length > 0 ? { customRules } : {}),
+        ...(() => {
+          const idx = process.argv.findIndex(
+            (a) => a === "--max-line-length" || a.startsWith("--max-line-length="),
+          );
+          if (idx === -1) return {};
+          const arg = process.argv[idx]!;
+          const rawVal = arg.startsWith("--max-line-length=")
+            ? arg.slice("--max-line-length=".length)
+            : process.argv[idx + 1];
+          const n = Number(rawVal);
+          return Number.isInteger(n) && n >= 64 ? { maxLineLength: n } : {};
+        })(),
       },
       repoRoot,
       isDirMode,
@@ -1391,6 +1403,17 @@ ${textOutput}`);
       ? countFindingsBySeverity(normalizedViolations, allAiFindings)
       : countFindingsBySeverity(violationCount, allAiFindings);
     console.log(formatSeverityCounts(counts));
+
+    const totalSkippedLongLines = fileResults.reduce(
+      (sum, r) => sum + (r.skippedLongLines ?? 0),
+      0,
+    );
+    if (totalSkippedLongLines > 0) {
+      const filesAffected = fileResults.filter((r) => (r.skippedLongLines ?? 0) > 0).length;
+      console.log(
+        `⏭️  Skipped ${totalSkippedLongLines} long/minified line(s) across ${filesAffected} file(s) before regex rules.`,
+      );
+    }
   }
 
   if (voiceEnabled && !QUIET) {

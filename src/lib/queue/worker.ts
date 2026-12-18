@@ -43,6 +43,7 @@ import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/gith
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
 import { processScanJob } from "@/lib/scanner/scanEngine";
+import { formatLongLineSkipNotice, type LongLineSummary } from "@/lib/scanner/long-line-guard";
 import { applyYamlBlockingSeverity, formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import {
   assertLatestPullRequestHead,
@@ -1841,6 +1842,11 @@ export async function runPullRequestScan({
       }
     }
 
+    const longLineNotice = formatLongLineSkipNotice(
+      (scanResult as { skippedLongLines?: LongLineSummary }).skippedLongLines ??
+        scanner.lastLongLineSummary,
+    ).trim();
+
     if (enrichedFindings.length > 0) {
       // Badge rendering comes from `@/lib/severity`. The previous inline
       // ternary only special-cased CRITICAL and HIGH, so LOW and NONE findings
@@ -1902,7 +1908,9 @@ export async function runPullRequestScan({
         totalFindings: enrichedFindings.length,
         inlineCount: prCommentFormat === "compact" ? 0 : inlineComments.length,
         commentFormat: prCommentFormat,
-        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        coverageNotice:
+          [budgetNotice, coverageNotice, longLineNotice || null].filter(Boolean).join("\n\n") ||
+          undefined,
         unscannedFiles: unscannedFilesList,
         excludedFiles: excludedFilesList.length > 0 ? excludedFilesList : undefined,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
@@ -2096,6 +2104,7 @@ export async function runPullRequestScan({
           [
             budgetNotice,
             coverageNotice,
+            longLineNotice || null,
             yamlConfigErrorNotice || null,
             cleanPresetsNotice ? cleanPresetsNotice.trim() : null,
           ]

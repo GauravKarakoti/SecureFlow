@@ -20,6 +20,7 @@ import {
 import type { IacExceptionConfig } from "@/lib/rules/iac-rules";
 import { DEFAULT_JWT_MAX_EXPIRY_SECONDS, parseJwtDurationSeconds } from "@/lib/rules/jwt-rules";
 import { normalizePresetIds } from "@/lib/policies/presets";
+import { DEFAULT_MAX_LINE_LENGTH, MIN_MAX_LINE_LENGTH } from "./long-line-guard";
 
 export { type PolicyScopeRule, type IacExceptionConfig };
 
@@ -266,6 +267,8 @@ export interface GateConfig {
   verifyCriticalFindings?: boolean;
   maxVerificationCalls?: number;
   contextLines?: number;
+  /** Maximum line length before lines are skipped for regex rules (#2920). */
+  maxLineLength?: number;
   suggestions?:
     | boolean
     | {
@@ -1156,6 +1159,22 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
 
   const rawContextLines = root.contextLines ?? rawScannerObj?.contextLines ?? gateObj.contextLines;
+  const rawMaxLineLength =
+    root.maxLineLength ?? rawScannerObj?.maxLineLength ?? gateObj.maxLineLength;
+  let maxLineLength: number | undefined = undefined;
+  if (rawMaxLineLength !== undefined && rawMaxLineLength !== null) {
+    const num =
+      typeof rawMaxLineLength === "number"
+        ? rawMaxLineLength
+        : Number(String(rawMaxLineLength).trim());
+    if (Number.isInteger(num) && num >= MIN_MAX_LINE_LENGTH) {
+      maxLineLength = num;
+    } else {
+      console.warn(
+        `[GateConfig] Invalid maxLineLength value '${String(rawMaxLineLength)}' (expected integer >= ${MIN_MAX_LINE_LENGTH}); using default ${DEFAULT_MAX_LINE_LENGTH}.`,
+      );
+    }
+  }
   let contextLines: number | undefined = undefined;
   if (rawContextLines !== undefined && rawContextLines !== null) {
     const num =
@@ -1811,6 +1830,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(maxVerificationCalls !== undefined ? { maxVerificationCalls } : {}),
     ...(contextLines !== undefined ? { contextLines } : {}),
+    ...(maxLineLength !== undefined ? { maxLineLength } : {}),
     ...(suggestions !== undefined ? { suggestions } : {}),
     ...(maxInlineComments !== undefined ? { maxInlineComments } : {}),
     ...(iacRulesEnabled !== undefined ? { iacRulesEnabled } : {}),
