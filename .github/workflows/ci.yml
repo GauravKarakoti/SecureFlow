@@ -438,6 +438,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Node.js
@@ -451,8 +452,21 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Create Release Pull Request or Publish
+        id: changesets
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           publish: npx changeset publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish GitHub Release Notes from Changesets
+        if: steps.changesets.outputs.published == 'true' && steps.changesets.outputs.publishedPackages != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
+        run: |
+          npx tsx scripts/generate-release-notes.ts \
+            --published-packages "$PUBLISHED_PACKAGES" \
+            --repo "$GITHUB_REPOSITORY" \
+            --publish

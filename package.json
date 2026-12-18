@@ -67,6 +67,7 @@
     "changeset": "changeset",
     "changeset:version": "changeset version",
     "changeset:publish": "changeset publish",
+    "release:notes": "tsx scripts/generate-release-notes.ts",
     "prepare": "husky",
     "ngrok": "ngrok http 9002",
     "secureflow": "npx secureflow",
