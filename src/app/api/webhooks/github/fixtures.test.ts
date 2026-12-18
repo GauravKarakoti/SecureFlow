@@ -168,6 +168,7 @@ vi.mock("@/lib/middleware/rate-limit", () => ({
 import { POST } from "@/app/api/webhooks/github/route";
 import { buildPullRequestFacts, classifyPullRequestAction } from "@/lib/github/pull-request-facts";
 import { resetInMemoryWebhookSecretStore } from "@/lib/github/webhook-secret-store";
+import { resetPrRescanMemoryRateLimit } from "@/lib/github/rescan-command";
 
 const FIXTURES_DIR = path.join(__dirname, "__fixtures__");
 const SECRET = "test-fixture-webhook-secret";
@@ -206,7 +207,10 @@ describe("GitHub Webhook Fixtures (#2541)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetInMemoryWebhookSecretStore();
+    resetPrRescanMemoryRateLimit();
     process.env.GITHUB_WEBHOOK_SECRET = SECRET;
+    process.env.GITHUB_APP_ID = "100001";
+    delete process.env.RESCAN_RATE_LIMIT;
     delete process.env.GITHUB_WEBHOOK_MAX_BYTES;
     mockRedisSet.mockResolvedValue("OK");
     mockRedisDel.mockResolvedValue(1);
@@ -392,5 +396,136 @@ describe("GitHub Webhook Fixtures (#2541)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ message: "Event not tracked" });
     expect(mockAddWebhookJob).not.toHaveBeenCalled();
+  });
+
+  describe("check_run & check_suite rerequested fixtures (#2726)", () => {
+    it.each([
+      {
+        event: "check_run",
+        file: "check_run.rerequested.json",
+        expectedHeadSha: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      },
+      {
+        event: "check_suite",
+        file: "check_suite.rerequested.json",
+        expectedHeadSha: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      },
+    ])(
+      "enqueues rescan for $event fixture $file preserving the same head SHA",
+      async ({ event, file, expectedHeadSha }) => {
+        const raw = loadFixtureRaw(file);
+        const req = makeSignedRequest(raw, event, `delivery-${file}`);
+
+        const res = await POST(req);
+        expect(res.status).toBe(202);
+        const json = await res.json();
+        expect(json.status).toBe("queued");
+
+        expect(mockAddWebhookJob).toHaveBeenCalledWith(
+          expect.objectContaining({
+            event,
+            payload: expect.objectContaining({
+              action: "rerequested",
+              repository: expect.objectContaining({ full_name: "example-org/sample-app" }),
+              ...(event === "check_run"
+                ? { check_run: expect.objectContaining({ head_sha: expectedHeadSha }) }
+                : { check_suite: expect.objectContaining({ head_sha: expectedHeadSha }) }),
+            }),
+          }),
+          expect.any(Object),
+        );
+        expect(mockRecordWebhookDelivery).toHaveBeenCalledWith(
+          expect.objectContaining({
+            eventType: event,
+            action: "rerequested",
+            repository: "example-org/sample-app",
+            installationId: "920001",
+            outcome: "queued",
+          }),
+        );
+      },
+    );
+
+    it.each([
+      {
+        event: "check_run",
+        file: "check_run.foreign-app.json",
+        expectedMessage: "Check run not created by SecureFlow ignored",
+      },
+      {
+        event: "check_suite",
+        file: "check_suite.foreign-app.json",
+        expectedMessage: "Check suite not created by SecureFlow ignored",
+      },
+    ])(
+      "ignores foreign-app fixture $file without enqueuing a scan",
+      async ({ event, file, expectedMessage }) => {
+        const raw = loadFixtureRaw(file);
+        const req = makeSignedRequest(raw, event, `delivery-${file}`);
+
+        const res = await POST(req);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ message: expectedMessage });
+        expect(mockEnqueueWebhookScanJob).not.toHaveBeenCalled();
+        expect(mockAddWebhookJob).not.toHaveBeenCalled();
+        expect(mockRecordWebhookDelivery).toHaveBeenCalledWith(
+          expect.objectContaining({
+            eventType: event,
+            outcome: "ignored",
+            reasonCode: "FOREIGN_CHECK",
+          }),
+        );
+      },
+    );
+
+    it.each([
+      { event: "check_run", file: "check_run.rerequested.json" },
+      { event: "check_suite", file: "check_suite.rerequested.json" },
+    ])(
+      "enforces per-PR rate limiting on $event rerequested while isolating other PRs",
+      async ({ event, file }) => {
+        process.env.RESCAN_RATE_LIMIT = "2";
+        const raw = loadFixtureRaw(file);
+
+        // First 2 reruns for PR #101 succeed
+        for (let i = 1; i <= 2; i++) {
+          const req = makeSignedRequest(raw, event, `delivery-${event}-pr101-${i}`);
+          const res = await POST(req);
+          expect(res.status).toBe(202);
+        }
+
+        // 3rd rerun for PR #101 is rate limited (429) without enqueuing
+        const limitedReq = makeSignedRequest(raw, event, `delivery-${event}-pr101-3`);
+        const limitedRes = await POST(limitedReq);
+        expect(limitedRes.status).toBe(429);
+        expect(limitedRes.headers.get("Retry-After")).toBeTruthy();
+        expect(await limitedRes.json()).toMatchObject({ reasonCode: "RATE_LIMITED" });
+        expect(mockAddWebhookJob).toHaveBeenCalledTimes(2);
+        expect(mockRecordWebhookDelivery).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            eventType: event,
+            outcome: "rejected",
+            reasonCode: "RATE_LIMITED",
+            repository: "example-org/sample-app",
+          }),
+        );
+
+        // Another PR (#202) on the same repo still succeeds under its own per-PR bucket
+        const parsedOtherPr = loadFixtureJson(file);
+        if (event === "check_run") {
+          parsedOtherPr.check_run.pull_requests[0].number = 202;
+        } else {
+          parsedOtherPr.check_suite.pull_requests[0].number = 202;
+        }
+        const otherPrReq = makeSignedRequest(
+          JSON.stringify(parsedOtherPr),
+          event,
+          `delivery-${event}-pr202-1`,
+        );
+        const otherPrRes = await POST(otherPrReq);
+        expect(otherPrRes.status).toBe(202);
+        expect(mockAddWebhookJob).toHaveBeenCalledTimes(3);
+      },
+    );
   });
 });

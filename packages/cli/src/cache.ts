@@ -11,6 +11,9 @@ import path from "node:path";
 import { scanFile, type FileScanResult } from "./scanner.js";
 import { getRepoRoot } from "./git.js";
 import type { AiFinding } from "./lib/api-client.js";
+import type { CompiledCustomRule } from "./custom-rules.js";
+import { compileIgnorePatterns, DEFAULT_IGNORE_PATTERNS } from "./ignore.js";
+import { hasExpiredSuppression } from "./suppression.js";
 
 export const DEFAULT_RULESET_VERSION = "1.0.1";
 export const DEFAULT_CACHE_SUBDIR = path.join(".secureflow", "cache");
@@ -236,6 +239,52 @@ export function resetRulesetVersion(): void {
   activeRulesetVersion = DEFAULT_RULESET_VERSION;
 }
 
+const DEFAULT_IGNORE_SIGNATURE = compileIgnorePatterns([...DEFAULT_IGNORE_PATTERNS])
+  .map((pattern) => `${pattern.source}/${pattern.flags}`)
+  .join("\n");
+
+export interface EffectiveRulesetOptions {
+  rulesetVersion?: string | undefined;
+  customRules?: CompiledCustomRule[] | undefined;
+  customIgnores?: RegExp[] | undefined;
+}
+
+/**
+ * Computes an effective ruleset identifier incorporating custom rule definitions and
+ * non-default ignore patterns while preserving DEFAULT_RULESET_VERSION when uncustomized.
+ */
+export function computeEffectiveRulesetVersion(options: EffectiveRulesetOptions = {}): string {
+  const baseVersion = options.rulesetVersion ?? getRulesetVersion();
+  const hasCustomRules = Boolean(options.customRules && options.customRules.length > 0);
+  const customIgnoreSignature = options.customIgnores
+    ? options.customIgnores.map((pattern) => `${pattern.source}/${pattern.flags}`).join("\n")
+    : DEFAULT_IGNORE_SIGNATURE;
+  const hasCustomIgnores = customIgnoreSignature !== DEFAULT_IGNORE_SIGNATURE;
+
+  if (!hasCustomRules && !hasCustomIgnores) {
+    return baseVersion;
+  }
+
+  const digestPayload = {
+    customRules: (options.customRules ?? []).map((rule) => ({
+      id: rule.id,
+      pattern: rule.pattern,
+      flags: rule.flags,
+      globs: rule.globs ?? null,
+      severity: rule.severity,
+      message: rule.message,
+    })),
+    customIgnores: hasCustomIgnores ? customIgnoreSignature : null,
+  };
+  const cfgHash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify(digestPayload))
+    .digest("hex")
+    .slice(0, 12);
+
+  return `${baseVersion}+cfg:${cfgHash}`;
+}
+
 /**
  * Compute SHA-256 hash of file content.
  */
@@ -324,6 +373,95 @@ export function computeEntryChecksum(entry: Omit<CacheEntry, "checksum">): strin
  * Acquires a cooperative advisory lockfile (`.lock_<hash>`) using exclusive file creation (`wx`),
  * exponential backoff polling, and automatic stale lock eviction.
  */
+const activeLockTokens = new Map<string, string>();
+const TRANSIENT_FS_ERROR_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
+
+interface LockFileMetadata {
+  pid?: number;
+  acquiredAt?: number;
+  token?: string;
+}
+
+function parseLockMetadata(raw: string): LockFileMetadata | null {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") {
+      return null;
+    }
+    return parsed as LockFileMetadata;
+  } catch {
+    return null;
+  }
+}
+
+function tryReclaimStaleLock(lockPath: string, staleLockMs: number): void {
+  try {
+    const stat = fs.statSync(lockPath);
+    let lockTimestamp = stat.mtimeMs;
+    let initialRaw = "";
+    try {
+      initialRaw = fs.readFileSync(lockPath, "utf-8");
+      const parsed = parseLockMetadata(initialRaw);
+      if (typeof parsed?.acquiredAt === "number") {
+        lockTimestamp = parsed.acquiredAt;
+      }
+    } catch {
+      // Fallback to stat.mtimeMs if lock file is partially written or empty
+    }
+
+    if (Date.now() - lockTimestamp <= staleLockMs) {
+      return;
+    }
+
+    // Re-verify lock contents immediately before unlinking to avoid deleting a
+    // freshly acquired lock from a concurrent worker that just evicted it.
+    if (initialRaw) {
+      try {
+        const currentRaw = fs.readFileSync(lockPath, "utf-8");
+        if (currentRaw !== initialRaw) {
+          return;
+        }
+      } catch {
+        return;
+      }
+    }
+
+    safeRemoveFile(lockPath);
+  } catch {
+    // Lock disappeared concurrently
+  }
+}
+
+type ReadCacheFileResult =
+  { status: "ok"; raw: string } | { status: "missing" } | { status: "transient-error" };
+
+function readCacheFileWithRetry(cacheFile: string): ReadCacheFileResult {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const raw = fs.readFileSync(cacheFile, "utf-8");
+      return { status: "ok", raw };
+    } catch (err: unknown) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === "ENOENT") {
+        return { status: "missing" };
+      }
+      if (code && TRANSIENT_FS_ERROR_CODES.has(code)) {
+        if (attempt < 3) {
+          syncSleepMs(5 * (attempt + 1));
+          continue;
+        }
+        return { status: "transient-error" };
+      }
+      return { status: "transient-error" };
+    }
+  }
+  return { status: "transient-error" };
+}
+
+/**
+ * Acquires a cooperative advisory lockfile (`.lock_<hash>`) using exclusive file creation (`wx`),
+ * exponential backoff polling, and automatic stale lock eviction.
+ */
 export function acquireCacheLock(
   cacheDir: string,
   hash: string,
@@ -332,6 +470,7 @@ export function acquireCacheLock(
   const timeoutMs = options.timeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS;
   const staleLockMs = options.staleLockMs ?? DEFAULT_STALE_LOCK_MS;
   const lockPath = path.join(cacheDir, `.lock_${hash}`);
+  const resolvedLockPath = path.resolve(lockPath);
   const deadline = Date.now() + timeoutMs;
   let backoffMs = 5;
 
@@ -340,41 +479,40 @@ export function acquireCacheLock(
   while (true) {
     try {
       const fd = fs.openSync(lockPath, "wx");
+      const token = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}`;
       try {
-        const lockMeta = JSON.stringify({ pid: process.pid, acquiredAt: Date.now() });
+        const lockMeta = JSON.stringify({
+          pid: process.pid,
+          acquiredAt: Date.now(),
+          token,
+        });
         fs.writeFileSync(fd, lockMeta, "utf-8");
-      } finally {
-        fs.closeSync(fd);
+      } catch (writeErr) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // ignore close error
+        }
+        safeRemoveFile(lockPath);
+        throw writeErr;
       }
+      fs.closeSync(fd);
+      activeLockTokens.set(resolvedLockPath, token);
       return true;
     } catch (err: unknown) {
       const code = (err as NodeJS.ErrnoException)?.code;
       if (code !== "EEXIST") {
+        if (code && TRANSIENT_FS_ERROR_CODES.has(code) && Date.now() < deadline) {
+          const waitMs = Math.min(backoffMs, Math.max(1, deadline - Date.now()));
+          syncSleepMs(waitMs);
+          backoffMs = Math.min(backoffMs * 2, 50);
+          continue;
+        }
         return false;
       }
 
       // Check if existing lock is stale and can be reclaimed
-      try {
-        const stat = fs.statSync(lockPath);
-        let lockTimestamp = stat.mtimeMs;
-        try {
-          const raw = fs.readFileSync(lockPath, "utf-8");
-          const parsed = JSON.parse(raw) as { acquiredAt?: number };
-          if (typeof parsed?.acquiredAt === "number") {
-            lockTimestamp = parsed.acquiredAt;
-          }
-        } catch {
-          // fallback to stat.mtimeMs if lock file is partially written or empty
-        }
-
-        if (Date.now() - lockTimestamp > staleLockMs) {
-          safeRemoveFile(lockPath);
-          continue;
-        }
-      } catch {
-        // Lock disappeared concurrently; retry immediately
-        continue;
-      }
+      tryReclaimStaleLock(lockPath, staleLockMs);
 
       if (Date.now() >= deadline) {
         return false;
@@ -390,9 +528,36 @@ export function acquireCacheLock(
 
 /**
  * Releases the cooperative advisory lockfile for a given cache hash.
+ * Verifies ownership token when acquired by this process so an overrun worker
+ * cannot delete a lock reclaimed by another worker.
  */
 export function releaseCacheLock(cacheDir: string, hash: string): void {
   const lockPath = path.join(cacheDir, `.lock_${hash}`);
+  const resolvedLockPath = path.resolve(lockPath);
+  const expectedToken = activeLockTokens.get(resolvedLockPath);
+  activeLockTokens.delete(resolvedLockPath);
+
+  if (expectedToken === undefined) {
+    safeRemoveFile(lockPath);
+    return;
+  }
+
+  try {
+    const raw = fs.readFileSync(lockPath, "utf-8");
+    const parsed = parseLockMetadata(raw);
+    if (parsed?.token && parsed.token !== expectedToken) {
+      return;
+    }
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT") {
+      return;
+    }
+    if (code && TRANSIENT_FS_ERROR_CODES.has(code)) {
+      return;
+    }
+  }
+
   safeRemoveFile(lockPath);
 }
 
@@ -403,40 +568,53 @@ export interface GetCacheEntryOptions {
   cacheDir?: string | undefined;
   rulesetVersion?: string | undefined;
   ttlMs?: number | undefined;
+  ignoreSuppressions?: boolean | undefined;
+  now?: Date | undefined;
+  customRules?: CompiledCustomRule[] | undefined;
+  customIgnores?: RegExp[] | undefined;
 }
 
 /**
  * Retrieves a cached scan result if one exists matching the content hash and ruleset version.
- * Returns null if not found, invalidated by ruleset change, or corrupt.
+ * Returns null if not found, invalidated by ruleset/suppression expiry, or corrupt.
  */
 export function getCacheEntry(options: GetCacheEntryOptions): CacheEntry | null {
+  if (options.ignoreSuppressions) {
+    return null;
+  }
+
   const hash =
     options.contentHash ??
     (options.content !== undefined ? computeContentHash(options.content) : null);
   if (!hash) return null;
 
-  const targetRuleset = options.rulesetVersion ?? getRulesetVersion();
+  const targetRuleset = computeEffectiveRulesetVersion({
+    rulesetVersion: options.rulesetVersion,
+    customRules: options.customRules,
+    customIgnores: options.customIgnores,
+  });
   const cacheDir = resolveCacheDir(options.cacheDir);
   const cacheFile = path.join(cacheDir, `${hash}.json`);
 
-  if (!fs.existsSync(cacheFile)) {
+  const readResult = readCacheFileWithRetry(cacheFile);
+  if (readResult.status !== "ok") {
+    return null;
+  }
+
+  const raw = readResult.raw;
+  if (!raw || raw.trim().length === 0) {
+    safeRemoveFile(cacheFile);
     return null;
   }
 
   try {
-    const raw = fs.readFileSync(cacheFile, "utf-8");
-    if (!raw || raw.trim().length === 0) {
-      safeRemoveFile(cacheFile);
-      return null;
-    }
-
     const parsed = JSON.parse(raw) as CacheEntry;
     if (!parsed || typeof parsed !== "object") {
       safeRemoveFile(cacheFile);
       return null;
     }
 
-    // Invalidation: Ruleset version mismatch
+    // Invalidation: Ruleset / config version mismatch
     if (parsed.rulesetVersion !== targetRuleset) {
       return null;
     }
@@ -464,7 +642,9 @@ export function getCacheEntry(options: GetCacheEntryOptions): CacheEntry | null 
     if (
       !parsed.result ||
       typeof parsed.result !== "object" ||
-      !Array.isArray(parsed.result.violations)
+      !Array.isArray(parsed.result.violations) ||
+      (parsed.result.suppressedViolations !== undefined &&
+        !Array.isArray(parsed.result.suppressedViolations))
     ) {
       safeRemoveFile(cacheFile);
       return null;
@@ -479,9 +659,21 @@ export function getCacheEntry(options: GetCacheEntryOptions): CacheEntry | null 
       }
     }
 
+    // Safety: Path-specific skips (e.g. .secureflowignore or excluded file types)
+    // must never apply to a different path with identical file content.
+    if (parsed.result.skipped && options.filePath && options.filePath !== parsed.filePath) {
+      return null;
+    }
+
+    // Invalidation: Re-evaluate cached files once any inline suppression expires (#2452)
+    if (hasExpiredSuppression(parsed.result.suppressedViolations, options.now ?? new Date())) {
+      safeRemoveFile(cacheFile);
+      return null;
+    }
+
     return parsed;
   } catch {
-    // Gracefully handle corrupt cache file: treat as miss and clean up
+    // Gracefully handle corrupt JSON payload: treat as miss and clean up
     safeRemoveFile(cacheFile);
     return null;
   }
@@ -496,6 +688,9 @@ export interface SetCacheEntryOptions {
   cacheDir?: string | undefined;
   rulesetVersion?: string | undefined;
   maxSizeBytes?: number | undefined;
+  ignoreSuppressions?: boolean | undefined;
+  customRules?: CompiledCustomRule[] | undefined;
+  customIgnores?: RegExp[] | undefined;
 }
 
 /**
@@ -503,12 +698,20 @@ export interface SetCacheEntryOptions {
  * using cooperative file locking and atomic temp-file rename-into-place.
  */
 export function setCacheEntry(options: SetCacheEntryOptions): void {
+  if (options.ignoreSuppressions) {
+    return;
+  }
+
   const hash =
     options.contentHash ??
     (options.content !== undefined ? computeContentHash(options.content) : null);
   if (!hash) return;
 
-  const rulesetVersion = options.rulesetVersion ?? getRulesetVersion();
+  const rulesetVersion = computeEffectiveRulesetVersion({
+    rulesetVersion: options.rulesetVersion,
+    customRules: options.customRules,
+    customIgnores: options.customIgnores,
+  });
   const cacheDir = resolveCacheDir(options.cacheDir);
   const cacheFile = path.join(cacheDir, `${hash}.json`);
 
@@ -541,9 +744,9 @@ export function setCacheEntry(options: SetCacheEntryOptions): void {
     tmpFile = path.join(cacheDir, `${hash}.json.tmp_${process.pid}_${Date.now()}_${nonce}`);
     fs.writeFileSync(tmpFile, JSON.stringify(entry, null, 2), "utf-8");
 
-    // Atomic rename-into-place (retry briefly on Windows transient EPERM/EACCES)
+    // Atomic rename-into-place (retry briefly on Windows transient EPERM/EACCES/EBUSY)
     let renamed = false;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       try {
         fs.renameSync(tmpFile, cacheFile);
         renamed = true;
@@ -657,6 +860,8 @@ export function pruneCache(options: PruneCacheOptions = {}): PruneCacheResult {
             if (!parsed || typeof parsed.cachedAt !== "number") {
               shouldPrune = true;
             } else if (ttl !== undefined && ttl > 0 && now - parsed.cachedAt > ttl) {
+              shouldPrune = true;
+            } else if (hasExpiredSuppression(parsed.result?.suppressedViolations, new Date(now))) {
               shouldPrune = true;
             }
           } catch {
@@ -786,12 +991,14 @@ export function getCacheStats(customDir?: string, cwd?: string): CacheStatsRepor
 
 export interface ScanFileWithCacheOptions {
   customIgnores?: RegExp[] | undefined;
-  customRules?: import("./custom-rules.js").CompiledCustomRule[] | undefined;
+  customRules?: CompiledCustomRule[] | undefined;
   cacheDir?: string | undefined;
   rulesetVersion?: string | undefined;
   noCache?: boolean | undefined;
   ttlMs?: number | undefined;
   maxSizeBytes?: number | undefined;
+  ignoreSuppressions?: boolean | undefined;
+  now?: Date | undefined;
 }
 
 export interface ScanFileWithCacheResult {
@@ -811,14 +1018,19 @@ export function scanFileWithCache(
   options: ScanFileWithCacheOptions = {},
 ): ScanFileWithCacheResult {
   const contentHash = computeContentHash(content);
+  const bypassCache = Boolean(options.noCache || options.ignoreSuppressions);
 
-  if (!options.noCache) {
+  if (!bypassCache) {
     const cachedEntry = getCacheEntry({
       filePath,
       contentHash,
       cacheDir: options.cacheDir,
       rulesetVersion: options.rulesetVersion,
       ttlMs: options.ttlMs,
+      ignoreSuppressions: options.ignoreSuppressions,
+      now: options.now,
+      customRules: options.customRules,
+      customIgnores: options.customIgnores,
     });
 
     if (cachedEntry) {
@@ -837,10 +1049,18 @@ export function scanFileWithCache(
     }
   }
 
-  // Cache miss or --no-cache: analyze file
-  const result = scanFile(filePath, content, options.customIgnores, options.customRules);
+  // Cache miss, --no-cache, or --ignore-suppressions: analyze file
+  const scanOptionsOrCustomRules =
+    options.ignoreSuppressions !== undefined || options.now !== undefined
+      ? {
+          customRules: options.customRules,
+          ignoreSuppressions: options.ignoreSuppressions,
+          now: options.now,
+        }
+      : options.customRules;
+  const result = scanFile(filePath, content, options.customIgnores, scanOptionsOrCustomRules);
 
-  if (!options.noCache) {
+  if (!bypassCache) {
     setCacheEntry({
       filePath,
       contentHash,
@@ -848,6 +1068,9 @@ export function scanFileWithCache(
       cacheDir: options.cacheDir,
       rulesetVersion: options.rulesetVersion,
       maxSizeBytes: options.maxSizeBytes,
+      ignoreSuppressions: options.ignoreSuppressions,
+      customRules: options.customRules,
+      customIgnores: options.customIgnores,
     });
   }
 

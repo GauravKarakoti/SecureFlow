@@ -24,6 +24,8 @@ import {
   MIN_CONTEXT_LINES,
   resolvePostMergeScanEnabled,
   resolveCiPipelineRuleOptions,
+  resolveClientEnvRuleOptions,
+  resolveCommentOnClean,
 } from "./gate-config";
 import { ArmorIQPolicyEngine } from "@/lib/armor/iq";
 import type { ScanFinding } from "@/lib/armor/scanner";
@@ -884,6 +886,73 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
       const resolved = resolveCiPipelineRuleOptions(partialCfg);
       expect(resolved.enabled).toBe(true);
       expect(resolved.disabledRules).toContain("SEC_CI_UNSAFE_PIPE_TO_SHELL");
+    });
+  });
+
+  describe("Client-exposed env prefix configuration (#2840)", () => {
+    it("parses rules.clientEnv prefixes, additionalPrefixes, and disabled flags from .secureflow.json", () => {
+      const customCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            clientEnv: {
+              enabled: true,
+              prefixes: ["APP_PUBLIC_", "BROWSER_"],
+              additionalPrefixes: ["CUSTOM_WEB_"],
+              disabledRules: ["NONE"],
+            },
+          },
+        }),
+      );
+      const customResolved = resolveClientEnvRuleOptions(customCfg);
+      expect(customResolved.enabled).toBe(true);
+      expect(customResolved.prefixes).toEqual(["APP_PUBLIC_", "BROWSER_", "CUSTOM_WEB_"]);
+      expect(customResolved.disabledRules).toEqual(["NONE"]);
+
+      const additionalOnlyCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            clientEnv: {
+              additionalPrefixes: ["MY_FRONTEND_"],
+            },
+          },
+        }),
+      );
+      const additionalResolved = resolveClientEnvRuleOptions(additionalOnlyCfg);
+      expect(additionalResolved.enabled).toBe(true);
+      expect(additionalResolved.prefixes).toContain("NEXT_PUBLIC_");
+      expect(additionalResolved.prefixes).toContain("MY_FRONTEND_");
+
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            clientEnv: false,
+          },
+        }),
+      );
+      expect(resolveClientEnvRuleOptions(disabledCfg).enabled).toBe(false);
+    });
+  });
+
+  describe("commentOnClean configuration (#2721)", () => {
+    it("defaults to true when omitted and parses boolean root/gate values", () => {
+      const defaultCfg = parseSecureFlowConfig(JSON.stringify({ gate: { blockOn: "HIGH" } }));
+      expect(defaultCfg.commentOnClean).toBeUndefined();
+      expect(resolveCommentOnClean(defaultCfg)).toBe(true);
+      expect(resolveCommentOnClean(null)).toBe(true);
+
+      const rootDisabled = parseSecureFlowConfig(JSON.stringify({ commentOnClean: false }));
+      expect(rootDisabled.commentOnClean).toBe(false);
+      expect(resolveCommentOnClean(rootDisabled)).toBe(false);
+
+      const gateDisabled = parseSecureFlowConfig(
+        JSON.stringify({ gate: { blockOn: "CRITICAL", commentOnClean: false } }),
+      );
+      expect(gateDisabled.commentOnClean).toBe(false);
+      expect(resolveCommentOnClean(gateDisabled)).toBe(false);
+
+      const rootEnabled = parseSecureFlowConfig(JSON.stringify({ commentOnClean: true }));
+      expect(rootEnabled.commentOnClean).toBe(true);
+      expect(resolveCommentOnClean(rootEnabled)).toBe(true);
     });
   });
 });

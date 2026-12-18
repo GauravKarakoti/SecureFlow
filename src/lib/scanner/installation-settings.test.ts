@@ -359,5 +359,61 @@ describe("Installation Settings & Hierarchical Resolution Engine (#2010)", () =>
       expect(lockedEffective.skipDrafts).toBe(false);
       expect(lockedEffective.skipLabelEnabled).toBe(false);
     });
+
+    it("resolves commentOnClean defaulting to true and honours repo DB overrides (#2721)", () => {
+      const defaults = buildEffectiveGateConfig({ blockOn: "CRITICAL", reviewOn: "MEDIUM" });
+      expect(defaults.commentOnClean).toBe(true);
+
+      const fromJson = buildEffectiveGateConfig({
+        blockOn: "CRITICAL",
+        reviewOn: "MEDIUM",
+        commentOnClean: false,
+      });
+      expect(fromJson.commentOnClean).toBe(false);
+
+      const fromDbOverride = buildEffectiveGateConfig(
+        { blockOn: "CRITICAL", reviewOn: "MEDIUM", commentOnClean: true },
+        null,
+        { commentOnClean: false },
+      );
+      expect(fromDbOverride.commentOnClean).toBe(false);
+    });
+
+    it("resolves filterBlocking and minBlockingConfidence across defaults, installation, and repository (#2656)", () => {
+      const defaultEffective = buildEffectiveGateConfig(
+        { blockOn: "CRITICAL", reviewOn: "MEDIUM" },
+        null,
+      );
+      expect(defaultEffective.filterBlocking).toBe(false);
+      expect(defaultEffective.minBlockingConfidence).toBe("MEDIUM");
+
+      const instFiltered = buildEffectiveGateConfig(
+        { blockOn: "CRITICAL", reviewOn: "MEDIUM" },
+        {
+          filterBlocking: true,
+          minBlockingConfidence: "HIGH",
+          lockedSettings: ["filterBlocking", "minBlockingConfidence"],
+        },
+      );
+      expect(instFiltered.filterBlocking).toBe(true);
+      expect(instFiltered.minBlockingConfidence).toBe("HIGH");
+
+      // Repository cannot weaken locked filterBlocking=false to true
+      const lockedNoFilter = buildEffectiveGateConfig(
+        {
+          blockOn: "CRITICAL",
+          reviewOn: "MEDIUM",
+          filterBlocking: true,
+          minBlockingConfidence: "HIGH",
+        },
+        {
+          filterBlocking: false,
+          minBlockingConfidence: "MEDIUM",
+          lockedSettings: ["filterBlocking", "minBlockingConfidence"],
+        },
+      );
+      expect(lockedNoFilter.filterBlocking).toBe(false);
+      expect(lockedNoFilter.minBlockingConfidence).toBe("MEDIUM");
+    });
   });
 });

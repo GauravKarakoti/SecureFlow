@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { exportUserPrivacyArchive } from "@/lib/privacy/account-privacy";
+import {
+  buildPrivacyExportManifest,
+  stripSensitiveExportFields,
+} from "@/lib/privacy/export-manifest";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { createLogger } from "@/lib/logger";
@@ -47,13 +51,18 @@ async function handler(_req: NextRequest) {
 
     const dateStamp = new Date().toISOString().slice(0, 10);
     const filename = `secureflow-privacy-export-${dateStamp}.json`;
+    const sanitizedArchive = stripSensitiveExportFields(
+      archive as unknown as Record<string, unknown>,
+    );
+    const manifest = buildPrivacyExportManifest(sanitizedArchive);
 
-    return new NextResponse(JSON.stringify(archive, null, 2), {
+    return new NextResponse(JSON.stringify(sanitizedArchive, null, 2), {
       status: 200,
       headers: {
         ...NO_STORE,
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        "X-Privacy-Manifest-Sha256": manifest.archiveSha256,
       },
     });
   } catch (error) {

@@ -54,13 +54,15 @@ export function PatchDiffViewer({ patchDiff, explanation }: PatchDiffViewerProps
             className="text-gray-400 hover:text-white"
           >
             {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-            <span className="ml-2">{copied ? "Copied" : "Copy"}</span>
+            <span className="ms-2">{copied ? "Copied" : "Copy"}</span>
           </Button>
         </div>
         <p className="text-sm text-gray-400 mt-2">{explanation}</p>
       </CardHeader>
       <CardContent className="p-0 overflow-x-auto">
-        <pre className="p-4">{renderDiff(patchDiff)}</pre>
+        <pre dir="ltr" className="p-4 text-left">
+          {renderDiff(patchDiff)}
+        </pre>
       </CardContent>
     </Card>
   );

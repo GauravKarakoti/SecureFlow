@@ -253,12 +253,12 @@ modules:
           title: Target Environment
           type: string
           required: false
-          description: Deployment environment such as production, staging, or preview
+          description: Deployment environment (production, staging, preview, or development); defaults to production
         maxAllowedSeverity:
           title: Maximum Allowed Severity
           type: string
           required: false
-          description: Severity threshold that blocks readiness (CRITICAL, HIGH, MEDIUM, LOW)
+          description: Findings and open Jira issues at or above this severity block readiness (CRITICAL, HIGH, MEDIUM, LOW); defaults to HIGH for production and CRITICAL otherwise
       outputContext:
         entityName: readiness
         outputType: OBJECT
@@ -309,7 +309,7 @@ modules:
           title: Checklist Items
           type: string
           required: true
-          description: Newline- or semicolon-separated remediation steps to format in the comment
+          description: Newline- or semicolon-separated remediation steps to format in the comment (at most 4000 characters; the first 25 steps are used)
         severity:
           title: Severity Badge
           type: string
@@ -370,12 +370,12 @@ modules:
           title: Priority Name
           type: string
           required: false
-          description: Optional Jira priority name (e.g. Highest, High, Medium, Low)
+          description: Optional Jira priority name (Highest, High, Medium, Low, or Lowest; case-insensitive)
         addLabel:
           title: Security Label
           type: string
           required: false
-          description: Optional label token to add safely without removing existing labels
+          description: Optional label to add without removing existing labels (1-64 characters, no spaces; letters, digits, dot, underscore, colon and hyphen only)
         dryRun:
           title: Dry Run Preview
           type: boolean
