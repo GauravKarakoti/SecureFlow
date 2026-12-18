@@ -78,6 +78,7 @@
     "audit:verify": "tsx scripts/verify-audit-chain.ts",
     "changeset": "changeset",
     "changeset:version": "changeset version",
+    "release:notes": "tsx scripts/generate-release-notes.ts",
     "changeset:publish": "npm run homebrew:publish; changeset publish",
     "prepare": "husky",
     "ngrok": "ngrok http 9002",

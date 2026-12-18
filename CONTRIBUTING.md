@@ -1115,6 +1115,25 @@ npx changeset
 
 Follow the interactive prompts to choose the change severity (`patch`, `minor`, `major`) and enter a clear description of what changed. Commit the generated markdown file in `.changeset/`.
 
+### Automated GitHub Releases from Changesets
+
+GitHub Releases are generated automatically from Changesets entries rather than written by hand:
+
+1. **Changeset Collection & Ordering**: [`scripts/generate-release-notes.ts`](./scripts/generate-release-notes.ts) extracts entries for the released version from consumed `.changeset/*.md` files and the package's `CHANGELOG.md`, formatting sections in priority order:
+   - **Breaking Changes** (`major` changeset bumps and any entry containing `BREAKING CHANGE:` / `feat!:` / `fix!:`) are **always listed first**.
+   - **Features & Minor Changes** (`minor` bumps)
+   - **Bug Fixes & Patch Changes** (`patch` bumps)
+   - **Dependency Updates** & full git `compare/<previous-tag>...<tag>` link
+2. **Automated Release Publishing**:
+   - On `main`, the `release` job in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs `changesets/action` and publishes/updates GitHub Release notes for every published package via `--publish`.
+   - On version tag pushes (`v*`, `cli-v*`, `secureflow-cli@*`, `@secureflow/*`, `secureflow@*`) or manual `workflow_dispatch`, [`.github/workflows/release.yml`](./.github/workflows/release.yml) generates notes for the tag and creates or updates the GitHub Release idempotently.
+3. **Idempotent Tag Re-runs**: Publishing uses `gh release view <tag>` followed by `gh release edit` (if the release already exists) or `gh release create --verify-tag` (if missing), so re-running the workflow or `workflow_dispatch` for any existing tag updates the release notes safely without failing.
+4. **Local Preview**: Preview release notes for any existing tag locally before re-running CI:
+
+   ```bash
+   npm run release:notes -- --tag secureflow-cli@3.27.0
+   ```
+   
 #### CLI Publishing & Provenance Policy
 
 Official releases of `secureflow-cli` are published exclusively via `.github/workflows/publish-cli.yml` using the `npm-publish` trusted environment and GitHub OIDC (`--provenance`). Direct local publishes are blocked by `packages/cli/scripts/check-publish-provenance.mjs` (and `publishConfig.provenance: true`) unless explicitly flagged as unsigned (`SECUREFLOW_ALLOW_UNSIGNED_PUBLISH=1 npm publish --provenance=false`). See [docs/cli-provenance.md](./docs/cli-provenance.md) for consumer verification steps.
