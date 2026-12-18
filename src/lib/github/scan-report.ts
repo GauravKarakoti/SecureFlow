@@ -1,4 +1,10 @@
-import { parseSeverity, SEVERITY_ORDER, severityBadge, severityRank } from "@/lib/severity";
+import {
+  parseSeverity,
+  SEVERITY_EMOJI,
+  SEVERITY_ORDER,
+  severityBadge,
+  severityRank,
+} from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
@@ -167,6 +173,8 @@ export interface ScanReportSummaryInput {
   commentFormat?: PrCommentFormat;
   /** Optional byte budget override for testing; defaults to SAFE_PR_COMMENT_BYTES (64,000). */
   maxBytes?: number;
+  /** Whether to include decorative severity emoji alongside text severity labels (default: true). */
+  includeEmoji?: boolean;
 }
 
 export interface PriorCriticalFindingLookupClient {
@@ -250,11 +258,12 @@ function renderFindingBlock(
   f: ScanReportFinding,
   appUrl: string,
   ownership?: ScanReportSummaryInput["ownership"],
+  includeEmoji: boolean = true,
 ): string {
   const cleanType = sanitizeModelCommentMarkdown(maskFindingText(f.type))
     .replace(/[`\r\n]/g, "")
     .trim();
-  let block = `#### ${severityBadge(f.severity)} | **${cleanType}** in ${toCodeSpan(f.fileLocation)}\n`;
+  let block = `#### ${severityBadge(f.severity, { includeEmoji })} | **${cleanType}** in ${toCodeSpan(f.fileLocation)}\n`;
   if (f.sources && f.sources.length > 1) {
     const formattedSources = f.sources
       .map((s) => sanitizeModelCommentMarkdown(String(s)).trim())
@@ -281,7 +290,7 @@ function renderFindingBlock(
     block += `📖 [How to fix](${helpUrl})${guidance ? ` — ${guidance}` : ""}\n\n`;
   }
   if (f.promptInjectionSuspected) {
-    block += INJECTION_WARNING(f.severity);
+    block += INJECTION_WARNING(f.severity, includeEmoji);
   }
   const safeExplanation = sanitizeModelCommentMarkdown(maskFindingText(f.explanation ?? ""));
   const safeModelExplanation = sanitizeModelCommentMarkdown(
@@ -505,8 +514,8 @@ export function toCodeSpan(value: string): string {
   return `${fence}${padding}${text}${padding}${fence}`;
 }
 
-const INJECTION_WARNING = (severity: unknown) =>
-  `> ⚠️ **AI explanation may be unreliable for this finding — verify manually.** The code snippet triggered prompt-injection heuristics or produced a severity-inconsistent response. Trust the ${severityBadge(severity)} badge from the static scanner above the AI narrative.\n\n`;
+const INJECTION_WARNING = (severity: unknown, includeEmoji: boolean = true) =>
+  `> ⚠️ **AI explanation may be unreliable for this finding — verify manually.** The code snippet triggered prompt-injection heuristics or produced a severity-inconsistent response. Trust the ${severityBadge(severity, { includeEmoji })} badge from the static scanner above the AI narrative.\n\n`;
 
 function formatOwners(owners: readonly string[] | undefined): string {
   return owners?.length ? owners.map(toCodeSpan).join(", ") : "Unowned";
@@ -617,6 +626,7 @@ const SEVERITY_LABELS: Readonly<Record<(typeof SEVERITY_ORDER)[number], string>>
 };
 
 function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
+  const includeEmoji = input.includeEmoji !== false;
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
   const candidates = input.allFindings ?? input.findings;
   const counts = new Map<(typeof SEVERITY_ORDER)[number], number>();
@@ -658,8 +668,10 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
   if (nonZeroLevels.length > 0) {
     body += `| Severity | Count |\n| --- | ---: |\n`;
     for (const level of nonZeroLevels) {
-      const emoji = severityBadge(level).split(" ")[0] ?? "";
-      body += `| ${emoji} ${SEVERITY_LABELS[level]} | ${counts.get(level) ?? 0} |\n`;
+      const label = includeEmoji
+        ? `${SEVERITY_EMOJI[level]} ${SEVERITY_LABELS[level]}`
+        : SEVERITY_LABELS[level];
+      body += `| ${label} | ${counts.get(level) ?? 0} |\n`;
     }
     body += `\n`;
   }
@@ -682,7 +694,7 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
     const findingLink = topFinding.id
       ? ` ([View Finding](${appUrl}/dashboard/findings/${topFinding.id}))`
       : "";
-    body += `**Top finding:** ${severityBadge(topFinding.severity)} — **${cleanType}** in ${toCodeSpan(topFinding.fileLocation)}${findingLink}\n\n`;
+    body += `**Top finding:** ${severityBadge(topFinding.severity, { includeEmoji })} — **${cleanType}** in ${toCodeSpan(topFinding.fileLocation)}${findingLink}\n\n`;
   }
 
   const conciseNotes: string[] = [];
@@ -741,6 +753,7 @@ export function renderScanReportSummary({
   previouslyNotifiedCriticalFingerprints,
   commentFormat,
   maxBytes,
+  includeEmoji = true,
 }: ScanReportSummaryInput): string {
   if (normalizePrCommentFormat(commentFormat) === "compact") {
     return renderCompactScanReportSummary({
@@ -768,6 +781,7 @@ export function renderScanReportSummary({
       previouslyNotifiedCriticalFingerprints,
       commentFormat,
       maxBytes,
+      includeEmoji,
     });
   }
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
@@ -851,7 +865,7 @@ export function renderScanReportSummary({
 
   if (ownership) body += renderOwnershipSummary(findings, ownership);
 
-  const inlineSections = renderInlineSuppressionsSection(suppressedFindings, rejectedSuppressions);
+    const inlineSections = renderInlineSuppressionsSection(suppressedFindings, rejectedSuppressions);
   body += inlineSections.summaryNotes;
 
   let footer = inlineSections.footerSections;
@@ -869,7 +883,9 @@ export function renderScanReportSummary({
     (a, b) => severityRank(parseSeverity(a.severity)) - severityRank(parseSeverity(b.severity)),
   );
   footer += `\n${formatSeverityGuideFooter()}\n`;
-  const findingBlocks = orderedFindings.map((f) => renderFindingBlock(f, appUrl, ownership));
+  const findingBlocks = orderedFindings.map((f) =>
+    renderFindingBlock(f, appUrl, ownership, includeEmoji),
+  );
 
   // Fast path: when header + all findings + footer fit within the safe budget,
   // return the exact comment without adding any truncation notice.

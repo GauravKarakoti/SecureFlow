@@ -1,7 +1,7 @@
 {
   "conclusion": "failure",
   "title": "Policy Decision: BLOCKED",
-  "summary": "SecureFlow detected 1 potential security issues across 3 analyzed file(s).\n\nGate: block on HIGH+, review on MEDIUM+ (from base branch)",
+  "summary": "SecureFlow detected 1 potential security issues across 3 analyzed file(s).\n\nGate: block on HIGH+, review on MEDIUM+ (from base branch)\n\n**Severity breakdown:** 🔴 CRITICAL (1)\n\n### Findings Summary (1)\n- 🔴 CRITICAL | **Hardcoded Credential** (`docker-compose.yml:7`): Default admin/admin database credential pair detected.\n",
   "annotationBatches": [
     [
       {
