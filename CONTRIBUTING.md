@@ -940,6 +940,10 @@ npx changeset
 
 Follow the interactive prompts to choose the change severity (`patch`, `minor`, `major`) and enter a clear description of what changed. Commit the generated markdown file in `.changeset/`.
 
+#### CLI Publishing & Provenance Policy
+
+Official releases of `secureflow-cli` are published exclusively via `.github/workflows/publish-cli.yml` using the `npm-publish` trusted environment and GitHub OIDC (`--provenance`). Direct local publishes are blocked by `packages/cli/scripts/check-publish-provenance.mjs` (and `publishConfig.provenance: true`) unless explicitly flagged as unsigned (`SECUREFLOW_ALLOW_UNSIGNED_PUBLISH=1 npm publish --provenance=false`). See [docs/cli-provenance.md](./docs/cli-provenance.md) for consumer verification steps.
+
 ---
 
 ## 📁 Folder Structure Explained

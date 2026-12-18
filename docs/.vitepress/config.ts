@@ -98,6 +98,7 @@ export default defineConfig({
           { text: "Fork Pull Request Security", link: "/fork-pull-requests" },
           { text: "HTTP Response Headers", link: "/security/response-headers" },
           { text: "Outbound Webhook Dispatch", link: "/security/outbound-webhooks" },
+          { text: "CLI NPM Provenance", link: "/cli-provenance" },
         ],
       },
       {

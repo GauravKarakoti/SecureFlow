@@ -668,6 +668,16 @@ To verify local environment health (`.env`, database/Redis connectivity, and Git
 npx secureflow doctor
 ```
 
+#### Verify `secureflow-cli` NPM Provenance
+
+Official `secureflow-cli` packages on npm are published with **SLSA provenance attestations** via GitHub Actions OIDC (`id-token: write`). Verify package signatures and trace releases back to their source commit and workflow with:
+
+```bash
+npm audit signatures
+```
+
+See **[CLI Package Provenance & Verification](./docs/cli-provenance.md)** for raw Rekor/SLSA inspection commands and release policy details.
+
 ### 2. Threat Intelligence MCP Server (Cursor / Claude Desktop / Windsurf)
 
 SecureFlow ships a stdio **Model Context Protocol (MCP)** server inside `packages/cli/` (`npx secureflow mcp`) for scanning caller-supplied code (`scan_content`), inspecting bundled CWE/CVE threat intelligence, and verifying remediation proofs. Build the CLI first (`npm run cli:build`), then register it in your IDE MCP configuration (e.g. `.cursor/mcp.json`):
