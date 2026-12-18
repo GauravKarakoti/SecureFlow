@@ -124,7 +124,7 @@ export function CopyFindingSummaryButton({
           className={cn(
             "gap-1.5 font-mono text-xs border-white/10 hover:bg-white/5",
             compact ? "h-7 px-2" : "h-8 px-3",
-            compact && "rounded-r-none border-r-0",
+            compact && "rounded-e-none border-e-0",
             status === "copied" && "border-emerald-500/40 text-emerald-400 hover:text-emerald-300",
           )}
         >
@@ -156,7 +156,7 @@ export function CopyFindingSummaryButton({
                 aria-label={`Copy summary options for ${finding.fileLocation}`}
                 title="Copy options"
                 data-testid="copy-finding-summary-options"
-                className="h-7 px-1.5 rounded-l-none border-white/10 hover:bg-white/5"
+                className="h-7 px-1.5 rounded-s-none border-white/10 hover:bg-white/5"
               >
                 <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
               </Button>

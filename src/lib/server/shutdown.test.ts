@@ -106,9 +106,8 @@ describe("Server SIGTERM graceful shutdown (#2547)", () => {
   });
 
   it("handles a simulated SIGTERM signal and returns 503 for new webhooks and /api/ready", async () => {
-    let resolvedResult: ServerShutdownResult | null = null;
-    let resolveDone!: () => void;
-    const donePromise = new Promise<void>((resolve) => {
+    let resolveDone!: (result: ServerShutdownResult) => void;
+    const donePromise = new Promise<ServerShutdownResult>((resolve) => {
       resolveDone = resolve;
     });
     const detach = setupServerSignalHandlers({
@@ -116,8 +115,7 @@ describe("Server SIGTERM graceful shutdown (#2547)", () => {
       exitOnComplete: false,
       timeoutMs: 2_000,
       onShutdownComplete: (result) => {
-        resolvedResult = result;
-        resolveDone();
+        resolveDone(result);
       },
     });
 
@@ -165,10 +163,9 @@ describe("Server SIGTERM graceful shutdown (#2547)", () => {
       const readyBody = await readyRes.json();
       expect(readyBody.status).toBe("shutting_down");
 
-      await donePromise;
-      expect(resolvedResult).not.toBeNull();
-      expect(resolvedResult?.signal).toBe("SIGTERM");
-      expect(resolvedResult?.timedOut).toBe(false);
+      const resolvedResult = await donePromise;
+      expect(resolvedResult.signal).toBe("SIGTERM");
+      expect(resolvedResult.timedOut).toBe(false);
     } finally {
       detach();
     }

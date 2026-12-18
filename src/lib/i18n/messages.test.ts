@@ -9,10 +9,10 @@ import {
   translate,
   validateLocaleCatalog,
 } from "./messages";
-import { SUPPORTED_LOCALES, normalizeLocale } from "./config";
+import { SUPPORTED_LOCALES, getLocaleDirection, isRtlLocale, normalizeLocale } from "./config";
 
-describe("i18n message catalogs and translation alignment (#2367, #2458)", () => {
-  it("keeps en.json, hi.json, and es.json in strict key, type, order, translation, and placeholder parity", () => {
+describe("i18n message catalogs and translation alignment (#2367, #2458, #2844)", () => {
+  it("keeps en.json, hi.json, es.json, and ar.json in strict key, type, order, translation, and placeholder parity", () => {
     const messagesDir = path.resolve(process.cwd(), "messages");
     const enRaw = fs.readFileSync(path.join(messagesDir, "en.json"), "utf8");
     const enCatalog = JSON.parse(enRaw) as Record<string, unknown>;
@@ -121,18 +121,32 @@ describe("i18n message catalogs and translation alignment (#2367, #2458)", () =>
     expect(translate("es", "nonexistent.translation.key")).toBe("nonexistent.translation.key");
   });
 
-  it("translates strings and interpolates variables across en, hi, and es", () => {
+  it("translates strings and interpolates variables across en, hi, es, and ar", () => {
     expect(translate("en", "setup.grantedDescription", { codename: "Tokyo" })).toContain("Tokyo");
     expect(translate("hi", "setup.grantedDescription", { codename: "Tokyo" })).toContain("Tokyo");
     expect(translate("es", "setup.grantedDescription", { codename: "Tokyo" })).toContain("Tokyo");
+    expect(translate("ar", "setup.grantedDescription", { codename: "Tokyo" })).toContain("Tokyo");
     expect(translate("es", "nav.missionControl")).toBe("Control de Misión");
     expect(translate("hi", "nav.missionControl")).toBe("मिशन कंट्रोल");
+    expect(translate("ar", "nav.missionControl")).toBe("مركز العمليات");
   });
 
-  it("normalizes browser/region locales safely to supported locales", () => {
+  it("normalizes browser/region locales safely and resolves RTL vs LTR text direction (#2844)", () => {
     expect(normalizeLocale("es-MX")).toBe("es");
     expect(normalizeLocale("hi-IN")).toBe("hi");
+    expect(normalizeLocale("ar-SA")).toBe("ar");
     expect(normalizeLocale("fr-FR")).toBe("en");
     expect(normalizeLocale(null)).toBe("en");
+
+    expect(isRtlLocale("ar")).toBe(true);
+    expect(isRtlLocale("ar-EG")).toBe(true);
+    expect(isRtlLocale("en")).toBe(false);
+    expect(isRtlLocale("hi")).toBe(false);
+    expect(isRtlLocale("es")).toBe(false);
+
+    expect(getLocaleDirection("ar")).toBe("rtl");
+    expect(getLocaleDirection("en")).toBe("ltr");
+    expect(getLocaleDirection("hi")).toBe("ltr");
+    expect(getLocaleDirection("es")).toBe("ltr");
   });
 });
