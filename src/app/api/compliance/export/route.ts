@@ -103,18 +103,17 @@ async function handler(req: NextRequest): Promise<NextResponse> {
   }
 
   // ── JSON Compliance Dossier (Default) ───────────────────────────────────────
-  const dossierFindings = Array.isArray((dossier as { findings?: unknown[] }).findings)
-    ? (
-        dossier as {
-          findings: Array<{
-            id?: string;
-            cwe?: string | null;
-            severity?: string;
-            status?: string;
-            fingerprint?: string | null;
-          }>;
-        }
-      ).findings
+  const dossierWithFindings = dossier as unknown as {
+    findings?: Array<{
+      id?: string;
+      cwe?: string | null;
+      severity?: string;
+      status?: string;
+      fingerprint?: string | null;
+    }>;
+  };
+  const dossierFindings = Array.isArray(dossierWithFindings.findings)
+    ? dossierWithFindings.findings
     : [];
   const controlBundle = buildComplianceEvidenceBundle(
     dossierFindings.map((f, idx) => ({

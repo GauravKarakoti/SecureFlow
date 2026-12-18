@@ -1099,7 +1099,12 @@ export async function startMcpServer(options: McpServerOptions = {}): Promise<Mc
   };
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1])) {
+if (
+  process.argv[1] &&
+  typeof import.meta !== "undefined" &&
+  typeof import.meta.url === "string" &&
+  import.meta.url.endsWith(process.argv[1])
+) {
   startMcpServer()
     .then((session) => session?.waitForClose?.())
     .catch((err) => {
