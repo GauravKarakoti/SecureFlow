@@ -1,6 +1,6 @@
 import type { ExtensionSettings, FetchSummaryOutcome, PrSummaryResponse } from "./types";
 
-export const DEFAULT_SERVER_URL = "https://www.secureflow.cv";
+export const DEFAULT_SERVER_URL = "https://secure-flow-six.vercel.app";
 export const SETTINGS_STORAGE_KEY = "secureflow_extension_settings";
 
 /**
