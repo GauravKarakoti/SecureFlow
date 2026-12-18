@@ -13,6 +13,10 @@ import {
   type SlaPriorityInput,
   type SlaPriorityResult,
 } from "./sla-priority-calculator";
+import {
+  predictAndRouteSlaEscalations,
+  type EscalationRoutingPlan,
+} from "./escalation-matrix";
 
 export {
   calculateSlaPriority,
@@ -91,6 +95,7 @@ export interface PortfolioSlaSummary {
   breachesBySeverity: Record<SlaSeverity, number>;
   escalationQueue: FindingSlaAssessment[];
   prioritizedQueue?: SlaPriorityResult[];
+  escalationRouting?: EscalationRoutingPlan;
 }
 
 function normalizeSeverity(severity: string): SlaSeverity {
@@ -250,6 +255,10 @@ export function evaluatePortfolioSla(
     now,
   );
 
+  const escalationRouting = predictAndRouteSlaEscalations(assessments, {
+    warningThresholdRatio: options.atRiskThreshold,
+  });
+
   return {
     evaluatedAt: now.toISOString(),
     totalFindings: assessments.length,
@@ -263,5 +272,6 @@ export function evaluatePortfolioSla(
     breachesBySeverity,
     escalationQueue,
     prioritizedQueue,
+    escalationRouting,
   };
 }
