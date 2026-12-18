@@ -1,61 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
-import { compareScans, type ComparableScanInput } from "@/lib/scans/comparison";
+import {
+  compareScans,
+  isGateConfigPartial,
+  mapScanResultToComparableInput,
+} from "@/lib/scans/comparison";
 import { computeDeterministicScanDiff } from "@/lib/scans/scan-diff";
 import { validateRequest } from "@/lib/middleware/validate";
 import { scansCompareQuerySchema } from "@/lib/validation/schemas";
 
 export const dynamic = "force-dynamic";
-
-/**
- * Checks whether a gateConfig or metadata blob records skipped files or partial scan.
- */
-function isGateConfigPartial(gateConfig: unknown): boolean {
-  if (!gateConfig || typeof gateConfig !== "object") return false;
-  const gc = gateConfig as Record<string, unknown>;
-  if (gc.isPartialScan === true) return true;
-  if (Array.isArray(gc.skippedFiles) && gc.skippedFiles.length > 0) return true;
-  return false;
-}
-
-/**
- * Maps a database ScanResult into a ComparableScanInput.
- */
-function mapScanResultToComparableInput(scanResult: {
-  id: string;
-  headSha?: string | null;
-  createdAt: Date;
-  riskScore: number;
-  policyDecision?: string;
-  gateConfig?: unknown;
-  findings: Array<{
-    id: string;
-    fingerprint: string;
-    type: string;
-    severity: string;
-    fileLocation: string;
-    lineStart?: number | null;
-    lineEnd?: number | null;
-    codeSnippet?: string | null;
-    explanation?: string | null;
-    remediation?: string | null;
-    createdAt?: Date;
-  }>;
-}): ComparableScanInput {
-  const isPartial = isGateConfigPartial(scanResult.gateConfig);
-
-  return {
-    id: scanResult.id,
-    headSha: scanResult.headSha,
-    createdAt: scanResult.createdAt,
-    riskScore: scanResult.riskScore,
-    policyDecision: scanResult.policyDecision,
-    findings: scanResult.findings || [],
-    isPartial,
-    status: "COMPLETED",
-  };
-}
 
 /**
  * GET /api/scans/compare
@@ -204,17 +159,20 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "One or both scans not found" }, { status: 404 });
     }
 
+    if (
+      baseRaw.pullRequest.repository.userId !== userId ||
+      targetRaw.pullRequest.repository.userId !== userId
+    ) {
+      return NextResponse.json(
+        { error: "Forbidden: You do not have access to this repository" },
+        { status: 403 },
+      );
+    }
+
     if (baseRaw.pullRequestId !== targetRaw.pullRequestId) {
       return NextResponse.json(
         { error: "Scans must belong to the same pull request" },
         { status: 400 },
-      );
-    }
-
-    if (baseRaw.pullRequest.repository.userId !== userId) {
-      return NextResponse.json(
-        { error: "Forbidden: You do not have access to this repository" },
-        { status: 403 },
       );
     }
 

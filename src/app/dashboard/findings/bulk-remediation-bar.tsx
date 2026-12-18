@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, Wrench, X, Info } from "lucide-react";
 import { PatchDiffViewer } from "@/components/findings/patch-diff-viewer";
 import { FindingAudioPlayer } from "@/components/findings/finding-audio-player";
+import { validateBulkTriageTransition } from "@/components/findings/bulk-triage-state";
 import { useToast } from "@/hooks/use-toast";
 import type { FindingRow } from "@/lib/actions/findings";
 
@@ -77,6 +78,15 @@ export function BulkRemediationBar({
 
   const isHomogeneous = selectedTypes.length === 1;
   const commonType = isHomogeneous ? selectedTypes[0] : null;
+
+  const bulkTriageEligibility = useMemo(
+    () =>
+      validateBulkTriageTransition({
+        targetStatus: "RESOLVED",
+        selectedFindings,
+      }),
+    [selectedFindings],
+  );
 
   if (count === 0) {
     return null;
@@ -210,6 +220,7 @@ export function BulkRemediationBar({
     <div
       className="space-y-3 rounded-xl border border-white/5 bg-white/5 p-4"
       data-testid="bulk-remediation-bar"
+      data-triage-valid={bulkTriageEligibility.valid ? "true" : "false"}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">

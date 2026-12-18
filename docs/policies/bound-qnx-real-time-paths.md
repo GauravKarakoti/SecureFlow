@@ -1,10 +1,10 @@
 # Bound QNX Real-Time Paths
 
-## Problem
+## Why It Matters
 
 An interrupt service thread or a section holding `InterruptLock()` has to finish within a predictable time. Heap allocation and calls that wait on another thread, a process or I/O can add delay with no useful upper limit and make the system miss its deadlines. QNX asks for spinlocked sections to be [as short as possible](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/interruptlock.html). QNX 8.0 also [removed interrupt service routines](https://qnx.com/developers/docs/8.0/com.qnx.doc.qnxsdp.migration/topic/kernel.html), including `InterruptAttach()` and `InterruptAttachArray()`.
 
-## Example
+## Vulnerable Example
 
 ```c
 // Vulnerable: allocates and sleeps on every interrupt
@@ -17,9 +17,11 @@ for (;;) {
 }
 ```
 
-## Fix
+## How to Fix
 
 Allocate before the loop, and hand slow work to another thread without waiting for it.
+
+## Remediated Example
 
 ```c
 // Remediated: fixed buffer and a non-blocking notification
@@ -32,7 +34,7 @@ for (;;) {
 }
 ```
 
-## SecureFlow rules
+## SecureFlow Rules
 
 The CLI runs these on `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp` and `.hxx` files that use QNX headers or APIs.
 
@@ -60,3 +62,8 @@ To accept a finding, add a reason on the line above:
 ```c
 // secureflow-ignore[rule=QNX-RT-002]: trace output in debug builds only
 ```
+
+## Configuration References
+
+- [`.secureflow.yml`](../../.secureflow.yml) - Repository-level YAML configuration.
+- [`.secureflow.json`](../../.secureflow.json) - Repository-level JSON configuration.

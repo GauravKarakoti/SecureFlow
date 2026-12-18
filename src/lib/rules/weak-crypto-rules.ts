@@ -181,12 +181,18 @@ function isStaticOrZeroIvExpr(expr: string, isPython: boolean): boolean {
       /^\[\s*0\s*\]\s*\*\s*\d+$/.test(s)
     );
   }
+  const zeroArrayMatch = s.match(/^new\s+Uint8Array\(\s*\[([^\]]*)\]\s*\)$/);
+  if (zeroArrayMatch) {
+    const inner = zeroArrayMatch[1].trim();
+    if (!inner || inner.split(",").every((item) => item.trim() === "0")) {
+      return true;
+    }
+  }
   return (
     /^['"][^'"]{4,}['"]$/.test(s) ||
     /^Buffer\.alloc\(\s*\d+(?:\s*,\s*0)?\s*\)$/.test(s) ||
     /^Buffer\.from\(\s*['"][^'"]+['"]/.test(s) ||
-    /^new\s+Uint8Array\(\s*\d+\s*\)$/.test(s) ||
-    /^new\s+Uint8Array\(\s*\[\s*(?:0\s*,?\s*)+\]\s*\)$/.test(s)
+    /^new\s+Uint8Array\(\s*\d+\s*\)$/.test(s)
   );
 }
 
@@ -675,4 +681,14 @@ export function runWeakCryptoRules(
     findings.push(...scanFileWithWeakCryptoRules(file, options));
   }
   return findings;
+}
+
+import { analyzeCryptoHardening } from "./crypto-hardening";
+export { analyzeCryptoHardening } from "./crypto-hardening";
+
+export function runCryptoHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeCryptoHardening(files, repositoryId);
 }

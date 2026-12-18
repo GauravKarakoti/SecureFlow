@@ -1,4 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENCY_REPLAYED_HEADER,
+  clearIdempotencyMemoryStore,
+} from "@/lib/idempotency/idempotency-store";
 
 // ---- Mocks ----
 //
@@ -113,6 +118,7 @@ function statusRequest() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearIdempotencyMemoryStore();
   authMock.mockResolvedValue({ user: { id: "user-1" } });
   repositoryFindFirst.mockResolvedValue(OWNED_REPO);
   policyTemplateFindMany.mockResolvedValue([]);
@@ -321,6 +327,34 @@ describe("POST /api/findings", () => {
     const config = rateLimitConfigs.find((c) => c.keyPrefix === "findings:create");
     expect(config).toBeDefined();
     expect(config?.fallbackStrategy).toBe("fail-closed");
+  });
+
+  it("replays 202 response on matching Idempotency-Key and rejects mismatched payload with 422 (#2651)", async () => {
+    const reqInit = (prNumber: number) =>
+      new Request("http://localhost:9002/api/findings", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          [IDEMPOTENCY_KEY_HEADER]: "scan-create-key-1",
+        },
+        body: JSON.stringify({ ...VALID_BODY, prNumber }),
+      }) as never;
+
+    const first = await POST(reqInit(7));
+    expect(first.status).toBe(202);
+    expect(first.headers.get("cache-control")).toBe("no-store");
+    const firstBody = await first.json();
+
+    const replay = await POST(reqInit(7));
+    expect(replay.status).toBe(202);
+    expect(replay.headers.get("cache-control")).toBe("no-store");
+    expect(replay.headers.get(IDEMPOTENCY_REPLAYED_HEADER)).toBe("true");
+    expect(await replay.json()).toEqual(firstBody);
+    expect(enqueueScanMock).toHaveBeenCalledTimes(1);
+
+    const mismatch = await POST(reqInit(8));
+    expect(mismatch.status).toBe(422);
+    expect(enqueueScanMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -540,5 +574,41 @@ describe("GET /api/findings", () => {
         }),
       }),
     );
+  });
+
+  it("sets Cache-Control: private + weak ETag, returns 304 on If-None-Match, and mints new ETag when data changes (#2652)", async () => {
+    const ts = new Date("2026-12-10T10:00:00.000Z");
+    const baseFinding = makeFinding("f-1", ts);
+    findingFindMany.mockResolvedValue([baseFinding]);
+    findingCount.mockResolvedValue(1);
+
+    const res200 = await getFindings(new Request("http://localhost:9002/api/findings") as any);
+    expect(res200.status).toBe(200);
+    const etag1 = res200.headers.get("ETag");
+    expect(etag1).toMatch(/^W\/"[0-9a-f]{32}"$/);
+    expect(res200.headers.get("Cache-Control")).toContain("private");
+    expect(res200.headers.get("Cache-Control")).toContain("no-cache");
+
+    const res304 = await getFindings(
+      new Request("http://localhost:9002/api/findings", {
+        headers: { "If-None-Match": etag1! },
+      }) as any,
+    );
+    expect(res304.status).toBe(304);
+    expect(res304.headers.get("ETag")).toBe(etag1);
+    expect(res304.headers.get("Cache-Control")).toContain("private");
+    expect(await res304.text()).toBe("");
+
+    findingFindMany.mockResolvedValueOnce([{ ...baseFinding, severity: "HIGH" }]);
+    findingCount.mockResolvedValueOnce(1);
+
+    const resChanged = await getFindings(
+      new Request("http://localhost:9002/api/findings", {
+        headers: { "If-None-Match": etag1! },
+      }) as any,
+    );
+    expect(resChanged.status).toBe(200);
+    expect(resChanged.headers.get("ETag")).not.toBe(etag1);
+    expect(resChanged.headers.get("Cache-Control")).toContain("private");
   });
 });

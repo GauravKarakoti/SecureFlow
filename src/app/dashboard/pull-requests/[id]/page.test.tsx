@@ -4,6 +4,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { REDACTION_PLACEHOLDER } from "@/lib/armor/secret-masking";
 
 const { authMock, pullRequestFindFirstMock, redirectMock, notFoundMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
@@ -117,6 +118,10 @@ describe("PullRequestDetailPage (/dashboard/pull-requests/[id]) (#1923)", () => 
     expect(screen.getByText("Diff fetch: 250ms")).toBeInTheDocument();
     expect(screen.getByText("LLM: 1.8s")).toBeInTheDocument();
     expect(screen.getByText("Posting: 110ms")).toBeInTheDocument();
+
+    const downloadLink = screen.getByTestId("download-pr-report");
+    expect(downloadLink).toHaveAttribute("href", "/api/pull-requests/pr-1/report");
+    expect(downloadLink).toHaveAttribute("download");
   });
 
   it("renders cleanly with empty state when PR has no scan history (#2550)", async () => {
@@ -143,5 +148,73 @@ describe("PullRequestDetailPage (/dashboard/pull-requests/[id]) (#1923)", () => 
     expect(screen.getByText("0 scans recorded")).toBeInTheDocument();
     expect(screen.getByTestId("pr-scan-history-empty")).toBeInTheDocument();
     expect(screen.getByText("No scans recorded yet")).toBeInTheDocument();
+  });
+
+  it("preselects requested scans from searchParams and masks secret snippets server-side (#2736)", async () => {
+    const rawSecret = ["ghp", "1234567890abcdefghijklmnopqrstuvwxyz"].join("_");
+    authMock.mockResolvedValueOnce({ user: { id: "user-123" } });
+    pullRequestFindFirstMock.mockResolvedValueOnce({
+      id: "pr-1",
+      prNumber: 55,
+      title: "Multi-scan secret redaction check",
+      status: "BLOCKED",
+      createdAt: new Date("2026-11-20T10:00:00Z"),
+      authorLogin: "alice",
+      repository: {
+        id: "repo-1",
+        fullName: "acme/api",
+        userId: "user-123",
+      },
+      scans: [
+        {
+          id: "scan-3",
+          headSha: "sha3333333",
+          createdAt: new Date("2026-11-22T10:00:00Z"),
+          riskScore: 40,
+          policyDecision: "BLOCK",
+          findings: [
+            {
+              id: "f-3",
+              fingerprint: "fp-secret",
+              type: "Secret",
+              severity: "CRITICAL",
+              fileLocation: "src/secret.ts",
+              codeSnippet: `const gh = "${rawSecret}";`,
+            },
+          ],
+        },
+        {
+          id: "scan-2",
+          headSha: "sha2222222",
+          createdAt: new Date("2026-11-21T10:00:00Z"),
+          riskScore: 0,
+          policyDecision: "PASS",
+          findings: [],
+        },
+        {
+          id: "scan-1",
+          headSha: "sha1111111",
+          createdAt: new Date("2026-11-20T10:00:00Z"),
+          riskScore: 0,
+          policyDecision: "PASS",
+          findings: [],
+        },
+      ],
+    });
+
+    const jsx = await PullRequestDetailPage({
+      params: Promise.resolve({ id: "pr-1" }),
+      searchParams: Promise.resolve({ baseScanId: "scan-1", targetScanId: "scan-3" }),
+    });
+    render(jsx);
+
+    const baseSelect = screen.getByLabelText(/Base Scan/i) as HTMLSelectElement;
+    const targetSelect = screen.getByLabelText(/Target Scan/i) as HTMLSelectElement;
+    expect(baseSelect.value).toBe("scan-1");
+    expect(targetSelect.value).toBe("scan-3");
+    expect(screen.queryByText(new RegExp(rawSecret))).not.toBeInTheDocument();
+    expect(
+      screen.getByText(new RegExp(REDACTION_PLACEHOLDER.replace(/[[\]]/g, "\\$&"))),
+    ).toBeInTheDocument();
   });
 });

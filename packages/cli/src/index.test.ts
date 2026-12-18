@@ -38,6 +38,8 @@ const m = vi.hoisted(() => ({
   startMcpServer: vi.fn(),
   getChangedFilesSince: vi.fn(),
   getStagedDiffLineNumbers: vi.fn(() => new Set<number>()),
+  getDiffLineNumbersSince: vi.fn(() => null),
+  resolveMergeBaseSince: vi.fn(),
   getStagedDiff: vi.fn(() => ""),
   installHook: vi.fn(),
   uninstallHook: vi.fn(),
@@ -59,9 +61,10 @@ const m = vi.hoisted(() => ({
   parseVerbosityArg: vi.fn(),
   parseQuietArg: vi.fn(),
   parseVerboseArg: vi.fn(),
-  parseConcurrencyArg: vi.fn(() => 4),
+  parseConcurrencyArg: vi.fn(() => 1),
   parseHistoryArg: vi.fn(() => false),
   parseMaxCommitsArg: vi.fn<(_argv?: readonly string[]) => number | undefined>(() => undefined),
+  parseJunitGroupByArg: vi.fn<(_argv?: readonly string[]) => "file" | "policy">(() => "file"),
   scanGitHistory: vi.fn(),
   formatHistoryReport: vi.fn(),
   discoverWorkspaceFiles: vi.fn(),
@@ -83,6 +86,8 @@ vi.mock("./git.js", () => ({
   readStagedContent: m.readStagedContent,
   getChangedFilesSince: m.getChangedFilesSince,
   getStagedDiffLineNumbers: m.getStagedDiffLineNumbers,
+  getDiffLineNumbersSince: m.getDiffLineNumbersSince,
+  resolveMergeBaseSince: m.resolveMergeBaseSince,
   getStagedDiff: m.getStagedDiff,
   getRepoRoot: m.getRepoRoot,
   isGitRepository: m.isGitRepository,
@@ -159,6 +164,7 @@ vi.mock("./lib/output-args.js", () => ({
   parseConcurrencyArg: m.parseConcurrencyArg,
   parseHistoryArg: m.parseHistoryArg,
   parseMaxCommitsArg: m.parseMaxCommitsArg,
+  parseJunitGroupByArg: m.parseJunitGroupByArg,
 }));
 vi.mock("./history.js", () => ({
   DEFAULT_MAX_COMMITS: 500,
@@ -244,9 +250,10 @@ beforeEach(() => {
   m.parseNoCacheArg.mockReturnValue(false);
   m.parseCacheClearArg.mockReturnValue(false);
   m.parseCacheDirArg.mockReturnValue(undefined);
-  m.parseConcurrencyArg.mockReturnValue(4);
+  m.parseConcurrencyArg.mockReturnValue(1);
   m.parseHistoryArg.mockReturnValue(false);
   m.parseMaxCommitsArg.mockReturnValue(undefined);
+  m.parseJunitGroupByArg.mockReturnValue("file");
   m.parseVerbosityArg.mockImplementation((argv: readonly string[] = process.argv) => {
     let q = false;
     let v = false;
@@ -659,8 +666,12 @@ describe("validate command (#1898)", () => {
   it("exits with code 0 when all configuration files are valid", async () => {
     const existsSpy = vi.spyOn(fs, "existsSync").mockReturnValue(true);
     const readSpy = vi.spyOn(fs, "readFileSync").mockImplementation((p: any) => {
-      if (String(p).endsWith(".json")) {
+      const filePath = String(p);
+      if (filePath.endsWith(".json")) {
         return JSON.stringify({ gate: { blockOn: "HIGH" } });
+      }
+      if (filePath.endsWith(".yml") || filePath.endsWith(".yaml")) {
+        return 'version: 1\nminSeverity: HIGH\nignore:\n  - "node_modules/**"\n';
       }
       return "[paths]\nnode_modules/**\n";
     });
@@ -700,6 +711,7 @@ describe("--since flag (#1760)", () => {
     m.getRepoRoot.mockReturnValue("/repo");
 
     const existsSpy = vi.spyOn(fs, "existsSync").mockReturnValue(true);
+    const statSpy = vi.spyOn(fs, "statSync").mockReturnValue({ size: 12 } as fs.Stats);
     const readSpy = vi.spyOn(fs, "readFileSync").mockReturnValue("const x = 1;" as never);
 
     const code = await runCli("--since", "origin/main");
@@ -712,6 +724,7 @@ describe("--since flag (#1760)", () => {
     );
 
     existsSpy.mockRestore();
+    statSpy.mockRestore();
     readSpy.mockRestore();
   });
 
@@ -1327,6 +1340,74 @@ describe("--fail-on thresholds, exit codes, and severity counts", () => {
         const code = await runCli("--max-commits", "25");
         expect(code).toBe(1);
         expect(output(errorSpy)).toContain("--max-commits requires --history");
+      });
+    });
+
+    describe("GitHub Step Summary ($GITHUB_STEP_SUMMARY) integration (#2733)", () => {
+      it("does not write step summary when $GITHUB_STEP_SUMMARY is unset", async () => {
+        const os = await import("node:os");
+        const path = await import("node:path");
+        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-step-summary-unset-"));
+        const summaryFile = path.join(tempDir, "summary.md");
+        const prevSummaryEnv = process.env.GITHUB_STEP_SUMMARY;
+        writeSpy.mockRestore();
+
+        try {
+          delete process.env.GITHUB_STEP_SUMMARY;
+          m.isGitRepository.mockReturnValue(true);
+          m.parseStagedArg.mockReturnValue(true);
+          m.parseConcurrencyArg.mockReturnValue(1);
+          m.getStagedFiles.mockReturnValue(["src/clean.ts"]);
+          m.scanFile.mockReturnValue(scanResult("src/clean.ts"));
+          m.shouldFailScan.mockReturnValue(false);
+
+          const code = await runCli("--local");
+          expect(code).toBe(0);
+          expect(fs.existsSync(summaryFile)).toBe(false);
+        } finally {
+          if (prevSummaryEnv === undefined) {
+            delete process.env.GITHUB_STEP_SUMMARY;
+          } else {
+            process.env.GITHUB_STEP_SUMMARY = prevSummaryEnv;
+          }
+          fs.rmSync(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      it("appends summary table to $GITHUB_STEP_SUMMARY when env var exists", async () => {
+        const os = await import("node:os");
+        const path = await import("node:path");
+        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-step-summary-set-"));
+        const summaryFile = path.join(tempDir, "summary.md");
+        const prevSummaryEnv = process.env.GITHUB_STEP_SUMMARY;
+        // Restore the suite's fs.writeFileSync stub so Node's fs.appendFileSync persists to disk.
+        writeSpy.mockRestore();
+
+        try {
+          process.env.GITHUB_STEP_SUMMARY = summaryFile;
+          m.isGitRepository.mockReturnValue(true);
+          m.parseStagedArg.mockReturnValue(true);
+          m.parseConcurrencyArg.mockReturnValue(1);
+          m.getStagedFiles.mockReturnValue(["src/app.ts"]);
+          m.scanFile.mockReturnValue(
+            scanResult("src/app.ts", [{ line: 5, text: "console.log(process.env.TOKEN);" }]),
+          );
+          m.shouldFailScan.mockReturnValue(true);
+
+          const code = await runCli("--local");
+          expect(code).toBe(1);
+          expect(fs.existsSync(summaryFile)).toBe(true);
+          const written = fs.readFileSync(summaryFile, "utf-8");
+          expect(written).toContain("## 🛡️ SecureFlow Security Scan Summary");
+          expect(written).toContain("| HIGH | 1 |");
+        } finally {
+          if (prevSummaryEnv === undefined) {
+            delete process.env.GITHUB_STEP_SUMMARY;
+          } else {
+            process.env.GITHUB_STEP_SUMMARY = prevSummaryEnv;
+          }
+          fs.rmSync(tempDir, { recursive: true, force: true });
+        }
       });
     });
   });

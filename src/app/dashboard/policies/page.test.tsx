@@ -22,7 +22,10 @@ vi.mock("next/navigation", () => ({
   }),
   useRouter: () => ({
     refresh: vi.fn(),
+    replace: vi.fn(),
   }),
+  usePathname: () => "/dashboard/policies",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -82,6 +85,10 @@ vi.mock("./actions", () => ({
   deletePolicy: vi.fn(),
   overridePolicySeverity: vi.fn(),
   resetPolicySeverity: vi.fn(),
+  createPolicy: vi.fn(),
+  editPolicy: vi.fn(),
+  getPolicyVersions: vi.fn(),
+  rollbackPolicy: vi.fn(),
 }));
 
 describe("PoliciesPage Server Component", () => {

@@ -340,4 +340,25 @@ describe("ArmorIQScanner deterministic pre-scanner integration (#1448)", () => {
       expect(findingsRepo1[0].dynamicFingerprint).not.toBe(findingsRepo2[0].dynamicFingerprint);
     });
   });
+
+  it("flags valid wallet keys as CRITICAL with masked values and allows custom allowlisting (#2852)", () => {
+    const wif = "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ";
+    const ethKey = "0x" + "7d4c9a1b2e3f405162738495a6b7c8d9e0f102132435465768798a9bacbdcedf";
+
+    const detected = detectSecretsInAddedLines("src/wallet.ts", [
+      { number: 1, content: `const btc = "${wif}";` },
+      { number: 2, content: `const ETH_PRIVATE_KEY = "${ethKey}";` },
+    ]);
+    expect(detected).toHaveLength(2);
+    expect(detected.every((f) => f.severity === "CRITICAL")).toBe(true);
+    expect(detected[0].codeSnippet).not.toContain(wif);
+    expect(detected[1].codeSnippet).not.toContain(ethKey);
+
+    const allowlisted = detectSecretsInAddedLines(
+      "docs/wallet-guide.ts",
+      [{ number: 1, content: `const btc = "${wif}";` }],
+      [wif],
+    );
+    expect(allowlisted).toHaveLength(0);
+  });
 });

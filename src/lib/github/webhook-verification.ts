@@ -261,10 +261,11 @@ export function isSecureFlowCheckRun(
     return false;
   }
 
-  const rawAppId =
-    (cr.app as { id?: unknown } | undefined)?.id ??
-    ((cr.check_suite as Record<string, unknown> | undefined)?.app as { id?: unknown } | undefined)
-      ?.id;
+  const appMeta =
+    (cr.app as { id?: unknown; name?: unknown; slug?: unknown } | undefined) ??
+    ((cr.check_suite as Record<string, unknown> | undefined)?.app as
+      { id?: unknown; name?: unknown; slug?: unknown } | undefined);
+  const rawAppId = appMeta?.id;
 
   if (configuredAppId !== undefined && configuredAppId !== null && configuredAppId !== "") {
     const expectedId = Number(configuredAppId);
@@ -273,6 +274,20 @@ export function isSecureFlowCheckRun(
       if (Number.isFinite(actualId)) {
         return actualId === expectedId;
       }
+    }
+  }
+
+  // Defense in depth: if app metadata explicitly names a non-SecureFlow app and
+  // configuredAppId did not validate it, do not accept a spoofed check name.
+  if (appMeta) {
+    const hasName = typeof appMeta.name === "string" && appMeta.name.trim() !== "";
+    const hasSlug = typeof appMeta.slug === "string" && appMeta.slug.trim() !== "";
+    if (hasName || hasSlug) {
+      const nameMatches =
+        typeof appMeta.name === "string" && appMeta.name.toLowerCase().includes("secureflow");
+      const slugMatches =
+        typeof appMeta.slug === "string" && appMeta.slug.toLowerCase().includes("secureflow");
+      return nameMatches || slugMatches;
     }
   }
 
