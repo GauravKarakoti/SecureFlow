@@ -18,6 +18,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const JWT_RULE_IDS = {
   MISSING_VERIFICATION: "SEC_JWT_MISSING_VERIFICATION",
@@ -712,12 +713,8 @@ export function scanFileWithJwtRules(
   file: FileChange,
   options: JwtRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (disabledSet.has("jwt") || disabledSet.has("jwt-rules") || disabledSet.has("jwtRules")) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "jwt");
+  if (disableFilter.familyDisabled) return [];
 
   const raw = file.patch || file.content;
   if (!raw || !raw.trim()) return [];
@@ -726,7 +723,7 @@ export function scanFileWithJwtRules(
   const repositoryId = options.repositoryId || "default-repo";
 
   return rawFindings
-    .filter((f) => !disabledSet.has(f.ruleId))
+    .filter((f) => !disableFilter.isRuleDisabled(f.ruleId))
     .map((finding) => {
       const standardFp = computeFingerprint(
         repositoryId,
@@ -767,12 +764,8 @@ export function runJwtSecurityRules(
   files: FileChange[],
   options: JwtRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (disabledSet.has("jwt") || disabledSet.has("jwt-rules") || disabledSet.has("jwtRules")) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "jwt");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

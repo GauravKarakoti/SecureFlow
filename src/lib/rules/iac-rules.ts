@@ -18,6 +18,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const IAC_RULE_IDS = {
   DOCKERFILE_USER_ROOT: "IAC_DOCKERFILE_USER_ROOT",
@@ -1770,7 +1771,8 @@ export function scanIacFile(
   patchOrContent: string,
   options: IacRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) {
+  const disableFilter = createRuleDisableFilter(options, "iac");
+  if (disableFilter.familyDisabled) {
     return [];
   }
 
@@ -1848,11 +1850,7 @@ export function scanIacFile(
   });
 
   // Filter out disabled rules
-  const disabledSet = new Set((options.disabledRules || []).map((r) => r.trim().toUpperCase()));
-  const activeFindings =
-    disabledSet.size > 0
-      ? filteredRawFindings.filter((f) => !disabledSet.has(f.ruleId.toUpperCase()))
-      : filteredRawFindings;
+  const activeFindings = filteredRawFindings.filter((f) => !disableFilter.isRuleDisabled(f.ruleId));
 
   // Filter out documented exceptions per repository (#2160)
   const unexemptFindings =
@@ -1907,7 +1905,8 @@ export function runIacSecurityRules(
   files: FileChange[],
   options: IacRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) {
+  const disableFilter = createRuleDisableFilter(options, "iac");
+  if (disableFilter.familyDisabled) {
     return [];
   }
 

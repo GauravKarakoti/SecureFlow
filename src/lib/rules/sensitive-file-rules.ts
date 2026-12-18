@@ -16,6 +16,7 @@
 
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const SENSITIVE_FILE_RULE_IDS = {
   SENSITIVE_FILE_NAME: "SEC_SENSITIVE_FILE_NAME",
@@ -213,10 +214,8 @@ export function checkFileForSensitiveName(
   file: FileChange,
   options: SensitiveFileRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (disabledSet.has(SENSITIVE_FILE_RULE_IDS.SENSITIVE_FILE_NAME)) return [];
+  const disableFilter = createRuleDisableFilter(options, "sensitiveFile");
+  if (disableFilter.isRuleDisabled(SENSITIVE_FILE_RULE_IDS.SENSITIVE_FILE_NAME)) return [];
 
   // Only inspect if the file appears to be newly added (patch starts with "new file mode" or all additions)
   const patch = file.patch ?? "";
@@ -274,7 +273,8 @@ export function runSensitiveFileRules(
   files: FileChange[],
   options: SensitiveFileRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "sensitiveFile");
+  if (disableFilter.familyDisabled) return [];
   const findings: ScanFinding[] = [];
   for (const file of files) {
     findings.push(...checkFileForSensitiveName(file, options));

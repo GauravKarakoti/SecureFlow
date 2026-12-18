@@ -14,6 +14,7 @@ import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/finge
 import { parseUnifiedPatch, addedLines } from "@/lib/armor/diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const OUTBOUND_RULE_IDS = {
   RAW_IP_ADDRESS: "SEC_OUTBOUND_RAW_IP",
@@ -135,14 +136,15 @@ interface OutboundRawFinding {
 export function checkLineForOutboundDestinations(
   line: string,
   lineNumber: number,
-  options: { disabledSet: Set<string>; allowedHosts?: string[] },
+  options: { disabledSet?: Set<string>; allowedHosts?: string[] },
 ): OutboundRawFinding[] {
   const { disabledSet, allowedHosts } = options;
+  const isDisabled = (ruleId: string) => disabledSet?.has(ruleId) ?? false;
   const findings: OutboundRawFinding[] = [];
   const reported = new Set<string>(); // avoid duplicate reports per line
 
   // 1. Raw IP addresses
-  if (!disabledSet.has(OUTBOUND_RULE_IDS.RAW_IP_ADDRESS)) {
+  if (!isDisabled(OUTBOUND_RULE_IDS.RAW_IP_ADDRESS)) {
     IPV4_REGEX.lastIndex = 0;
     for (const m of line.matchAll(IPV4_REGEX)) {
       const ip = m[1];
@@ -164,10 +166,7 @@ export function checkLineForOutboundDestinations(
   }
 
   // 2. URL shorteners and 3. paste sites
-  if (
-    !disabledSet.has(OUTBOUND_RULE_IDS.URL_SHORTENER) ||
-    !disabledSet.has(OUTBOUND_RULE_IDS.PASTE_SITE)
-  ) {
+  if (!isDisabled(OUTBOUND_RULE_IDS.URL_SHORTENER) || !isDisabled(OUTBOUND_RULE_IDS.PASTE_SITE)) {
     URL_HOST_REGEX.lastIndex = 0;
     for (const m of line.matchAll(URL_HOST_REGEX)) {
       const rawUrl = m[0];
@@ -177,7 +176,7 @@ export function checkLineForOutboundDestinations(
       if (isAllowedHost(host, allowedHosts)) continue;
 
       if (
-        !disabledSet.has(OUTBOUND_RULE_IDS.URL_SHORTENER) &&
+        !isDisabled(OUTBOUND_RULE_IDS.URL_SHORTENER) &&
         URL_SHORTENER_HOSTS.has(host) &&
         !reported.has(`short:${host}`)
       ) {
@@ -195,7 +194,7 @@ export function checkLineForOutboundDestinations(
       }
 
       if (
-        !disabledSet.has(OUTBOUND_RULE_IDS.PASTE_SITE) &&
+        !isDisabled(OUTBOUND_RULE_IDS.PASTE_SITE) &&
         PASTE_SITE_HOSTS.has(host) &&
         !reported.has(`paste:${host}`)
       ) {
@@ -239,10 +238,10 @@ export function scanFileWithOutboundRules(
     options = (typeof optionsOrPatch === "object" ? optionsOrPatch : maybeOptions) || {};
   }
 
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "outbound");
+  if (disableFilter.familyDisabled) return [];
   if (!file.patch || !file.patch.trim()) return [];
 
-  const disabledSet = new Set(options.disabledRules ?? []);
   const repositoryId = options.repositoryId ?? "default-repo";
 
   // Extract only added lines
@@ -274,9 +273,8 @@ export function scanFileWithOutboundRules(
 
   for (const { number, content } of added) {
     const rawFindings = checkLineForOutboundDestinations(content, number, {
-      disabledSet,
       allowedHosts: options.allowedHosts,
-    });
+    }).filter((raw) => !disableFilter.isRuleDisabled(raw.ruleId));
 
     for (const raw of rawFindings) {
       const snippet = raw.lineSnippet.trim().slice(0, 300);
@@ -311,7 +309,8 @@ export function runOutboundSecurityRules(
   files: FileChange[],
   options: OutboundRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "outbound");
+  if (disableFilter.familyDisabled) return [];
   const findings: ScanFinding[] = [];
   for (const file of files) {
     findings.push(...scanFileWithOutboundRules(file, options));

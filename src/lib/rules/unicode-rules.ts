@@ -17,6 +17,7 @@ import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/finge
 import { parseUnifiedPatch, addedLines } from "@/lib/armor/diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const UNICODE_RULE_IDS = {
   BIDI_CONTROL: "SEC_UNICODE_BIDI_CONTROL",
@@ -418,20 +419,12 @@ export function scanFileWithUnicodeRules(
     options = (typeof optionsOrPatch === "object" ? optionsOrPatch : maybeOptions) || {};
   }
 
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "unicode");
+  if (disableFilter.familyDisabled) return [];
   if (!file.patch || !file.patch.trim()) return [];
 
-  const disabledSet = new Set(options.disabledRules ?? []);
   const repositoryId = options.repositoryId || "default-repo";
   const isAllowedNonLatin = isLegitimatelyNonLatinFile(file.filename, options.allowPatterns);
-
-  if (
-    disabledSet.has(UNICODE_RULE_IDS.BIDI_CONTROL) &&
-    disabledSet.has(UNICODE_RULE_IDS.ZERO_WIDTH) &&
-    disabledSet.has(UNICODE_RULE_IDS.HOMOGLYPH_IDENTIFIER)
-  ) {
-    return [];
-  }
 
   // Parse unified diff and isolate ONLY added lines
   let added: Array<{ number: number; content: string }> = [];
@@ -465,7 +458,7 @@ export function scanFileWithUnicodeRules(
     const anomalies = checkLineForUnicodeAnomalies(item.content, item.number, isAllowedNonLatin);
 
     for (const anomaly of anomalies) {
-      if (disabledSet.has(anomaly.ruleId)) continue;
+      if (disableFilter.isRuleDisabled(anomaly.ruleId)) continue;
 
       const lineSnippet = anomaly.lineSnippet.trim();
       const baseHash = computeFingerprint(repositoryId, file.filename, anomaly.type, lineSnippet);
@@ -504,7 +497,8 @@ export function runUnicodeSecurityRules(
   files: FileChange[],
   options: UnicodeRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "unicode");
+  if (disableFilter.familyDisabled) return [];
   const findings: ScanFinding[] = [];
 
   for (const file of files) {

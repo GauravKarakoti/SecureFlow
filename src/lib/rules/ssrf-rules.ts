@@ -15,6 +15,7 @@ import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/finge
 import { parseUnifiedPatch } from "@/lib/armor/diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const SSRF_RULE_IDS = {
   SSRF: "SEC_SSRF",
@@ -566,16 +567,8 @@ export function scanFileWithSsrfRules(
   file: FileChange,
   options: SsrfRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has(SSRF_RULE_IDS.SSRF) ||
-    disabledSet.has("ssrf") ||
-    disabledSet.has("ssrfRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "ssrf");
+  if (disableFilter.familyDisabled) return [];
 
   const raw = file.patch || file.content;
   if (!raw || !raw.trim()) return [];
@@ -623,16 +616,8 @@ export function runSsrfSecurityRules(
   files: FileChange[],
   options: SsrfRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has(SSRF_RULE_IDS.SSRF) ||
-    disabledSet.has("ssrf") ||
-    disabledSet.has("ssrfRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "ssrf");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

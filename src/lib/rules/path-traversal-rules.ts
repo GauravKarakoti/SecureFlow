@@ -17,6 +17,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const PATH_TRAVERSAL_RULE_IDS = {
   PATH_TRAVERSAL: "SEC_PATH_TRAVERSAL",
@@ -908,18 +909,8 @@ export function scanFileWithPathTraversalRules(
   file: FileChange,
   options: PathTraversalRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("path-traversal") ||
-    disabledSet.has("pathTraversal") ||
-    disabledSet.has("pathTraversalRules") ||
-    disabledSet.has("zip-slip") ||
-    disabledSet.has("zipSlip")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "pathTraversal");
+  if (disableFilter.familyDisabled) return [];
 
   const raw = file.patch || file.content;
   if (!raw || !raw.trim()) return [];
@@ -928,7 +919,7 @@ export function scanFileWithPathTraversalRules(
   const repositoryId = options.repositoryId || "default-repo";
 
   return rawFindings
-    .filter((f) => !disabledSet.has(f.ruleId))
+    .filter((f) => !disableFilter.isRuleDisabled(f.ruleId))
     .map((finding) => {
       const standardFp = computeFingerprint(
         repositoryId,
@@ -969,18 +960,8 @@ export function runPathTraversalRules(
   files: FileChange[],
   options: PathTraversalRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("path-traversal") ||
-    disabledSet.has("pathTraversal") ||
-    disabledSet.has("pathTraversalRules") ||
-    disabledSet.has("zip-slip") ||
-    disabledSet.has("zipSlip")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "pathTraversal");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

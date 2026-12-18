@@ -67,6 +67,10 @@ import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import {
+  formatRuleConfigWarningsNotice,
+  formatRuleConfigWarningsSection,
+} from "@/lib/rules/disable-resolver";
+import {
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
   resolveUnicodeRuleOptions,
@@ -80,6 +84,11 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveObfuscationRuleOptions,
+  resolveOutboundRuleOptions,
+  resolveSensitiveFileRuleOptions,
+  resolveDependencyRuleOptions,
+  resolveWorkflowRuleOptions,
   resolveActivePresetIds,
 } from "./gate-config";
 import {
@@ -940,7 +949,12 @@ export async function processScanJob(
   allAnalyzedFiles = Array.from(new Set(allAnalyzedFiles));
 
   // Ensure deterministic dependency security checks are present (#2003)
-  const dependencyRuleFindings = runDependencySecurityRules(fileChanges, { repositoryId });
+  const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
+  const dependencyRuleFindings = runDependencySecurityRules(fileChanges, {
+    repositoryId,
+    enabled: dependencyOptions.enabled,
+    disabledRules: dependencyOptions.disabledRules,
+  });
   for (const df of dependencyRuleFindings) {
     const alreadyExists = allFindings.some(
       (f) =>
@@ -954,7 +968,12 @@ export async function processScanJob(
   }
 
   // Ensure deterministic workflow security rules are present (#2002)
-  const workflowRuleFindings = runWorkflowSecurityRules(fileChanges, { repositoryId });
+  const workflowOptions = resolveWorkflowRuleOptions(repositoryGateConfig);
+  const workflowRuleFindings = runWorkflowSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: workflowOptions.enabled,
+    disabledRules: workflowOptions.disabledRules,
+  });
   for (const wf of workflowRuleFindings) {
     const alreadyExists = allFindings.some(
       (f) =>
@@ -1082,7 +1101,12 @@ export async function processScanJob(
   }
 
   // Ensure obfuscation detection rules are present (#2090)
-  const obfuscationFindings = runObfuscationSecurityRules(fileChanges, { repositoryId });
+  const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
+  const obfuscationFindings = runObfuscationSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: obfuscationOptions.enabled,
+    disabledRules: obfuscationOptions.disabledRules,
+  });
   for (const obf of obfuscationFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1102,7 +1126,12 @@ export async function processScanJob(
   }
 
   // Ensure outbound-destination detection rules are present (#2091)
-  const outboundFindings = runOutboundSecurityRules(fileChanges, { repositoryId });
+  const outboundOptions = resolveOutboundRuleOptions(repositoryGateConfig);
+  const outboundFindings = runOutboundSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: outboundOptions.enabled,
+    disabledRules: outboundOptions.disabledRules,
+  });
   for (const out of outboundFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1122,7 +1151,12 @@ export async function processScanJob(
   }
 
   // Ensure sensitive filename detection rules are present (#2092)
-  const sensitiveFileFindings = runSensitiveFileRules(fileChanges, { repositoryId });
+  const sensitiveFileOptions = resolveSensitiveFileRuleOptions(repositoryGateConfig);
+  const sensitiveFileFindings = runSensitiveFileRules(fileChanges, {
+    repositoryId,
+    enabled: sensitiveFileOptions.enabled,
+    disabledRules: sensitiveFileOptions.disabledRules,
+  });
   for (const sf of sensitiveFileFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1643,8 +1677,12 @@ export async function processScanJob(
       const { owner, repo } = splitRepositoryFullName(repositoryFullName);
       const gateSummary = formatGateSummaryLine(repositoryGateConfig);
 
+      const ruleConfigWarnings = repositoryGateConfig.ruleConfigWarnings ?? [];
+      const ruleWarningNotice = formatRuleConfigWarningsNotice(ruleConfigWarnings);
+
       const checkNoticeParts: string[] = [];
       if (gateSummary) checkNoticeParts.push(gateSummary);
+      if (ruleWarningNotice) checkNoticeParts.push(ruleWarningNotice);
       if (allSkippedFiles.length > 0) {
         checkNoticeParts.push(
           `⚠️ ${allSkippedFiles.length} file(s) were not scanned (oversized or scan deadline exceeded).`,
@@ -1703,7 +1741,8 @@ export async function processScanJob(
         ruleSuppressedFindings.length > 0 ||
         analyzedFilesCount === 0 ||
         defaultSkippedCount > 0 ||
-        yamlConfigErrors.length > 0
+        yamlConfigErrors.length > 0 ||
+        ruleConfigWarnings.length > 0
       ) {
         const scanTime = new Date().toISOString();
         let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
@@ -1717,6 +1756,9 @@ export async function processScanJob(
         }
         if (yamlConfigErrors.length > 0) {
           body += `${formatYamlConfigErrorSection(yamlConfigErrors)}\n\n`;
+        }
+        if (ruleConfigWarnings.length > 0) {
+          body += `${formatRuleConfigWarningsSection(ruleConfigWarnings)}\n\n`;
         }
         if (enrichedFindings.length > 0) {
           if (overrideResult.isOverridden) {
