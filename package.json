@@ -10,7 +10,7 @@
   "workspaces": [
     "packages/cli",
     "packages/api-client",
-    "packages/vscode-extension",
+    "vscode-extension",
     "browser-extension",
     "forge/SecureFlow"
   ],
@@ -107,10 +107,14 @@
     "homebrew:copy": "cp dist/cli-binaries/secureflow.rb /tmp/homebrew-tap/Formula/secureflow.rb && git -C /tmp/homebrew-tap add Formula/secureflow.rb && git -C /tmp/homebrew-tap commit -m \"chore(Formula/secureflow): update formula\" && git -C /tmp/homebrew-tap push -u origin main",
     "homebrew:publish": "npm run homebrew:build && npm run homebrew:gen && npm run homebrew:upload && npm run homebrew:copy && echo '✅ Homebrew publish done!'",
     "extension:build": "npm run --workspace=browser-extension build",
-    "extension:zip:chrome": "node scripts/zip-extension.mjs chrome",
-    "extension:zip:firefox": "node scripts/zip-extension.mjs firefox",
-    "extension:release": "VER=$(node -p \"require('./browser-extension/package.json').version\") && TAG=\"extension-v${VER}\" && CHROME_ZIP=\"browser-extension/secureflow-chrome-v${VER}.zip\" && FIREFOX_ZIP=\"browser-extension/secureflow-firefox-v${VER}.zip\" && git tag \"$TAG\" && git push origin \"$TAG\" && gh release create \"$TAG\" \"$CHROME_ZIP\" \"$FIREFOX_ZIP\" --repo GauravKarakoti/SecureFlow --title \"Browser Extension v${VER}\" --notes \"Unpacked Chrome/Chromium and Firefox builds for local/developer loading (no auto-updates).\"",
-    "extension": "npm run extension:build && npm run extension:zip:chrome && npm run extension:zip:firefox && npm run extension:release"
+    "extension:zip:chrome": "rm -f browser-extension/secureflow-chrome-v*.zip && node scripts/zip-extension.mjs chrome",
+    "extension:zip:firefox": "rm -f browser-extension/secureflow-firefox-v*.zip && node scripts/zip-extension.mjs firefox",
+    "extension:release": "VER=$(node -p \"require('./browser-extension/package.json').version\") && TAG=\"extension-v${VER}\" && CHROME_ZIP=\"browser-extension/secureflow-chrome-v${VER}.zip\" && FIREFOX_ZIP=\"browser-extension/secureflow-firefox-v${VER}.zip\" && (git rev-parse -q --verify \"refs/tags/${TAG}\" >/dev/null || (git tag \"$TAG\" && git push origin \"$TAG\")) && (gh release view \"$TAG\" --repo GauravKarakoti/SecureFlow >/dev/null 2>&1 && gh release upload \"$TAG\" \"$CHROME_ZIP\" \"$FIREFOX_ZIP\" --repo GauravKarakoti/SecureFlow --clobber || gh release create \"$TAG\" \"$CHROME_ZIP\" \"$FIREFOX_ZIP\" --repo GauravKarakoti/SecureFlow --title \"Browser Extension v${VER}\" --notes \"Unpacked Chrome/Chromium and Firefox builds for local/developer loading (no auto-updates).\")",
+    "extension": "npm run extension:build && npm run extension:zip:chrome && npm run extension:zip:firefox && npm run extension:release",
+    "vscode:build": "npm --workspace=vscode-extension run build",
+    "vscode:package": "npm --workspace=vscode-extension run package",
+    "vscode:publish": "npx --yes ovsx publish vscode-extension/*.vsix -p \"$OVSX_PAT\"",
+    "vscode": "npm run vscode:build && npm run vscode:package && npm run vscode:publish"
   },
   "dependencies": {
     "@armoriq/sdk": "^0.8.24",

@@ -1,6 +1,6 @@
 # VS Code Extension
 
-The **SecureFlow** VS Code extension (`packages/vscode-extension`) runs the SecureFlow CLI automatically on save or on demand, surfacing findings directly in the **Problems** panel with rich Markdown hover explanations and suggested fixes.
+The **SecureFlow** VS Code extension (`vscode-extension`) runs the SecureFlow CLI automatically on save or on demand, surfacing findings directly in the **Problems** panel with rich Markdown hover explanations and suggested fixes.
 
 ## Requirements & Settings
 
@@ -31,28 +31,28 @@ When scanning within a workspace, the extension reads `.secureflowignore` and `.
 ## Local Build & Verification
 
 ```bash
-npm --workspace=packages/vscode-extension run typecheck
-npm --workspace=packages/vscode-extension run test
-npm --workspace=packages/vscode-extension run build
+npm --workspace=vscode-extension run typecheck
+npm --workspace=vscode-extension run test
+npm --workspace=vscode-extension run build
 ```
 
-This compiles `packages/vscode-extension/dist/extension.js` for the VS Code extension host.
+This compiles `vscode-extension/dist/extension.js` for the VS Code extension host.
 
 ## Publishing Guide
 
 ### 1. Pre-Publish Checklist
 
-1. Bump `version` in `packages/vscode-extension/package.json`.
-2. Verify `packages/vscode-extension/README.md`, `engines.vscode`, and `contributes` metadata are up to date.
+1. Bump `version` in `vscode-extension/package.json`.
+2. Verify `vscode-extension/README.md`, `engines.vscode`, and `contributes` metadata are up to date.
 3. Run typecheck, unit tests, and build:
    ```bash
-   npm --workspace=packages/vscode-extension run typecheck
-   npm --workspace=packages/vscode-extension run test
-   npm --workspace=packages/vscode-extension run build
+   npm --workspace=vscode-extension run typecheck
+   npm --workspace=vscode-extension run test
+   npm --workspace=vscode-extension run build
    ```
 4. Package a `.vsix` archive locally with `@vscode/vsce` to verify contents:
    ```bash
-   cd packages/vscode-extension
+   cd vscode-extension
    npx @vscode/vsce package
    ```
    Verify `dist/extension.js`, `package.json`, and `README.md` are included and no temporary build artifacts or secrets are packaged.
@@ -62,7 +62,7 @@ This compiles `packages/vscode-extension/dist/extension.js` for the VS Code exte
 1. Create a publisher (`secureflow`) in the [Visual Studio Marketplace Publisher Portal](https://marketplace.visualstudio.com/manage) and generate an Azure DevOps Personal Access Token (PAT) with **Marketplace → Manage** scope.
 2. Authenticate and publish:
    ```bash
-   cd packages/vscode-extension
+   cd vscode-extension
    npx @vscode/vsce publish -p "$VSCE_PAT"
    ```
 3. Confirm the release appears cleanly on the Marketplace and install-tests cleanly from a fresh VS Code profile (`code --install-extension secureflow.secureflow-vscode`).
@@ -72,6 +72,6 @@ This compiles `packages/vscode-extension/dist/extension.js` for the VS Code exte
 1. Generate an access token in [Open VSX Registry](https://open-vsx.org/) under the `secureflow` namespace.
 2. Publish the packaged `.vsix`:
    ```bash
-   cd packages/vscode-extension
+   cd vscode-extension
    npx ovsx publish secureflow-vscode-*.vsix -p "$OVSX_PAT"
    ```

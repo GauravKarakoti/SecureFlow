@@ -2,13 +2,18 @@
   "name": "secureflow-vscode",
   "displayName": "SecureFlow",
   "description": "Scan files on save or on demand with the SecureFlow CLI and view security findings, explanations, and fixes directly in the Problems panel and hover tooltips.",
-  "version": "0.1.0",
-  "publisher": "secureflow",
+  "version": "0.1.1",
+  "publisher": "gauravkarakoti",
   "license": "MIT",
   "type": "module",
   "private": true,
+  "icon": "media/logo.png",
   "engines": {
     "vscode": "^1.85.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GauravKarakoti/SecureFlow.git"
   },
   "categories": [
     "Linters",
@@ -74,6 +79,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run src/extension.test.ts"
+    "test": "vitest run src/extension.test.ts",
+    "package": "rm -f *.vsix && npx @vscode/vsce package --no-dependencies"
   }
 }
