@@ -304,6 +304,13 @@ export function scanFileWithOutboundRules(
   return findings;
 }
 
+import {
+  analyzeOutboundHardeningPatch,
+  runOutboundHardeningRules,
+} from "./outbound-hardening";
+
+export { analyzeOutboundHardeningPatch, runOutboundHardeningRules };
+
 /**
  * Runs outbound-destination rules across all changed files (#2091).
  */
@@ -316,5 +323,12 @@ export function runOutboundSecurityRules(
   for (const file of files) {
     findings.push(...scanFileWithOutboundRules(file, options));
   }
+  const covered = new Set(
+    findings.map((f) => `${f.fileLocation ?? f.file ?? ""}:${f.lineStart ?? f.line ?? 0}`),
+  );
+  const hardening = runOutboundHardeningRules(files, options.repositoryId).filter(
+    (f) => !covered.has(`${f.fileLocation ?? ""}:${f.lineStart ?? 0}`),
+  );
+  findings.push(...hardening);
   return findings;
 }

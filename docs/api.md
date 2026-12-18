@@ -46,6 +46,14 @@ Two caveats. Session-authenticated routes work once you are signed in, because t
 - **IDs**: Internal SecureFlow IDs are CUIDs (`cld...`). GitHub IDs are passed through as-is (numbers or strings, see the webhook payload). Never assume a GitHub ID is unique across resource types.
 - **Timestamps**: All timestamps are ISO-8601 UTC strings (e.g. `2025-01-31T12:34:56.000Z`).
 
+### Idempotency (`Idempotency-Key`)
+
+Create endpoints (`POST /api/tokens`, `POST /api/policies/import`, `POST /api/findings`, `POST /api/findings/bulk-dismiss`, `POST /api/findings/[id]/issue`) accept an optional `Idempotency-Key` request header (up to 255 non-whitespace characters) so retries from web clients or the CLI never create duplicate tokens, policies, issues, or scan jobs:
+
+- **Replay**: Repeating a request with the same authenticated user, endpoint, `Idempotency-Key`, and canonical JSON payload returns the cached HTTP status and JSON body with `Idempotency-Replayed: true` without re-executing the create.
+- **Payload mismatch (`422`)**: Reusing the same `Idempotency-Key` with a different request payload returns HTTP `422 Unprocessable Entity` before touching the underlying resource.
+- **Expiration**: Stored idempotency keys expire after **24 hours** (`IDEMPOTENCY_TTL_MS = 86_400_000` ms). Once expired, the old record is evicted and subsequent requests execute normally.
+
 ---
 
 ## Authentication
@@ -129,13 +137,22 @@ Cookie: next-auth.session-token=<jwt>
 
 ## Rate Limiting
 
-Selected routes are wrapped in `withRateLimit` (see `src/lib/middleware/rate-limit.ts`). Limits are keyed by the requester's IP (extracted from `x-forwarded-for`) and enforced via Upstash Redis when configured, falling back to in-memory otherwise.
+Selected routes are wrapped in `withRateLimit` or inline quota guards (see `src/lib/middleware/rate-limit.ts`). Limits are keyed by API token (`Authorization: Bearer sft_*`) or requester IP (extracted from `x-forwarded-for`) and enforced via Upstash Redis when configured, falling back to in-memory otherwise.
+
+Every measured rate-limited response (both successful responses and `429` blocks) includes standard quota headers (omitted during degraded Redis outages so limits are never fabricated):
+
+- `X-RateLimit-Limit`: Maximum requests allowed in the current window
+- `X-RateLimit-Remaining`: Requests remaining in the current window
+- `X-RateLimit-Reset`: Unix epoch timestamp (seconds) when the window resets
 
 When the limit is exceeded, the route returns:
 
 ```http
 HTTP/1.1 429 Too Many Requests
-Retry-After: <windowSeconds>
+Retry-After: <secondsRemaining>
+X-RateLimit-Limit: <limit>
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: <epochSeconds>
 
 {
   "error": "Too Many Requests",

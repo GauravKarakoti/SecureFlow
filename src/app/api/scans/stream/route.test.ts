@@ -102,6 +102,9 @@ describe("GET /api/scans/stream (#2554)", () => {
 
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBeTruthy();
+    expect(res.headers.get("X-RateLimit-Limit")).toBe("10");
+    expect(res.headers.get("X-RateLimit-Remaining")).toBe("0");
+    expect(res.headers.get("X-RateLimit-Reset")).toBeTruthy();
     expect(mockDuplicate).not.toHaveBeenCalled();
   });
 
@@ -113,6 +116,9 @@ describe("GET /api/scans/stream (#2554)", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("text/event-stream");
+    expect(res.headers.get("X-RateLimit-Limit")).toBe("10");
+    expect(res.headers.get("X-RateLimit-Remaining")).toBe("9");
+    expect(res.headers.get("X-RateLimit-Reset")).toBeTruthy();
     expect(mockCheckRateLimitDetailed).toHaveBeenCalledWith(
       "rate-limit:scans-stream:user:user-123",
       expect.any(Number),

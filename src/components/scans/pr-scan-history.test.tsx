@@ -72,5 +72,38 @@ describe("PullRequestScanHistory (#2550)", () => {
     expect(within(secondRow).getByText("BLOCK")).toBeInTheDocument();
     expect(within(secondRow).getByText("3")).toBeInTheDocument();
     expect(within(secondRow).queryByTestId("scan-stage-timings")).toBeNull();
+    expect(within(secondRow).queryByTestId("scan-cached-badge")).toBeNull();
+  });
+
+  it("renders a Cached result badge for scans that reused cached results (#2731)", () => {
+    render(
+      <PullRequestScanHistory
+        scans={[
+          {
+            id: "scan-cached",
+            headSha: "111222333444",
+            createdAt: new Date("2026-12-14T10:00:00Z"),
+            policyDecision: "PASS",
+            findingsCount: 0,
+            reusedFromCache: true,
+          },
+          {
+            id: "scan-fresh",
+            headSha: "555666777888",
+            createdAt: new Date("2026-12-14T09:00:00Z"),
+            policyDecision: "PASS",
+            findingsCount: 0,
+            reusedFromCache: false,
+          },
+        ]}
+      />,
+    );
+
+    expect(
+      within(screen.getByTestId("scan-history-row-scan-cached")).getByTestId("scan-cached-badge"),
+    ).toHaveTextContent("Cached result");
+    expect(
+      within(screen.getByTestId("scan-history-row-scan-fresh")).queryByTestId("scan-cached-badge"),
+    ).toBeNull();
   });
 });

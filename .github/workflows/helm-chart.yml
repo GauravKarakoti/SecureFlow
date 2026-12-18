@@ -60,7 +60,7 @@ jobs:
         run: |
           echo "Verifying helm lint rejects invalid values schema..."
           schema_output="$(helm lint helm/secureflow -f helm/secureflow/tests/invalid-values.yaml 2>&1 || true)"
-          if echo "$schema_output" | grep -q -E "additional properties|got string, want integer|maximum:|value must be one of|minimum:"; then
+          if echo "$schema_output" | grep -q -E "additional properties|Additional property|got string, want integer|Invalid type|maximum:|Must be less|value must be one of|must be one of the following|minimum:|Must be greater"; then
             echo "✅ Helm schema correctly rejected invalid values file."
           else
             echo "❌ Helm schema failed to reject invalid values file!" >&2

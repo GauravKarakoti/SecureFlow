@@ -1,5 +1,9 @@
 import prisma from "@/lib/prisma";
 import { logger } from "@/lib/logger";
+import {
+  evaluateTenantQuota,
+  type TenantQuotaEvaluation,
+} from "./tenant-quota";
 
 export type BudgetExhaustedAction = "DETERMINISTIC_ONLY" | "PAUSE_SCANS";
 
@@ -385,4 +389,24 @@ export function formatBudgetExhaustedNotice(params: {
     `SecureFlow scanned this pull request using **deterministic security rules only** and skipped AI-powered inference and explanations. ` +
     `Full AI analysis resumes on **${resetDate} UTC** or when an administrator increases the budget.`
   );
+}
+
+/**
+ * Evaluate installation token quota with optional time-bounded admin override (#2867).
+ */
+export function evaluateInstallationQuotaWithOverride(input: {
+  usedTokens: number;
+  budget: number;
+  overrideLimit?: number | null;
+  overrideExpiresAtMs?: number | null;
+  nowMs?: number;
+}): TenantQuotaEvaluation {
+  return evaluateTenantQuota({
+    used: input.usedTokens,
+    limit: input.budget,
+    softWarningRatio: WARNING_THRESHOLD_RATIO,
+    overrideLimit: input.overrideLimit,
+    overrideExpiresAtMs: input.overrideExpiresAtMs,
+    nowMs: input.nowMs,
+  });
 }
