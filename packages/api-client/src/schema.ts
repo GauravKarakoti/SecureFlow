@@ -1543,6 +1543,31 @@ export interface paths {
       };
     };
   };
+  "/api/analytics/rules": {
+    "get": {
+      parameters: {
+        query?: {
+          "repositoryId"?: string;
+          "days"?: 7 | 30 | 90;
+          "from"?: string;
+          "to"?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": Record<string, unknown>;
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "404": {
+        };
+      };
+    };
+  };
   "/api/policies/effectiveness": {
     "get": {
       parameters: {
@@ -1777,6 +1802,7 @@ export interface operations {
   "importPolicies": paths["/api/policies/import"]["post"];
   "testPolicy": paths["/api/policies/test"]["post"];
   "previewPolicyImpact": paths["/api/policies/preview-impact"]["post"];
+  "getRuleDismissalAnalytics": paths["/api/analytics/rules"]["get"];
   "getPolicyEffectiveness": paths["/api/policies/effectiveness"]["get"];
   "exportPolicyEffectivenessCSV": paths["/api/policies/effectiveness/export"]["get"];
   "getStatusBadge": paths["/api/badge/{owner}/{repo}"]["get"];

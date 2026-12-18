@@ -3091,6 +3091,58 @@ paths:
         "429":
           description: Rate limit exceeded
 
+  /api/analytics/rules:
+    get:
+      summary: Retrieve per-rule dismissal rates and tuning metrics
+      description: |
+        Aggregates finding counts per rule ID (total, dismissed as false positive,
+        confirmed or fixed, dismissal rate, and low-confidence markers) across
+        repositories owned by the authenticated user.
+      operationId: getRuleDismissalAnalytics
+      tags:
+        - Policies
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: repositoryId
+          schema:
+            type: string
+          description: Optional repository ID owned by the current user (or "all")
+        - in: query
+          name: days
+          schema:
+            type: integer
+            enum: [7, 30, 90]
+            default: 30
+          description: Rolling evaluation window in days when from/to are not specified
+        - in: query
+          name: from
+          schema:
+            type: string
+            format: date
+          description: Inclusive UTC start date (YYYY-MM-DD)
+        - in: query
+          name: to
+          schema:
+            type: string
+            format: date
+          description: Inclusive UTC end date (YYYY-MM-DD)
+      responses:
+        "200":
+          description: Rule dismissal metrics and repository filter options
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Invalid filter parameters
+        "401":
+          description: Unauthorized
+        "404":
+          description: Repository not found or not owned by user
+
   /api/policies/effectiveness:
     get:
       summary: Retrieve policy effectiveness metrics
