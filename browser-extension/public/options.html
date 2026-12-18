@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SecureFlow Extension Options</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      body {
+        max-width: 560px;
+        margin: 40px auto;
+        padding: 0 20px;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 1.35rem;
+        margin-bottom: 0.25rem;
+      }
+      p.desc {
+        color: #6b7280;
+        font-size: 0.9rem;
+        margin-top: 0;
+      }
+      .field {
+        margin-bottom: 16px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        font-size: 0.875rem;
+        margin-bottom: 6px;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 9px 11px;
+        border-radius: 6px;
+        border: 1px solid #4b5563;
+        font-size: 0.9rem;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      button {
+        padding: 8px 14px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 0.875rem;
+      }
+      button.primary {
+        background: #2563eb;
+        color: #ffffff;
+      }
+      button.secondary {
+        background: transparent;
+        border-color: #4b5563;
+      }
+      #status {
+        margin-top: 14px;
+        font-size: 0.875rem;
+        min-height: 1.25rem;
+      }
+      .ok {
+        color: #16a34a;
+      }
+      .err {
+        color: #dc2626;
+      }
+      .privacy-note {
+        margin-top: 24px;
+        padding: 12px;
+        border-radius: 6px;
+        border: 1px solid #374151;
+        font-size: 0.82rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>SecureFlow Browser Extension</h1>
+    <p class="desc">
+      Enter your SecureFlow server URL and a scoped Personal API Token (<code>scans:read</code>) to
+      display scan verdicts on connected GitHub pull requests.
+    </p>
+
+    <form id="settings-form">
+      <div class="field">
+        <label for="server-url">SecureFlow Server URL</label>
+        <input id="server-url" type="url" required placeholder="https://www.secureflow.cv" />
+      </div>
+
+      <div class="field">
+        <label for="api-token">Scoped API Token (<code>scans:read</code>)</label>
+        <input id="api-token" type="password" autocomplete="off" placeholder="sft_..." />
+      </div>
+
+      <div class="actions">
+        <button class="primary" type="submit">Save Settings</button>
+        <button class="secondary" id="clear-btn" type="button">Clear Token</button>
+      </div>
+    </form>
+
+    <div id="status" role="status"></div>
+
+    <div class="privacy-note">
+      <strong>Zero-code-storage guarantee:</strong> This extension only stores your server URL and
+      API token locally. It never reads, transmits, or stores repository source code or diff
+      contents.
+    </div>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

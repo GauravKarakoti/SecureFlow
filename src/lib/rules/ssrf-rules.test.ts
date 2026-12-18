@@ -93,6 +93,78 @@ describe("Server-Side Request Forgery (SSRF) Rules (#2162)", () => {
     });
   });
 
+  describe("Java / Spring Fixtures (Vulnerable vs Safe)", () => {
+    const vulnSpring = readFixture("ssrf-spring.vulnerable.java");
+    const safeSpring = readFixture("ssrf-spring.safe.java");
+
+    it("flags unvalidated RestTemplate, WebClient, and URL.openConnection calls in Java", () => {
+      const findings = scanSourceForSsrf(
+        vulnSpring,
+        "src/main/java/com/example/proxy/controller/ProxyController.java",
+      );
+      expect(findings.length).toBeGreaterThanOrEqual(4);
+
+      for (const f of findings) {
+        expect(f.ruleId).toBe(SSRF_RULE_IDS.SSRF);
+        expect(f.cwe).toBe("CWE-918");
+        expect(f.severity).toBe("HIGH");
+      }
+
+      expect(findings.some((f) => f.sinkCall.includes("RestTemplate.getForObject"))).toBe(true);
+      expect(findings.some((f) => f.sinkCall.includes("RestTemplate.postForObject"))).toBe(true);
+      expect(findings.some((f) => f.sinkCall.includes("HttpClient.uri"))).toBe(true);
+      expect(findings.some((f) => f.sinkCall.includes("URL.openConnection"))).toBe(true);
+    });
+
+    it("passes safe Java / Spring samples (constant, allowlist, InetAddress private check)", () => {
+      const findings = scanSourceForSsrf(
+        safeSpring,
+        "src/main/java/com/example/proxy/controller/SafeProxyController.java",
+      );
+      expect(findings.length).toBe(0);
+    });
+
+    it("respects rules.ssrf: false and disabledRules on Java files", () => {
+      const config = parseSecureFlowConfig(JSON.stringify({ rules: { ssrf: false } }));
+      const options = resolveSsrfRuleOptions(config);
+      const file: FileChange = {
+        filename: "ProxyController.java",
+        patch: makeUnifiedPatch("ProxyController.java", vulnSpring),
+      };
+      expect(runSsrfSecurityRules([file], options)).toEqual([]);
+      expect(runSsrfSecurityRules([file], { disabledRules: ["SEC_SSRF"] })).toEqual([]);
+    });
+  });
+
+  describe("Go (net/http) Fixtures (Vulnerable vs Safe)", () => {
+    const vulnGo = readFixture("ssrf-go.vulnerable.go");
+    const safeGo = readFixture("ssrf-go.safe.go");
+
+    it("flags unvalidated http.Get, http.NewRequestWithContext, and http.Head calls in Go", () => {
+      const findings = scanSourceForSsrf(vulnGo, "internal/proxy/fetch.go");
+      expect(findings.length).toBeGreaterThanOrEqual(3);
+
+      for (const f of findings) {
+        expect(f.ruleId).toBe(SSRF_RULE_IDS.SSRF);
+        expect(f.cwe).toBe("CWE-918");
+        expect(f.severity).toBe("HIGH");
+      }
+
+      expect(findings.some((f) => f.sinkCall.includes("http.Get"))).toBe(true);
+      expect(findings.some((f) => f.sinkCall.includes("http.NewRequestWithContext"))).toBe(true);
+      expect(findings.some((f) => f.sinkCall.includes("http.Head"))).toBe(true);
+    });
+
+    it("passes safe Go samples (constant URL, allowlist, net.ParseIP private IP check)", () => {
+      const findings = scanSourceForSsrf(safeGo, "internal/proxy/fetch.go");
+      expect(findings.length).toBe(0);
+    });
+
+    it("does not scan go.mod manifests as Go source code", () => {
+      expect(scanSourceForSsrf('require "net/http"', "go.mod")).toEqual([]);
+    });
+  });
+
   describe("Constant URLs are Not Flagged", () => {
     it("ignores calls with string literal constant URLs", () => {
       const jsCode = `

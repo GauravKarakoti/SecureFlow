@@ -13,8 +13,10 @@ import {
   type CreateNotificationInput,
 } from "@/lib/notifications/format";
 import {
+  prepareAlertDispatches,
   routeSecurityAlerts,
   type AlertChannelRule,
+  type AlertDispatchPreparationPlan,
   type AlertRoutingPlan,
   type SecurityAlertEvent,
 } from "@/lib/notifications/alert-router";
@@ -476,4 +478,12 @@ export async function evaluateAlertRouting(
   channels: readonly AlertChannelRule[],
 ): Promise<AlertRoutingPlan> {
   return routeSecurityAlerts(alerts, channels);
+}
+
+export async function prepareAlertDispatchPayloads(
+  alerts: readonly SecurityAlertEvent[],
+  channels: readonly AlertChannelRule[],
+  options?: { dashboardUrl?: string },
+): Promise<AlertDispatchPreparationPlan> {
+  return prepareAlertDispatches(alerts, channels, options);
 }

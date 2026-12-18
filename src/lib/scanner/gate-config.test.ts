@@ -25,6 +25,13 @@ import {
   resolveDedupProximityLines,
   DEFAULT_DEDUP_PROXIMITY_LINES,
   resolvePostMergeScanEnabled,
+  resolveNotebookRuleOptions,
+  resolveApiCollectionHarRuleOptions,
+  resolvePiiRuleOptions,
+  resolveGraphqlRuleOptions,
+  resolveCiPipelineRuleOptions,
+  resolveClientEnvRuleOptions,
+  resolveCommentOnClean,
 } from "./gate-config";
 import { ArmorIQPolicyEngine } from "@/lib/armor/iq";
 import type { ScanFinding } from "@/lib/armor/scanner";
@@ -884,6 +891,210 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
         parseSecureFlowConfig(JSON.stringify({ gate: { dedupProximityLines: 999 } }))
           .dedupProximityLines,
       ).toBe(500);
+    });
+  });
+
+  describe("Jupyter Notebook (.ipynb) rule configuration (#2833)", () => {
+    it("parses rules.notebook and disabledRules from .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            notebook: false,
+          },
+        }),
+      );
+      expect(resolveNotebookRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const partialCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            notebook: {
+              enabled: true,
+              disabledRules: ["SEC_NOTEBOOK_OUTPUT_SECRET"],
+            },
+          },
+        }),
+      );
+      const resolved = resolveNotebookRuleOptions(partialCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.disabledRules).toContain("SEC_NOTEBOOK_OUTPUT_SECRET");
+    });
+  });
+
+  describe("Postman collection / environment & HAR rule configuration (#2836)", () => {
+    it("parses rules.apiCollectionHar and disabledRules from .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            apiCollectionHar: false,
+          },
+        }),
+      );
+      expect(resolveApiCollectionHarRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const partialCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            apiCollectionHar: {
+              enabled: true,
+              disabledRules: ["SEC_HAR_CREDENTIAL_OR_COOKIE"],
+            },
+          },
+        }),
+      );
+      const resolved = resolveApiCollectionHarRuleOptions(partialCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.disabledRules).toContain("SEC_HAR_CREDENTIAL_OR_COOKIE");
+    });
+  });
+
+  describe("PII & privacy rule configuration (#2837)", () => {
+    it("supports disabling and configuring severity through .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            pii: false,
+          },
+        }),
+      );
+      expect(resolvePiiRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const customSeverityCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            pii: {
+              enabled: true,
+              severity: "CRITICAL",
+              disabledRules: ["SEC_PII_US_SSN"],
+            },
+          },
+        }),
+      );
+      const resolved = resolvePiiRuleOptions(customSeverityCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.severity).toBe("CRITICAL");
+      expect(resolved.disabledRules).toContain("SEC_PII_US_SSN");
+    });
+  });
+
+  describe("GraphQL security rule configuration (#2838)", () => {
+    it("parses rules.graphql and disabledRules from .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            graphql: false,
+          },
+        }),
+      );
+      expect(resolveGraphqlRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const partialCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            graphql: {
+              enabled: true,
+              disabledRules: ["SEC_GRAPHQL_INTROSPECTION_ENABLED"],
+            },
+          },
+        }),
+      );
+      const resolved = resolveGraphqlRuleOptions(partialCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.disabledRules).toContain("SEC_GRAPHQL_INTROSPECTION_ENABLED");
+    });
+  });
+
+  describe("CI pipeline security rule configuration (#2839)", () => {
+    it("parses rules.ciPipelines and disabledRules from .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            ciPipelines: false,
+          },
+        }),
+      );
+      expect(resolveCiPipelineRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const partialCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            ciPipelines: {
+              enabled: true,
+              disabledRules: ["SEC_CI_UNSAFE_PIPE_TO_SHELL"],
+            },
+          },
+        }),
+      );
+      const resolved = resolveCiPipelineRuleOptions(partialCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.disabledRules).toContain("SEC_CI_UNSAFE_PIPE_TO_SHELL");
+    });
+  });
+
+  describe("Client-exposed env prefix configuration (#2840)", () => {
+    it("parses rules.clientEnv prefixes, additionalPrefixes, and disabled flags from .secureflow.json", () => {
+      const customCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            clientEnv: {
+              enabled: true,
+              prefixes: ["APP_PUBLIC_", "BROWSER_"],
+              additionalPrefixes: ["CUSTOM_WEB_"],
+              disabledRules: ["NONE"],
+            },
+          },
+        }),
+      );
+      const customResolved = resolveClientEnvRuleOptions(customCfg);
+      expect(customResolved.enabled).toBe(true);
+      expect(customResolved.prefixes).toEqual(["APP_PUBLIC_", "BROWSER_", "CUSTOM_WEB_"]);
+      expect(customResolved.disabledRules).toEqual(["NONE"]);
+
+      const additionalOnlyCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            clientEnv: {
+              additionalPrefixes: ["MY_FRONTEND_"],
+            },
+          },
+        }),
+      );
+      const additionalResolved = resolveClientEnvRuleOptions(additionalOnlyCfg);
+      expect(additionalResolved.enabled).toBe(true);
+      expect(additionalResolved.prefixes).toContain("NEXT_PUBLIC_");
+      expect(additionalResolved.prefixes).toContain("MY_FRONTEND_");
+
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            clientEnv: false,
+          },
+        }),
+      );
+      expect(resolveClientEnvRuleOptions(disabledCfg).enabled).toBe(false);
+    });
+  });
+
+  describe("commentOnClean configuration (#2721)", () => {
+    it("defaults to true when omitted and parses boolean root/gate values", () => {
+      const defaultCfg = parseSecureFlowConfig(JSON.stringify({ gate: { blockOn: "HIGH" } }));
+      expect(defaultCfg.commentOnClean).toBeUndefined();
+      expect(resolveCommentOnClean(defaultCfg)).toBe(true);
+      expect(resolveCommentOnClean(null)).toBe(true);
+
+      const rootDisabled = parseSecureFlowConfig(JSON.stringify({ commentOnClean: false }));
+      expect(rootDisabled.commentOnClean).toBe(false);
+      expect(resolveCommentOnClean(rootDisabled)).toBe(false);
+
+      const gateDisabled = parseSecureFlowConfig(
+        JSON.stringify({ gate: { blockOn: "CRITICAL", commentOnClean: false } }),
+      );
+      expect(gateDisabled.commentOnClean).toBe(false);
+      expect(resolveCommentOnClean(gateDisabled)).toBe(false);
+
+      const rootEnabled = parseSecureFlowConfig(JSON.stringify({ commentOnClean: true }));
+      expect(rootEnabled.commentOnClean).toBe(true);
+      expect(resolveCommentOnClean(rootEnabled)).toBe(true);
     });
   });
 });

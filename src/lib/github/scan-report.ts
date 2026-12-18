@@ -73,11 +73,13 @@ export interface ScanReportFinding {
   sources?: readonly string[];
   modelExplanation?: string;
 }
+
 export interface ActivePresetReport {
   id: string;
   name: string;
   framework: string;
 }
+
 export interface SuppressedFindingReport {
   severity: unknown;
   type: string;
@@ -86,6 +88,7 @@ export interface SuppressedFindingReport {
   reason: string;
   expires?: string;
 }
+
 export interface RejectedSuppressionReport {
   fileLocation: string;
   line?: number;
@@ -93,11 +96,13 @@ export interface RejectedSuppressionReport {
   findingType?: string;
   severity?: unknown;
 }
+
 export interface ExpiredIgnoreRuleReport {
   pattern: string;
   expires: string;
   reason?: string;
 }
+
 export interface AppliedPolicyScopeReport {
   paths: string[];
   enable?: string[];
@@ -105,49 +110,81 @@ export interface AppliedPolicyScopeReport {
   matchedFiles?: string[];
   fileCount?: number;
 }
+
 export interface ScanReportSummaryInput {
-  /** The findings to write out in this comment. */ findings: readonly ScanReportFinding[];
-  /** Every finding reported on the PR, including those annotated inline. */ totalFindings: number;
-  /** How many findings were posted as inline review comments. */ inlineCount: number;
-  /** Partial-coverage notice from `formatCoverageNotice`, if any. */ coverageNotice?:
-    string | null;
-  /** Findings suppressed via inline directives. */ suppressedFindings?: readonly SuppressedFindingReport[];
-  /** Inline suppression directives that were rejected or ignored. */ rejectedSuppressions?: readonly RejectedSuppressionReport[];
-  /** Previously triaged/dismissed findings on this repository suppressed during the scan. */ previouslyDismissedCount?: number;
-  /** Findings suppressed by installation-wide suppression rules (#1891). */ ruleSuppressedCount?: number;
-  /** Scanned commit SHA to show in the report. */ commitSha?: string | null;
-  /** Scan timestamp to show in the report. */ scanTime?: string | Date | null;
-  /** Ignore rules (.secureflowignore) that have expired. */ expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[];
-  /** Policy scopes applied to changed files (#1868). */ appliedPolicyScopes?: readonly AppliedPolicyScopeReport[];
-  /** Active framework policy presets evaluated on this scan (#2166). */ activePresets?: readonly ActivePresetReport[];
-  /** Number of files skipped by built-in default ignore patterns (#1983). */ defaultSkippedCount?: number;
-  /** Optional token budget or low-cost mode notice (#2135). */ budgetNotice?: string | null;
-  /** Files omitted from scanning due to size or timeout limits (#2140). */ unscannedFiles?: ReadonlyArray<
-    { filename: string; reason: string } | string
-  >;
-  /** Files explicitly excluded from scanning by `.secureflowignore` (#2499). */ excludedFiles?: readonly string[];
-  /** Break-glass override banner details when a blocked gate is overridden (#2140). */ override?: {
+  /** The findings to write out in this comment. */
+  findings: readonly ScanReportFinding[];
+  /** Every finding reported on the PR, including those annotated inline. */
+  totalFindings: number;
+  /** How many findings were posted as inline review comments. */
+  inlineCount: number;
+  /** Partial-coverage notice from `formatCoverageNotice`, if any. */
+  coverageNotice?: string | null;
+  /** Findings suppressed via inline directives. */
+  suppressedFindings?: readonly SuppressedFindingReport[];
+  /** Inline suppression directives that were rejected or ignored. */
+  rejectedSuppressions?: readonly RejectedSuppressionReport[];
+  /** Previously triaged/dismissed findings on this repository suppressed during the scan. */
+  previouslyDismissedCount?: number;
+  /** Findings suppressed by installation-wide suppression rules (#1891). */
+  ruleSuppressedCount?: number;
+  /** Scanned commit SHA to show in the report. */
+  commitSha?: string | null;
+  /** Scan timestamp to show in the report. */
+  scanTime?: string | Date | null;
+  /** Ignore rules (.secureflowignore) that have expired. */
+  expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[];
+  /** Policy scopes applied to changed files (#1868). */
+  appliedPolicyScopes?: readonly AppliedPolicyScopeReport[];
+  /** Active framework policy presets evaluated on this scan (#2166). */
+  activePresets?: readonly ActivePresetReport[];
+  /** Number of files skipped by built-in default ignore patterns (#1983). */
+  defaultSkippedCount?: number;
+  /** Optional token budget or low-cost mode notice (#2135). */
+  budgetNotice?: string | null;
+  /** Files omitted from scanning due to size or timeout limits (#2140). */
+  unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
+  /** Files explicitly excluded from scanning by `.secureflowignore` (#2499). */
+  excludedFiles?: readonly string[];
+  /** Break-glass override banner details when a blocked gate is overridden (#2140). */
+  override?: {
     isOverridden?: boolean;
     actor?: string | null;
     reason?: string | null;
     expiresAt?: string | Date | null;
   };
-  ownership?: { byPath: ReadonlyMap<string, readonly string[]>; inlinePaths: readonly string[] };
-  /** GitHub login of the pull request author for CRITICAL finding notices. */ prAuthor?:
-    string | null;
-  /** Full set of active findings (including inline ones) for CRITICAL notice checks. */ allFindings?: readonly ScanReportFinding[];
-  /** Fingerprints of CRITICAL findings already notified on prior scans of this PR. */ previouslyNotifiedCriticalFingerprints?: ReadonlySet<string>;
-  /** Output verbosity mode ("detailed" [default] or "compact"). */ commentFormat?: PrCommentFormat;
-  /** Optional byte budget override for testing; defaults to SAFE_PR_COMMENT_BYTES (64,000). */ maxBytes?: number;
+  ownership?: {
+    byPath: ReadonlyMap<string, readonly string[]>;
+    inlinePaths: readonly string[];
+  };
+  /** GitHub login of the pull request author for CRITICAL finding notices. */
+  prAuthor?: string | null;
+  /** Full set of active findings (including inline ones) for CRITICAL notice checks. */
+  allFindings?: readonly ScanReportFinding[];
+  /** Fingerprints of CRITICAL findings already notified on prior scans of this PR. */
+  previouslyNotifiedCriticalFingerprints?: ReadonlySet<string>;
+  /** Output verbosity mode ("detailed" [default] or "compact"). */
+  commentFormat?: PrCommentFormat;
+  /** Optional byte budget override for testing; defaults to SAFE_PR_COMMENT_BYTES (64,000). */
+  maxBytes?: number;
 }
+
 export interface PriorCriticalFindingLookupClient {
   finding?: {
     findMany?: (args: {
-      where: { severity: "CRITICAL"; scanResult: { pullRequest: { githubId: bigint } } };
+      where: {
+        severity: "CRITICAL";
+        scanResult: {
+          pullRequest: {
+            githubId: bigint;
+          };
+        };
+      };
       select: { fingerprint: true };
     }) => Promise<ReadonlyArray<{ fingerprint?: string | null }>>;
   };
 }
+
 /**
  * Look up fingerprints of CRITICAL findings already reported on earlier scans
  * of this pull request so rescans do not re-ping authors or CODEOWNERS.
@@ -159,23 +196,32 @@ export async function loadPreviouslyNotifiedCriticalFingerprints(
 ): Promise<Set<string> | undefined> {
   const hasCritical = findings.some((finding) => parseSeverity(finding.severity) === "CRITICAL");
   if (!hasCritical || pullRequestGithubId == null) return undefined;
+
   const findMany = prismaClient?.finding?.findMany;
   if (typeof findMany !== "function") return undefined;
+
   const rows = await findMany({
     where: {
       severity: "CRITICAL",
-      scanResult: { pullRequest: { githubId: BigInt(pullRequestGithubId) } },
+      scanResult: {
+        pullRequest: {
+          githubId: BigInt(pullRequestGithubId),
+        },
+      },
     },
     select: { fingerprint: true },
   });
+
   return new Set(
     rows
       .map((row) => row.fingerprint)
       .filter((fp): fp is string => typeof fp === "string" && fp.length > 0),
   );
 }
+
 /**
- * Truncates a UTF-8 Markdown body cleanly at `maxBytes` without splitting * multibyte characters.
+ * Truncates a UTF-8 Markdown body cleanly at `maxBytes` without splitting
+ * multibyte characters.
  */
 export function truncateMarkdownToBytes(
   text: string,
@@ -324,6 +370,17 @@ export function renderUnscannedFilesSection(
 /**
  * Renders the PR comment body for a clean scan (0 active vulnerabilities) (#2140).
  */
+export const SEVERITY_GUIDE_PATH = "/severity-levels";
+export const SEVERITY_GUIDE_URL = "https://secureflow-docs.netlify.app/severity-levels";
+
+export function buildSeverityGuideUrl(baseDocsUrl = "https://secureflow-docs.netlify.app"): string {
+  return `${baseDocsUrl.replace(/\/+$/, "")}${SEVERITY_GUIDE_PATH}`;
+}
+
+export function formatSeverityGuideFooter(baseDocsUrl?: string): string {
+  return `📖 [Severity levels & PR blocking guide](${buildSeverityGuideUrl(baseDocsUrl)})`;
+}
+
 export function renderCleanScanComment(options: CleanScanCommentOptions): string {
   const dismissedNotice =
     options.previouslyDismissedCount && options.previouslyDismissedCount > 0
@@ -380,7 +437,8 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
       ? `${compactDashboardLink}${dismissedNotice}${ruleNotice}`
       : `${unscannedSection}${excludedSection}${dismissedNotice}${ruleNotice}${expiredNotice}${defaultSkippedNotice}${
           options.coverageNotice ? `\n\n${options.coverageNotice}` : ""
-        }`);
+        }`) +
+    `\n\n${formatSeverityGuideFooter()}`;
 
   return truncateMarkdownToBytes(body, SAFE_PR_COMMENT_BYTES);
 }
@@ -608,7 +666,7 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
     body += `ℹ️ ${conciseNotes.join(" · ")}\n\n`;
   }
 
-  body += `🔗 [View Full Report in Dashboard](${appUrl}/dashboard/findings)\n`;
+  body += `🔗 [View Full Report in Dashboard](${appUrl}/dashboard/findings)\n\n${formatSeverityGuideFooter()}\n`;
   return truncateMarkdownToBytes(
     body,
     resolveEffectiveCommentBytes(input.maxBytes),
@@ -791,6 +849,7 @@ export function renderScanReportSummary({
   const orderedFindings = [...findings].sort(
     (a, b) => severityRank(parseSeverity(a.severity)) - severityRank(parseSeverity(b.severity)),
   );
+  footer += `\n${formatSeverityGuideFooter()}\n`;
   const findingBlocks = orderedFindings.map((f) => renderFindingBlock(f, appUrl, ownership));
 
   // Fast path: when header + all findings + footer fit within the safe budget,

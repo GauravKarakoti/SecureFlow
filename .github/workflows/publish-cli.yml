@@ -94,3 +94,145 @@ jobs:
         run: |
           echo "🚀 Publishing secureflow-cli@$PKG_VERSION to NPM..."
           npm publish --access public --tag "$DIST_TAG" --provenance
+
+  build-binaries:
+    name: Build Standalone Binary (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: darwin-arm64
+            os: macos-latest
+          - target: darwin-x64
+            os: macos-15-intel
+          - target: win32-x64
+            os: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build & verify standalone executable
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./packages/cli/package.json').version")
+          node scripts/build-cli-binaries.mjs --target "${{ matrix.target }}" --version "$VERSION" --out-dir dist/cli-binaries
+
+      - name: Upload binary archive and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-binary-${{ matrix.target }}
+          path: dist/cli-binaries/*
+          if-no-files-found: error
+
+  release-binaries:
+    name: Publish Release Assets & Homebrew Formula
+    needs: [publish-cli, build-binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Collect artifacts & generate SHA256SUMS.txt + Homebrew formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./packages/cli/package.json').version")
+          TAG="${{ github.ref_name }}"
+          if [[ "$TAG" != cli-* && "$TAG" != v* && "$TAG" != secureflow-cli@* ]]; then
+            TAG="cli-v${VERSION}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          mkdir -p dist/release-assets dist/raw-artifacts
+          gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir dist/raw-artifacts --pattern "cli-binary-*"
+          find dist/raw-artifacts -type f \( -name "*.tar.gz" -o -name "*.zip" -o -name "*.sha256" \) -exec mv -t dist/release-assets {} +
+
+          (
+            cd dist/release-assets
+            sha256sum secureflow-* | grep -v '\.sha256$' > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+          node scripts/generate-homebrew-formula.mjs \
+            --version "$VERSION" \
+            --repo "${{ github.repository }}" \
+            --tag "$TAG" \
+            --sums dist/release-assets/SHA256SUMS.txt \
+            --out dist/release-assets/secureflow.rb
+        id: release
+
+      - name: Upload consolidated release bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-release-assets
+          path: dist/release-assets/*
+          if-no-files-found: error
+
+      - name: Upload standalone binaries & checksums to GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/') && github.event.inputs.dry_run != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
+          PKG_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/release-assets/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/release-assets/* \
+              --repo "${{ github.repository }}" \
+              --title "SecureFlow CLI v${PKG_VERSION}" \
+              --notes "Standalone binaries, SHA-256 checksums, and Homebrew formula for SecureFlow CLI v${PKG_VERSION}."
+          fi
+
+      - name: Update Homebrew Tap repository
+        if: ${{ startsWith(github.ref, 'refs/tags/') && github.event.inputs.dry_run != 'true' }}
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || format('{0}/homebrew-tap', github.repository_owner) }}
+          PKG_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN secret is not set; skipping Homebrew tap push (secureflow.rb was still attached to the GitHub Release)."
+            exit 0
+          fi
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_REPO}.git" homebrew-tap
+          mkdir -p homebrew-tap/Formula
+          cp dist/release-assets/secureflow.rb homebrew-tap/Formula/secureflow.rb
+          cd homebrew-tap
+          if ! git diff --quiet Formula/secureflow.rb 2>/dev/null || [ -n "$(git status --porcelain Formula/secureflow.rb)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Formula/secureflow.rb
+            git commit -m "chore(formula): update secureflow to ${PKG_VERSION}"
+            git push origin HEAD
+          fi

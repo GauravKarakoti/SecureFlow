@@ -6,6 +6,7 @@ import {
   MIN_DEDUP_PROXIMITY_LINES,
 } from "@/lib/scanner/gate-config";
 import type { EnrichedScanFinding } from "./scan-persistence";
+import { deduplicateCrossPassFindings } from "./cross-pass-dedup";
 
 export type FindingSource = "deterministic" | "model";
 
@@ -41,6 +42,8 @@ export interface DeduplicateFindingsOptions {
   proximityLines?: number;
   /** Set false to run only exact cross-commit fingerprint deduplication. */
   enableNearDuplicateMerge?: boolean;
+  enableCrossPass?: boolean;
+  crossPassLineWindow?: number;
 }
 
 export interface NearDuplicateMergeOptions {
@@ -617,32 +620,37 @@ export function deduplicateFindings<T extends EnrichedScanFinding>(
   }
 
   // Step 2: Near-duplicate merge by (CWE, normalized path, nearby lines)
+  const lineWindow = options.proximityLines ?? options.crossPassLineWindow;
   const nearMerged = mergeNearDuplicateFindings(exactDeduped, {
-    proximityLines: options.proximityLines,
+    proximityLines: lineWindow,
   });
 
-  // Count distinct groups merged without double-counting an item merged in both Step 1 and Step 2
-  const nearMergedOutputs = nearMerged.findings.filter(
-    (item) => Array.isArray(item.sources) || nearMerged.mergeDecisions.length > 0,
-  ).length;
-  const totalGroupsMerged =
+  const step2OverlapCount =
     nearMerged.mergeDecisions.length === 0
-      ? step1GroupsMerged
-      : nearMerged.mergeDecisions.length +
-        exactDeduped.filter(
-          (item) =>
-            step1MergedItems.has(item) &&
-            nearMerged.findings.includes(item) &&
-            nearMergedOutputs >= 0,
+      ? 0
+      : exactDeduped.filter(
+          (item) => step1MergedItems.has(item) && nearMerged.findings.includes(item),
         ).length;
 
+  const afterNearDuplicate = nearMerged.findings;
+  const finalFindings = options.enableCrossPass
+    ? deduplicateCrossPassFindings(afterNearDuplicate, {
+        lineWindow,
+      }).findings
+    : afterNearDuplicate;
+
+  const groupsMerged =
+    nearMerged.mergeDecisions.length === 0
+      ? step1GroupsMerged
+      : nearMerged.mergeDecisions.length + step2OverlapCount;
+
   return {
-    findings: nearMerged.findings,
+    findings: finalFindings,
     telemetry: {
       inputCount: findings.length,
-      outputCount: nearMerged.findings.length,
-      collapsedCount: findings.length - nearMerged.findings.length,
-      groupsMerged: totalGroupsMerged,
+      outputCount: finalFindings.length,
+      collapsedCount: findings.length - finalFindings.length,
+      groupsMerged,
     },
     mergeDecisions: nearMerged.mergeDecisions,
   };

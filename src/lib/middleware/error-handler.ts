@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { resolveErrorStatus, DEFAULT_ERROR_STATUS } from "./http-status";
 import { scrubSensitiveData } from "@/lib/redaction";
 import { logger } from "@/lib/logger";
+import { applySecurityHeaders } from "@/lib/security/csp-headers";
 
 /**
  * Backend logger.
@@ -101,7 +102,20 @@ export function withErrorHandler<Args extends unknown[], Result>(
 ) {
   return async (...args: Args) => {
     try {
-      return await handler(...args);
+      const result = await handler(...args);
+      if (
+        result &&
+        typeof result === "object" &&
+        "headers" in result &&
+        (result as { headers?: { set?: unknown } }).headers &&
+        typeof (result as { headers: { set: unknown } }).headers.set === "function"
+      ) {
+        applySecurityHeaders(
+          result as { headers: { get?(n: string): string | null; set(n: string, v: string): void } },
+          { profile: "api" },
+        );
+      }
+      return result;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (err: any) {
       // 1. Extract error details.
@@ -191,7 +205,7 @@ export function withErrorHandler<Args extends unknown[], Result>(
         recordApiErrorMetric(statusCode, clientErrorCode);
       }
 
-      return NextResponse.json(
+      const errorResponse = NextResponse.json(
         {
           success: false,
           error: clientErrorCode,
@@ -199,6 +213,8 @@ export function withErrorHandler<Args extends unknown[], Result>(
         },
         { status: statusCode },
       );
+      applySecurityHeaders(errorResponse, { profile: "api" });
+      return errorResponse;
     }
   };
 }

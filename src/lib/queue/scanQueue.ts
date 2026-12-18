@@ -18,6 +18,13 @@ import type { ScanJobStatus } from "@prisma/client";
 
 // --- Job data types ---
 
+import {
+  calculateScanJobPriority,
+  evaluateStalledScanJob,
+} from "./priority-watchdog";
+
+export { calculateScanJobPriority, evaluateStalledScanJob };
+
 export interface ScanJobData {
   /** The database ScanJob ID (used for progress tracking). */
   scanJobId: string;
@@ -148,7 +155,13 @@ export async function enqueueScan(
       scanJobId,
       correlationId: data.correlationId || crypto.randomUUID(),
     },
-    { jobId, priority: 1 },
+    {
+      jobId,
+      priority: calculateScanJobPriority({
+        fileCount: data.fileChanges.length,
+        baseRef: data.baseRef,
+      }),
+    },
   );
 
   return { jobId, scanJobId };

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { assertCan } from "@/lib/auth/permissions";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import {
+  CHAT_ALERT_PROVIDERS,
   assertChatAlertChannelUrl,
   decryptChatChannelUrl,
   deliverChatAlertToUrl,
@@ -15,6 +16,7 @@ import {
   type ChatAlertProvider,
   type ChatAlertSeverity,
 } from "@/lib/integrations/chat-alert-channels";
+import { buildTelegramEndpointUrl, maskTelegramSecrets } from "@/lib/integrations/telegram";
 
 export interface ChatAlertChannelView {
   id: string;
@@ -43,8 +45,11 @@ function toChannelView(row: {
   lastSentAt: Date | null;
   createdAt: Date;
 }): ChatAlertChannelView {
-  const provider: ChatAlertProvider =
-    row.provider === "discord" || row.provider === "teams" ? row.provider : "slack";
+  const provider: ChatAlertProvider = (CHAT_ALERT_PROVIDERS as readonly string[]).includes(
+    row.provider,
+  )
+    ? (row.provider as ChatAlertProvider)
+    : "slack";
   return {
     id: row.id,
     name: row.name,
@@ -66,7 +71,10 @@ export async function getChatAlertChannels(): Promise<ChatAlertChannelView[]> {
   if (!userId) return [];
 
   const rows = await (prisma as any).chatAlertChannel?.findMany?.({
-    where: { userId },
+    where: {
+      userId,
+      provider: { in: [...CHAT_ALERT_PROVIDERS] },
+    },
     orderBy: { createdAt: "desc" },
   });
 
@@ -75,7 +83,9 @@ export async function getChatAlertChannels(): Promise<ChatAlertChannelView[]> {
 }
 
 export async function createChatAlertChannel(input: {
-  url: string;
+  url?: string;
+  botToken?: string;
+  chatId?: string;
   name?: string;
   minSeverity?: ChatAlertSeverity | string;
   provider?: ChatAlertProvider;
@@ -92,13 +102,21 @@ export async function createChatAlertChannel(input: {
   }
   assertCan(session?.user, null, "settings:edit");
 
+  const isTelegram =
+    input.provider === "telegram" || (!input.url?.trim() && (input.botToken || input.chatId));
+
   let validated;
   try {
-    validated = assertChatAlertChannelUrl(input.url, input.provider);
+    const rawTarget = isTelegram
+      ? buildTelegramEndpointUrl(input.botToken ?? "", input.chatId ?? "")
+      : (input.url ?? "");
+    validated = assertChatAlertChannelUrl(rawTarget, isTelegram ? "telegram" : input.provider);
   } catch (err) {
     return {
       success: false,
-      error: err instanceof Error ? err.message : "Invalid webhook URL.",
+      error: maskTelegramSecrets(
+        err instanceof Error ? err.message : "Invalid destination configuration.",
+      ),
     };
   }
 
@@ -110,6 +128,7 @@ export async function createChatAlertChannel(input: {
     slack: "Slack Security Alerts",
     discord: "Discord Security Alerts",
     teams: "Microsoft Teams Alerts",
+    telegram: "Telegram Security Alerts",
   };
   const channelName = input.name?.trim() || defaultNames[validated.provider];
   const orgLogin = input.organizationLogin?.trim() || null;
@@ -209,10 +228,11 @@ export async function testChatAlertChannel(
   }
 
   const minSeverity = normalizeChatAlertSeverity(channel.minSeverity, "HIGH");
-  const expectedProvider: ChatAlertProvider | undefined =
-    channel.provider === "slack" || channel.provider === "discord" || channel.provider === "teams"
-      ? channel.provider
-      : undefined;
+  const expectedProvider: ChatAlertProvider | undefined = (
+    CHAT_ALERT_PROVIDERS as readonly string[]
+  ).includes(channel.provider)
+    ? (channel.provider as ChatAlertProvider)
+    : undefined;
 
   const outcome = await deliverChatAlertToUrl(
     decrypted,
@@ -232,7 +252,7 @@ export async function testChatAlertChannel(
     },
     {
       expectedProvider,
-      maxRetries: 1,
+      maxRetries: expectedProvider === "telegram" ? 2 : 1,
     },
   );
 
@@ -267,6 +287,63 @@ export async function testChatAlertChannel(
   }
 
   revalidatePath("/dashboard/settings");
+  return {
+    success: outcome.success,
+    ...(outcome.error ? { error: outcome.error } : {}),
+  };
+}
+
+/**
+ * Validates and delivers a one-off test message to unsaved Telegram Bot credentials
+ * so teams can verify bot token and chat ID before or alongside saving.
+ */
+export async function testTelegramCredentials(input: {
+  botToken: string;
+  chatId: string;
+  minSeverity?: ChatAlertSeverity | string;
+}): Promise<{ success: boolean; error?: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  assertCan(session?.user, null, "settings:edit");
+
+  let targetUrl: string;
+  try {
+    targetUrl = buildTelegramEndpointUrl(input.botToken, input.chatId);
+  } catch (err) {
+    return {
+      success: false,
+      error: maskTelegramSecrets(
+        err instanceof Error ? err.message : "Invalid Telegram credentials.",
+      ),
+    };
+  }
+
+  const minSeverity = normalizeChatAlertSeverity(input.minSeverity, "HIGH");
+  const outcome = await deliverChatAlertToUrl(
+    targetUrl,
+    {
+      repositoryFullName: "SecureFlow/test-repository",
+      prNumber: 1,
+      minSeverity,
+      findings: [
+        {
+          severity: minSeverity,
+          type: "Test Security Finding",
+          fileLocation: "src/example.ts",
+          lineStart: 12,
+        },
+      ],
+      isTest: true,
+    },
+    {
+      expectedProvider: "telegram",
+      maxRetries: 2,
+    },
+  );
+
   return {
     success: outcome.success,
     ...(outcome.error ? { error: outcome.error } : {}),
