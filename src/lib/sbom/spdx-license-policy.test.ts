@@ -5,10 +5,12 @@ import {
   classifySpdxLicense,
   evaluateLicensePolicy,
   evaluateDependenciesLicenses,
+  evaluateSbomDistributionCompatibility,
   PERMISSIVE_ONLY_POLICY,
   STANDARD_OSS_POLICY,
 } from "./spdx-license-policy";
 import { detectAndParseSbom } from "./sbom-format-detector";
+import type { Dependency } from "@/types/sbom";
 
 describe("SPDX License Expression Parser & Copyleft Compliance Engine (#2079)", () => {
   it("parses simple, compound, WITH-exception, and parenthesized SPDX expressions into AST", () => {
@@ -152,5 +154,43 @@ describe("SPDX License Expression Parser & Copyleft Compliance Engine (#2079)", 
     const summary = evaluateDependenciesLicenses(spdxResult!.dependencies, PERMISSIVE_ONLY_POLICY);
     expect(summary.totalDependencies).toBe(2);
     expect(summary.compliantCount).toBe(1);
+  });
+});
+
+describe("evaluateSbomDistributionCompatibility distribution profile mapping", () => {
+  const gplDep: Dependency = {
+    name: "g",
+    version: "1.0.0",
+    manifestFile: "package.json",
+    ecosystem: "npm",
+    license: "GPL-3.0",
+  };
+  const mitDep: Dependency = {
+    name: "m",
+    version: "1.0.0",
+    manifestFile: "package.json",
+    ecosystem: "npm",
+    license: "MIT",
+  };
+
+  it("blocks strong copyleft GPL-3.0 under PROPRIETARY and SAAS", () => {
+    const proprietary = evaluateSbomDistributionCompatibility([gplDep], "PROPRIETARY");
+    expect(proprietary.compatibilityEvaluations[0]?.verdict).toBe("block");
+
+    const saas = evaluateSbomDistributionCompatibility([gplDep], "SAAS");
+    expect(saas.compatibilityEvaluations[0]?.verdict).toBe("block");
+  });
+
+  it("maps OPEN_SOURCE to the permissive-oss profile", () => {
+    const gpl = evaluateSbomDistributionCompatibility([gplDep], "OPEN_SOURCE");
+    expect(gpl.compatibilityEvaluations[0]?.verdict).toBe("block");
+
+    const mit = evaluateSbomDistributionCompatibility([mitDep], "OPEN_SOURCE");
+    expect(mit.compatibilityEvaluations[0]?.verdict).toBe("allow");
+  });
+
+  it("allows permissive licenses under PROPRIETARY", () => {
+    const result = evaluateSbomDistributionCompatibility([mitDep], "PROPRIETARY");
+    expect(result.compatibilityEvaluations[0]?.verdict).toBe("allow");
   });
 });

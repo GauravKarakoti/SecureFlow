@@ -1,7 +1,17 @@
 import { createHash } from "node:crypto";
 import { severityRank } from "@/lib/severity";
+import {
+  formatChannelNotificationPayload,
+  type FormattedChannelPayload,
+  type NotificationFinding,
+} from "./payload-formatter";
+import {
+  formatSeverityDigestForChannel,
+  type DigestAlertEntry,
+  type SeverityDigestSummary,
+} from "./digest-formatter";
 
-export type AlertChannelType = "SLACK" | "DISCORD" | "TEAMS" | "EMAIL";
+export type AlertChannelType = "SLACK" | "DISCORD" | "TEAMS" | "TELEGRAM" | "EMAIL";
 
 export interface AlertChannelRule {
   id: string;
@@ -24,6 +34,15 @@ export interface SecurityAlertEvent {
   fingerprint?: string | null;
   slaBreached?: boolean;
   timestampUtc?: Date | string;
+  type?: string;
+  description?: string | null;
+  explanation?: string | null;
+  codeSnippet?: string | null;
+  fileLocation?: string | null;
+  lineStart?: number | null;
+  prNumber?: number | null;
+  scanId?: string | null;
+  dashboardUrl?: string;
 }
 
 export interface RoutedAlertDispatch {
@@ -44,6 +63,21 @@ export interface SuppressedAlertRecord {
 export interface AlertRoutingPlan {
   dispatches: RoutedAlertDispatch[];
   suppressed: SuppressedAlertRecord[];
+}
+
+export interface PreparedChannelDispatch {
+  channelId: string;
+  channelType: AlertChannelType;
+  repositoryFullName: string;
+  minSeverity: string;
+  deliveryMode: "IMMEDIATE" | "DIGEST";
+  dispatches: RoutedAlertDispatch[];
+  payload: FormattedChannelPayload;
+}
+
+export interface AlertDispatchPreparationPlan {
+  routing: AlertRoutingPlan;
+  prepared: PreparedChannelDispatch[];
 }
 
 export function isWithinUtcQuietHours(
@@ -140,4 +174,165 @@ export function routeSecurityAlerts(
   }
 
   return { dispatches, suppressed };
+}
+
+/**
+ * Evaluates channel routing rules and prepares formatted, severity-filtered,
+ * secret-masked outbound payloads per `(channelId, repository)`.
+ */
+export function prepareAlertDispatches(
+  alerts: readonly SecurityAlertEvent[],
+  channels: readonly AlertChannelRule[],
+  options?: { nowUtc?: Date; appUrl?: string; dashboardUrl?: string },
+): AlertDispatchPreparationPlan {
+  const routing = routeSecurityAlerts(alerts, channels, options);
+  const channelById = new Map(channels.map((c) => [c.id, c]));
+  const alertById = new Map(alerts.map((a) => [a.id, a]));
+
+  const buckets = new Map<
+    string,
+    {
+      channel: AlertChannelRule;
+      repository: string;
+      deliveryMode: "IMMEDIATE" | "DIGEST";
+      dispatches: RoutedAlertDispatch[];
+      events: SecurityAlertEvent[];
+    }
+  >();
+
+  for (const dispatch of routing.dispatches) {
+    const channel = channelById.get(dispatch.channelId);
+    const alert = alertById.get(dispatch.alertId);
+    if (!channel || !alert) continue;
+
+    const key = `${dispatch.channelId}\0${alert.repository}`;
+    const existing = buckets.get(key);
+    if (existing) {
+      if (dispatch.deliveryMode === "IMMEDIATE") {
+        existing.deliveryMode = "IMMEDIATE";
+      }
+      existing.dispatches.push(dispatch);
+      existing.events.push(alert);
+    } else {
+      buckets.set(key, {
+        channel,
+        repository: alert.repository,
+        deliveryMode: dispatch.deliveryMode,
+        dispatches: [dispatch],
+        events: [alert],
+      });
+    }
+  }
+
+  const prepared: PreparedChannelDispatch[] = [];
+  for (const bucket of buckets.values()) {
+    const findings: NotificationFinding[] = bucket.events.map((event) => ({
+      id: event.id,
+      type: event.type || "Alert",
+      severity: event.severity,
+      fileLocation: event.fileLocation || event.repository,
+      lineStart: event.lineStart ?? null,
+      title: event.title,
+      description: event.description ?? event.title,
+      explanation: event.explanation ?? null,
+      codeSnippet: event.codeSnippet ?? null,
+      fingerprint: event.fingerprint ?? null,
+    }));
+
+    const firstWithPr = bucket.events.find((e) => typeof e.prNumber === "number");
+    const firstWithScan = bucket.events.find((e) => Boolean(e.scanId));
+    const firstWithDashboard = bucket.events.find((e) => Boolean(e.dashboardUrl));
+
+    const payload = formatChannelNotificationPayload({
+      channelType: bucket.channel.type,
+      minSeverity: bucket.channel.minSeverity,
+      repositoryFullName: bucket.repository,
+      prNumber: firstWithPr?.prNumber ?? null,
+      scanId: firstWithScan?.scanId ?? null,
+      dashboardUrl: options?.dashboardUrl ?? firstWithDashboard?.dashboardUrl,
+      appUrl: options?.appUrl,
+      findings,
+      now: options?.nowUtc,
+    });
+
+    if (!payload) continue;
+
+    prepared.push({
+      channelId: bucket.channel.id,
+      channelType: bucket.channel.type,
+      repositoryFullName: bucket.repository,
+      minSeverity: bucket.channel.minSeverity,
+      deliveryMode: bucket.deliveryMode,
+      dispatches: bucket.dispatches,
+      payload,
+    });
+  }
+
+  return { routing, prepared };
+}
+
+/**
+ * Aggregates all DIGEST-routed alerts per channel across repositories and formats
+ * a unified Slack Block Kit or Discord Embed severity-digest payload.
+ */
+export function prepareDigestDispatches(
+  alerts: readonly SecurityAlertEvent[],
+  channels: readonly AlertChannelRule[],
+  options?: { nowUtc?: Date; appUrl?: string; dashboardUrl?: string },
+): SeverityDigestSummary[] {
+  const routing = routeSecurityAlerts(alerts, channels, options);
+  const channelById = new Map(channels.map((c) => [c.id, c]));
+  const alertById = new Map(alerts.map((a) => [a.id, a]));
+  const entriesByChannel = new Map<string, DigestAlertEntry[]>();
+
+  for (const dispatch of routing.dispatches) {
+    if (dispatch.deliveryMode !== "DIGEST") continue;
+    const alert = alertById.get(dispatch.alertId);
+    if (!alert) continue;
+
+    const list = entriesByChannel.get(dispatch.channelId) ?? [];
+    list.push({
+      repositoryFullName: alert.repository,
+      dashboardUrl: alert.dashboardUrl,
+      finding: {
+        id: alert.id,
+        type: alert.type || "Alert",
+        severity: alert.severity,
+        fileLocation: alert.fileLocation || alert.repository,
+        lineStart: alert.lineStart ?? null,
+        title: alert.title,
+        description: alert.description ?? alert.title,
+        explanation: alert.explanation ?? null,
+        codeSnippet: alert.codeSnippet ?? null,
+        fingerprint: alert.fingerprint ?? null,
+      },
+    });
+    entriesByChannel.set(dispatch.channelId, list);
+  }
+
+  const summaries: SeverityDigestSummary[] = [];
+  for (const [channelId, entries] of entriesByChannel.entries()) {
+    const channel = channelById.get(channelId);
+    if (!channel) continue;
+    const summary = formatSeverityDigestForChannel(
+      entries,
+      {
+        channelId: channel.id,
+        channelType: channel.type,
+        minSeverity: channel.minSeverity as SeverityDigestSummary["countsBySeverity"] extends Record<
+          infer K,
+          number
+        >
+          ? K
+          : never,
+        appUrl: options?.appUrl,
+        dashboardUrl: options?.dashboardUrl,
+      },
+      options?.nowUtc,
+    );
+    if (summary) {
+      summaries.push(summary);
+    }
+  }
+  return summaries;
 }

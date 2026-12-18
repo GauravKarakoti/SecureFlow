@@ -324,14 +324,28 @@ Findings by severity: critical: 0, high: 2, medium: 1, low: 0
 - **CSV (`csv`)**: Formatted tabular output hardened against spreadsheet formula injection (CWE-1236).
 - **JSON (`json`)**: Machine-readable JSON object representing findings and metadata.
 - **Markdown (`markdown` / `md`)**: GitHub-Flavored Markdown summary with severity counts and findings table (secrets masked).
-- **JUnit (`junit`)**: Standard JUnit XML test report mapping findings to test cases for native rendering in CI/CD platforms (failures for blocking severities).
+- **JUnit (`junit`)**: Standard JUnit XML test report mapping findings to `<failure>` (blocking severities meeting `--fail-on`) or `<skipped>` (non-blocking advisory findings and skipped files), with secrets redacted and XML characters escaped. Supports `--junit-group-by <file|policy>` to group suites by file or policy ID.
 
 ```bash
 secureflow --format html -o security-report.html
 secureflow --format sarif -o results.sarif
 secureflow --format markdown -o findings.md
-secureflow --format junit -o test-results.xml
+secureflow --format junit --junit-group-by policy -o test-results.xml
 ```
+
+#### JUnit XML Severity & Grouping Behavior (`--format junit`)
+
+| Condition / Severity                        | Default (`--fail-on high`)   | `--fail-on critical`         | `--fail-on low`               | `--fail-on none`             |
+| ------------------------------------------- | ---------------------------- | ---------------------------- | ----------------------------- | ---------------------------- |
+| `CRITICAL` finding                          | `<failure>`                  | `<failure>`                  | `<failure>`                   | `<skipped>` + `<system-out>` |
+| `HIGH` finding                              | `<failure>`                  | `<skipped>` + `<system-out>` | `<failure>`                   | `<skipped>` + `<system-out>` |
+| `MEDIUM` / `LOW` finding                    | `<skipped>` + `<system-out>` | `<skipped>` + `<system-out>` | `<failure>` (`--fail-on low`) | `<skipped>` + `<system-out>` |
+| Clean file / passing policy                 | Passed `<testcase />`        | Passed `<testcase />`        | Passed `<testcase />`         | Passed `<testcase />`        |
+| Skipped file (`.secureflowignore` / binary) | `<skipped>`                  | `<skipped>`                  | `<skipped>`                   | `<skipped>`                  |
+
+- **`--junit-group-by file`** (default): Emits one `<testsuite>` per scanned file, plus one passed `<testcase>` for clean files.
+- **`--junit-group-by policy`**: Emits one `<testsuite>` per triggered policy ID (and evaluated policies with zero findings as passed test suites), plus a `passing-files` suite for clean/skipped files when no explicit policy list is supplied.
+- **Security hardening**: All secret tokens are redacted via `maskSecrets` and XML special characters (`&`, `<`, `>`, `"`, `'`) and disallowed XML 1.0 control characters are stripped/escaped.
 
 #### GitHub Advanced Security (GHAS) Integration (#1766)
 
@@ -704,6 +718,22 @@ secureflow --no-color
 
 # Force color in CI logs or pipes
 secureflow --color | tee audit.log
+```
+
+## 🔇 Output Verbosity (`--quiet`, `--verbose`)
+
+Control CLI noise cleanly across local runs and CI pipelines:
+
+- **`-q` / `--quiet`**: Prints only blocking errors and the final summary (suppresses progress updates, file analysis counters, spinners, and non-fatal notices).
+- **`--verbose`**: Emits extra diagnostics such as per-file timing, skipped files, loaded custom rule/ignore counts, and active AI model configuration. All verbose diagnostics automatically mask credentials and secrets before printing.
+- Combining `--quiet` and `--verbose` fails fast with exit code `1`.
+
+```bash
+# Minimal CI output (errors + final summary only, no ANSI colors)
+NO_COLOR=1 secureflow --quiet
+
+# Detailed diagnostics with secret redaction
+secureflow --verbose
 ```
 
 ---

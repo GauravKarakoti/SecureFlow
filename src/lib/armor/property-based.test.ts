@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
-import { addedLines, commentableLineNumbers, parseUnifiedPatch, renderNumberedLines } from "./diff";
+import {
+  addedLines,
+  buildPatchFromHunks,
+  commentableLineNumbers,
+  extractDiffFileMetadata,
+  parseUnifiedPatch,
+  renderNumberedLines,
+  splitPatchIntoHunks,
+} from "./diff";
+import {
+  REDACTION_PLACEHOLDER,
+  auditSecretMasking,
+  isWordBasedIdentifier,
+  looksLikeCredential,
+  maskFindingText,
+  maskHighEntropyTokens,
+  maskIngressFileContent,
+  maskKnownSecretFormats,
+  maskSecrets,
+  shannonEntropy,
+} from "./secret-masking";
 import {
   basenameOf,
   compileIgnorePatterns,
@@ -19,6 +39,29 @@ import {
 } from "./fingerprint";
 
 const RUNS = 100;
+const ENV_SEED = process.env.FAST_CHECK_SEED ? Number(process.env.FAST_CHECK_SEED) : undefined;
+
+/**
+ * Runs a fast-check property with deterministic CI bounds and explicit seed
+ * passthrough (`FAST_CHECK_SEED=<seed>`) so failures remain reproducible.
+ */
+function assertProperty<Ts extends unknown[]>(property: fc.IProperty<Ts>, numRuns = RUNS): void {
+  try {
+    fc.assert(property, {
+      numRuns,
+      ...(ENV_SEED !== undefined && Number.isFinite(ENV_SEED) ? { seed: ENV_SEED } : {}),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const seedMatch = message.match(/seed:\s*(-?\d+)/);
+    if (seedMatch) {
+      console.error(
+        `[fast-check] Failure seed: ${seedMatch[1]} (reproduce with FAST_CHECK_SEED=${seedMatch[1]})`,
+      );
+    }
+    throw error;
+  }
+}
 
 /** Generate safe single-line source text without CR/LF characters. */
 const arbitrarySingleLine = fc
@@ -164,6 +207,124 @@ describe("Property-based tests with fast-check (#2139)", () => {
         { numRuns: RUNS },
       );
     });
+
+    it("property: multi-hunk diffs maintain strictly increasing line numbers and survive hunk splitting/rebuilding", () => {
+      const opArb = fc.record({
+        kind: fc.constantFrom("added" as const, "context" as const, "deleted" as const),
+        content: arbitrarySingleLine.map((s) => (s.startsWith("\\") ? `x${s}` : s)),
+      });
+
+      assertProperty(
+        fc.property(
+          arbitraryPathSegment,
+          fc.array(
+            fc.tuple(
+              fc.integer({ min: 1, max: 50 }),
+              fc.array(opArb, { minLength: 1, maxLength: 12 }),
+            ),
+            { minLength: 1, maxLength: 5 },
+          ),
+          (fileName, hunkSpecs) => {
+            let cursor = 1;
+            const hunkChunks: string[] = [];
+            const expectedAdded: number[] = [];
+
+            for (const [gap, ops] of hunkSpecs) {
+              const startLine = cursor + gap;
+              const body: string[] = [];
+              let newCount = 0;
+              let oldCount = 0;
+
+              for (const op of ops) {
+                if (op.kind === "added") {
+                  body.push(`+${op.content}`);
+                  expectedAdded.push(startLine + newCount);
+                  newCount += 1;
+                } else if (op.kind === "context") {
+                  body.push(` ${op.content}`);
+                  newCount += 1;
+                  oldCount += 1;
+                } else {
+                  body.push(`-${op.content}`);
+                  oldCount += 1;
+                }
+              }
+
+              // Git omits ",count" when count === 1; mix both forms across hunks
+              const newRange =
+                newCount === 1 && startLine % 2 === 0 ? `${startLine}` : `${startLine},${newCount}`;
+              const oldRange =
+                oldCount === 1 && startLine % 2 === 0 ? `${startLine}` : `${startLine},${oldCount}`;
+              hunkChunks.push(`@@ -${oldRange} +${newRange} @@\n${body.join("\n")}`);
+              cursor = startLine + newCount + 1;
+            }
+
+            const fullPatch = [
+              `diff --git a/src/${fileName}.ts b/src/${fileName}.ts`,
+              `--- a/src/${fileName}.ts`,
+              `+++ b/src/${fileName}.ts`,
+              ...hunkChunks,
+            ].join("\n");
+
+            const parsed = parseUnifiedPatch(fullPatch);
+            const split = splitPatchIntoHunks(fullPatch);
+            const rebuilt = buildPatchFromHunks(fullPatch, split);
+
+            expect(parsed.hunkCount).toBe(hunkSpecs.length);
+            expect(split).toHaveLength(hunkSpecs.length);
+            expect(addedLines(parsed).map((l) => l.number)).toEqual(expectedAdded);
+
+            for (let i = 1; i < parsed.lines.length; i++) {
+              expect(parsed.lines[i]!.number).toBeGreaterThan(parsed.lines[i - 1]!.number);
+            }
+
+            expect(split.flatMap((h) => h.parsed.lines)).toEqual(parsed.lines);
+            expect(parseUnifiedPatch(rebuilt)).toEqual(parsed);
+          },
+        ),
+      );
+    });
+
+    it("property: splitPatchIntoHunks and extractDiffFileMetadata never throw on arbitrary text", () => {
+      assertProperty(
+        fc.property(fc.string({ maxLength: 600 }), (rawPatch) => {
+          const hunks = splitPatchIntoHunks(rawPatch);
+          const rebuilt = buildPatchFromHunks(rawPatch, hunks);
+          const meta = extractDiffFileMetadata(rawPatch);
+
+          expect(Array.isArray(hunks)).toBe(true);
+          expect(typeof rebuilt).toBe("string");
+          expect(Array.isArray(meta.renamedFiles)).toBe(true);
+          expect(Array.isArray(meta.deletedFiles)).toBe(true);
+        }),
+      );
+    });
+
+    it("property: lines inside a hunk beginning with ++, --, or diff headers keep exact content and line numbers", () => {
+      assertProperty(
+        fc.property(
+          fc.integer({ min: 1, max: 500 }),
+          fc.array(fc.constantFrom("++counter;", "--- note", "+++ literal", "diff --git a/x b/y"), {
+            minLength: 1,
+            maxLength: 8,
+          }),
+          (startLine, trickyLines) => {
+            const body = trickyLines.map((l) => `+${l}`).join("\n");
+            const patch = `@@ -1,0 +${startLine},${trickyLines.length} @@\n${body}\n`;
+            const parsed = parseUnifiedPatch(patch);
+
+            expect(parsed.hunkCount).toBe(1);
+            expect(parsed.lines).toEqual(
+              trickyLines.map((content, idx) => ({
+                number: startLine + idx,
+                content,
+                kind: "added",
+              })),
+            );
+          },
+        ),
+      );
+    });
   });
 
   describe("Ignore pattern matcher (ignore-rules.ts)", () => {
@@ -301,6 +462,13 @@ describe("Property-based tests with fast-check (#2139)", () => {
       expect(fp1).toBe(fp2);
       expect(shouldIgnorePath(unicodePath, compileIgnorePatterns(["dist/**"]))).toBe(false);
     });
+
+    it("regression: internal-domain-url redaction preserves path instead of capture offset", () => {
+      // Discovered via fast-check seed -196647454, shrunk counterexample: ["-", "internal", "0"]
+      expect(maskSecrets('endpoint = "https://-.internal/v1/0"')).toBe(
+        'endpoint = "https://[REDACTED_BY_THE_PROFESSOR:INTERNAL_URL]/v1/0"',
+      );
+    });
   });
 
   describe("Finding fingerprinting (fingerprint.ts)", () => {
@@ -389,6 +557,243 @@ describe("Property-based tests with fast-check (#2139)", () => {
         ),
         { numRuns: RUNS },
       );
+    });
+  });
+
+  describe("Secret masking functions (secret-masking.ts)", () => {
+    const alnumChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    const upperAlnumChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    const hexChars = "0123456789abcdef";
+
+    const randomFrom = (alphabet: string, length: number) =>
+      fc
+        .array(fc.integer({ min: 0, max: alphabet.length - 1 }), {
+          minLength: length,
+          maxLength: length,
+        })
+        .map((indices) => indices.map((i) => alphabet[i]!).join(""));
+
+    // Arbitrary synthetic credentials across provider patterns, auth headers, URIs, keys, and high-entropy blobs
+    const arbitrarySecretEntry = fc.oneof(
+      randomFrom(alnumChars, 24).map((s) => ({
+        kind: "anthropic",
+        secret: `sk-ant-api03-${s}`,
+        embed: (sec: string) => `const k = "${sec}";`,
+      })),
+      randomFrom(alnumChars, 36).map((s) => ({
+        kind: "github-token",
+        secret: `ghp_${s}`,
+        embed: (sec: string) => `GITHUB_TOKEN="${sec}"`,
+      })),
+      randomFrom(alnumChars, 28).map((s) => ({
+        kind: "github-fine-grained",
+        secret: `github_pat_${s}`,
+        embed: (sec: string) => `token: '${sec}'`,
+      })),
+      randomFrom(upperAlnumChars, 16).map((s) => ({
+        kind: "aws-access-key",
+        secret: `AKIA${s}`,
+        embed: (sec: string) => `aws_access_key_id=${sec}`,
+      })),
+      randomFrom(alnumChars, 26).map((s) => ({
+        kind: "stripe-live",
+        secret: `sk_live_${s}`,
+        embed: (sec: string) => `STRIPE_KEY="${sec}"`,
+      })),
+      randomFrom(alnumChars, 35).map((s) => ({
+        kind: "google-api",
+        secret: `AIza${s}`,
+        embed: (sec: string) => `apiKey: "${sec}"`,
+      })),
+      randomFrom(alnumChars, 36).map((s) => ({
+        kind: "npm-token",
+        secret: `npm_${s}`,
+        embed: (sec: string) => `//authToken=${sec}`,
+      })),
+      fc.tuple(randomFrom(alnumChars, 18), randomFrom(alnumChars, 18)).map(([a, b]) => ({
+        kind: "sendgrid",
+        secret: `SG.${a}.${b}`,
+        embed: (sec: string) => `SENDGRID_KEY="${sec}"`,
+      })),
+      fc
+        .tuple(randomFrom(alnumChars, 12), randomFrom(alnumChars, 12), randomFrom(alnumChars, 14))
+        .map(([h, p, sig]) => ({
+          kind: "jwt",
+          secret: `eyJ${h}.eyJ${p}.${sig}`,
+          embed: (sec: string) => `Authorization: Bearer ${sec}`,
+        })),
+      randomFrom(alnumChars, 24).map((s) => ({
+        kind: "auth-bearer",
+        secret: `tokBearer_${s}`,
+        embed: (sec: string) => `Authorization: Bearer ${sec}`,
+      })),
+      randomFrom(alnumChars, 20).map((s) => ({
+        kind: "auth-basic",
+        secret: `${s}==`,
+        embed: (sec: string) => `Authorization: Basic ${sec}`,
+      })),
+      randomFrom(alnumChars, 16).map((s) => ({
+        kind: "db-uri-password",
+        secret: `p4ss_${s}`,
+        embed: (sec: string) =>
+          `DATABASE_URL="postgres://svc_user:${sec}@db.example.com:5432/prod"`,
+      })),
+      randomFrom(alnumChars, 20).map((s) => ({
+        kind: "pem-private-key",
+        secret: `MIIEowIBAAKCAQEA${s}`,
+        embed: (sec: string) =>
+          `-----BEGIN RSA PRIVATE KEY-----\n${sec}\n-----END RSA PRIVATE KEY-----`,
+      })),
+      randomFrom(hexChars, 32).map((s) => ({
+        kind: "high-entropy-hex",
+        secret: s,
+        embed: (sec: string) => `const key = "${sec}";`,
+      })),
+    );
+
+    it("property: all masking functions never throw on arbitrary strings or unknown inputs", () => {
+      assertProperty(
+        fc.property(fc.string({ maxLength: 500 }), (input) => {
+          const masked = maskSecrets(input);
+          const known = maskKnownSecretFormats(input);
+          const highEntropy = maskHighEntropyTokens(input);
+          const ingress = maskIngressFileContent(input);
+          const audit = auditSecretMasking(input);
+          const entropy = shannonEntropy(input);
+          const isCred = looksLikeCredential(input);
+          const isWord = isWordBasedIdentifier(input);
+
+          expect(typeof masked).toBe("string");
+          expect(typeof known).toBe("string");
+          expect(typeof highEntropy).toBe("string");
+          expect(typeof ingress).toBe("string");
+          expect(audit.maskedText).toBe(masked);
+          expect(Number.isFinite(entropy)).toBe(true);
+          expect(entropy).toBeGreaterThanOrEqual(0);
+          if (input.length > 0) {
+            expect(entropy).toBeLessThanOrEqual(Math.log2(input.length) + 1e-9);
+          } else {
+            expect(entropy).toBe(0);
+          }
+          expect(typeof isCred).toBe("boolean");
+          expect(typeof isWord).toBe("boolean");
+        }),
+      );
+
+      assertProperty(
+        fc.property(
+          fc.oneof(
+            fc.string({ maxLength: 200 }),
+            fc.constant(null),
+            fc.constant(undefined),
+            fc.integer(),
+            fc.boolean(),
+            fc.dictionary(fc.string({ maxLength: 10 }), fc.string({ maxLength: 10 })),
+          ),
+          (unknownInput) => {
+            const out = maskFindingText(unknownInput);
+            expect(typeof out).toBe("string");
+            if (typeof unknownInput !== "string") {
+              expect(out).toBe("");
+            }
+          },
+        ),
+      );
+    });
+
+    it("property: masked outputs never leak embedded synthetic secrets across all masking entrypoints", () => {
+      assertProperty(
+        fc.property(
+          arbitrarySingleLine,
+          arbitrarySingleLine,
+          arbitrarySecretEntry,
+          (prefix, suffix, { secret, embed }) => {
+            const payload = `${prefix}\n+${embed(secret)}\n${suffix}`;
+
+            const masked = maskSecrets(payload);
+            const findingMasked = maskFindingText(payload);
+            const ingressMasked = maskIngressFileContent(payload);
+            const audit = auditSecretMasking(payload);
+
+            expect(masked).not.toContain(secret);
+            expect(findingMasked).not.toContain(secret);
+            expect(ingressMasked).not.toContain(secret);
+            expect(audit.maskedText).not.toContain(secret);
+            expect(audit.containsMaskedSecrets).toBe(true);
+            expect(masked).toContain(REDACTION_PLACEHOLDER);
+          },
+        ),
+      );
+    });
+
+    it("property: internal domain URL redaction removes internal hostnames and preserves path", () => {
+      const arbitraryHostLabel = fc.stringMatching(/^[a-zA-Z0-9][a-zA-Z0-9-]{0,14}$/);
+      assertProperty(
+        fc.property(
+          arbitraryHostLabel,
+          fc.constantFrom("internal", "local", "corp", "private", "lan", "cluster.local"),
+          arbitraryPathSegment,
+          (sub, tld, route) => {
+            const host = `${sub}.${tld}`;
+            const url = `https://${host}/v1/${route}`;
+            const masked = maskSecrets(`endpoint = "${url}"`);
+
+            expect(masked).not.toContain(host);
+            expect(masked).toBe(
+              `endpoint = "https://[REDACTED_BY_THE_PROFESSOR:INTERNAL_URL]/v1/${route}"`,
+            );
+          },
+        ),
+      );
+    });
+
+    it("property: secret masking is idempotent and leaves safe UUIDs/env lookups untouched", () => {
+      assertProperty(
+        fc.property(fc.string({ maxLength: 400 }), (text) => {
+          const once = maskSecrets(text);
+          const twice = maskSecrets(once);
+          expect(twice).toBe(once);
+
+          const knownOnce = maskKnownSecretFormats(text);
+          expect(maskKnownSecretFormats(knownOnce)).toBe(knownOnce);
+
+          const entropyOnce = maskHighEntropyTokens(text);
+          expect(maskHighEntropyTokens(entropyOnce)).toBe(entropyOnce);
+
+          const ingressOnce = maskIngressFileContent(text);
+          expect(maskIngressFileContent(ingressOnce)).toBe(ingressOnce);
+        }),
+      );
+
+      assertProperty(
+        fc.property(fc.uuid(), arbitraryPathSegment, (uuid, envName) => {
+          const safeText = `const id = "${uuid}"; const v = process.env.${envName};`;
+          expect(maskSecrets(safeText)).toBe(safeText);
+        }),
+      );
+    });
+
+    it("property: failure messages always report a reproducible seed", () => {
+      const origError = console.error;
+      const loggedErrors: string[] = [];
+      console.error = (...args: unknown[]) => {
+        loggedErrors.push(args.map(String).join(" "));
+      };
+      let caughtMessage = "";
+      try {
+        assertProperty(
+          fc.property(fc.integer(), () => {
+            return false;
+          }),
+          5,
+        );
+      } catch (err) {
+        caughtMessage = err instanceof Error ? err.message : String(err);
+      } finally {
+        console.error = origError;
+      }
+      expect(caughtMessage).toMatch(/seed:\s*-?\d+/);
+      expect(loggedErrors.join("\n")).toContain("FAST_CHECK_SEED=");
     });
   });
 });

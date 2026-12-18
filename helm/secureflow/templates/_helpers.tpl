@@ -180,3 +180,23 @@ Resolve Worker Image
 {{- fail "ERROR: Secret providers are mutually exclusive: choose only one of secrets.existingSecret, externalSecrets.enabled, or sealedSecrets.enabled (or leave all unset for a chart-managed Secret)." -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+Optional secretKeyRef overrides when external PostgreSQL or Redis existingSecret is supplied.
+*/}}
+{{- define "secureflow.externalSecretEnvOverrides" -}}
+{{- if and (not .Values.postgresql.enabled) .Values.postgresql.external.existingSecret }}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.postgresql.external.existingSecret | quote }}
+      key: {{ default "DATABASE_URL" .Values.postgresql.external.existingSecretKey | quote }}
+{{- end }}
+{{- if and (not .Values.redis.enabled) .Values.redis.external.existingSecret }}
+- name: REDIS_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.redis.external.existingSecret | quote }}
+      key: {{ default "REDIS_URL" .Values.redis.external.existingSecretKey | quote }}
+{{- end }}
+{{- end }}

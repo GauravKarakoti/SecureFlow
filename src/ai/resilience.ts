@@ -16,6 +16,7 @@ import {
 } from "@/lib/utils/circuit-breaker";
 import { redis } from "@/lib/redis";
 import { recordModelExecution, recordFailoverEvent } from "./telemetry";
+import { modelCircuitBreakers } from "./breaker-registry";
 
 export {
   CircuitBreaker,
@@ -50,9 +51,8 @@ export function setSharedCircuitBreakerStore(store: CircuitBreakerStateStore | n
 }
 
 /**
- * Global registry of circuit breakers per AI model.
+ * Global registry of circuit breakers per AI model (backed by `./breaker-registry`).
  */
-const modelCircuitBreakers = new Map<string, CircuitBreaker>();
 
 export function getModelCircuitBreaker(
   modelName: string,

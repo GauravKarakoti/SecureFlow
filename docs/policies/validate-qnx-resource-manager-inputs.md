@@ -1,10 +1,10 @@
 # Validate QNX Resource Manager Inputs
 
-## Problem
+## Why It Matters
 
 A resource manager or message-passing server receives data from other processes. The client chooses the message contents, including length fields such as `msg->i.nbytes`. QNX states that the base library [does not check the payload length](https://qnx.com/developers/docs/8.0/com.qnx.doc.security.system/topic/manual/message_checking.html) of some resource manager messages, that `msg->i.nbytes` must not be used for `_IO_DEVCTL`, and that `ctp->size` should be used instead of `ctp->info.msglen`. Ignoring errors from `MsgReceive()` or from device mappings leaves the driver working on data or addresses that are not valid, and unreleased resources pile up when a driver restarts parts of itself.
 
-## Example
+## Vulnerable Example
 
 ```c
 // Vulnerable: copies a devctl payload without knowing how much arrived
@@ -15,9 +15,11 @@ int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb_t *ocb) {
 }
 ```
 
-## Fix
+## How to Fix
 
 Check the received size before reading the payload.
+
+## Remediated Example
 
 ```c
 // Remediated: reject short messages
@@ -33,7 +35,7 @@ int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb_t *ocb) {
 
 The example leaves out the `iofunc_devctl_default()` call and the permission check that a full handler also needs.
 
-## SecureFlow rules
+## SecureFlow Rules
 
 | Rule            | Severity | Reports                                                                                                                                                                              |
 | --------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -49,3 +51,8 @@ The example leaves out the `iofunc_devctl_default()` call and the permission che
 ```c
 // secureflow-ignore[rule=QNX-RES-001]: held for the lifetime of the process
 ```
+
+## Configuration References
+
+- [`.secureflow.yml`](../../.secureflow.yml) - Repository-level YAML configuration.
+- [`.secureflow.json`](../../.secureflow.json) - Repository-level JSON configuration.
