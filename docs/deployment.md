@@ -273,6 +273,22 @@ To resolve this, SecureFlow natively supports the `<NAME>_FILE` pattern across a
 - **Strict Mutual Exclusivity**: If both `<NAME>` and `<NAME>_FILE` are set, startup immediately terminates with an error identifying both variables. Neither variable's value is ever leaked in error messages or logs.
 - **Readability & Permissions**: Missing, directory, or unreadable secret paths fail fast with a descriptive error.
 
+### Docker Compose Self-Hosting Resilience, Limits & Redis Persistence (#2646)
+
+For self-hosted deployments using [`docker-compose.yml`](../docker-compose.yml):
+
+- **Restart Policy**: `db`, `redis`, and `app` set `restart: unless-stopped` so containers come back automatically after host reboots or crashes (`migrate` keeps `restart: "no"` as a one-shot migration job).
+- **Redis Persistence**: `redis` mounts `redis_data:/data` and runs `redis-server --appendonly yes --appendfsync everysec --maxmemory ${REDIS_MAXMEMORY:-192mb} --maxmemory-policy noeviction`. Append-Only File (AOF) persistence ensures queued BullMQ work survives restarts, `everysec` fsync balances durability and latency, and `noeviction` avoids dropping pending jobs under memory pressure.
+- **Environment-Overridable Memory Limits**: Defaults can be tuned per host without editing `docker-compose.yml`:
+  - `APP_MEMORY_LIMIT` (default `1g`)
+  - `DB_MEMORY_LIMIT` (default `512m`)
+  - `MIGRATE_MEMORY_LIMIT` (default `512m`)
+  - `REDIS_MEMORY_LIMIT` (default `256m`)
+  - `REDIS_MAXMEMORY` (default `192mb` — sized below `REDIS_MEMORY_LIMIT` so AOF rewrites stay within the container limit)
+- **Clean Checkout Startup**: `app` marks `.env` as optional (`required: false`) so `docker compose up` succeeds immediately from a clean checkout without failing on a missing `.env` file.
+
+---
+
 ### Docker Compose Secrets Example
 
 ```yaml
@@ -483,3 +499,43 @@ cosign verify-attestation \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   ghcr.io/gauravkarakoti/secureflow:latest
 ```
+
+---
+
+## 9. Serverless Database Connection Pooling & Shared `PrismaClient` (#2914)
+
+On serverless runtimes (Vercel, AWS Lambda, Cloud Run, scaled Kubernetes pods), each concurrent function instance initializes its own database driver pool. Without a transaction pooler and a single shared `PrismaClient`, traffic bursts rapidly exhaust PostgreSQL `max_connections`.
+
+### Recommended `DATABASE_URL` and `DIRECT_URL` Settings
+
+Configure **separate pooled and direct connection strings** so runtime queries go through PgBouncer / a managed pooler while Prisma migrations and `pg_dump` use a direct TCP connection:
+
+```env
+# Pooled runtime URL (PgBouncer / Neon Pooler / Supabase Supavisor on port 6543).
+# Pass pgbouncer=true and connection_limit=1 so each serverless instance opens at most one connection slot.
+DATABASE_URL="postgresql://postgres:<password>@db-pooler.example.com:6543/secureflow?pgbouncer=true&connection_limit=1&sslmode=require"
+
+# Mirror pooled URL in DATABASE_POOL_URL when using SecureFlow's explicit pooler override:
+DATABASE_POOL_URL="postgresql://postgres:<password>@db-pooler.example.com:6543/secureflow?pgbouncer=true&connection_limit=1&sslmode=require"
+
+# Direct non-pooled PostgreSQL URL (port 5432) for Prisma migrations (`prisma migrate deploy`) and backups:
+DIRECT_URL="postgresql://postgres:<password>@db-direct.example.com:5432/secureflow?sslmode=require"
+
+# Bound per-instance pg.Pool connections in src/lib/prisma.ts (set to 1-5 on serverless platforms):
+DB_POOL_MAX=1
+```
+
+> **Note:** SecureFlow's runtime pool (`src/lib/prisma.ts`) prefers `DATABASE_POOL_URL` and falls back to `DATABASE_URL`, while `prisma.config.ts` prioritizes `DIRECT_URL` (then `DATABASE_URL`) so CLI migrations never acquire session locks through a transaction-mode pooler.
+
+### Single Shared `PrismaClient` Instance
+
+- [`src/lib/prisma.ts`](../src/lib/prisma.ts) stores the active `PrismaClient` and `pg.Pool` singleton on `globalThis.prismaGlobal` in **both development and production** so warm serverless containers and module reloads never open duplicate pools.
+- Always import `prisma` from `@/lib/prisma` — never call `new PrismaClient()` in route handlers, server actions, or worker scripts (enforced by ESLint `no-restricted-syntax` and `src/lib/prisma.test.ts`).
+
+### Troubleshooting `too many connections` Errors
+
+If serverless invocations fail with `FATAL: sorry, too many clients already`, `FATAL: remaining connection slots are reserved`, or pool checkout timeouts:
+
+1. Confirm runtime traffic uses a pooled URL (`?pgbouncer=true&connection_limit=1` / `-pooler` host) via `DATABASE_POOL_URL` or `DATABASE_URL`, and lower `DB_POOL_MAX` to `1`–`5`.
+2. Verify schema migrations run against the direct endpoint (`DIRECT_URL` on port `5432`), not the pooler.
+3. Inspect active database connections (`pg_stat_activity`) and follow the step-by-step remediation checklist in **[Operator Runbook — Database Pooling Errors](./runbook.md#4-database-pooling-errors)**.

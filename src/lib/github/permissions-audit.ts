@@ -94,6 +94,25 @@ export const FEATURE_PERMISSION_REQUIREMENTS: readonly FeaturePermissionRequirem
     ],
   },
   {
+    id: "pr-status-labels",
+    name: "Pull Request Status Labels",
+    featureKey: "statusLabels",
+    category: "review",
+    description:
+      "Optionally create and swap secureflow: blocked / warnings / clean status labels on scanned PRs.",
+    requiredPermissions: {
+      issues: "write",
+    },
+    apiEndpoints: [
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}",
+      "GET /repos/{owner}/{repo}/labels/{name}",
+      "POST /repos/{owner}/{repo}/labels",
+    ],
+    isOptional: true,
+  },
+  {
     id: "suggested-changes",
     name: "Suggested Code Fixes & Reviews",
     featureKey: "suggestedChanges",
@@ -107,6 +126,23 @@ export const FEATURE_PERMISSION_REQUIREMENTS: readonly FeaturePermissionRequirem
       "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
       "GET /repos/{owner}/{repo}/pulls/{pull_number}/comments",
     ],
+  },
+  {
+    id: "pr-review-blocking",
+    name: "Pull Request Blocking Reviews",
+    featureKey: "requestChangesOnCritical",
+    category: "review",
+    description:
+      "Submit REQUEST_CHANGES PR reviews for CRITICAL findings and dismiss SecureFlow's own prior review once resolved.",
+    requiredPermissions: {
+      pull_requests: "write",
+    },
+    apiEndpoints: [
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+      "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+      "PUT /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/dismissals",
+    ],
+    isOptional: true,
   },
   {
     id: "automated-issues",

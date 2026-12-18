@@ -1,0 +1,86 @@
+name: Mutation Testing (Stryker)
+
+on:
+  schedule:
+    # Run weekly on Monday at 03:00 UTC
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutation-testing:
+    name: Stryker Mutation Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: npm ci --legacy-peer-deps
+
+      - name: Run Stryker mutation tests
+        run: npm run test:mutation
+
+      - name: Write mutation score summary
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const reportPath = "reports/mutation/mutation.json";
+            if (!fs.existsSync(reportPath)) {
+              console.log("No mutation JSON report found.");
+              process.exit(0);
+            }
+            const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+            const lines = ["## Stryker Mutation Testing Report", "", "| Module | Killed | Timeout | Survived | No Coverage | Score |", "| :--- | ---: | ---: | ---: | ---: | ---: |"];
+            let totalDetected = 0;
+            let totalValid = 0;
+            for (const [file, data] of Object.entries(report.files || {})) {
+              const counts = { Killed: 0, Timeout: 0, Survived: 0, NoCoverage: 0 };
+              for (const m of data.mutants || []) {
+                if (m.status in counts) counts[m.status]++;
+              }
+              const valid = counts.Killed + counts.Timeout + counts.Survived + counts.NoCoverage;
+              const detected = counts.Killed + counts.Timeout;
+              totalDetected += detected;
+              totalValid += valid;
+              const score = valid > 0 ? ((detected / valid) * 100).toFixed(2) : "100.00";
+              lines.push("| `" + file + "` | " + counts.Killed + " | " + counts.Timeout + " | " + counts.Survived + " | " + counts.NoCoverage + " | " + score + "% |");
+            }
+            const overall = totalValid > 0 ? ((totalDetected / totalValid) * 100).toFixed(2) : "0.00";
+            lines.push("", "**Overall mutation score:** " + overall + "% (break threshold: 70%)");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+
+      - name: Upload Stryker HTML report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stryker-mutation-report
+          path: reports/mutation/
+          retention-days: 14

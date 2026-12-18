@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   applyInlineSuppression,
+  buildInlineSuppressionAuditMetadata,
   extractDirectivesFromPatch,
   sanitizeSuppressionReason,
   INLINE_DIRECTIVE_REGEX,
 } from "./inline-suppression";
 import type { ScanFinding, FileChange } from "./scanner";
-import { renderScanReportSummary } from "@/lib/github/scan-report";
+import { renderCleanScanComment, renderScanReportSummary } from "@/lib/github/scan-report";
 import { Severity } from "../severity";
 
 describe("INLINE_DIRECTIVE_REGEX", () => {
@@ -725,5 +726,207 @@ describe("Expiring suppressions (#1685)", () => {
     expect(result.suppressedFindings).toHaveLength(2);
     expect(result.suppressedFindings[0].expires).toBe("2026-12-31");
     expect(result.suppressedFindings[1].expires).toBe("2026-12-31");
+  });
+});
+
+describe("Rule-scoped reason/until syntax, Python/JS comments, and audit reporting (#2923)", () => {
+  const fixedNow = new Date("2026-12-18T12:00:00Z");
+
+  it('supports secureflow-ignore RULE_ID reason="..." until=YYYY-MM-DD in JS and Python (same and previous line)', () => {
+    const jsFile: FileChange = {
+      filename: "src/app.js",
+      patch: [
+        "@@ -1,3 +1,6 @@",
+        '+// secureflow-ignore SQL_INJECTION reason="Uses parameterized helper" until=2027-06-01',
+        "+const rows = db.query(sql);",
+        '+const html = clean(raw); /* secureflow-ignore CWE-79 reason="Sanitized with DOMPurify" until=2027-06-01 */',
+      ].join("\n"),
+    };
+    const pyFile: FileChange = {
+      filename: "app/worker.py",
+      patch: [
+        "@@ -1,2 +1,4 @@",
+        '+# secureflow-ignore HARDCODED_SECRET reason="Fixture key for pytest" until=2027-06-01',
+        '+TEST_API_KEY = "sk-test-mock"',
+      ].join("\n"),
+    };
+
+    const jsSqliFinding: ScanFinding = {
+      type: "SQL_INJECTION",
+      severity: "HIGH",
+      description: "Raw SQL query",
+      fileLocation: "src/app.js",
+      codeSnippet: "db.query(sql)",
+      lineStart: 2,
+    };
+    const jsXssFinding: ScanFinding = {
+      type: "XSS",
+      cwe: "CWE-79",
+      severity: "MEDIUM",
+      description: "DOM sink",
+      fileLocation: "src/app.js",
+      codeSnippet: "clean(raw)",
+      lineStart: 3,
+    };
+    const pySecretFinding: ScanFinding = {
+      type: "HARDCODED_SECRET",
+      severity: "HIGH",
+      description: "Fixture key",
+      fileLocation: "app/worker.py",
+      codeSnippet: 'TEST_API_KEY = "sk-test-mock"',
+      lineStart: 2,
+    };
+
+    const res = applyInlineSuppression(
+      [jsSqliFinding, jsXssFinding, pySecretFinding],
+      [jsFile, pyFile],
+      { now: fixedNow },
+    );
+
+    expect(res.activeFindings).toHaveLength(0);
+    expect(res.rejectedSuppressions).toHaveLength(0);
+    expect(res.suppressedFindings).toHaveLength(3);
+    expect(res.suppressedFindings.map((s) => s.ruleId)).toEqual([
+      "SQL_INJECTION",
+      "CWE-79",
+      "HARDCODED_SECRET",
+    ]);
+    expect(res.suppressedFindings.map((s) => s.expires)).toEqual([
+      "2027-06-01",
+      "2027-06-01",
+      "2027-06-01",
+    ]);
+  });
+
+  it("does not suppress findings whose rule ID does not match the directive rule ID", () => {
+    const jsFile: FileChange = {
+      filename: "src/handler.js",
+      patch: [
+        "@@ -1,1 +1,3 @@",
+        '+// secureflow-ignore CWE-79 reason="Safe HTML" until=2027-01-01',
+        "+db.execute(userInput);",
+      ].join("\n"),
+    };
+    const sqliFinding: ScanFinding = {
+      type: "SQL_INJECTION",
+      cwe: "CWE-89",
+      severity: "HIGH",
+      description: "SQL injection",
+      fileLocation: "src/handler.js",
+      codeSnippet: "db.execute(userInput)",
+      lineStart: 2,
+    };
+
+    const res = applyInlineSuppression([sqliFinding], [jsFile], { now: fixedNow });
+    expect(res.activeFindings).toHaveLength(1);
+    expect(res.suppressedFindings).toHaveLength(0);
+  });
+
+  it("rejects suppressions with missing reason, expired until date, invalid date, or invalid syntax and emits summary + audit metadata", () => {
+    const files: FileChange[] = [
+      {
+        filename: "src/legacy.js",
+        patch: [
+          "@@ -1,1 +1,6 @@",
+          "+// secureflow-ignore SQL_INJECTION until=2027-01-01",
+          "+db.query(rawInput);",
+          '+// secureflow-ignore OPEN_REDIRECT reason="Legacy redirect" until=2026-01-15',
+          "+res.redirect(target);",
+          '+const z = eval(src); // secureflow-ignore EVAL reason="broken quote until=2027-01-01',
+        ].join("\n"),
+      },
+      {
+        filename: "jobs/sync.py",
+        patch: [
+          "@@ -1,1 +1,4 @@",
+          '+# secureflow-ignore COMMAND_INJECTION reason="Invalid calendar" until=2026-02-30',
+          "+subprocess.run(cmd, shell=True)",
+        ].join("\n"),
+      },
+    ];
+
+    const findings: ScanFinding[] = [
+      {
+        type: "SQL_INJECTION",
+        severity: "HIGH",
+        description: "Missing reason should not suppress",
+        fileLocation: "src/legacy.js",
+        codeSnippet: "db.query(rawInput)",
+        lineStart: 2,
+      },
+      {
+        type: "OPEN_REDIRECT",
+        severity: "MEDIUM",
+        description: "Expired suppression should not suppress",
+        fileLocation: "src/legacy.js",
+        codeSnippet: "res.redirect(target)",
+        lineStart: 4,
+      },
+      {
+        type: "EVAL",
+        severity: "HIGH",
+        description: "Invalid syntax should not suppress",
+        fileLocation: "src/legacy.js",
+        codeSnippet: "eval(src)",
+        lineStart: 5,
+      },
+      {
+        type: "COMMAND_INJECTION",
+        severity: "HIGH",
+        description: "Invalid until date should not suppress",
+        fileLocation: "jobs/sync.py",
+        codeSnippet: "subprocess.run(cmd, shell=True)",
+        lineStart: 2,
+      },
+    ];
+
+    const res = applyInlineSuppression(findings, files, { now: fixedNow });
+    expect(res.activeFindings).toHaveLength(4);
+    expect(res.suppressedFindings).toHaveLength(0);
+    expect(res.rejectedSuppressions).toHaveLength(4);
+    expect(res.rejectedSuppressions.map((r) => r.status)).toEqual([
+      "missing_reason",
+      "expired",
+      "invalid_syntax",
+      "invalid_expiry",
+    ]);
+
+    const auditMeta = buildInlineSuppressionAuditMetadata(res);
+    expect(auditMeta.inlineSuppressedCount).toBe(0);
+    expect(auditMeta.inlineRejectedCount).toBe(4);
+    expect(auditMeta.rejectedSuppressions.map((r) => r.status)).toEqual([
+      "missing_reason",
+      "expired",
+      "invalid_syntax",
+      "invalid_expiry",
+    ]);
+
+    const prSummary = renderScanReportSummary({
+      findings: res.activeFindings,
+      totalFindings: res.activeFindings.length,
+      inlineCount: 0,
+      suppressedFindings: res.suppressedFindings,
+      rejectedSuppressions: res.rejectedSuppressions,
+    });
+    expect(prSummary).toContain("inline suppression directive(s) rejected or ignored");
+    expect(prSummary).toContain("Suppression expired on 2026-01-15");
+
+    const cleanSummary = renderCleanScanComment({
+      analyzedFilesCount: 1,
+      suppressedFindings: [
+        {
+          severity: "HIGH",
+          type: "HARDCODED_SECRET",
+          fileLocation: "app/worker.py",
+          line: 2,
+          reason: "Fixture key sk-proj-1234567890abcdef1234567890abcdef123456",
+          expires: "2027-06-01",
+        },
+      ],
+      rejectedSuppressions: res.rejectedSuppressions,
+    });
+    expect(cleanSummary).toContain("Suppressed Findings (1)");
+    expect(cleanSummary).toContain("Rejected / Ignored Suppressions (4)");
+    expect(cleanSummary).not.toContain("sk-proj-1234567890abcdef1234567890abcdef123456");
   });
 });

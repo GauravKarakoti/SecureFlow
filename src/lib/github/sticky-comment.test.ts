@@ -986,4 +986,93 @@ describe("upsertSecureFlowComment", () => {
       expect(updateComment).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe("onlyIfExists mode (#2721)", () => {
+    it("skips creating a new comment and returns null when no SecureFlow comment exists", async () => {
+      const listComments = vi.fn().mockResolvedValue({
+        data: [{ id: 10, body: "Reviewer note" }],
+      });
+      const createComment = vi.fn();
+      const updateComment = vi.fn();
+
+      const result = await upsertSecureFlowComment(
+        { rest: { issues: { listComments, createComment, updateComment } } },
+        {
+          owner: "acme",
+          repo: "repo",
+          issueNumber: 20,
+          body: "Clean scan",
+          onlyIfExists: true,
+        },
+      );
+
+      expect(result).toBeNull();
+      expect(listComments).toHaveBeenCalledTimes(1);
+      expect(createComment).not.toHaveBeenCalled();
+      expect(updateComment).not.toHaveBeenCalled();
+    });
+
+    it("updates an existing findings comment in place and minimizes extras without creating a new one", async () => {
+      const listComments = vi.fn().mockResolvedValue({
+        data: [
+          { id: 101, node_id: "node-101", body: `${SECUREFLOW_COMMENT_MARKER}\nOld HIGH finding` },
+          {
+            id: 102,
+            node_id: "node-102",
+            body: `${SECUREFLOW_COMMENT_MARKER}\nEven older finding`,
+          },
+        ],
+      });
+      const createComment = vi.fn();
+      const updateComment = vi.fn().mockResolvedValue({
+        data: { id: 101, body: "updated" },
+      });
+      const graphql = vi.fn().mockResolvedValue({});
+
+      const result = await upsertSecureFlowComment(
+        { rest: { issues: { listComments, createComment, updateComment } }, graphql },
+        {
+          owner: "acme",
+          repo: "repo",
+          issueNumber: 21,
+          body: "No issues found",
+          onlyIfExists: true,
+        },
+      );
+
+      expect(result?.action).toBe("updated");
+      expect(result?.data.id).toBe(101);
+      expect(updateComment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          comment_id: 101,
+          body: expect.stringContaining("No issues found"),
+        }),
+      );
+      expect(graphql).toHaveBeenCalledTimes(1);
+      expect(createComment).not.toHaveBeenCalled();
+    });
+
+    it("returns null instead of creating a comment when updateComment fails with 404", async () => {
+      const createComment = vi.fn();
+      const updateComment = vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error("Not Found"), { status: 404 }));
+
+      const result = await upsertSecureFlowComment(
+        { rest: { issues: { createComment, updateComment } } },
+        {
+          owner: "acme",
+          repo: "repo",
+          issueNumber: 22,
+          commentId: 500,
+          body: "No issues found",
+          onlyIfExists: true,
+        },
+      );
+
+      expect(result).toBeNull();
+      expect(updateComment).toHaveBeenCalledTimes(1);
+      expect(createComment).not.toHaveBeenCalled();
+    });
+  });
 });

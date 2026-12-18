@@ -1,35 +1,46 @@
 import { parseUnifiedPatch } from "./diff";
 import { maskSecrets } from "./secret-masking";
-import { normalizeSeverity, type Severity } from "@/lib/severity";
+import { normalizeSeverity, type Severity, type StoredSeverity } from "@/lib/severity";
 import type { ScanFinding, FileChange } from "./scanner";
 
 /**
- * An inline suppression directive parsed from unified diff patch lines.
- * Supported syntax:
+ * An inline suppression directive parsed from unified diff patch lines or source content.
+ * Supported syntaxes (trailing on same line or on the immediately preceding line):
  *   // secureflow-ignore: <reason>
  *   # secureflow-ignore: <reason>
+ *   /* secureflow-ignore: <reason> *\/
  *   // secureflow-ignore[expires=YYYY-MM-DD]: <reason>
- *   # secureflow-ignore[expires=YYYY-MM-DD]: <reason>
+ *   // secureflow-ignore RULE_ID reason="..." until=YYYY-MM-DD
+ *   # secureflow-ignore RULE_ID reason="..." until=YYYY-MM-DD
+ *   /* secureflow-ignore RULE_ID reason="..." until=YYYY-MM-DD *\/
+ *   // secureflow-ignore-next-line RULE_ID reason="..." until=YYYY-MM-DD
  */
 export interface InlineDirective {
   file: string;
   line: number;
   rawReason: string;
   hasReason: boolean;
+  rules?: string[];
+  isNextLine?: boolean;
   rawExpiry?: string;
   expiresDate?: Date;
   isMalformedExpiry?: boolean;
+  invalidSyntaxReason?: string;
 }
 
 export interface SuppressedFinding {
-  severity: Severity;
+  severity: Severity | StoredSeverity;
   type: string;
   fileLocation: string;
   line?: number;
+  ruleId?: string;
   reason: string;
   expires?: string;
   originalFinding: ScanFinding;
 }
+
+export type RejectedSuppressionStatus =
+  "missing_reason" | "expired" | "invalid_expiry" | "invalid_syntax" | "critical_forbidden";
 
 export interface RejectedSuppression {
   fileLocation: string;
@@ -37,6 +48,8 @@ export interface RejectedSuppression {
   reason: string;
   findingType?: string;
   severity?: string;
+  ruleId?: string;
+  status?: RejectedSuppressionStatus;
 }
 
 export interface InlineSuppressionResult {
@@ -53,15 +66,15 @@ export interface InlineSuppressionOptions {
 
 /**
  * Regular expression matching inline suppression directives in comments:
- * - Group 1: Optional reason following colon (preserving group 1 compatibility with existing regex)
- * - Also handles optional [attributes] like [expires=YYYY-MM-DD]
+ * - Group 1 captures the `: <reason>` text when using colon syntax for backwards compatibility
+ * - Group 2 captures `RULE_ID reason="..." until=YYYY-MM-DD` tail syntax
  */
 export const INLINE_DIRECTIVE_REGEX =
-  /(?:^|\s)(?:\/\/|#)\s*secureflow-ignore(?:\s*\[[^\]]*\])?(?:\s*:\s*(.*))?$/i;
+  /(?:^|\s)(?:\/\/|#|\/\*)\s*secureflow-ignore(?:-next-line)?(?:\s*\[[^\]]*\])?(?:(?:\s*:\s*(.*))|(\s+[^\r\n]*))?$/i;
 
-/** Internal regex extracting both attribute bracket content and reason text */
+/** Internal regex capturing opener, optional `-next-line`, and directive tail */
 const DIRECTIVE_PARSER_REGEX =
-  /(?:^|\s)(?:\/\/|#)\s*secureflow-ignore(?:\s*\[([^\]]*)\])?(?:\s*:\s*(.*))?$/i;
+  /(?:^|\s)(\/\/|#|\/\*)\s*secureflow-ignore(-next-line)?(?=$|\s|\[|:|\*\/)([^\r\n]*)$/i;
 
 /**
  * Parse and validate a calendar date in YYYY-MM-DD format (UTC).
@@ -123,6 +136,188 @@ export function sanitizeSuppressionReason(rawReason: string): string {
   return reason;
 }
 
+function parseInlineDirectiveLine(
+  content: string,
+  lineNumber: number,
+  filename: string = "",
+): InlineDirective | null {
+  const match = content.match(DIRECTIVE_PARSER_REGEX);
+  if (!match) return null;
+
+  const opener = match[1];
+  const isNextLine = Boolean(match[2]);
+  let remainder = match[3] ?? "";
+  if (opener === "/*") {
+    remainder = remainder.replace(/\s*\*\/\s*$/, "");
+  }
+  remainder = remainder.trim();
+
+  const rules: string[] = [];
+  let rawReason = "";
+  let hasReason = false;
+  let rawExpiry: string | undefined;
+  let expiresDate: Date | undefined;
+  let isMalformedExpiry: boolean | undefined;
+  let invalidSyntaxReason: string | undefined;
+
+  const addRuleTokens = (raw: string) => {
+    for (const token of raw.split(",")) {
+      const cleaned = token.trim();
+      if (cleaned) rules.push(cleaned);
+    }
+  };
+
+  // Optional leading `[attributes]` / `[RULE_A, RULE_B]`
+  if (remainder.startsWith("[")) {
+    const closeIdx = remainder.indexOf("]");
+    if (closeIdx === -1) {
+      invalidSyntaxReason = "Suppression ignored: unclosed '[' in directive";
+    } else {
+      const rawAttrs = remainder.slice(1, closeIdx).trim();
+      remainder = remainder.slice(closeIdx + 1).trimStart();
+      if (rawAttrs) {
+        for (const part of rawAttrs.split(/[,;]+/)) {
+          const trimmedPart = part.trim();
+          if (!trimmedPart) continue;
+          const eqIdx = trimmedPart.indexOf("=");
+          if (eqIdx === -1) {
+            addRuleTokens(trimmedPart);
+          } else {
+            const key = trimmedPart.slice(0, eqIdx).trim().toLowerCase();
+            const val = trimmedPart.slice(eqIdx + 1).trim();
+            if (key === "expires" || key === "until") {
+              rawExpiry = val;
+              const parsedDate = parseIsoDateUtc(rawExpiry);
+              if (parsedDate) {
+                expiresDate = parsedDate;
+              } else {
+                isMalformedExpiry = true;
+              }
+            } else if (key === "rule" || key === "rules") {
+              addRuleTokens(val);
+            } else {
+              invalidSyntaxReason = `Suppression ignored: unknown attribute "${key}"`;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (remainder.startsWith(":")) {
+    // Classic `: <reason>` form
+    rawReason = remainder.slice(1).trim();
+    hasReason = rawReason.length > 0;
+  } else if (remainder.length > 0) {
+    let working = remainder;
+
+    // 1. Extract quoted reason="..." / reason='...' (or unquoted single token / empty reason=)
+    const quotedReasonMatch = /\breason\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(working);
+    if (quotedReasonMatch) {
+      rawReason = (quotedReasonMatch[1] ?? quotedReasonMatch[2] ?? "").trim();
+      hasReason = rawReason.length > 0;
+      working =
+        working.slice(0, quotedReasonMatch.index) +
+        " " +
+        working.slice(quotedReasonMatch.index + quotedReasonMatch[0].length);
+    } else {
+      const bareReasonMatch = /\breason\s*=\s*([^\s]*)/i.exec(working);
+      if (bareReasonMatch) {
+        const val = bareReasonMatch[1] ?? "";
+        if (val.startsWith('"') || val.startsWith("'")) {
+          invalidSyntaxReason = "Suppression ignored: unterminated quote in reason";
+        } else {
+          rawReason = val.trim();
+          hasReason = rawReason.length > 0;
+        }
+        working =
+          working.slice(0, bareReasonMatch.index) +
+          " " +
+          working.slice(bareReasonMatch.index + bareReasonMatch[0].length);
+      }
+    }
+
+    // 2. Extract until=YYYY-MM-DD or expires=YYYY-MM-DD
+    const expiryMatch = /\b(?:until|expires)\s*=\s*([^\s]*)/i.exec(working);
+    if (expiryMatch) {
+      rawExpiry = (expiryMatch[1] ?? "").trim();
+      const parsedDate = parseIsoDateUtc(rawExpiry);
+      if (parsedDate) {
+        expiresDate = parsedDate;
+      } else {
+        isMalformedExpiry = true;
+      }
+      working =
+        working.slice(0, expiryMatch.index) +
+        " " +
+        working.slice(expiryMatch.index + expiryMatch[0].length);
+    }
+
+    // 3. Support optional colon reason after bare ruleId / attributes: `SEC_SQLI until=2026-12-31: reason`
+    if (!hasReason && !quotedReasonMatch) {
+      const colonIdx = working.indexOf(":");
+      if (colonIdx !== -1) {
+        rawReason = working.slice(colonIdx + 1).trim();
+        hasReason = rawReason.length > 0;
+        working = working.slice(0, colonIdx);
+      }
+    }
+
+    // 4. Parse remaining tokens (e.g. bare RULE_ID, rule=RULE_ID, or unknown key=value)
+    for (const token of working.trim().split(/\s+/)) {
+      if (!token) continue;
+      const eqIdx = token.indexOf("=");
+      if (eqIdx !== -1) {
+        const key = token.slice(0, eqIdx).trim().toLowerCase();
+        const val = token.slice(eqIdx + 1).trim();
+        if (key === "rule" || key === "rules") {
+          addRuleTokens(val);
+        } else {
+          invalidSyntaxReason = `Suppression ignored: invalid token "${token}"`;
+        }
+      } else {
+        addRuleTokens(token);
+      }
+    }
+  }
+
+  const directive: InlineDirective = {
+    file: filename,
+    line: lineNumber,
+    rawReason,
+    hasReason,
+  };
+
+  if (rules.length > 0) directive.rules = rules;
+  if (isNextLine) directive.isNextLine = true;
+  if (rawExpiry !== undefined) directive.rawExpiry = rawExpiry;
+  if (expiresDate !== undefined) directive.expiresDate = expiresDate;
+  if (isMalformedExpiry !== undefined) directive.isMalformedExpiry = isMalformedExpiry;
+  if (invalidSyntaxReason !== undefined) directive.invalidSyntaxReason = invalidSyntaxReason;
+
+  return directive;
+}
+
+/**
+ * Extract all inline suppression directives from full file content (1-based lines).
+ */
+export function extractDirectivesFromContent(
+  content: string,
+  filename: string = "",
+): InlineDirective[] {
+  if (!content) return [];
+
+  const directives: InlineDirective[] = [];
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const directive = parseInlineDirectiveLine(lines[i] ?? "", i + 1, filename);
+    if (directive) {
+      directives.push(directive);
+    }
+  }
+  return directives;
+}
+
 /**
  * Extract all inline suppression directives from a unified diff patch.
  * Reuses parseUnifiedPatch from diff.ts for authoritative line numbers.
@@ -137,45 +332,8 @@ export function extractDirectivesFromPatch(
   const directives: InlineDirective[] = [];
 
   for (const line of parsed.lines) {
-    const match = line.content.match(DIRECTIVE_PARSER_REGEX);
-    if (match) {
-      const rawAttrs = match[1]?.trim() ?? "";
-      const rawReason = match[2]?.trim() ?? "";
-
-      let rawExpiry: string | undefined;
-      let expiresDate: Date | undefined;
-      let isMalformedExpiry: boolean | undefined;
-
-      if (rawAttrs) {
-        const expiryMatch = /expires\s*=\s*([^,\s\]]+)/i.exec(rawAttrs);
-        if (expiryMatch) {
-          rawExpiry = expiryMatch[1].trim();
-          const parsedDate = parseIsoDateUtc(rawExpiry);
-          if (parsedDate) {
-            expiresDate = parsedDate;
-          } else {
-            isMalformedExpiry = true;
-          }
-        }
-      }
-
-      const directive: InlineDirective = {
-        file: filename,
-        line: line.number,
-        rawReason,
-        hasReason: rawReason.length > 0,
-      };
-
-      if (rawExpiry !== undefined) {
-        directive.rawExpiry = rawExpiry;
-      }
-      if (expiresDate !== undefined) {
-        directive.expiresDate = expiresDate;
-      }
-      if (isMalformedExpiry !== undefined) {
-        directive.isMalformedExpiry = isMalformedExpiry;
-      }
-
+    const directive = parseInlineDirectiveLine(line.content, line.number, filename);
+    if (directive) {
       directives.push(directive);
     }
   }
@@ -190,13 +348,62 @@ function normalizePath(p: string): string {
     .trim();
 }
 
+function ruleMatchesFinding(finding: ScanFinding, directive: InlineDirective): boolean {
+  if (!directive.rules || directive.rules.length === 0) return true;
+
+  const extraRuleId = (finding as { ruleId?: unknown }).ruleId;
+  const candidates = [
+    finding.type,
+    typeof extraRuleId === "string" ? extraRuleId : undefined,
+    finding.cwe,
+    finding.policyName,
+    ...(finding.matchedSignatures ?? []),
+  ]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .map((v) => v.trim().toUpperCase());
+
+  if (candidates.length === 0) return false;
+
+  return directive.rules.some((rawRule) => {
+    const rule = rawRule.trim().toUpperCase();
+    if (!rule || rule === "*" || rule === "ALL") return true;
+    return candidates.some((cand) => {
+      if (cand === rule) return true;
+      // Avoid CWE-8 matching CWE-89
+      if (/^CWE-\d+$/i.test(rule) || /^CWE-\d+$/i.test(cand)) return false;
+      return cand.includes(rule);
+    });
+  });
+}
+
+function pickDirectiveForFinding(
+  finding: ScanFinding,
+  lineMap: Map<number, InlineDirective>,
+): InlineDirective | undefined {
+  if (typeof finding.lineStart !== "number") return undefined;
+
+  const sameLine = lineMap.get(finding.lineStart);
+  const prevLine = finding.lineStart > 1 ? lineMap.get(finding.lineStart - 1) : undefined;
+
+  const candidates = [sameLine && !sameLine.isNextLine ? sameLine : undefined, prevLine].filter(
+    (d): d is InlineDirective => d !== undefined,
+  );
+
+  for (const directive of candidates) {
+    if (ruleMatchesFinding(finding, directive)) {
+      return directive;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Apply inline suppression comments with guardrails:
- * 1. Directive sits on finding's line (`lineStart`) or directly above it (`lineStart - 1`).
+ * 1. Directive sits on finding's line (`lineStart`) or directly above it (`lineStart - 1`), and matches any optional RULE_ID filter.
  * 2. Reason required: directives with no reason do nothing, finding stays, reported as ignored.
  * 3. No inline suppression of CRITICAL findings: finding stays, reported as rejected.
- * 4. Expiry validation:
- *    - Malformed expiry dates keep finding active, reported as invalid expiry rejection.
+ * 4. Expiry & syntax validation:
+ *    - Invalid syntax or malformed expiry dates keep finding active, reported as rejected.
  *    - Expired directives (UTC clock > expiry day end) keep finding active, reported as expired.
  * 5. Untrusted reasons are capped at 200 characters, secrets masked, @mentions disarmed.
  * 6. Returns filtered active findings alongside audit trail of suppressed and rejected items.
@@ -215,8 +422,14 @@ export function applyInlineSuppression(
   const fileDirectivesMap = new Map<string, Map<number, InlineDirective>>();
 
   for (const file of files) {
-    if (!file.patch) continue;
-    const directives = extractDirectivesFromPatch(file.patch, file.filename);
+    let directives: InlineDirective[] = [];
+    if (file.patch) {
+      directives = extractDirectivesFromPatch(file.patch, file.filename);
+    } else if (file.content) {
+      directives = extractDirectivesFromContent(file.content, file.filename);
+    }
+    if (directives.length === 0) continue;
+
     const lineMap = new Map<number, InlineDirective>();
     for (const d of directives) {
       lineMap.set(d.line, d);
@@ -239,8 +452,7 @@ export function applyInlineSuppression(
       continue;
     }
 
-    // Check finding's line or the line immediately above it
-    const directive = lineMap.get(f.lineStart) ?? lineMap.get(f.lineStart - 1);
+    const directive = pickDirectiveForFinding(f, lineMap);
 
     if (!directive) {
       activeFindings.push(f);
@@ -248,6 +460,22 @@ export function applyInlineSuppression(
     }
 
     matchedDirectives.add(directive);
+    const matchedRuleLabel = directive.rules?.join(",");
+
+    // Rule 4a: Invalid syntax guard
+    if (directive.invalidSyntaxReason) {
+      activeFindings.push(f);
+      rejectedSuppressions.push({
+        fileLocation: f.fileLocation,
+        line: directive.line,
+        reason: directive.invalidSyntaxReason,
+        findingType: f.type,
+        severity: String(f.severity),
+        ...(matchedRuleLabel ? { ruleId: matchedRuleLabel } : {}),
+        status: "invalid_syntax",
+      });
+      continue;
+    }
 
     // Rule 2: Reason required
     if (!directive.hasReason) {
@@ -258,6 +486,8 @@ export function applyInlineSuppression(
         reason: "Suppression ignored: directive requires a stated reason",
         findingType: f.type,
         severity: String(f.severity),
+        ...(matchedRuleLabel ? { ruleId: matchedRuleLabel } : {}),
+        status: "missing_reason",
       });
       continue;
     }
@@ -272,12 +502,14 @@ export function applyInlineSuppression(
         reason: "Suppression rejected: inline suppression of CRITICAL findings is not permitted",
         findingType: f.type,
         severity: "CRITICAL",
+        ...(matchedRuleLabel ? { ruleId: matchedRuleLabel } : {}),
+        status: "critical_forbidden",
       });
       continue;
     }
 
-    // Rule 4: Expiry checks
-    if (directive.isMalformedExpiry && directive.rawExpiry) {
+    // Rule 4b: Expiry checks
+    if (directive.isMalformedExpiry && directive.rawExpiry !== undefined) {
       activeFindings.push(f);
       rejectedSuppressions.push({
         fileLocation: f.fileLocation,
@@ -285,6 +517,8 @@ export function applyInlineSuppression(
         reason: `Suppression ignored: invalid expiry date "${directive.rawExpiry}" (must be YYYY-MM-DD)`,
         findingType: f.type,
         severity: String(f.severity),
+        ...(matchedRuleLabel ? { ruleId: matchedRuleLabel } : {}),
+        status: "invalid_expiry",
       });
       continue;
     }
@@ -300,6 +534,8 @@ export function applyInlineSuppression(
           reason: `Suppression expired on ${directive.rawExpiry}`,
           findingType: f.type,
           severity: String(f.severity),
+          ...(matchedRuleLabel ? { ruleId: matchedRuleLabel } : {}),
+          status: "expired",
         });
         continue;
       }
@@ -308,36 +544,65 @@ export function applyInlineSuppression(
     // Valid suppression: remove from active findings, record in suppressed
     const safeReason = sanitizeSuppressionReason(directive.rawReason);
     const suppressed: SuppressedFinding = {
-      severity: f.severity,
+      severity: normalizeSeverity(f.severity),
       type: f.type,
       fileLocation: f.fileLocation,
       line: f.lineStart,
       reason: safeReason,
       originalFinding: f,
     };
+    if (matchedRuleLabel) {
+      suppressed.ruleId = matchedRuleLabel;
+    }
     if (directive.rawExpiry) {
       suppressed.expires = directive.rawExpiry;
     }
     suppressedFindings.push(suppressed);
   }
 
-  // Audit trail: capture any unused empty or malformed directives as ignored
+  // Audit trail: capture any unused invalid, unreasoned, or expired directives so they appear in summary/audit log
+  const seenDirectiveRefs = new Set<InlineDirective>();
   for (const [, lineMap] of fileDirectivesMap) {
     for (const directive of lineMap.values()) {
-      if (!matchedDirectives.has(directive)) {
-        if (!directive.hasReason) {
-          rejectedSuppressions.push({
-            fileLocation: directive.file,
-            line: directive.line,
-            reason: "Suppression ignored: directive requires a stated reason",
-          });
-        } else if (directive.isMalformedExpiry && directive.rawExpiry) {
-          rejectedSuppressions.push({
-            fileLocation: directive.file,
-            line: directive.line,
-            reason: `Suppression ignored: invalid expiry date "${directive.rawExpiry}" (must be YYYY-MM-DD)`,
-          });
-        }
+      if (matchedDirectives.has(directive) || seenDirectiveRefs.has(directive)) continue;
+      seenDirectiveRefs.add(directive);
+      const matchedRuleLabel = directive.rules?.join(",");
+      if (directive.invalidSyntaxReason) {
+        rejectedSuppressions.push({
+          fileLocation: directive.file,
+          line: directive.line,
+          reason: directive.invalidSyntaxReason,
+          ...(matchedRuleLabel ? { ruleId: matchedRuleLabel } : {}),
+          status: "invalid_syntax",
+        });
+      } else if (!directive.hasReason) {
+        rejectedSuppressions.push({
+          fileLocation: directive.file,
+          line: directive.line,
+          reason: "Suppression ignored: directive requires a stated reason",
+          ...(matchedRuleLabel ? { ruleId: matchedRuleLabel } : {}),
+          status: "missing_reason",
+        });
+      } else if (directive.isMalformedExpiry && directive.rawExpiry !== undefined) {
+        rejectedSuppressions.push({
+          fileLocation: directive.file,
+          line: directive.line,
+          reason: `Suppression ignored: invalid expiry date "${directive.rawExpiry}" (must be YYYY-MM-DD)`,
+          ...(matchedRuleLabel ? { ruleId: matchedRuleLabel } : {}),
+          status: "invalid_expiry",
+        });
+      } else if (
+        directive.expiresDate &&
+        directive.rawExpiry &&
+        now.getTime() > directive.expiresDate.getTime()
+      ) {
+        rejectedSuppressions.push({
+          fileLocation: directive.file,
+          line: directive.line,
+          reason: `Suppression expired on ${directive.rawExpiry}`,
+          ...(matchedRuleLabel ? { ruleId: matchedRuleLabel } : {}),
+          status: "expired",
+        });
       }
     }
   }
@@ -348,5 +613,36 @@ export function applyInlineSuppression(
     rejectedSuppressions,
     suppressedCount: suppressedFindings.length,
     rejectedCount: rejectedSuppressions.length,
+  };
+}
+
+/**
+ * Builds structured, secret-masked metadata entries for persisting inline
+ * suppression activity in the Prisma audit log (#2923).
+ */
+export function buildInlineSuppressionAuditMetadata(
+  result: Pick<InlineSuppressionResult, "suppressedFindings" | "rejectedSuppressions">,
+) {
+  return {
+    inlineSuppressedCount: result.suppressedFindings.length,
+    inlineRejectedCount: result.rejectedSuppressions.length,
+    inlineSuppressions: result.suppressedFindings.map((s) => ({
+      fileLocation: s.fileLocation,
+      line: s.line ?? null,
+      type: s.type,
+      severity: String(s.severity),
+      ruleId: s.ruleId ?? null,
+      reason: maskSecrets(s.reason),
+      expires: s.expires ?? null,
+    })),
+    rejectedSuppressions: result.rejectedSuppressions.map((r) => ({
+      fileLocation: r.fileLocation,
+      line: r.line ?? null,
+      findingType: r.findingType ?? null,
+      severity: r.severity ?? null,
+      ruleId: r.ruleId ?? null,
+      status: r.status ?? null,
+      reason: maskSecrets(r.reason),
+    })),
   };
 }
