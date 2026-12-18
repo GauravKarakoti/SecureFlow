@@ -43,6 +43,7 @@ export const SAFE_PR_COMMENT_BYTES = MAX_PR_COMMENT_BYTES - PR_COMMENT_SAFE_MARG
  * Moved out of the worker's job handler, where it was an inline closure that
  * no test could reach, to fix two rendering defects:
  *
+ *  - The explanation was quoted as `> ${explanation}`. A Markdown blockquote
  *    ends at the first blank line, and the model's explanations are usually
  *    several paragraphs, so only the first paragraph was quoted and the rest
  *    ran on as ordinary text, visually merged with the heading of the next
@@ -68,6 +69,9 @@ export interface ScanReportFinding {
   complianceTags?: readonly string[];
   helpUrl?: string | null;
   guidance?: string | null;
+  detectionSource?: string;
+  sources?: readonly string[];
+  modelExplanation?: string;
 }
 
 export interface ActivePresetReport {
@@ -260,6 +264,15 @@ function renderFindingBlock(
     .replace(/[`\r\n]/g, "")
     .trim();
   let block = `#### ${severityBadge(f.severity)} | **${cleanType}** in ${toCodeSpan(f.fileLocation)}\n`;
+  if (f.sources && f.sources.length > 1) {
+    const formattedSources = f.sources
+      .map((s) => sanitizeModelCommentMarkdown(String(s)).trim())
+      .filter(Boolean)
+      .join(" + ");
+    if (formattedSources) {
+      block += `**Sources:** ${formattedSources}\n\n`;
+    }
+  }
   const presetName = f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
   if (presetName) {
     block += `**Preset:** ${presetName}${f.policyName ? ` — \`${f.policyName}\`` : ""}\n\n`;
@@ -280,8 +293,17 @@ function renderFindingBlock(
     block += INJECTION_WARNING(f.severity);
   }
   const safeExplanation = sanitizeModelCommentMarkdown(maskFindingText(f.explanation ?? ""));
+  const safeModelExplanation = sanitizeModelCommentMarkdown(
+    maskFindingText(f.modelExplanation ?? ""),
+  );
   const safeRemediation = sanitizeModelCommentMarkdown(maskFindingText(f.remediation ?? ""));
-  block += `${toBlockquote(safeExplanation)}\n\n`;
+  const combinedExplanation =
+    safeModelExplanation && safeModelExplanation !== safeExplanation
+      ? safeExplanation
+        ? `${safeExplanation}\n\n**Model analysis:** ${safeModelExplanation}`
+        : safeModelExplanation
+      : safeExplanation;
+  block += `${toBlockquote(combinedExplanation)}\n\n`;
   const patchBadge = f.verifiedPatch ? " (Verified Ready Fix)" : "";
   block += `<details>\n<summary><b>🛠️ View Remediation Suggestions${patchBadge}</b></summary>\n\n`;
   block += `${safeRemediation}\n\n`;

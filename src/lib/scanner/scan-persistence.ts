@@ -81,6 +81,8 @@ export interface EnrichedScanFinding extends ScanFinding {
   note?: string;
   /** Previous dismissal expiry note (#1890). */
   expiryNote?: string;
+  /** Attached LLM explanation when merged with a near-duplicate model finding (#2926). */
+  modelExplanation?: string;
   /** Suppression status (e.g. "SUPPRESSED_BY_RULE") if suppressed by an installation rule. */
   suppressionStatus?: string;
   /** ID of the matching SuppressionRule if suppressed by an installation rule. */
@@ -338,8 +340,9 @@ export interface ScanResultCreateData {
 export function deduplicateFindingsForPersistence<T extends EnrichedScanFinding>(
   findings: readonly T[],
   repositoryId?: string,
+  proximityLines?: number,
 ) {
-  return deduplicateFindings(findings, { repositoryId });
+  return deduplicateFindings(findings, { repositoryId, proximityLines });
 }
 
 export function scanResultCreateData(args: {

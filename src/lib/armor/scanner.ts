@@ -56,9 +56,11 @@ import {
   resolveScanTimeoutBudgetMs,
   resolveScanRequestTimeoutMs,
   resolveContextLines,
+  resolveDedupProximityLines,
   DEFAULT_CONTEXT_LINES,
   MAX_CONTEXT_LINES,
 } from "@/lib/scanner/gate-config";
+import { deduplicateFindings, type FindingMergeDecision } from "@/lib/scanner/finding-dedup";
 export { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 
 export type ScanFinding = {
@@ -87,6 +89,12 @@ export type ScanFinding = {
   category?: string;
   helpUrl?: string;
   guidance?: string;
+  /** Primary detection engine that surfaced this finding (#2926). */
+  detectionSource?: "deterministic" | "model";
+  /** All contributing detection sources when near-duplicates are merged (#2926). */
+  sources?: Array<"deterministic" | "model">;
+  /** Attached LLM explanation when a model duplicate merges into a deterministic finding (#2926). */
+  modelExplanation?: string;
 };
 
 export interface FileChange {
@@ -551,6 +559,7 @@ export class ArmorIQScanner {
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
   public lastModelUsed: string | null = null;
+  public lastMergeDecisions: FindingMergeDecision[] = [];
   public lastTokenUsage: {
     promptTokens: number;
     completionTokens: number;
@@ -574,6 +583,7 @@ export class ArmorIQScanner {
       timeoutBudgetMs?: number;
       requestTimeoutMs?: number;
       contextLines?: number;
+      dedupProximityLines?: number;
       deterministicOnly?: boolean;
       maxChunkChars?: number;
       maxChunkTokens?: number;
@@ -591,12 +601,16 @@ export class ArmorIQScanner {
     };
     this.lastModelUsed = null;
     this.lastExcludedFiles = [];
+    this.lastMergeDecisions = [];
     const deterministicOnly = timeoutOptions?.deterministicOnly === true;
     const scanStartedAt = Date.now();
     const effectiveTotalScanMs = timeoutOptions?.timeoutBudgetMs ?? resolveScanTimeoutBudgetMs();
     const effectiveRequestTimeoutMs =
       timeoutOptions?.requestTimeoutMs ?? resolveScanRequestTimeoutMs();
     const effectiveContextLines = resolveContextLines(timeoutOptions?.contextLines);
+    const effectiveDedupProximityLines = resolveDedupProximityLines(
+      timeoutOptions?.dedupProximityLines,
+    );
     const deadlineExceeded = () => Date.now() - scanStartedAt > effectiveTotalScanMs;
 
     const allFindings: ScanFinding[] = [];
@@ -1399,10 +1413,16 @@ CRITICAL RULES:
       );
     }
 
-    const combinedFindings = applyPolicySeverityOverrides(
-      mergePrecheckWithLlmFindings(allDeterministicFindings, allFindings),
-      activePolicies,
+    const mergedPrecheckAndLlm = mergePrecheckWithLlmFindings(
+      allDeterministicFindings,
+      allFindings,
     );
+    const dedupResult = deduplicateFindings(mergedPrecheckAndLlm, {
+      repositoryId,
+      proximityLines: effectiveDedupProximityLines,
+    });
+    this.lastMergeDecisions = dedupResult.mergeDecisions;
+    const combinedFindings = applyPolicySeverityOverrides(dedupResult.findings, activePolicies);
     const suppressionResult = applyInlineSuppression(combinedFindings, files);
     this.lastSuppressionResult = suppressionResult;
     this.lastSkippedFiles = skippedFiles;

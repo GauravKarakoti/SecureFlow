@@ -104,6 +104,7 @@ import {
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
   resolveActivePresetIds,
+  resolveDedupProximityLines,
 } from "./gate-config";
 import {
   resolvePresetsByIds,
@@ -793,13 +794,17 @@ export async function processScanJob(
               repositoryGateConfig.timeoutBudgetSeconds !== undefined ||
               repositoryGateConfig.requestTimeout !== undefined ||
               repositoryGateConfig.requestTimeoutSeconds !== undefined ||
-              repositoryGateConfig.contextLines !== undefined;
+              repositoryGateConfig.contextLines !== undefined ||
+              repositoryGateConfig.dedupProximityLines !== undefined;
 
             const remainingBudgetMs = Math.max(0, timeoutBudgetMs - (Date.now() - scanStartedAt));
             const timeoutOptions = {
               timeoutBudgetMs: remainingBudgetMs,
               requestTimeoutMs,
               contextLines: repositoryGateConfig.contextLines,
+              ...(repositoryGateConfig.dedupProximityLines !== undefined
+                ? { dedupProximityLines: repositoryGateConfig.dedupProximityLines }
+                : {}),
               ...(deterministicOnly ? { deterministicOnly: true } : {}),
             };
 
@@ -1720,9 +1725,22 @@ export async function processScanJob(
     allFindings.splice(0, allFindings.length, ...overriddenFindings);
   }
 
-  const dedupResult = deduplicateFindings(allFindings, { repositoryId });
+  const dedupProximityLines = resolveDedupProximityLines(repositoryGateConfig);
+  const dedupResult = deduplicateFindings(allFindings, {
+    repositoryId,
+    proximityLines: dedupProximityLines,
+  });
+  if (dedupResult.mergeDecisions.length > 0) {
+    log.debug("[ScanEngine] Recorded near-duplicate finding merge decisions", {
+      proximityLines: dedupProximityLines,
+      decisions: dedupResult.mergeDecisions,
+    });
+  }
   if (dedupResult.telemetry.collapsedCount > 0) {
-    logger.info("[ScanEngine] Deduplicated overlapping findings", dedupResult.telemetry);
+    logger.info("[ScanEngine] Deduplicated overlapping findings", {
+      ...dedupResult.telemetry,
+      mergeDecisionsCount: dedupResult.mergeDecisions.length,
+    });
   }
   allFindings.splice(0, allFindings.length, ...dedupResult.findings);
 

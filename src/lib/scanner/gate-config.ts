@@ -142,6 +142,72 @@ export function resolveContextLines(
   return n;
 }
 
+/** Default line proximity window for near-duplicate deterministic/model finding merging (#2926). */
+export const DEFAULT_DEDUP_PROXIMITY_LINES = 5;
+
+/** Minimum line proximity window (0 = exact line / overlapping spans only). */
+export const MIN_DEDUP_PROXIMITY_LINES = 0;
+
+/** Maximum line proximity window for near-duplicate merging. */
+export const MAX_DEDUP_PROXIMITY_LINES = 500;
+
+/**
+ * Resolves the line proximity window used when clustering near-duplicate
+ * deterministic and model findings sharing a CWE and file (#2926).
+ */
+export function resolveDedupProximityLines(
+  configured?:
+    | number
+    | string
+    | {
+        dedupProximityLines?: number;
+        mergeProximityLines?: number;
+        dedup?: { proximityLines?: number };
+        scanner?: { dedupProximityLines?: number; mergeProximityLines?: number };
+        gate?: { dedupProximityLines?: number; mergeProximityLines?: number };
+      }
+    | null,
+): number {
+  let raw: unknown = configured;
+  if (configured && typeof configured === "object") {
+    raw =
+      configured.dedupProximityLines ??
+      configured.mergeProximityLines ??
+      configured.dedup?.proximityLines ??
+      configured.scanner?.dedupProximityLines ??
+      configured.scanner?.mergeProximityLines ??
+      configured.gate?.dedupProximityLines ??
+      configured.gate?.mergeProximityLines;
+  }
+  const val =
+    typeof raw === "number"
+      ? raw
+      : (raw ?? process.env.SCAN_DEDUP_PROXIMITY_LINES)?.toString().trim();
+  if (val === undefined || val === null || val === "") {
+    return DEFAULT_DEDUP_PROXIMITY_LINES;
+  }
+  const n = typeof val === "number" ? val : Number(val);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) {
+    console.warn(
+      `[GateConfig] Invalid dedupProximityLines value '${String(val)}' (expected integer between ${MIN_DEDUP_PROXIMITY_LINES} and ${MAX_DEDUP_PROXIMITY_LINES}); using default ${DEFAULT_DEDUP_PROXIMITY_LINES}.`,
+    );
+    return DEFAULT_DEDUP_PROXIMITY_LINES;
+  }
+  if (n < MIN_DEDUP_PROXIMITY_LINES) {
+    console.warn(
+      `[GateConfig] dedupProximityLines value ${n} is below minimum ${MIN_DEDUP_PROXIMITY_LINES}; clamping to ${MIN_DEDUP_PROXIMITY_LINES}.`,
+    );
+    return MIN_DEDUP_PROXIMITY_LINES;
+  }
+  if (n > MAX_DEDUP_PROXIMITY_LINES) {
+    console.warn(
+      `[GateConfig] dedupProximityLines value ${n} exceeds maximum ${MAX_DEDUP_PROXIMITY_LINES}; capping at ${MAX_DEDUP_PROXIMITY_LINES}.`,
+    );
+    return MAX_DEDUP_PROXIMITY_LINES;
+  }
+  return n;
+}
+
 /**
  * Resolves the total scan timeout budget in milliseconds from configuration or environment (#1981).
  * Default is 120 seconds (120,000 ms).
@@ -268,6 +334,7 @@ export interface GateConfig {
   verifyCriticalFindings?: boolean;
   maxVerificationCalls?: number;
   contextLines?: number;
+  dedupProximityLines?: number;
   suggestions?:
     | boolean
     | {
@@ -677,6 +744,7 @@ export interface SecureFlowConfig {
         };
       };
   contextLines?: number;
+  dedupProximityLines?: number;
   scanner?: {
     timeoutBudget?: number;
     timeoutBudgetSeconds?: number;
@@ -686,6 +754,8 @@ export interface SecureFlowConfig {
     verifyCriticalFindings?: boolean;
     maxVerificationCalls?: number;
     contextLines?: number;
+    dedupProximityLines?: number;
+    mergeProximityLines?: number;
   };
   verifyCritical?: boolean;
   verifyCriticalFindings?: boolean;
@@ -1352,6 +1422,45 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     } else {
       console.warn(
         `[GateConfig] Invalid contextLines value '${String(rawContextLines)}' (expected integer between ${MIN_CONTEXT_LINES} and ${MAX_CONTEXT_LINES}); ignoring.`,
+      );
+    }
+  }
+
+  const rawDedupObj =
+    root.dedup && typeof root.dedup === "object" && !Array.isArray(root.dedup)
+      ? (root.dedup as Record<string, unknown>)
+      : undefined;
+  const rawDedupProximityLines =
+    root.dedupProximityLines ??
+    root.mergeProximityLines ??
+    rawDedupObj?.proximityLines ??
+    rawScannerObj?.dedupProximityLines ??
+    rawScannerObj?.mergeProximityLines ??
+    gateObj.dedupProximityLines ??
+    gateObj.mergeProximityLines;
+  let dedupProximityLines: number | undefined = undefined;
+  if (rawDedupProximityLines !== undefined && rawDedupProximityLines !== null) {
+    const num =
+      typeof rawDedupProximityLines === "number"
+        ? rawDedupProximityLines
+        : Number(String(rawDedupProximityLines).trim());
+    if (Number.isInteger(num)) {
+      if (num < MIN_DEDUP_PROXIMITY_LINES) {
+        console.warn(
+          `[GateConfig] dedupProximityLines value ${num} is below minimum ${MIN_DEDUP_PROXIMITY_LINES}; clamping to ${MIN_DEDUP_PROXIMITY_LINES}.`,
+        );
+        dedupProximityLines = MIN_DEDUP_PROXIMITY_LINES;
+      } else if (num > MAX_DEDUP_PROXIMITY_LINES) {
+        console.warn(
+          `[GateConfig] dedupProximityLines value ${num} exceeds maximum ${MAX_DEDUP_PROXIMITY_LINES}; capping at ${MAX_DEDUP_PROXIMITY_LINES}.`,
+        );
+        dedupProximityLines = MAX_DEDUP_PROXIMITY_LINES;
+      } else {
+        dedupProximityLines = num;
+      }
+    } else {
+      console.warn(
+        `[GateConfig] Invalid dedupProximityLines value '${String(rawDedupProximityLines)}' (expected integer between ${MIN_DEDUP_PROXIMITY_LINES} and ${MAX_DEDUP_PROXIMITY_LINES}); ignoring.`,
       );
     }
   }
@@ -2337,6 +2446,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(maxVerificationCalls !== undefined ? { maxVerificationCalls } : {}),
     ...(contextLines !== undefined ? { contextLines } : {}),
+    ...(dedupProximityLines !== undefined ? { dedupProximityLines } : {}),
     ...(suggestions !== undefined ? { suggestions } : {}),
     ...(maxInlineComments !== undefined ? { maxInlineComments } : {}),
     ...(iacRulesEnabled !== undefined ? { iacRulesEnabled } : {}),
