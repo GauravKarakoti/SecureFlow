@@ -67,7 +67,7 @@ export default function SeverityTrendChart({
 
       const response = await fetch(`/api/dashboard/severity-trend?${params.toString()}`, {
         method: "GET",
-        cache: "no-store",
+        cache: "no-cache",
       });
 
       if (!response.ok) {

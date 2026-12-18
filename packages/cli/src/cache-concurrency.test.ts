@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -10,10 +10,14 @@ import {
   computeEntryChecksum,
   getCacheEntry,
   setCacheEntry,
+  scanFileWithCache,
   reapOrphanedTempFiles,
   clearCache,
   type CacheEntry,
 } from "./cache.js";
+import { scanFilesInPool } from "./worker-pool.js";
+import { validateCustomRule } from "./custom-rules.js";
+import { compileIgnorePatterns, DEFAULT_IGNORE_PATTERNS } from "./ignore.js";
 import type { FileScanResult } from "./scanner.js";
 
 function makeScanResult(filePath: string, lineCount = 1): FileScanResult {
@@ -236,4 +240,239 @@ describe("CLI Scan Cache Atomic Write, Locking & Checksum Integrity (#2070)", ()
     const remaining = fs.readdirSync(tempDir);
     expect(remaining).toEqual([`${hash}.json`]);
   }, 30_000);
+
+  describe("Concurrency, suppression expiration, and config isolation (#2452)", () => {
+    it("prevents an overrun worker from releasing a lock reclaimed by another owner", () => {
+      const hash = "lock_ownership_test";
+      const lockPath = path.join(tempDir, `.lock_${hash}`);
+
+      expect(acquireCacheLock(tempDir, hash)).toBe(true);
+      // Simulate stale reclamation + new owner writing a different lock token
+      fs.writeFileSync(
+        lockPath,
+        JSON.stringify({
+          pid: 999999,
+          acquiredAt: Date.now(),
+          token: "new-owner-token",
+        }),
+        "utf-8",
+      );
+
+      releaseCacheLock(tempDir, hash);
+      expect(fs.existsSync(lockPath)).toBe(true);
+
+      const lockData = JSON.parse(fs.readFileSync(lockPath, "utf-8")) as { token?: string };
+      expect(lockData.token).toBe("new-owner-token");
+    });
+
+    it("retries transient EBUSY reads without deleting a valid cache file", () => {
+      const content = "export const ok = 1;\n";
+      const hash = computeContentHash(content);
+      setCacheEntry({
+        filePath: "src/ok.ts",
+        content,
+        cacheDir: tempDir,
+        result: makeScanResult("src/ok.ts", 1),
+      });
+      const cacheFile = path.join(tempDir, `${hash}.json`);
+
+      const realReadFileSync = fs.readFileSync;
+      let transientAttempts = 0;
+      const readSpy = vi.spyOn(fs, "readFileSync").mockImplementation(((
+        filePath: Parameters<typeof fs.readFileSync>[0],
+        options?: Parameters<typeof fs.readFileSync>[1],
+      ) => {
+        if (String(filePath) === cacheFile && transientAttempts < 2) {
+          transientAttempts++;
+          const err = new Error("busy") as NodeJS.ErrnoException;
+          err.code = "EBUSY";
+          throw err;
+        }
+        return realReadFileSync(filePath as fs.PathOrFileDescriptor, options as never);
+      }) as typeof fs.readFileSync);
+
+      try {
+        const hit = getCacheEntry({ content, cacheDir: tempDir });
+        expect(hit).not.toBeNull();
+        expect(transientAttempts).toBe(2);
+        expect(fs.existsSync(cacheFile)).toBe(true);
+
+        // If EBUSY persists past all retries, return null without deleting valid file
+        transientAttempts = 0;
+        readSpy.mockImplementation(((
+          filePath: Parameters<typeof fs.readFileSync>[0],
+          options?: Parameters<typeof fs.readFileSync>[1],
+        ) => {
+          if (String(filePath) === cacheFile) {
+            const err = new Error("busy") as NodeJS.ErrnoException;
+            err.code = "EBUSY";
+            throw err;
+          }
+          return realReadFileSync(filePath as fs.PathOrFileDescriptor, options as never);
+        }) as typeof fs.readFileSync);
+
+        expect(getCacheEntry({ content, cacheDir: tempDir })).toBeNull();
+        expect(fs.existsSync(cacheFile)).toBe(true);
+      } finally {
+        readSpy.mockRestore();
+      }
+    });
+
+    it("invalidates cached scan results once an inline suppression expires", () => {
+      const code = [
+        "// secureflow-ignore[expires=2026-06-10]: temporary migration window",
+        "console.log(process.env.AWS_SECRET_ACCESS_KEY);",
+      ].join("\n");
+
+      const first = scanFileWithCache("src/secret.ts", code, {
+        cacheDir: tempDir,
+        now: new Date("2026-06-05T12:00:00Z"),
+      });
+      expect(first.cached).toBe(false);
+      expect(first.result.violations).toHaveLength(0);
+      expect(first.result.suppressedViolations).toHaveLength(1);
+
+      const second = scanFileWithCache("src/secret.ts", code, {
+        cacheDir: tempDir,
+        now: new Date("2026-06-09T12:00:00Z"),
+      });
+      expect(second.cached).toBe(true);
+      expect(second.result.violations).toHaveLength(0);
+
+      // Once expired, cache must miss and surface the active finding again
+      const expired = scanFileWithCache("src/secret.ts", code, {
+        cacheDir: tempDir,
+        now: new Date("2026-06-15T12:00:00Z"),
+      });
+      expect(expired.cached).toBe(false);
+      expect(expired.result.violations).toHaveLength(1);
+    });
+
+    it("prevents --ignore-suppressions and custom rule changes from returning stale cache", async () => {
+      const suppressedCode = [
+        "// secureflow-ignore: intentional test secret",
+        "console.log(process.env.AWS_SECRET_ACCESS_KEY);",
+      ].join("\n");
+      const filePath = "src/suppressed.ts";
+
+      const cachedNormal = scanFileWithCache(filePath, suppressedCode, { cacheDir: tempDir });
+      expect(cachedNormal.cached).toBe(false);
+      expect(cachedNormal.result.violations).toHaveLength(0);
+
+      // Audit scan with ignoreSuppressions must NOT hit the clean normal cache
+      const ignored = scanFileWithCache(filePath, suppressedCode, {
+        cacheDir: tempDir,
+        ignoreSuppressions: true,
+      });
+      expect(ignored.cached).toBe(false);
+      expect(ignored.result.violations).toHaveLength(1);
+
+      // Normal scan afterward must still respect the inline suppression (no leaked un-suppressed entry)
+      const normalAfter = scanFileWithCache(filePath, suppressedCode, { cacheDir: tempDir });
+      expect(normalAfter.cached).toBe(true);
+      expect(normalAfter.result.violations).toHaveLength(0);
+
+      // Parallel worker pool must also isolate custom rules and ignoreSuppressions
+      const customCode = 'export const customMarker = "CUSTOM_LEAK_TOKEN_99";\n';
+      const customFile = path.join(tempDir, "custom.ts");
+      fs.writeFileSync(customFile, customCode, "utf-8");
+
+      const baselinePool = await scanFilesInPool(["custom.ts"], {
+        repoRoot: tempDir,
+        isDirMode: true,
+        customCacheDir: path.join(tempDir, "pool-cache"),
+        concurrency: 2,
+      });
+      expect(baselinePool.violationCount).toBe(0);
+
+      const compiledRuleValidation = validateCustomRule({
+        id: "CUSTOM-MARKER-01",
+        pattern: "CUSTOM_LEAK_TOKEN_\\d+",
+        severity: "HIGH",
+        message: "Custom marker leaked",
+      });
+      expect(compiledRuleValidation.valid).toBe(true);
+      const compiledRules = [compiledRuleValidation.rule!];
+      const defaultIgnores = compileIgnorePatterns([...DEFAULT_IGNORE_PATTERNS]);
+      const customPool = await scanFilesInPool(["custom.ts"], {
+        repoRoot: tempDir,
+        isDirMode: true,
+        customCacheDir: path.join(tempDir, "pool-cache"),
+        customIgnores: defaultIgnores,
+        optionsOrCustomRules: { customRules: compiledRules },
+        concurrency: 2,
+      });
+      expect(customPool.cachedCount).toBe(0);
+      expect(customPool.violationCount).toBe(1);
+    });
+
+    it("prevents concurrent normal and --ignore-suppressions worker pools from cross-contaminating cache", async () => {
+      const poolCacheDir = path.join(tempDir, "concurrent-pool-cache");
+      const targetFile = path.join(tempDir, "suppressed-concurrent.ts");
+      const suppressedContent = [
+        "// secureflow-ignore: acceptable test fixture",
+        "console.log(process.env.AWS_SECRET_ACCESS_KEY);",
+      ].join("\n");
+      fs.writeFileSync(targetFile, suppressedContent, "utf-8");
+
+      // Run normal pool and ignoreSuppressions pool concurrently on the same file and cache dir
+      const [normalPool, ignoredPool] = await Promise.all([
+        scanFilesInPool(["suppressed-concurrent.ts"], {
+          repoRoot: tempDir,
+          isDirMode: true,
+          customCacheDir: poolCacheDir,
+          concurrency: 2,
+        }),
+        scanFilesInPool(["suppressed-concurrent.ts"], {
+          repoRoot: tempDir,
+          isDirMode: true,
+          customCacheDir: poolCacheDir,
+          optionsOrCustomRules: { ignoreSuppressions: true },
+          concurrency: 2,
+        }),
+      ]);
+
+      expect(normalPool.violationCount).toBe(0);
+      expect(ignoredPool.violationCount).toBe(1);
+
+      // Persist newlyAnalyzed from normal run (as CLI does) and verify --ignore-suppressions never pollutes
+      for (const item of normalPool.newlyAnalyzed) {
+        setCacheEntry({
+          filePath: item.filePath,
+          content: item.content,
+          result: item.result,
+          cacheDir: poolCacheDir,
+        });
+      }
+      // Explicitly verify attempting to write an ignoreSuppressions result is a no-op
+      for (const item of ignoredPool.newlyAnalyzed) {
+        setCacheEntry({
+          filePath: item.filePath,
+          content: item.content,
+          result: item.result,
+          cacheDir: poolCacheDir,
+          ignoreSuppressions: true,
+        });
+      }
+
+      const repeatNormal = await scanFilesInPool(["suppressed-concurrent.ts"], {
+        repoRoot: tempDir,
+        isDirMode: true,
+        customCacheDir: poolCacheDir,
+        concurrency: 2,
+      });
+      expect(repeatNormal.cachedCount).toBe(1);
+      expect(repeatNormal.violationCount).toBe(0);
+
+      const repeatIgnored = await scanFilesInPool(["suppressed-concurrent.ts"], {
+        repoRoot: tempDir,
+        isDirMode: true,
+        customCacheDir: poolCacheDir,
+        optionsOrCustomRules: { ignoreSuppressions: true },
+        concurrency: 2,
+      });
+      expect(repeatIgnored.cachedCount).toBe(0);
+      expect(repeatIgnored.violationCount).toBe(1);
+    });
+  });
 });

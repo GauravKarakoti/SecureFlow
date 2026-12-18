@@ -6,8 +6,10 @@ import { revalidatePath } from "next/cache";
 
 export interface SavedViewFilters {
   severity?: string[];
+  confidence?: string[];
   type?: string[];
   status?: string[];
+  category?: string[];
   repositoryId?: string | null;
   search?: string | null;
   from?: string | null;
@@ -51,6 +53,11 @@ export async function sanitizeViewFilters(
       (s): s is string => typeof s === "string" && s.trim() !== "",
     );
   }
+  if (Array.isArray(filters.confidence)) {
+    sanitized.confidence = filters.confidence.filter(
+      (c): c is string => typeof c === "string" && c.trim() !== "",
+    );
+  }
   if (Array.isArray(filters.type)) {
     sanitized.type = filters.type.filter(
       (t): t is string => typeof t === "string" && t.trim() !== "",
@@ -59,6 +66,11 @@ export async function sanitizeViewFilters(
   if (Array.isArray(filters.status)) {
     sanitized.status = filters.status.filter(
       (st): st is string => typeof st === "string" && st.trim() !== "",
+    );
+  }
+  if (Array.isArray(filters.category)) {
+    sanitized.category = filters.category.filter(
+      (c): c is string => typeof c === "string" && c.trim() !== "",
     );
   }
   if (typeof filters.repositoryId === "string" && filters.repositoryId.trim()) {

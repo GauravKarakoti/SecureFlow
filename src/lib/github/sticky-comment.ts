@@ -15,10 +15,7 @@
  */
 
 export const SECUREFLOW_COMMENT_MARKER = "<!-- secureflow-report -->";
-import {
-  enforceCommentSizeBudget,
-  renderSeverityGroupedComment,
-} from "./comment-budgeter";
+import { enforceCommentSizeBudget, renderSeverityGroupedComment } from "./comment-budgeter";
 export { enforceCommentSizeBudget, renderSeverityGroupedComment };
 
 export interface StickyCommentOctokit {
@@ -81,6 +78,11 @@ export interface UpsertSecureFlowCommentParams {
    * avoiding comment bloat and edit history per project owner request (#2012).
    */
   replaceOldComments?: boolean;
+  /**
+   * When true, only updates an existing SecureFlow comment if one already exists
+   * (minimizing extra stale comments), and skips creating any new comment (#2721).
+   */
+  onlyIfExists?: boolean;
 }
 
 export interface UpsertSecureFlowCommentResult {
@@ -344,9 +346,17 @@ export async function replaceSecureFlowComment(
  */
 export async function upsertSecureFlowComment(
   octokit: StickyCommentOctokit | any,
+  params: UpsertSecureFlowCommentParams & { onlyIfExists?: false | undefined },
+): Promise<UpsertSecureFlowCommentResult>;
+export async function upsertSecureFlowComment(
+  octokit: StickyCommentOctokit | any,
+  params: UpsertSecureFlowCommentParams & { onlyIfExists: boolean },
+): Promise<UpsertSecureFlowCommentResult | null>;
+export async function upsertSecureFlowComment(
+  octokit: StickyCommentOctokit | any,
   params: UpsertSecureFlowCommentParams,
-): Promise<UpsertSecureFlowCommentResult> {
-  if (params.replaceOldComments) {
+): Promise<UpsertSecureFlowCommentResult | null> {
+  if (params.replaceOldComments && !params.onlyIfExists) {
     return replaceSecureFlowComment(octokit, params);
   }
 
@@ -390,6 +400,10 @@ export async function upsertSecureFlowComment(
     }
   }
 
+  if (params.onlyIfExists && !targetCommentId) {
+    return null;
+  }
+
   if (targetCommentId && typeof octokit?.rest?.issues?.updateComment === "function") {
     try {
       const response = await octokit.rest.issues.updateComment({
@@ -404,8 +418,15 @@ export async function upsertSecureFlowComment(
       if (!isNotFoundError(error)) {
         throw error;
       }
+      if (params.onlyIfExists) {
+        return null;
+      }
       // Comment was deleted; fall through to createComment
     }
+  }
+
+  if (params.onlyIfExists) {
+    return null;
   }
 
   const response = await octokit.rest.issues.createComment({
