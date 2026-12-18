@@ -34,6 +34,7 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { filterFileChangesForLongLines, type LongLineSummary } from "@/lib/scanner/long-line-guard";
 import { inspectNotebooks } from "@/lib/rules/notebook-rules";
 import { runApiCollectionHarRules } from "@/lib/rules/api-collection-har-rules";
 import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
@@ -567,6 +568,7 @@ export class ArmorIQScanner {
   public lastAnalyzedFiles: string[] = [];
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
+  public lastLongLineSummary: LongLineSummary | null = null;
   public lastModelUsed: string | null = null;
   public lastSkippedRules: GuardedRuleSkipReport[] = [];
   public lastMergeDecisions: FindingMergeDecision[] = [];
@@ -601,6 +603,7 @@ export class ArmorIQScanner {
       concurrency?: number;
       model?: string;
       fallbackModels?: readonly string[];
+      maxLineLength?: number;
       rateLimitBudget?: SharedLlmRateLimitBudget;
     },
   ): Promise<ScanFinding[]> {
@@ -612,6 +615,11 @@ export class ArmorIQScanner {
     };
     this.lastModelUsed = null;
     this.lastExcludedFiles = [];
+    this.lastLongLineSummary = null;
+    const { files: safeFiles, summary: longLineSummary } = filterFileChangesForLongLines(files, {
+      maxLineLength: timeoutOptions?.maxLineLength,
+    });
+    this.lastLongLineSummary = longLineSummary;
     this.lastSkippedRules = [];
     this.lastMergeDecisions = [];
     const deterministicOnly = timeoutOptions?.deterministicOnly === true;
@@ -672,18 +680,18 @@ export class ArmorIQScanner {
         const sevLabel = policy.severity ? ` (Effective Severity: ${policy.severity})` : "";
         policyInstructions += `- Rule ${index + 1} [${label}]${sevLabel}: ${policy.description}\n`;
       });
-    } else {
+        } else {
       policyInstructions += `\n\nCRITICAL: DO NOT focus on or flag general vulnerabilities like SQL injection, XSS, or logic flaws. ONLY FOCUS ON THE DEFAULT SECRET-RELATED ISSUES ABOVE.`;
     }
 
-        let deadlineHit = false;
+    let deadlineHit = false;
     const skippedRules: GuardedRuleSkipReport[] = [];
 
     const precheckOutcome = await runSingleRuleWithGuard(
       {
         ruleName: "deterministic-precheck",
         run: () =>
-          runDeterministicPrecheck(files, {
+          runDeterministicPrecheck(safeFiles, {
             customPlaceholders: combinedPlaceholders,
             customIgnores: combinedIgnores,
             repositoryId,
@@ -697,7 +705,7 @@ export class ArmorIQScanner {
     }
     const deterministicFindings = precheckOutcome.findings;
 
-    const notebookInspection = inspectNotebooks(files, {
+    const notebookInspection = inspectNotebooks(safeFiles, {
       repositoryId,
       customPlaceholders: combinedPlaceholders,
     });
@@ -815,6 +823,32 @@ export class ArmorIQScanner {
     skippedRules.push(...guardedRuleSuite.skippedRules);
     this.lastSkippedRules = skippedRules;
 
+    // Deterministic dependency security checks for manifests (#2003).
+    const dependencyFindings = runDependencySecurityRules(safeFiles, { repositoryId });
+    // Deterministic workflow security rules for files under .github/workflows/ (#2002).
+    const workflowFindings = runWorkflowSecurityRules(safeFiles, { repositoryId });
+    // Deterministic infrastructure-as-code rules for Dockerfile, Kubernetes, Terraform (#2004).
+    const iacFindings = runIacSecurityRules(safeFiles, { repositoryId });
+    // Deterministic license compliance rules for dependencies (#2093).
+    const licenseFindings = runLicenseSecurityRules(safeFiles, { repositoryId });
+    // Deterministic pattern security rules for dangerous APIs (#2088).
+    const patternFindings = runPatternSecurityRules(safeFiles, { repositoryId });
+    // Deterministic hidden Unicode / Trojan Source rules (#2089).
+    const unicodeFindings = runUnicodeSecurityRules(safeFiles, { repositoryId });
+    // Deterministic obfuscation detection rules (#2090).
+    const obfuscationFindings = runObfuscationSecurityRules(safeFiles, { repositoryId });
+    // Deterministic outbound-destination rules (#2091).
+    const outboundFindings = runOutboundSecurityRules(safeFiles, { repositoryId });
+    // Deterministic sensitive filename rules (#2092).
+    const sensitiveFileFindings = runSensitiveFileRules(safeFiles, { repositoryId });
+    // Deterministic weak cryptography rules (#2131).
+    const weakCryptoFindings = runWeakCryptoRules(safeFiles, { repositoryId });
+    // Deterministic ReDoS detection rules (#2132).
+    const redosFindings = runRedosSecurityRules(safeFiles, { repositoryId });
+    // Deterministic path traversal & zip slip rules (#2133).
+    const pathTraversalFindings = runPathTraversalRules(safeFiles, { repositoryId });
+    // Deterministic JWT misuse detection rules (#2134).
+    const jwtFindings = runJwtSecurityRules(safeFiles, { repositoryId });
     const allDeterministicFindings = [
       ...deterministicFindings,
       ...guardedRuleSuite.findings,
@@ -824,7 +858,7 @@ export class ArmorIQScanner {
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
 
     const { skippedByDefault, skippedCount, exemptSecretFiles } = resolveDefaultSkippedFiles(
-      files,
+      safeFiles,
       combinedIgnores,
       {
         includeDefaults: ignoreOptions?.includeDefaults,
@@ -838,7 +872,7 @@ export class ArmorIQScanner {
     this.lastDefaultSkippedCount = skippedCount;
     this.lastDefaultSkippedFiles = Array.from(skippedByDefault);
 
-    for (const file of files) {
+    for (const file of safeFiles) {
       if (deadlineExceeded()) {
         deadlineHit = true;
         console.warn(

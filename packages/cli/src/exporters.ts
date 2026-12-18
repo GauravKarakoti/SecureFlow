@@ -170,6 +170,21 @@ export class MarkdownExporter implements Exporter {
     lines.push(`| **Total** | **${violations.length}** |`);
     lines.push("");
 
+    const longLineFiles = sortedFiles.filter((f) => (f.skippedLongLines ?? 0) > 0);
+    if (longLineFiles.length > 0) {
+      const totalSkippedLines = longLineFiles.reduce(
+        (sum, f) => sum + (f.skippedLongLines ?? 0),
+        0,
+      );
+      lines.push(
+        `> ⏭️ Skipped **${totalSkippedLines}** long/minified line${totalSkippedLines === 1 ? "" : "s"} across **${longLineFiles.length}** file${longLineFiles.length === 1 ? "" : "s"} before regex rules:`,
+      );
+      for (const f of longLineFiles) {
+        lines.push(`> - ${escapeMarkdownTable(f.path)} (${f.skippedLongLines} line(s))`);
+      }
+      lines.push("");
+    }
+
     if (violations.length === 0) {
       lines.push("✅ **No violations detected.**");
       lines.push("");
