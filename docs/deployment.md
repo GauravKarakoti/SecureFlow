@@ -483,3 +483,43 @@ cosign verify-attestation \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   ghcr.io/gauravkarakoti/secureflow:latest
 ```
+
+---
+
+## 9. Serverless Database Connection Pooling & Shared `PrismaClient` (#2914)
+
+On serverless runtimes (Vercel, AWS Lambda, Cloud Run, scaled Kubernetes pods), each concurrent function instance initializes its own database driver pool. Without a transaction pooler and a single shared `PrismaClient`, traffic bursts rapidly exhaust PostgreSQL `max_connections`.
+
+### Recommended `DATABASE_URL` and `DIRECT_URL` Settings
+
+Configure **separate pooled and direct connection strings** so runtime queries go through PgBouncer / a managed pooler while Prisma migrations and `pg_dump` use a direct TCP connection:
+
+```env
+# Pooled runtime URL (PgBouncer / Neon Pooler / Supabase Supavisor on port 6543).
+# Pass pgbouncer=true and connection_limit=1 so each serverless instance opens at most one connection slot.
+DATABASE_URL="postgresql://postgres:<password>@db-pooler.example.com:6543/secureflow?pgbouncer=true&connection_limit=1&sslmode=require"
+
+# Mirror pooled URL in DATABASE_POOL_URL when using SecureFlow's explicit pooler override:
+DATABASE_POOL_URL="postgresql://postgres:<password>@db-pooler.example.com:6543/secureflow?pgbouncer=true&connection_limit=1&sslmode=require"
+
+# Direct non-pooled PostgreSQL URL (port 5432) for Prisma migrations (`prisma migrate deploy`) and backups:
+DIRECT_URL="postgresql://postgres:<password>@db-direct.example.com:5432/secureflow?sslmode=require"
+
+# Bound per-instance pg.Pool connections in src/lib/prisma.ts (set to 1-5 on serverless platforms):
+DB_POOL_MAX=1
+```
+
+> **Note:** SecureFlow's runtime pool (`src/lib/prisma.ts`) prefers `DATABASE_POOL_URL` and falls back to `DATABASE_URL`, while `prisma.config.ts` prioritizes `DIRECT_URL` (then `DATABASE_URL`) so CLI migrations never acquire session locks through a transaction-mode pooler.
+
+### Single Shared `PrismaClient` Instance
+
+- [`src/lib/prisma.ts`](../src/lib/prisma.ts) stores the active `PrismaClient` and `pg.Pool` singleton on `globalThis.prismaGlobal` in **both development and production** so warm serverless containers and module reloads never open duplicate pools.
+- Always import `prisma` from `@/lib/prisma` — never call `new PrismaClient()` in route handlers, server actions, or worker scripts (enforced by ESLint `no-restricted-syntax` and `src/lib/prisma.test.ts`).
+
+### Troubleshooting `too many connections` Errors
+
+If serverless invocations fail with `FATAL: sorry, too many clients already`, `FATAL: remaining connection slots are reserved`, or pool checkout timeouts:
+
+1. Confirm runtime traffic uses a pooled URL (`?pgbouncer=true&connection_limit=1` / `-pooler` host) via `DATABASE_POOL_URL` or `DATABASE_URL`, and lower `DB_POOL_MAX` to `1`–`5`.
+2. Verify schema migrations run against the direct endpoint (`DIRECT_URL` on port `5432`), not the pooler.
+3. Inspect active database connections (`pg_stat_activity`) and follow the step-by-step remediation checklist in **[Operator Runbook — Database Pooling Errors](./runbook.md#4-database-pooling-errors)**.
