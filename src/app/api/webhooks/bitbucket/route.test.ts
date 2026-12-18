@@ -195,4 +195,82 @@ describe("POST /api/webhooks/bitbucket", () => {
     const body = await res.json();
     expect(body.status).toBe("received");
   });
+
+  describe("body size cap (WEBHOOK_MAX_BYTES, #2910)", () => {
+    afterEach(() => {
+      delete process.env.WEBHOOK_MAX_BYTES;
+    });
+
+    it("returns 413 from Content-Length before reading or hashing the body", async () => {
+      process.env.WEBHOOK_MAX_BYTES = "64";
+      const payload = JSON.stringify({ repository: { full_name: "org/repo" } });
+      let readCalled = false;
+
+      const req = {
+        headers: new Headers({
+          "Content-Type": "application/json",
+          "Content-Length": "1024",
+          "X-Hub-Signature": makeSig(payload),
+          "X-Event-Key": "repo:push",
+        }),
+        text: async () => {
+          readCalled = true;
+          return payload;
+        },
+      };
+
+      const res = await POST(req as never);
+      expect(res.status).toBe(413);
+      expect(readCalled).toBe(false);
+    });
+
+    it("cancels stream with 413 before full buffering or JSON parse when Content-Length is missing", async () => {
+      process.env.WEBHOOK_MAX_BYTES = "48";
+      let chunksEmitted = 0;
+      let streamCancelled = false;
+
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            chunksEmitted += 1;
+            if (chunksEmitted <= 8) {
+              controller.enqueue(new TextEncoder().encode("{{{a".repeat(8)));
+            } else {
+              controller.close();
+            }
+          },
+          cancel() {
+            streamCancelled = true;
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+      const parseSpy = vi.spyOn(JSON, "parse");
+      const req = {
+        headers: new Headers({
+          "Content-Type": "application/json",
+          "X-Hub-Signature": makeSig("dummy"),
+          "X-Event-Key": "repo:push",
+        }),
+        body: stream,
+      };
+
+      const res = await POST(req as never);
+      expect(res.status).toBe(413);
+      expect(streamCancelled).toBe(true);
+      expect(chunksEmitted).toBeLessThanOrEqual(2);
+      expect(parseSpy).not.toHaveBeenCalledWith(expect.stringMatching(/^\{\{\{a/));
+      parseSpy.mockRestore();
+    });
+
+    it("accepts a signed payload below WEBHOOK_MAX_BYTES", async () => {
+      const payload = JSON.stringify({ repository: { full_name: "org/repo" } });
+      process.env.WEBHOOK_MAX_BYTES = String(Buffer.byteLength(payload, "utf8") + 64);
+
+      const req = makeBitbucketRequest({ repository: { full_name: "org/repo" } }, "repo:push");
+      const res = await POST(req as never);
+      expect(res.status).toBe(200);
+    });
+  });
 });

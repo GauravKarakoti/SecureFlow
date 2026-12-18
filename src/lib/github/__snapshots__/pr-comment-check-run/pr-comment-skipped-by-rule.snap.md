@@ -42,3 +42,5 @@ Use SHA-256 via `crypto.createHash('sha256')`.
 
 - ⚠️ ignore rule `legacy/auth.ts` expired on 2026-10-01 — reason: Temporary migration exception
 
+
+📖 [Severity levels & PR blocking guide](https://secureflow-docs.netlify.app/severity-levels)

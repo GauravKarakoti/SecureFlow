@@ -1,0 +1,119 @@
+name: Publish GitHub Release Notes
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+      - "cli-v[0-9]+.[0-9]+.[0-9]+"
+      - "cli-v[0-9]+.[0-9]+.[0-9]+-*"
+      - "secureflow@[0-9]+.[0-9]+.[0-9]+"
+      - "secureflow@[0-9]+.[0-9]+.[0-9]+-*"
+      - "secureflow-cli@[0-9]+.[0-9]+.[0-9]+"
+      - "secureflow-cli@[0-9]+.[0-9]+.[0-9]+-*"
+      - "@secureflow/*@[0-9]+.[0-9]+.[0-9]+"
+      - "@secureflow/*@[0-9]+.[0-9]+.[0-9]+-*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish or update notes for (defaults to current tag or latest git tag)"
+        required: false
+        default: ""
+      prerelease:
+        description: "Override pre-release flag (auto-detected from tag if left empty)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Generate notes without creating or editing a GitHub Release"
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-release:
+    name: Generate & Publish GitHub Release Notes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository with full git tags and changeset history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Resolve target release tag
+        id: target
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG=""
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          else
+            TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          fi
+
+          if [ -z "$TAG" ]; then
+            echo "❌ Could not resolve a release tag." >&2
+            exit 1
+          fi
+
+          if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9/@._+-]+$'; then
+            echo "❌ Invalid release tag format: $TAG" >&2
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "🏷️ Target release tag: $TAG"
+
+      - name: Generate Release Notes from Changesets
+        env:
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          npx tsx scripts/generate-release-notes.ts \
+            --tag "$RELEASE_TAG" \
+            --repo "$REPO_SLUG" \
+            --output release-notes.md
+          {
+            echo "## Generated Release Notes Preview (\`$RELEASE_TAG\`)"
+            echo ""
+            cat release-notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish or Update GitHub Release (Idempotent)
+        if: ${{ github.event.inputs.dry_run != true }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
+          REPO_SLUG: ${{ github.repository }}
+          PRERELEASE_INPUT: ${{ github.event.inputs.prerelease }}
+        run: |
+          ARGS=(--tag "$RELEASE_TAG" --repo "$REPO_SLUG" --publish)
+          if [ "$PRERELEASE_INPUT" = "true" ] || [ "$PRERELEASE_INPUT" = "false" ]; then
+            ARGS+=(--prerelease "$PRERELEASE_INPUT")
+          fi
+          npx tsx scripts/generate-release-notes.ts "${ARGS[@]}"

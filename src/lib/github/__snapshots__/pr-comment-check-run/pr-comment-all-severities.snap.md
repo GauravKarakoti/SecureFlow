@@ -80,3 +80,5 @@ No urgent change required.
 
 ---
 
+
+📖 [Severity levels & PR blocking guide](https://secureflow-docs.netlify.app/severity-levels)

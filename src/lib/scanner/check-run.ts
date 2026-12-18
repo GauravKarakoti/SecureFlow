@@ -8,10 +8,17 @@ import {
   type Severity,
 } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
-import { batchCheckAnnotations, maskAnnotationText } from "@/lib/github/check-annotation-batcher";
+import { maskAnnotationText } from "@/lib/github/check-annotation-batcher";
 import { extractGitHubRetryAfterMs, isGitHubApiRateLimitError } from "@/lib/github/throttling";
 
 /** Branch protection matches on this exact name. Do not rename. */
+import {
+  chunkCheckRunAnnotations,
+  clampAnnotationLineRange,
+} from "./check-run-batcher";
+
+export { chunkCheckRunAnnotations, clampAnnotationLineRange };
+
 export const SCAN_CHECK_NAME = "SecureFlow Scan";
 
 /** GitHub Checks API limits output.annotations to 50 items per API call. */
@@ -49,7 +56,116 @@ export type ChecksClient = {
 export type DiffLinesByFile =
   ReadonlyMap<string, ReadonlySet<number>> | Readonly<Record<string, ReadonlySet<number>>>;
 
-export interface ScanCheckParams {
+export interface CheckRunDetailsTarget {
+  detailsUrl?: string | null;
+  scanResultId?: string | null;
+  pullRequestId?: string | null;
+  repositoryId?: string | null;
+  baseUrl?: string | null;
+}
+
+/**
+ * Resolves the configured dashboard base URL (e.g. `NEXT_PUBLIC_APP_URL`) safely.
+ * Returns undefined when missing/invalid and strips any credentials, query string, or hash
+ * so secrets can never leak into GitHub Check Run URLs (#2720).
+ */
+export function resolveDashboardBaseUrl(rawBaseUrl?: string | null): string | undefined {
+  const candidate = (
+    rawBaseUrl !== undefined ? (rawBaseUrl ?? "") : (process.env.NEXT_PUBLIC_APP_URL ?? "")
+  ).trim();
+  if (!candidate) return undefined;
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    parsed.hash = "";
+    const pathname = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.origin}${pathname}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Builds the dashboard details URL for a Check Run (#2720):
+ * - `/dashboard/scans/<scanResultId>` when a persisted scan ID exists
+ * - `/dashboard/pull-requests/<pullRequestId>` when a PR record ID exists
+ * - `/dashboard/repositories/<repositoryId>` when only repository ID exists
+ * - `/dashboard` as fallback when base URL is configured
+ * Returns undefined without throwing when no valid base URL is configured.
+ */
+export function buildCheckRunDetailsUrl(target?: CheckRunDetailsTarget | null): string | undefined {
+  if (target?.detailsUrl) {
+    const explicit = target.detailsUrl.trim();
+    if (explicit) {
+      try {
+        const parsed = new URL(explicit);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          parsed.username = "";
+          parsed.password = "";
+          parsed.search = "";
+          parsed.hash = "";
+          return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "") || "/"}`;
+        }
+      } catch {
+        // Ignore invalid explicit detailsUrl
+      }
+    }
+  }
+
+  const baseUrl = resolveDashboardBaseUrl(target?.baseUrl);
+  if (!baseUrl) return undefined;
+
+  const scanId = typeof target?.scanResultId === "string" ? target.scanResultId.trim() : "";
+  if (scanId) {
+    return `${baseUrl}/dashboard/scans/${encodeURIComponent(scanId)}`;
+  }
+
+  const prId = typeof target?.pullRequestId === "string" ? target.pullRequestId.trim() : "";
+  if (prId) {
+    return `${baseUrl}/dashboard/pull-requests/${encodeURIComponent(prId)}`;
+  }
+
+  const repoId = typeof target?.repositoryId === "string" ? target.repositoryId.trim() : "";
+  if (repoId) {
+    return `${baseUrl}/dashboard/repositories/${encodeURIComponent(repoId)}`;
+  }
+
+  return `${baseUrl}/dashboard`;
+}
+
+const CHECK_RUN_DETAILS_FOOTER_LABEL = "View full scan details in SecureFlow Dashboard";
+
+/**
+ * Appends a markdown footer linking to the dashboard scan details page while respecting
+ * `MAX_CHECK_RUN_SUMMARY_CHARS` (#2720). Returns summary unchanged when `detailsUrl` is absent.
+ */
+export function appendCheckRunDetailsFooter(
+  summary: string,
+  detailsUrl?: string,
+  maxChars: number = MAX_CHECK_RUN_SUMMARY_CHARS,
+): string {
+  if (!detailsUrl) {
+    return truncateCheckText(summary, maxChars);
+  }
+  const footer = `\n\n---\n🔗 [${CHECK_RUN_DETAILS_FOOTER_LABEL}](${detailsUrl})`;
+  if (summary.includes(detailsUrl)) {
+    return truncateCheckText(summary, maxChars);
+  }
+  if (footer.length >= maxChars) {
+    return truncateCheckText(summary, maxChars);
+  }
+  const bodyLimit = Math.max(0, maxChars - footer.length);
+  const body = truncateCheckText(summary, bodyLimit);
+  return body + footer;
+}
+
+export interface ScanCheckParams extends CheckRunDetailsTarget {
   owner: string;
   repo: string;
   headSha: string;
@@ -364,6 +480,7 @@ export interface BuiltCheckRunPayload {
   conclusion: "success" | "action_required" | "failure" | "neutral" | "skipped";
   title: string;
   summary: string;
+  detailsUrl?: string;
   annotationBatches: CheckAnnotation[][];
   unannotatedCount: number;
 }
@@ -390,8 +507,10 @@ export function buildScanCheckRunOutput(
   const includeEmoji = p.includeEmoji !== false;
   const batchedAnnotations = batchCheckAnnotations(annotations, {
     maxBatchSize: ANNOTATION_BATCH_SIZE,
+  const chunked = chunkCheckRunAnnotations(annotations, {
+    batchSize: ANNOTATION_BATCH_SIZE,
   });
-  const annotationBatches = batchedAnnotations.batches;
+  const annotationBatches = chunked.batches as CheckAnnotation[][];
 
   let summary = isZeroScan
     ? `Nothing to scan: ${emptyReason}.` + (safeNotice ? `\n\n${safeNotice}` : "")
@@ -486,91 +605,124 @@ export function buildScanCheckRunOutput(
 
   const conclusion =
     p.conclusion ?? (isZeroScan || isPartial ? "neutral" : checkRunConclusion(p.decision));
+  const detailsUrl = buildCheckRunDetailsUrl(p);
 
   return {
     conclusion,
     title: truncateCheckText(rawTitle, MAX_CHECK_RUN_TITLE_CHARS, "…"),
-    summary: truncateCheckText(summary, MAX_CHECK_RUN_SUMMARY_CHARS),
+    summary: appendCheckRunDetailsFooter(summary, detailsUrl, MAX_CHECK_RUN_SUMMARY_CHARS),
+    ...(detailsUrl ? { detailsUrl } : {}),
     annotationBatches,
     unannotatedCount,
   };
 }
 
-export function buildErrorCheckRunOutput(reason: string): {
+export function buildErrorCheckRunOutput(
+  reason: string,
+  target?: CheckRunDetailsTarget | null,
+): {
   conclusion: "failure";
   title: string;
   summary: string;
+  detailsUrl?: string;
 } {
   const safeReason = maskFindingText(reason);
+  const detailsUrl = buildCheckRunDetailsUrl(target);
   return {
     conclusion: "failure",
     title: "Scan could not complete",
-    summary: truncateCheckText(
+    summary: appendCheckRunDetailsFooter(
       `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${safeReason}`,
+      detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
     ),
+    ...(detailsUrl ? { detailsUrl } : {}),
   };
 }
 
-export function buildCancelledCheckRunOutput(options?: {
-  reason?: string;
-  conclusion?: "neutral" | "cancelled";
-}): {
+export function buildCancelledCheckRunOutput(
+  options?: {
+    reason?: string;
+    conclusion?: "neutral" | "cancelled";
+  } & CheckRunDetailsTarget,
+): {
   conclusion: "neutral" | "cancelled";
   title: string;
   summary: string;
+  detailsUrl?: string;
 } {
   const conclusion = options?.conclusion ?? "neutral";
   const reason = maskFindingText(
     options?.reason ??
       "The scan worker was terminated (e.g. during deployment, autoscaling, or node drain) before the scan could complete. The scan has been re-queued.",
   );
+  const detailsUrl = buildCheckRunDetailsUrl(options);
   return {
     conclusion,
     title: "Scan Interrupted",
-    summary: truncateCheckText(
+    summary: appendCheckRunDetailsFooter(
       `SecureFlow could not complete the scan because the worker container was stopped.\n\n${reason}`,
+      detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
     ),
+    ...(detailsUrl ? { detailsUrl } : {}),
   };
 }
 
-export function buildSkippedCheckRunOutput(reason: string): {
+export function buildSkippedCheckRunOutput(
+  reason: string,
+  target?: CheckRunDetailsTarget | null,
+): {
   conclusion: "neutral";
   title: string;
   summary: string;
+  detailsUrl?: string;
 } {
+  const detailsUrl = buildCheckRunDetailsUrl(target);
   return {
     conclusion: "neutral",
     title: "SecureFlow — Scan Skipped",
-    summary: truncateCheckText(maskFindingText(reason), MAX_CHECK_RUN_SUMMARY_CHARS),
+    summary: appendCheckRunDetailsFooter(
+      maskFindingText(reason),
+      detailsUrl,
+      MAX_CHECK_RUN_SUMMARY_CHARS,
+    ),
+    ...(detailsUrl ? { detailsUrl } : {}),
   };
 }
 
 export type ScanStage = "queued" | "fetching_diff" | "analyzing" | "finalizing";
 
-export function buildQueuedCheckRunOutput(summary?: string): {
+export function buildQueuedCheckRunOutput(
+  summary?: string,
+  target?: CheckRunDetailsTarget | null,
+): {
   title: string;
   summary: string;
+  detailsUrl?: string;
 } {
+  const detailsUrl = buildCheckRunDetailsUrl(target);
   return {
     title: "Scan queued",
-    summary: truncateCheckText(
+    summary: appendCheckRunDetailsFooter(
       maskFindingText(
         summary ??
           "SecureFlow has queued this pull request and will begin security scanning shortly.",
       ),
+      detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
     ),
+    ...(detailsUrl ? { detailsUrl } : {}),
   };
 }
 
 export function buildInProgressCheckRunOutput(
   stage: Exclude<ScanStage, "queued"> = "analyzing",
-  options?: { filesCount?: number; title?: string; summary?: string },
+  options?: { filesCount?: number; title?: string; summary?: string } & CheckRunDetailsTarget,
 ): {
   title: string;
   summary: string;
+  detailsUrl?: string;
 } {
   let defaultTitle = "Security scan in progress";
   let defaultSummary = "Evaluating code changes for security issues...";
@@ -592,34 +744,45 @@ export function buildInProgressCheckRunOutput(
     defaultSummary = "Recording findings and preparing final security report...";
   }
 
+  const detailsUrl = buildCheckRunDetailsUrl(options);
+
   return {
     title: truncateCheckText(
       maskFindingText(options?.title ?? defaultTitle),
       MAX_CHECK_RUN_TITLE_CHARS,
       "…",
     ),
-    summary: truncateCheckText(
+    summary: appendCheckRunDetailsFooter(
       maskFindingText(options?.summary ?? defaultSummary),
+      detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
     ),
+    ...(detailsUrl ? { detailsUrl } : {}),
   };
 }
 
-export function buildTimeoutCheckRunOutput(reason?: string): {
+export function buildTimeoutCheckRunOutput(
+  reason?: string,
+  target?: CheckRunDetailsTarget | null,
+): {
   conclusion: "timed_out";
   title: string;
   summary: string;
+  detailsUrl?: string;
 } {
   const safeReason = maskFindingText(
     reason || "The security scan exceeded the allowed execution time budget.",
   );
+  const detailsUrl = buildCheckRunDetailsUrl(target);
   return {
     conclusion: "timed_out",
     title: "Scan timed out",
-    summary: truncateCheckText(
+    summary: appendCheckRunDetailsFooter(
       `SecureFlow timed out before completing the scan, so this PR cannot be treated as safe to merge.\n\nReason: ${safeReason}`,
+      detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
     ),
+    ...(detailsUrl ? { detailsUrl } : {}),
   };
 }
 
@@ -697,6 +860,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       head_sha: p.headSha,
       status: "completed",
       conclusion: built.conclusion,
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       output,
     });
   } else {
@@ -707,6 +871,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       head_sha: p.headSha,
       status: "completed",
       conclusion: built.conclusion,
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       output,
     });
 
@@ -721,6 +886,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
         owner: p.owner,
         repo: p.repo,
         check_run_id: checkRunId,
+        ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
         output: {
           title: built.title,
           summary: built.summary,
@@ -736,9 +902,15 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
 /** Fail-closed: a scan that crashed must not look like a pass. */
 export async function postScanErrorCheckRun(
   octokit: ChecksClient,
-  p: { owner: string; repo: string; headSha: string; reason: string; checkRunId?: number },
+  p: {
+    owner: string;
+    repo: string;
+    headSha: string;
+    reason: string;
+    checkRunId?: number;
+  } & CheckRunDetailsTarget,
 ) {
-  const built = buildErrorCheckRunOutput(p.reason);
+  const built = buildErrorCheckRunOutput(p.reason, p);
   const output = { title: built.title, summary: built.summary };
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
@@ -750,6 +922,7 @@ export async function postScanErrorCheckRun(
       head_sha: p.headSha,
       status: "completed",
       conclusion: built.conclusion,
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       output,
     });
   }
@@ -761,6 +934,7 @@ export async function postScanErrorCheckRun(
     head_sha: p.headSha,
     status: "completed",
     conclusion: built.conclusion,
+    ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
     output,
   });
 }
@@ -779,9 +953,9 @@ export async function postScanCancelledCheckRun(
     reason?: string;
     checkRunId?: number;
     conclusion?: "neutral" | "cancelled";
-  },
+  } & CheckRunDetailsTarget,
 ) {
-  const built = buildCancelledCheckRunOutput({ reason: p.reason, conclusion: p.conclusion });
+  const built = buildCancelledCheckRunOutput(p);
   const output = { title: built.title, summary: built.summary };
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
@@ -793,6 +967,7 @@ export async function postScanCancelledCheckRun(
       head_sha: p.headSha,
       status: "completed",
       conclusion: built.conclusion,
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       output,
     });
   }
@@ -804,6 +979,7 @@ export async function postScanCancelledCheckRun(
     head_sha: p.headSha,
     status: "completed",
     conclusion: built.conclusion,
+    ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
     output,
   });
 }
@@ -820,9 +996,9 @@ export async function postScanSkippedCheckRun(
     headSha: string;
     reason: string;
     checkRunId?: number;
-  },
+  } & CheckRunDetailsTarget,
 ) {
-  const built = buildSkippedCheckRunOutput(p.reason);
+  const built = buildSkippedCheckRunOutput(p.reason, p);
   const output = { title: built.title, summary: built.summary };
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
@@ -834,6 +1010,7 @@ export async function postScanSkippedCheckRun(
       head_sha: p.headSha,
       status: "completed",
       conclusion: built.conclusion,
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       output,
     });
   }
@@ -845,6 +1022,7 @@ export async function postScanSkippedCheckRun(
     head_sha: p.headSha,
     status: "completed",
     conclusion: built.conclusion,
+    ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
     output,
   });
 }
@@ -858,9 +1036,10 @@ export async function postQueuedCheckRun(
     headSha: string;
     checkRunId?: number;
     summary?: string;
-  },
+  } & CheckRunDetailsTarget,
 ): Promise<{ checkRunId?: number; result?: unknown }> {
-  const output = buildQueuedCheckRunOutput(p.summary);
+  const built = buildQueuedCheckRunOutput(p.summary, p);
+  const output = { title: built.title, summary: built.summary };
   let result: unknown;
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
@@ -871,6 +1050,7 @@ export async function postQueuedCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "queued",
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       output,
     });
   } else {
@@ -880,6 +1060,7 @@ export async function postQueuedCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "queued",
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       output,
     });
   }
@@ -903,13 +1084,19 @@ export async function postInProgressCheckRun(
     title?: string;
     summary?: string;
     startedAt?: string;
-  },
+  } & CheckRunDetailsTarget,
 ): Promise<{ checkRunId?: number; result?: unknown }> {
-  const output = buildInProgressCheckRunOutput(p.stage ?? "analyzing", {
+  const built = buildInProgressCheckRunOutput(p.stage ?? "analyzing", {
     filesCount: p.filesCount,
     title: p.title,
     summary: p.summary,
+    detailsUrl: p.detailsUrl,
+    scanResultId: p.scanResultId,
+    pullRequestId: p.pullRequestId,
+    repositoryId: p.repositoryId,
+    baseUrl: p.baseUrl,
   });
+  const output = { title: built.title, summary: built.summary };
   let result: unknown;
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
@@ -920,6 +1107,7 @@ export async function postInProgressCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "in_progress",
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       ...(p.startedAt ? { started_at: p.startedAt } : {}),
       output,
     });
@@ -930,6 +1118,7 @@ export async function postInProgressCheckRun(
       name: SCAN_CHECK_NAME,
       head_sha: p.headSha,
       status: "in_progress",
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       ...(p.startedAt ? { started_at: p.startedAt } : {}),
       output,
     });
@@ -944,9 +1133,15 @@ export async function postInProgressCheckRun(
 /** Concludes an existing or new Check Run as `timed_out` with a clear explanation (#2553). */
 export async function postScanTimeoutCheckRun(
   octokit: ChecksClient,
-  p: { owner: string; repo: string; headSha: string; reason?: string; checkRunId?: number },
+  p: {
+    owner: string;
+    repo: string;
+    headSha: string;
+    reason?: string;
+    checkRunId?: number;
+  } & CheckRunDetailsTarget,
 ) {
-  const built = buildTimeoutCheckRunOutput(p.reason);
+  const built = buildTimeoutCheckRunOutput(p.reason, p);
   const output = { title: built.title, summary: built.summary };
 
   if (p.checkRunId && typeof octokit.rest.checks.update === "function") {
@@ -958,6 +1153,7 @@ export async function postScanTimeoutCheckRun(
       head_sha: p.headSha,
       status: "completed",
       conclusion: built.conclusion,
+      ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
       output,
     });
   }
@@ -969,11 +1165,12 @@ export async function postScanTimeoutCheckRun(
     head_sha: p.headSha,
     status: "completed",
     conclusion: built.conclusion,
+    ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
     output,
   });
 }
 
-export interface CheckRunStageTrackerOptions {
+export interface CheckRunStageTrackerOptions extends CheckRunDetailsTarget {
   owner: string;
   repo: string;
   headSha: string;
@@ -1039,6 +1236,11 @@ export function createCheckRunStageTracker(
           title: meta?.title,
           summary: meta?.summary,
           startedAt,
+          detailsUrl: options.detailsUrl,
+          scanResultId: options.scanResultId,
+          pullRequestId: options.pullRequestId,
+          repositoryId: options.repositoryId,
+          baseUrl: options.baseUrl,
         });
         lastUpdatedAt = Date.now();
 

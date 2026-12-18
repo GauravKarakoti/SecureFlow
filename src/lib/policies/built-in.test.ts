@@ -33,7 +33,7 @@ describe("Built-in Policies & Help Guidance (#2098)", () => {
       expect(policy.helpUrl).toBeDefined();
       expect(typeof policy.helpUrl).toBe("string");
       expect(policy.helpUrl).toMatch(/^https:\/\//);
-      expect(policy.helpUrl).toContain(policy.slug);
+      expect(policy.helpUrl).toContain(policy.slug.replace(/\.md$/, ""));
     }
   });
 
@@ -50,24 +50,28 @@ describe("Built-in Policies & Help Guidance (#2098)", () => {
 
       const content = fs.readFileSync(docPath, "utf-8");
 
-      // Verify sections: Title, Problem, Example, Fix
+      // Verify sections: Title, Why It Matters, Vulnerable Example, How to Fix
       expect(content).toContain(`# ${policy.name}`);
-      expect(content).toContain("## Problem");
-      expect(content).toContain("## Example");
-      expect(content).toContain("## Fix");
+      expect(content).toContain("## Why It Matters");
+      expect(content).toContain("## Vulnerable Example");
+      expect(content).toContain("## How to Fix");
 
       // Verify non-empty sections
-      const problemIndex = content.indexOf("## Problem");
-      const exampleIndex = content.indexOf("## Example");
-      const fixIndex = content.indexOf("## Fix");
+      const problemIndex = content.indexOf("## Why It Matters");
+      const exampleIndex = content.indexOf("## Vulnerable Example");
+      const fixIndex = content.indexOf("## How to Fix");
 
       expect(problemIndex).toBeGreaterThan(-1);
       expect(exampleIndex).toBeGreaterThan(problemIndex);
       expect(fixIndex).toBeGreaterThan(exampleIndex);
 
-      const problemText = content.substring(problemIndex + 10, exampleIndex).trim();
-      const exampleText = content.substring(exampleIndex + 10, fixIndex).trim();
-      const fixText = content.substring(fixIndex + 6).trim();
+      const problemText = content
+        .substring(problemIndex + "## Why It Matters".length, exampleIndex)
+        .trim();
+      const exampleText = content
+        .substring(exampleIndex + "## Vulnerable Example".length, fixIndex)
+        .trim();
+      const fixText = content.substring(fixIndex + "## How to Fix".length).trim();
 
       expect(problemText.length).toBeGreaterThan(30);
       expect(exampleText.length).toBeGreaterThan(20);
@@ -97,14 +101,14 @@ describe("Built-in Policies & Help Guidance (#2098)", () => {
     const fromName = resolvePolicyGuidance({
       policyName: "Enforce Parameterized Queries",
     });
-    expect(fromName.helpUrl).toContain("enforce-parameterized-queries.md");
+    expect(fromName.helpUrl).toContain("/policies/enforce-parameterized-queries");
     expect(fromName.guidance).toContain("parameterized queries");
 
     // Finding type keyword match
     const fromType = resolvePolicyGuidance({
       type: "SQL_INJECTION",
     });
-    expect(fromType.helpUrl).toContain("enforce-parameterized-queries.md");
+    expect(fromType.helpUrl).toContain("/policies/enforce-parameterized-queries");
     expect(fromType.guidance).toBeDefined();
 
     // Custom finding override takes precedence
@@ -208,7 +212,7 @@ describe("PR Comment 'How to fix' Rendering (#2098)", () => {
 
     // Check for 'How to fix' link and guidance
     expect(report).toContain("[How to fix]");
-    expect(report).toContain("enforce-parameterized-queries.md");
+    expect(report).toContain("/policies/enforce-parameterized-queries");
     expect(report).toContain("parameterized queries");
   });
 

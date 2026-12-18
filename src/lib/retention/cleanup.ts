@@ -17,6 +17,12 @@ import {
   MAX_RETENTION_DAYS,
   calculateRetentionCutoff,
 } from "./policy";
+import {
+  resolveRetentionArchiveDir,
+  writeRetentionArchiveFile,
+  type ArchiveFileWriter,
+  type ArchiveRecordInput,
+} from "./archive";
 
 export { calculateRetentionCutoff };
 
@@ -56,6 +62,10 @@ export interface CleanupOptions {
   now?: Date;
   /** Environment variable map injected for tests. */
   env?: Record<string, string | undefined>;
+  /** Optional directory where purged findings and audit logs are archived before deletion. */
+  archiveDir?: string | null;
+  /** Optional writer hook used by tests to simulate storage writes/failures. */
+  archiveWriter?: ArchiveFileWriter;
 }
 
 export interface CleanupResult {
@@ -73,6 +83,10 @@ export interface CleanupResult {
   auditLogsEligible?: number;
   webhookEventsEligible?: number;
   totalAffected: number;
+  archiveEnabled: boolean;
+  archiveDir: string | null;
+  archiveFiles: string[];
+  archivedCount: number;
   message: string;
 }
 
@@ -161,6 +175,95 @@ async function deleteOldRecordsInBatches(
   return deleted;
 }
 
+async function deleteAndArchiveFindingsAndAuditLogs(
+  db: CleanupPrismaClient,
+  cutoff: Date,
+  batchSize: number,
+  archiveDir: string,
+  now: Date,
+  writer?: ArchiveFileWriter,
+): Promise<{
+  findingsDeleted: number;
+  auditLogsDeleted: number;
+  archiveFiles: string[];
+  archivedCount: number;
+}> {
+  let findingsDeleted = 0;
+  let auditLogsDeleted = 0;
+  let archivedCount = 0;
+  const archiveFiles: string[] = [];
+  const cutoffIso = cutoff.toISOString();
+  let batchIndex = 0;
+  let findingsDone = false;
+  let auditLogsDone = false;
+
+  while (!findingsDone || !auditLogsDone) {
+    const findingBatch = findingsDone
+      ? []
+      : await db.finding.findMany({
+          where: { createdAt: { lt: cutoff } },
+          take: batchSize,
+        });
+    const auditBatch = auditLogsDone
+      ? []
+      : await db.auditLog.findMany({
+          where: { timestamp: { lt: cutoff } },
+          take: batchSize,
+        });
+
+    if (findingBatch.length < batchSize) findingsDone = true;
+    if (auditBatch.length < batchSize) auditLogsDone = true;
+
+    if (findingBatch.length === 0 && auditBatch.length === 0) {
+      break;
+    }
+
+    batchIndex += 1;
+    const records: ArchiveRecordInput[] = [
+      ...findingBatch.map((row) => ({
+        recordType: "finding" as const,
+        retentionCutoff: cutoffIso,
+        data: row as Record<string, unknown>,
+      })),
+      ...auditBatch.map((row) => ({
+        recordType: "auditLog" as const,
+        retentionCutoff: cutoffIso,
+        data: row as Record<string, unknown>,
+      })),
+    ];
+
+    // Write the masked gzip JSONL archive BEFORE issuing any delete statement.
+    const written = await writeRetentionArchiveFile({
+      archiveDir,
+      filePrefix: "retention-archive",
+      records,
+      archivedAt: now,
+      batchIndex,
+      writer,
+    });
+    if (written) {
+      archiveFiles.push(written.filePath);
+      archivedCount += written.recordCount;
+    }
+
+    if (findingBatch.length > 0) {
+      const deleted = await db.finding.deleteMany({
+        where: { id: { in: findingBatch.map((r) => r.id) } },
+      });
+      findingsDeleted += deleted.count;
+    }
+
+    if (auditBatch.length > 0) {
+      const deleted = await db.auditLog.deleteMany({
+        where: { id: { in: auditBatch.map((r) => r.id) } },
+      });
+      auditLogsDeleted += deleted.count;
+    }
+  }
+
+  return { findingsDeleted, auditLogsDeleted, archiveFiles, archivedCount };
+}
+
 /**
  * Clean up older findings, audit logs, and webhook delivery records in bounded batches.
  *
@@ -176,6 +279,8 @@ export async function cleanupDataRetention(
   const dryRun = options.dryRun ?? false;
   const batchSize = Math.max(1, options.batchSize ?? DEFAULT_CLEANUP_BATCH_SIZE);
   const now = options.now ?? new Date();
+  const archiveDir = resolveRetentionArchiveDir(options.archiveDir, options.env);
+  const archiveEnabled = archiveDir !== null;
 
   const days = options.days !== undefined ? options.days : resolveDataRetentionDays(options.env);
   const configuredWebhookDays =
@@ -201,6 +306,10 @@ export async function cleanupDataRetention(
       auditLogsDeleted: 0,
       webhookEventsDeleted: 0,
       totalAffected: 0,
+      archiveEnabled,
+      archiveDir,
+      archiveFiles: [],
+      archivedCount: 0,
       message: "DATA_RETENTION_DAYS is not configured (retention cleanup is off by default).",
     };
   }
@@ -256,18 +365,44 @@ export async function cleanupDataRetention(
       auditLogsEligible,
       webhookEventsEligible,
       totalAffected,
+      archiveEnabled,
+      archiveDir,
+      archiveFiles: [],
+      archivedCount: 0,
       message: `Dry run: ${findingsEligible} finding(s), ${auditLogsEligible} audit log(s), and ${webhookEventsEligible} webhook delivery record(s) would be deleted.`,
     };
   }
 
-  // 2. Batched deletion of older findings, audit logs, and webhook delivery records.
-  const findingsDeleted = cutoff
-    ? await deleteOldRecordsInBatches(db.finding, "createdAt", cutoff, batchSize)
-    : 0;
+  // 2. Optionally archive findings and audit logs before batched deletion.
+  let findingsDeleted = 0;
+  let auditLogsDeleted = 0;
+  let archiveFiles: string[] = [];
+  let archivedCount = 0;
 
-  const auditLogsDeleted = cutoff
-    ? await deleteOldRecordsInBatches(db.auditLog, "timestamp", cutoff, batchSize)
-    : 0;
+  if (cutoff) {
+    if (archiveDir) {
+      const archived = await deleteAndArchiveFindingsAndAuditLogs(
+        db,
+        cutoff,
+        batchSize,
+        archiveDir,
+        now,
+        options.archiveWriter,
+      );
+      findingsDeleted = archived.findingsDeleted;
+      auditLogsDeleted = archived.auditLogsDeleted;
+      archiveFiles = archived.archiveFiles;
+      archivedCount = archived.archivedCount;
+    } else {
+      findingsDeleted = await deleteOldRecordsInBatches(db.finding, "createdAt", cutoff, batchSize);
+      auditLogsDeleted = await deleteOldRecordsInBatches(
+        db.auditLog,
+        "timestamp",
+        cutoff,
+        batchSize,
+      );
+    }
+  }
 
   const webhookEventsDeleted =
     webhookEventCutoff && db.webhookEvent
@@ -294,6 +429,9 @@ export async function cleanupDataRetention(
             auditLogsDeleted,
             webhookEventsDeleted,
             totalAffected,
+            archiveEnabled,
+            archivedCount,
+            archiveFiles,
             dryRun: false,
           },
         },
@@ -316,6 +454,10 @@ export async function cleanupDataRetention(
     auditLogsDeleted,
     webhookEventsDeleted,
     totalAffected,
+    archiveEnabled,
+    archiveDir,
+    archiveFiles,
+    archivedCount,
     message: `Successfully deleted ${findingsDeleted} finding(s), ${auditLogsDeleted} audit log(s), and ${webhookEventsDeleted} webhook delivery record(s).`,
   };
 }

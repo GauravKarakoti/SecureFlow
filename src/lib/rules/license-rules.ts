@@ -19,6 +19,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const LICENSE_RULE_IDS = {
   DENIED_LICENSE: "SEC_LICENSE_DENIED",
@@ -514,10 +515,9 @@ export function scanFileWithLicenseRules(
     options = (typeof optionsOrPatch === "object" ? optionsOrPatch : maybeOptions) || {};
   }
 
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "licenses");
+  if (disableFilter.familyDisabled) return [];
   if (!patchOrContent.trim()) return [];
-
-  const disabledSet = new Set(options.disabledRules || []);
   const normalized = filename.replace(/\\/g, "/").toLowerCase();
   const basename = normalized.split("/").pop() || "";
 
@@ -558,7 +558,10 @@ export function scanFileWithLicenseRules(
     const license = resolveDependencyLicense(dep, options);
     const evalResult = evaluateLicenseCompliance(dep.name, license, options);
 
-    if (evalResult.status === "denied" && !disabledSet.has(LICENSE_RULE_IDS.DENIED_LICENSE)) {
+    if (
+      evalResult.status === "denied" &&
+      !disableFilter.isRuleDisabled(LICENSE_RULE_IDS.DENIED_LICENSE)
+    ) {
       const ruleId = LICENSE_RULE_IDS.DENIED_LICENSE;
       const severity = options.deniedSeverity || "HIGH";
       const description = `Added dependency '${dep.name}' has denied license '${license}'. ${evalResult.reason}.`;
@@ -590,7 +593,7 @@ export function scanFileWithLicenseRules(
     } else if (
       evalResult.status === "unknown" &&
       options.reportUnknown !== false &&
-      !disabledSet.has(LICENSE_RULE_IDS.UNKNOWN_LICENSE)
+      !disableFilter.isRuleDisabled(LICENSE_RULE_IDS.UNKNOWN_LICENSE)
     ) {
       const ruleId = LICENSE_RULE_IDS.UNKNOWN_LICENSE;
       const severity = options.unknownSeverity || "LOW";
@@ -633,7 +636,8 @@ export function runLicenseSecurityRules(
   files: FileChange[],
   options: LicenseRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "licenses");
+  if (disableFilter.familyDisabled) return [];
   const findings: ScanFinding[] = [];
   for (const file of files) {
     findings.push(...scanFileWithLicenseRules(file, options));

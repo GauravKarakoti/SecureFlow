@@ -151,7 +151,7 @@ export function NotificationsDropdown() {
           {unreadCount > 0 && (
             <span
               data-testid="unread-badge"
-              className="absolute top-2 right-2 flex items-center justify-center px-1 min-w-[16px] h-4 text-[10px] font-bold text-primary-foreground bg-primary rounded-full ring-2 ring-background animate-in zoom-in-75 duration-200"
+              className="absolute top-2 end-2 flex items-center justify-center px-1 min-w-[16px] h-4 text-[10px] font-bold text-primary-foreground bg-primary rounded-full ring-2 ring-background animate-in zoom-in-75 duration-200"
             >
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>

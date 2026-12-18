@@ -47,6 +47,10 @@ spec:
                 name: {{ include "secureflow.configMapName" . }}
             - secretRef:
                 name: {{ include "secureflow.secretName" . }}
+          {{- if or (and (not .Values.postgresql.enabled) .Values.postgresql.external.existingSecret) (and (not .Values.redis.enabled) .Values.redis.external.existingSecret) }}
+          env:
+            {{- include "secureflow.externalSecretEnvOverrides" . | nindent 12 }}
+          {{- end }}
 
           {{- with .Values.app.livenessProbe }}
           livenessProbe:

@@ -42,7 +42,59 @@ export class NextRequest extends Request {
   }
 }
 
+type MockCookieEntry = {
+  name: string;
+  value: string;
+  [key: string]: unknown;
+};
+
 export class NextResponse extends Response {
+  readonly cookies: {
+    get: (name: string) => MockCookieEntry | undefined;
+    getAll: (name?: string) => MockCookieEntry[];
+    has: (name: string) => boolean;
+    set: (
+      name: string | MockCookieEntry,
+      value?: string,
+      options?: Record<string, unknown>,
+    ) => NextResponse["cookies"];
+    delete: (name: string) => boolean;
+  };
+
+  constructor(body?: BodyInit | null, init?: ResponseInit) {
+    super(body, init);
+    const cookieStore = new Map<string, MockCookieEntry>();
+
+    const syncSetCookieHeader = () => {
+      if (typeof this.headers?.delete !== "function") return;
+      this.headers.delete("set-cookie");
+      for (const cookie of cookieStore.values()) {
+        this.headers.append("set-cookie", `${cookie.name}=${encodeURIComponent(cookie.value)}`);
+      }
+    };
+
+    this.cookies = {
+      get: (name: string) => cookieStore.get(name),
+      getAll: (name?: string) => {
+        const all = Array.from(cookieStore.values());
+        return name !== undefined ? all.filter((c) => c.name === name) : all;
+      },
+      has: (name: string) => cookieStore.has(name),
+      set: (name, value = "", options = {}) => {
+        const entry: MockCookieEntry =
+          typeof name === "string" ? { name, value, ...options } : { ...name };
+        cookieStore.set(entry.name, entry);
+        syncSetCookieHeader();
+        return this.cookies;
+      },
+      delete: (name: string) => {
+        const deleted = cookieStore.delete(name);
+        syncSetCookieHeader();
+        return deleted;
+      },
+    };
+  }
+
   static json = vi.fn((body: unknown, init?: ResponseInit) => {
     return new NextResponse(JSON.stringify(body), {
       ...init,

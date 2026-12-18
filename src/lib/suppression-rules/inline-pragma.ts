@@ -73,7 +73,7 @@ function extractQuotedReason(tail: string): string | undefined {
 }
 
 function extractExpiresDate(tail: string): string | undefined {
-  const match = tail.match(/expires\s*=\s*(\d{4}-\d{2}-\d{2})/i);
+  const match = tail.match(/(?:expires|until)\s*=\s*(\d{4}-\d{2}-\d{2})/i);
   return match ? match[1] : undefined;
 }
 
@@ -106,7 +106,7 @@ export function parseInlinePragmas(
     const ruleIdsRaw = match[2];
     const tail = (match[3] ?? "").replace(/\*\/\s*$/, "");
 
-    const ruleIds = ruleIdsRaw
+    const ruleIds: string[] = ruleIdsRaw
       ? ruleIdsRaw
           .split(",")
           .map((r) => r.trim().toUpperCase())
@@ -115,6 +115,21 @@ export function parseInlinePragmas(
 
     const reason = extractQuotedReason(tail);
     const expiresAt = extractExpiresDate(tail);
+
+    // Support unbracketed rule IDs: `secureflow-ignore RULE_ID reason="..." until=YYYY-MM-DD`
+    if (ruleIds.length === 0) {
+      const stripped = tail
+        .replace(/reason\s*=\s*(?:"[^"]*"|'[^']*')/gi, " ")
+        .replace(/(?:expires|until)\s*=\s*\S+/gi, " ")
+        .trim();
+      for (const tok of stripped.split(/[\s,]+/)) {
+        const cleaned = tok.trim().toUpperCase();
+        if (cleaned && !cleaned.includes("=")) {
+          ruleIds.push(cleaned);
+        }
+      }
+    }
+
     const expired = expiresAt ? isDateExpired(expiresAt, now) : false;
 
     let active = true;

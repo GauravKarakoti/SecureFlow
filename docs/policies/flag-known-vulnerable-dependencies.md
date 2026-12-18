@@ -1,10 +1,10 @@
 # Flag Known-Vulnerable Dependencies
 
-## Problem
+## Why It Matters
 
 Including open-source dependencies or libraries with published High or Critical Common Vulnerabilities and Exposures (CVEs) enables attackers to exploit well-documented remote code execution, prototype pollution, or denial of service attack vectors.
 
-## Example
+## Vulnerable Example
 
 ```json
 // Vulnerable: package version with known remote code execution CVE
@@ -13,9 +13,11 @@ Including open-source dependencies or libraries with published High or Critical 
 }
 ```
 
-## Fix
+## How to Fix
 
 Upgrade the vulnerable package to a patched release or apply a vendor security patch.
+
+## Remediated Example
 
 ```json
 // Remediated: upgraded to safe version
@@ -23,3 +25,8 @@ Upgrade the vulnerable package to a patched release or apply a vendor security p
   "axios": "^1.7.0"
 }
 ```
+
+## Configuration References
+
+- [`.secureflow.yml`](../../.secureflow.yml) - Repository-level YAML configuration.
+- [`.secureflow.json`](../../.secureflow.json) - Repository-level JSON configuration.

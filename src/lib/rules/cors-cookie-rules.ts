@@ -11,7 +11,7 @@
  *    - Missing Secure attribute (CWE-614)
  *    - Missing SameSite attribute (CWE-1275)
  *
- * Across Express, Flask, Django, and FastAPI.
+ * Across Express, Flask, Django, FastAPI, Spring/Java Servlet, and Go (net/http, Gin, Echo, Fiber).
  *
  * Downgrades development-only configurations (e.g. behind NODE_ENV !== 'production' or DEBUG = True)
  * to LOW severity instead of ignoring them.
@@ -19,8 +19,10 @@
 
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import { parseUnifiedPatch } from "@/lib/armor/diff";
+import { resolveFrameworkRuleContext } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const CORS_COOKIE_RULE_IDS = {
   CORS_WILDCARD_CREDENTIALS: "SEC_CORS_WILDCARD_CREDENTIALS",
@@ -82,7 +84,12 @@ function isDevelopmentContext(contextLines: string[]): boolean {
     /settings\.DEBUG/.test(combined) ||
     /\b(?:isDev|isDevelopment|isTest)\b/.test(combined) ||
     /ENV\s*===?\s*['"](?:development|dev|local)['"]/.test(combined) ||
-    /config\[['"]ENV['"]\]\s*==\s*['"]development['"]/.test(combined)
+    /config\[['"]ENV['"]\]\s*==\s*['"]development['"]/.test(combined) ||
+    /@Profile\s*\(\s*["'](?:dev|local|test)["']\s*\)/.test(combined) ||
+    /\bgin\s*\.\s*Mode\s*\(\s*\)\s*==\s*gin\s*\.\s*DebugMode\b/.test(combined) ||
+    /\bos\s*\.\s*Getenv\s*\(\s*["'](?:APP_ENV|GO_ENV|ENV)["']\s*\)\s*==\s*["'](?:dev|development|local)["']/.test(
+      combined,
+    )
   );
 }
 
@@ -90,13 +97,161 @@ function isDevelopmentContext(contextLines: string[]): boolean {
 function hasOriginAllowlistCheck(contextLines: string[]): boolean {
   const combined = contextLines.join("\n");
   return (
-    /\b(?:ALLOWED_ORIGINS|ALLOWED_HOSTS|ALLOWED_DOMAINS|ALLOWLIST|allowed_origins|allowedOrigins)\b/.test(
+    /(?<!\.)\b(?:ALLOWED_ORIGINS|ALLOWED_HOSTS|ALLOWED_DOMAINS|ALLOWLIST|allowed_origins|allowedOrigins|allowedHosts)\b(?!\s*\()/.test(
       combined,
     ) ||
-    /\.(?:includes|has)\s*\(\s*(?:origin|req\.headers\.origin|request\.headers)/i.test(combined) ||
+    /\.(?:includes|has|contains|containsKey)\s*\(\s*(?:origin|req\.headers\.origin|request\.headers|request\.getHeader|r\.Header\.Get|c\.GetHeader)/i.test(
+      combined,
+    ) ||
     /\bin\s+(?:ALLOWED_ORIGINS|allowed_origins|whitelist|allowlist)/i.test(combined) ||
-    /\b(?:isAllowedOrigin|isValidOrigin|is_allowed_origin)\s*\(/i.test(combined)
+    /\ballowed\w*\s*\[\s*(?:origin|reqOrigin)/i.test(combined) ||
+    /\bslices\s*\.\s*Contains\s*\([^,]+,\s*(?:origin|reqOrigin)/i.test(combined) ||
+    /\b(?:isAllowedOrigin|isValidOrigin|is_allowed_origin|IsAllowedOrigin)\s*\(/i.test(combined)
   );
+}
+
+/** Emits standardized missing cookie attribute findings across supported frameworks */
+function pushCookieFlagFindings(
+  findings: CorsCookieRuleFinding[],
+  opts: {
+    filename: string;
+    lineNumber: number;
+    snippet: string;
+    isDev: boolean;
+    hasHttpOnly: boolean;
+    hasSecure: boolean;
+    hasSameSite: boolean;
+    httpOnlyLabel?: string;
+    secureLabel?: string;
+    sameSiteLabel?: string;
+  },
+): void {
+  const {
+    filename,
+    lineNumber,
+    snippet,
+    isDev,
+    hasHttpOnly,
+    hasSecure,
+    hasSameSite,
+    httpOnlyLabel = "httpOnly: true",
+    secureLabel = "secure: true",
+    sameSiteLabel = 'sameSite: "lax" / "strict"',
+  } = opts;
+  const devSuffix = isDev ? " (Development configuration - downgraded to LOW severity)" : "";
+
+  if (!hasHttpOnly) {
+    findings.push({
+      ruleId: CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY,
+      cwe: "CWE-1004",
+      severity: isDev ? "LOW" : "HIGH",
+      type: "Insecure Cookie Configuration",
+      fileLocation: filename,
+      lineStart: lineNumber,
+      lineEnd: lineNumber,
+      snippet,
+      description: `Cookie set without '${httpOnlyLabel}' flag detected${devSuffix}. Client-side JavaScript can read the cookie, exposing sessions to XSS theft.`,
+      oneLineFix: `Enable ${httpOnlyLabel} on the cookie configuration.`,
+      remediation:
+        "Always set HttpOnly on cookies carrying session identifiers or sensitive tokens to protect against cross-site scripting (XSS) credential theft.",
+      isDevelopmentOnly: isDev,
+    });
+  }
+
+  if (!hasSecure) {
+    findings.push({
+      ruleId: CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE,
+      cwe: "CWE-614",
+      severity: isDev ? "LOW" : "HIGH",
+      type: "Insecure Cookie Configuration",
+      fileLocation: filename,
+      lineStart: lineNumber,
+      lineEnd: lineNumber,
+      snippet,
+      description: `Cookie set without '${secureLabel}' attribute detected${devSuffix}. The cookie will be transmitted over unencrypted HTTP connections.`,
+      oneLineFix: `Enable ${secureLabel} on the cookie configuration.`,
+      remediation:
+        "Always set Secure on sensitive cookies so they are only transmitted over TLS/HTTPS connections.",
+      isDevelopmentOnly: isDev,
+    });
+  }
+
+  if (!hasSameSite) {
+    findings.push({
+      ruleId: CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE,
+      cwe: "CWE-1275",
+      severity: isDev ? "LOW" : "MEDIUM",
+      type: "Insecure Cookie Configuration",
+      fileLocation: filename,
+      lineStart: lineNumber,
+      lineEnd: lineNumber,
+      snippet,
+      description: `Cookie set without '${sameSiteLabel}' attribute detected${devSuffix}. Omitting SameSite allows the cookie to be sent in cross-site requests, increasing CSRF risk.`,
+      oneLineFix: `Configure ${sameSiteLabel} on the cookie.`,
+      remediation:
+        "Configure SameSite to 'Lax' or 'Strict' to restrict cookie transmission during cross-site requests.",
+      isDevelopmentOnly: isDev,
+    });
+  }
+}
+
+function collectBlockUntil(
+  lines: AnalyzedLine[],
+  startIndex: number,
+  stopToken: string,
+  maxLookahead = 10,
+): string {
+  const limit = Math.min(lines.length, startIndex + maxLookahead);
+  const collected: string[] = [];
+  for (let idx = startIndex; idx < limit; idx++) {
+    collected.push(lines[idx].content);
+    if (lines[idx].content.includes(stopToken)) {
+      break;
+    }
+  }
+  return collected.join("\n");
+}
+
+function splitCallArgs(input: string): string[] {
+  const result: string[] = [];
+  let current = "";
+  let depth = 0;
+  let inQuote: string | null = null;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inQuote) {
+      current += ch;
+      if (ch === inQuote && input[i - 1] !== "\\") {
+        inQuote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      inQuote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === "(" || ch === "{" || ch === "[") {
+      depth++;
+      current += ch;
+      continue;
+    }
+    if (ch === ")" || ch === "}" || ch === "]") {
+      if (depth === 0) break;
+      depth--;
+      current += ch;
+      continue;
+    }
+    if (ch === "," && depth === 0) {
+      result.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) result.push(current.trim());
+  return result;
 }
 
 /**
@@ -106,17 +261,13 @@ export function scanLinesForCorsAndCookies(
   lines: AnalyzedLine[],
   filename: string,
 ): CorsCookieRuleFinding[] {
-  const ext = filename.toLowerCase();
-  const isPython = ext.endsWith(".py");
-  const isJsOrTs =
-    ext.endsWith(".js") ||
-    ext.endsWith(".ts") ||
-    ext.endsWith(".jsx") ||
-    ext.endsWith(".tsx") ||
-    ext.endsWith(".mjs") ||
-    ext.endsWith(".cjs");
+  const sourceText = lines.map((l) => l.content).join("\n");
+  const { stackLanguage, isPython, isJsOrTs, isJava, isGo } = resolveFrameworkRuleContext(
+    filename,
+    sourceText,
+  );
 
-  if (!isPython && !isJsOrTs) {
+  if (!stackLanguage) {
     return [];
   }
 
@@ -146,13 +297,20 @@ export function scanLinesForCorsAndCookies(
     // 1. Wildcard CORS with Credentials (CWE-942)
     // -------------------------------------------------------------
 
-    // Express cors({ origin: "*", credentials: true }) or FastAPI CORSMiddleware allow_origins=["*"], allow_credentials=True
+    // Express cors({ origin: "*", credentials: true }), FastAPI CORSMiddleware, Spring CorsRegistry/@CrossOrigin, Go cors.Config
     const hasWildcardOrigin =
       /\borigin\s*:\s*["']\*["']/.test(lineText) ||
       /\ballow_origins\s*=\s*\[\s*["']\*["']\s*\]/.test(lineText) ||
       /\borigins\s*=\s*["']\*["']/.test(lineText) ||
       /\bCORS_ALLOW_ALL_ORIGINS\s*=\s*True\b/.test(lineText) ||
       /\bCORS_ORIGIN_ALLOW_ALL\s*=\s*True\b/.test(lineText) ||
+      /\.\s*(?:allowedOrigins|allowedOriginPatterns|setAllowedOrigins)\s*\([^)]*["']\*["']/.test(
+        lineText,
+      ) ||
+      /@CrossOrigin\s*\(\s*["']\*["']\s*\)/.test(lineText) ||
+      /@CrossOrigin\b[^)]*(?:origins|value)\s*=\s*(?:\{\s*)?["']\*["']/.test(lineText) ||
+      /\bAllowOrigins\s*:\s*(?:\[\]string\s*\{\s*)?["']\*["']/.test(lineText) ||
+      /\bAllowAllOrigins\s*:\s*true\b/.test(lineText) ||
       /Access-Control-Allow-Origin['"]?\s*,\s*['"]\*['"]/.test(lineText);
 
     if (hasWildcardOrigin) {
@@ -162,12 +320,18 @@ export function scanLinesForCorsAndCookies(
         /\ballow_credentials\s*=\s*True\b/.test(lineText) ||
         /\bsupports_credentials\s*=\s*True\b/.test(lineText) ||
         /\bCORS_ALLOW_CREDENTIALS\s*=\s*True\b/.test(lineText) ||
+        /\.\s*(?:allowCredentials|setAllowCredentials)\s*\(\s*true\s*\)/i.test(lineText) ||
+        /\ballowCredentials\s*=\s*["']true["']/i.test(lineText) ||
+        /\bAllowCredentials\s*:\s*true\b/.test(lineText) ||
         windowLines.some(
           (l) =>
             /\bcredentials\s*:\s*true\b/i.test(l) ||
             /\ballow_credentials\s*=\s*True\b/.test(l) ||
             /\bsupports_credentials\s*=\s*True\b/.test(l) ||
             /\bCORS_ALLOW_CREDENTIALS\s*=\s*True\b/.test(l) ||
+            /\.\s*(?:allowCredentials|setAllowCredentials)\s*\(\s*true\s*\)/i.test(l) ||
+            /\ballowCredentials\s*=\s*["']true["']/i.test(l) ||
+            /\bAllowCredentials\s*:\s*true\b/.test(l) ||
             /Access-Control-Allow-Credentials['"]?\s*,\s*['"]true['"]/i.test(l),
         );
 
@@ -196,19 +360,30 @@ export function scanLinesForCorsAndCookies(
     // -------------------------------------------------------------
     // 2. Reflecting Origin Header without Allowlist (CWE-942)
     // -------------------------------------------------------------
+    const setsAccessControlOrigin = /Access-Control-Allow-Origin/i.test(lineText);
+    const hasTaintedOriginVarInPreceding =
+      setsAccessControlOrigin &&
+      !/Access-Control-Allow-Origin['"]?\s*,\s*['"][^'"]+['"]/.test(lineText) &&
+      precedingLines.some((l) =>
+        /(?:getHeader\s*\(\s*["']Origin["']\s*\)|Header\s*\.\s*Get\s*\(\s*["']Origin["']\s*\)|GetHeader\s*\(\s*["']Origin["']\s*\))/i.test(
+          l,
+        ),
+      );
+
     const reflectsOrigin =
       // cors({ origin: true }) in Express dynamically reflects request Origin
       /\bcors\s*\(\s*\{[^}]*\borigin\s*:\s*true\b/.test(lineText) ||
       (/\borigin\s*:\s*true\b/.test(lineText) &&
         windowLines.some((l) => /\bcredentials\s*:\s*true\b/i.test(l))) ||
-      // Reflecting req.headers.origin or request.headers.get('Origin')
-      /Access-Control-Allow-Origin['"]?\s*,\s*(?:req\.headers\.origin|req\.get\s*\(\s*['"]origin['"]\s*\)|request\.headers\.get\s*\(\s*['"]origin['"]\s*\))/i.test(
+      // Reflecting req.headers.origin, Java request.getHeader("Origin"), Go r.Header.Get("Origin") / c.GetHeader("Origin")
+      /Access-Control-Allow-Origin['"]?\s*,\s*(?:req\.headers\.origin|req\.get\s*\(\s*['"]origin['"]\s*\)|request\.headers\.get\s*\(\s*['"]origin['"]\s*\)|(?:request|req)\.getHeader\s*\(\s*['"]origin['"]\s*\)|r\.Header\.Get\s*\(\s*['"]origin['"]\s*\)|c\.(?:GetHeader|Get|Request\.Header\.Get)\s*\(\s*['"]origin['"]\s*\))/i.test(
         lineText,
       ) ||
-      (/Access-Control-Allow-Origin/i.test(lineText) &&
-        /(?:req\.headers\.origin|request\.headers\.get\s*\(\s*['"]origin['"]\s*\)|request\.headers\[['"]Origin['"]\])/i.test(
+      (setsAccessControlOrigin &&
+        /(?:req\.headers\.origin|request\.headers\.get\s*\(\s*['"]origin['"]\s*\)|request\.headers\[['"]Origin['"]\]|(?:request|req)\.getHeader\s*\(\s*['"]Origin['"]\s*\)|r\.Header\.Get\s*\(\s*['"]Origin['"]\s*\)|c\.(?:GetHeader|Request\.Header\.Get)\s*\(\s*['"]Origin['"]\s*\))/i.test(
           lineText,
-        ));
+        )) ||
+      hasTaintedOriginVarInPreceding;
 
     if (reflectsOrigin) {
       if (!hasOriginAllowlistCheck(precedingLines)) {
@@ -535,6 +710,153 @@ export function scanLinesForCorsAndCookies(
         });
       }
     }
+
+    // Case 3C: Java (Spring ResponseCookie & Servlet Cookie)
+    if (isJava) {
+      // Spring ResponseCookie.from("session", token)...build()
+      if (/\bResponseCookie\s*\.\s*from\s*\(/.test(lineText)) {
+        const cookieBlock = collectBlockUntil(lines, i, ";", 10);
+        const hasHttpOnly =
+          /\.\s*httpOnly\s*\(\s*true\s*\)/.test(cookieBlock) &&
+          !/\.\s*httpOnly\s*\(\s*false\s*\)/.test(cookieBlock);
+        const hasSecure =
+          /\.\s*secure\s*\(\s*true\s*\)/.test(cookieBlock) &&
+          !/\.\s*secure\s*\(\s*false\s*\)/.test(cookieBlock);
+        const hasSameSite = /\.\s*sameSite\s*\(\s*["'](?:Lax|Strict)["']\s*\)/i.test(cookieBlock);
+
+        pushCookieFlagFindings(findings, {
+          filename,
+          lineNumber: item.number,
+          snippet: item.content.trim(),
+          isDev,
+          hasHttpOnly,
+          hasSecure,
+          hasSameSite,
+          httpOnlyLabel: ".httpOnly(true)",
+          secureLabel: ".secure(true)",
+          sameSiteLabel: '.sameSite("Lax" | "Strict")',
+        });
+      }
+
+      // Java Servlet Cookie: Cookie cookie = new Cookie("session", val);
+      const newCookieMatch = lineText.match(
+        /(?:\bCookie\s+)?([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=\s*new\s+Cookie\s*\(/,
+      );
+      if (newCookieMatch) {
+        const cookieVar = newCookieMatch[1];
+        const cookieBlock = lines
+          .slice(i, Math.min(lines.length, i + 10))
+          .map((l) => l.content)
+          .join("\n");
+
+        const hasHttpOnly =
+          new RegExp(`\\b${cookieVar}\\s*\\.\\s*setHttpOnly\\s*\\(\\s*true\\s*\\)`).test(
+            cookieBlock,
+          ) &&
+          !new RegExp(`\\b${cookieVar}\\s*\\.\\s*setHttpOnly\\s*\\(\\s*false\\s*\\)`).test(
+            cookieBlock,
+          );
+        const hasSecure =
+          new RegExp(`\\b${cookieVar}\\s*\\.\\s*setSecure\\s*\\(\\s*true\\s*\\)`).test(
+            cookieBlock,
+          ) &&
+          !new RegExp(`\\b${cookieVar}\\s*\\.\\s*setSecure\\s*\\(\\s*false\\s*\\)`).test(
+            cookieBlock,
+          );
+        const hasSameSite =
+          new RegExp(
+            `\\b${cookieVar}\\s*\\.\\s*setAttribute\\s*\\(\\s*["']SameSite["']\\s*,\\s*["'](?:Lax|Strict)["']`,
+            "i",
+          ).test(cookieBlock) || /\bSameSite=(?:Lax|Strict)\b/i.test(cookieBlock);
+
+        pushCookieFlagFindings(findings, {
+          filename,
+          lineNumber: item.number,
+          snippet: item.content.trim(),
+          isDev,
+          hasHttpOnly,
+          hasSecure,
+          hasSameSite,
+          httpOnlyLabel: "setHttpOnly(true)",
+          secureLabel: "setSecure(true)",
+          sameSiteLabel: 'setAttribute("SameSite", "Lax" | "Strict")',
+        });
+      }
+    }
+
+    // Case 3D: Go (net/http, Gin, Echo, Fiber)
+    if (isGo) {
+      // Go stdlib & Echo: &http.Cookie{...} or http.Cookie{...}
+      if (/\bhttp\s*\.\s*Cookie\s*\{/.test(lineText)) {
+        const cookieBlock = collectBlockUntil(lines, i, "}", 12);
+        const hasHttpOnly = /\bHttpOnly\s*:\s*true\b/.test(cookieBlock);
+        const hasSecure = /\bSecure\s*:\s*true\b/.test(cookieBlock);
+        const hasSameSite = /\bSameSite\s*:\s*http\s*\.\s*SameSite(?:Lax|Strict)Mode\b/.test(
+          cookieBlock,
+        );
+
+        pushCookieFlagFindings(findings, {
+          filename,
+          lineNumber: item.number,
+          snippet: item.content.trim(),
+          isDev,
+          hasHttpOnly,
+          hasSecure,
+          hasSameSite,
+          httpOnlyLabel: "HttpOnly: true",
+          secureLabel: "Secure: true",
+          sameSiteLabel: "SameSite: http.SameSiteLaxMode / http.SameSiteStrictMode",
+        });
+      }
+
+      // Fiber: &fiber.Cookie{...}
+      if (/\bfiber\s*\.\s*Cookie\s*\{/.test(lineText)) {
+        const cookieBlock = collectBlockUntil(lines, i, "}", 12);
+        const hasHttpOnly = /\b(?:HTTPOnly|HttpOnly)\s*:\s*true\b/.test(cookieBlock);
+        const hasSecure = /\bSecure\s*:\s*true\b/.test(cookieBlock);
+        const hasSameSite = /\bSameSite\s*:\s*["'](?:Lax|Strict)["']/i.test(cookieBlock);
+
+        pushCookieFlagFindings(findings, {
+          filename,
+          lineNumber: item.number,
+          snippet: item.content.trim(),
+          isDev,
+          hasHttpOnly,
+          hasSecure,
+          hasSameSite,
+          httpOnlyLabel: "HTTPOnly: true",
+          secureLabel: "Secure: true",
+          sameSiteLabel: 'SameSite: "Lax" | "Strict"',
+        });
+      }
+
+      // Gin: c.SetCookie(name, value, maxAge, path, domain, secure, httpOnly)
+      const ginSetCookieMatch = lineText.match(/\b[a-zA-Z_]\w*\s*\.\s*SetCookie\s*\(/);
+      if (ginSetCookieMatch && !/\bhttp\s*\.\s*SetCookie\s*\(/.test(lineText)) {
+        const openIdx = lineText.indexOf("(", lineText.indexOf(ginSetCookieMatch[0]));
+        const parts = splitCallArgs(lineText.slice(openIdx + 1));
+        if (parts.length >= 7) {
+          const hasSecure = parts[5] === "true";
+          const hasHttpOnly = parts[6] === "true";
+          const hasSameSite = windowLines.some((l) =>
+            /\bSetSameSite\s*\(\s*http\s*\.\s*SameSite(?:Lax|Strict)Mode\s*\)/.test(l),
+          );
+
+          pushCookieFlagFindings(findings, {
+            filename,
+            lineNumber: item.number,
+            snippet: item.content.trim(),
+            isDev,
+            hasHttpOnly,
+            hasSecure,
+            hasSameSite,
+            httpOnlyLabel: "httpOnly=true",
+            secureLabel: "secure=true",
+            sameSiteLabel: "c.SetSameSite(http.SameSiteLaxMode | StrictMode)",
+          });
+        }
+      }
+    }
   }
 
   return findings;
@@ -574,17 +896,8 @@ export function scanFileWithCorsCookieRules(
   file: FileChange,
   options: CorsCookieRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("cors") ||
-    disabledSet.has("cors-cookie") ||
-    disabledSet.has("corsCookie") ||
-    disabledSet.has("corsCookieRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "corsCookie");
+  if (disableFilter.familyDisabled) return [];
 
   const raw = file.patch || file.content;
   if (!raw || !raw.trim()) return [];
@@ -593,7 +906,7 @@ export function scanFileWithCorsCookieRules(
   const repositoryId = options.repositoryId || "default-repo";
 
   return rawFindings
-    .filter((f) => !disabledSet.has(f.ruleId))
+    .filter((f) => !disableFilter.isRuleDisabled(f.ruleId))
     .map((finding) => {
       const standardFp = computeFingerprint(
         repositoryId,
@@ -634,17 +947,8 @@ export function runCorsCookieSecurityRules(
   files: FileChange[],
   options: CorsCookieRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("cors") ||
-    disabledSet.has("cors-cookie") ||
-    disabledSet.has("corsCookie") ||
-    disabledSet.has("corsCookieRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "corsCookie");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {
@@ -652,4 +956,14 @@ export function runCorsCookieSecurityRules(
   }
 
   return findings;
+}
+
+import { analyzeCorsCookieHardening } from "./cors-cookie-hardening";
+export { analyzeCorsCookieHardening } from "./cors-cookie-hardening";
+
+export function runCorsCookieHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeCorsCookieHardening(files, repositoryId);
 }
