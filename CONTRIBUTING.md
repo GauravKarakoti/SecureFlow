@@ -533,6 +533,12 @@ npx vitest run -u src/lib/github/pr-comment-check-run.snapshots.test.ts
 
 Review the resulting `git diff src/lib/github/__snapshots__/` before committing.
 
+### Finding Fingerprint Stability
+
+Finding fingerprints (`computeFingerprint` and `computeDynamicFingerprint`) tie findings across pushes, dismissals, and deduplication. Every deterministic rule fixture is snapshot-tested offline by `src/lib/rules/fingerprint-stability.test.ts` against `src/lib/rules/__snapshots__/fixture-fingerprints.snapshot.json`.
+
+If a change intentionally modifies fingerprint outputs, follow the versioning, migration note, and snapshot regeneration workflow in [`docs/fingerprint-migrations.md`](docs/fingerprint-migrations.md).
+
 #### CI Workflow & Diff Artifacts
 
 Visual regression tests run automatically in CI via `.github/workflows/visual-regression.yml`:
