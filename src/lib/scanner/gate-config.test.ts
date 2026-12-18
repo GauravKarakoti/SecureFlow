@@ -23,6 +23,7 @@ import {
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
   resolvePostMergeScanEnabled,
+  resolveApiCollectionHarRuleOptions,
   resolvePiiRuleOptions,
   resolveGraphqlRuleOptions,
   resolveCiPipelineRuleOptions,
@@ -861,6 +862,33 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
         }),
       ).toBe("custom-skip");
       expect(findMatchingSkipLabel([{ name: "bug" }])).toBeNull();
+    });
+  });
+
+  describe("Postman collection / environment & HAR rule configuration (#2836)", () => {
+    it("parses rules.apiCollectionHar and disabledRules from .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            apiCollectionHar: false,
+          },
+        }),
+      );
+      expect(resolveApiCollectionHarRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const partialCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            apiCollectionHar: {
+              enabled: true,
+              disabledRules: ["SEC_HAR_CREDENTIAL_OR_COOKIE"],
+            },
+          },
+        }),
+      );
+      const resolved = resolveApiCollectionHarRuleOptions(partialCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.disabledRules).toContain("SEC_HAR_CREDENTIAL_OR_COOKIE");
     });
   });
 

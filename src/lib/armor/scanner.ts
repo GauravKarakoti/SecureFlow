@@ -34,6 +34,7 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runApiCollectionHarRules } from "@/lib/rules/api-collection-har-rules";
 import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
 import { runGraphqlSecurityRules } from "@/lib/rules/graphql-rules";
 import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
@@ -680,6 +681,11 @@ export class ArmorIQScanner {
     const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
     // Deterministic JWT misuse detection rules (#2134).
     const jwtFindings = runJwtSecurityRules(files, { repositoryId });
+    // Deterministic Postman collection, Postman env & HAR capture rules (#2836).
+    const apiArtifactFindings = runApiCollectionHarRules(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
     // Deterministic PII & privacy detectors (#2837).
     const piiFindings = runPiiSecurityRules(files, {
       repositoryId,
@@ -715,6 +721,7 @@ export class ArmorIQScanner {
       ...redosFindings,
       ...pathTraversalFindings,
       ...jwtFindings,
+      ...apiArtifactFindings,
       ...piiFindings,
       ...graphqlFindings,
       ...ciPipelineFindings,
@@ -1486,6 +1493,10 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  runApiCollectionHarRules,
+  API_COLLECTION_HAR_RULE_IDS,
+} from "@/lib/rules/api-collection-har-rules";
 export {
   runPiiSecurityRules,
   isValidLuhn,

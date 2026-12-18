@@ -71,6 +71,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runApiCollectionHarRules } from "@/lib/rules/api-collection-har-rules";
 import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
 import { runGraphqlSecurityRules } from "@/lib/rules/graphql-rules";
 import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
@@ -93,6 +94,7 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveApiCollectionHarRuleOptions,
   resolvePiiRuleOptions,
   resolveGraphqlRuleOptions,
   resolveCiPipelineRuleOptions,
@@ -1437,6 +1439,32 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic Postman & HAR credential rules are present (#2836)
+  const apiArtifactOptions = resolveApiCollectionHarRuleOptions(repositoryGateConfig);
+  const apiArtifactFindings = runApiCollectionHarRules(fileChanges, {
+    repositoryId,
+    enabled: apiArtifactOptions.enabled,
+    disabledRules: apiArtifactOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const af of apiArtifactFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === af.fileLocation && f.lineStart === af.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === af.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === af.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        af.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = af;
+    } else {
+      allFindings.push(af);
     }
   }
 

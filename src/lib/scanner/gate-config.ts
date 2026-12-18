@@ -319,6 +319,8 @@ export interface GateConfig {
   jwtRulesEnabled?: boolean;
   /** Maximum allowed JWT expiry duration in seconds (#2134). Default 86400 (24h). */
   jwtMaxExpirySeconds?: number;
+  /** Toggle deterministic API collection & HAR security rules (#2836). Default true. */
+  apiCollectionHarRulesEnabled?: boolean;
   /** Toggle deterministic PII & privacy detectors (#2837). Default true. */
   piiRulesEnabled?: boolean;
   /** Configurable severity for PII & privacy detectors (#2837). Default HIGH. */
@@ -458,6 +460,13 @@ export interface RulesConfig {
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
       };
+  apiCollectionHar?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   pii?:
     | boolean
     | {
@@ -580,6 +589,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         maxExpirySeconds?: number;
         maxExpiry?: string | number;
+      };
+  apiCollectionHar?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   pii?:
     | boolean
@@ -1602,6 +1618,30 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #2836: rules.apiCollectionHar / apiCollectionHarRules configuration
+  let apiCollectionHarRulesEnabled: boolean | undefined = undefined;
+  const rawApiCollectionHar =
+    root.apiCollectionHar ??
+    (root as Record<string, unknown>).apiCollectionHarRules ??
+    gateObj.apiCollectionHar ??
+    (gateObj as Record<string, unknown>).apiCollectionHarRules ??
+    rawRulesObj?.apiCollectionHar ??
+    (rawRulesObj as Record<string, unknown>)?.apiCollectionHarRules;
+  if (rawApiCollectionHar === false || gateObj.apiCollectionHarRulesEnabled === false) {
+    apiCollectionHarRulesEnabled = false;
+  } else if (rawApiCollectionHar === true) {
+    apiCollectionHarRulesEnabled = true;
+  } else if (
+    rawApiCollectionHar &&
+    typeof rawApiCollectionHar === "object" &&
+    !Array.isArray(rawApiCollectionHar)
+  ) {
+    const achObj = rawApiCollectionHar as Record<string, unknown>;
+    if (typeof achObj.enabled === "boolean") {
+      apiCollectionHarRulesEnabled = achObj.enabled;
+    }
+  }
+  
   // #2837: rules.pii / piiRules configuration
   let piiRulesEnabled: boolean | undefined = undefined;
   let piiSeverity: Severity | undefined = undefined;
@@ -1801,6 +1841,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectRules(rawRulesObj?.disabled);
   collectRules(rawRulesObj?.disabledRules);
 
+  if (
+    typeof rawApiCollectionHar === "object" &&
+    rawApiCollectionHar !== null &&
+    !Array.isArray(rawApiCollectionHar)
+  ) {
+    collectRules((rawApiCollectionHar as Record<string, unknown>).disabled);
+    collectRules((rawApiCollectionHar as Record<string, unknown>).disabledRules);
+  }
+  
   if (typeof rawPii === "object" && rawPii !== null && !Array.isArray(rawPii)) {
     collectRules((rawPii as Record<string, unknown>).disabled);
     collectRules((rawPii as Record<string, unknown>).disabledRules);
@@ -2261,6 +2310,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pathTraversalRulesEnabled !== undefined ? { pathTraversalRulesEnabled } : {}),
     ...(jwtRulesEnabled !== undefined ? { jwtRulesEnabled } : {}),
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
+    ...(apiCollectionHarRulesEnabled !== undefined ? { apiCollectionHarRulesEnabled } : {}),
     ...(piiRulesEnabled !== undefined ? { piiRulesEnabled } : {}),
     ...(piiSeverity !== undefined ? { piiSeverity } : {}),
     ...(graphqlRulesEnabled !== undefined ? { graphqlRulesEnabled } : {}),
@@ -2679,6 +2729,29 @@ export function resolveJwtRuleOptions(config?: GateConfig | null): {
     enabled: !isRuleDisabled,
     disabledRules: disabled,
     maxExpirySeconds,
+  };
+}
+
+/**
+ * Resolves options for deterministic Postman/HAR credential rules (#2836).
+ */
+export function resolveApiCollectionHarRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.apiCollectionHarRulesEnabled === false ||
+    disabled.includes("apiCollectionHar") ||
+    disabled.includes("api-collection-har") ||
+    disabled.includes("postman") ||
+    disabled.includes("har");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
   };
 }
 
