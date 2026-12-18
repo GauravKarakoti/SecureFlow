@@ -28,18 +28,6 @@
         "interactive": 4000
       }
     },
-    "/api/auth/signin": {
-      "name": "Sign-in & Authentication Page",
-      "minScores": {
-        "performance": 0.7,
-        "accessibility": 0.85,
-        "bestPractices": 0.85
-      },
-      "maxTimingsMs": {
-        "firstContentfulPaint": 2500,
-        "interactive": 4000
-      }
-    },
     "/dashboard": {
       "name": "Mission Control Dashboard",
       "minScores": {

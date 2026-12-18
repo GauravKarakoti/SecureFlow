@@ -73,7 +73,7 @@ jobs:
             echo "GITHUB_PRIVATE_KEY<<EOF"
             printf '-----BEGIN %s-----\n' 'PRIVATE KEY'
             echo "ci-build-placeholder-not-a-real-key"
-            printf -- '-----END %s-----\n' 'PRIVATE KEY'
+            printf '-----END %s-----\n' 'PRIVATE KEY'
             echo "EOF"
           } >> "$GITHUB_ENV"
 

@@ -27,6 +27,7 @@ export interface LighthousePageResult {
   scores: LighthouseCategoryScores;
   minScores: LighthouseCategoryScores;
   measured: boolean;
+  skipped?: boolean;
   passed: boolean;
   failures: string[];
 }
@@ -48,6 +49,7 @@ export interface EvaluateLighthouseOptions {
 export interface RunLighthouseSummaryOptions extends EvaluateLighthouseOptions {
   configPath?: string;
   manifestDir?: string;
+  lighthousercPath?: string;
 }
 
 /**
@@ -69,6 +71,37 @@ function normalizePathname(rawUrl: string): string {
     return urlObj.pathname.slice(0, -1);
   }
   return urlObj.pathname;
+}
+
+/**
+ * Derive required audited paths from `lighthouserc.json` so strict mode enforces every
+ * unauthenticated URL configured for `@lhci/cli collect`.
+ */
+export function loadRequiredPathsFromLighthouserc(
+  lighthousercPath: string = path.resolve(process.cwd(), "lighthouserc.json"),
+): string[] {
+  if (!fs.existsSync(lighthousercPath)) {
+    return ["/", "/login"];
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(lighthousercPath, "utf-8"));
+    const urls = parsed?.ci?.collect?.url;
+    if (Array.isArray(urls)) {
+      const paths = Array.from(
+        new Set(
+          urls
+            .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+            .map((u) => normalizePathname(u)),
+        ),
+      );
+      if (paths.length > 0) {
+        return paths;
+      }
+    }
+  } catch {
+    // Fall back cleanly if config cannot be read/parsed
+  }
+  return ["/", "/login"];
 }
 
 /**
@@ -124,7 +157,7 @@ export function evaluateLighthouseScores(
   options: EvaluateLighthouseOptions = {},
 ): LighthouseEvaluationSummary {
   const results: LighthousePageResult[] = [];
-  const requiredSet = new Set(options.requiredPaths ?? ["/"]);
+  const requiredSet = new Set(options.requiredPaths ?? ["/", "/login"]);
 
   for (const [pagePath, pageBudget] of Object.entries(budgetConfig.pages)) {
     const measuredScores = collectedScores[pagePath];
@@ -132,22 +165,36 @@ export function evaluateLighthouseScores(
     const min = pageBudget.minScores;
     const failures: string[] = [];
 
-    if (!measured && options.strict && requiredSet.has(pagePath)) {
+    if (!measured && options.strict) {
       const zeroScores: LighthouseCategoryScores = {
         performance: 0,
         accessibility: 0,
         bestPractices: 0,
       };
-      failures.push(`No Lighthouse measurement found in manifest for required route ${pagePath}`);
-      results.push({
-        path: pagePath,
-        name: pageBudget.name,
-        scores: zeroScores,
-        minScores: min,
-        measured: false,
-        passed: false,
-        failures,
-      });
+      if (requiredSet.has(pagePath)) {
+        failures.push(`No Lighthouse measurement found in manifest for required route ${pagePath}`);
+        results.push({
+          path: pagePath,
+          name: pageBudget.name,
+          scores: zeroScores,
+          minScores: min,
+          measured: false,
+          passed: false,
+          failures,
+        });
+      } else {
+        // Optional (e.g. auth-gated) uncollected routes must not report fabricated passing scores.
+        results.push({
+          path: pagePath,
+          name: pageBudget.name,
+          scores: zeroScores,
+          minScores: min,
+          measured: false,
+          skipped: true,
+          passed: true,
+          failures,
+        });
+      }
       continue;
     }
 
@@ -223,6 +270,11 @@ export function formatLighthouseMarkdownSummary(summary: LighthouseEvaluationSum
   lines.push("| :--- | :---: | :---: | :---: | :---: |");
 
   for (const r of summary.results) {
+    if (r.skipped) {
+      lines.push(`| **${r.name}** (\`${r.path}\`) | — | — | — | ⏭️ SKIP (not collected) |`);
+      continue;
+    }
+
     const perfCol = `${formatScoreBadge(r.scores.performance)} (${Math.round(r.minScores.performance * 100)})`;
     const a11yCol = `${formatScoreBadge(r.scores.accessibility)} (${Math.round(r.minScores.accessibility * 100)})`;
     const bpCol = `${formatScoreBadge(r.scores.bestPractices)} (${Math.round(r.minScores.bestPractices * 100)})`;
@@ -248,8 +300,10 @@ export function formatLighthouseMarkdownSummary(summary: LighthouseEvaluationSum
 }
 
 export function runLighthouseSummary(options: RunLighthouseSummaryOptions = {}): boolean {
-  const strict = options.strict ?? process.argv.includes("--strict");
+  const strict = options.strict ?? !process.argv.includes("--allow-simulated");
   const manifestDir = options.manifestDir ?? path.resolve(process.cwd(), ".lighthouseci");
+  const requiredPaths =
+    options.requiredPaths ?? loadRequiredPathsFromLighthouserc(options.lighthousercPath);
   console.log("🔍 Evaluating Lighthouse CI results against stored performance budgets...");
 
   try {
@@ -257,7 +311,7 @@ export function runLighthouseSummary(options: RunLighthouseSummaryOptions = {}):
     const collected = collectLighthouseScores(manifestDir, { strict });
     const summary = evaluateLighthouseScores(collected, budgetConfig, {
       strict,
-      requiredPaths: options.requiredPaths,
+      requiredPaths,
     });
     const md = formatLighthouseMarkdownSummary(summary);
 
