@@ -37,6 +37,7 @@ import {
   applyInlineSuppressions,
   type InlineDirective,
   type InlineSuppressionOptions,
+  type RejectedInlineSuppression,
   type SuppressionMatchResult,
 } from "./suppression.js";
 import {
@@ -101,6 +102,7 @@ export {
   applyInlineSuppressions,
   type InlineDirective,
   type InlineSuppressionOptions,
+  type RejectedInlineSuppression,
   type SuppressionMatchResult,
   DEFAULT_BASELINE_FILENAME,
   computeBaselineFingerprint,
@@ -421,6 +423,7 @@ export interface FileScanResult {
   path: string;
   violations: Violation[];
   suppressedViolations?: Violation[] | undefined;
+  rejectedSuppressions?: RejectedInlineSuppression[] | undefined;
   skipped?: string | undefined;
 }
 
@@ -594,7 +597,7 @@ export function scanFile(
     }
   }
 
-  const { activeViolations, suppressedViolations } = applyInlineSuppressions(
+  const { activeViolations, suppressedViolations, rejectedSuppressions } = applyInlineSuppressions(
     rawViolations,
     decodedText,
     options,
@@ -604,6 +607,7 @@ export function scanFile(
     path,
     violations: activeViolations,
     ...(suppressedViolations.length > 0 ? { suppressedViolations } : {}),
+    ...(rejectedSuppressions.length > 0 ? { rejectedSuppressions } : {}),
   };
 }
 
@@ -644,6 +648,14 @@ export function formatScanResults(
         ...(file.suppressedViolations
           ? { suppressedViolations: file.suppressedViolations.map(redact) }
           : {}),
+        ...(file.rejectedSuppressions
+          ? {
+              rejectedSuppressions: file.rejectedSuppressions.map((r) => ({
+                ...r,
+                reason: maskSecrets(r.reason),
+              })),
+            }
+          : {}),
       })),
       null,
       2,
@@ -667,6 +679,14 @@ export function formatScanResults(
           text += `   -> ${v.text}\n`;
           text += `   why: ${v.reason} passed to a console call\n`;
         }
+      }
+      for (const s of r.suppressedViolations ?? []) {
+        const reason = maskSecrets(s.suppression?.reason || "inline suppression");
+        const until = s.suppression?.expires ? ` (until ${s.suppression.expires})` : "";
+        text += `🔕 [SecureFlow] Suppressed ${s.ruleId || s.reason} in ${r.path}:${s.line} — reason: ${reason}${until}\n`;
+      }
+      for (const rej of r.rejectedSuppressions ?? []) {
+        text += `⚠️  [SecureFlow] Rejected inline suppression in ${r.path}:${rej.line} — ${maskSecrets(rej.reason)}\n`;
       }
     }
     return text;

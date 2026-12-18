@@ -1459,6 +1459,21 @@ Description:
       ? countFindingsBySeverity(normalizedViolations, allAiFindings)
       : countFindingsBySeverity(violationCount, allAiFindings);
     cliOutput.summary(formatSeverityCounts(counts));
+
+    const totalSuppressed = fileResults.reduce(
+      (sum, r) => sum + (r.suppressedViolations?.length ?? 0),
+      0,
+    );
+    const totalRejected = fileResults.reduce(
+      (sum, r) => sum + (r.rejectedSuppressions?.length ?? 0),
+      0,
+    );
+    if (totalSuppressed > 0) {
+      cliOutput.summary(`🔕 ${totalSuppressed} finding(s) suppressed via inline comment(s).`);
+    }
+    if (totalRejected > 0) {
+      console.warn(`⚠️  ${totalRejected} inline suppression comment(s) rejected or expired.`);
+    }
   }
 
   writeGithubStepSummary(filteredResults, filteredAiFindings, {

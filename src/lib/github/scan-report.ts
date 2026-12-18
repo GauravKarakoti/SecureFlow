@@ -172,14 +172,7 @@ export interface ScanReportSummaryInput {
 export interface PriorCriticalFindingLookupClient {
   finding?: {
     findMany?: (args: {
-      where: {
-        severity: "CRITICAL";
-        scanResult: {
-          pullRequest: {
-            githubId: bigint;
-          };
-        };
-      };
+      where: { severity: "CRITICAL"; scanResult: { pullRequest: { githubId: bigint } } };
       select: { fingerprint: true };
     }) => Promise<ReadonlyArray<{ fingerprint?: string | null }>>;
   };
@@ -204,9 +197,7 @@ export async function loadPreviouslyNotifiedCriticalFingerprints(
     where: {
       severity: "CRITICAL",
       scanResult: {
-        pullRequest: {
-          githubId: BigInt(pullRequestGithubId),
-        },
+        pullRequest: { githubId: BigInt(pullRequestGithubId) },
       },
     },
     select: { fingerprint: true },
@@ -321,12 +312,48 @@ export interface CleanScanCommentOptions {
   scanTime?: string | Date | null;
   previouslyDismissedCount?: number;
   ruleSuppressedCount?: number;
+  suppressedFindings?: readonly SuppressedFindingReport[];
+  rejectedSuppressions?: readonly RejectedSuppressionReport[];
   expiredIgnoreRules?: readonly ExpiredIgnoreRuleReport[];
   defaultSkippedCount?: number;
   coverageNotice?: string | null;
   unscannedFiles?: ReadonlyArray<{ filename: string; reason: string } | string>;
   excludedFiles?: readonly string[];
   commentFormat?: PrCommentFormat;
+}
+
+/**
+ * Formats active and rejected/expired inline suppression sections for PR comments (#2923).
+ */
+export function renderInlineSuppressionsSection(
+  suppressedFindings: readonly SuppressedFindingReport[] = [],
+  rejectedSuppressions: readonly RejectedSuppressionReport[] = [],
+): { summaryNotes: string; footerSections: string } {
+  let summaryNotes = "";
+  let footerSections = "";
+
+  if (suppressedFindings.length > 0) {
+    summaryNotes += `🔕 **${suppressedFindings.length}** finding(s) suppressed via inline directives.\n\n`;
+    footerSections += `### 🔕 Suppressed Findings (${suppressedFindings.length})\n\n`;
+    for (const s of suppressedFindings) {
+      const loc = s.line ? `${s.fileLocation}:${s.line}` : s.fileLocation;
+      const expiryText = s.expires ? ` (expires ${s.expires})` : "";
+      footerSections += `- ${severityBadge(s.severity)} | **${s.type}** in ${toCodeSpan(loc)} — reason: ${maskFindingText(s.reason)}${expiryText}\n`;
+    }
+    footerSections += `\n`;
+  }
+
+  if (rejectedSuppressions.length > 0) {
+    summaryNotes += `⚠️ **${rejectedSuppressions.length}** inline suppression directive(s) rejected or ignored.\n\n`;
+    footerSections += `### ⚠️ Rejected / Ignored Suppressions (${rejectedSuppressions.length})\n\n`;
+    for (const r of rejectedSuppressions) {
+      const loc = r.line ? `${r.fileLocation}:${r.line}` : r.fileLocation;
+      footerSections += `- Directive in ${toCodeSpan(loc)}: ${maskFindingText(r.reason)}\n`;
+    }
+    footerSections += `\n`;
+  }
+
+  return { summaryNotes, footerSections };
 }
 
 /**
@@ -429,13 +456,25 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
       ? `\n\n🔗 [View Full Report in Dashboard](${appUrl}/dashboard/findings)`
       : "";
 
+  const inlineSuppressed = options.suppressedFindings ?? [];
+  const inlineRejected = options.rejectedSuppressions ?? [];
+  const inlineSections = renderInlineSuppressionsSection(inlineSuppressed, inlineRejected);
+  const inlineCompactNote =
+    inlineSuppressed.length > 0 || inlineRejected.length > 0
+      ? `\n\n${inlineSections.summaryNotes.trimEnd()}`
+      : "";
+  const inlineFullNotice =
+    inlineSuppressed.length > 0 || inlineRejected.length > 0
+      ? `\n\n${inlineSections.summaryNotes}${inlineSections.footerSections.trimEnd()}`
+      : "";
+
   const body =
     `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n` +
     formatScanMetadata({ commitSha: options.commitSha, scanTime: options.scanTime }) +
     summaryLine +
     (format === "compact"
-      ? `${compactDashboardLink}${dismissedNotice}${ruleNotice}`
-      : `${unscannedSection}${excludedSection}${dismissedNotice}${ruleNotice}${expiredNotice}${defaultSkippedNotice}${
+      ? `${compactDashboardLink}${dismissedNotice}${ruleNotice}${inlineCompactNote}`
+      : `${unscannedSection}${excludedSection}${dismissedNotice}${ruleNotice}${inlineFullNotice}${expiredNotice}${defaultSkippedNotice}${
           options.coverageNotice ? `\n\n${options.coverageNotice}` : ""
         }`) +
     `\n\n${formatSeverityGuideFooter()}`;
@@ -656,6 +695,9 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
   if (input.suppressedFindings && input.suppressedFindings.length > 0) {
     conciseNotes.push(`${input.suppressedFindings.length} suppressed inline`);
   }
+  if (input.rejectedSuppressions && input.rejectedSuppressions.length > 0) {
+    conciseNotes.push(`${input.rejectedSuppressions.length} inline suppression(s) rejected`);
+  }
   if (input.unscannedFiles && input.unscannedFiles.length > 0) {
     conciseNotes.push(`${input.unscannedFiles.length} unscanned`);
   }
@@ -809,33 +851,10 @@ export function renderScanReportSummary({
 
   if (ownership) body += renderOwnershipSummary(findings, ownership);
 
-  if (suppressedFindings.length > 0) {
-    body += `🔕 **${suppressedFindings.length}** finding(s) suppressed via inline directives.\n\n`;
-  }
+  const inlineSections = renderInlineSuppressionsSection(suppressedFindings, rejectedSuppressions);
+  body += inlineSections.summaryNotes;
 
-  if (rejectedSuppressions.length > 0) {
-    body += `⚠️ **${rejectedSuppressions.length}** inline suppression directive(s) rejected or ignored.\n\n`;
-  }
-
-  let footer = "";
-  if (suppressedFindings.length > 0) {
-    footer += `### 🔕 Suppressed Findings (${suppressedFindings.length})\n\n`;
-    for (const s of suppressedFindings) {
-      const loc = s.line ? `${s.fileLocation}:${s.line}` : s.fileLocation;
-      const expiryText = s.expires ? ` (expires ${s.expires})` : "";
-      footer += `- ${severityBadge(s.severity)} | **${s.type}** in ${toCodeSpan(loc)} — reason: ${maskFindingText(s.reason)}${expiryText}\n`;
-    }
-    footer += `\n`;
-  }
-
-  if (rejectedSuppressions.length > 0) {
-    footer += `### ⚠️ Rejected / Ignored Suppressions (${rejectedSuppressions.length})\n\n`;
-    for (const r of rejectedSuppressions) {
-      const loc = r.line ? `${r.fileLocation}:${r.line}` : r.fileLocation;
-      footer += `- Directive in ${toCodeSpan(loc)}: ${maskFindingText(r.reason)}\n`;
-    }
-    footer += `\n`;
-  }
+  let footer = inlineSections.footerSections;
 
   if (expiredIgnoreRules.length > 0) {
     footer += `### ⚠️ Expired Ignore Rules (${expiredIgnoreRules.length})\n\n`;

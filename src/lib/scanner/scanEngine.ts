@@ -19,7 +19,16 @@ import prisma from "@/lib/prisma";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
-import { renderExcludedFilesSection } from "@/lib/github/scan-report";
+import {
+  renderExcludedFilesSection,
+  renderInlineSuppressionsSection,
+} from "@/lib/github/scan-report";
+import {
+  applyInlineSuppression,
+  buildInlineSuppressionAuditMetadata,
+  type SuppressedFinding as InlineSuppressedFinding,
+  type RejectedSuppression as InlineRejectedSuppression,
+} from "@/lib/armor/inline-suppression";
 import {
   upsertSecureFlowComment,
   SECUREFLOW_COMMENT_MARKER,
@@ -649,6 +658,8 @@ export async function processScanJob(
   };
   const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reported: false };
   let scanModelUsed: string | null = null;
+  const scannerInlineSuppressed: InlineSuppressedFinding[] = [];
+  const scannerInlineRejected: InlineRejectedSuppression[] = [];
 
   const cachedFindings = await getCachedScan(cacheKey);
   if (cachedFindings) {
@@ -879,6 +890,20 @@ export async function processScanJob(
 
             if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
               allSkippedFiles.push(...scanner.lastSkippedFiles);
+            }
+            const chunkSuppressed = (
+              scanner as {
+                lastSuppressionResult?: {
+                  suppressedFindings?: InlineSuppressedFinding[];
+                  rejectedSuppressions?: InlineRejectedSuppression[];
+                };
+              }
+            ).lastSuppressionResult;
+            if (chunkSuppressed?.suppressedFindings?.length) {
+              scannerInlineSuppressed.push(...chunkSuppressed.suppressedFindings);
+            }
+            if (chunkSuppressed?.rejectedSuppressions?.length) {
+              scannerInlineRejected.push(...chunkSuppressed.rejectedSuppressions);
             }
             const scannerExcluded = (scanner as { lastExcludedFiles?: string[] }).lastExcludedFiles;
             if (Array.isArray(scannerExcluded)) {
@@ -1835,7 +1860,24 @@ export async function processScanJob(
     (f) => !f.fingerprint || !suppressedFingerprints.has(f.fingerprint),
   );
 
-  let activeFindings = nonDismissedFindings;
+  // Evaluate inline comments (`secureflow-ignore ...`) across all remaining findings
+  // (covering deterministic rules merged after chunk scanning as well as cached findings) (#2923).
+  const inlineEval = applyInlineSuppression(nonDismissedFindings as any[], fileChanges);
+  const inlineSuppressedMap = new Map<string, InlineSuppressedFinding>();
+  for (const s of [...scannerInlineSuppressed, ...inlineEval.suppressedFindings]) {
+    const key = `${s.fileLocation}:${s.line ?? ""}:${s.type}:${s.reason}`;
+    if (!inlineSuppressedMap.has(key)) inlineSuppressedMap.set(key, s);
+  }
+  const inlineSuppressedFindings = Array.from(inlineSuppressedMap.values());
+
+  const inlineRejectedMap = new Map<string, InlineRejectedSuppression>();
+  for (const r of [...scannerInlineRejected, ...inlineEval.rejectedSuppressions]) {
+    const key = `${r.fileLocation}:${r.line ?? ""}:${r.findingType ?? ""}:${r.reason}`;
+    if (!inlineRejectedMap.has(key)) inlineRejectedMap.set(key, r);
+  }
+  const inlineRejectedSuppressions = Array.from(inlineRejectedMap.values());
+
+  let activeFindings = inlineEval.activeFindings as typeof nonDismissedFindings;
   let ruleSuppressedFindings: EnrichedScanFinding[] = [];
 
   try {
@@ -2097,6 +2139,8 @@ export async function processScanJob(
         excludedFilesList.length > 0 ||
         expiredRules.length > 0 ||
         ruleSuppressedFindings.length > 0 ||
+        inlineSuppressedFindings.length > 0 ||
+        inlineRejectedSuppressions.length > 0 ||
         analyzedFilesCount === 0 ||
         defaultSkippedCount > 0 ||
         yamlConfigErrors.length > 0 ||
@@ -2175,6 +2219,17 @@ export async function processScanJob(
 
         if (ruleSuppressedFindings.length > 0) {
           body += `🛡️ **${ruleSuppressedFindings.length}** finding(s) were suppressed by installation suppression rule(s).\n\n`;
+        }
+
+        const inlineSummarySections = renderInlineSuppressionsSection(
+          inlineSuppressedFindings,
+          inlineRejectedSuppressions,
+        );
+        if (inlineSummarySections.summaryNotes) {
+          body += inlineSummarySections.summaryNotes;
+        }
+        if (inlineSummarySections.footerSections) {
+          body += inlineSummarySections.footerSections;
         }
 
         // Post suggested changes as a single batched inline review when enabled (#2005, #2363).
@@ -2528,6 +2583,10 @@ export async function processScanJob(
                   ? "partial hunk cache hit"
                   : "fresh scan",
               cacheStats,
+              ...buildInlineSuppressionAuditMetadata({
+                suppressedFindings: inlineSuppressedFindings,
+                rejectedSuppressions: inlineRejectedSuppressions,
+              }),
             },
           }),
         });
