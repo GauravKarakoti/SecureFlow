@@ -187,6 +187,38 @@ export class MarkdownExporter implements Exporter {
     }
 
     lines.push("");
+
+    const suppressedRows = sortedFiles.flatMap((file) =>
+      (file.suppressedViolations ?? []).map((s) => ({ path: file.path, s })),
+    );
+    const rejectedRows = sortedFiles.flatMap((file) =>
+      (file.rejectedSuppressions ?? []).map((r) => ({ path: file.path, r })),
+    );
+
+    if (suppressedRows.length > 0) {
+      lines.push(`### Suppressed Findings (${suppressedRows.length})`);
+      lines.push("");
+      for (const { path, s } of suppressedRows) {
+        const until = s.suppression?.expires ? ` (until ${s.suppression.expires})` : "";
+        const reason = escapeMarkdownTable(maskSecrets(s.suppression?.reason || "suppressed"));
+        lines.push(
+          `- ${escapeMarkdownTable(`${path}:${s.line}`)} (${escapeMarkdownTable(s.ruleId || s.reason)}) — reason: ${reason}${until}`,
+        );
+      }
+      lines.push("");
+    }
+
+    if (rejectedRows.length > 0) {
+      lines.push(`### Rejected / Expired Suppressions (${rejectedRows.length})`);
+      lines.push("");
+      for (const { path, r } of rejectedRows) {
+        lines.push(
+          `- ${escapeMarkdownTable(`${path}:${r.line}`)} — ${escapeMarkdownTable(maskSecrets(r.reason))}`,
+        );
+      }
+      lines.push("");
+    }
+
     return lines.join("\n");
   }
 }

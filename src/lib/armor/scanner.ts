@@ -90,11 +90,14 @@ export { maskSecrets, maskFindingText } from "./secret-masking";
 import { maskFindingText } from "./secret-masking";
 export {
   applyInlineSuppression,
+  buildInlineSuppressionAuditMetadata,
+  extractDirectivesFromContent,
   extractDirectivesFromPatch,
   sanitizeSuppressionReason,
   type InlineDirective,
   type SuppressedFinding,
   type RejectedSuppression,
+  type RejectedSuppressionStatus,
   type InlineSuppressionResult,
 } from "./inline-suppression";
 import { applyInlineSuppression, type InlineSuppressionResult } from "./inline-suppression";

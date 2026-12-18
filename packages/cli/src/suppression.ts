@@ -1,22 +1,17 @@
 /**
- * Inline Comment Suppression Directive Engine for SecureFlow CLI (#2051)
+ * Inline Comment Suppression Directive Engine for SecureFlow CLI (#2051, #2923)
  *
  * Allows developers to suppress known false positives or intentional test fixtures
  * directly in source code using inline comment directives.
  *
- * Supported syntaxes:
+ * Supported syntaxes (same line or immediately preceding line):
  *   // secureflow-ignore: <reason>
  *   # secureflow-ignore: <reason>
  *   /* secureflow-ignore: <reason> * /
- *
- * Attributes:
- *   [expires=YYYY-MM-DD]
- *   [rule=<ruleId>]
- *
- * Examples:
- *   console.log(mockKey); // secureflow-ignore: intentional mock key in test fixture
- *   // secureflow-ignore[expires=2026-12-31]: legacy dev secret pending deprecation
- *   # secureflow-ignore[rule=SECUREFLOW-001]: local testing environment variable
+ *   // secureflow-ignore RULE_ID reason="..." until=YYYY-MM-DD
+ *   # secureflow-ignore RULE_ID reason="..." until=YYYY-MM-DD
+ *   // secureflow-ignore[expires=YYYY-MM-DD,rule=RULE_ID]: <reason>
+ *   // secureflow-ignore-next-line RULE_ID reason="..." until=YYYY-MM-DD
  */
 
 import type { Violation } from "./scanner.js";
@@ -34,6 +29,10 @@ export interface InlineDirective {
   expiresDate?: Date | undefined;
   /** Specific rule target (e.g. "SECUREFLOW-001") if specified */
   rule?: string | undefined;
+  /** Specific rule targets when multiple comma-separated IDs are supplied */
+  rules?: string[] | undefined;
+  /** Whether directive explicitly used `-next-line` (applies only to line + 1) */
+  isNextLine?: boolean | undefined;
   /** True if directive has an invalid format or expired date */
   isValid: boolean;
   /** If invalid, explanation of why directive was rejected */
@@ -53,13 +52,22 @@ export interface SuppressionMatchResult {
   rejectionReason?: string | undefined;
 }
 
+export interface RejectedInlineSuppression {
+  line: number;
+  reason: string;
+  rule?: string | undefined;
+  expires?: string | undefined;
+  status: "missing_reason" | "expired" | "invalid_expiry" | "invalid_syntax";
+}
+
 /**
- * Matches inline suppression directives across comments:
- * - Group 1: optional attribute bracket content e.g. [expires=2026-12-31,rule=SECUREFLOW-001]
- * - Group 2: optional justification reason following colon
+ * Matches inline suppression directives across comments (`//`, `#`, `/* ... * /`):
+ * - Group 1: opener (`//`, `#`, `/*`)
+ * - Group 2: optional `-next-line`
+ * - Group 3: optional attribute/reason tail
  */
 export const DIRECTIVE_REGEX =
-  /(?:^|\s)(?:\/\/|#|\/\*)\s*secureflow-ignore(?:\s*\[([^\]]*)\])?(?:\s*:\s*(.*?))?(?:\s*\*\/)?$/i;
+  /(?:^|\s)(\/\/|#|\/\*)\s*secureflow-ignore(-next-line)?(?=$|\s|\[|:|\*\/)([^\r\n]*)$/i;
 
 /**
  * Parse and validate a calendar date in YYYY-MM-DD format (UTC).
@@ -101,37 +109,139 @@ export function parseInlineDirective(
   const match = DIRECTIVE_REGEX.exec(lineText);
   if (!match) return null;
 
-  const bracketContent = match[1]?.trim();
-  const rawReason = match[2]?.trim() || "";
-  const hasReason = rawReason.length > 0;
+  const opener = match[1];
+  const isNextLine = Boolean(match[2]);
+  let remainder = match[3] ?? "";
+  if (opener === "/*") {
+    remainder = remainder.replace(/\s*\*\/\s*$/, "");
+  }
+  remainder = remainder.trim();
 
+  let rawReason = "";
+  let hasReason = false;
   let rawExpiry: string | undefined;
   let rule: string | undefined;
+  const rules: string[] = [];
+  let syntaxError: string | undefined;
 
-  if (bracketContent) {
-    const parts = bracketContent.split(/[,;]+/);
-    for (const part of parts) {
-      const eqIdx = part.indexOf("=");
-      if (eqIdx !== -1) {
-        const key = part.slice(0, eqIdx).trim().toLowerCase();
-        const val = part.slice(eqIdx + 1).trim();
-        if (key === "expires" && val) {
-          rawExpiry = val;
-        } else if (key === "rule" && val) {
-          rule = val;
+  const pushRuleTokens = (val: string) => {
+    for (const part of val.split(",")) {
+      const cleaned = part.trim();
+      if (cleaned) rules.push(cleaned);
+    }
+  };
+
+  if (remainder.startsWith("[")) {
+    const closeIdx = remainder.indexOf("]");
+    if (closeIdx === -1) {
+      syntaxError = "Malformed inline suppression directive: missing closing ']'";
+    } else {
+      const bracketContent = remainder.slice(1, closeIdx).trim();
+      remainder = remainder.slice(closeIdx + 1).trimStart();
+      if (bracketContent) {
+        for (const part of bracketContent.split(/[,;]+/)) {
+          const trimmedPart = part.trim();
+          if (!trimmedPart) continue;
+          const eqIdx = trimmedPart.indexOf("=");
+          if (eqIdx === -1) {
+            pushRuleTokens(trimmedPart);
+          } else {
+            const key = trimmedPart.slice(0, eqIdx).trim().toLowerCase();
+            const val = trimmedPart.slice(eqIdx + 1).trim();
+            if ((key === "expires" || key === "until") && val) {
+              rawExpiry = val;
+            } else if ((key === "rule" || key === "rules") && val) {
+              pushRuleTokens(val);
+            } else {
+              syntaxError = `Unknown suppression attribute "${key}"`;
+            }
+          }
         }
       }
     }
+  }
+
+  if (!syntaxError && remainder.startsWith(":")) {
+    rawReason = remainder.slice(1).trim();
+    hasReason = rawReason.length > 0;
+  } else if (!syntaxError && remainder.length > 0) {
+    let working = remainder;
+
+    const quotedReasonMatch = /\breason\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(working);
+    if (quotedReasonMatch) {
+      rawReason = (quotedReasonMatch[1] ?? quotedReasonMatch[2] ?? "").trim();
+      hasReason = rawReason.length > 0;
+      working =
+        working.slice(0, quotedReasonMatch.index) +
+        " " +
+        working.slice(quotedReasonMatch.index + quotedReasonMatch[0].length);
+    } else {
+      const bareReasonMatch = /\breason\s*=\s*([^\s]*)/i.exec(working);
+      if (bareReasonMatch) {
+        const val = bareReasonMatch[1] ?? "";
+        if (val.startsWith('"') || val.startsWith("'")) {
+          syntaxError = "Malformed inline suppression directive: unterminated reason quote";
+        } else {
+          rawReason = val.trim();
+          hasReason = rawReason.length > 0;
+        }
+        working =
+          working.slice(0, bareReasonMatch.index) +
+          " " +
+          working.slice(bareReasonMatch.index + bareReasonMatch[0].length);
+      }
+    }
+
+    const expiryMatch = /\b(?:until|expires)\s*=\s*([^\s]*)/i.exec(working);
+    if (expiryMatch) {
+      rawExpiry = (expiryMatch[1] ?? "").trim();
+      working =
+        working.slice(0, expiryMatch.index) +
+        " " +
+        working.slice(expiryMatch.index + expiryMatch[0].length);
+    }
+
+    if (!hasReason && !quotedReasonMatch) {
+      const colonIdx = working.indexOf(":");
+      if (colonIdx !== -1) {
+        rawReason = working.slice(colonIdx + 1).trim();
+        hasReason = rawReason.length > 0;
+        working = working.slice(0, colonIdx);
+      }
+    }
+
+    for (const token of working.trim().split(/\s+/)) {
+      if (!token) continue;
+      const eqIdx = token.indexOf("=");
+      if (eqIdx !== -1) {
+        const key = token.slice(0, eqIdx).trim().toLowerCase();
+        const val = token.slice(eqIdx + 1).trim();
+        if ((key === "rule" || key === "rules") && val) {
+          pushRuleTokens(val);
+        } else {
+          syntaxError = `Malformed inline suppression token "${token}"`;
+        }
+      } else {
+        pushRuleTokens(token);
+      }
+    }
+  }
+
+  if (rules.length > 0) {
+    rule = rules.join(",");
   }
 
   let isValid = true;
   let rejectionReason: string | undefined;
   let expiresDate: Date | undefined;
 
-  if (!hasReason) {
+  if (syntaxError) {
+    isValid = false;
+    rejectionReason = syntaxError;
+  } else if (!hasReason) {
     isValid = false;
     rejectionReason = "Missing required suppression justification reason";
-  } else if (rawExpiry) {
+  } else if (rawExpiry !== undefined) {
     const parsed = parseIsoDateUtc(rawExpiry);
     if (!parsed) {
       isValid = false;
@@ -152,6 +262,8 @@ export function parseInlineDirective(
     rawExpiry,
     expiresDate,
     rule,
+    ...(rules.length > 0 ? { rules } : {}),
+    ...(isNextLine ? { isNextLine: true } : {}),
     isValid,
     rejectionReason,
   };
@@ -182,11 +294,21 @@ export function parseAllDirectives(
 /**
  * Checks if a violation rule matches an optional directive rule filter.
  */
-function matchesRule(violationReason: string, directiveRule?: string): boolean {
-  if (!directiveRule) return true;
-  const target = directiveRule.toLowerCase().trim();
-  const actual = violationReason.toLowerCase().trim();
-  return actual.includes(target) || target.includes(actual);
+function matchesRule(violation: Violation, directive: InlineDirective): boolean {
+  const rules = directive.rules ?? (directive.rule ? [directive.rule] : []);
+  if (rules.length === 0) return true;
+
+  const candidates = [violation.ruleId, violation.reason]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .map((v) => v.toLowerCase().trim());
+
+  return rules.some((r) => {
+    const target = r.toLowerCase().trim();
+    if (!target || target === "*" || target === "all") return true;
+    return candidates.some(
+      (actual) => actual === target || actual.includes(target) || target.includes(actual),
+    );
+  });
 }
 
 /**
@@ -202,10 +324,10 @@ export function isViolationSuppressed(
     return { isSuppressed: false };
   }
 
-  // Check 1: Directive on the same line as the violation (trailing comment)
+  // Check 1: Directive on the same line as the violation (trailing comment, unless -next-line)
   const sameLineDirective = directivesByLine.get(violation.line);
-  if (sameLineDirective) {
-    if (matchesRule(violation.reason, sameLineDirective.rule)) {
+  if (sameLineDirective && !sameLineDirective.isNextLine) {
+    if (matchesRule(violation, sameLineDirective)) {
       if (!sameLineDirective.isValid) {
         return {
           isSuppressed: false,
@@ -224,7 +346,7 @@ export function isViolationSuppressed(
   if (violation.line > 1) {
     const prevLineDirective = directivesByLine.get(violation.line - 1);
     if (prevLineDirective) {
-      if (matchesRule(violation.reason, prevLineDirective.rule)) {
+      if (matchesRule(violation, prevLineDirective)) {
         if (!prevLineDirective.isValid) {
           return {
             isSuppressed: false,
@@ -243,25 +365,65 @@ export function isViolationSuppressed(
   return { isSuppressed: false };
 }
 
+function classifyRejectedStatus(directive: InlineDirective): RejectedInlineSuppression["status"] {
+  if (!directive.hasReason && !directive.rejectionReason?.startsWith("Malformed")) {
+    return "missing_reason";
+  }
+  if (directive.rejectionReason?.includes("expired on")) {
+    return "expired";
+  }
+  if (directive.rejectionReason?.includes("Malformed expiration date")) {
+    return "invalid_expiry";
+  }
+  return "invalid_syntax";
+}
+
 /**
  * Applies inline suppressions to a list of violations for a given file content.
- * Returns partitioned active and suppressed violations.
+ * Returns partitioned active, suppressed, and rejected/expired suppressions.
  */
 export function applyInlineSuppressions(
   violations: Violation[],
   content: string,
   options?: InlineSuppressionOptions,
-): { activeViolations: Violation[]; suppressedViolations: Violation[] } {
-  if (!violations || violations.length === 0) {
-    return { activeViolations: [], suppressedViolations: [] };
-  }
-
+): {
+  activeViolations: Violation[];
+  suppressedViolations: Violation[];
+  rejectedSuppressions: RejectedInlineSuppression[];
+} {
   if (options?.ignoreSuppressions) {
-    return { activeViolations: [...violations], suppressedViolations: [] };
+    return {
+      activeViolations: violations ? [...violations] : [],
+      suppressedViolations: [],
+      rejectedSuppressions: [],
+    };
   }
 
   const now = options?.now || new Date();
   const directives = parseAllDirectives(content, now);
+  const rejectedSuppressions: RejectedInlineSuppression[] = [];
+  const recordedInvalidLines = new Set<number>();
+
+  const recordRejection = (directive: InlineDirective) => {
+    if (recordedInvalidLines.has(directive.line)) return;
+    recordedInvalidLines.add(directive.line);
+    rejectedSuppressions.push({
+      line: directive.line,
+      reason: directive.rejectionReason || "Invalid inline suppression directive",
+      ...(directive.rule ? { rule: directive.rule } : {}),
+      ...(directive.rawExpiry ? { expires: directive.rawExpiry } : {}),
+      status: classifyRejectedStatus(directive),
+    });
+  };
+
+  if (!violations || violations.length === 0) {
+    for (const directive of directives.values()) {
+      if (!directive.isValid) {
+        recordRejection(directive);
+      }
+    }
+    return { activeViolations: [], suppressedViolations: [], rejectedSuppressions };
+  }
 
   const activeViolations: Violation[] = [];
   const suppressedViolations: Violation[] = [];
@@ -279,9 +441,18 @@ export function applyInlineSuppressions(
       };
       suppressedViolations.push(suppressed);
     } else {
+      if (match.directive && !match.directive.isValid) {
+        recordRejection(match.directive);
+      }
       activeViolations.push(violation);
     }
   }
 
-  return { activeViolations, suppressedViolations };
+  for (const directive of directives.values()) {
+    if (!directive.isValid) {
+      recordRejection(directive);
+    }
+  }
+
+  return { activeViolations, suppressedViolations, rejectedSuppressions };
 }

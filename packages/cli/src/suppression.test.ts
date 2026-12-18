@@ -6,7 +6,7 @@ import {
   isViolationSuppressed,
   applyInlineSuppressions,
 } from "./suppression.js";
-import { scanFile } from "./scanner.js";
+import { scanFile, formatScanResults } from "./scanner.js";
 import { generateSarifReport, validateSarifDocument } from "./sarif.js";
 
 describe("cli inline suppression directive engine (#2051)", () => {
@@ -205,6 +205,81 @@ console.log(secret_key); // secureflow-ignore: test fixture credentials
       const validation = validateSarifDocument(sarif);
       expect(validation.valid).toBe(true);
       expect(validation.errors).toHaveLength(0);
+    });
+  });
+
+  describe('RULE_ID reason="..." until=YYYY-MM-DD, Python/JS comments, rejected reporting & summaries (#2923)', () => {
+    const fixedNow = new Date("2026-12-18T12:00:00Z");
+
+    it('suppresses matching JS and Python violations using RULE_ID reason="..." until=YYYY-MM-DD on same or previous line', () => {
+      const jsCode = [
+        '// secureflow-ignore hardcoded-aws-key reason="Synthetic test fixture" until=2027-06-01',
+        `const awsKey = "${["AKIA", "1234567890ABCDEF"].join("")}";`,
+      ].join("\n");
+      const pyCode = [
+        '# secureflow-ignore hardcoded-aws-key reason="Pytest mock AWS ID" until=2027-06-01',
+        `AWS_ACCESS_KEY = "${["AKIA", "1234567890ABCDEF"].join("")}"`,
+        'print("secret_key=", secret_value) # secureflow-ignore console-secret-logging reason="Debug script" until=2027-06-01',
+      ].join("\n");
+
+      const jsResult = scanFile("src/fixture.js", jsCode, undefined, { now: fixedNow });
+      expect(jsResult.violations).toHaveLength(0);
+      expect(jsResult.suppressedViolations).toHaveLength(1);
+      expect(jsResult.suppressedViolations?.[0]?.suppression?.reason).toBe(
+        "Synthetic test fixture",
+      );
+      expect(jsResult.suppressedViolations?.[0]?.suppression?.expires).toBe("2027-06-01");
+      expect(jsResult.rejectedSuppressions).toBeUndefined();
+
+      const pyResult = scanFile("scripts/fixture.py", pyCode, undefined, { now: fixedNow });
+      expect(pyResult.violations).toHaveLength(0);
+      expect(pyResult.suppressedViolations?.length).toBeGreaterThanOrEqual(1);
+      expect(pyResult.rejectedSuppressions).toBeUndefined();
+    });
+
+    it("rejects missing reasons, expired until dates, and invalid syntax/dates while reporting all suppressions in summaries", () => {
+      const jsInvalid = [
+        "// secureflow-ignore hardcoded-aws-key until=2027-01-01",
+        `const k1 = "${["AKIA", "1234567890ABCDEF"].join("")}";`,
+        '// secureflow-ignore hardcoded-github-token reason="Expired waiver" until=2026-01-01',
+        `const k2 = "${["ghp_", "1234567890abcdefghij123456"].join("")}";`,
+        '// secureflow-ignore hardcoded-stripe-key reason="Bad date" until=2026-02-30',
+        `const k3 = "${["sk_live_", "1234567890abcdefghij123456"].join("")}";`,
+        '// secureflow-ignore console-secret-logging reason="unterminated',
+      ].join("\n");
+
+      const res = scanFile("src/bad.js", jsInvalid, undefined, { now: fixedNow });
+      // None of the three secrets are suppressed
+      expect(res.violations).toHaveLength(3);
+      expect(res.suppressedViolations).toBeUndefined();
+      expect(res.rejectedSuppressions).toHaveLength(4);
+      expect(res.rejectedSuppressions?.map((r) => r.status)).toEqual([
+        "missing_reason",
+        "expired",
+        "invalid_expiry",
+        "invalid_syntax",
+      ]);
+
+      const validJs = [
+        '// secureflow-ignore hardcoded-aws-key reason="Allowed fixture" until=2027-06-01',
+        `const awsCredential = "${["AKIA", "1234567890ABCDEF"].join("")}";`,
+      ].join("\n");
+      const validRes = scanFile("src/ok.js", validJs, undefined, { now: fixedNow });
+
+      const textSummary = formatScanResults([res, validRes], "text");
+      expect(textSummary).toContain("Rejected inline suppression in src/bad.js:1");
+      expect(textSummary).toContain("Suppression directive expired on 2026-01-01");
+      expect(textSummary).toContain(
+        "Suppressed hardcoded-aws-key in src/ok.js:2 — reason: Allowed fixture (until 2027-06-01)",
+      );
+
+      const mdSummary = formatScanResults([res, validRes], "markdown");
+      expect(mdSummary).toContain("### Suppressed Findings (1)");
+      expect(mdSummary).toContain("### Rejected / Expired Suppressions (4)");
+
+      const jsonSummary = JSON.parse(formatScanResults([res, validRes], "json"));
+      expect(jsonSummary[0].rejectedSuppressions).toHaveLength(4);
+      expect(jsonSummary[1].suppressedViolations).toHaveLength(1);
     });
   });
 });

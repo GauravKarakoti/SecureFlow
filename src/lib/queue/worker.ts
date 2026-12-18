@@ -42,6 +42,7 @@ import {
 import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/github/throttling";
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
+import { buildInlineSuppressionAuditMetadata } from "@/lib/armor/inline-suppression";
 import { processScanJob } from "@/lib/scanner/scanEngine";
 import { applyYamlBlockingSeverity, formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import {
@@ -1690,6 +1691,10 @@ export async function runPullRequestScan({
             deliveryId,
             findingsCount: activeFindings.length,
             suppressedCount: findings.length - activeFindings.length,
+            ...buildInlineSuppressionAuditMetadata({
+              suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings ?? [],
+              rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions ?? [],
+            }),
             reusedFromCache: scanResult.reusedFromCache ?? false,
             cacheHit: scanResult.reusedFromCache ?? false,
             cacheStatus: scanResult.reusedFromCache ? "reused from cache" : "fresh scan",
@@ -2086,6 +2091,8 @@ export async function runPullRequestScan({
         commentFormat: prCommentFormat,
         previouslyDismissedCount: suppressedFindings.length,
         ruleSuppressedCount: ruleSuppressedFindings.length,
+        suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
+        rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         defaultSkippedCount: scanResult.defaultSkippedCount,
         unscannedFiles: unscannedFilesList,
