@@ -934,9 +934,8 @@ export default function AuditLogTable({
 
       {/* Desktop Table (md and above) */}
       <div
-        className={`hidden md:block rounded-xl border border-foreground/10 overflow-x-auto transition-opacity ${
-          isLoading ? "opacity-60" : "opacity-100"
-        }`}
+        aria-busy={isLoading}
+        className="hidden md:block rounded-xl border border-foreground/10 overflow-x-auto"
       >
         <Table>
           <TableHeader className="bg-foreground/5">
@@ -1356,7 +1355,8 @@ export default function AuditLogTable({
 
       {/* Mobile Stacked Cards (below md) */}
       <div
-        className={`md:hidden space-y-3 transition-opacity ${isLoading ? "opacity-60" : "opacity-100"}`}
+        aria-busy={isLoading}
+        className="md:hidden space-y-3"
         data-testid="audit-log-cards"
       >
         {logs.length === 0 ? (

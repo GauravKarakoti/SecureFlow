@@ -104,7 +104,7 @@ export default async function PoliciesPage(props?: {
             >
               Rules Reference
             </a>
-            <Link href="/docs#severity-levels" className="text-primary hover:underline">
+            <Link href="/docs#severity-levels" className="text-primary underline underline-offset-4">
               Severity levels &amp; blocking guide
             </Link>
           </p>

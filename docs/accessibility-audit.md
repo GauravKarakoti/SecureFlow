@@ -63,3 +63,53 @@ All listed routes were audited in both **Light** and **Dark** themes after remed
   2. View findings, verify text severity, and trap/restore focus in Save View modal (`/dashboard/findings`)
   3. Toggle a policy switch (`/dashboard/policies`)
 - `@media (forced-colors: active)` focus indicator and interactive border checks.
+
+---
+
+## Issue #2797 – Localization & Accessibility Follow-up (December 2026)
+
+### Localization validation
+
+Ran `scripts/check-i18n-keys.ts --json` against all registered locale catalogs.
+
+| Locale | Keys | Result |
+|---|---:|---|
+| English (`en`) | 157 | Reference catalog |
+| Hindi (`hi`) | 157 | Passed |
+| Spanish (`es`) | 157 | Passed |
+
+No missing or extra keys, empty values, type mismatches, placeholder mismatches, or key-order mismatches were reported.
+
+Brazilian Portuguese (`pt-BR`) was evaluated but not added. The current application does not have an established Portuguese-language workflow requiring a new catalog. This can be revisited when Brazil-focused UI or reporting workflows are introduced.
+
+### Accessibility fixes
+
+The latest audit identified and addressed these issues:
+
+- Removed opacity-based fading from loading audit-log regions and added `aria-busy` to communicate their loading state without reducing text contrast.
+- Removed a conflicting accessible label from the command-palette button so its accessible name matches its visible text.
+- Made severity-guide links persistently underlined to distinguish them from surrounding text.
+- Disabled CWE and OWASP badge links within the findings accordion trigger to avoid nested interactive controls.
+- Improved CWE badge text contrast in light mode.
+- Darkened the dashboard PASS status text to meet the contrast requirement.
+
+### Latest automated verification
+
+Command:
+
+`npm run test:a11y -- --project=chromium --workers=1 --timeout=120000`
+
+**Result: 19 passed, 0 failed.**
+
+The Chromium run covered:
+
+- Six dashboard routes in light and dark themes.
+- Axe accessibility scans against WCAG 2.0 and 2.1 Level A/AA rules.
+- Skip-to-content keyboard navigation.
+- Chart accessible regions and data-table alternatives.
+- Sign-in keyboard accessibility.
+- Findings severity labels and Save View modal focus management.
+- Keyboard policy controls and dashboard navigation.
+- Forced-colors focus and border indicators.
+
+Mobile Safari and Pixel 5 projects were not run as part of this verification.

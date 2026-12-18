@@ -306,7 +306,6 @@ export function DashboardHeader({
           }}
           className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground bg-foreground/5 hover:bg-foreground/10 border border-border rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-[44px]"
           title={t("openCommandPalette")}
-          aria-label={t("openCommandPalette")}
         >
           <span className="text-[11px] font-mono">{t("searchCommands")}</span>
           <kbd
