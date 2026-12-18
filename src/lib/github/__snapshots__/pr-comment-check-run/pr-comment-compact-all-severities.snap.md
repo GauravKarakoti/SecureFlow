@@ -17,3 +17,5 @@ Scan time: `2026-12-01T12:00:00.000Z`
 **Top finding:** 🔴 CRITICAL — **Secret** in `src/config/stripe.ts` ([View Finding](/dashboard/findings/f-crit))
 
 🔗 [View Full Report in Dashboard](/dashboard/findings)
+
+📖 [Severity levels & PR blocking guide](https://secureflow-docs.netlify.app/severity-levels)

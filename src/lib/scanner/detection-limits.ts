@@ -21,8 +21,8 @@ export const SCAN_MODEL_FALLBACK_CATALOG: Readonly<Record<string, readonly strin
 export const DEFAULT_MODEL_UNAVAILABLE_COOLDOWN_MS = 5 * 60_000;
 const unavailableModelUntil = new Map<string, number>();
 
-/** Bump whenever the scanner LLM system or user prompt semantics change (#2368). */
-export const SCANNER_PROMPT_VERSION = "2026-12-02.1";
+/** Bump whenever the scanner LLM system or user prompt semantics change (#2368, #2725). */
+export const SCANNER_PROMPT_VERSION = "2026-12-15.1";
 
 const VALID_GROQ_MODEL_NAME =
   /^[a-z0-9](?:[a-z0-9._:-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._:-]*[a-z0-9])?)*$/i;
@@ -109,7 +109,10 @@ export const DEFAULT_DIFF_CHUNK_MAX_TOKENS = 8_000;
 export const DEFAULT_SCAN_CHUNK_CONCURRENCY = 3;
 export const MAX_SCAN_CHUNK_CONCURRENCY = 10;
 
-function parsePositiveInt(raw: string | undefined, fallback: number): number {
+function parsePositiveInt(raw: string | number | undefined, fallback: number): number {
+  if (typeof raw === "number") {
+    return Number.isInteger(raw) && raw > 0 ? raw : fallback;
+  }
   const n = Number(raw?.trim());
   return Number.isInteger(n) && n > 0 ? n : fallback;
 }
@@ -135,7 +138,7 @@ export function resolveDiffChunkMaxTokens(configured?: string): number {
   );
 }
 
-export function resolveScanChunkConcurrency(configured?: string): number {
+export function resolveScanChunkConcurrency(configured?: string | number): number {
   const parsed = parsePositiveInt(
     configured ?? process.env.SCAN_CHUNK_CONCURRENCY,
     DEFAULT_SCAN_CHUNK_CONCURRENCY,

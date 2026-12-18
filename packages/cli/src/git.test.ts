@@ -9,10 +9,13 @@ vi.mock("child_process", () => ({
 import {
   GitError,
   isGitRepository,
+  isShallowRepository,
   refExists,
+  resolveMergeBaseSince,
   getRepoRoot,
   getStagedFiles,
   getChangedFilesSince,
+  getDiffLineNumbersSince,
   readStagedContent,
   getCurrentBranch,
 } from "./git.js";
@@ -265,12 +268,14 @@ describe("packages/cli/src/git", () => {
   });
 
   describe("getChangedFilesSince", () => {
-    it("parses NUL-delimited list of changed files with --diff-filter=ACMR", () => {
+    it("resolves merge-base and parses NUL-delimited list of changed files with --diff-filter=ACMR", () => {
       // isGitRepository call
       execFileSyncMock.mockReturnValueOnce("true\n");
       // refExists call
       execFileSyncMock.mockReturnValueOnce("hash\n");
-      // git diff call
+      // git merge-base call
+      execFileSyncMock.mockReturnValueOnce("base-sha-123\n");
+      // git diff call against merge base
       execFileSyncMock.mockReturnValueOnce(
         "src/added.ts\u0000src/modified.ts\u0000src/renamed.ts\u0000",
       );
@@ -280,14 +285,20 @@ describe("packages/cli/src/git", () => {
       expect(files).toEqual(["src/added.ts", "src/modified.ts", "src/renamed.ts"]);
       expect(execFileSyncMock).toHaveBeenCalledWith(
         "git",
-        ["diff", "--name-only", "-z", "--diff-filter=ACMR", "origin/main"],
+        ["merge-base", "--", "origin/main", "HEAD"],
+        expect.any(Object),
+      );
+      expect(execFileSyncMock).toHaveBeenCalledWith(
+        "git",
+        ["diff", "--name-only", "-z", "--diff-filter=ACMR", "base-sha-123"],
         expect.any(Object),
       );
     });
 
-    it("returns empty array when no files have changed since ref", () => {
+    it("returns empty array when no files have changed since merge base", () => {
       execFileSyncMock.mockReturnValueOnce("true\n");
       execFileSyncMock.mockReturnValueOnce("hash\n");
+      execFileSyncMock.mockReturnValueOnce("base-sha\n");
       execFileSyncMock.mockReturnValueOnce("");
 
       const files = getChangedFilesSince("origin/main");
@@ -297,6 +308,7 @@ describe("packages/cli/src/git", () => {
     it("handles unicode and spaces in filenames", () => {
       execFileSyncMock.mockReturnValueOnce("true\n");
       execFileSyncMock.mockReturnValueOnce("hash\n");
+      execFileSyncMock.mockReturnValueOnce("base-sha\n");
       execFileSyncMock.mockReturnValueOnce("src/café.ts\u0000path with spaces/file.ts\u0000");
 
       const files = getChangedFilesSince("main");
@@ -320,15 +332,40 @@ describe("packages/cli/src/git", () => {
       execFileSyncMock.mockImplementationOnce(() => {
         throw new Error("fatal: Needed a single revision");
       });
+      // isShallowRepository -> false
+      execFileSyncMock.mockReturnValueOnce("false\n");
 
       expect(() => getChangedFilesSince("nonexistent-ref")).toThrowError(
         'Git reference "nonexistent-ref" does not exist.',
       );
     });
 
+    it("gives a shallow-clone error when merge-base history is missing (#2732)", () => {
+      execFileSyncMock.mockReturnValueOnce("true\n"); // isGitRepository
+      execFileSyncMock.mockReturnValueOnce("hash\n"); // refExists(ref)
+      execFileSyncMock.mockImplementationOnce(() => {
+        throw new Error("fatal: no merge base");
+      });
+      execFileSyncMock.mockReturnValueOnce("hash\n"); // refExists(HEAD)
+      execFileSyncMock.mockReturnValueOnce("true\n"); // isShallowRepository
+
+      expect(() => getChangedFilesSince("origin/main")).toThrowError(
+        /shallow clone.*history is missing/i,
+      );
+      expect(isShallowRepository).toBeTypeOf("function");
+    });
+
+    it("resolves added diff line numbers since merge base (#2732)", () => {
+      execFileSyncMock.mockReturnValueOnce("@@ -10,0 +11,2 @@\n+line11\n+line12\n");
+      const lines = getDiffLineNumbersSince("origin/main", "src/app.ts", undefined, "base-sha");
+      expect(lines).toEqual(new Set([11, 12]));
+      expect(resolveMergeBaseSince).toBeTypeOf("function");
+    });
+
     it("throws GitError when git diff fails inside a git repository", () => {
       execFileSyncMock.mockReturnValueOnce("true\n");
       execFileSyncMock.mockReturnValueOnce("hash\n");
+      execFileSyncMock.mockReturnValueOnce("base-sha\n");
       execFileSyncMock.mockImplementationOnce(() => {
         throw new Error("fatal: diff failed");
       });

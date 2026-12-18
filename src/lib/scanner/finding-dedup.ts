@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { resolveCwe } from "@/lib/cwe";
 import { severityRank } from "@/lib/severity";
 import type { EnrichedScanFinding } from "./scan-persistence";
+import { deduplicateCrossPassFindings } from "./cross-pass-dedup";
 
 export interface FindingDedupTelemetry {
   inputCount: number;
@@ -17,6 +18,8 @@ export interface DeduplicateFindingsResult<T extends EnrichedScanFinding> {
 
 export interface DeduplicateFindingsOptions {
   repositoryId?: string;
+  enableCrossPass?: boolean;
+  crossPassLineWindow?: number;
 }
 
 export function normalizeFindingPath(fileLocation: string | null | undefined): string {
@@ -163,12 +166,18 @@ export function deduplicateFindings<T extends EnrichedScanFinding>(
     }
   }
 
+  const finalFindings = options.enableCrossPass
+    ? deduplicateCrossPassFindings(deduped, {
+        lineWindow: options.crossPassLineWindow,
+      }).findings
+    : deduped;
+
   return {
-    findings: deduped,
+    findings: finalFindings,
     telemetry: {
       inputCount: findings.length,
-      outputCount: deduped.length,
-      collapsedCount: findings.length - deduped.length,
+      outputCount: finalFindings.length,
+      collapsedCount: findings.length - finalFindings.length,
       groupsMerged,
     },
   };

@@ -223,6 +223,7 @@ export interface GatePathRule {
 
 export interface ConfidenceConfig {
   minCommentConfidence?: ConfidenceLevel;
+  minBlockingConfidence?: ConfidenceLevel;
   minConfidence?: ConfidenceLevel;
   filterBlocking?: boolean;
 }
@@ -298,6 +299,8 @@ export interface GateConfig {
   skipAuthors?: string[];
   skipLabelEnabled?: boolean;
   skipLabels?: string[];
+  /** Post a PR comment when a scan finishes with zero findings (#2721). Defaults to true. */
+  commentOnClean?: boolean;
   disabledRules?: string[];
   iacRulesEnabled?: boolean;
   dependencyCveEnabled?: boolean;
@@ -320,19 +323,38 @@ export interface GateConfig {
   clientEnvRulesEnabled?: boolean;
   /** Configured client-exposed environment variable prefixes (#2840). */
   clientEnvPrefixes?: string[];
+  /** Toggle deterministic git submodule & gitlink security rules (#2846). Default true. */
+  submoduleRulesEnabled?: boolean;
+  /** Allowlisted submodule hosts (empty = require review on new/changed submodules) (#2846). */
+  submoduleAllowedHosts?: string[];
+  /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
+  ansibleServerlessRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
   postMergeScan?: boolean;
   postMerge?: boolean | { enabled?: boolean };
+  requestChangesOnCritical?: boolean;
   pullRequestReview?: {
     enabled?: boolean;
+    triggerOn?: "CRITICAL" | "BLOCKED";
     blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
     dismissOnPass?: boolean;
     blockedMessage?: string;
     passedMessage?: string;
   };
+  statusLabelsEnabled?: boolean;
+  statusLabels?:
+    | boolean
+    | {
+        enabled?: boolean;
+        labels?: {
+          blocked?: string;
+          warnings?: string;
+          clean?: string;
+        };
+      };
   presets?: string[] | Record<string, boolean>;
 }
 
@@ -555,6 +577,21 @@ export interface SecureFlowConfig {
   skipAuthors?: string[];
   skipLabelEnabled?: boolean;
   skipLabels?: string[];
+  commentOnClean?: boolean;
+  statusLabelsEnabled?: boolean;
+  statusLabels?:
+    | boolean
+    | {
+        enabled?: boolean;
+        blocked?: string;
+        warnings?: string;
+        clean?: string;
+        labels?: {
+          blocked?: string;
+          warnings?: string;
+          clean?: string;
+        };
+      };
   contextLines?: number;
   scanner?: {
     timeoutBudget?: number;
@@ -978,6 +1015,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  const rawMinBlockingConfidence =
+    rawConfidenceObj?.minBlockingConfidence ??
+    root.minBlockingConfidence ??
+    gateObj.minBlockingConfidence;
+
+  let minBlockingConfidence: ConfidenceLevel | undefined;
+  if (rawMinBlockingConfidence !== undefined) {
+    const parsedBlockingConf = parseConfidence(rawMinBlockingConfidence);
+    if (parsedBlockingConf !== null) {
+      minBlockingConfidence = parsedBlockingConf;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown minBlockingConfidence '${String(rawMinBlockingConfidence)}'; using default ${minCommentConfidence}.`,
+      );
+    }
+  }
+
   const rawFilterBlocking =
     rawConfidenceObj?.filterBlocking ??
     rawConfidenceObj?.filterBlockingByConfidence ??
@@ -1072,6 +1126,18 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     } else {
       console.warn(
         `[GateConfig] Unknown skipDrafts value '${String(rawSkipDrafts)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawCommentOnClean = root.commentOnClean ?? gateObj.commentOnClean;
+  let commentOnClean: boolean | undefined = undefined;
+  if (rawCommentOnClean !== undefined) {
+    if (typeof rawCommentOnClean === "boolean") {
+      commentOnClean = rawCommentOnClean;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown commentOnClean value '${String(rawCommentOnClean)}' (expected boolean); ignoring.`,
       );
     }
   }
@@ -1529,7 +1595,47 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectClientPrefixes(gateObj.clientEnvPrefixes);
   collectClientPrefixes((rawRulesObj as Record<string, unknown>)?.clientEnvPrefixes);
   const clientEnvPrefixes =
-    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined;
+    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined
+  
+  // #2846: rules.submodules / rules.submodule configuration
+  let submoduleRulesEnabled: boolean | undefined = undefined;
+  const submoduleAllowedHostsSet = new Set<string>();
+  const rawSubmodules = rawRulesObj?.submodules ?? rawRulesObj?.submodule;
+  if (typeof rawSubmodules === "boolean") {
+    submoduleRulesEnabled = rawSubmodules;
+  } else if (rawSubmodules && typeof rawSubmodules === "object" && !Array.isArray(rawSubmodules)) {
+    const subObj = rawSubmodules as Record<string, unknown>;
+    if (typeof subObj.enabled === "boolean") {
+      submoduleRulesEnabled = subObj.enabled;
+    }
+    const rawAllow = subObj.allowedHosts ?? subObj.allowHosts;
+    if (Array.isArray(rawAllow)) {
+      for (const item of rawAllow) {
+        if (typeof item === "string" && item.trim()) {
+          submoduleAllowedHostsSet.add(item.trim().toLowerCase());
+        }
+      }
+    }
+  }
+  const submoduleAllowedHosts =
+    submoduleAllowedHostsSet.size > 0 ? Array.from(submoduleAllowedHostsSet) : undefined;
+  
+  // #2848: rules.ansible / rules.serverless / rules.ansibleServerless configuration
+  let ansibleServerlessRulesEnabled: boolean | undefined = undefined;
+  const rawAnsibleServerless =
+    rawRulesObj?.ansibleServerless ?? rawRulesObj?.ansible ?? rawRulesObj?.serverless;
+  if (typeof rawAnsibleServerless === "boolean") {
+    ansibleServerlessRulesEnabled = rawAnsibleServerless;
+  } else if (
+    rawAnsibleServerless &&
+    typeof rawAnsibleServerless === "object" &&
+    !Array.isArray(rawAnsibleServerless)
+  ) {
+    const asObj = rawAnsibleServerless as Record<string, unknown>;
+    if (typeof asObj.enabled === "boolean") {
+      ansibleServerlessRulesEnabled = asObj.enabled;
+    }
+  }
 
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
@@ -1659,6 +1765,24 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     collectRules((rawClientEnv as Record<string, unknown>).disabled);
     collectRules((rawClientEnv as Record<string, unknown>).disabledRules);
   }
+  
+  if (
+    typeof rawSubmodules === "object" &&
+    rawSubmodules !== null &&
+    !Array.isArray(rawSubmodules)
+  ) {
+    collectRules((rawSubmodules as Record<string, unknown>).disabled);
+    collectRules((rawSubmodules as Record<string, unknown>).disabledRules);
+  }
+  
+  if (
+    typeof rawAnsibleServerless === "object" &&
+    rawAnsibleServerless !== null &&
+    !Array.isArray(rawAnsibleServerless)
+  ) {
+    collectRules((rawAnsibleServerless as Record<string, unknown>).disabled);
+    collectRules((rawAnsibleServerless as Record<string, unknown>).disabledRules);
+  }
 
   if (rawRulesObj) {
     for (const [key, val] of Object.entries(rawRulesObj)) {
@@ -1694,7 +1818,12 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         key !== "jwt" &&
         key !== "jwtRules" &&
         key !== "clientEnv" &&
-        key !== "clientEnvRules"
+        key !== "clientEnvRules" &&
+        key !== "submodule" &&
+        key !== "submodules" &&
+        key !== "ansible" &&
+        key !== "serverless" &&
+        key !== "ansibleServerless"
       ) {
         disabledRulesSet.add(key);
       }
@@ -1805,13 +1934,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
-  // #2095: parse pullRequestReview configuration
+  // #2095, #2728: parse pullRequestReview and requestChangesOnCritical configuration
+  const rawRequestChangesOnCritical =
+    root.requestChangesOnCritical ?? gateObj.requestChangesOnCritical;
+  const requestChangesOnCritical =
+    typeof rawRequestChangesOnCritical === "boolean" ? rawRequestChangesOnCritical : undefined;
+
   const rawReviewMode = root.pullRequestReview ?? gateObj.pullRequestReview;
   let pullRequestReview: GateConfig["pullRequestReview"] = undefined;
   if (rawReviewMode && typeof rawReviewMode === "object" && !Array.isArray(rawReviewMode)) {
     const rObj = rawReviewMode as Record<string, unknown>;
+    const rawTrigger =
+      typeof rObj.triggerOn === "string" ? rObj.triggerOn.trim().toUpperCase() : undefined;
     pullRequestReview = {
       ...(typeof rObj.enabled === "boolean" ? { enabled: rObj.enabled } : {}),
+      ...(rawTrigger === "CRITICAL" || rawTrigger === "BLOCKED"
+        ? { triggerOn: rawTrigger as "CRITICAL" | "BLOCKED" }
+        : {}),
       ...(rObj.blockedEvent === "COMMENT" || rObj.blockedEvent === "REQUEST_CHANGES"
         ? { blockedEvent: rObj.blockedEvent }
         : {}),
@@ -1822,6 +1961,73 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ...(typeof rObj.passedMessage === "string"
         ? { passedMessage: rObj.passedMessage.trim() }
         : {}),
+    };
+  } else if (requestChangesOnCritical !== undefined) {
+    pullRequestReview = {
+      enabled: requestChangesOnCritical,
+      triggerOn: "CRITICAL",
+      dismissOnPass: true,
+    };
+  }
+
+  // #2727: parse pull request status labels configuration (opt-in, off by default)
+  const rawStatusLabelsEnabled = root.statusLabelsEnabled ?? gateObj.statusLabelsEnabled;
+  let statusLabelsEnabled: boolean | undefined = undefined;
+  if (rawStatusLabelsEnabled !== undefined) {
+    if (typeof rawStatusLabelsEnabled === "boolean") {
+      statusLabelsEnabled = rawStatusLabelsEnabled;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown statusLabelsEnabled value '${String(rawStatusLabelsEnabled)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawStatusLabels = root.statusLabels ?? gateObj.statusLabels;
+  let statusLabels: GateConfig["statusLabels"] = undefined;
+  if (typeof rawStatusLabels === "boolean") {
+    statusLabels = rawStatusLabels;
+  } else if (
+    rawStatusLabels &&
+    typeof rawStatusLabels === "object" &&
+    !Array.isArray(rawStatusLabels)
+  ) {
+    const sObj = rawStatusLabels as Record<string, unknown>;
+    const rawNested =
+      sObj.labels && typeof sObj.labels === "object" && !Array.isArray(sObj.labels)
+        ? (sObj.labels as Record<string, unknown>)
+        : {};
+    const blockedName =
+      typeof rawNested.blocked === "string" && rawNested.blocked.trim()
+        ? rawNested.blocked.trim()
+        : typeof sObj.blocked === "string" && sObj.blocked.trim()
+          ? sObj.blocked.trim()
+          : undefined;
+    const warningsName =
+      typeof rawNested.warnings === "string" && rawNested.warnings.trim()
+        ? rawNested.warnings.trim()
+        : typeof sObj.warnings === "string" && sObj.warnings.trim()
+          ? sObj.warnings.trim()
+          : undefined;
+    const cleanName =
+      typeof rawNested.clean === "string" && rawNested.clean.trim()
+        ? rawNested.clean.trim()
+        : typeof sObj.clean === "string" && sObj.clean.trim()
+          ? sObj.clean.trim()
+          : undefined;
+
+    const labels =
+      blockedName || warningsName || cleanName
+        ? {
+            ...(blockedName ? { blocked: blockedName } : {}),
+            ...(warningsName ? { warnings: warningsName } : {}),
+            ...(cleanName ? { clean: cleanName } : {}),
+          }
+        : undefined;
+
+    statusLabels = {
+      ...(typeof sObj.enabled === "boolean" ? { enabled: sObj.enabled } : {}),
+      ...(labels ? { labels } : {}),
     };
   }
 
@@ -1872,6 +2078,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(paths.length > 0 ? { paths } : {}),
     ...(policyScopes.length > 0 ? { policyScopes } : {}),
     minCommentConfidence,
+    ...(minBlockingConfidence !== undefined ? { minBlockingConfidence } : {}),
     filterBlocking,
     ...(includeDefaults !== undefined ? { includeDefaults } : {}),
     ...(forceInclude.length > 0 ? { forceInclude } : {}),
@@ -1883,6 +2090,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(skipAuthors && skipAuthors.length > 0 ? { skipAuthors } : {}),
     ...(skipLabelEnabled !== undefined ? { skipLabelEnabled } : {}),
     ...(skipLabels && skipLabels.length > 0 ? { skipLabels } : {}),
+    ...(commentOnClean !== undefined ? { commentOnClean } : {}),
     ...(verifyCritical !== undefined
       ? { verifyCritical, verifyCriticalFindings: verifyCritical }
       : {}),
@@ -1907,11 +2115,17 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(jwtMaxExpirySeconds !== undefined ? { jwtMaxExpirySeconds } : {}),
     ...(clientEnvRulesEnabled !== undefined ? { clientEnvRulesEnabled } : {}),
     ...(clientEnvPrefixes && clientEnvPrefixes.length > 0 ? { clientEnvPrefixes } : {}),
+    ...(submoduleRulesEnabled !== undefined ? { submoduleRulesEnabled } : {}),
+    ...(submoduleAllowedHosts && submoduleAllowedHosts.length > 0 ? { submoduleAllowedHosts } : {}),
+    ...(ansibleServerlessRulesEnabled !== undefined ? { ansibleServerlessRulesEnabled } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
     ...(breakglass !== undefined ? { breakglass } : {}),
+    ...(requestChangesOnCritical !== undefined ? { requestChangesOnCritical } : {}),
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
+    ...(statusLabelsEnabled !== undefined ? { statusLabelsEnabled } : {}),
+    ...(statusLabels !== undefined ? { statusLabels } : {}),
     ...(override !== undefined ? { override } : {}),
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
@@ -1953,6 +2167,25 @@ export function resolveActivePresetIds(
     }
   }
   return normalizePresetIds(Array.from(active));
+}
+
+/**
+ * Resolves whether clean scans (zero findings) should create a PR summary comment (#2721).
+ * Defaults to true unless explicitly configured as false.
+ */
+export function resolveCommentOnClean(configured?: unknown): boolean {
+  if (configured && typeof configured === "object" && !Array.isArray(configured)) {
+    const obj = configured as Record<string, unknown>;
+    const gate =
+      obj.gate && typeof obj.gate === "object" && !Array.isArray(obj.gate)
+        ? (obj.gate as Record<string, unknown>)
+        : undefined;
+    const raw = obj.commentOnClean ?? gate?.commentOnClean;
+    if (typeof raw === "boolean") {
+      return raw;
+    }
+  }
+  return true;
 }
 
 /**
@@ -2330,6 +2563,50 @@ export function resolveClientEnvRuleOptions(config?: GateConfig | null): {
 }
 
 /**
+ * Resolves options for git submodule & gitlink security rules from `.secureflow.json` (#2846).
+ */
+export function resolveSubmoduleRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  allowedHosts: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [], allowedHosts: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isRuleDisabled =
+    config.submoduleRulesEnabled === false ||
+    disabled.includes("submodule") ||
+    disabled.includes("submodules");
+  return {
+    enabled: !isRuleDisabled,
+    disabledRules: disabled,
+    allowedHosts: config.submoduleAllowedHosts ?? [],
+  };
+}
+
+/**
+ * Resolves options for deterministic Ansible & Serverless security rules from `.secureflow.json` (#2848).
+ */
+export function resolveAnsibleServerlessRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  if (!config) {
+    return { enabled: true, disabledRules: [] };
+  }
+  const disabled = config.disabledRules ?? [];
+  const isDisabled =
+    config.ansibleServerlessRulesEnabled === false ||
+    disabled.includes("ansible-serverless") ||
+    disabled.includes("ansibleServerless");
+  return {
+    enabled: !isDisabled,
+    disabledRules: disabled,
+  };
+}
+
+/**
  * Resolves options for break-glass emergency override from repository gate configuration (#2094).
  */
 export function resolveBreakglassConfig(config?: GateConfig | null): BreakglassOverrideConfig & {
@@ -2352,25 +2629,83 @@ export function resolveBreakglassConfig(config?: GateConfig | null): BreakglassO
 }
 
 /**
- * Resolves options for pull request review mode from repository gate configuration (#2095).
+ * Resolves options for pull request review mode from repository gate configuration (#2095, #2728).
+ * Disabled by default unless explicitly opted in via `.secureflow.json` or repository settings.
  */
-export function resolvePullRequestReviewConfig(config?: GateConfig | null): {
+export function resolvePullRequestReviewConfig(
+  config?: GateConfig | null,
+  repoOverride?: { requestChangesOnCritical?: boolean | null } | null,
+): {
   enabled: boolean;
+  triggerOn?: "CRITICAL" | "BLOCKED";
   blockedEvent?: "REQUEST_CHANGES" | "COMMENT";
   dismissOnPass?: boolean;
   blockedMessage?: string;
   passedMessage?: string;
 } {
-  if (!config) {
+  const prReview = config?.pullRequestReview;
+  const repoEnabled = repoOverride?.requestChangesOnCritical === true;
+
+  if (prReview?.enabled === false) {
     return { enabled: false };
   }
-  const prReview = config.pullRequestReview;
+
+  const enabled =
+    prReview?.enabled === true || config?.requestChangesOnCritical === true || repoEnabled;
+  if (!enabled) {
+    return { enabled: false };
+  }
+
+  const triggerOn: "CRITICAL" | "BLOCKED" =
+    prReview?.triggerOn ??
+    (config?.requestChangesOnCritical === true || repoEnabled ? "CRITICAL" : "BLOCKED");
+
   return {
-    enabled: prReview?.enabled === true,
+    enabled: true,
+    triggerOn,
     blockedEvent: prReview?.blockedEvent,
     dismissOnPass: prReview?.dismissOnPass,
     blockedMessage: prReview?.blockedMessage,
     passedMessage: prReview?.passedMessage,
+  };
+}
+
+/**
+ * Resolves options for pull request status labels (#2727).
+ * Off by default unless explicitly enabled in `.secureflow.json` or repository settings.
+ */
+export function resolveStatusLabelsConfig(
+  config?: GateConfig | null,
+  repoOverride?: { statusLabelsEnabled?: boolean | null } | null,
+): {
+  enabled: boolean;
+  labels?: {
+    blocked?: string;
+    warnings?: string;
+    clean?: string;
+  };
+} {
+  const rawStatusLabels = config?.statusLabels;
+  const configExplicitEnabled =
+    typeof rawStatusLabels === "boolean"
+      ? rawStatusLabels
+      : typeof rawStatusLabels?.enabled === "boolean"
+        ? rawStatusLabels.enabled
+        : typeof config?.statusLabelsEnabled === "boolean"
+          ? config.statusLabelsEnabled
+          : undefined;
+
+  const enabled =
+    configExplicitEnabled !== undefined
+      ? configExplicitEnabled
+      : Boolean(repoOverride?.statusLabelsEnabled);
+
+  const labels =
+    rawStatusLabels && typeof rawStatusLabels === "object" ? rawStatusLabels.labels : undefined;
+
+  return {
+    enabled,
+    ...(labels ? { labels } : {}),
   };
 }
 

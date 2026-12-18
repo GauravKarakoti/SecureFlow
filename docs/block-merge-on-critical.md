@@ -34,3 +34,25 @@ If your repository uses GitHub Merge Queues:
 
 > The check name is fixed in `src/lib/scanner/check-run.ts` (`SCAN_CHECK_NAME`).
 > Renaming it would silently stop enforcement for repositories that required the old name.
+
+## Request Changes Review Mode (Opt-in, Off by Default)
+
+If your branch protection requires PR review approval before merging (or you want blocking visibility even when `SecureFlow Scan` is not yet configured as a required status check), you can enable **Request changes on CRITICAL findings** (`requestChangesOnCritical`).
+
+- **Off by default**: SecureFlow never submits `REQUEST_CHANGES` reviews unless explicitly enabled per repository.
+- **How to enable**:
+  1. Toggle **Request changes on CRITICAL findings (PR Review)** for the repository in `/dashboard/settings`, or
+  2. Set `requestChangesOnCritical: true` (or `gate.pullRequestReview`) in `.secureflow.json` on the repository's **base branch**:
+     ```json
+     {
+       "gate": {
+         "requestChangesOnCritical": true
+       }
+     }
+     ```
+- **Lifecycle (Create, Keep, Dismiss)**:
+  - **Create**: When one or more `CRITICAL` findings are detected and SecureFlow does not already have an active `CHANGES_REQUESTED` review on the PR, SecureFlow submits a `REQUEST_CHANGES` review marked with `<!-- secureflow-review-marker -->`.
+  - **Keep**: If a subsequent push still contains `CRITICAL` findings and SecureFlow already has an active `CHANGES_REQUESTED` review, SecureFlow keeps the existing review without posting duplicates.
+  - **Dismiss**: Once all `CRITICAL` findings are resolved, suppressed, or overridden, SecureFlow automatically dismisses **only its own earlier `CHANGES_REQUESTED` review** (matching the SecureFlow marker and app identity). Reviews created by human maintainers are never modified or dismissed, and SecureFlow never submits `APPROVE` reviews.
+- **Required GitHub App Permissions**:
+  - `pull_requests: write` (`Pull requests: Read & Write`) — required to list reviews, submit `REQUEST_CHANGES` reviews, and dismiss SecureFlow's own earlier review once findings are resolved (`GET /pulls/{number}/reviews`, `POST /pulls/{number}/reviews`, `PUT /pulls/{number}/reviews/{review_id}/dismissals`).
