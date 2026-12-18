@@ -77,7 +77,9 @@ export function CodeContextViewer({
       <div className="flex items-center justify-between px-4 py-2.5 bg-white/[0.03] border-b border-white/10 text-xs">
         <div className="flex items-center gap-2 font-mono text-muted-foreground truncate">
           <Terminal className="w-3.5 h-3.5 text-primary shrink-0" />
-          <span className="text-foreground/90 font-medium truncate">{fileName}</span>
+          <span dir="ltr" className="text-foreground/90 font-medium truncate">
+            {fileName}
+          </span>
           <span
             data-testid="code-viewer-language"
             className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-muted-foreground uppercase font-sans"
@@ -107,7 +109,7 @@ export function CodeContextViewer({
       </div>
 
       {/* Code Lines with Gutter and Highlighted Lines */}
-      <div className="p-2 overflow-x-auto font-mono text-xs leading-relaxed">
+      <div dir="ltr" className="p-2 overflow-x-auto font-mono text-xs leading-relaxed text-left">
         <table className="w-full border-collapse">
           <tbody>
             {rawLines.map((line, index) => {

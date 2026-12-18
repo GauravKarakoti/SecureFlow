@@ -254,7 +254,7 @@ export default async function ScanDetailPage({ params }: { params: Promise<{ id:
                     <Badge variant="outline" className="text-xs">
                       {f.type}
                     </Badge>
-                    <span className="font-mono text-xs text-foreground/90 font-medium">
+                    <span dir="ltr" className="font-mono text-xs text-foreground/90 font-medium">
                       {f.fileLocation}
                       {f.lineStart ? `:${f.lineStart}` : ""}
                     </span>

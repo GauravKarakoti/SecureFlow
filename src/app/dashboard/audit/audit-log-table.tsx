@@ -913,7 +913,7 @@ export default function AuditLogTable({
         {/* Search sits on its own row below the filters/date/export row. */}
         <div className="relative w-full lg:max-w-sm">
           <Search
-            className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
@@ -927,7 +927,7 @@ export default function AuditLogTable({
               setCursorDir(undefined);
               setPage(1);
             }}
-            className="pl-9 min-h-[44px]"
+            className="ps-9 min-h-[44px]"
           />
         </div>
       </div>
@@ -1090,14 +1090,19 @@ export default function AuditLogTable({
                                     )}
                                   </div>
                                   {Array.isArray(meta.findings) && meta.findings.length > 0 && (
-                                    <ul className="space-y-1 pl-4 list-disc text-muted-foreground">
+                                    <ul className="space-y-1 ps-4 list-disc text-muted-foreground">
                                       {meta.findings.slice(0, 5).map((f: any, idx: number) => (
                                         <li key={f.id || idx}>
                                           <span className="text-foreground font-semibold">
                                             {f.title}
                                           </span>{" "}
-                                          ({f.fileLocation}
-                                          {typeof f.lineStart === "number" ? `:${f.lineStart}` : ""}
+                                          (
+                                          <span dir="ltr" className="font-mono">
+                                            {f.fileLocation}
+                                            {typeof f.lineStart === "number"
+                                              ? `:${f.lineStart}`
+                                              : ""}
+                                          </span>
                                           )
                                         </li>
                                       ))}
