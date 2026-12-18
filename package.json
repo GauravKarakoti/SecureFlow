@@ -27,6 +27,7 @@
     "lint:docs-links:all": "node scripts/check-docs-links.mjs",
     "lint:ci-examples": "node scripts/lint-ci-examples.mjs",
     "lint:pr-title": "node scripts/validate-pr-title.mjs",
+    "lint:security-checklist": "node scripts/verify-pr-security-checklist.mjs",
     "verify:sarif": "tsx scripts/verify-sarif.ts",
     "typecheck": "tsc --noEmit",
     "test": "cross-env GROQ_API_KEY=test-key npx vitest run -u",
