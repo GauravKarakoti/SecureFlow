@@ -713,6 +713,15 @@ To verify local environment health (`.env`, database/Redis connectivity, and Git
 npx secureflow doctor
 ```
 
+#### Verify `secureflow-cli` NPM Provenance
+
+Official `secureflow-cli` packages on npm are published with **SLSA provenance attestations** via GitHub Actions OIDC (`id-token: write`). Verify package signatures and trace releases back to their source commit and workflow with:
+
+```bash
+npm audit signatures
+```
+
+See **[CLI Package Provenance & Verification](./docs/cli-provenance.md)** for raw Rekor/SLSA inspection commands and release policy details.
 > **Maintainers:** See the [CLI Publishing & Release Guide](./docs/cli-publishing.md) for npm, standalone binary, checksum, and Homebrew tap release workflows.
 
 ### 2. Threat Intelligence MCP Server (Cursor / Claude Desktop / Windsurf)
