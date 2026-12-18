@@ -149,11 +149,16 @@ export function parseInlineDirective(
             const key = trimmedPart.slice(0, eqIdx).trim().toLowerCase();
             const val = trimmedPart.slice(eqIdx + 1).trim();
             if ((key === "expires" || key === "until") && val) {
+              if (rawExpiry !== undefined) {
+                syntaxError = 'Duplicate "expires" attribute';
+                break;
+              }
               rawExpiry = val;
             } else if ((key === "rule" || key === "rules") && val) {
               pushRuleTokens(val);
             } else {
               syntaxError = `Unknown suppression attribute "${key}"`;
+              break;
             }
           }
         }
@@ -226,48 +231,6 @@ export function parseInlineDirective(
       }
     }
   }
-  
-  let bracketError: string | undefined;
-
-  if (bracketContent) {
-    const parts = bracketContent
-      .split(/[,;]+/)
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0);
-    for (const part of parts) {
-      const eqIdx = part.indexOf("=");
-      if (eqIdx === -1) {
-        bracketError = `Malformed suppression attribute "${part}" (expected key=value)`;
-        break;
-      }
-      const key = part.slice(0, eqIdx).trim().toLowerCase();
-      const val = part.slice(eqIdx + 1).trim();
-      if (key === "expires") {
-        if (!val) {
-          bracketError = 'Missing expiration date in "expires="';
-          break;
-        }
-        if (rawExpiry !== undefined) {
-          bracketError = 'Duplicate "expires" attribute';
-          break;
-        }
-        rawExpiry = val;
-      } else if (key === "rule") {
-        if (!val) {
-          bracketError = 'Missing rule filter in "rule="';
-          break;
-        }
-        if (rule !== undefined) {
-          bracketError = 'Duplicate "rule" attribute';
-          break;
-        }
-        rule = val;
-      } else {
-        bracketError = `Unknown suppression attribute "${key}"`;
-        break;
-      }
-    }
-  }
 
   if (rules.length > 0) {
     rule = rules.join(",");
@@ -283,9 +246,6 @@ export function parseInlineDirective(
   } else if (!hasReason) {
     isValid = false;
     rejectionReason = "Missing required suppression justification reason";
-  } else if (bracketError) {
-    isValid = false;
-    rejectionReason = bracketError;
   } else if (rawExpiry !== undefined) {
     const parsed = parseIsoDateUtc(rawExpiry);
     if (!parsed) {
@@ -408,32 +368,6 @@ export function isViolationSuppressed(
         };
       }
     }
-    return {
-      isSuppressed: true,
-      directive,
-    };
-  }
-  
-  const candidates = [directivesByLine.get(violation.line)];
-  if (violation.line > 1) {
-    candidates.push(directivesByLine.get(violation.line - 1));
-  }
-
-  for (const directive of candidates) {
-    if (!directive || !matchesRule(violation, directive.rule)) {
-      continue;
-    }
-    if (!directive.isValid) {
-      return {
-        isSuppressed: false,
-        directive,
-        rejectionReason: directive.rejectionReason,
-      };
-    }
-    return {
-      isSuppressed: true,
-      directive,
-    };
   }
 
   return { isSuppressed: false };

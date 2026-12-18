@@ -1,6 +1,6 @@
 {
   "name": "secureflow-cli",
-  "version": "3.33.0",
+  "version": "4.0.0",
   "description": "Pre-commit secret logging detector for secure development workflows",
   "main": "./dist/index.js",
   "bin": {
@@ -16,8 +16,7 @@
     }
   },
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "access": "public"
   },
   "repository": {
     "type": "git",
@@ -29,7 +28,7 @@
     "typecheck": "tsc --noEmit",
     "prepare": "npm run build",
     "prepublishOnly": "node scripts/check-publish-provenance.mjs",
-    "publish": "npm publish --access public --provenance",
+    "publish": "npm publish",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "vitest run src/e2e.test.ts",
