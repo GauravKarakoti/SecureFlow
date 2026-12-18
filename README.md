@@ -1080,6 +1080,7 @@ For more in-depth details about the architecture, developer API, and security pr
 - **[Operator Runbook](./docs/runbook.md)**: Operational troubleshooting guide for scan outages, webhook delivery failures, queue/Redis stalls, Groq rate limits, database pooling errors, and proxy configuration.
 - **[Webhook Load Testing](./docs/load-testing.md)**: Performance benchmarks and k6 load testing suite for webhook ingestion throughput and response latency.
 - **[Status Badge](./docs/status-badge.md)**: Embed a live SVG badge in your README showing the latest scan status.
+- **[Browser Extension & Publishing](./docs/browser-extension.md)**: Build, configure, and publish the Chrome & Firefox extension that shows PR verdicts and top findings directly on connected GitHub pull requests.
 
 ---
 

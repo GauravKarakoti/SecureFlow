@@ -10,6 +10,7 @@
   "workspaces": [
     "packages/cli",
     "packages/api-client",
+    "packages/browser-extension",
     "forge/SecureFlow"
   ],
   "scripts": {
