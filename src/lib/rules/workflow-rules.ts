@@ -184,7 +184,7 @@ export function checkPullRequestTargetCheckout(
     const trimmed = line.content.trim();
     if (trimmed.startsWith("#")) continue;
 
-    if (/^on\s*:\s*.*?\bpull_request_target\b/i.test(trimmed)) {
+    if (/^on\s*:/i.test(trimmed) && /\bpull_request_target\b/i.test(trimmed)) {
       hasPrTargetTrigger = true;
       break;
     }
@@ -219,9 +219,8 @@ export function checkPullRequestTargetCheckout(
 
     // Check ref or repository pointing to PR head
     const isHeadRef =
-      /(?:ref|repository)\s*:\s*.*?(?:\${{\s*)?(?:github\.event\.pull_request\.head|github\.head_ref)/i.test(
-        trimmed,
-      );
+      /(?:^|[\s,{])(?:ref|repository)\s*:/i.test(trimmed) &&
+      /(?:github\.event\.pull_request\.head|github\.head_ref)/i.test(trimmed);
 
     if (isHeadRef) {
       findings.push({

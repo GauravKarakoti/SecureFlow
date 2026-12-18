@@ -151,14 +151,14 @@ const REDIRECT_PARAM_NAMES = new Set([
 /** Visible validation / safety indicators */
 const VALIDATION_PATTERNS = [
   // Allowlist keywords & collection checks
-  /\b(?:ALLOWED|ALLOWED_HOSTS|ALLOWED_DOMAINS|ALLOWED_URLS|SAFE_URLS|ALLOWLIST|WHITELIST|allowlist|whitelist|trusted_domains|TRUSTED_HOSTS|SAFE_DOMAINS)\b/,
+    /\b(?:ALLOWED|ALLOWED_HOSTS|ALLOWED_DOMAINS|ALLOWED_URLS|SAFE_URLS|ALLOWLIST|WHITELIST|allowlist|whitelist|trusted_domains|TRUSTED_HOSTS|SAFE_DOMAINS)\b/,
   /\.(?:includes|has|contains|containsKey)\s*\(/,
   /\bin\s+(?:ALLOWED|allowlist|whitelist|trusted|allowed_hosts|allowed_urls|SAFE_URLS)/i,
   /\ballowed\w*\s*\[/i,
   /\bslices\s*\.\s*Contains\s*\(/,
   // Relative path validation (JS, Python, Java, Go)
-  /\.startsWith\s*\(\s*["']\/["']\s*\)\s*&&\s*!\s*.*\.startsWith\s*\(\s*["']\/\/["']\s*\)/,
-  /\.startswith\s*\(\s*["']\/["']\s*\)\s+and\s+not\s+.*\.startswith\s*\(\s*["']\/\/["']\s*\)/,
+  /\.startsWith\s*\(\s*["']\/["']\s*\)\s*&&\s*![^;\n]*\.startsWith\s*\(\s*["']\/\/["']\s*\)/,
+  /\.startswith\s*\(\s*["']\/["']\s*\)\s+and\s+not\b[^;\n]*\.startswith\s*\(\s*["']\/\/["']\s*\)/,
   /\.startsWith\s*\(\s*["']\/["']\s*\)/,
   /\.startswith\s*\(\s*["']\/["']\s*\)/,
   /\bstrings\s*\.\s*HasPrefix\s*\([^,]+,\s*["']\/["']\s*\)\s*&&\s*!\s*strings\s*\.\s*HasPrefix\s*\([^,]+,\s*["']\/\/["']\s*\)/,
@@ -221,6 +221,13 @@ function isConstantOrSafeLiteral(arg: string, stackLang: FrameworkStackLanguage)
   }
 
   // Safe JS template string starting with a fixed single slash path: `/users/${id}`
+  if (!isPython && trimmed.startsWith("`") && trimmed.endsWith("`")) {
+    const inner = trimmed.slice(1, -1).replace(/\$\{[^}]+\}/g, "x");
+    if (/^\/[a-zA-Z0-9_\-\/]+$/.test(inner)) {
+      return true;
+    }
+  }
+  
   if (stackLang === "js" && trimmed.startsWith("`")) {
     if (/^`\/[a-zA-Z0-9_\-\/]+(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/]*)*`$/.test(trimmed)) {
       return true;
@@ -228,6 +235,17 @@ function isConstantOrSafeLiteral(arg: string, stackLang: FrameworkStackLanguage)
   }
 
   // Safe Python f-string starting with fixed single slash path: f"/users/{id}"
+  if (
+    isPython &&
+    ((trimmed.startsWith('f"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("f'") && trimmed.endsWith("'")))
+  ) {
+    const inner = trimmed.slice(2, -1).replace(/\{[^}]+\}/g, "x");
+    if (/^\/[a-zA-Z0-9_\-\/]+$/.test(inner)) {
+      return true;
+    }
+  }
+  
   if (stackLang === "python" && (trimmed.startsWith('f"') || trimmed.startsWith("f'"))) {
     if (/^f["']\/[a-zA-Z0-9_\-\/]+(?:\{[^}]+\}[a-zA-Z0-9_\-\/]*)*["']$/.test(trimmed)) {
       return true;

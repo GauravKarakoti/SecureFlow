@@ -65,6 +65,9 @@ jobs:
       - name: Run Linter
         run: npm run lint
 
+      - name: Enforce Safe Rule Regexes (ReDoS Linter)
+        run: npm run lint:regex
+        
       - name: Verify Node.js Version Consistency
         run: npm run verify:node-versions
 

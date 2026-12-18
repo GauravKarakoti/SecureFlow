@@ -240,6 +240,17 @@ function isConstantOrSafeOrigin(arg: string, stackLang: FrameworkStackLanguage):
   }
 
   // Safe JS template string starting with fixed scheme and hostname: `https://api.github.com/${path}`
+  if (!isPython && trimmed.startsWith("`") && trimmed.endsWith("`")) {
+    const inner = trimmed.slice(1, -1).replace(/\$\{[^}]+\}/g, "x");
+    if (/^https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {
+      return true;
+    }
+    // Also relative constant path: `/api/v1/${endpoint}`
+    if (/^\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {
+      return true;
+    }
+  }
+  
   if (stackLang === "js" && trimmed.startsWith("`") && trimmed.endsWith("`")) {
     if (
       /^`https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*`$/.test(
@@ -249,12 +260,26 @@ function isConstantOrSafeOrigin(arg: string, stackLang: FrameworkStackLanguage):
       return true;
     }
     // Also relative constant path: `/api/v1/${endpoint}`
-    if (/^`\/[a-zA-Z0-9_\-\/\.]*(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*`$/.test(trimmed)) {
+    if (/^\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {
       return true;
     }
   }
 
   // Safe Python f-string starting with fixed scheme and hostname: f"https://api.github.com/{path}"
+  if (
+    isPython &&
+    ((trimmed.startsWith('f"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("f'") && trimmed.endsWith("'")))
+  ) {
+    const inner = trimmed.slice(2, -1).replace(/\{[^}]+\}/g, "x");
+    if (/^https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {
+      return true;
+    }
+    if (/^\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {
+      return true;
+    }
+  }
+  
   if (stackLang === "python" && (trimmed.startsWith('f"') || trimmed.startsWith("f'"))) {
     if (
       /^f["']https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*(?:\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*["']$/.test(
@@ -263,7 +288,7 @@ function isConstantOrSafeOrigin(arg: string, stackLang: FrameworkStackLanguage):
     ) {
       return true;
     }
-    if (/^f["']\/[a-zA-Z0-9_\-\/\.]*(?:\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*["']$/.test(trimmed)) {
+    if (/^\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {
       return true;
     }
   }

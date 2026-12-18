@@ -71,6 +71,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runSingleRuleWithGuard, type GuardedRuleSkipReport } from "@/lib/rules/rule-guard";
 import { inspectNotebooks } from "@/lib/rules/notebook-rules";
 import { runApiCollectionHarRules } from "@/lib/rules/api-collection-har-rules";
 import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
@@ -82,6 +83,7 @@ import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules"
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import {
+  resolveRuleTimeoutMs,
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
   resolveUnicodeRuleOptions,
@@ -795,6 +797,7 @@ export async function processScanJob(
               repositoryGateConfig.requestTimeout !== undefined ||
               repositoryGateConfig.requestTimeoutSeconds !== undefined ||
               repositoryGateConfig.contextLines !== undefined ||
+              repositoryGateConfig.ruleTimeoutMs !== undefined;
               repositoryGateConfig.dedupProximityLines !== undefined;
 
             const remainingBudgetMs = Math.max(0, timeoutBudgetMs - (Date.now() - scanStartedAt));
@@ -802,6 +805,8 @@ export async function processScanJob(
               timeoutBudgetMs: remainingBudgetMs,
               requestTimeoutMs,
               contextLines: repositoryGateConfig.contextLines,
+              ...(repositoryGateConfig.ruleTimeoutMs !== undefined
+                ? { ruleTimeoutMs: repositoryGateConfig.ruleTimeoutMs }
               ...(repositoryGateConfig.dedupProximityLines !== undefined
                 ? { dedupProximityLines: repositoryGateConfig.dedupProximityLines }
                 : {}),
@@ -986,8 +991,29 @@ export async function processScanJob(
 
   allAnalyzedFiles = Array.from(new Set(allAnalyzedFiles));
 
+  const ruleBudgetMs = resolveRuleTimeoutMs(repositoryGateConfig);
+  const skippedRules: GuardedRuleSkipReport[] = [...(scanner.lastSkippedRules ?? [])];
+  const runGuardedRule = async <T>(
+    ruleName: string,
+    fn: () => T[] | Promise<T[]>,
+  ): Promise<T[]> => {
+    const outcome = await runSingleRuleWithGuard({ ruleName, run: fn }, ruleBudgetMs);
+    if (outcome.skipped) {
+      skippedRules.push(outcome.skipped);
+      log.warn(`[ScanEngine] ${outcome.skipped.detail}`, {
+        ruleName: outcome.skipped.ruleName,
+        reason: outcome.skipped.reason,
+        elapsedMs: outcome.skipped.elapsedMs,
+        budgetMs: outcome.skipped.budgetMs,
+      });
+    }
+    return outcome.findings;
+  };
+
   // Ensure deterministic dependency security checks are present (#2003)
-  const dependencyRuleFindings = runDependencySecurityRules(fileChanges, { repositoryId });
+  const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
+    runDependencySecurityRules(fileChanges, { repositoryId }),
+  );
   for (const df of dependencyRuleFindings) {
     const alreadyExists = allFindings.some(
       (f) =>
@@ -1001,7 +1027,9 @@ export async function processScanJob(
   }
 
   // Ensure deterministic workflow security rules are present (#2002)
-  const workflowRuleFindings = runWorkflowSecurityRules(fileChanges, { repositoryId });
+  const workflowRuleFindings = await runGuardedRule("workflow-rules", () =>
+    runWorkflowSecurityRules(fileChanges, { repositoryId }),
+  );
   for (const wf of workflowRuleFindings) {
     const alreadyExists = allFindings.some(
       (f) =>
@@ -1016,12 +1044,14 @@ export async function processScanJob(
 
   // Ensure deterministic IaC security rules are present (#2004, #2160)
   const iacOptions = resolveIacRuleOptions(repositoryGateConfig);
-  const iacRuleFindings = runIacSecurityRules(fileChanges, {
-    repositoryId,
-    enabled: iacOptions.enabled,
-    disabledRules: iacOptions.disabledRules,
-    exceptions: iacOptions.exceptions,
-  });
+  const iacRuleFindings = await runGuardedRule("iac-rules", () =>
+    runIacSecurityRules(fileChanges, {
+      repositoryId,
+      enabled: iacOptions.enabled,
+      disabledRules: iacOptions.disabledRules,
+      exceptions: iacOptions.exceptions,
+    }),
+  );
   for (const iac of iacRuleFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1044,15 +1074,17 @@ export async function processScanJob(
 
   // Ensure deterministic License compliance rules are present (#2093)
   const licenseOptions = resolveLicenseRuleOptions(repositoryGateConfig);
-  const licenseRuleFindings = runLicenseSecurityRules(fileChanges, {
-    repositoryId,
-    enabled: licenseOptions.enabled,
-    disabledRules: licenseOptions.disabledRules,
-    allowList: licenseOptions.allowList,
-    denyList: licenseOptions.denyList,
-    reportUnknown: licenseOptions.reportUnknown,
-    packageLicenseOverrides: licenseOptions.packageLicenseOverrides,
-  });
+  const licenseRuleFindings = await runGuardedRule("license-rules", () =>
+    runLicenseSecurityRules(fileChanges, {
+      repositoryId,
+      enabled: licenseOptions.enabled,
+      disabledRules: licenseOptions.disabledRules,
+      allowList: licenseOptions.allowList,
+      denyList: licenseOptions.denyList,
+      reportUnknown: licenseOptions.reportUnknown,
+      packageLicenseOverrides: licenseOptions.packageLicenseOverrides,
+    }),
+  );
   for (const lic of licenseRuleFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1075,11 +1107,13 @@ export async function processScanJob(
 
   // Ensure deterministic dangerous pattern security rules are present (#2088)
   const patternOptions = resolvePatternRuleOptions(repositoryGateConfig);
-  const patternRuleFindings = runPatternSecurityRules(fileChanges, {
-    repositoryId,
-    enabled: patternOptions.enabled,
-    disabledRules: patternOptions.disabledRules,
-  });
+  const patternRuleFindings = await runGuardedRule("pattern-rules", () =>
+    runPatternSecurityRules(fileChanges, {
+      repositoryId,
+      enabled: patternOptions.enabled,
+      disabledRules: patternOptions.disabledRules,
+    }),
+  );
   for (const pat of patternRuleFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1102,12 +1136,14 @@ export async function processScanJob(
 
   // Ensure deterministic hidden Unicode / Trojan Source rules are present (#2089)
   const unicodeOptions = resolveUnicodeRuleOptions(repositoryGateConfig);
-  const unicodeRuleFindings = runUnicodeSecurityRules(fileChanges, {
-    repositoryId,
-    enabled: unicodeOptions.enabled,
-    disabledRules: unicodeOptions.disabledRules,
-    allowPatterns: unicodeOptions.allowPatterns,
-  });
+  const unicodeRuleFindings = await runGuardedRule("unicode-rules", () =>
+    runUnicodeSecurityRules(fileChanges, {
+      repositoryId,
+      enabled: unicodeOptions.enabled,
+      disabledRules: unicodeOptions.disabledRules,
+      allowPatterns: unicodeOptions.allowPatterns,
+    }),
+  );
   for (const uni of unicodeRuleFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1129,7 +1165,9 @@ export async function processScanJob(
   }
 
   // Ensure obfuscation detection rules are present (#2090)
-  const obfuscationFindings = runObfuscationSecurityRules(fileChanges, { repositoryId });
+  const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
+    runObfuscationSecurityRules(fileChanges, { repositoryId }),
+  );
   for (const obf of obfuscationFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1149,7 +1187,9 @@ export async function processScanJob(
   }
 
   // Ensure outbound-destination detection rules are present (#2091)
-  const outboundFindings = runOutboundSecurityRules(fileChanges, { repositoryId });
+  const outboundFindings = await runGuardedRule("outbound-rules", () =>
+    runOutboundSecurityRules(fileChanges, { repositoryId }),
+  );
   for (const out of outboundFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1169,7 +1209,9 @@ export async function processScanJob(
   }
 
   // Ensure sensitive filename detection rules are present (#2092)
-  const sensitiveFileFindings = runSensitiveFileRules(fileChanges, { repositoryId });
+  const sensitiveFileFindings = await runGuardedRule("sensitive-file-rules", () =>
+    runSensitiveFileRules(fileChanges, { repositoryId }),
+  );
   for (const sf of sensitiveFileFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1190,11 +1232,13 @@ export async function processScanJob(
 
   // Ensure deterministic SSRF detection rules are present (#2162)
   const ssrfOptions = resolveSsrfRuleOptions(repositoryGateConfig);
-  const ssrfFindings = runSsrfSecurityRules(fileChanges, {
-    repositoryId,
-    enabled: ssrfOptions.enabled,
-    disabledRules: ssrfOptions.disabledRules,
-  });
+  const ssrfFindings = await runGuardedRule("ssrf-rules", () =>
+    runSsrfSecurityRules(fileChanges, {
+      repositoryId,
+      enabled: ssrfOptions.enabled,
+      disabledRules: ssrfOptions.disabledRules,
+    }),
+  );
   for (const ssrf of ssrfFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1215,11 +1259,13 @@ export async function processScanJob(
 
   // Ensure deterministic Open Redirect detection rules are present (#2161)
   const openRedirectOptions = resolveOpenRedirectRuleOptions(repositoryGateConfig);
-  const openRedirectFindings = runOpenRedirectRules(fileChanges, {
-    repositoryId,
-    enabled: openRedirectOptions.enabled,
-    disabledRules: openRedirectOptions.disabledRules,
-  });
+  const openRedirectFindings = await runGuardedRule("open-redirect-rules", () =>
+    runOpenRedirectRules(fileChanges, {
+      repositoryId,
+      enabled: openRedirectOptions.enabled,
+      disabledRules: openRedirectOptions.disabledRules,
+    }),
+  );
   for (const orf of openRedirectFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1240,11 +1286,13 @@ export async function processScanJob(
 
   // Ensure deterministic CORS and cookie security rules are present (#2163)
   const corsCookieOptions = resolveCorsCookieRuleOptions(repositoryGateConfig);
-  const corsCookieFindings = runCorsCookieSecurityRules(fileChanges, {
-    repositoryId,
-    enabled: corsCookieOptions.enabled,
-    disabledRules: corsCookieOptions.disabledRules,
-  });
+  const corsCookieFindings = await runGuardedRule("cors-cookie-rules", () =>
+    runCorsCookieSecurityRules(fileChanges, {
+      repositoryId,
+      enabled: corsCookieOptions.enabled,
+      disabledRules: corsCookieOptions.disabledRules,
+    }),
+  );
   for (const ccf of corsCookieFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1265,14 +1313,16 @@ export async function processScanJob(
 
   // Ensure deterministic default/weak credential rules run and never duplicate precheck (#2165)
   const defaultCredOptions = resolveDefaultCredentialRuleOptions(repositoryGateConfig);
-  const defaultCredentialFindings = runDefaultCredentialRules(fileChanges, {
-    repositoryId,
-    enabled: defaultCredOptions.enabled,
-    disabledRules: defaultCredOptions.disabledRules,
-    customPlaceholders,
-    customIgnores,
-    precheckFindings,
-  });
+  const defaultCredentialFindings = await runGuardedRule("default-credential-rules", () =>
+    runDefaultCredentialRules(fileChanges, {
+      repositoryId,
+      enabled: defaultCredOptions.enabled,
+      disabledRules: defaultCredOptions.disabledRules,
+      customPlaceholders,
+      customIgnores,
+      precheckFindings,
+    }),
+  );
   for (const dcf of defaultCredentialFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1292,10 +1342,12 @@ export async function processScanJob(
   }
 
   // Ensure enabled framework policy preset rules run deterministically (#2166)
-  const presetFindings = runPresetSecurityRules(fileChanges, {
-    activePresetIds,
-    repositoryId,
-  });
+  const presetFindings = await runGuardedRule("preset-rules", () =>
+    runPresetSecurityRules(fileChanges, {
+      activePresetIds,
+      repositoryId,
+    }),
+  );
   for (const pf of presetFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1316,11 +1368,13 @@ export async function processScanJob(
 
   // Ensure deterministic Error Stack Trace and Debug Mode rules are present (#2164)
   const errorStackDebugOptions = resolveErrorStackDebugRuleOptions(repositoryGateConfig);
-  const errorStackDebugFindings = runErrorStackDebugRules(fileChanges, {
-    repositoryId,
-    enabled: errorStackDebugOptions.enabled,
-    disabledRules: errorStackDebugOptions.disabledRules,
-  });
+  const errorStackDebugFindings = await runGuardedRule("error-stack-debug-rules", () =>
+    runErrorStackDebugRules(fileChanges, {
+      repositoryId,
+      enabled: errorStackDebugOptions.enabled,
+      disabledRules: errorStackDebugOptions.disabledRules,
+    }),
+  );
   for (const esdf of errorStackDebugFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1365,21 +1419,25 @@ export async function processScanJob(
 
   // Ensure deterministic Weak Cryptography & Insecure Randomness rules merge with LLM findings (#2131)
   const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
-  const weakCryptoFindings = runWeakCryptoRules(fileChanges, {
-    repositoryId,
-    enabled: weakCryptoOptions.enabled,
-    disabledRules: weakCryptoOptions.disabledRules,
-  });
+  const weakCryptoFindings = await runGuardedRule("weak-crypto-rules", () =>
+    runWeakCryptoRules(fileChanges, {
+      repositoryId,
+      enabled: weakCryptoOptions.enabled,
+      disabledRules: weakCryptoOptions.disabledRules,
+    }),
+  );
   const mergedWithCrypto = mergeWeakCryptoWithFindings(allFindings, weakCryptoFindings);
   allFindings.splice(0, allFindings.length, ...mergedWithCrypto);
 
   // Ensure deterministic ReDoS rules are present (#2132)
   const redosOptions = resolveRedosRuleOptions(repositoryGateConfig);
-  const redosFindings = runRedosSecurityRules(fileChanges, {
-    repositoryId,
-    enabled: redosOptions.enabled,
-    disabledRules: redosOptions.disabledRules,
-  });
+  const redosFindings = await runGuardedRule("redos-rules", () =>
+    runRedosSecurityRules(fileChanges, {
+      repositoryId,
+      enabled: redosOptions.enabled,
+      disabledRules: redosOptions.disabledRules,
+    }),
+  );
   for (const rf of redosFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1400,11 +1458,13 @@ export async function processScanJob(
 
   // Ensure deterministic Path Traversal and Zip Slip rules are present (#2133)
   const pathTraversalOptions = resolvePathTraversalRuleOptions(repositoryGateConfig);
-  const pathTraversalFindings = runPathTraversalRules(fileChanges, {
-    repositoryId,
-    enabled: pathTraversalOptions.enabled,
-    disabledRules: pathTraversalOptions.disabledRules,
-  });
+  const pathTraversalFindings = await runGuardedRule("path-traversal-rules", () =>
+    runPathTraversalRules(fileChanges, {
+      repositoryId,
+      enabled: pathTraversalOptions.enabled,
+      disabledRules: pathTraversalOptions.disabledRules,
+    }),
+  );
   for (const ptf of pathTraversalFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1425,12 +1485,14 @@ export async function processScanJob(
 
   // Ensure deterministic JWT misuse detection rules are present (#2134)
   const jwtOptions = resolveJwtRuleOptions(repositoryGateConfig);
-  const jwtFindings = runJwtSecurityRules(fileChanges, {
-    repositoryId,
-    enabled: jwtOptions.enabled,
-    disabledRules: jwtOptions.disabledRules,
-    maxExpirySeconds: jwtOptions.maxExpirySeconds,
-  });
+  const jwtFindings = await runGuardedRule("jwt-rules", () =>
+    runJwtSecurityRules(fileChanges, {
+      repositoryId,
+      enabled: jwtOptions.enabled,
+      disabledRules: jwtOptions.disabledRules,
+      maxExpirySeconds: jwtOptions.maxExpirySeconds,
+    }),
+  );
   for (const jwtf of jwtFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1967,6 +2029,12 @@ export async function processScanJob(
       if (allSkippedFiles.length > 0) {
         checkNoticeParts.push(
           `⚠️ ${allSkippedFiles.length} file(s) were not scanned (oversized or scan deadline exceeded).`,
+        );
+      }
+      if (skippedRules.length > 0) {
+        const names = Array.from(new Set(skippedRules.map((r) => r.ruleName))).join(", ");
+        checkNoticeParts.push(
+          `⚠️ ${skippedRules.length} deterministic rule check(s) exceeded their time budget or failed and were skipped (${names}).`,
         );
       }
       const checkNotice = checkNoticeParts.length > 0 ? checkNoticeParts.join("\n\n") : undefined;
