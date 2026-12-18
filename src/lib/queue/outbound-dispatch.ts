@@ -100,14 +100,55 @@ export class OutboundDestinationError extends Error {
 export class OutboundDeliveryError extends Error {
   public readonly retryable: boolean;
   public readonly status?: number;
+  public readonly retryAfterSeconds?: number;
+  public readonly bodyPreview?: string;
 
-  constructor(message: string, retryable: boolean, status?: number) {
+  constructor(
+    message: string,
+    retryable: boolean,
+    status?: number,
+    details?: { retryAfterSeconds?: number; bodyPreview?: string },
+  ) {
     super(message);
     this.name = "OutboundDeliveryError";
     this.retryable = retryable;
     this.status = status;
+    this.retryAfterSeconds = details?.retryAfterSeconds;
+    this.bodyPreview = details?.bodyPreview;
     Object.setPrototypeOf(this, OutboundDeliveryError.prototype);
   }
+}
+
+function parseRetryAfterSeconds(response: Response, bodyPreview: string): number | undefined {
+  const rawHeader = response.headers?.get?.("retry-after");
+  if (rawHeader) {
+    const trimmed = rawHeader.trim();
+    if (/^\d+(\.\d+)?$/.test(trimmed)) {
+      const parsed = Number.parseFloat(trimmed);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return Math.ceil(parsed);
+      }
+    }
+    const targetMs = Date.parse(trimmed);
+    if (!Number.isNaN(targetMs)) {
+      const deltaSec = Math.ceil((targetMs - Date.now()) / 1000);
+      if (deltaSec > 0) return deltaSec;
+    }
+  }
+
+  if (bodyPreview) {
+    try {
+      const parsed = JSON.parse(bodyPreview) as { parameters?: { retry_after?: unknown } };
+      const retryAfter = parsed?.parameters?.retry_after;
+      if (typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0) {
+        return Math.ceil(retryAfter);
+      }
+    } catch {
+      // Ignore non-JSON error previews
+    }
+  }
+
+  return undefined;
 }
 
 export interface DispatchConfig {
@@ -829,11 +870,14 @@ export async function dispatchOutboundWebhook(
   }
 
   const redirected = response.status >= 300 && response.status < 400;
+  const retryAfterSeconds =
+    response.status === 429 ? parseRetryAfterSeconds(response, bodyPreview) : undefined;
   throw new OutboundDeliveryError(
     redirected
       ? `Webhook to ${destination} returned a ${response.status} redirect, which is not followed.`
       : `Webhook to ${destination} failed with HTTP ${response.status}.`,
     outcome === "retryable",
     response.status,
+    { retryAfterSeconds, bodyPreview },
   );
 }

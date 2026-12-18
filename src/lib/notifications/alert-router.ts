@@ -11,7 +11,7 @@ import {
   type SeverityDigestSummary,
 } from "./digest-formatter";
 
-export type AlertChannelType = "SLACK" | "DISCORD" | "TEAMS" | "EMAIL";
+export type AlertChannelType = "SLACK" | "DISCORD" | "TEAMS" | "TELEGRAM" | "EMAIL";
 
 export interface AlertChannelRule {
   id: string;
