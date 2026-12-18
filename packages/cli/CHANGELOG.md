@@ -1,5 +1,31 @@
 # secureflow-cli
 
+## 4.0.0
+
+### Major Changes
+
+- 55f7017: Support `secureflow-ignore RULE_ID reason="..." until=YYYY-MM-DD` inline suppressions for JS/TS and Python comments, enforce required reasons and expiry dates, and include active and rejected suppressions in CLI/PR summaries and audit logs (#2923).
+
+### Minor Changes
+
+- 8fd193d: feat(baseline): add branch-scoped baseline snapshot promotion guard and drift-threshold evaluator
+- 029890f: feat(compliance): add cross-framework control-coverage gap analyzer and deterministic audit-evidence manifest
+- 82a8dea: Extend framework detection and deterministic SSRF, Open Redirect, and CORS/Cookie security rules to Java (Spring / Servlet) and Go (`net/http`, Gin, Echo, Fiber, Chi), and update `secureflow explain` rule listings and documentation with Java and Go coverage.
+- 2bf6c32: feat(patch): add multi-hunk overlap detector and SHA-256 dry-run rollback verifier
+- 7e2b845: feat(policies): add policy pack dry-run impact simulator and regression diff reporter
+- 795f614: feat(retention): add legal-hold-aware staged purge planner and cryptographic SHA-256 purge receipt
+- 674ed40: feat(sbom): add transitive dependency reachability and exploitability-weighted package risk aggregator
+- 201af52: Skip excessively long lines (e.g. minified bundles or generated code) above a configurable `maxLineLength` threshold before running regex rules, and report skipped line counts in CLI and PR scan summaries (#2920).
+- 0e2a49e: feat(suppression): add rule-scope wildcard collision detector and stale zero-hit suppression reaper
+- 4f24077: feat(telemetry): add scan-stage span correlator and p95/p99 tail-latency budget evaluator
+- 2c92544: feat(triage): add SLA breach predictor and deterministic auto-escalation routing matrix
+
+### Patch Changes
+
+- 522306f: Cluster and merge near-duplicate deterministic and model findings by canonical CWE, file path, and configurable line proximity window (`dedupProximityLines`), keeping deterministic rules primary, attaching model explanations, noting all contributing sources in reports, and recording merge decisions for debugging.
+- 3244eaa: Audit and rewrite catastrophic/polynomial regular expressions across deterministic security rules, add a TypeScript AST safe-regex CI linter (`npm run lint:regex`), add a `worker_threads` / per-rule timeout guard (`src/lib/rules/rule-guard.ts`) that skips and reports slow rules without stalling scans, and add adversarial fuzz tests for every deterministic rule module.
+- 1fc76e6: Enforce OASIS SARIF 2.1.0 schema compliance (via Ajv), rule descriptor metadata (`id`, `help`, `helpUri`, and `CWE-*` tags), location normalization, and result-count/byte-size truncation (keeping highest-severity findings with documented truncation notes) across both GitHub Code Scanning and CLI SARIF exports, with CI verification (`npm run verify:sarif`).
+
 ## 3.33.0
 
 ### Minor Changes

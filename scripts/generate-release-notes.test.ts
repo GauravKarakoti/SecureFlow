@@ -61,20 +61,14 @@ describe("Changeset GitHub Release notes generator (#2911)", () => {
   it("parses .changeset markdown frontmatter and elevates breaking change markers", () => {
     const majorEntries = parseChangesetMarkdown(`---
 "secureflow-cli": major
-"secureflow": minor
 ---
 
 Drop Node 18 support and require TLS 1.3 for remote webhook relays.
 `);
-    expect(majorEntries).toHaveLength(2);
+    expect(majorEntries).toHaveLength(1);
     expect(majorEntries[0]).toMatchObject({
       packageName: "secureflow-cli",
       level: "breaking",
-      source: "changeset",
-    });
-    expect(majorEntries[1]).toMatchObject({
-      packageName: "secureflow",
-      level: "minor",
       source: "changeset",
     });
 

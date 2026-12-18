@@ -22,8 +22,9 @@ export function normalizeRepoSlug(rawUrl) {
 /**
  * Validates that packages/cli/package.json has the metadata required for npm provenance.
  */
-export function inspectCliPackageManifest(manifest) {
+export function inspectCliPackageManifest(manifest, options = {}) {
   const errors = [];
+  const requireProvenance = options.requireProvenance ?? true;
 
   if (!manifest || typeof manifest !== "object") {
     return { valid: false, errors: ["CLI package.json could not be parsed as an object."] };
@@ -33,8 +34,11 @@ export function inspectCliPackageManifest(manifest) {
   if (!publishConfig || publishConfig.access !== "public") {
     errors.push('publishConfig.access must be set to "public".');
   }
-  if (!publishConfig || publishConfig.provenance !== true) {
+  if (requireProvenance && (!publishConfig || publishConfig.provenance !== true)) {
     errors.push("publishConfig.provenance must be set to true.");
+  }
+  if (publishConfig && publishConfig.provenance === false) {
+    errors.push("publishConfig.provenance must not be set to false.");
   }
 
   const repoUrl =
@@ -69,16 +73,18 @@ export function evaluatePublishEnvironment(env = process.env, manifest = null) {
   const warnings = [];
   const errors = [];
 
-  if (manifest) {
-    const manifestCheck = inspectCliPackageManifest(manifest);
-    errors.push(...manifestCheck.errors);
-  }
-
   const isCi = env.GITHUB_ACTIONS === "true";
   const isDryRun = env.npm_config_dry_run === "true";
   const provenanceDisabled = env.npm_config_provenance === "false";
   const hasOidcToken = Boolean(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   const allowUnsignedLocal = env.SECUREFLOW_ALLOW_UNSIGNED_PUBLISH === "1";
+
+  if (manifest) {
+    const manifestCheck = inspectCliPackageManifest(manifest, {
+      requireProvenance: isCi,
+    });
+    errors.push(...manifestCheck.errors);
+  }
 
   if (isCi) {
     if (provenanceDisabled) {
