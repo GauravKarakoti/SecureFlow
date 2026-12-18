@@ -246,6 +246,22 @@ Defaults can also be configured across the deployment via environment variables:
 - **Never Auto-Resolves Missing Findings**: Scans marked partial are flagged with `isPartialScan: true`. Automated finding resolution and scan comparison logic never treat missing findings as resolved or fixed during a partial scan.
 - **Full Scans Unaffected**: When all files are scanned within the time budget, the scan behaves exactly as before.
 
+## Disabling Deterministic Rules (`rules.disabledRules`)
+
+Use `rules.disabledRules` as the **canonical** way to silence specific deterministic rules by their Rule ID in `.secureflow.json`:
+
+```json
+{
+  "rules": {
+    "disabledRules": ["SEC_SSRF", "SEC_COOKIE_MISSING_SAMESITE"]
+  }
+}
+```
+
+- **Canonical form (`rules.disabledRules`)**: Accepts canonical rule IDs (such as `SEC_SSRF`, `IAC_DOCKERFILE_USER_ROOT`, `SEC_JWT_EXCESSIVE_EXPIRY`) or rule family names (`ssrf`, `iac`, `corsCookie`, `weakCrypto`, `pathTraversal`, `redos`, `jwt`, `patterns`, `unicode`, `openRedirect`, `defaultCredentials`, `errorStackDebug`, `licenses`, `obfuscation`, `outbound`, `sensitiveFile`, `dependency`, `dependencyCve`, `workflow`).
+- **Deprecated legacy forms**: Older shapes — `rules.<family>: false`, top-level `<family>RulesEnabled: false`, and `rules.<family>.enabled: false` — remain supported for backward compatibility, but are **deprecated** in favor of `rules.disabledRules`.
+- **Unknown ID & typo warnings**: Unrecognized rule IDs or misspelled rule keys (for example `SEC_SSRFF` or `rules.ssfr: false`) are reported as visible warnings in the PR comment and Check Run notice instead of silently leaving a rule enabled.
+
 ## Skipping Draft Pull Requests and Automated Bot PRs (`skipDrafts` & `skipAuthors`)
 
 Draft PRs, opted-out PRs (`skip-secureflow` label), and automated PRs (dependency bots, release bots) can consume LLM quota and generate noise before work is ready for review. You can configure automatic early skips per repository in the **Dashboard Settings** (`/dashboard/settings`) or in `.secureflow.json`:
@@ -429,3 +445,5 @@ npm run schema:generate
 # Verify public/schema.json matches the Zod validation schema
 npm run schema:check
 ```
+
+See [Framework-Aware Web Security Rules Reference](./framework-rules-reference.md) for rule IDs, supported stacks (JavaScript/TypeScript, Python, Java/Spring, Go), and per-rule `.secureflow.json` disable keys (`rules.openRedirect`, `rules.ssrf`, `rules.corsCookie`, `disabledRules`).

@@ -23,20 +23,18 @@ on:
         required: false
         default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  publish-cli:
-    name: Build, Test & Publish SecureFlow CLI
+  verify:
+    name: Verify & Build CLI
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
 
     steps:
       - name: Checkout repository
@@ -48,7 +46,8 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-          registry-url: "https://registry.npmjs.org"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -66,35 +65,102 @@ jobs:
         run: |
           test -f packages/cli/dist/index.js || { echo "❌ CLI build failed: packages/cli/dist/index.js not found"; exit 1; }
           node packages/cli/dist/index.js --help
+          node packages/cli/dist/index.js --version
 
-      - name: Extract CLI version
+      - name: Inspect package tarball contents
+        working-directory: packages/cli
+        run: npm pack --dry-run
+
+  publish-cli:
+    name: Publish CLI to NPM with Provenance
+    needs: verify
+    runs-on: ubuntu-latest
+    environment:
+      name: npm-publish
+      url: https://www.npmjs.com/package/secureflow-cli
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build CLI package
+        run: npm run cli:build
+
+      - name: Validate release inputs & extract CLI version
         id: pkg
+        env:
+          DIST_TAG: ${{ github.event.inputs.dist_tag || 'latest' }}
         run: |
+          if ! printf '%s' "$DIST_TAG" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+            echo "❌ Invalid dist_tag: $DIST_TAG" >&2
+            exit 1
+          fi
           VERSION=$(node -p "require('./packages/cli/package.json').version")
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "📦 SecureFlow CLI version to publish: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+          echo "📦 SecureFlow CLI version to publish: $VERSION (tag: $DIST_TAG)"
 
       - name: Publish to NPM Registry (Dry Run)
         if: ${{ github.event.inputs.dry_run == 'true' }}
         working-directory: packages/cli
         env:
-          DIST_TAG: ${{ github.event.inputs.dist_tag || 'latest' }}
+          DIST_TAG: ${{ steps.pkg.outputs.dist_tag }}
+          NPM_CONFIG_PROVENANCE: "true"
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.NPM_AUTH_TOKEN }}
         run: |
-          echo "🔍 Running npm publish --dry-run..."
-          npm publish --dry-run --access public --tag "$DIST_TAG"
+          echo "🔍 Running npm publish --dry-run with provenance check..."
+          npm publish --dry-run --access public --tag "$DIST_TAG" --provenance
 
-      - name: Publish to NPM Registry
+      - name: Publish to NPM Registry with Provenance
         if: ${{ github.event.inputs.dry_run != 'true' }}
         working-directory: packages/cli
         env:
-          DIST_TAG: ${{ github.event.inputs.dist_tag || 'latest' }}
+          DIST_TAG: ${{ steps.pkg.outputs.dist_tag }}
           PKG_VERSION: ${{ steps.pkg.outputs.version }}
+          NPM_CONFIG_PROVENANCE: "true"
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.NPM_AUTH_TOKEN }}
         run: |
-          echo "🚀 Publishing secureflow-cli@$PKG_VERSION to NPM..."
+          echo "🚀 Publishing secureflow-cli@$PKG_VERSION to NPM with SLSA provenance..."
           npm publish --access public --tag "$DIST_TAG" --provenance
 
+      - name: Record CLI provenance summary
+        env:
+          PKG_VERSION: ${{ steps.pkg.outputs.version }}
+          DIST_TAG: ${{ steps.pkg.outputs.dist_tag }}
+          IS_DRY_RUN: ${{ github.event.inputs.dry_run == 'true' }}
+        run: |
+          {
+            echo "## SecureFlow CLI NPM Release"
+            echo ""
+            echo "- **Package**: \`secureflow-cli@$PKG_VERSION\` (tag: \`$DIST_TAG\`)"
+            echo "- **Dry Run**: \`$IS_DRY_RUN\`"
+            echo "- **Trusted Environment**: \`npm-publish\`"
+            echo "- **Provenance**: Enabled (\`--provenance\` via GitHub OIDC \`id-token: write\`)"
+            echo "- **Commit**: \`$GITHUB_SHA\`"
+            echo "- **Workflow Run**: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo ""
+            echo "Verify after install:"
+            echo "\`\`\`bash"
+            echo "npm audit signatures"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          
   build-binaries:
     name: Build Standalone Binary (${{ matrix.target }})
     runs-on: ${{ matrix.os }}

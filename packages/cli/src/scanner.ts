@@ -37,6 +37,7 @@ import {
   applyInlineSuppressions,
   type InlineDirective,
   type InlineSuppressionOptions,
+  type RejectedInlineSuppression,
   type SuppressionMatchResult,
 } from "./suppression.js";
 import {
@@ -101,6 +102,7 @@ export {
   applyInlineSuppressions,
   type InlineDirective,
   type InlineSuppressionOptions,
+  type RejectedInlineSuppression,
   type SuppressionMatchResult,
   DEFAULT_BASELINE_FILENAME,
   computeBaselineFingerprint,
@@ -421,7 +423,57 @@ export interface FileScanResult {
   path: string;
   violations: Violation[];
   suppressedViolations?: Violation[] | undefined;
+  skippedLongLines?: number | undefined;
+  maxLineLength?: number | undefined;
+  rejectedSuppressions?: RejectedInlineSuppression[] | undefined;
   skipped?: string | undefined;
+}
+
+export const DEFAULT_CLI_MAX_LINE_LENGTH = 2_000;
+export const MIN_CLI_MAX_LINE_LENGTH = 64;
+
+export function resolveCliMaxLineLength(configured?: number | null): number {
+  const raw =
+    configured ?? process.env.SECUREFLOW_MAX_LINE_LENGTH ?? process.env.SCANNER_MAX_LINE_LENGTH;
+  if (raw === undefined || raw === null || raw === "") {
+    return DEFAULT_CLI_MAX_LINE_LENGTH;
+  }
+  const n = typeof raw === "number" ? raw : Number(String(raw).trim());
+  return Number.isInteger(n) && n >= MIN_CLI_MAX_LINE_LENGTH ? n : DEFAULT_CLI_MAX_LINE_LENGTH;
+}
+
+/**
+ * Replaces single lines longer than `maxLineLength` (e.g. minified bundles) with empty lines
+ * before running regex rules, keeping 1-based line numbers exact for subsequent normal lines (#2920).
+ */
+export function filterLongLinesForRegex(
+  content: string,
+  maxLineLength?: number | null,
+): { content: string; skippedLines: number; maxLineLength: number } {
+  const limit = resolveCliMaxLineLength(maxLineLength);
+  if (!content) {
+    return { content: "", skippedLines: 0, maxLineLength: limit };
+  }
+
+  const lines = content.split(/\r?\n/);
+  let skippedLines = 0;
+  const filtered = lines.map((line) => {
+    if (line.length > limit) {
+      skippedLines += 1;
+      return "";
+    }
+    return line;
+  });
+
+  if (skippedLines === 0) {
+    return { content, skippedLines: 0, maxLineLength: limit };
+  }
+
+  return {
+    content: filtered.join("\n"),
+    skippedLines,
+    maxLineLength: limit,
+  };
 }
 
 const HARDCODED_SECRET_PATTERNS: ReadonlyArray<{
@@ -512,6 +564,7 @@ export function findHardcodedSecrets(filePath: string, content: string): Violati
 
 export interface ScanFileOptions extends InlineSuppressionOptions {
   customRules?: CompiledCustomRule[] | undefined;
+  maxLineLength?: number | undefined;
 }
 
 /** Scan one staged blob, optionally evaluating custom rules and inline suppressions. */
@@ -538,17 +591,20 @@ export function scanFile(
   if (decodedInput.isBinary || decodedInput.text === null || looksBinary(decodedInput.text)) {
     return { path, violations: [], skipped: "binary content" };
   }
-  const decodedText = decodedInput.text;
+    const decodedText = decodedInput.text;
 
-  const rawViolations = findSecretLogging(decodedText);
-  for (const hs of findHardcodedSecrets(path, decodedText)) {
+  const longLineRes = filterLongLinesForRegex(decodedText, options.maxLineLength);
+  const scannableContent = longLineRes.content;
+
+  const rawViolations = findSecretLogging(scannableContent);
+  for (const hs of findHardcodedSecrets(path, scannableContent)) {
     const alreadyOnLine = rawViolations.some((v) => v.line === hs.line && v.ruleId === hs.ruleId);
     if (!alreadyOnLine) {
       rawViolations.push(hs);
     }
   }
   // QNX buildfiles, toolchain scripts and CI jobs (#2212)
-  const qnxBuildViolations = scanQnxBuildFile(path, decodedText);
+  const qnxBuildViolations = scanQnxBuildFile(path, scannableContent);
   for (const qv of qnxBuildViolations) {
     // Prefer domain-specific QNX-SECRET-002 over generic hardcoded-private-key on the same line
     if (qv.ruleId === "QNX-SECRET-002") {
@@ -565,12 +621,12 @@ export function scanFile(
   }
   // CI workflow security rules (#2002)
   if (isWorkflowFile(path)) {
-    rawViolations.push(...scanWorkflowFile(path, decodedText));
+    rawViolations.push(...scanWorkflowFile(path, scannableContent));
   }
   if (options.customRules && options.customRules.length > 0) {
     const { violations: customViolations } = scanFileWithCustomRules(
       path,
-      decodedText,
+      scannableContent,
       options.customRules,
     );
     rawViolations.push(...customViolations);
@@ -578,7 +634,7 @@ export function scanFile(
 
   // AST Semantic Taint Analysis (#2062)
   if (shouldRunAstAnalysis(path)) {
-    const astViolations = scanFileWithAst(path, decodedText);
+    const astViolations = scanFileWithAst(path, scannableContent);
     for (const av of astViolations) {
       // One line can break several QNX rules, so those only de-duplicate per rule
       const perRule = av.ruleId?.startsWith("QNX-") ?? false;
@@ -594,9 +650,9 @@ export function scanFile(
     }
   }
 
-  const { activeViolations, suppressedViolations } = applyInlineSuppressions(
+  const { activeViolations, suppressedViolations, rejectedSuppressions } = applyInlineSuppressions(
     rawViolations,
-    decodedText,
+    scannableContent,
     options,
   );
 
@@ -604,6 +660,10 @@ export function scanFile(
     path,
     violations: activeViolations,
     ...(suppressedViolations.length > 0 ? { suppressedViolations } : {}),
+    ...(rejectedSuppressions.length > 0 ? { rejectedSuppressions } : {}),
+    ...(longLineRes.skippedLines > 0
+      ? { skippedLongLines: longLineRes.skippedLines, maxLineLength: longLineRes.maxLineLength }
+      : {}),
   };
 }
 
@@ -644,6 +704,14 @@ export function formatScanResults(
         ...(file.suppressedViolations
           ? { suppressedViolations: file.suppressedViolations.map(redact) }
           : {}),
+        ...(file.rejectedSuppressions
+          ? {
+              rejectedSuppressions: file.rejectedSuppressions.map((r) => ({
+                ...r,
+                reason: maskSecrets(r.reason),
+              })),
+            }
+          : {}),
       })),
       null,
       2,
@@ -667,6 +735,19 @@ export function formatScanResults(
           text += `   -> ${v.text}\n`;
           text += `   why: ${v.reason} passed to a console call\n`;
         }
+      }
+      if ((r.skippedLongLines ?? 0) > 0) {
+        const limitLabel = r.maxLineLength ?? DEFAULT_CLI_MAX_LINE_LENGTH;
+        text += `⏭️  [SecureFlow] Skipped ${r.skippedLongLines} long line(s) (>${limitLabel} chars) in ${r.path}\n`;
+      }
+      
+      for (const s of r.suppressedViolations ?? []) {
+        const reason = maskSecrets(s.suppression?.reason || "inline suppression");
+        const until = s.suppression?.expires ? ` (until ${s.suppression.expires})` : "";
+        text += `🔕 [SecureFlow] Suppressed ${s.ruleId || s.reason} in ${r.path}:${s.line} — reason: ${reason}${until}\n`;
+      }
+      for (const rej of r.rejectedSuppressions ?? []) {
+        text += `⚠️  [SecureFlow] Rejected inline suppression in ${r.path}:${rej.line} — ${maskSecrets(rej.reason)}\n`;
       }
     }
     return text;

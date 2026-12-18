@@ -15,6 +15,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const REDOS_RULE_IDS = {
   REDOS: "SEC_REDOS",
@@ -901,16 +902,8 @@ export function scanFileWithRedosRules(
   file: FileChange,
   options: RedosRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has(REDOS_RULE_IDS.REDOS) ||
-    disabledSet.has("redos") ||
-    disabledSet.has("redosRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "redos");
+  if (disableFilter.familyDisabled) return [];
 
   const raw = file.patch || file.content;
   if (!raw || !raw.trim()) return [];
@@ -958,16 +951,8 @@ export function runRedosSecurityRules(
   files: FileChange[],
   options: RedosRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has(REDOS_RULE_IDS.REDOS) ||
-    disabledSet.has("redos") ||
-    disabledSet.has("redosRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "redos");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

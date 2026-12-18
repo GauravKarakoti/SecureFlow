@@ -17,8 +17,8 @@
  */
 
 import { resolveRetentionPolicy, type PurgeTarget, type ResolvedRetention } from "./policy";
+import { buildStagedPurgePlanWithReceipt } from "./purge-receipt";
 import {
-  partitionRetentionCandidates,
   type LegalHoldPolicyContext,
   type PurgeCandidateRecord,
 } from "./legal-hold";
@@ -540,5 +540,5 @@ export function filterPurgeCandidatesWithLegalHold<T extends PurgeCandidateRecor
   cutoffDate: Date,
   context?: LegalHoldPolicyContext,
 ) {
-  return partitionRetentionCandidates(candidates, cutoffDate, context);
+  return buildStagedPurgePlanWithReceipt(candidates, cutoffDate, context);
 }

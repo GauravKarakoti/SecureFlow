@@ -170,6 +170,21 @@ export class MarkdownExporter implements Exporter {
     lines.push(`| **Total** | **${violations.length}** |`);
     lines.push("");
 
+    const longLineFiles = sortedFiles.filter((f) => (f.skippedLongLines ?? 0) > 0);
+    if (longLineFiles.length > 0) {
+      const totalSkippedLines = longLineFiles.reduce(
+        (sum, f) => sum + (f.skippedLongLines ?? 0),
+        0,
+      );
+      lines.push(
+        `> ⏭️ Skipped **${totalSkippedLines}** long/minified line${totalSkippedLines === 1 ? "" : "s"} across **${longLineFiles.length}** file${longLineFiles.length === 1 ? "" : "s"} before regex rules:`,
+      );
+      for (const f of longLineFiles) {
+        lines.push(`> - ${escapeMarkdownTable(f.path)} (${f.skippedLongLines} line(s))`);
+      }
+      lines.push("");
+    }
+
     if (violations.length === 0) {
       lines.push("✅ **No violations detected.**");
       lines.push("");
@@ -191,6 +206,38 @@ export class MarkdownExporter implements Exporter {
     }
 
     lines.push("");
+
+    const suppressedRows = sortedFiles.flatMap((file) =>
+      (file.suppressedViolations ?? []).map((s) => ({ path: file.path, s })),
+    );
+    const rejectedRows = sortedFiles.flatMap((file) =>
+      (file.rejectedSuppressions ?? []).map((r) => ({ path: file.path, r })),
+    );
+
+    if (suppressedRows.length > 0) {
+      lines.push(`### Suppressed Findings (${suppressedRows.length})`);
+      lines.push("");
+      for (const { path, s } of suppressedRows) {
+        const until = s.suppression?.expires ? ` (until ${s.suppression.expires})` : "";
+        const reason = escapeMarkdownTable(maskSecrets(s.suppression?.reason || "suppressed"));
+        lines.push(
+          `- ${escapeMarkdownTable(`${path}:${s.line}`)} (${escapeMarkdownTable(s.ruleId || s.reason)}) — reason: ${reason}${until}`,
+        );
+      }
+      lines.push("");
+    }
+
+    if (rejectedRows.length > 0) {
+      lines.push(`### Rejected / Expired Suppressions (${rejectedRows.length})`);
+      lines.push("");
+      for (const { path, r } of rejectedRows) {
+        lines.push(
+          `- ${escapeMarkdownTable(`${path}:${r.line}`)} — ${escapeMarkdownTable(maskSecrets(r.reason))}`,
+        );
+      }
+      lines.push("");
+    }
+
     return lines.join("\n");
   }
 }

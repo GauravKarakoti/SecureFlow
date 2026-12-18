@@ -65,6 +65,12 @@ jobs:
       - name: Run Linter
         run: npm run lint
 
+      - name: Verify SARIF 2.1.0 Schema Compliance & Limits
+        run: npm run verify:sarif
+        
+      - name: Enforce Safe Rule Regexes (ReDoS Linter)
+        run: npm run lint:regex
+        
       - name: Verify Node.js Version Consistency
         run: npm run verify:node-versions
 
@@ -85,6 +91,14 @@ jobs:
       # Validates framework policy preset JSON data files against Zod schemas (#2166).
       - name: Verify Policy Preset Data Files
         run: npm run verify:presets
+
+      # Enforces production dependency license allowlist and exception policy (#2913).
+      - name: Check Production Dependency Licenses
+        run: npm run check:licenses
+        
+      # Fails when docs/rules.md is out of date with the deterministic rule catalog (#2916).
+      - name: Verify Generated Rules Documentation
+        run: npm run verify:rules-docs
 
       # Fails when openapi.yaml has changed without regenerating packages/api-client.
       - name: Verify API client is in sync with OpenAPI spec
@@ -136,10 +150,7 @@ jobs:
       # Compare per-route JavaScript bundle size against stored budgets (#1872).
       - name: Check JavaScript Bundle Size Budgets
         run: npm run check:bundle-budget
-
-      # Run Lighthouse CI audit on authentication and dashboard surfaces (#1872).
-      - name: Run Lighthouse CI Audits
-        run: npm run lhci:audit
+      # Note: Real Lighthouse collection & strict budget checks run in `.github/workflows/lighthouse.yml` (#2644, #2934).
 
   cli:
     name: CLI Build & Test
@@ -179,7 +190,7 @@ jobs:
       - name: Test CLI with Coverage
         run: npm run test:coverage
         working-directory: packages/cli
-
+        
       - name: Capture CLI coverage summary output
         id: cli-coverage-output
         if: always()
@@ -194,6 +205,38 @@ jobs:
           name: cli-coverage-report
           path: packages/cli/coverage/
           retention-days: 14
+
+  vscode-extension:
+    name: VS Code Extension Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Typecheck VS Code extension
+        run: npm --workspace=vscode-extension run typecheck
+
+      - name: Test VS Code extension
+        run: npm --workspace=vscode-extension run test
+
+      - name: Build VS Code extension
+        run: npm --workspace=vscode-extension run build
+
+      - name: Verify VS Code extension bundle exists
+        run: test -f vscode-extension/dist/extension.js
 
   test:
     name: Unit Tests
@@ -518,16 +561,19 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+          registry-url: "https://registry.npmjs.org"
           cache: "npm"
           cache-dependency-path: package-lock.json
 
@@ -535,8 +581,22 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Create Release Pull Request or Publish
+        id: changesets
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           publish: npx changeset publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_PROVENANCE: "true"
+
+      - name: Publish GitHub Release Notes from Changesets
+        if: steps.changesets.outputs.published == 'true' && steps.changesets.outputs.publishedPackages != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
+        run: |
+          npx tsx scripts/generate-release-notes.ts \
+            --published-packages "$PUBLISHED_PACKAGES" \
+            --repo "$GITHUB_REPOSITORY" \
+            --publish

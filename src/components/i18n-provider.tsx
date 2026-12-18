@@ -6,14 +6,17 @@ import {
   DEFAULT_LOCALE,
   LOCALE_COOKIE_NAME,
   LOCALE_STORAGE_KEY,
+  getLocaleDirection,
   isSupportedLocale,
   normalizeLocale,
   type Locale,
+  type TextDirection,
 } from "@/lib/i18n/config";
 import { createTranslator, type TranslationParams } from "@/lib/i18n/messages";
 
 interface I18nContextValue {
   locale: Locale;
+  dir: TextDirection;
   setLocale: (nextLocale: Locale) => Promise<void>;
   t: (key: string, params?: TranslationParams) => string;
   isUpdating: boolean;
@@ -23,6 +26,7 @@ const defaultTranslate = createTranslator(DEFAULT_LOCALE);
 
 const I18nContext = createContext<I18nContextValue>({
   locale: DEFAULT_LOCALE,
+  dir: getLocaleDirection(DEFAULT_LOCALE),
   setLocale: async () => {},
   t: defaultTranslate,
   isUpdating: false,
@@ -38,6 +42,7 @@ function persistClientLocale(locale: Locale) {
   }
   if (typeof document !== "undefined") {
     document.documentElement.lang = locale;
+    document.documentElement.dir = getLocaleDirection(locale);
     document.cookie = `${LOCALE_COOKIE_NAME}=${locale}; path=/; max-age=31536000; SameSite=Lax`;
   }
 }
@@ -52,13 +57,15 @@ export function I18nProvider({
   const router = useRouter();
   const [locale, setLocaleState] = useState<Locale>(() => normalizeLocale(initialLocale));
   const [isUpdating, setIsUpdating] = useState(false);
+  const dir = getLocaleDirection(locale);
 
-  // Keep <html lang="..."> synced with the active client locale without reloading
+  // Keep <html lang="..."> and <html dir="..."> synced with the active client locale
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
+      document.documentElement.dir = dir;
     }
-  }, [locale]);
+  }, [locale, dir]);
 
   const setLocale = useCallback(
     async (nextLocale: Locale) => {
@@ -91,8 +98,8 @@ export function I18nProvider({
   const t = useMemo(() => createTranslator(locale), [locale]);
 
   const value = useMemo<I18nContextValue>(
-    () => ({ locale, setLocale, t, isUpdating }),
-    [locale, setLocale, t, isUpdating],
+    () => ({ locale, dir, setLocale, t, isUpdating }),
+    [locale, dir, setLocale, t, isUpdating],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
@@ -104,6 +111,10 @@ export function useI18n() {
 
 export function useLocale(): Locale {
   return useContext(I18nContext).locale;
+}
+
+export function useDirection(): TextDirection {
+  return useContext(I18nContext).dir;
 }
 
 /**

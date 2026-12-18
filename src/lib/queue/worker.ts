@@ -46,7 +46,9 @@ import {
 import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/github/throttling";
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
+import { buildInlineSuppressionAuditMetadata } from "@/lib/armor/inline-suppression";
 import { processScanJob } from "@/lib/scanner/scanEngine";
+import { formatLongLineSkipNotice, type LongLineSummary } from "@/lib/scanner/long-line-guard";
 import { applyYamlBlockingSeverity, formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import {
   assertLatestPullRequestHead,
@@ -154,6 +156,7 @@ import { notifyHighSeverityFindings } from "@/lib/integrations/slack";
 import { notifyBlockedScan } from "@/lib/integrations/notification-dispatcher";
 import { dispatchCriticalChatAlert } from "@/lib/integrations/chat-webhook";
 import { dispatchScanChatAlerts } from "@/lib/integrations/chat-alert-channels";
+import { dispatchIncidentAlerts, resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 import { publishVoiceAlert } from "@/lib/voice-alert-events";
 import { publishScanStatusEvent } from "@/lib/scan-status-events";
 import {
@@ -1781,6 +1784,10 @@ export async function runPullRequestScan({
             deliveryId,
             findingsCount: activeFindings.length,
             suppressedCount: findings.length - activeFindings.length,
+            ...buildInlineSuppressionAuditMetadata({
+              suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings ?? [],
+              rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions ?? [],
+            }),
             reusedFromCache: scanResult.reusedFromCache ?? false,
             cacheHit: scanResult.reusedFromCache ?? false,
             cacheStatus: scanResult.reusedFromCache ? "reused from cache" : "fresh scan",
@@ -1938,6 +1945,11 @@ export async function runPullRequestScan({
       }
     }
 
+    const longLineNotice = formatLongLineSkipNotice(
+      (scanResult as { skippedLongLines?: LongLineSummary }).skippedLongLines ??
+        scanner.lastLongLineSummary,
+    ).trim();
+
     if (enrichedFindings.length > 0) {
       // Badge rendering comes from `@/lib/severity`. The previous inline
       // ternary only special-cased CRITICAL and HIGH, so LOW and NONE findings
@@ -1999,7 +2011,9 @@ export async function runPullRequestScan({
         totalFindings: enrichedFindings.length,
         inlineCount: prCommentFormat === "compact" ? 0 : inlineComments.length,
         commentFormat: prCommentFormat,
-        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        coverageNotice:
+          [budgetNotice, coverageNotice, longLineNotice || null].filter(Boolean).join("\n\n") ||
+          undefined,
         unscannedFiles: unscannedFilesList,
         excludedFiles: excludedFilesList.length > 0 ? excludedFilesList : undefined,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
@@ -2184,6 +2198,8 @@ export async function runPullRequestScan({
         commentFormat: prCommentFormat,
         previouslyDismissedCount: suppressedFindings.length,
         ruleSuppressedCount: ruleSuppressedFindings.length,
+        suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
+        rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         defaultSkippedCount: scanResult.defaultSkippedCount,
         unscannedFiles: unscannedFilesList,
@@ -2194,6 +2210,7 @@ export async function runPullRequestScan({
           [
             budgetNotice,
             coverageNotice,
+            longLineNotice || null,
             yamlConfigErrorNotice || null,
             cleanPresetsNotice ? cleanPresetsNotice.trim() : null,
           ]
@@ -2500,7 +2517,7 @@ export async function runPullRequestScan({
       });
 
       // Auto-resolve open findings from earlier scans of this PR that are now gone (#1869)
-      await autoResolveFixedFindings({
+      const autoResolveRes = await autoResolveFixedFindings({
         repositoryId: (dbRepo?.id || repository.id).toString(),
         pullRequestId: dbPr.id,
         headSha: pullRequest.head?.sha,
@@ -2513,7 +2530,26 @@ export async function runPullRequestScan({
         log.warn(
           `[WORKER] Failed to auto-resolve fixed findings: ${sanitize(err?.message || String(err))}`,
         );
+        return null;
       });
+
+      if (
+        userId &&
+        autoResolveRes?.resolvedFingerprints &&
+        autoResolveRes.resolvedFingerprints.length > 0
+      ) {
+        await resolveIncidentAlerts({
+          userId,
+          repositoryId: (dbRepo?.id || repository.id).toString(),
+          repositoryFullName: repository.full_name,
+          fingerprints: autoResolveRes.resolvedFingerprints,
+          note: "Finding auto-resolved after disappearing in subsequent PR scan.",
+        }).catch((err: any) => {
+          log.warn(
+            `[WORKER] Failed to resolve PagerDuty/Opsgenie alerts: ${sanitize(err?.message || String(err))}`,
+          );
+        });
+      }
 
       await markSupersededPullRequestFindings({
         db: prisma as any,
@@ -2564,6 +2600,15 @@ export async function runPullRequestScan({
             deliveryId,
             correlationId,
             userId,
+            repositoryFullName: repository.full_name,
+            prNumber: pullRequest.number,
+            findings: enrichedFindings,
+          });
+
+          // On-call incident alerts (PagerDuty Events v2 & Opsgenie) with per-finding dedup (#2841)
+          await dispatchIncidentAlerts({
+            userId,
+            repositoryId: (dbRepo?.id || repository.id).toString(),
             repositoryFullName: repository.full_name,
             prNumber: pullRequest.number,
             findings: enrichedFindings,

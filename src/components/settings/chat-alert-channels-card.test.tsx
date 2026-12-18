@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   deleteChannel: vi.fn(),
   toggleChannel: vi.fn(),
   testChannel: vi.fn(),
+  testTelegramCredentials: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -26,6 +27,7 @@ vi.mock("@/lib/actions/chat-alert-channels", () => ({
   deleteChatAlertChannel: mocks.deleteChannel,
   toggleChatAlertChannel: mocks.toggleChannel,
   testChatAlertChannel: mocks.testChannel,
+  testTelegramCredentials: mocks.testTelegramCredentials,
 }));
 
 describe("ChatAlertChannelsCard component (#2357)", () => {
@@ -112,6 +114,69 @@ describe("ChatAlertChannelsCard component (#2357)", () => {
         organizationLogin: null,
       });
       expect(screen.getByText("https://discord.com/api/webhooks/123456/••••••••")).toBeDefined();
+    });
+  });
+
+  it("supports configuring, testing, and saving a Telegram Bot destination (#2842)", async () => {
+    mocks.testTelegramCredentials.mockResolvedValueOnce({
+      success: false,
+      error: "Invalid Telegram bot token (HTTP 401).",
+    });
+    mocks.createChannel.mockResolvedValueOnce({
+      success: true,
+      channel: {
+        id: "ch-tg-1",
+        name: "Team Telegram",
+        provider: "telegram",
+        maskedUrl: "Telegram Bot (123•••:••••••••) → Chat -100••••7890",
+        minSeverity: "HIGH",
+        organizationLogin: null,
+        enabled: true,
+        lastStatus: null,
+        lastError: null,
+        lastSentAt: null,
+        createdAt: new Date(),
+      },
+    });
+    mocks.testChannel.mockResolvedValueOnce({ success: true });
+
+    render(<ChatAlertChannelsCard initialChannels={[]} />);
+
+    fireEvent.click(screen.getByTestId("channel-type-telegram"));
+    fireEvent.change(screen.getByLabelText("Telegram Bot Token"), {
+      target: { value: "123456789:AAH_BadBotToken_123456789012345" },
+    });
+    fireEvent.change(screen.getByLabelText("Telegram Chat ID"), {
+      target: { value: "-1001234567890" },
+    });
+
+    fireEvent.click(screen.getByTestId("test-telegram-credentials"));
+    await waitFor(() => {
+      expect(mocks.testTelegramCredentials).toHaveBeenCalledWith({
+        botToken: "123456789:AAH_BadBotToken_123456789012345",
+        chatId: "-1001234567890",
+        minSeverity: "HIGH",
+      });
+      expect(mocks.toastError).toHaveBeenCalledWith("Invalid Telegram bot token (HTTP 401).");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Add Alert Channel/i }));
+    await waitFor(() => {
+      expect(mocks.createChannel).toHaveBeenCalledWith({
+        provider: "telegram",
+        botToken: "123456789:AAH_BadBotToken_123456789012345",
+        chatId: "-1001234567890",
+        name: undefined,
+        minSeverity: "HIGH",
+        organizationLogin: null,
+      });
+      expect(screen.getByText("Telegram")).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Send test message/i }));
+    await waitFor(() => {
+      expect(mocks.testChannel).toHaveBeenCalledWith("ch-tg-1");
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Test message delivered successfully!");
     });
   });
 });

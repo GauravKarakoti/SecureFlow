@@ -86,6 +86,7 @@ describe("Connect Repository Server Actions (#2230)", () => {
         owner: "acme",
         hasScans: true,
         lastScanAt: "2026-11-28T10:00:00.000Z",
+        enabledPresets: [],
       });
       expect(res.repositories[1]).toEqual({
         id: "repo-2",
@@ -93,6 +94,7 @@ describe("Connect Repository Server Actions (#2230)", () => {
         owner: "acme",
         hasScans: false,
         lastScanAt: null,
+        enabledPresets: [],
       });
     });
   });

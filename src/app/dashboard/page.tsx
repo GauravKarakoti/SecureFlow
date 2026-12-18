@@ -13,6 +13,7 @@ import {
   utcRangeBounds,
 } from "@/lib/analytics/scan-history";
 import { DEFAULT_ANALYTICS_RANGE } from "@/lib/analytics/range";
+import { serializePullRequestDto } from "@/lib/serialization/bigint";
 
 export const dynamic = "force-dynamic";
 
@@ -93,11 +94,7 @@ export default async function OverviewPage() {
     orderBy: { createdAt: "desc" },
     include: { repository: true },
   });
-  const recentPRs = recentPRsRaw.map((pr: any) => ({
-    ...pr,
-    githubId: pr.githubId.toString(),
-    repository: { ...pr.repository, githubId: pr.repository.githubId.toString() },
-  }));
+  const recentPRs = recentPRsRaw.map((pr: any) => serializePullRequestDto(pr));
 
   // 3. Fetch Severity Distribution (dismissed findings excluded)
   const [critical, high, medium, low] = await Promise.all([

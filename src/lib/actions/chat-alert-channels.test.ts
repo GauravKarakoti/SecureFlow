@@ -125,6 +125,72 @@ describe("chat-alert-channels server actions (#2357)", () => {
     expect(channels[0]!.maskedUrl).toBe("https://hooks.slack.com/services/••••••••");
   });
 
+  it("saves Telegram bot token & chat ID encrypted and validates/tests Telegram destinations (#2842)", async () => {
+    const botToken = "987654321:AAH_TelegramTestSecret_abcdefgh123456";
+    const chatId = "-1009988776655";
+
+    const invalidRes = await createChatAlertChannel({
+      provider: "telegram",
+      botToken: "invalid",
+      chatId,
+    });
+    expect(invalidRes.success).toBe(false);
+    expect(invalidRes.error).toContain("Invalid Telegram bot token");
+
+    mocks.create.mockImplementationOnce(async ({ data }: any) => ({
+      id: "ch-tg-1",
+      ...data,
+      lastStatus: null,
+      lastError: null,
+      lastSentAt: null,
+      createdAt: new Date(),
+    }));
+
+    const createdRes = await createChatAlertChannel({
+      provider: "telegram",
+      name: "Study Group Bot",
+      botToken,
+      chatId,
+      minSeverity: "HIGH",
+    });
+
+    expect(createdRes.success).toBe(true);
+    expect(createdRes.channel?.provider).toBe("telegram");
+    expect(createdRes.channel?.maskedUrl).not.toContain(botToken);
+    expect(createdRes.channel?.maskedUrl).toContain("-100••••6655");
+
+    const dbPayload = mocks.create.mock.calls[0]![0].data;
+    expect(dbPayload.encryptedUrl).toMatch(/^enc:v1:aes-256-gcm:/);
+    expect(dbPayload.encryptedUrl).not.toContain(botToken);
+    expect(dbPayload.encryptedUrl).not.toContain(chatId);
+
+    mocks.findFirst.mockResolvedValueOnce({
+      id: "ch-tg-1",
+      userId: "user-1",
+      name: "Study Group Bot",
+      provider: "telegram",
+      encryptedUrl: dbPayload.encryptedUrl,
+      maskedUrl: dbPayload.maskedUrl,
+      minSeverity: "HIGH",
+      enabled: true,
+    });
+    mocks.deliverChatAlertToUrl.mockResolvedValueOnce({
+      provider: "telegram",
+      maskedUrl: dbPayload.maskedUrl,
+      success: true,
+      attempts: 1,
+    });
+    mocks.update.mockResolvedValueOnce({});
+
+    const testRes = await testChatAlertChannel("ch-tg-1");
+    expect(testRes).toEqual({ success: true });
+    expect(mocks.deliverChatAlertToUrl).toHaveBeenCalledWith(
+      expect.stringContaining(`bot${botToken}/sendMessage`),
+      expect.objectContaining({ isTest: true }),
+      expect.objectContaining({ expectedProvider: "telegram" }),
+    );
+  });
+
   it("sends a test alert for a saved channel and records audit log on failure", async () => {
     mocks.findFirst.mockResolvedValueOnce({
       id: "ch-1",

@@ -34,6 +34,12 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { filterFileChangesForLongLines, type LongLineSummary } from "@/lib/scanner/long-line-guard";
+import { inspectNotebooks } from "@/lib/rules/notebook-rules";
+import { runApiCollectionHarRules } from "@/lib/rules/api-collection-har-rules";
+import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
+import { runGraphqlSecurityRules } from "@/lib/rules/graphql-rules";
+import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
 import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
@@ -51,9 +57,17 @@ import {
   resolveScanTimeoutBudgetMs,
   resolveScanRequestTimeoutMs,
   resolveContextLines,
+  resolveRuleTimeoutMs,
+  resolveDedupProximityLines,
   DEFAULT_CONTEXT_LINES,
   MAX_CONTEXT_LINES,
 } from "@/lib/scanner/gate-config";
+import {
+  runSingleRuleWithGuard,
+  runDeterministicRulesWithGuard,
+  type GuardedRuleSkipReport,
+} from "@/lib/rules/rule-guard";
+import { deduplicateFindings, type FindingMergeDecision } from "@/lib/scanner/finding-dedup";
 export { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 
 export type ScanFinding = {
@@ -79,8 +93,15 @@ export type ScanFinding = {
   verificationReason?: string;
   verificationRawResponse?: string;
   policyName?: string;
+  category?: string;
   helpUrl?: string;
   guidance?: string;
+  /** Primary detection engine that surfaced this finding (#2926). */
+  detectionSource?: "deterministic" | "model";
+  /** All contributing detection sources when near-duplicates are merged (#2926). */
+  sources?: Array<"deterministic" | "model">;
+  /** Attached LLM explanation when a model duplicate merges into a deterministic finding (#2926). */
+  modelExplanation?: string;
 };
 
 export interface FileChange {
@@ -100,11 +121,14 @@ export { maskSecrets, maskFindingText } from "./secret-masking";
 import { maskFindingText } from "./secret-masking";
 export {
   applyInlineSuppression,
+  buildInlineSuppressionAuditMetadata,
+  extractDirectivesFromContent,
   extractDirectivesFromPatch,
   sanitizeSuppressionReason,
   type InlineDirective,
   type SuppressedFinding,
   type RejectedSuppression,
+  type RejectedSuppressionStatus,
   type InlineSuppressionResult,
 } from "./inline-suppression";
 import { applyInlineSuppression, type InlineSuppressionResult } from "./inline-suppression";
@@ -544,7 +568,10 @@ export class ArmorIQScanner {
   public lastAnalyzedFiles: string[] = [];
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
+  public lastLongLineSummary: LongLineSummary | null = null;
   public lastModelUsed: string | null = null;
+  public lastSkippedRules: GuardedRuleSkipReport[] = [];
+  public lastMergeDecisions: FindingMergeDecision[] = [];
   public lastTokenUsage: {
     promptTokens: number;
     completionTokens: number;
@@ -568,12 +595,15 @@ export class ArmorIQScanner {
       timeoutBudgetMs?: number;
       requestTimeoutMs?: number;
       contextLines?: number;
+      ruleTimeoutMs?: number;
+      dedupProximityLines?: number;
       deterministicOnly?: boolean;
       maxChunkChars?: number;
       maxChunkTokens?: number;
       concurrency?: number;
       model?: string;
       fallbackModels?: readonly string[];
+      maxLineLength?: number;
       rateLimitBudget?: SharedLlmRateLimitBudget;
     },
   ): Promise<ScanFinding[]> {
@@ -585,12 +615,23 @@ export class ArmorIQScanner {
     };
     this.lastModelUsed = null;
     this.lastExcludedFiles = [];
+    this.lastLongLineSummary = null;
+    const { files: safeFiles, summary: longLineSummary } = filterFileChangesForLongLines(files, {
+      maxLineLength: timeoutOptions?.maxLineLength,
+    });
+    this.lastLongLineSummary = longLineSummary;
+    this.lastSkippedRules = [];
+    this.lastMergeDecisions = [];
     const deterministicOnly = timeoutOptions?.deterministicOnly === true;
     const scanStartedAt = Date.now();
     const effectiveTotalScanMs = timeoutOptions?.timeoutBudgetMs ?? resolveScanTimeoutBudgetMs();
     const effectiveRequestTimeoutMs =
       timeoutOptions?.requestTimeoutMs ?? resolveScanRequestTimeoutMs();
     const effectiveContextLines = resolveContextLines(timeoutOptions?.contextLines);
+    const effectiveRuleTimeoutMs = resolveRuleTimeoutMs(timeoutOptions?.ruleTimeoutMs);
+    const effectiveDedupProximityLines = resolveDedupProximityLines(
+      timeoutOptions?.dedupProximityLines,
+    );
     const deadlineExceeded = () => Date.now() - scanStartedAt > effectiveTotalScanMs;
 
     const allFindings: ScanFinding[] = [];
@@ -639,76 +680,185 @@ export class ArmorIQScanner {
         const sevLabel = policy.severity ? ` (Effective Severity: ${policy.severity})` : "";
         policyInstructions += `- Rule ${index + 1} [${label}]${sevLabel}: ${policy.description}\n`;
       });
-    } else {
+        } else {
       policyInstructions += `\n\nCRITICAL: DO NOT focus on or flag general vulnerabilities like SQL injection, XSS, or logic flaws. ONLY FOCUS ON THE DEFAULT SECRET-RELATED ISSUES ABOVE.`;
     }
 
     let deadlineHit = false;
-    const deterministicFindings = runDeterministicPrecheck(files, {
-      customPlaceholders: combinedPlaceholders,
-      customIgnores: combinedIgnores,
+    const skippedRules: GuardedRuleSkipReport[] = [];
+
+    const precheckOutcome = await runSingleRuleWithGuard(
+      {
+        ruleName: "deterministic-precheck",
+        run: () =>
+          runDeterministicPrecheck(safeFiles, {
+            customPlaceholders: combinedPlaceholders,
+            customIgnores: combinedIgnores,
+            repositoryId,
+          }),
+      },
+      effectiveRuleTimeoutMs,
+    );
+    if (precheckOutcome.skipped) {
+      skippedRules.push(precheckOutcome.skipped);
+      logger.warn(`[Scanner] ${precheckOutcome.skipped.detail}`);
+    }
+    const deterministicFindings = precheckOutcome.findings;
+
+    const notebookInspection = inspectNotebooks(safeFiles, {
       repositoryId,
+      customPlaceholders: combinedPlaceholders,
     });
+    const skippedNotebookFilenames = new Set<string>();
+    for (const sn of notebookInspection.skippedNotebooks) {
+      if (sn.reason === "oversized-notebook" || sn.reason === "malformed-notebook") {
+        skippedNotebookFilenames.add(sn.filename);
+        addSkippedFile(sn.filename, sn.reason);
+      }
+      logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
+    }
+
+    const guardedRuleSuite = await runDeterministicRulesWithGuard(
+      [
+        {
+          ruleName: "dependency-rules",
+          run: () => runDependencySecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "workflow-rules",
+          run: () => runWorkflowSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "iac-rules",
+          run: () => runIacSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "license-rules",
+          run: () => runLicenseSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "pattern-rules",
+          run: () => runPatternSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "unicode-rules",
+          run: () => runUnicodeSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "obfuscation-rules",
+          run: () => runObfuscationSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "outbound-rules",
+          run: () => runOutboundSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "sensitive-file-rules",
+          run: () => runSensitiveFileRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "weak-crypto-rules",
+          run: () => runWeakCryptoRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "redos-rules",
+          run: () => runRedosSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "path-traversal-rules",
+          run: () => runPathTraversalRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "jwt-rules",
+          run: () => runJwtSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "api-artifact-rules",
+          run: () =>
+            runApiCollectionHarRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "pii-rules",
+          run: () =>
+            runPiiSecurityRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "graphql-rules",
+          run: () => runGraphqlSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "ci-pipeline-rules",
+          run: () =>
+            runCiPipelineSecurityRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "submodule-rules",
+          run: () => runSubmoduleSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "ansible-serverless-rules",
+          run: () => runAnsibleServerlessRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "mobile-config-rules",
+          run: () => runMobileConfigRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "frontend-rules",
+          run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+      ],
+      { budgetMs: effectiveRuleTimeoutMs },
+    );
+
+    skippedRules.push(...guardedRuleSuite.skippedRules);
+    this.lastSkippedRules = skippedRules;
 
     // Deterministic dependency security checks for manifests (#2003).
-    const dependencyFindings = runDependencySecurityRules(files, { repositoryId });
+    const dependencyFindings = runDependencySecurityRules(safeFiles, { repositoryId });
     // Deterministic workflow security rules for files under .github/workflows/ (#2002).
-    const workflowFindings = runWorkflowSecurityRules(files, { repositoryId });
+    const workflowFindings = runWorkflowSecurityRules(safeFiles, { repositoryId });
     // Deterministic infrastructure-as-code rules for Dockerfile, Kubernetes, Terraform (#2004).
-    const iacFindings = runIacSecurityRules(files, { repositoryId });
+    const iacFindings = runIacSecurityRules(safeFiles, { repositoryId });
     // Deterministic license compliance rules for dependencies (#2093).
-    const licenseFindings = runLicenseSecurityRules(files, { repositoryId });
+    const licenseFindings = runLicenseSecurityRules(safeFiles, { repositoryId });
     // Deterministic pattern security rules for dangerous APIs (#2088).
-    const patternFindings = runPatternSecurityRules(files, { repositoryId });
+    const patternFindings = runPatternSecurityRules(safeFiles, { repositoryId });
     // Deterministic hidden Unicode / Trojan Source rules (#2089).
-    const unicodeFindings = runUnicodeSecurityRules(files, { repositoryId });
+    const unicodeFindings = runUnicodeSecurityRules(safeFiles, { repositoryId });
     // Deterministic obfuscation detection rules (#2090).
-    const obfuscationFindings = runObfuscationSecurityRules(files, { repositoryId });
+    const obfuscationFindings = runObfuscationSecurityRules(safeFiles, { repositoryId });
     // Deterministic outbound-destination rules (#2091).
-    const outboundFindings = runOutboundSecurityRules(files, { repositoryId });
+    const outboundFindings = runOutboundSecurityRules(safeFiles, { repositoryId });
     // Deterministic sensitive filename rules (#2092).
-    const sensitiveFileFindings = runSensitiveFileRules(files, { repositoryId });
+    const sensitiveFileFindings = runSensitiveFileRules(safeFiles, { repositoryId });
     // Deterministic weak cryptography rules (#2131).
-    const weakCryptoFindings = runWeakCryptoRules(files, { repositoryId });
+    const weakCryptoFindings = runWeakCryptoRules(safeFiles, { repositoryId });
     // Deterministic ReDoS detection rules (#2132).
-    const redosFindings = runRedosSecurityRules(files, { repositoryId });
+    const redosFindings = runRedosSecurityRules(safeFiles, { repositoryId });
     // Deterministic path traversal & zip slip rules (#2133).
-    const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
+    const pathTraversalFindings = runPathTraversalRules(safeFiles, { repositoryId });
     // Deterministic JWT misuse detection rules (#2134).
-    const jwtFindings = runJwtSecurityRules(files, { repositoryId });
-    // Deterministic git submodule & gitlink security rules (#2846).
-    const submoduleFindings = runSubmoduleSecurityRules(files, { repositoryId });
-    // Deterministic Ansible & Serverless security rules (#2848).
-    const ansibleServerlessFindings = runAnsibleServerlessRules(files, { repositoryId });
-    // Deterministic mobile config rules (#2849).
-    const mobileConfigFindings = runMobileConfigRules(files, { repositoryId });
-    // Deterministic frontend storage/postMessage/noopener rules (#2851).
-    const frontendFindings = runFrontendSecurityRules(files, { repositoryId });
+    const jwtFindings = runJwtSecurityRules(safeFiles, { repositoryId });
     const allDeterministicFindings = [
       ...deterministicFindings,
-      ...dependencyFindings,
-      ...workflowFindings,
-      ...iacFindings,
-      ...licenseFindings,
-      ...patternFindings,
-      ...unicodeFindings,
-      ...obfuscationFindings,
-      ...outboundFindings,
-      ...sensitiveFileFindings,
-      ...weakCryptoFindings,
-      ...redosFindings,
-      ...pathTraversalFindings,
-      ...jwtFindings,
-      ...submoduleFindings,
-      ...ansibleServerlessFindings,
-      ...mobileConfigFindings,
-      ...frontendFindings,
+      ...guardedRuleSuite.findings,
+      ...notebookInspection.findings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
 
     const { skippedByDefault, skippedCount, exemptSecretFiles } = resolveDefaultSkippedFiles(
-      files,
+      safeFiles,
       combinedIgnores,
       {
         includeDefaults: ignoreOptions?.includeDefaults,
@@ -722,7 +872,7 @@ export class ArmorIQScanner {
     this.lastDefaultSkippedCount = skippedCount;
     this.lastDefaultSkippedFiles = Array.from(skippedByDefault);
 
-    for (const file of files) {
+    for (const file of safeFiles) {
       if (deadlineExceeded()) {
         deadlineHit = true;
         console.warn(
@@ -730,6 +880,10 @@ export class ArmorIQScanner {
         );
         skippedFiles.push({ filename: file.filename, reason: "deadline" });
         break;
+      }
+
+      if (skippedNotebookFilenames.has(file.filename)) {
+        continue;
       }
 
       if (skippedByDefault.has(file.filename)) {
@@ -1354,10 +1508,16 @@ CRITICAL RULES:
       );
     }
 
-    const combinedFindings = applyPolicySeverityOverrides(
-      mergePrecheckWithLlmFindings(allDeterministicFindings, allFindings),
-      activePolicies,
+    const mergedPrecheckAndLlm = mergePrecheckWithLlmFindings(
+      allDeterministicFindings,
+      allFindings,
     );
+    const dedupResult = deduplicateFindings(mergedPrecheckAndLlm, {
+      repositoryId,
+      proximityLines: effectiveDedupProximityLines,
+    });
+    this.lastMergeDecisions = dedupResult.mergeDecisions;
+    const combinedFindings = applyPolicySeverityOverrides(dedupResult.findings, activePolicies);
     const suppressionResult = applyInlineSuppression(combinedFindings, files);
     this.lastSuppressionResult = suppressionResult;
     this.lastSkippedFiles = skippedFiles;
@@ -1467,6 +1627,35 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  inspectNotebooks,
+  runNotebookSecurityRules,
+  isNotebookFile,
+  NOTEBOOK_RULE_IDS,
+  DEFAULT_MAX_NOTEBOOK_BYTES,
+  DEFAULT_MAX_OUTPUT_BYTES,
+} from "@/lib/rules/notebook-rules";
+export {
+  runApiCollectionHarRules,
+  API_COLLECTION_HAR_RULE_IDS,
+} from "@/lib/rules/api-collection-har-rules";
+export {
+  runPiiSecurityRules,
+  isValidLuhn,
+  isValidVerhoeff,
+  isPaymentCardCandidate,
+  isAadhaarCandidate,
+  isUsSsnCandidate,
+  PII_RULE_IDS,
+  PII_PRIVACY_CATEGORY,
+} from "@/lib/rules/pii-rules";
+export { runGraphqlSecurityRules, GRAPHQL_RULE_IDS } from "@/lib/rules/graphql-rules";
+export {
+  runCiPipelineSecurityRules,
+  detectCiPipelineSystem,
+  isCiSecretStoreReference,
+  CI_PIPELINE_RULE_IDS,
+} from "@/lib/rules/ci-pipeline-rules";
 export {
   runSubmoduleSecurityRules,
   parseGitmodulesChanges,

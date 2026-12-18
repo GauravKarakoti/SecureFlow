@@ -849,6 +849,80 @@ describe("GitHub webhook route", () => {
       expect(res.status).toBe(413);
       expect(addWebhookJob).not.toHaveBeenCalled();
     });
+
+    it("cancels stream and returns 413 without buffering remaining chunks or parsing JSON when Content-Length is missing (#2910)", async () => {
+      process.env.GITHUB_WEBHOOK_MAX_BYTES = "32";
+      let chunksEmitted = 0;
+      let streamCancelled = false;
+
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            chunksEmitted += 1;
+            if (chunksEmitted <= 10) {
+              controller.enqueue(new TextEncoder().encode("{{{x".repeat(5)));
+            } else {
+              controller.close();
+            }
+          },
+          cancel() {
+            streamCancelled = true;
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+      const sigSpy = vi.spyOn(
+        await import("@/lib/github/webhook-verification"),
+        "verifyWebhookSignatureWithRotation",
+      );
+      const parseSpy = vi.spyOn(JSON, "parse");
+      const req = {
+        headers: new Headers({
+          "x-github-delivery": "delivery-stream-oversize",
+          "x-github-event": "pull_request",
+          "x-hub-signature-256": sign("placeholder"),
+        }),
+        body: stream,
+      } as unknown as Parameters<typeof POST>[0];
+
+      const res = await POST(req);
+      expect(res.status).toBe(413);
+      expect(streamCancelled).toBe(true);
+      expect(chunksEmitted).toBeLessThanOrEqual(2);
+      expect(sigSpy).not.toHaveBeenCalled();
+      expect(parseSpy).not.toHaveBeenCalledWith(expect.stringMatching(/^\{\{\{x/));
+      expect(addWebhookJob).not.toHaveBeenCalled();
+      sigSpy.mockRestore();
+      parseSpy.mockRestore();
+    });
+
+    it("accepts a chunked payload below GITHUB_WEBHOOK_MAX_BYTES when Content-Length is missing (#2910)", async () => {
+      const payload = minimalPRPayload;
+      process.env.GITHUB_WEBHOOK_MAX_BYTES = String(Buffer.byteLength(payload, "utf8") + 128);
+      const midpoint = Math.floor(payload.length / 2);
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(payload.slice(0, midpoint)));
+          controller.enqueue(new TextEncoder().encode(payload.slice(midpoint)));
+          controller.close();
+        },
+      });
+
+      const req = {
+        headers: new Headers({
+          "x-github-delivery": "delivery-chunked-valid",
+          "x-github-event": "pull_request",
+          "x-hub-signature-256": sign(payload),
+        }),
+        body: stream,
+      } as unknown as Parameters<typeof POST>[0];
+
+      const res = await POST(req);
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledOnce();
+    });
   });
 
   describe("event dispatch", () => {

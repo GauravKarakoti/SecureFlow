@@ -240,7 +240,7 @@ export default function DashboardClient({
               <Link href={githubAppUrl}>
                 <Button className="bg-primary text-primary-foreground hover:bg-primary/90 glow-primary font-bold uppercase rounded-sm cursor-pointer h-11 px-6">
                   {t("installAppButton")}
-                  <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
+                  <ArrowRight className="w-4 h-4 ms-2 rtl:rotate-180" aria-hidden="true" />
                 </Button>
               </Link>
             </div>
@@ -285,7 +285,7 @@ export default function DashboardClient({
             className="border-white/10 hover:border-primary/40 bg-white/5 cursor-pointer font-mono text-xs min-h-[44px] px-4 w-full sm:w-auto"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 mr-2 ${isSyncing ? "animate-spin text-primary" : ""}`}
+              className={`w-3.5 h-3.5 me-2 ${isSyncing ? "animate-spin text-primary" : ""}`}
               aria-hidden="true"
             />
             {isSyncing ? t("syncingRepos") : t("syncRepos")}
@@ -553,7 +553,7 @@ export default function DashboardClient({
                 <ShieldAlert className="w-3 h-3" aria-hidden="true" />
                 Merged w/ Critical
                 {mergedCriticalReports.length > 0 && (
-                  <span className="ml-0.5 rounded-full bg-red-500/20 px-1.5 text-[10px] font-mono">
+                  <span className="ms-0.5 rounded-full bg-red-500/20 px-1.5 text-[10px] font-mono">
                     {mergedCriticalReports.length}
                   </span>
                 )}
@@ -583,7 +583,7 @@ export default function DashboardClient({
                 data-testid="scan-stream-manual-refresh"
                 className="text-xs font-mono h-8 px-3"
               >
-                <RefreshCw className="w-3 h-3 mr-1.5" aria-hidden="true" />
+                <RefreshCw className="w-3 h-3 me-1.5" aria-hidden="true" />
                 Refresh scans
               </Button>
             )}
@@ -722,14 +722,17 @@ export default function DashboardClient({
                       <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
                         <TimeAgo date={pr.createdAt} />
 
-                        <span className="max-w-[180px] truncate text-primary sm:max-w-none">
+                        <span
+                          dir="ltr"
+                          className="max-w-[180px] truncate text-primary sm:max-w-none"
+                        >
                           {pr.repository.fullName}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 pl-8 sm:pl-0">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 ps-8 sm:ps-0">
                     <span
                       role="status"
                       aria-label={`PR status: ${pr.status}`}
@@ -787,7 +790,7 @@ hover:shadow-[0_0_35px_rgba(139,92,246,0.15)]
 "
     >
       <CardContent className="relative p-6">
-        <div className="absolute left-0 top-0 h-1 w-full bg-gradient-to-r from-primary via-violet-400 to-primary opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+        <div className="absolute start-0 top-0 h-1 w-full bg-gradient-to-r from-primary via-violet-400 to-primary opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
         <div className="flex items-center justify-between mb-5">
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {title}

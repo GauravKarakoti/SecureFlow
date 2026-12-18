@@ -4,6 +4,11 @@ import {
   type SuppressionValidationInput,
   type SuppressionValidationResult,
 } from "./suppression-validator";
+import {
+  reapStaleSuppressions,
+  type SuppressionReapReport,
+  type SuppressionRuleAuditCandidate,
+} from "./collision-reaper";
 
 export { validateSuppressionRule };
 export type {
@@ -161,4 +166,15 @@ export function evaluateBulkDismissalBlastRadius(args: {
   const blastRadius: BlastRadiusLevel =
     args.itemCount > 50 ? "HIGH" : args.itemCount > 10 ? "MEDIUM" : "LOW";
   return { allowed: true, blastRadius, violations };
+}
+
+/**
+ * Audits a full suppression rule set for wildcard collisions, shadowed rules,
+ * expired TTLs, and stale zero-hit rules.
+ */
+export function auditSuppressionRuleSet(
+  rules: readonly SuppressionRuleAuditCandidate[],
+  options?: { now?: Date; staleZeroHitDays?: number },
+): SuppressionReapReport {
+  return reapStaleSuppressions(rules, options);
 }
