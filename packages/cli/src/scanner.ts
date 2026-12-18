@@ -8,8 +8,9 @@
  */
 
 import { formatSarifJson } from "./sarif.js";
-import { getExporter } from "./exporters.js";
+import { getExporter, type JunitGroupBy } from "./exporters.js";
 import { maskSecrets } from "./secret-masker.js";
+import { decodeTextInput } from "./encoding.js";
 import {
   calculateShannonEntropy,
   isBenignSecretCandidate,
@@ -36,6 +37,7 @@ import {
   applyInlineSuppressions,
   type InlineDirective,
   type InlineSuppressionOptions,
+  type RejectedInlineSuppression,
   type SuppressionMatchResult,
 } from "./suppression.js";
 import {
@@ -100,6 +102,7 @@ export {
   applyInlineSuppressions,
   type InlineDirective,
   type InlineSuppressionOptions,
+  type RejectedInlineSuppression,
   type SuppressionMatchResult,
   DEFAULT_BASELINE_FILENAME,
   computeBaselineFingerprint,
@@ -422,6 +425,7 @@ export interface FileScanResult {
   suppressedViolations?: Violation[] | undefined;
   skippedLongLines?: number | undefined;
   maxLineLength?: number | undefined;
+  rejectedSuppressions?: RejectedInlineSuppression[] | undefined;
   skipped?: string | undefined;
 }
 
@@ -583,11 +587,13 @@ export function scanFile(
     return { path, violations: [], skipped: "excluded by type or size" };
   }
 
-  if (looksBinary(content)) {
+  const decodedInput = decodeTextInput(content);
+  if (decodedInput.isBinary || decodedInput.text === null || looksBinary(decodedInput.text)) {
     return { path, violations: [], skipped: "binary content" };
   }
+    const decodedText = decodedInput.text;
 
-  const longLineRes = filterLongLinesForRegex(content, options.maxLineLength);
+  const longLineRes = filterLongLinesForRegex(decodedText, options.maxLineLength);
   const scannableContent = longLineRes.content;
 
   const rawViolations = findSecretLogging(scannableContent);
@@ -598,7 +604,21 @@ export function scanFile(
     }
   }
   // QNX buildfiles, toolchain scripts and CI jobs (#2212)
-  rawViolations.push(...scanQnxBuildFile(path, scannableContent));
+  const qnxBuildViolations = scanQnxBuildFile(path, scannableContent);
+  for (const qv of qnxBuildViolations) {
+    // Prefer domain-specific QNX-SECRET-002 over generic hardcoded-private-key on the same line
+    if (qv.ruleId === "QNX-SECRET-002") {
+      for (let i = rawViolations.length - 1; i >= 0; i--) {
+        if (
+          rawViolations[i]?.line === qv.line &&
+          rawViolations[i]?.ruleId === "hardcoded-private-key"
+        ) {
+          rawViolations.splice(i, 1);
+        }
+      }
+    }
+    rawViolations.push(qv);
+  }
   // CI workflow security rules (#2002)
   if (isWorkflowFile(path)) {
     rawViolations.push(...scanWorkflowFile(path, scannableContent));
@@ -630,7 +650,7 @@ export function scanFile(
     }
   }
 
-  const { activeViolations, suppressedViolations } = applyInlineSuppressions(
+  const { activeViolations, suppressedViolations, rejectedSuppressions } = applyInlineSuppressions(
     rawViolations,
     scannableContent,
     options,
@@ -640,6 +660,7 @@ export function scanFile(
     path,
     violations: activeViolations,
     ...(suppressedViolations.length > 0 ? { suppressedViolations } : {}),
+    ...(rejectedSuppressions.length > 0 ? { rejectedSuppressions } : {}),
     ...(longLineRes.skippedLines > 0
       ? { skippedLongLines: longLineRes.skippedLines, maxLineLength: longLineRes.maxLineLength }
       : {}),
@@ -657,6 +678,8 @@ export function formatScanResults(
     remediations?: Record<string, string>;
     aiFindings?: any[];
     failOnThreshold?: FailOnSeverity | null;
+    groupBy?: JunitGroupBy;
+    policies?: string[];
   },
 ): string {
   if (format === "json") {
@@ -680,6 +703,14 @@ export function formatScanResults(
         violations: file.violations.map(redact),
         ...(file.suppressedViolations
           ? { suppressedViolations: file.suppressedViolations.map(redact) }
+          : {}),
+        ...(file.rejectedSuppressions
+          ? {
+              rejectedSuppressions: file.rejectedSuppressions.map((r) => ({
+                ...r,
+                reason: maskSecrets(r.reason),
+              })),
+            }
           : {}),
       })),
       null,
@@ -708,6 +739,15 @@ export function formatScanResults(
       if ((r.skippedLongLines ?? 0) > 0) {
         const limitLabel = r.maxLineLength ?? DEFAULT_CLI_MAX_LINE_LENGTH;
         text += `⏭️  [SecureFlow] Skipped ${r.skippedLongLines} long line(s) (>${limitLabel} chars) in ${r.path}\n`;
+      }
+      
+      for (const s of r.suppressedViolations ?? []) {
+        const reason = maskSecrets(s.suppression?.reason || "inline suppression");
+        const until = s.suppression?.expires ? ` (until ${s.suppression.expires})` : "";
+        text += `🔕 [SecureFlow] Suppressed ${s.ruleId || s.reason} in ${r.path}:${s.line} — reason: ${reason}${until}\n`;
+      }
+      for (const rej of r.rejectedSuppressions ?? []) {
+        text += `⚠️  [SecureFlow] Rejected inline suppression in ${r.path}:${rej.line} — ${maskSecrets(rej.reason)}\n`;
       }
     }
     return text;

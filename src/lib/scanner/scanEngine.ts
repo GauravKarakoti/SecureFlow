@@ -19,7 +19,16 @@ import prisma from "@/lib/prisma";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
-import { renderExcludedFilesSection } from "@/lib/github/scan-report";
+import {
+  renderExcludedFilesSection,
+  renderInlineSuppressionsSection,
+} from "@/lib/github/scan-report";
+import {
+  applyInlineSuppression,
+  buildInlineSuppressionAuditMetadata,
+  type SuppressedFinding as InlineSuppressedFinding,
+  type RejectedSuppression as InlineRejectedSuppression,
+} from "@/lib/armor/inline-suppression";
 import {
   upsertSecureFlowComment,
   SECUREFLOW_COMMENT_MARKER,
@@ -32,7 +41,12 @@ import {
   formatLongLineSkipNotice,
 } from "./long-line-guard";
 import { logger } from "@/lib/logger";
-import { postScanCheckRun } from "./check-run";
+import {
+  SCAN_CHECK_NAME,
+  buildCheckRunDetailsUrl,
+  buildScanCheckRunOutput,
+  postScanCheckRun,
+} from "./check-run";
 import {
   assertCurrentPullRequestHead,
   getLatestPullRequestHeadSync,
@@ -71,7 +85,19 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runSingleRuleWithGuard, type GuardedRuleSkipReport } from "@/lib/rules/rule-guard";
+import { inspectNotebooks } from "@/lib/rules/notebook-rules";
+import { runApiCollectionHarRules } from "@/lib/rules/api-collection-har-rules";
+import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
+import { runGraphqlSecurityRules } from "@/lib/rules/graphql-rules";
+import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
+import { runClientEnvSecurityRules } from "@/lib/rules/client-env-rules";
+import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
+import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
+import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
+import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import {
+  resolveRuleTimeoutMs,
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
   resolveUnicodeRuleOptions,
@@ -85,7 +111,16 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveNotebookRuleOptions,
+  resolveApiCollectionHarRuleOptions,
+  resolvePiiRuleOptions,
+  resolveGraphqlRuleOptions,
+  resolveCiPipelineRuleOptions,
+  resolveClientEnvRuleOptions,
+  resolveSubmoduleRuleOptions,
+  resolveAnsibleServerlessRuleOptions,
   resolveActivePresetIds,
+  resolveDedupProximityLines,
 } from "./gate-config";
 import {
   resolvePresetsByIds,
@@ -141,8 +176,14 @@ import {
   resolveSuggestionsConfig,
   resolveBreakglassConfig,
   resolvePullRequestReviewConfig,
+  resolveCommentOnClean,
+  resolveStatusLabelsConfig,
 } from "./gate-config";
-import { syncPullRequestReview } from "@/lib/github/pull-request-review";
+import {
+  syncPullRequestReview,
+  shouldRequestChangesForScan,
+} from "@/lib/github/pull-request-review";
+import { syncPullRequestStatusLabels } from "@/lib/github/pull-request-labels";
 import {
   evaluateBreakglassOverride,
   recordOverrideAuditLog,
@@ -418,6 +459,8 @@ export async function processScanJob(
         gateBlockOn: instRecord.gateBlockOn,
         gateReviewOn: instRecord.gateReviewOn,
         minCommentConfidence: instRecord.minCommentConfidence,
+        minBlockingConfidence: instRecord.minBlockingConfidence,
+        filterBlocking: instRecord.filterBlocking,
         includeDefaults: instRecord.includeDefaults,
         skipDrafts: instRecord.skipDrafts,
         skipAuthors: instRecord.skipAuthors,
@@ -441,14 +484,22 @@ export async function processScanJob(
   }
 
   let repoPersistedPresets: string[] = [];
+  let repoStatusLabelsEnabled: boolean | null = null;
+  let repoRequestChangesOnCritical = false;
   if (repositoryId) {
     try {
       const repoRecord = await (prisma as any).repository?.findUnique?.({
         where: { id: repositoryId },
-        select: { enabledPresets: true },
+        select: { enabledPresets: true, statusLabelsEnabled: true, requestChangesOnCritical: true },
       });
       if (Array.isArray(repoRecord?.enabledPresets)) {
         repoPersistedPresets = repoRecord.enabledPresets;
+      }
+      if (typeof repoRecord?.statusLabelsEnabled === "boolean") {
+        repoStatusLabelsEnabled = repoRecord.statusLabelsEnabled;
+      }
+      if (typeof repoRecord?.requestChangesOnCritical === "boolean") {
+        repoRequestChangesOnCritical = repoRecord.requestChangesOnCritical;
       }
     } catch {
       repoPersistedPresets = [];
@@ -623,6 +674,8 @@ export async function processScanJob(
   };
   const scanTokens = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reported: false };
   let scanModelUsed: string | null = null;
+  const scannerInlineSuppressed: InlineSuppressedFinding[] = [];
+  const scannerInlineRejected: InlineRejectedSuppression[] = [];
 
   const cachedFindings = await getCachedScan(cacheKey);
   if (cachedFindings) {
@@ -772,6 +825,8 @@ export async function processScanJob(
               repositoryGateConfig.requestTimeoutSeconds !== undefined ||
               repositoryGateConfig.contextLines !== undefined ||
               repositoryGateConfig.maxLineLength !== undefined;
+              repositoryGateConfig.ruleTimeoutMs !== undefined;
+              repositoryGateConfig.dedupProximityLines !== undefined;
 
             const remainingBudgetMs = Math.max(0, timeoutBudgetMs - (Date.now() - scanStartedAt));
             const timeoutOptions = {
@@ -780,6 +835,10 @@ export async function processScanJob(
               contextLines: repositoryGateConfig.contextLines,
               ...(repositoryGateConfig.maxLineLength !== undefined
                 ? { maxLineLength: configuredMaxLineLength }
+              ...(repositoryGateConfig.ruleTimeoutMs !== undefined
+                ? { ruleTimeoutMs: repositoryGateConfig.ruleTimeoutMs }
+              ...(repositoryGateConfig.dedupProximityLines !== undefined
+                ? { dedupProximityLines: repositoryGateConfig.dedupProximityLines }
                 : {}),
               ...(deterministicOnly ? { deterministicOnly: true } : {}),
             };
@@ -850,6 +909,20 @@ export async function processScanJob(
 
             if (scanner.lastSkippedFiles && scanner.lastSkippedFiles.length > 0) {
               allSkippedFiles.push(...scanner.lastSkippedFiles);
+            }
+            const chunkSuppressed = (
+              scanner as {
+                lastSuppressionResult?: {
+                  suppressedFindings?: InlineSuppressedFinding[];
+                  rejectedSuppressions?: InlineRejectedSuppression[];
+                };
+              }
+            ).lastSuppressionResult;
+            if (chunkSuppressed?.suppressedFindings?.length) {
+              scannerInlineSuppressed.push(...chunkSuppressed.suppressedFindings);
+            }
+            if (chunkSuppressed?.rejectedSuppressions?.length) {
+              scannerInlineRejected.push(...chunkSuppressed.rejectedSuppressions);
             }
             const scannerExcluded = (scanner as { lastExcludedFiles?: string[] }).lastExcludedFiles;
             if (Array.isArray(scannerExcluded)) {
@@ -951,16 +1024,40 @@ export async function processScanJob(
         await Promise.all(hunkWrites);
       }
 
-      await setCachedScan(cacheKey, allFindings).catch((err) => {
-        log.warn("[ScanEngine] Failed to save findings to scan cache", { error: err });
-      });
+      const anyFileTimedOut = filesToScan.some((f) => !scannedFilenames.has(f.filename));
+      if (!budgetExceeded && !anyFileTimedOut) {
+        await setCachedScan(cacheKey, allFindings).catch((err) => {
+          log.warn("[ScanEngine] Failed to save findings to scan cache", { error: err });
+        });
+      }
     }
   }
 
   allAnalyzedFiles = Array.from(new Set(allAnalyzedFiles));
 
+  const ruleBudgetMs = resolveRuleTimeoutMs(repositoryGateConfig);
+  const skippedRules: GuardedRuleSkipReport[] = [...(scanner.lastSkippedRules ?? [])];
+  const runGuardedRule = async <T>(
+    ruleName: string,
+    fn: () => T[] | Promise<T[]>,
+  ): Promise<T[]> => {
+    const outcome = await runSingleRuleWithGuard({ ruleName, run: fn }, ruleBudgetMs);
+    if (outcome.skipped) {
+      skippedRules.push(outcome.skipped);
+      log.warn(`[ScanEngine] ${outcome.skipped.detail}`, {
+        ruleName: outcome.skipped.ruleName,
+        reason: outcome.skipped.reason,
+        elapsedMs: outcome.skipped.elapsedMs,
+        budgetMs: outcome.skipped.budgetMs,
+      });
+    }
+      return outcome.findings;
+  };
+
   // Ensure deterministic dependency security checks are present (#2003)
-  const dependencyRuleFindings = runDependencySecurityRules(safeRuleFiles, { repositoryId });
+  const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
+    runDependencySecurityRules(safeRuleFiles, { repositoryId }),
+  );
   for (const df of dependencyRuleFindings) {
     const alreadyExists = allFindings.some(
       (f) =>
@@ -974,7 +1071,9 @@ export async function processScanJob(
   }
 
   // Ensure deterministic workflow security rules are present (#2002)
-  const workflowRuleFindings = runWorkflowSecurityRules(safeRuleFiles, { repositoryId });
+  const workflowRuleFindings = await runGuardedRule("workflow-rules", () =>
+    runWorkflowSecurityRules(safeRuleFiles, { repositoryId }),
+  );
   for (const wf of workflowRuleFindings) {
     const alreadyExists = allFindings.some(
       (f) =>
@@ -989,12 +1088,14 @@ export async function processScanJob(
 
   // Ensure deterministic IaC security rules are present (#2004, #2160)
   const iacOptions = resolveIacRuleOptions(repositoryGateConfig);
-  const iacRuleFindings = runIacSecurityRules(safeRuleFiles, {
-    repositoryId,
-    enabled: iacOptions.enabled,
-    disabledRules: iacOptions.disabledRules,
-    exceptions: iacOptions.exceptions,
-  });
+  const iacRuleFindings = await runGuardedRule("iac-rules", () =>
+    runIacSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: iacOptions.enabled,
+      disabledRules: iacOptions.disabledRules,
+      exceptions: iacOptions.exceptions,
+    }),
+  );
   for (const iac of iacRuleFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1017,15 +1118,17 @@ export async function processScanJob(
 
   // Ensure deterministic License compliance rules are present (#2093)
   const licenseOptions = resolveLicenseRuleOptions(repositoryGateConfig);
-  const licenseRuleFindings = runLicenseSecurityRules(safeRuleFiles, {
-    repositoryId,
-    enabled: licenseOptions.enabled,
-    disabledRules: licenseOptions.disabledRules,
-    allowList: licenseOptions.allowList,
-    denyList: licenseOptions.denyList,
-    reportUnknown: licenseOptions.reportUnknown,
-    packageLicenseOverrides: licenseOptions.packageLicenseOverrides,
-  });
+  const licenseRuleFindings = await runGuardedRule("license-rules", () =>
+    runLicenseSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: licenseOptions.enabled,
+      disabledRules: licenseOptions.disabledRules,
+      allowList: licenseOptions.allowList,
+      denyList: licenseOptions.denyList,
+      reportUnknown: licenseOptions.reportUnknown,
+      packageLicenseOverrides: licenseOptions.packageLicenseOverrides,
+    }),
+  );
   for (const lic of licenseRuleFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1048,11 +1151,13 @@ export async function processScanJob(
 
   // Ensure deterministic dangerous pattern security rules are present (#2088)
   const patternOptions = resolvePatternRuleOptions(repositoryGateConfig);
-  const patternRuleFindings = runPatternSecurityRules(safeRuleFiles, {
-    repositoryId,
-    enabled: patternOptions.enabled,
-    disabledRules: patternOptions.disabledRules,
-  });
+  const patternRuleFindings = await runGuardedRule("pattern-rules", () =>
+    runPatternSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: patternOptions.enabled,
+      disabledRules: patternOptions.disabledRules,
+    }),
+  );
   for (const pat of patternRuleFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1075,12 +1180,14 @@ export async function processScanJob(
 
   // Ensure deterministic hidden Unicode / Trojan Source rules are present (#2089)
   const unicodeOptions = resolveUnicodeRuleOptions(repositoryGateConfig);
-  const unicodeRuleFindings = runUnicodeSecurityRules(safeRuleFiles, {
-    repositoryId,
-    enabled: unicodeOptions.enabled,
-    disabledRules: unicodeOptions.disabledRules,
-    allowPatterns: unicodeOptions.allowPatterns,
-  });
+  const unicodeRuleFindings = await runGuardedRule("unicode-rules", () =>
+    runUnicodeSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: unicodeOptions.enabled,
+      disabledRules: unicodeOptions.disabledRules,
+      allowPatterns: unicodeOptions.allowPatterns,
+    }),
+  );
   for (const uni of unicodeRuleFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1102,7 +1209,9 @@ export async function processScanJob(
   }
 
   // Ensure obfuscation detection rules are present (#2090)
-  const obfuscationFindings = runObfuscationSecurityRules(safeRuleFiles, { repositoryId });
+  const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
+    runObfuscationSecurityRules(safeRuleFiles, { repositoryId }),
+  );
   for (const obf of obfuscationFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1122,7 +1231,9 @@ export async function processScanJob(
   }
 
   // Ensure outbound-destination detection rules are present (#2091)
-  const outboundFindings = runOutboundSecurityRules(safeRuleFiles, { repositoryId });
+  const outboundFindings = await runGuardedRule("outbound-rules", () =>
+    runOutboundSecurityRules(safeRuleFiles, { repositoryId }),
+  );
   for (const out of outboundFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1142,7 +1253,9 @@ export async function processScanJob(
   }
 
   // Ensure sensitive filename detection rules are present (#2092)
-  const sensitiveFileFindings = runSensitiveFileRules(fileChanges, { repositoryId });
+  const sensitiveFileFindings = await runGuardedRule("sensitive-file-rules", () =>
+    runSensitiveFileRules(safeRuleFiles, { repositoryId }),
+  );
   for (const sf of sensitiveFileFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1163,11 +1276,13 @@ export async function processScanJob(
 
   // Ensure deterministic SSRF detection rules are present (#2162)
   const ssrfOptions = resolveSsrfRuleOptions(repositoryGateConfig);
-  const ssrfFindings = runSsrfSecurityRules(safeRuleFiles, {
-    repositoryId,
-    enabled: ssrfOptions.enabled,
-    disabledRules: ssrfOptions.disabledRules,
-  });
+  const ssrfFindings = await runGuardedRule("ssrf-rules", () =>
+    runSsrfSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: ssrfOptions.enabled,
+      disabledRules: ssrfOptions.disabledRules,
+    }),
+  );
   for (const ssrf of ssrfFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1188,11 +1303,13 @@ export async function processScanJob(
 
   // Ensure deterministic Open Redirect detection rules are present (#2161)
   const openRedirectOptions = resolveOpenRedirectRuleOptions(repositoryGateConfig);
-  const openRedirectFindings = runOpenRedirectRules(safeRuleFiles, {
-    repositoryId,
-    enabled: openRedirectOptions.enabled,
-    disabledRules: openRedirectOptions.disabledRules,
-  });
+  const openRedirectFindings = await runGuardedRule("open-redirect-rules", () =>
+    runOpenRedirectRules(safeRuleFiles, {
+      repositoryId,
+      enabled: openRedirectOptions.enabled,
+      disabledRules: openRedirectOptions.disabledRules,
+    }),
+  );
   for (const orf of openRedirectFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1213,11 +1330,13 @@ export async function processScanJob(
 
   // Ensure deterministic CORS and cookie security rules are present (#2163)
   const corsCookieOptions = resolveCorsCookieRuleOptions(repositoryGateConfig);
-  const corsCookieFindings = runCorsCookieSecurityRules(safeRuleFiles, {
-    repositoryId,
-    enabled: corsCookieOptions.enabled,
-    disabledRules: corsCookieOptions.disabledRules,
-  });
+  const corsCookieFindings = await runGuardedRule("cors-cookie-rules", () =>
+    runCorsCookieSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: corsCookieOptions.enabled,
+      disabledRules: corsCookieOptions.disabledRules,
+    }),
+  );
   for (const ccf of corsCookieFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1238,14 +1357,16 @@ export async function processScanJob(
 
   // Ensure deterministic default/weak credential rules run and never duplicate precheck (#2165)
   const defaultCredOptions = resolveDefaultCredentialRuleOptions(repositoryGateConfig);
-  const defaultCredentialFindings = runDefaultCredentialRules(safeRuleFiles, {
-    repositoryId,
-    enabled: defaultCredOptions.enabled,
-    disabledRules: defaultCredOptions.disabledRules,
-    customPlaceholders,
-    customIgnores,
-    precheckFindings,
-  });
+  const defaultCredentialFindings = await runGuardedRule("default-credential-rules", () =>
+    runDefaultCredentialRules(safeRuleFiles, {
+      repositoryId,
+      enabled: defaultCredOptions.enabled,
+      disabledRules: defaultCredOptions.disabledRules,
+      customPlaceholders,
+      customIgnores,
+      precheckFindings,
+    }),
+  );
   for (const dcf of defaultCredentialFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1265,10 +1386,12 @@ export async function processScanJob(
   }
 
   // Ensure enabled framework policy preset rules run deterministically (#2166)
-  const presetFindings = runPresetSecurityRules(safeRuleFiles, {
-    activePresetIds,
-    repositoryId,
-  });
+  const presetFindings = await runGuardedRule("preset-rules", () =>
+    runPresetSecurityRules(safeRuleFiles, {
+      activePresetIds,
+      repositoryId,
+    }),
+  );
   for (const pf of presetFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1289,11 +1412,13 @@ export async function processScanJob(
 
   // Ensure deterministic Error Stack Trace and Debug Mode rules are present (#2164)
   const errorStackDebugOptions = resolveErrorStackDebugRuleOptions(repositoryGateConfig);
-  const errorStackDebugFindings = runErrorStackDebugRules(safeRuleFiles, {
-    repositoryId,
-    enabled: errorStackDebugOptions.enabled,
-    disabledRules: errorStackDebugOptions.disabledRules,
-  });
+  const errorStackDebugFindings = await runGuardedRule("error-stack-debug-rules", () =>
+    runErrorStackDebugRules(safeRuleFiles, {
+      repositoryId,
+      enabled: errorStackDebugOptions.enabled,
+      disabledRules: errorStackDebugOptions.disabledRules,
+    }),
+  );
   for (const esdf of errorStackDebugFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1338,21 +1463,25 @@ export async function processScanJob(
 
   // Ensure deterministic Weak Cryptography & Insecure Randomness rules merge with LLM findings (#2131)
   const weakCryptoOptions = resolveWeakCryptoRuleOptions(repositoryGateConfig);
-  const weakCryptoFindings = runWeakCryptoRules(safeRuleFiles, {
-    repositoryId,
-    enabled: weakCryptoOptions.enabled,
-    disabledRules: weakCryptoOptions.disabledRules,
-  });
+  const weakCryptoFindings = await runGuardedRule("weak-crypto-rules", () =>
+    runWeakCryptoRules(safeRuleFiles, {
+      repositoryId,
+      enabled: weakCryptoOptions.enabled,
+      disabledRules: weakCryptoOptions.disabledRules,
+    }),
+  );
   const mergedWithCrypto = mergeWeakCryptoWithFindings(allFindings, weakCryptoFindings);
   allFindings.splice(0, allFindings.length, ...mergedWithCrypto);
 
   // Ensure deterministic ReDoS rules are present (#2132)
   const redosOptions = resolveRedosRuleOptions(repositoryGateConfig);
-  const redosFindings = runRedosSecurityRules(safeRuleFiles, {
-    repositoryId,
-    enabled: redosOptions.enabled,
-    disabledRules: redosOptions.disabledRules,
-  });
+  const redosFindings = await runGuardedRule("redos-rules", () =>
+    runRedosSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: redosOptions.enabled,
+      disabledRules: redosOptions.disabledRules,
+    }),
+  );
   for (const rf of redosFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1373,11 +1502,13 @@ export async function processScanJob(
 
   // Ensure deterministic Path Traversal and Zip Slip rules are present (#2133)
   const pathTraversalOptions = resolvePathTraversalRuleOptions(repositoryGateConfig);
-  const pathTraversalFindings = runPathTraversalRules(safeRuleFiles, {
-    repositoryId,
-    enabled: pathTraversalOptions.enabled,
-    disabledRules: pathTraversalOptions.disabledRules,
-  });
+  const pathTraversalFindings = await runGuardedRule("path-traversal-rules", () =>
+    runPathTraversalRules(safeRuleFiles, {
+      repositoryId,
+      enabled: pathTraversalOptions.enabled,
+      disabledRules: pathTraversalOptions.disabledRules,
+    }),
+  );
   for (const ptf of pathTraversalFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1398,12 +1529,14 @@ export async function processScanJob(
 
   // Ensure deterministic JWT misuse detection rules are present (#2134)
   const jwtOptions = resolveJwtRuleOptions(repositoryGateConfig);
-  const jwtFindings = runJwtSecurityRules(safeRuleFiles, {
-    repositoryId,
-    enabled: jwtOptions.enabled,
-    disabledRules: jwtOptions.disabledRules,
-    maxExpirySeconds: jwtOptions.maxExpirySeconds,
-  });
+  const jwtFindings = await runGuardedRule("jwt-rules", () =>
+    runJwtSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: jwtOptions.enabled,
+      disabledRules: jwtOptions.disabledRules,
+      maxExpirySeconds: jwtOptions.maxExpirySeconds,
+    }),
+  );
   for (const jwtf of jwtFindings) {
     const existingIndex = allFindings.findIndex(
       (f) =>
@@ -1419,6 +1552,257 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = jwtf;
     } else {
       allFindings.push(jwtf);
+    }
+  }
+
+  // Ensure deterministic Jupyter Notebook (.ipynb) secret rules are present (#2833)
+  const notebookOptions = resolveNotebookRuleOptions(repositoryGateConfig);
+  const notebookInspection = inspectNotebooks(fileChanges, {
+    repositoryId,
+    enabled: notebookOptions.enabled,
+    disabledRules: notebookOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const sn of notebookInspection.skippedNotebooks) {
+    logger.warn(`[ScanEngine] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
+  }
+  for (const nbf of notebookInspection.findings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === nbf.fileLocation && f.lineStart === nbf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === nbf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === nbf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        nbf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = nbf;
+    } else {
+      allFindings.push(nbf);
+    }
+  }
+
+  // Ensure deterministic Postman & HAR credential rules are present (#2836)
+  const apiArtifactOptions = resolveApiCollectionHarRuleOptions(repositoryGateConfig);
+  const apiArtifactFindings = runApiCollectionHarRules(fileChanges, {
+    repositoryId,
+    enabled: apiArtifactOptions.enabled,
+    disabledRules: apiArtifactOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const af of apiArtifactFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === af.fileLocation && f.lineStart === af.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === af.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === af.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        af.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = af;
+    } else {
+      allFindings.push(af);
+    }
+  }
+
+  // Ensure deterministic PII & privacy detectors are present (#2837)
+  const piiOptions = resolvePiiRuleOptions(repositoryGateConfig);
+  const piiFindings = runPiiSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: piiOptions.enabled,
+    disabledRules: piiOptions.disabledRules,
+    severity: piiOptions.severity,
+    customPlaceholders,
+  });
+  for (const piif of piiFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === piif.fileLocation && f.lineStart === piif.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === piif.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === piif.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        piif.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = piif;
+    } else {
+      allFindings.push(piif);
+    }
+  }
+
+  // Ensure deterministic GraphQL security rules are present (#2838)
+  const graphqlOptions = resolveGraphqlRuleOptions(repositoryGateConfig);
+  const graphqlFindings = runGraphqlSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: graphqlOptions.enabled,
+    disabledRules: graphqlOptions.disabledRules,
+  });
+  for (const gqlf of graphqlFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === gqlf.fileLocation && f.lineStart === gqlf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === gqlf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === gqlf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        gqlf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = gqlf;
+    } else {
+      allFindings.push(gqlf);
+    }
+  }
+
+  // Ensure deterministic non-GitHub-Actions CI pipeline rules are present (#2839)
+  const ciPipelineOptions = resolveCiPipelineRuleOptions(repositoryGateConfig);
+  const ciPipelineFindings = runCiPipelineSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: ciPipelineOptions.enabled,
+    disabledRules: ciPipelineOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const cipf of ciPipelineFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === cipf.fileLocation && f.lineStart === cipf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === cipf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === cipf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        cipf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = cipf;
+    } else {
+      allFindings.push(cipf);
+    }
+  }
+
+  // Ensure deterministic client-exposed env prefix secret detection runs (#2840)
+  const clientEnvOptions = resolveClientEnvRuleOptions(repositoryGateConfig);
+  const clientEnvFindings = runClientEnvSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: clientEnvOptions.enabled,
+    disabledRules: clientEnvOptions.disabledRules,
+    prefixes: clientEnvOptions.prefixes,
+    customPlaceholders,
+  });
+  for (const cef of clientEnvFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === cef.fileLocation && f.lineStart === cef.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === cef.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === cef.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic =
+        existing.matchedSignatures?.includes("precheck-deterministic") ||
+        existing.matchedSignatures?.some((s) => cef.matchedSignatures?.includes(s));
+      if (!isDeterministic) allFindings[existingIndex] = cef;
+    } else {
+      allFindings.push(cef);
+    }
+  }
+
+  // Ensure deterministic git submodule & gitlink security rules are present (#2846)
+  const submoduleOptions = resolveSubmoduleRuleOptions(repositoryGateConfig);
+  const submoduleFindings = runSubmoduleSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: submoduleOptions.enabled,
+    disabledRules: submoduleOptions.disabledRules,
+    allowedHosts: submoduleOptions.allowedHosts,
+  });
+  for (const smf of submoduleFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === smf.fileLocation && f.lineStart === smf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === smf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === smf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        smf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = smf;
+    } else {
+      allFindings.push(smf);
+    }
+  }
+
+  // Ensure deterministic Ansible & Serverless security rules are present (#2848)
+  const ansibleServerlessOptions = resolveAnsibleServerlessRuleOptions(repositoryGateConfig);
+  const ansibleServerlessFindings = runAnsibleServerlessRules(fileChanges, {
+    repositoryId,
+    enabled: ansibleServerlessOptions.enabled,
+    disabledRules: ansibleServerlessOptions.disabledRules,
+  });
+  for (const asf of ansibleServerlessFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === asf.fileLocation && f.lineStart === asf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === asf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === asf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        asf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = asf;
+    } else {
+      allFindings.push(asf);
+    }
+  }
+
+  // Ensure deterministic mobile config security rules are present (#2849)
+  const mobileFindings = runMobileConfigRules(fileChanges, { repositoryId });
+  for (const mcf of mobileFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === mcf.fileLocation && f.lineStart === mcf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === mcf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === mcf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        mcf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = mcf;
+    } else {
+      allFindings.push(mcf);
+    }
+  }
+
+  // Ensure deterministic frontend security rules are present (#2851)
+  const frontendFindings = runFrontendSecurityRules(fileChanges, { repositoryId });
+  for (const fef of frontendFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === fef.fileLocation && f.lineStart === fef.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === fef.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === fef.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        fef.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = fef;
+    } else {
+      allFindings.push(fef);
     }
   }
 
@@ -1447,9 +1831,22 @@ export async function processScanJob(
     allFindings.splice(0, allFindings.length, ...overriddenFindings);
   }
 
-  const dedupResult = deduplicateFindings(allFindings, { repositoryId });
+  const dedupProximityLines = resolveDedupProximityLines(repositoryGateConfig);
+  const dedupResult = deduplicateFindings(allFindings, {
+    repositoryId,
+    proximityLines: dedupProximityLines,
+  });
+  if (dedupResult.mergeDecisions.length > 0) {
+    log.debug("[ScanEngine] Recorded near-duplicate finding merge decisions", {
+      proximityLines: dedupProximityLines,
+      decisions: dedupResult.mergeDecisions,
+    });
+  }
   if (dedupResult.telemetry.collapsedCount > 0) {
-    logger.info("[ScanEngine] Deduplicated overlapping findings", dedupResult.telemetry);
+    logger.info("[ScanEngine] Deduplicated overlapping findings", {
+      ...dedupResult.telemetry,
+      mergeDecisionsCount: dedupResult.mergeDecisions.length,
+    });
   }
   allFindings.splice(0, allFindings.length, ...dedupResult.findings);
 
@@ -1482,7 +1879,24 @@ export async function processScanJob(
     (f) => !f.fingerprint || !suppressedFingerprints.has(f.fingerprint),
   );
 
-  let activeFindings = nonDismissedFindings;
+  // Evaluate inline comments (`secureflow-ignore ...`) across all remaining findings
+  // (covering deterministic rules merged after chunk scanning as well as cached findings) (#2923).
+  const inlineEval = applyInlineSuppression(nonDismissedFindings as any[], fileChanges);
+  const inlineSuppressedMap = new Map<string, InlineSuppressedFinding>();
+  for (const s of [...scannerInlineSuppressed, ...inlineEval.suppressedFindings]) {
+    const key = `${s.fileLocation}:${s.line ?? ""}:${s.type}:${s.reason}`;
+    if (!inlineSuppressedMap.has(key)) inlineSuppressedMap.set(key, s);
+  }
+  const inlineSuppressedFindings = Array.from(inlineSuppressedMap.values());
+
+  const inlineRejectedMap = new Map<string, InlineRejectedSuppression>();
+  for (const r of [...scannerInlineRejected, ...inlineEval.rejectedSuppressions]) {
+    const key = `${r.fileLocation}:${r.line ?? ""}:${r.findingType ?? ""}:${r.reason}`;
+    if (!inlineRejectedMap.has(key)) inlineRejectedMap.set(key, r);
+  }
+  const inlineRejectedSuppressions = Array.from(inlineRejectedMap.values());
+
+  let activeFindings = inlineEval.activeFindings as typeof nonDismissedFindings;
   let ruleSuppressedFindings: EnrichedScanFinding[] = [];
 
   try {
@@ -1658,6 +2072,9 @@ export async function processScanJob(
     progress: 95,
   });
 
+  let postedCheckRunId: number | undefined;
+  let scanCheckRunParams: Parameters<typeof postScanCheckRun>[1] | null = null;
+
   if (report) {
     try {
       const { owner, repo } = splitRepositoryFullName(repositoryFullName);
@@ -1665,9 +2082,20 @@ export async function processScanJob(
 
       const checkNoticeParts: string[] = [];
       if (gateSummary) checkNoticeParts.push(gateSummary);
+      if (reusedFromCache) {
+        checkNoticeParts.push(
+          "♻️ Cached scan result reused (identical diff and active policy set).",
+        );
+      }
       if (allSkippedFiles.length > 0) {
         checkNoticeParts.push(
           `⚠️ ${allSkippedFiles.length} file(s) were not scanned (oversized or scan deadline exceeded).`,
+        );
+      }
+      if (skippedRules.length > 0) {
+        const names = Array.from(new Set(skippedRules.map((r) => r.ruleName))).join(", ");
+        checkNoticeParts.push(
+          `⚠️ ${skippedRules.length} deterministic rule check(s) exceeded their time budget or failed and were skipped (${names}).`,
         );
       }
       const checkNotice = checkNoticeParts.length > 0 ? checkNoticeParts.join("\n\n") : undefined;
@@ -1686,7 +2114,7 @@ export async function processScanJob(
 
       options.assertExecution?.();
       assertTrackedHead();
-      await postScanCheckRun(octokit as any, {
+      scanCheckRunParams = {
         owner,
         repo,
         headSha,
@@ -1703,7 +2131,15 @@ export async function processScanJob(
         isOverridden: overrideResult.isOverridden,
         overrideReason: overrideResult.reason,
         overrideActor: overrideResult.actor,
-      });
+        ...(repositoryId ? { repositoryId } : {}),
+      };
+      const checkRunRes = await postScanCheckRun(octokit as any, scanCheckRunParams);
+      const rawRunId =
+        (checkRunRes as { data?: { id?: unknown }; id?: unknown } | undefined)?.data?.id ??
+        (checkRunRes as { id?: unknown } | undefined)?.id;
+      if (typeof rawRunId === "number" && Number.isFinite(rawRunId)) {
+        postedCheckRunId = rawRunId;
+      }
 
       const expiredRules = repositoryIgnoreConfig.expiredRules ?? [];
       const previouslyDismissedCount = allFindings.length - nonDismissedFindings.length;
@@ -1715,6 +2151,7 @@ export async function processScanJob(
       const hiddenByConfidenceCount = enrichedFindings.length - visibleFindings.length;
 
       const excludedFilesList = Array.from(excludedFilesSet);
+      const commentOnClean = resolveCommentOnClean(repositoryGateConfig);
       if (
         enrichedFindings.length > 0 ||
         allSkippedFiles.length > 0 ||
@@ -1722,9 +2159,12 @@ export async function processScanJob(
         expiredRules.length > 0 ||
         ruleSuppressedFindings.length > 0 ||
         longLineSummary.totalSkippedLines > 0 ||
+        inlineSuppressedFindings.length > 0 ||
+        inlineRejectedSuppressions.length > 0 ||
         analyzedFilesCount === 0 ||
         defaultSkippedCount > 0 ||
-        yamlConfigErrors.length > 0
+        yamlConfigErrors.length > 0 ||
+        !commentOnClean
       ) {
         const scanTime = new Date().toISOString();
         let body = `${SECUREFLOW_COMMENT_MARKER}\n### 🛡️ SecureFlow AI Security Report\n\n`;
@@ -1804,6 +2244,17 @@ export async function processScanJob(
 
         if (ruleSuppressedFindings.length > 0) {
           body += `🛡️ **${ruleSuppressedFindings.length}** finding(s) were suppressed by installation suppression rule(s).\n\n`;
+        }
+
+        const inlineSummarySections = renderInlineSuppressionsSection(
+          inlineSuppressedFindings,
+          inlineRejectedSuppressions,
+        );
+        if (inlineSummarySections.summaryNotes) {
+          body += inlineSummarySections.summaryNotes;
+        }
+        if (inlineSummarySections.footerSections) {
+          body += inlineSummarySections.footerSections;
         }
 
         // Post suggested changes as a single batched inline review when enabled (#2005, #2363).
@@ -1892,25 +2343,50 @@ export async function processScanJob(
           repo,
           issueNumber: prNumber,
           body,
+          ...(enrichedFindings.length === 0 && !commentOnClean ? { onlyIfExists: true } : {}),
         });
+      }
 
-        const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig);
-        const createReview = octokit?.rest?.pulls?.createReview;
-        if (prReviewConfig.enabled && typeof createReview === "function") {
-          const isBlockedState =
-            decision === "BLOCKED" || storedPolicyDecision(decision) === "BLOCK";
-          options.assertExecution?.();
-          await syncPullRequestReview({
-            client: octokit as any,
-            owner,
-            repo,
-            prNumber,
-            isBlocked: isBlockedState && !overrideResult.isOverridden,
-            findingsCount: enrichedFindings.length,
-            config: prReviewConfig,
-            headSha,
-          });
-        }
+      const prReviewConfig = resolvePullRequestReviewConfig(repositoryGateConfig, {
+        requestChangesOnCritical: repoRequestChangesOnCritical,
+      });
+      const createReview = octokit?.rest?.pulls?.createReview;
+      if (prReviewConfig.enabled && typeof createReview === "function") {
+        const reviewEval = shouldRequestChangesForScan({
+          config: prReviewConfig,
+          decision,
+          findings: enrichedFindings,
+          isOverridden: overrideResult.isOverridden,
+        });
+        options.assertExecution?.();
+        await syncPullRequestReview({
+          client: octokit as any,
+          owner,
+          repo,
+          prNumber,
+          isBlocked: reviewEval.shouldBlockReview,
+          findingsCount: reviewEval.matchingFindingsCount,
+          config: prReviewConfig,
+          headSha,
+        });
+      }
+
+      const statusLabelsConfig = resolveStatusLabelsConfig(repositoryGateConfig, {
+        statusLabelsEnabled: repoStatusLabelsEnabled,
+      });
+      if (statusLabelsConfig.enabled && prNumber > 0) {
+        options.assertExecution?.();
+        assertTrackedHead();
+        await syncPullRequestStatusLabels({
+          client: octokit as any,
+          owner,
+          repo,
+          prNumber,
+          decision,
+          findingsCount: enrichedFindings.length,
+          isPartial: isPartialScan,
+          config: statusLabelsConfig,
+        });
       }
     } catch (err) {
       if (err instanceof SupersededScanError || (err as Error)?.name === "SupersededScanError") {
@@ -1968,6 +2444,8 @@ export async function processScanJob(
           headSha,
           gateConfig: scanGateConfig,
           hunkHashes: hunkHashes.length > 0 ? hunkHashes : undefined,
+          reusedFromCache,
+          cacheStats,
           decision,
           scoredFindings: activeFindings,
           findingsToPersist,
@@ -1988,6 +2466,47 @@ export async function processScanJob(
           error: err instanceof Error ? err.message : String(err),
         });
       });
+
+      if (
+        report &&
+        postedCheckRunId &&
+        createdScanResult?.id &&
+        scanCheckRunParams &&
+        typeof octokit?.rest?.checks?.update === "function" &&
+        typeof buildCheckRunDetailsUrl === "function" &&
+        typeof buildScanCheckRunOutput === "function"
+      ) {
+        const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+        const scanDetailsUrl = buildCheckRunDetailsUrl({
+          scanResultId: createdScanResult.id,
+          pullRequestId: dbPr.id,
+          repositoryId,
+        });
+        if (scanDetailsUrl) {
+          try {
+            const builtWithScanUrl = buildScanCheckRunOutput({
+              ...scanCheckRunParams,
+              detailsUrl: scanDetailsUrl,
+            });
+            await octokit.rest.checks.update({
+              owner,
+              repo,
+              check_run_id: postedCheckRunId,
+              name: SCAN_CHECK_NAME,
+              head_sha: headSha,
+              status: "completed",
+              conclusion: builtWithScanUrl.conclusion,
+              details_url: scanDetailsUrl,
+              output: {
+                title: builtWithScanUrl.title,
+                summary: builtWithScanUrl.summary,
+              },
+            });
+          } catch {
+            // Non-fatal; Check Run verdict already posted
+          }
+        }
+      }
 
       if (
         (prisma as any).storedScanInput &&
@@ -2089,6 +2608,10 @@ export async function processScanJob(
                   ? "partial hunk cache hit"
                   : "fresh scan",
               cacheStats,
+              ...buildInlineSuppressionAuditMetadata({
+                suppressedFindings: inlineSuppressedFindings,
+                rejectedSuppressions: inlineRejectedSuppressions,
+              }),
             },
           }),
         });

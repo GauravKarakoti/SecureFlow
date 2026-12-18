@@ -157,10 +157,7 @@ describe("Scan duration & token telemetry helpers (#2544)", () => {
     const root = process.cwd();
     const schema = fs.readFileSync(path.join(root, "prisma/schema.prisma"), "utf8");
     const migration = fs.readFileSync(
-      path.join(
-        root,
-        "prisma/migrations/20261207163000_scan_duration_and_token_usage/migration.sql",
-      ),
+      path.join(root, "prisma/migrations/20261207172213/migration.sql"),
       "utf8",
     );
 

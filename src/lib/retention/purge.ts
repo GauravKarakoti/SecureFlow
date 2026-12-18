@@ -22,6 +22,12 @@ import {
   type LegalHoldPolicyContext,
   type PurgeCandidateRecord,
 } from "./legal-hold";
+import {
+  resolveRetentionArchiveDir,
+  writeRetentionArchiveFile,
+  type ArchiveFileWriter,
+  type ArchiveRecordInput,
+} from "./archive";
 
 /** Rows touched per statement. Small enough to keep locks short. */
 export const DEFAULT_BATCH_SIZE = 500;
@@ -57,6 +63,10 @@ export interface PurgeOptions {
   days?: number;
   /** Optional legal-hold and regulatory compliance-floor context (#2323). */
   legalHold?: LegalHoldPolicyContext;
+  /** Optional directory for archiving purged findings and audit entries as gzip JSONL (#2734). */
+  archiveDir?: string | null;
+  /** Optional file writer injected for tests (#2734). */
+  archiveWriter?: ArchiveFileWriter;
 }
 
 export interface TargetOutcome {
@@ -69,6 +79,8 @@ export interface TargetOutcome {
   batches: number;
   /** True when the batch ceiling stopped the run before the target was drained. */
   truncated: boolean;
+  /** Number of rows archived before deletion when archiving is enabled. */
+  archived?: number;
   /** Present when the target failed; the run continues with the others. */
   error?: string;
 }
@@ -81,6 +93,9 @@ export interface PurgeReport {
   totalAffected: number;
   /** True when any target reported an error. */
   hadErrors: boolean;
+  archiveDir: string | null;
+  archiveFiles: string[];
+  archivedCount: number;
 }
 
 /** The Prisma surface this module uses, narrowed so tests can supply a stub. */
@@ -138,9 +153,17 @@ async function loadProtectedFingerprints(db: PurgeClient): Promise<string[]> {
  * keeps the batching identical across delete and redact, and means a dry run can
  * count without a second code path that could disagree with the real one.
  */
-async function runBatched(
-  selectIds: (take: number) => Promise<Array<{ id: string }>>,
-  apply: (ids: string[]) => Promise<{ count: number }>,
+interface ArchiveContext {
+  archiveDir: string;
+  archivedAt: Date;
+  archiveFiles: string[];
+  writer?: ArchiveFileWriter;
+  recordArchivedCount: (count: number) => void;
+}
+
+async function runBatched<Row extends { id: string }>(
+  selectRows: (take: number) => Promise<Row[]>,
+  apply: (rows: Row[], batchNumber: number) => Promise<{ count: number }>,
   batchSize: number,
   dryRun: boolean,
 ): Promise<{ affected: number; batches: number; truncated: boolean }> {
@@ -148,7 +171,7 @@ async function runBatched(
   let batches = 0;
 
   while (batches < MAX_BATCHES_PER_TARGET) {
-    const rows = await selectIds(batchSize);
+    const rows = await selectRows(batchSize);
     if (rows.length === 0) {
       return { affected, batches, truncated: false };
     }
@@ -165,7 +188,7 @@ async function runBatched(
       return { affected, batches, truncated: true };
     }
 
-    const { count } = await apply(rows.map((row) => row.id));
+    const { count } = await apply(rows, batches);
     affected += count;
 
     if (rows.length < batchSize) {
@@ -181,18 +204,43 @@ async function purgeAuditLogs(
   rule: ResolvedRetention,
   batchSize: number,
   dryRun: boolean,
+  archiveContext?: ArchiveContext | null,
 ) {
-  return runBatched(
+  let targetArchived = 0;
+  const result = await runBatched(
     (take) =>
       db.auditLog.findMany({
         where: { timestamp: { lt: rule.cutoff } },
-        select: { id: true },
+        ...(archiveContext && !dryRun ? {} : { select: { id: true } }),
         take,
       }),
-    (ids) => db.auditLog.deleteMany({ where: { id: { in: ids } } }),
+    async (rows, batchNumber) => {
+      if (archiveContext && rows.length > 0) {
+        const records: ArchiveRecordInput[] = rows.map((row) => ({
+          recordType: "auditLog",
+          retentionCutoff: rule.cutoff.toISOString(),
+          data: row as unknown as Record<string, unknown>,
+        }));
+        const written = await writeRetentionArchiveFile({
+          archiveDir: archiveContext.archiveDir,
+          filePrefix: "retention-audit-logs",
+          records,
+          archivedAt: archiveContext.archivedAt,
+          batchIndex: batchNumber,
+          writer: archiveContext.writer,
+        });
+        if (written) {
+          archiveContext.archiveFiles.push(written.filePath);
+          archiveContext.recordArchivedCount(written.recordCount);
+          targetArchived += written.recordCount;
+        }
+      }
+      return db.auditLog.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
+    },
     batchSize,
     dryRun,
   );
+  return { ...result, ...(archiveContext ? { archived: targetArchived } : {}) };
 }
 
 async function purgeWebhookEvents(
@@ -208,7 +256,7 @@ async function purgeWebhookEvents(
         select: { id: true },
         take,
       }),
-    (ids) => db.webhookEvent.deleteMany({ where: { id: { in: ids } } }),
+    (rows) => db.webhookEvent.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } }),
     batchSize,
     dryRun,
   );
@@ -230,7 +278,7 @@ async function purgeWebhookDeliveries(
         select: { id: true },
         take,
       }),
-    (ids) => db.webhookDelivery!.deleteMany({ where: { id: { in: ids } } }),
+    (rows) => db.webhookDelivery!.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } }),
     batchSize,
     dryRun,
   );
@@ -241,19 +289,51 @@ async function purgeScanResults(
   rule: ResolvedRetention,
   batchSize: number,
   dryRun: boolean,
+  archiveContext?: ArchiveContext | null,
 ) {
   // Findings go with their ScanResult via the existing onDelete: Cascade.
-  return runBatched(
+  // When archiving is enabled, archive those findings before deleting ScanResults.
+  let targetArchived = 0;
+  const result = await runBatched(
     (take) =>
       db.scanResult.findMany({
         where: { createdAt: { lt: rule.cutoff } },
         select: { id: true },
         take,
       }),
-    (ids) => db.scanResult.deleteMany({ where: { id: { in: ids } } }),
+    async (rows, batchNumber) => {
+      const scanIds = rows.map((r) => r.id);
+      if (archiveContext && scanIds.length > 0) {
+        const findingRows = await db.finding.findMany({
+          where: { scanResultId: { in: scanIds } },
+        });
+        if (findingRows.length > 0) {
+          const records: ArchiveRecordInput[] = findingRows.map((finding) => ({
+            recordType: "finding",
+            retentionCutoff: rule.cutoff.toISOString(),
+            data: finding as unknown as Record<string, unknown>,
+          }));
+          const written = await writeRetentionArchiveFile({
+            archiveDir: archiveContext.archiveDir,
+            filePrefix: "retention-findings",
+            records,
+            archivedAt: archiveContext.archivedAt,
+            batchIndex: batchNumber,
+            writer: archiveContext.writer,
+          });
+          if (written) {
+            archiveContext.archiveFiles.push(written.filePath);
+            archiveContext.recordArchivedCount(written.recordCount);
+            targetArchived += written.recordCount;
+          }
+        }
+      }
+      return db.scanResult.deleteMany({ where: { id: { in: scanIds } } });
+    },
     batchSize,
     dryRun,
   );
+  return { ...result, ...(archiveContext ? { archived: targetArchived } : {}) };
 }
 
 async function redactFindingSnippets(
@@ -272,9 +352,9 @@ async function redactFindingSnippets(
 
   return runBatched(
     (take) => db.finding.findMany({ where, select: { id: true }, take }),
-    (ids) =>
+    (rows) =>
       db.finding.updateMany({
-        where: { id: { in: ids } },
+        where: { id: { in: rows.map((r) => r.id) } },
         data: { codeSnippet: REDACTED_SNIPPET },
       }),
     batchSize,
@@ -299,6 +379,20 @@ export async function runRetention(
   const batchSize = Math.max(1, options.batchSize ?? DEFAULT_BATCH_SIZE);
   const now = options.now ?? new Date();
   const startedAt = now.toISOString();
+  const archiveDir = resolveRetentionArchiveDir(options.archiveDir, options.env);
+  const archiveFiles: string[] = [];
+  let archivedCount = 0;
+  const archiveContext: ArchiveContext | null = archiveDir
+    ? {
+        archiveDir,
+        archivedAt: now,
+        archiveFiles,
+        writer: options.archiveWriter,
+        recordArchivedCount: (n) => {
+          archivedCount += n;
+        },
+      }
+    : null;
 
   const policy = resolveRetentionPolicy(options.env, now, options.days);
   const selected = options.only?.length
@@ -321,11 +415,11 @@ export async function runRetention(
     };
 
     try {
-      let outcome: { affected: number; batches: number; truncated: boolean };
+      let outcome: { affected: number; batches: number; truncated: boolean; archived?: number };
 
       switch (rule.target) {
         case "auditLog":
-          outcome = await purgeAuditLogs(db, rule, batchSize, dryRun);
+          outcome = await purgeAuditLogs(db, rule, batchSize, dryRun, archiveContext);
           break;
         case "webhookEvent":
           outcome = await purgeWebhookEvents(db, rule, batchSize, dryRun);
@@ -334,7 +428,7 @@ export async function runRetention(
           outcome = await purgeWebhookDeliveries(db, rule, batchSize, dryRun);
           break;
         case "scanResult":
-          outcome = await purgeScanResults(db, rule, batchSize, dryRun);
+          outcome = await purgeScanResults(db, rule, batchSize, dryRun, archiveContext);
           break;
         case "findingSnippet":
           outcome = await redactFindingSnippets(db, rule, batchSize, dryRun, protectedFingerprints);
@@ -360,6 +454,9 @@ export async function runRetention(
     outcomes,
     totalAffected: outcomes.reduce((sum, outcome) => sum + outcome.affected, 0),
     hadErrors: outcomes.some((outcome) => outcome.error !== undefined),
+    archiveDir,
+    archiveFiles,
+    archivedCount,
   };
 
   await recordPurge(db, report);
@@ -425,6 +522,11 @@ export function formatReport(report: PurgeReport): string {
 
   lines.push("");
   lines.push(`Total affected: ${report.totalAffected}`);
+  if (report.archiveFiles.length > 0) {
+    lines.push(
+      `Archived ${report.archivedCount} record(s) across ${report.archiveFiles.length} file(s) in ${report.archiveDir}`,
+    );
+  }
   if (report.hadErrors) lines.push("One or more targets failed — see above.");
 
   return lines.join("\n");

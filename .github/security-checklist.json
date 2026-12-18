@@ -1,0 +1,94 @@
+{
+  "sectionHeading": "Threat Model & Security Checklist",
+  "threatModelDoc": "docs/threat-model.md",
+  "commentMarker": "<!-- secureflow-security-checklist -->",
+  "ignorePaths": [
+    "**/*.md",
+    "**/*.mdx",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.spec.ts",
+    "**/*.spec.tsx"
+  ],
+  "rules": [
+    {
+      "id": "webhook",
+      "label": "Webhooks, Ingress API & Rate Limits",
+      "paths": [
+        "src/app/api/**",
+        "src/lib/webhooks/**",
+        "src/lib/rate-limit/**",
+        "src/lib/idempotency/**",
+        "src/middleware.ts",
+        "src/proxy.ts"
+      ],
+      "checklistItem": "Alters ingress routes, API endpoints, webhook signature verification, or rate limits"
+    },
+    {
+      "id": "queue",
+      "label": "Background Queues, Locks & Concurrency",
+      "paths": ["src/lib/queue/**", "src/lib/scanner/scanEngine.ts", "scripts/start-worker.ts"],
+      "checklistItem": "Changes background queues, worker locks, retry semantics, or concurrency boundaries"
+    },
+    {
+      "id": "redaction",
+      "label": "Secret Pre-Screening, Redaction & Prompts",
+      "paths": [
+        "src/lib/armor/secret-masking.ts",
+        "src/lib/armor/secret-detector.ts",
+        "src/lib/armor/secret-entropy.ts",
+        "src/lib/armor/prompt-injection-guard.ts",
+        "src/lib/armor/scanner.ts",
+        "src/ai/**",
+        "packages/cli/src/secret-masker.ts"
+      ],
+      "checklistItem": "Touches secret pre-screening, redaction masking, or prompt construction for LLM providers"
+    },
+    {
+      "id": "trust-anchors",
+      "label": "Policy Config & Base-Branch Trust Anchors",
+      "paths": [
+        "src/lib/scanner/gate-config.ts",
+        "src/lib/scanner/ignore-config.ts",
+        "src/lib/scanner/yaml-config.ts",
+        ".secureflow.json",
+        ".secureflowignore",
+        ".secureflow.yml",
+        ".secureflow.yaml"
+      ],
+      "checklistItem": "Changes `.secureflow.json`, `.secureflowignore`, or base-branch trust anchors"
+    },
+    {
+      "id": "ssrf",
+      "label": "Outbound Dispatch, DNS Pinning & SSRF Defenses",
+      "paths": [
+        "src/lib/integrations/**",
+        "src/lib/notifications/**",
+        "src/lib/security/**",
+        "src/lib/rules/outbound-rules.ts",
+        "src/lib/rules/ssrf-rules.ts"
+      ],
+      "checklistItem": "Modifies outbound webhook dispatch, DNS pinning, IP blocklists, or SSRF defenses"
+    },
+    {
+      "id": "rbac",
+      "label": "Tenant Isolation, Auth, RBAC & Audit Logs",
+      "paths": [
+        "src/lib/auth/**",
+        "src/lib/audit/**",
+        "src/lib/actions/**",
+        "src/lib/admin/**",
+        "src/lib/suppression-rules/**",
+        "src/lib/triage/**",
+        "src/lib/retention/**",
+        "src/lib/privacy/**",
+        "src/app/admin/**",
+        "src/app/api/admin/**",
+        "src/app/api/auth/**",
+        "src/app/api/audit/**",
+        "src/app/api/settings/**"
+      ],
+      "checklistItem": "Affects tenant isolation, repository authorization, API scopes, RBAC, or audit logs"
+    }
+  ]
+}
