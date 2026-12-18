@@ -71,6 +71,7 @@ import { mergeWeakCryptoWithFindings, runWeakCryptoRules } from "@/lib/rules/wea
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
 import { runClientEnvSecurityRules } from "@/lib/rules/client-env-rules";
 import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
@@ -90,6 +91,7 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveCiPipelineRuleOptions,
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
@@ -1434,6 +1436,32 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic non-GitHub-Actions CI pipeline rules are present (#2839)
+  const ciPipelineOptions = resolveCiPipelineRuleOptions(repositoryGateConfig);
+  const ciPipelineFindings = runCiPipelineSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: ciPipelineOptions.enabled,
+    disabledRules: ciPipelineOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const cipf of ciPipelineFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === cipf.fileLocation && f.lineStart === cipf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === cipf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === cipf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        cipf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = cipf;
+    } else {
+      allFindings.push(cipf);
+    }
+  }
+
   // Ensure deterministic client-exposed env prefix secret detection runs (#2840)
   const clientEnvOptions = resolveClientEnvRuleOptions(repositoryGateConfig);
   const clientEnvFindings = runClientEnvSecurityRules(fileChanges, {
@@ -1460,7 +1488,7 @@ export async function processScanJob(
       allFindings.push(cef);
     }
   }
-  
+
   // Ensure deterministic git submodule & gitlink security rules are present (#2846)
   const submoduleOptions = resolveSubmoduleRuleOptions(repositoryGateConfig);
   const submoduleFindings = runSubmoduleSecurityRules(fileChanges, {

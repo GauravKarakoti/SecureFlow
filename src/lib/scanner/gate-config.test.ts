@@ -23,6 +23,7 @@ import {
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
   resolvePostMergeScanEnabled,
+  resolveCiPipelineRuleOptions,
   resolveClientEnvRuleOptions,
   resolveCommentOnClean,
 } from "./gate-config";
@@ -858,6 +859,33 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
         }),
       ).toBe("custom-skip");
       expect(findMatchingSkipLabel([{ name: "bug" }])).toBeNull();
+    });
+  });
+
+  describe("CI pipeline security rule configuration (#2839)", () => {
+    it("parses rules.ciPipelines and disabledRules from .secureflow.json", () => {
+      const disabledCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            ciPipelines: false,
+          },
+        }),
+      );
+      expect(resolveCiPipelineRuleOptions(disabledCfg).enabled).toBe(false);
+
+      const partialCfg = parseSecureFlowConfig(
+        JSON.stringify({
+          rules: {
+            ciPipelines: {
+              enabled: true,
+              disabledRules: ["SEC_CI_UNSAFE_PIPE_TO_SHELL"],
+            },
+          },
+        }),
+      );
+      const resolved = resolveCiPipelineRuleOptions(partialCfg);
+      expect(resolved.enabled).toBe(true);
+      expect(resolved.disabledRules).toContain("SEC_CI_UNSAFE_PIPE_TO_SHELL");
     });
   });
 

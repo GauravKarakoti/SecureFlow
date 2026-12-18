@@ -34,6 +34,7 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
 import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
@@ -676,6 +677,11 @@ export class ArmorIQScanner {
     const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
     // Deterministic JWT misuse detection rules (#2134).
     const jwtFindings = runJwtSecurityRules(files, { repositoryId });
+    // Deterministic non-GitHub-Actions CI pipeline rules (#2839).
+    const ciPipelineFindings = runCiPipelineSecurityRules(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
     // Deterministic git submodule & gitlink security rules (#2846).
     const submoduleFindings = runSubmoduleSecurityRules(files, { repositoryId });
     // Deterministic Ansible & Serverless security rules (#2848).
@@ -699,6 +705,7 @@ export class ArmorIQScanner {
       ...redosFindings,
       ...pathTraversalFindings,
       ...jwtFindings,
+      ...ciPipelineFindings,
       ...submoduleFindings,
       ...ansibleServerlessFindings,
       ...mobileConfigFindings,
@@ -1467,6 +1474,12 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  runCiPipelineSecurityRules,
+  detectCiPipelineSystem,
+  isCiSecretStoreReference,
+  CI_PIPELINE_RULE_IDS,
+} from "@/lib/rules/ci-pipeline-rules";
 export {
   runSubmoduleSecurityRules,
   parseGitmodulesChanges,
