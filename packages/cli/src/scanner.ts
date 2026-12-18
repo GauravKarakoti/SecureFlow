@@ -8,8 +8,9 @@
  */
 
 import { formatSarifJson } from "./sarif.js";
-import { getExporter } from "./exporters.js";
+import { getExporter, type JunitGroupBy } from "./exporters.js";
 import { maskSecrets } from "./secret-masker.js";
+import { decodeTextInput } from "./encoding.js";
 import {
   calculateShannonEntropy,
   isBenignSecretCandidate,
@@ -36,6 +37,7 @@ import {
   applyInlineSuppressions,
   type InlineDirective,
   type InlineSuppressionOptions,
+  type RejectedInlineSuppression,
   type SuppressionMatchResult,
 } from "./suppression.js";
 import {
@@ -100,6 +102,7 @@ export {
   applyInlineSuppressions,
   type InlineDirective,
   type InlineSuppressionOptions,
+  type RejectedInlineSuppression,
   type SuppressionMatchResult,
   DEFAULT_BASELINE_FILENAME,
   computeBaselineFingerprint,
@@ -420,6 +423,7 @@ export interface FileScanResult {
   path: string;
   violations: Violation[];
   suppressedViolations?: Violation[] | undefined;
+  rejectedSuppressions?: RejectedInlineSuppression[] | undefined;
   skipped?: string | undefined;
 }
 
@@ -533,27 +537,43 @@ export function scanFile(
     return { path, violations: [], skipped: "excluded by type or size" };
   }
 
-  if (looksBinary(content)) {
+  const decodedInput = decodeTextInput(content);
+  if (decodedInput.isBinary || decodedInput.text === null || looksBinary(decodedInput.text)) {
     return { path, violations: [], skipped: "binary content" };
   }
+  const decodedText = decodedInput.text;
 
-  const rawViolations = findSecretLogging(content);
-  for (const hs of findHardcodedSecrets(path, content)) {
+  const rawViolations = findSecretLogging(decodedText);
+  for (const hs of findHardcodedSecrets(path, decodedText)) {
     const alreadyOnLine = rawViolations.some((v) => v.line === hs.line && v.ruleId === hs.ruleId);
     if (!alreadyOnLine) {
       rawViolations.push(hs);
     }
   }
   // QNX buildfiles, toolchain scripts and CI jobs (#2212)
-  rawViolations.push(...scanQnxBuildFile(path, content));
+  const qnxBuildViolations = scanQnxBuildFile(path, decodedText);
+  for (const qv of qnxBuildViolations) {
+    // Prefer domain-specific QNX-SECRET-002 over generic hardcoded-private-key on the same line
+    if (qv.ruleId === "QNX-SECRET-002") {
+      for (let i = rawViolations.length - 1; i >= 0; i--) {
+        if (
+          rawViolations[i]?.line === qv.line &&
+          rawViolations[i]?.ruleId === "hardcoded-private-key"
+        ) {
+          rawViolations.splice(i, 1);
+        }
+      }
+    }
+    rawViolations.push(qv);
+  }
   // CI workflow security rules (#2002)
   if (isWorkflowFile(path)) {
-    rawViolations.push(...scanWorkflowFile(path, content));
+    rawViolations.push(...scanWorkflowFile(path, decodedText));
   }
   if (options.customRules && options.customRules.length > 0) {
     const { violations: customViolations } = scanFileWithCustomRules(
       path,
-      content,
+      decodedText,
       options.customRules,
     );
     rawViolations.push(...customViolations);
@@ -561,7 +581,7 @@ export function scanFile(
 
   // AST Semantic Taint Analysis (#2062)
   if (shouldRunAstAnalysis(path)) {
-    const astViolations = scanFileWithAst(path, content);
+    const astViolations = scanFileWithAst(path, decodedText);
     for (const av of astViolations) {
       // One line can break several QNX rules, so those only de-duplicate per rule
       const perRule = av.ruleId?.startsWith("QNX-") ?? false;
@@ -577,9 +597,9 @@ export function scanFile(
     }
   }
 
-  const { activeViolations, suppressedViolations } = applyInlineSuppressions(
+  const { activeViolations, suppressedViolations, rejectedSuppressions } = applyInlineSuppressions(
     rawViolations,
-    content,
+    decodedText,
     options,
   );
 
@@ -587,6 +607,7 @@ export function scanFile(
     path,
     violations: activeViolations,
     ...(suppressedViolations.length > 0 ? { suppressedViolations } : {}),
+    ...(rejectedSuppressions.length > 0 ? { rejectedSuppressions } : {}),
   };
 }
 
@@ -601,6 +622,8 @@ export function formatScanResults(
     remediations?: Record<string, string>;
     aiFindings?: any[];
     failOnThreshold?: FailOnSeverity | null;
+    groupBy?: JunitGroupBy;
+    policies?: string[];
   },
 ): string {
   if (format === "json") {
@@ -625,6 +648,14 @@ export function formatScanResults(
         ...(file.suppressedViolations
           ? { suppressedViolations: file.suppressedViolations.map(redact) }
           : {}),
+        ...(file.rejectedSuppressions
+          ? {
+              rejectedSuppressions: file.rejectedSuppressions.map((r) => ({
+                ...r,
+                reason: maskSecrets(r.reason),
+              })),
+            }
+          : {}),
       })),
       null,
       2,
@@ -648,6 +679,14 @@ export function formatScanResults(
           text += `   -> ${v.text}\n`;
           text += `   why: ${v.reason} passed to a console call\n`;
         }
+      }
+      for (const s of r.suppressedViolations ?? []) {
+        const reason = maskSecrets(s.suppression?.reason || "inline suppression");
+        const until = s.suppression?.expires ? ` (until ${s.suppression.expires})` : "";
+        text += `🔕 [SecureFlow] Suppressed ${s.ruleId || s.reason} in ${r.path}:${s.line} — reason: ${reason}${until}\n`;
+      }
+      for (const rej of r.rejectedSuppressions ?? []) {
+        text += `⚠️  [SecureFlow] Rejected inline suppression in ${r.path}:${rej.line} — ${maskSecrets(rej.reason)}\n`;
       }
     }
     return text;

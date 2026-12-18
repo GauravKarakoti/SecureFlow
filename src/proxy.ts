@@ -222,6 +222,6 @@ export const config = {
   // and called `next()`. On Vercel that is an extra invocation per probe and
   // per delivery.
   matcher: [
-    "/((?!_next/static|_next/image|api/health$|api/ready$|api/webhooks/(?:github|gitlab|bitbucket|generic)$|favicon\\.ico|icon\\.svg|apple-touch-icon\\.png|logo\\.png|robots\\.txt|sitemap\\.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff|woff2|ttf|eot|map)$).*)",
+    "/((?!_next/static|_next/image|api/health$|api/ready$|api/webhooks/(?:github|gitlab|bitbucket|generic)$|favicon\\.ico|icon\\.svg|apple-touch-icon\\.png|logo\\.png|robots\\.txt|sitemap\\.xml|opengraph-image|twitter-image|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff|woff2|ttf|eot|map)$).*)",
   ],
 };

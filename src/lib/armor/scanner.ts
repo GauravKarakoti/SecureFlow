@@ -34,16 +34,39 @@ import { runWeakCryptoRules } from "@/lib/rules/weak-crypto-rules";
 import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
+import { inspectNotebooks } from "@/lib/rules/notebook-rules";
+import { runApiCollectionHarRules } from "@/lib/rules/api-collection-har-rules";
+import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
+import { runGraphqlSecurityRules } from "@/lib/rules/graphql-rules";
+import { runCiPipelineSecurityRules } from "@/lib/rules/ci-pipeline-rules";
+import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
+import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
+import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
+import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
-import { type ConfidenceLevel, normalizeConfidence, DEFAULT_CONFIDENCE } from "@/lib/confidence";
+import { buildLanguageSecurityHintsSection } from "./language-hints";
+import {
+  type ConfidenceLevel,
+  confidenceSchema,
+  normalizeConfidence,
+  DEFAULT_CONFIDENCE,
+} from "@/lib/confidence";
 import {
   resolveScanTimeoutBudgetMs,
   resolveScanRequestTimeoutMs,
   resolveContextLines,
+  resolveRuleTimeoutMs,
+  resolveDedupProximityLines,
   DEFAULT_CONTEXT_LINES,
   MAX_CONTEXT_LINES,
 } from "@/lib/scanner/gate-config";
+import {
+  runSingleRuleWithGuard,
+  runDeterministicRulesWithGuard,
+  type GuardedRuleSkipReport,
+} from "@/lib/rules/rule-guard";
+import { deduplicateFindings, type FindingMergeDecision } from "@/lib/scanner/finding-dedup";
 export { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 
 export type ScanFinding = {
@@ -69,8 +92,15 @@ export type ScanFinding = {
   verificationReason?: string;
   verificationRawResponse?: string;
   policyName?: string;
+  category?: string;
   helpUrl?: string;
   guidance?: string;
+  /** Primary detection engine that surfaced this finding (#2926). */
+  detectionSource?: "deterministic" | "model";
+  /** All contributing detection sources when near-duplicates are merged (#2926). */
+  sources?: Array<"deterministic" | "model">;
+  /** Attached LLM explanation when a model duplicate merges into a deterministic finding (#2926). */
+  modelExplanation?: string;
 };
 
 export interface FileChange {
@@ -90,11 +120,14 @@ export { maskSecrets, maskFindingText } from "./secret-masking";
 import { maskFindingText } from "./secret-masking";
 export {
   applyInlineSuppression,
+  buildInlineSuppressionAuditMetadata,
+  extractDirectivesFromContent,
   extractDirectivesFromPatch,
   sanitizeSuppressionReason,
   type InlineDirective,
   type SuppressedFinding,
   type RejectedSuppression,
+  type RejectedSuppressionStatus,
   type InlineSuppressionResult,
 } from "./inline-suppression";
 import { applyInlineSuppression, type InlineSuppressionResult } from "./inline-suppression";
@@ -119,6 +152,7 @@ import {
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
   DEFAULT_SCAN_CHUNK_CONCURRENCY,
+  MAX_SCAN_CHUNK_CONCURRENCY,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
   resolveDiffChunkMaxTokens,
@@ -131,6 +165,13 @@ import {
   runWithConcurrency,
   splitFileIntoBudgetBlocks,
 } from "./diff-chunker";
+import {
+  extractRetryAfterMs,
+  RateLimitAbortError,
+  SharedLlmRateLimitBudget,
+  sharedLlmRateLimitBudget,
+  resetSharedLlmRateLimitBudget,
+} from "./llm-rate-limit";
 export {
   DEFAULT_SCAN_MODEL,
   SCAN_FALLBACK_MODELS,
@@ -146,6 +187,7 @@ export {
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
   DEFAULT_SCAN_CHUNK_CONCURRENCY,
+  MAX_SCAN_CHUNK_CONCURRENCY,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
   resolveDiffChunkMaxTokens,
@@ -154,6 +196,9 @@ export {
   estimateTextTokens,
   packFileBlocksIntoChunks,
   splitFileIntoBudgetBlocks,
+  SharedLlmRateLimitBudget,
+  sharedLlmRateLimitBudget,
+  resetSharedLlmRateLimitBudget,
 };
 export interface SkippedFile {
   filename: string;
@@ -161,8 +206,55 @@ export interface SkippedFile {
 }
 
 const MAX_RETRY_WAIT_MS = 15_000;
+const MAX_RATE_LIMIT_RETRIES = 5;
 const MAX_SANITIZE_ITERATIONS = 5;
 const MAX_SANITIZED_LENGTH = 100_000;
+
+export class FatalScanError extends Error {
+  public readonly fatal = true;
+  public readonly status?: number;
+
+  constructor(message: string, options?: { status?: number; cause?: unknown }) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = "FatalScanError";
+    this.status = options?.status;
+  }
+}
+
+/**
+ * Classifies unrecoverable LLM/configuration failures that must abort the entire
+ * chunk pool early rather than failing every chunk individually (#2735).
+ */
+export function isFatalLlmError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if (error instanceof FatalScanError) return true;
+  const err = error as {
+    fatal?: boolean;
+    status?: number;
+    code?: string;
+    name?: string;
+    message?: string;
+  };
+  if (err.fatal === true) return true;
+  if (err.status === 400 || err.status === 401 || err.status === 403 || err.status === 422) {
+    return true;
+  }
+  if (
+    err.name === "AuthenticationError" ||
+    err.name === "PermissionDeniedError" ||
+    err.name === "BadRequestError"
+  ) {
+    return true;
+  }
+  const codeOrMessage = `${err.code ?? ""} ${err.message ?? ""}`.toLowerCase();
+  return (
+    codeOrMessage.includes("invalid_api_key") ||
+    codeOrMessage.includes("invalid api key") ||
+    codeOrMessage.includes("unauthorized") ||
+    codeOrMessage.includes("insufficient_quota") ||
+    codeOrMessage.includes("account deactivated")
+  );
+}
 
 function isModelUnavailableError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -369,8 +461,6 @@ export function filterFindingsToChangedLines(
   });
 }
 
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 export function filterFalsePositives(
   findings: ScanFinding[],
   customPlaceholders: string[] = [],
@@ -478,6 +568,8 @@ export class ArmorIQScanner {
   public lastDefaultSkippedCount: number = 0;
   public lastDefaultSkippedFiles: string[] = [];
   public lastModelUsed: string | null = null;
+  public lastSkippedRules: GuardedRuleSkipReport[] = [];
+  public lastMergeDecisions: FindingMergeDecision[] = [];
   public lastTokenUsage: {
     promptTokens: number;
     completionTokens: number;
@@ -501,12 +593,15 @@ export class ArmorIQScanner {
       timeoutBudgetMs?: number;
       requestTimeoutMs?: number;
       contextLines?: number;
+      ruleTimeoutMs?: number;
+      dedupProximityLines?: number;
       deterministicOnly?: boolean;
       maxChunkChars?: number;
       maxChunkTokens?: number;
       concurrency?: number;
       model?: string;
       fallbackModels?: readonly string[];
+      rateLimitBudget?: SharedLlmRateLimitBudget;
     },
   ): Promise<ScanFinding[]> {
     this.lastTokenUsage = {
@@ -517,12 +612,18 @@ export class ArmorIQScanner {
     };
     this.lastModelUsed = null;
     this.lastExcludedFiles = [];
+    this.lastSkippedRules = [];
+    this.lastMergeDecisions = [];
     const deterministicOnly = timeoutOptions?.deterministicOnly === true;
     const scanStartedAt = Date.now();
     const effectiveTotalScanMs = timeoutOptions?.timeoutBudgetMs ?? resolveScanTimeoutBudgetMs();
     const effectiveRequestTimeoutMs =
       timeoutOptions?.requestTimeoutMs ?? resolveScanRequestTimeoutMs();
     const effectiveContextLines = resolveContextLines(timeoutOptions?.contextLines);
+    const effectiveRuleTimeoutMs = resolveRuleTimeoutMs(timeoutOptions?.ruleTimeoutMs);
+    const effectiveDedupProximityLines = resolveDedupProximityLines(
+      timeoutOptions?.dedupProximityLines,
+    );
     const deadlineExceeded = () => Date.now() - scanStartedAt > effectiveTotalScanMs;
 
     const allFindings: ScanFinding[] = [];
@@ -533,7 +634,9 @@ export class ArmorIQScanner {
     const ABSOLUTE_MAX_FILE_SIZE = resolveDiffFileMaxChars();
     const MAX_COMBINED_LENGTH = timeoutOptions?.maxChunkChars ?? resolveDiffChunkMaxChars();
     const MAX_CHUNK_TOKENS = timeoutOptions?.maxChunkTokens ?? resolveDiffChunkMaxTokens();
-    const chunkConcurrency = timeoutOptions?.concurrency ?? resolveScanChunkConcurrency();
+    const chunkConcurrency = resolveScanChunkConcurrency(timeoutOptions?.concurrency);
+    const rateLimitBudget = timeoutOptions?.rateLimitBudget ?? sharedLlmRateLimitBudget;
+    const deadlineAt = scanStartedAt + effectiveTotalScanMs;
     const fileBlockEntries: Array<{ filename: string; blocks: string[] }> = [];
     const addSkippedFile = (filename: string, reason: SkippedFile["reason"]) => {
       if (!skippedFiles.some((item) => item.filename === filename)) {
@@ -573,54 +676,149 @@ export class ArmorIQScanner {
       policyInstructions += `\n\nCRITICAL: DO NOT focus on or flag general vulnerabilities like SQL injection, XSS, or logic flaws. ONLY FOCUS ON THE DEFAULT SECRET-RELATED ISSUES ABOVE.`;
     }
 
-    let deadlineHit = false;
-    const deterministicFindings = runDeterministicPrecheck(files, {
-      customPlaceholders: combinedPlaceholders,
-      customIgnores: combinedIgnores,
-      repositoryId,
-    });
+        let deadlineHit = false;
+    const skippedRules: GuardedRuleSkipReport[] = [];
 
-    // Deterministic dependency security checks for manifests (#2003).
-    const dependencyFindings = runDependencySecurityRules(files, { repositoryId });
-    // Deterministic workflow security rules for files under .github/workflows/ (#2002).
-    const workflowFindings = runWorkflowSecurityRules(files, { repositoryId });
-    // Deterministic infrastructure-as-code rules for Dockerfile, Kubernetes, Terraform (#2004).
-    const iacFindings = runIacSecurityRules(files, { repositoryId });
-    // Deterministic license compliance rules for dependencies (#2093).
-    const licenseFindings = runLicenseSecurityRules(files, { repositoryId });
-    // Deterministic pattern security rules for dangerous APIs (#2088).
-    const patternFindings = runPatternSecurityRules(files, { repositoryId });
-    // Deterministic hidden Unicode / Trojan Source rules (#2089).
-    const unicodeFindings = runUnicodeSecurityRules(files, { repositoryId });
-    // Deterministic obfuscation detection rules (#2090).
-    const obfuscationFindings = runObfuscationSecurityRules(files, { repositoryId });
-    // Deterministic outbound-destination rules (#2091).
-    const outboundFindings = runOutboundSecurityRules(files, { repositoryId });
-    // Deterministic sensitive filename rules (#2092).
-    const sensitiveFileFindings = runSensitiveFileRules(files, { repositoryId });
-    // Deterministic weak cryptography rules (#2131).
-    const weakCryptoFindings = runWeakCryptoRules(files, { repositoryId });
-    // Deterministic ReDoS detection rules (#2132).
-    const redosFindings = runRedosSecurityRules(files, { repositoryId });
-    // Deterministic path traversal & zip slip rules (#2133).
-    const pathTraversalFindings = runPathTraversalRules(files, { repositoryId });
-    // Deterministic JWT misuse detection rules (#2134).
-    const jwtFindings = runJwtSecurityRules(files, { repositoryId });
+    const precheckOutcome = await runSingleRuleWithGuard(
+      {
+        ruleName: "deterministic-precheck",
+        run: () =>
+          runDeterministicPrecheck(files, {
+            customPlaceholders: combinedPlaceholders,
+            customIgnores: combinedIgnores,
+            repositoryId,
+          }),
+      },
+      effectiveRuleTimeoutMs,
+    );
+    if (precheckOutcome.skipped) {
+      skippedRules.push(precheckOutcome.skipped);
+      logger.warn(`[Scanner] ${precheckOutcome.skipped.detail}`);
+    }
+    const deterministicFindings = precheckOutcome.findings;
+
+    const notebookInspection = inspectNotebooks(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    const skippedNotebookFilenames = new Set<string>();
+    for (const sn of notebookInspection.skippedNotebooks) {
+      if (sn.reason === "oversized-notebook" || sn.reason === "malformed-notebook") {
+        skippedNotebookFilenames.add(sn.filename);
+        addSkippedFile(sn.filename, sn.reason);
+      }
+      logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
+    }
+
+    const guardedRuleSuite = await runDeterministicRulesWithGuard(
+      [
+        {
+          ruleName: "dependency-rules",
+          run: () => runDependencySecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "workflow-rules",
+          run: () => runWorkflowSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "iac-rules",
+          run: () => runIacSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "license-rules",
+          run: () => runLicenseSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "pattern-rules",
+          run: () => runPatternSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "unicode-rules",
+          run: () => runUnicodeSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "obfuscation-rules",
+          run: () => runObfuscationSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "outbound-rules",
+          run: () => runOutboundSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "sensitive-file-rules",
+          run: () => runSensitiveFileRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "weak-crypto-rules",
+          run: () => runWeakCryptoRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "redos-rules",
+          run: () => runRedosSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "path-traversal-rules",
+          run: () => runPathTraversalRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "jwt-rules",
+          run: () => runJwtSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "api-artifact-rules",
+          run: () =>
+            runApiCollectionHarRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "pii-rules",
+          run: () =>
+            runPiiSecurityRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "graphql-rules",
+          run: () => runGraphqlSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "ci-pipeline-rules",
+          run: () =>
+            runCiPipelineSecurityRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "submodule-rules",
+          run: () => runSubmoduleSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "ansible-serverless-rules",
+          run: () => runAnsibleServerlessRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "mobile-config-rules",
+          run: () => runMobileConfigRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "frontend-rules",
+          run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+      ],
+      { budgetMs: effectiveRuleTimeoutMs },
+    );
+
+    skippedRules.push(...guardedRuleSuite.skippedRules);
+    this.lastSkippedRules = skippedRules;
+
     const allDeterministicFindings = [
       ...deterministicFindings,
-      ...dependencyFindings,
-      ...workflowFindings,
-      ...iacFindings,
-      ...licenseFindings,
-      ...patternFindings,
-      ...unicodeFindings,
-      ...obfuscationFindings,
-      ...outboundFindings,
-      ...sensitiveFileFindings,
-      ...weakCryptoFindings,
-      ...redosFindings,
-      ...pathTraversalFindings,
-      ...jwtFindings,
+      ...guardedRuleSuite.findings,
+      ...notebookInspection.findings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -648,6 +846,10 @@ export class ArmorIQScanner {
         );
         skippedFiles.push({ filename: file.filename, reason: "deadline" });
         break;
+      }
+
+      if (skippedNotebookFilenames.has(file.filename)) {
+        continue;
       }
 
       if (skippedByDefault.has(file.filename)) {
@@ -754,12 +956,24 @@ export class ArmorIQScanner {
       }
     }
 
+    interface ChunkBatchOutput {
+      findings: ScanFinding[];
+      modelUsed?: string;
+      usage?: {
+        promptTokens: number;
+        completionTokens: number;
+        totalTokens: number;
+      };
+    }
+
     const processBatch = async (
       batchContent: string,
       batchFiles: string[],
-    ): Promise<ScanFinding[]> => {
-      if (!batchContent.trim()) return [];
+      poolSignal?: AbortSignal,
+    ): Promise<ChunkBatchOutput> => {
+      if (!batchContent.trim()) return { findings: [] };
 
+      const languageHintsSection = buildLanguageSecurityHintsSection(batchFiles);
       const prompt = `Analyze the following aggregated code changes from a Pull Request for security vulnerabilities.
 Enforce the following configured issues, AND ALSO flag any other critical executable vulnerabilities (like SQL Injection, XSS, etc) even if they are not explicitly listed below:
 
@@ -769,7 +983,7 @@ The changes are organized under individual <file> tags.
 CRITICAL RULES SCOPED BY FILE TYPE:
 - For '.env.example' or '.env' files: ONLY flag a line if the right side of the equals sign contains a REAL, active credential (e.g., a long random alphanumeric string, a hash, or a valid token). DO NOT flag lines with descriptive text, empty quotes, or generic placeholders.
 - For '.ts' or '.js' files: You MUST flag any instance of 'console.log(process.env...)' as a CRITICAL contextual leak or any 'console.log(<variable>)' where the 'variable' is instantiated with 'process.env...'.
-- For confidence: Assign "HIGH" for definite, active vulnerabilities and real credentials; "MEDIUM" for standard, probable issues; "LOW" for uncertain patterns, test fixtures, or plausible mock values. Provide a short one-line confidenceReason.
+- For confidence: Assign "HIGH" for definite, active vulnerabilities and real credentials; "MEDIUM" for standard, probable issues; "LOW" for uncertain patterns, test fixtures, or plausible mock values. Provide a short one-line confidenceReason.${languageHintsSection ? `\n${languageHintsSection}` : ""}
 DIFF CONTEXT & CHANGED LINES RULES (#2006):
 - Lines marked [UNCHANGED CONTEXT] are surrounding lines provided strictly for context (such as variable declarations, sanitization functions, or imports).
 - Lines marked [CHANGED] are the lines modified or added in this pull request.
@@ -799,9 +1013,11 @@ Format:
 }`;
 
       let findings: ScanFinding[] = [];
+      let batchModelUsed: string | undefined;
+      let batchUsage: ChunkBatchOutput["usage"];
       if (isMockLlmEnabled()) {
         await awaitMockLlmLatency();
-        return findings;
+        return { findings };
       }
 
       let success = false;
@@ -815,15 +1031,34 @@ Format:
       for (let modelIdx = 0; modelIdx < modelChain.length; modelIdx++) {
         const currentModel = modelChain[modelIdx];
         let retries = 3;
+        let rateLimitRetries = MAX_RATE_LIMIT_RETRIES;
 
-        while (!success && retries > 0) {
+        while (!success && retries > 0 && rateLimitRetries > 0) {
+          if (poolSignal?.aborted) {
+            throw poolSignal.reason instanceof Error
+              ? poolSignal.reason
+              : new RateLimitAbortError();
+          }
+
+          const hasTurn = await rateLimitBudget.waitForTurn({
+            signal: poolSignal,
+            deadlineAt,
+          });
+          if (!hasTurn || deadlineExceeded()) {
+            throw new ScannerTimeoutError(
+              `LLM scan deadline exceeded after ${effectiveTotalScanMs / 1000} seconds`,
+            );
+          }
+
+          const controller = new AbortController();
+          const onPoolAbort = () => controller.abort(poolSignal?.reason);
+          poolSignal?.addEventListener("abort", onPoolAbort, { once: true });
+          const timeoutId = setTimeout(() => controller.abort(), effectiveRequestTimeoutMs);
+
           try {
             logger.info(
               `🔍 Triggering consolidated security scan using [${currentModel}] for files: [${batchFiles.join(", ")}]...`,
             );
-
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), effectiveRequestTimeoutMs);
 
             const chatCompletionPromise = groq.chat.completions.create(
               {
@@ -877,6 +1112,8 @@ CRITICAL RULES:
               if (raceTimeoutId !== undefined) clearTimeout(raceTimeoutId);
             }
 
+            rateLimitBudget.recordSuccess();
+
             const rawUsage = (
               chatCompletion as {
                 usage?: {
@@ -895,10 +1132,11 @@ CRITICAL RULES:
                 const promptTok = Number(rawUsage.prompt_tokens ?? 0) || 0;
                 const completionTok = Number(rawUsage.completion_tokens ?? 0) || 0;
                 const totalTok = Number(rawUsage.total_tokens ?? promptTok + completionTok) || 0;
-                this.lastTokenUsage.promptTokens += promptTok;
-                this.lastTokenUsage.completionTokens += completionTok;
-                this.lastTokenUsage.totalTokens += totalTok;
-                this.lastTokenUsage.reported = true;
+                batchUsage = {
+                  promptTokens: promptTok,
+                  completionTokens: completionTok,
+                  totalTokens: totalTok,
+                };
               }
             }
 
@@ -972,7 +1210,7 @@ CRITICAL RULES:
               );
 
               const rawConfidence = f.confidence;
-              const confidence = normalizeConfidence(rawConfidence, DEFAULT_CONFIDENCE);
+              const confidence = confidenceSchema.parse(rawConfidence);
               const confidenceReason =
                 typeof f.confidenceReason === "string" && f.confidenceReason.trim()
                   ? f.confidenceReason.trim()
@@ -1022,9 +1260,20 @@ CRITICAL RULES:
               })),
               files,
             );
-            this.lastModelUsed = currentModel;
+            batchModelUsed = currentModel;
             success = true;
           } catch (error: unknown) {
+            if (poolSignal?.aborted) {
+              throw poolSignal.reason instanceof Error
+                ? poolSignal.reason
+                : new RateLimitAbortError();
+            }
+
+            if (isFatalLlmError(error)) {
+              console.error(`❌ Fatal LLM scan error:`, error);
+              throw error;
+            }
+
             lastError = error;
             const errObj = error as {
               name?: string;
@@ -1045,36 +1294,30 @@ CRITICAL RULES:
                 `LLM scan timed out after ${effectiveRequestTimeoutMs / 1000} seconds`,
               );
             }
-            if (errObj?.status === 429) {
-              const headers = errObj.headers;
-              let retryAfterHeader: string | undefined;
-              if (headers && typeof (headers as { get?: unknown }).get === "function") {
-                retryAfterHeader =
-                  (headers as { get: (k: string) => string | null }).get("retry-after") ??
-                  undefined;
-              } else if (headers && typeof headers === "object") {
-                retryAfterHeader = (headers as Record<string, string>)["retry-after"];
-              }
-              const requestedWait = retryAfterHeader
-                ? parseInt(retryAfterHeader, 10) * 1000
-                : (4 - retries) * 25000;
+            if (errObj?.status === 429 || errObj?.name === "RateLimitError") {
+              const attemptNum = MAX_RATE_LIMIT_RETRIES - rateLimitRetries + 1;
+              const requestedWait = extractRetryAfterMs(errObj.headers, attemptNum, {
+                maxWaitMs: MAX_RETRY_WAIT_MS,
+              });
               const remainingBudget = effectiveTotalScanMs - (Date.now() - scanStartedAt);
               const waitTime = Math.max(
                 0,
                 Math.min(requestedWait, MAX_RETRY_WAIT_MS, remainingBudget),
               );
 
-              if (waitTime <= 0) {
+              if (remainingBudget <= 0) {
                 console.warn(
                   `⏱️ Scan deadline exceeded during rate-limit backoff — aborting retries for this batch.`,
                 );
                 break;
               }
 
-              console.warn(`⏳ Rate limit reached. Waiting ${waitTime / 1000} seconds...`);
-              await delay(waitTime);
-              retries--;
-              if (retries === 0 && modelIdx < modelChain.length - 1) {
+              rateLimitBudget.recordRateLimit(waitTime);
+              console.warn(
+                `⏳ Rate limit reached. Slowing pool for ${(waitTime / 1000).toFixed(2)}s...`,
+              );
+              rateLimitRetries--;
+              if (rateLimitRetries === 0 && modelIdx < modelChain.length - 1) {
                 console.warn(
                   `🔄 Rate limit persisted on model [${currentModel}]. Switching to fallback model [${modelChain[modelIdx + 1]}]...`,
                 );
@@ -1110,6 +1353,9 @@ CRITICAL RULES:
               console.error(`❌ Consolidated scan failed completely:`, error);
               throw error;
             }
+          } finally {
+            clearTimeout(timeoutId);
+            poolSignal?.removeEventListener("abort", onPoolAbort);
           }
         }
 
@@ -1129,7 +1375,7 @@ CRITICAL RULES:
         );
       }
 
-      return findings;
+      return { findings, modelUsed: batchModelUsed, usage: batchUsage };
     };
 
     const plannedChunks = packFileBlocksIntoChunks(
@@ -1139,47 +1385,87 @@ CRITICAL RULES:
     );
 
     if (plannedChunks.length > 0) {
-      const chunkFindingsList = await runWithConcurrency(
-        plannedChunks.map((chunk) => async (): Promise<ScanFinding[]> => {
+      interface ChunkTaskResult {
+        findings: ScanFinding[];
+        skipped: Array<{ filename: string; reason: SkippedFile["reason"] }>;
+        modelUsed?: string;
+        usage?: ChunkBatchOutput["usage"];
+        hitDeadline?: boolean;
+      }
+
+      const chunkResults = await runWithConcurrency(
+        plannedChunks.map((chunk) => async (poolSignal: AbortSignal): Promise<ChunkTaskResult> => {
+          if (poolSignal.aborted) {
+            throw poolSignal.reason instanceof Error
+              ? poolSignal.reason
+              : new RateLimitAbortError();
+          }
+
           if (deadlineExceeded()) {
-            deadlineHit = true;
             console.warn(
               `⏱️ Scan deadline exceeded before chunk (${chunk.files.join(", ")}) could run — dropped from results.`,
             );
-            for (const fn of chunk.files) {
-              addSkippedFile(fn, "deadline");
-            }
-            return [];
+            return {
+              findings: [],
+              hitDeadline: true,
+              skipped: chunk.files.map((fn) => ({ filename: fn, reason: "deadline" as const })),
+            };
           }
 
           try {
-            return await processBatch(chunk.content, chunk.files);
+            const batch = await processBatch(chunk.content, chunk.files, poolSignal);
+            return {
+              findings: batch.findings,
+              modelUsed: batch.modelUsed,
+              usage: batch.usage,
+              skipped: [],
+            };
           } catch (error) {
+            if (poolSignal.aborted || isFatalLlmError(error)) {
+              throw error;
+            }
+
             if (error instanceof ScannerTimeoutError || deadlineExceeded()) {
-              deadlineHit = true;
               console.warn(
                 `⏱️ Scan deadline exceeded for chunk [${chunk.files.join(", ")}]. Preserving partial findings.`,
               );
-              for (const fn of chunk.files) {
-                addSkippedFile(fn, "deadline");
-              }
-              return [];
+              return {
+                findings: [],
+                hitDeadline: true,
+                skipped: chunk.files.map((fn) => ({ filename: fn, reason: "deadline" as const })),
+              };
             }
 
             console.warn(
               `⚠️ LLM scan batch failed for [${chunk.files.join(", ")}]. Preserving deterministic findings:`,
               error,
             );
-            for (const fn of chunk.files) {
-              addSkippedFile(fn, "error");
-            }
-            return [];
+            return {
+              findings: [],
+              skipped: chunk.files.map((fn) => ({ filename: fn, reason: "error" as const })),
+            };
           }
         }),
         chunkConcurrency,
       );
 
-      allFindings.push(...dedupeScanFindings(chunkFindingsList.flat()));
+      for (const res of chunkResults) {
+        if (res.hitDeadline) deadlineHit = true;
+        for (const skip of res.skipped) {
+          addSkippedFile(skip.filename, skip.reason);
+        }
+        if (res.modelUsed) {
+          this.lastModelUsed = res.modelUsed;
+        }
+        if (res.usage) {
+          this.lastTokenUsage.promptTokens += res.usage.promptTokens;
+          this.lastTokenUsage.completionTokens += res.usage.completionTokens;
+          this.lastTokenUsage.totalTokens += res.usage.totalTokens;
+          this.lastTokenUsage.reported = true;
+        }
+      }
+
+      allFindings.push(...dedupeScanFindings(chunkResults.flatMap((res) => res.findings)));
     }
 
     if (deadlineHit) {
@@ -1188,10 +1474,16 @@ CRITICAL RULES:
       );
     }
 
-    const combinedFindings = applyPolicySeverityOverrides(
-      mergePrecheckWithLlmFindings(allDeterministicFindings, allFindings),
-      activePolicies,
+    const mergedPrecheckAndLlm = mergePrecheckWithLlmFindings(
+      allDeterministicFindings,
+      allFindings,
     );
+    const dedupResult = deduplicateFindings(mergedPrecheckAndLlm, {
+      repositoryId,
+      proximityLines: effectiveDedupProximityLines,
+    });
+    this.lastMergeDecisions = dedupResult.mergeDecisions;
+    const combinedFindings = applyPolicySeverityOverrides(dedupResult.findings, activePolicies);
     const suppressionResult = applyInlineSuppression(combinedFindings, files);
     this.lastSuppressionResult = suppressionResult;
     this.lastSkippedFiles = skippedFiles;
@@ -1215,6 +1507,13 @@ export {
   isWorkflowFile,
 } from "@/lib/rules/workflow-rules";
 export { runIacSecurityRules, scanIacFile, isIacFile, IAC_RULE_IDS } from "@/lib/rules/iac-rules";
+export {
+  runAzureIacRules,
+  scanFileWithAzureIacRules,
+  scanSourceForAzureIac,
+  classifyAzureTemplateFormat,
+  AZURE_IAC_RULE_IDS,
+} from "@/lib/rules/azure-iac-rules";
 export {
   runLicenseSecurityRules,
   scanFileWithLicenseRules,
@@ -1294,6 +1593,70 @@ export {
   DEFAULT_JWT_MAX_EXPIRY_SECONDS,
   MIN_RECOMMENDED_SECRET_LENGTH,
 } from "@/lib/rules/jwt-rules";
+export {
+  inspectNotebooks,
+  runNotebookSecurityRules,
+  isNotebookFile,
+  NOTEBOOK_RULE_IDS,
+  DEFAULT_MAX_NOTEBOOK_BYTES,
+  DEFAULT_MAX_OUTPUT_BYTES,
+} from "@/lib/rules/notebook-rules";
+export {
+  runApiCollectionHarRules,
+  API_COLLECTION_HAR_RULE_IDS,
+} from "@/lib/rules/api-collection-har-rules";
+export {
+  runPiiSecurityRules,
+  isValidLuhn,
+  isValidVerhoeff,
+  isPaymentCardCandidate,
+  isAadhaarCandidate,
+  isUsSsnCandidate,
+  PII_RULE_IDS,
+  PII_PRIVACY_CATEGORY,
+} from "@/lib/rules/pii-rules";
+export { runGraphqlSecurityRules, GRAPHQL_RULE_IDS } from "@/lib/rules/graphql-rules";
+export {
+  runCiPipelineSecurityRules,
+  detectCiPipelineSystem,
+  isCiSecretStoreReference,
+  CI_PIPELINE_RULE_IDS,
+} from "@/lib/rules/ci-pipeline-rules";
+export {
+  runSubmoduleSecurityRules,
+  parseGitmodulesChanges,
+  analyzeSubmoduleUrl,
+  isGitmodulesFile,
+  isGitlinkPatch,
+  isHostAllowlisted,
+  SUBMODULE_RULE_IDS,
+} from "@/lib/rules/submodule-rules";
+export {
+  runAnsibleServerlessRules,
+  scanFileWithAnsibleServerlessRules,
+  scanSourceForAnsibleAndServerless,
+  ANSIBLE_SERVERLESS_RULE_IDS,
+} from "@/lib/rules/ansible-serverless-rules";
+export {
+  runMobileConfigRules,
+  scanFileWithMobileConfigRules,
+  scanSourceForMobileConfig,
+  classifyMobileConfigFormat,
+  MOBILE_CONFIG_RULE_IDS,
+} from "@/lib/rules/mobile-config-rules";
+export {
+  runFrontendSecurityRules,
+  scanFileWithFrontendSecurityRules,
+  scanSourceForFrontendSecurity,
+  mergeFrontendSecurityWithFindings,
+  FRONTEND_SECURITY_RULE_IDS,
+} from "@/lib/rules/frontend-security-rules";
+export {
+  buildLanguageSecurityHintsSection,
+  selectLanguageSecurityHints,
+  DEFAULT_LANGUAGE_HINTS_MAX_TOKENS,
+  LANGUAGE_HINTS_HEADER,
+} from "./language-hints";
 export const scanner = new ArmorIQScanner();
 
 /**

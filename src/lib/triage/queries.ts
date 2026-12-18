@@ -24,6 +24,10 @@ const log = createLogger({ context: { component: "triage-queries" } });
 
 export { SUPPRESSED_STATUSES };
 export type { TriageStatus };
+import {
+  routeFindingsToCodeowners,
+  type FindingOwnerRoute,
+} from "@/lib/repositories/codeowners-router";
 
 export const MAX_SUPPRESSED_FINGERPRINTS = 5_000;
 export const MAX_TRIAGE_ROWS = 5_000;
@@ -206,4 +210,14 @@ export function computeTriageRulePrecision(
   options?: PrecisionScorerOptions,
 ): RulePrecisionScore[] {
   return scoreRulePrecision(records, options);
+}
+
+/**
+ * Route security findings to owning reviewers/teams using repository CODEOWNERS (#2817).
+ */
+export function routeTriageFindingsByCodeowners(
+  codeownersContent: string,
+  findings: ReadonlyArray<{ fileLocation: string }>,
+): FindingOwnerRoute[] {
+  return routeFindingsToCodeowners(codeownersContent, findings);
 }

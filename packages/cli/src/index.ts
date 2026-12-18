@@ -7,10 +7,13 @@ import {
   readStagedContent,
   getChangedFilesSince,
   getStagedDiffLineNumbers,
+  getDiffLineNumbersSince,
+  resolveMergeBaseSince,
   getRepoRoot,
   isGitRepository,
 } from "./git.js";
 import { installHook, uninstallHook, printHookHelp } from "./hook.js";
+import { resolveCliVersion } from "./version.js";
 import {
   scanFile,
   formatScanResults,
@@ -43,6 +46,7 @@ import {
   type StagedFileForAiScan,
 } from "./lib/api-client.js";
 import { hostedAiScanSkipReason, localModeEnv, validateCliAiConfig } from "./lib/local-mode.js";
+import { decodeTextInput } from "./encoding.js";
 import {
   CliUsageError,
   parseVerbosityArg,
@@ -70,6 +74,7 @@ import {
   parseConcurrencyArg,
   parseHistoryArg,
   parseMaxCommitsArg,
+  parseJunitGroupByArg,
 } from "./lib/output-args.js";
 import { scanFilesInPool } from "./worker-pool.js";
 import {
@@ -78,7 +83,8 @@ import {
   saveBaseline,
   createBaselineFromResults,
   updateBaselineWithResults,
-  filterResultsWithBaseline,
+  findFixedBaselineViolations,
+  matchViolationAgainstBaseline,
   type BaselineCoverageEntry,
 } from "./baseline.js";
 import { discoverWorkspaceFiles } from "./workspace.js";
@@ -99,18 +105,15 @@ import {
   initSecureFlow,
   formatInitGreeting,
 } from "./lib/tui.js";
+import { createCliOutput } from "./lib/output.js";
 import { runWatchMode } from "./watch.js";
 import { handleExplainCommand } from "./explain.js";
 import { handleRemediateCommand } from "./remediate.js";
 import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
 import { handleCompletionCommand } from "./completion.js";
+import { writeGithubStepSummary } from "./lib/github-summary.js";
 
-let VERBOSE = process.argv.includes("--verbose");
-let QUIET = process.argv.includes("--quiet") || process.argv.includes("-q");
-if (VERBOSE && QUIET) {
-  VERBOSE = false;
-  QUIET = false;
-}
+const cliOutput = createCliOutput();
 const DRY_RUN = process.argv.includes("--dry-run");
 const AI_SKIP_REASON = hostedAiScanSkipReason(process.argv);
 
@@ -119,14 +122,12 @@ Object.assign(process.env, localModeEnv(process.argv, process.env));
 if (typeof validateCliAiConfig === "function") {
   try {
     const cliAiConfig = validateCliAiConfig(process.argv, process.env);
-    if (VERBOSE) {
-      const baseInfo = cliAiConfig.baseUrl ? `, baseUrl=${cliAiConfig.baseUrl}` : "";
-      console.log(
-        `ℹ️  [SecureFlow] Active AI model: provider=${cliAiConfig.provider}, model=${cliAiConfig.model}${baseInfo}`,
-      );
-    }
+    const baseInfo = cliAiConfig.baseUrl ? `, baseUrl=${cliAiConfig.baseUrl}` : "";
+    cliOutput.verbose(
+      `ℹ️  [SecureFlow] Active AI model: provider=${cliAiConfig.provider}, model=${cliAiConfig.model}${baseInfo}`,
+    );
   } catch (err: any) {
-    console.error(`❌ [SecureFlow] Configuration Error: ${err.message}`);
+    cliOutput.error(`❌ [SecureFlow] Configuration Error: ${err.message}`);
     process.exit(1);
   }
 }
@@ -246,6 +247,7 @@ Options:
   -q, --quiet            Print only the summary and errors
   --verbose              Enable verbose logging (per-file timing and skipped files)
   --format <format>      Output format: text, json, sarif, csv, html, markdown, junit (default: text)
+  --junit-group-by <mode> Group JUnit suites by "file" (default) or "policy"
   -o, --output <path>    Write output to specified file path
   --ignore-file <path>   Path to custom ignore configuration file
   --config <path>, -c    Path to custom configuration file (.secureflow.json)
@@ -259,6 +261,7 @@ Options:
   -v, --voice            Play an audio summary debrief of scan findings upon completion
   --color                Force colored output even on non-TTY terminals
   --no-color             Disable colored output
+  -V, --version          Print the CLI version
   -h, --help             Show this help message
 `);
 }
@@ -289,42 +292,42 @@ function parseSeverityArg(): Set<Severity> | null {
 }
 
 function reportSkipped(result: FileScanResult): void {
-  if (VERBOSE && result.skipped) {
-    console.log(`  ↷ skipped ${result.path} (${result.skipped})`);
+  if (result.skipped) {
+    cliOutput.verbose(`  ↷ skipped ${result.path} (${result.skipped})`);
   }
 }
 
 function reportFileTiming(filePath: string, durationMs: number, cached = false): void {
-  if (VERBOSE) {
-    const timingStr = durationMs < 1 ? `${durationMs.toFixed(2)}ms` : `${durationMs.toFixed(1)}ms`;
-    const cachedStr = cached ? ", cached" : "";
-    console.log(`  ✓ scanned ${filePath} (${timingStr}${cachedStr})`);
-  }
+  const timingStr = durationMs < 1 ? `${durationMs.toFixed(2)}ms` : `${durationMs.toFixed(1)}ms`;
+  const cachedStr = cached ? ", cached" : "";
+  cliOutput.verbose(`  ✓ scanned ${filePath} (${timingStr}${cachedStr})`);
 }
 
 function reportViolations(result: FileScanResult): void {
   for (const violation of result.violations) {
     if (violation.custom || (violation.ruleId && violation.ruleId !== "console-secret-logging")) {
-      console.error(
+      cliOutput.error(
         `🚨 [SecureFlow] [Custom Rule: ${violation.ruleId || "custom"}] Violation detected in ${result.path}:${violation.line}`,
       );
-      console.error(`  -> ${violation.text}`);
-      console.error(`  why: ${violation.reason}`);
+      cliOutput.error(`  -> ${violation.text}`);
+      cliOutput.error(`  why: ${violation.reason}`);
     } else {
-      console.error(`🚨 [SecureFlow] Secret logging detected in ${result.path}:${violation.line}`);
-      console.error(`  -> ${violation.text}`);
-      console.error(`  why: ${violation.reason} passed to a console call`);
+      cliOutput.error(
+        `🚨 [SecureFlow] Secret logging detected in ${result.path}:${violation.line}`,
+      );
+      cliOutput.error(`  -> ${violation.text}`);
+      cliOutput.error(`  why: ${violation.reason} passed to a console call`);
     }
   }
 }
 
 function reportAiFinding(finding: AiFinding): void {
-  console.error(
+  cliOutput.error(
     `🤖 [SecureFlow AI] ${finding.severity} ${finding.type} in ${finding.fileLocation}${
       finding.lineStart ? `:${finding.lineStart}` : ""
     }`,
   );
-  console.error(`  -> ${finding.description}`);
+  cliOutput.error(`  -> ${finding.description}`);
 }
 
 class ApiUnreachableFailClosedError extends Error {
@@ -347,15 +350,13 @@ async function runAiScanIfAvailable(
   const isStagedMode = process.argv.includes("--staged");
   const stagedAiRequested = process.argv.includes("--ai");
   if (isStagedMode && !stagedAiRequested) {
-    if (VERBOSE) {
-      console.log(
-        "ℹ️  [SecureFlow] Pre-commit staged mode: running deterministic local scan without network.",
-      );
-    }
+    cliOutput.verbose(
+      "ℹ️  [SecureFlow] Pre-commit staged mode: running deterministic local scan without network.",
+    );
     return [];
   }
-  if (AI_SKIP_REASON === "local" && VERBOSE) {
-    console.warn(
+  if (AI_SKIP_REASON === "local") {
+    cliOutput.verboseWarn(
       "ℹ️  [SecureFlow] --local: hosted AI scan skipped, staged code stays on this machine.",
     );
   }
@@ -368,11 +369,9 @@ async function runAiScanIfAvailable(
       if (options.failClosed) {
         throw new ApiUnreachableFailClosedError(err);
       }
-      if (!QUIET) {
-        console.warn(
-          "⚠️  [SecureFlow] AI scan unreachable (fail-open default) -- continuing with local scan only.",
-        );
-      }
+      cliOutput.warn(
+        "⚠️  [SecureFlow] AI scan unreachable (fail-open default) -- continuing with local scan only.",
+      );
       return [];
     }
     throw err;
@@ -380,7 +379,12 @@ async function runAiScanIfAvailable(
 }
 
 async function main(): Promise<number> {
-  if (process.argv[2] === "completion") {
+  const firstArg = process.argv[2];
+  if (firstArg === "--version" || firstArg === "-V") {
+    console.log(resolveCliVersion());
+    return 0;
+  }
+  if (firstArg === "completion") {
     const result = handleCompletionCommand(process.argv.slice(3));
     if (result.stdout) {
       process.stdout.write(result.stdout);
@@ -852,10 +856,10 @@ Description:
       return 0;
     }
 
-    let targetBaselinePath = DEFAULT_BASELINE_FILENAME;
-    if (process.argv[4] && !process.argv[4].startsWith("-")) {
-      targetBaselinePath = process.argv[4];
-    }
+    const targetBaselinePath =
+      process.argv[4] && !process.argv[4].startsWith("-")
+        ? process.argv[4]
+        : (parseBaselineArg(process.argv) ?? DEFAULT_BASELINE_FILENAME);
 
     if (action === "create" || action === "update") {
       const repoRoot = getRepoRoot();
@@ -873,10 +877,12 @@ Description:
       for (const file of files) {
         const resolved = path.resolve(repoRoot, file);
         try {
-          const content = staged
+          const rawContent = staged
             ? readStagedContent(file, repoRoot)
-            : fs.readFileSync(resolved, "utf-8");
-          if (content === null) throw new Error("Staged content unavailable");
+            : (fs.readFileSync(resolved) as Buffer | string);
+          if (rawContent === null) throw new Error("Staged content unavailable");
+          const decoded = decodeTextInput(rawContent);
+          const content = decoded.isBinary || decoded.text === null ? "\u0000" : decoded.text;
           const result = scanFile(file, content, customIgnores);
           scanResults.push(result);
           coverage.push({ path: file, status: result.skipped ? "skipped" : "scanned" });
@@ -950,12 +956,12 @@ Description:
   let concurrency = 1;
   let historyMode = false;
   let maxCommits: number | undefined;
+  let junitGroupBy: "file" | "policy" = "file";
   const ignoreSuppressions = parseIgnoreSuppressionsArg(process.argv);
 
   try {
     const verbosity = parseVerbosityArg(process.argv);
-    VERBOSE = verbosity === "verbose";
-    QUIET = verbosity === "quiet";
+    cliOutput.setVerbosity(verbosity);
     format = parseOutputFormat(process.argv);
     outputPath = parseOutputPath(process.argv);
     customIgnorePath = parseIgnoreFilePath(process.argv);
@@ -967,12 +973,13 @@ Description:
     concurrency = parseConcurrencyArg(process.argv);
     historyMode = parseHistoryArg(process.argv);
     maxCommits = parseMaxCommitsArg(process.argv);
+    junitGroupBy = parseJunitGroupByArg(process.argv);
     if (maxCommits !== undefined && !historyMode) {
       throw new CliUsageError("--max-commits requires --history");
     }
   } catch (error) {
     if (!(error instanceof CliUsageError)) throw error;
-    console.error(`❌ [SecureFlow] ${error.message}`);
+    cliOutput.error(`❌ [SecureFlow] ${error.message}`);
     return 1;
   }
 
@@ -994,12 +1001,26 @@ Description:
   }
 
   const repoRoot = getRepoRoot();
+  const resolvedBaselineFile =
+    baselinePathArg !== undefined
+      ? repoRoot && !path.isAbsolute(baselinePathArg)
+        ? path.resolve(repoRoot, baselinePathArg)
+        : path.resolve(baselinePathArg)
+      : null;
   const loadedBaseline =
     baselinePathArg !== undefined ? loadBaseline(baselinePathArg, repoRoot) : null;
-  if (baselinePathArg !== undefined && !loadedBaseline && VERBOSE) {
-    console.warn(
-      `⚠️  [SecureFlow] Baseline file "${baselinePathArg}" not found. No findings suppressed.`,
-    );
+  if (baselinePathArg !== undefined && !loadedBaseline) {
+    if (resolvedBaselineFile && fs.existsSync(resolvedBaselineFile)) {
+      console.error(
+        `❌ [SecureFlow] Invalid baseline file "${baselinePathArg}". Refusing to run with malformed baseline.`,
+      );
+      return hasFailOnFlag ? 2 : 1;
+    }
+    if (!cliOutput.isQuiet) {
+      cliOutput.verboseWarn(
+        `⚠️  [SecureFlow] Baseline file "${baselinePathArg}" not found. No findings suppressed.`,
+      );
+    }
   }
   let baselineSuppressedCount = 0;
   const ignoreData = loadSecureFlowIgnore(customIgnorePath, repoRoot);
@@ -1054,8 +1075,8 @@ Description:
   }
 
   const customRules = customRulesResult.rules;
-  if (VERBOSE && customRules.length > 0) {
-    console.log(
+  if (customRules.length > 0) {
+    cliOutput.verbose(
       `ℹ️  [SecureFlow] Loaded ${customRules.length} custom security rule(s) from ${customRulesResult.configPath}`,
     );
   }
@@ -1086,7 +1107,7 @@ Description:
       const rendered =
         format === "json"
           ? JSON.stringify(historyResult, null, 2)
-          : formatHistoryReport(historyResult, { quiet: QUIET });
+          : formatHistoryReport(historyResult, { quiet: cliOutput.isQuiet });
 
       if (outputPath) {
         if (DRY_RUN) {
@@ -1116,6 +1137,7 @@ Description:
   }
 
   let filesToScan: string[] = [];
+  let sinceMergeBase: string | undefined;
 
   try {
     if (targetDir !== undefined) {
@@ -1125,6 +1147,13 @@ Description:
       });
     } else if (sinceRef !== undefined) {
       filesToScan = getChangedFilesSince(sinceRef);
+      if (filesToScan.length > 0 && typeof resolveMergeBaseSince === "function") {
+        try {
+          sinceMergeBase = resolveMergeBaseSince(sinceRef);
+        } catch {
+          sinceMergeBase = undefined;
+        }
+      }
     } else if (isStagedMode || repoInGit) {
       filesToScan = getStagedFiles();
     } else {
@@ -1147,8 +1176,8 @@ Description:
   let cachedCount = 0;
   let skippedCount = 0;
 
-  if (VERBOSE && ignoreData) {
-    console.log(
+  if (ignoreData) {
+    cliOutput.verbose(
       `ℹ️  [SecureFlow] Loaded ${ignoreData.config.ignoredPaths.length} ignore pattern(s) from ignore configuration`,
     );
   }
@@ -1156,7 +1185,7 @@ Description:
   let violationCount = 0;
 
   const progress = new ScanProgressIndicator(filesToScan.length, {
-    quiet: QUIET,
+    quiet: cliOutput.isQuiet,
     ...(format !== "text" ? { enabled: false } : {}),
   });
 
@@ -1177,19 +1206,24 @@ Description:
       loadedBaseline,
       readStagedContent,
       getStagedDiffLineNumbers,
+      getSinceDiffLineNumbers:
+        isSinceMode && typeof getDiffLineNumbersSince === "function"
+          ? (filePath: string, cwd?: string) =>
+              getDiffLineNumbersSince(sinceRef!, filePath, cwd, sinceMergeBase)
+          : undefined,
       onProgress: (current, _total, filePath) => {
         progress.update(current, filePath);
       },
       onNotice: (msg) => {
         if (format === "text") {
           progress.clear();
-          console.log(msg);
+          cliOutput.info(msg);
         }
       },
       onError: (filePath, err) => {
         if (format === "text") {
           progress.clear();
-          console.error(`⚠️  [SecureFlow] Error reading ${filePath}: ${err.message}`);
+          cliOutput.error(`⚠️  [SecureFlow] Error reading ${filePath}: ${err.message}`);
         }
       },
     });
@@ -1209,7 +1243,7 @@ Description:
     if (format === "text") {
       for (const result of poolResult.fileResults) {
         const timing = poolResult.fileTimings.get(result.path);
-        if (VERBOSE && timing) {
+        if (cliOutput.isVerbose && timing) {
           if (result.skipped) {
             reportSkipped(result);
           } else {
@@ -1224,10 +1258,29 @@ Description:
     }
   }
 
-  if (!QUIET && baselineSuppressedCount > 0) {
-    console.log(
-      `ℹ️  [SecureFlow] Baseline suppressed ${baselineSuppressedCount} legacy violation(s) from ${baselinePathArg}.`,
+  const baselineFixedSummary = loadedBaseline
+    ? findFixedBaselineViolations(loadedBaseline, fileResults, {
+        includeMissingPaths: isDirMode,
+      })
+    : null;
+
+  if (loadedBaseline && format === "text" && !cliOutput.isQuiet && baselineSuppressedCount > 0) {
+    cliOutput.info(
+      `ℹ️  [SecureFlow] Baseline (${baselinePathArg}): ${baselineSuppressedCount} suppressed, ${violationCount} new.`,
     );
+    if (baselineFixedSummary && baselineFixedSummary.fixedCount > 0) {
+      const preview = baselineFixedSummary.fixedViolations
+        .slice(0, 5)
+        .map((entry) => `${entry.path}:${entry.line}`)
+        .join(", ");
+      const remainder =
+        baselineFixedSummary.fixedCount > 5
+          ? ` (+${baselineFixedSummary.fixedCount - 5} more)`
+          : "";
+      console.log(
+        `✅ [SecureFlow] Fixed findings: ${baselineFixedSummary.fixedCount} baselined finding(s) disappeared (${preview}${remainder}) — run \`secureflow baseline update\` to remove stale entries.`,
+      );
+    }
   }
 
   const filteredResults = effectiveSeverityFilter
@@ -1270,7 +1323,7 @@ Description:
     configFailClosed;
 
   const aiSpinner =
-    format === "text" && stagedForAi.length > 0 && !QUIET
+    format === "text" && stagedForAi.length > 0 && !cliOutput.isQuiet
       ? new TerminalSpinner("Running AI security inspection").start()
       : null;
   let aiFindings: AiFinding[];
@@ -1286,7 +1339,7 @@ Description:
       if (aiSpinner) {
         aiSpinner.fail("Hosted AI scan API unreachable (fail-closed)");
       }
-      console.error(
+      cliOutput.error(
         "❌ [SecureFlow] Hosted AI scan API is unreachable and fail-closed mode is enabled (--fail-closed / SECUREFLOW_FAIL_CLOSED=1). Blocking operation.",
       );
       return hasFailOnFlag ? 2 : 1;
@@ -1294,7 +1347,7 @@ Description:
     throw err;
   }
 
-  if (!noCache && newlyAnalyzed.length > 0) {
+  if (!noCache && !ignoreSuppressions && newlyAnalyzed.length > 0) {
     for (const item of newlyAnalyzed) {
       const fileAiFindings = aiFindings.filter((f) => f.fileLocation === item.filePath);
       setCacheEntry({
@@ -1303,11 +1356,29 @@ Description:
         result: item.result,
         aiFindings: fileAiFindings,
         cacheDir: customCacheDir,
+        ignoreSuppressions,
+        customRules: customRules.length > 0 ? customRules : undefined,
+        customIgnores,
       });
     }
   }
 
-  const allAiFindings = [...cachedAiFindings, ...aiFindings];
+  const rawAiFindings = [...cachedAiFindings, ...aiFindings];
+  const allAiFindings = loadedBaseline
+    ? rawAiFindings.filter(
+        (f) =>
+          !matchViolationAgainstBaseline(
+            {
+              line: f.lineStart ?? 1,
+              text: f.codeSnippet ?? f.description,
+              reason: f.type,
+              ruleId: f.type,
+            },
+            f.fileLocation,
+            loadedBaseline.violations,
+          ),
+      )
+    : rawAiFindings;
   const filteredAiFindings = effectiveSeverityFilter
     ? allAiFindings.filter((f) => effectiveSeverityFilter.has(f.severity))
     : allAiFindings;
@@ -1315,14 +1386,12 @@ Description:
     for (const finding of filteredAiFindings) {
       reportAiFinding(finding);
     }
-    if (!QUIET && (fileResults.length > 0 || filteredAiFindings.length > 0)) {
-      console.log(formatTuiScanSummary(filteredResults, filteredAiFindings));
+    if (!cliOutput.isQuiet && (fileResults.length > 0 || filteredAiFindings.length > 0)) {
+      cliOutput.info(formatTuiScanSummary(filteredResults, filteredAiFindings));
     }
-    if (!QUIET && filesToScan.length > 0) {
-      console.log(`ℹ️  [SecureFlow] Analyzed ${analyzedCount} file(s) (${cachedCount} cached).`);
-      if (VERBOSE) {
-        console.log(`ℹ️  [SecureFlow] Skipped ${skippedCount} file(s) (ignored or excluded).`);
-      }
+    if (filesToScan.length > 0) {
+      cliOutput.info(`ℹ️  [SecureFlow] Analyzed ${analyzedCount} file(s) (${cachedCount} cached).`);
+      cliOutput.verbose(`ℹ️  [SecureFlow] Skipped ${skippedCount} file(s) (ignored or excluded).`);
     }
   }
   if (
@@ -1340,35 +1409,34 @@ Description:
           ? formatScanResults(filteredResults, "junit", {
               failOnThreshold,
               aiFindings: filteredAiFindings,
+              groupBy: junitGroupBy,
             })
           : formatScanResults(filteredResults, format);
     if (outputPath) {
       if (DRY_RUN) {
-        console.log(`[DRY RUN] Would write to ${outputPath}:
-${outputString}`);
+        cliOutput.info(`[DRY RUN] Would write to ${outputPath}:\n${outputString}`);
       } else {
         fs.writeFileSync(outputPath, outputString, "utf-8");
       }
-      console.log(
+      cliOutput.info(
         `📄 [SecureFlow] Scan report exported in ${format.toUpperCase()} format to ${outputPath}`,
       );
     } else {
-      console.log(outputString);
+      cliOutput.rawResult(outputString);
     }
   } else if (outputPath) {
     const textOutput = formatScanResults(filteredResults, "text");
     if (DRY_RUN) {
-      console.log(`[DRY RUN] Would write to ${outputPath}:
-${textOutput}`);
+      cliOutput.info(`[DRY RUN] Would write to ${outputPath}:\n${textOutput}`);
     } else {
       fs.writeFileSync(outputPath, textOutput, "utf-8");
     }
-    console.log(`📄 [SecureFlow] Scan report written to ${outputPath}`);
+    cliOutput.info(`📄 [SecureFlow] Scan report written to ${outputPath}`);
   }
 
   if (unreadable.length > 0) {
     const entryLabel = isSinceMode ? "changed" : "staged";
-    console.warn(
+    cliOutput.warn(
       `⚠️  [SecureFlow] Could not read ${unreadable.length} ${entryLabel} entr${
         unreadable.length === 1 ? "y" : "ies"
       } (submodule, symlink or conflicted): ${unreadable.join(", ")}`,
@@ -1390,14 +1458,34 @@ ${textOutput}`);
     const counts = allLocalViolations.some((v) => v.custom)
       ? countFindingsBySeverity(normalizedViolations, allAiFindings)
       : countFindingsBySeverity(violationCount, allAiFindings);
-    console.log(formatSeverityCounts(counts));
+    cliOutput.summary(formatSeverityCounts(counts));
+
+    const totalSuppressed = fileResults.reduce(
+      (sum, r) => sum + (r.suppressedViolations?.length ?? 0),
+      0,
+    );
+    const totalRejected = fileResults.reduce(
+      (sum, r) => sum + (r.rejectedSuppressions?.length ?? 0),
+      0,
+    );
+    if (totalSuppressed > 0) {
+      cliOutput.summary(`🔕 ${totalSuppressed} finding(s) suppressed via inline comment(s).`);
+    }
+    if (totalRejected > 0) {
+      console.warn(`⚠️  ${totalRejected} inline suppression comment(s) rejected or expired.`);
+    }
   }
 
-  if (voiceEnabled && !QUIET) {
+  writeGithubStepSummary(filteredResults, filteredAiFindings, {
+    failed: shouldFail,
+    dryRun: DRY_RUN,
+  });
+  
+  if (voiceEnabled && !cliOutput.isQuiet) {
     const summaryText = generateVoiceSummaryText(violationCount, allAiFindings, !shouldFail);
     await playVoiceDebrief(summaryText, {
       files: stagedForAi,
-      verbose: VERBOSE,
+      verbose: cliOutput.isVerbose,
     });
   }
 
@@ -1421,12 +1509,12 @@ ${textOutput}`);
         parts.push(`${blockingAi.length} AI-detected finding${blockingAi.length === 1 ? "" : "s"}`);
       }
       const subject = parts.length > 0 ? parts.join(" and ") : "findings";
-      console.error(
+      cliOutput.error(
         `\n❌ SecureFlow blocked this commit: ${subject} at or above ${describeFailThreshold(
           activeThreshold,
         )}. Remove the exposed secrets/env variables, then re-stage.`,
       );
-      console.error("   To bypass this check, run: git commit --no-verify");
+      cliOutput.error("   To bypass this check, run: git commit --no-verify");
     }
     return 1;
   }
@@ -1434,7 +1522,7 @@ ${textOutput}`);
   if (format === "text") {
     const advisoryCount = violationCount + allAiFindings.length;
     if (advisoryCount > 0) {
-      console.log(
+      cliOutput.summary(
         `⚠️  SecureFlow advisory warning: ${advisoryCount} finding${
           advisoryCount === 1 ? "" : "s"
         } below ${describeFailThreshold(activeThreshold)}. Scan passing.`,
@@ -1445,7 +1533,7 @@ ${textOutput}`);
         : isSinceMode
           ? `changed file(s) since ${sinceRef}`
           : "staged file(s)";
-      console.log(`✅ SecureFlow scan passed (${filesToScan.length} ${modeLabel}).`);
+      cliOutput.summary(`✅ SecureFlow scan passed (${filesToScan.length} ${modeLabel}).`);
     }
   }
   return 0;
@@ -1454,7 +1542,7 @@ ${textOutput}`);
 main()
   .then((code) => process.exit(code))
   .catch((error: unknown) => {
-    console.error(
+    cliOutput.error(
       `❌ [SecureFlow] Unexpected error: ${error instanceof Error ? error.message : String(error)}`,
     );
     const hasFailOn = process.argv.some((a) => a === "--fail-on" || a.startsWith("--fail-on="));

@@ -23,6 +23,7 @@ import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
 import { fairQueueScheduler, type FairJob } from "@/lib/queue/fair-scheduler";
 import { scanResultCreateData, type EnrichedScanFinding } from "@/lib/scanner/scan-persistence";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
+import { decodeTextBuffer, decodeTextInput, stripUtf8Bom } from "@/lib/armor/text-encoding";
 import {
   evaluateBaselineDiff,
   type BaselineDiffResult,
@@ -123,13 +124,14 @@ export function hasBinaryExtension(filename: string): boolean {
  */
 export function isTextFileContent(filename: string, content: string): boolean {
   if (hasBinaryExtension(filename)) return false;
-  if (content.includes("\u0000")) return false;
-  const sampleLen = Math.min(content.length, 2048);
+  const clean = stripUtf8Bom(content);
+  if (clean.includes("\u0000")) return false;
+  const sampleLen = Math.min(clean.length, 2048);
   if (sampleLen === 0) return true;
 
   let controlChars = 0;
   for (let i = 0; i < sampleLen; i++) {
-    const code = content.charCodeAt(i);
+    const code = clean.charCodeAt(i);
     const allowedControl =
       code === 9 || code === 10 || code === 11 || code === 12 || code === 13 || code === 8;
     if (code < 32 && !allowedControl) {
@@ -391,11 +393,14 @@ export async function fetchDefaultBranchFiles(
         });
         const rawIgnore = ignoreRes?.data;
         if (rawIgnore && typeof rawIgnore.content === "string") {
-          const enc = rawIgnore.encoding === "base64" ? "base64" : "utf-8";
-          const parsedIgnore = parseSecureFlowIgnore(
-            Buffer.from(rawIgnore.content, enc).toString("utf-8"),
-          );
-          mergedIgnores = Array.from(new Set([...mergedIgnores, ...parsedIgnore.ignoredPaths]));
+          const decodedIgnore =
+            rawIgnore.encoding === "base64"
+              ? decodeTextBuffer(Buffer.from(rawIgnore.content, "base64"))
+              : decodeTextInput(rawIgnore.content);
+          if (!decodedIgnore.isBinary && decodedIgnore.text !== null) {
+            const parsedIgnore = parseSecureFlowIgnore(decodedIgnore.text);
+            mergedIgnores = Array.from(new Set([...mergedIgnores, ...parsedIgnore.ignoredPaths]));
+          }
         }
       } catch {
         // Ignore config lookup failure falls open (scan more, not fewer)
@@ -430,8 +435,12 @@ export async function fetchDefaultBranchFiles(
 
         const data = contentRes?.data;
         if (data && typeof data.content === "string") {
-          const encoding = data.encoding === "base64" ? "base64" : "utf-8";
-          const text = Buffer.from(data.content, encoding).toString("utf-8");
+          const decoded =
+            data.encoding === "base64"
+              ? decodeTextBuffer(Buffer.from(data.content, "base64"))
+              : decodeTextInput(data.content);
+          if (decoded.isBinary || decoded.text === null) continue;
+          const text = decoded.text;
           if (!isTextFileContent(item.path, text)) continue;
           const fileBytes = Buffer.byteLength(text, "utf8");
           if (fileBytes > maxFileBytes) continue;
@@ -504,13 +513,16 @@ export async function executeBaselineScan(
   const filesToScan = budgeted.files;
 
   // Convert files into FileChange structures formatted as whole-file additions
-  const fileChanges: FileChange[] = filesToScan.map((f) => ({
-    filename: f.filename,
-    patch: `@@ -0,0 +1,${f.content.split("\n").length} @@\n${f.content
-      .split("\n")
-      .map((line) => `+${line}`)
-      .join("\n")}`,
-  }));
+  const fileChanges: FileChange[] = filesToScan.map((f) => {
+    const cleanContent = stripUtf8Bom(f.content);
+    const contentLines = cleanContent.split("\n");
+    return {
+      filename: f.filename,
+      patch: `@@ -0,0 +1,${contentLines.length} @@\n${contentLines
+        .map((line) => `+${line}`)
+        .join("\n")}`,
+    };
+  });
 
   // 3. Scan files using deterministic rules and LLM/signature scanner
   const allFindings: EnrichedScanFinding[] = [];
