@@ -12,6 +12,11 @@ import {
   type RegressionIsolationResult,
   type SnapshotFinding,
 } from "./regression-isolator";
+import {
+  evaluateBaselinePromotion,
+  type BaselinePromotionEvaluation,
+  type BaselinePromotionPolicy,
+} from "./promotion-guard";
 
 export {
   isolateBaselineRegressions,
@@ -47,6 +52,11 @@ export interface BaselineGatePolicy {
   failOnSeverityEscalation?: boolean;
   maxNewHigh?: number;
   maxNetRegression?: number;
+  promotionContext?: {
+    sourceBranch: string;
+    targetBranch?: string;
+    policy?: BaselinePromotionPolicy;
+  };
 }
 
 export type BaselineGateVerdict = "PASS" | "BLOCK";
@@ -64,6 +74,7 @@ export interface BaselineDiffResult<T extends BaselineFindingLike = BaselineFind
   verdict: BaselineGateVerdict;
   blockReasons: string[];
   regressionIsolation?: RegressionIsolationResult<T>;
+  promotion?: BaselinePromotionEvaluation<T>;
   summary: {
     baselineTotal: number;
     currentTotal: number;
@@ -214,6 +225,16 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
     Array.from(baselineMap.values()),
   );
 
+  const promotion = policy.promotionContext
+    ? evaluateBaselinePromotion({
+        sourceBranch: policy.promotionContext.sourceBranch,
+        targetBranch: policy.promotionContext.targetBranch,
+        baselineFindings,
+        candidateFindings: currentFindings,
+        policy: policy.promotionContext.policy,
+      })
+    : undefined;
+
   return {
     newFindings,
     persistentFindings,
@@ -223,6 +244,7 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
     verdict: blockReasons.length > 0 ? "BLOCK" : "PASS",
     blockReasons,
     regressionIsolation,
+    ...(promotion ? { promotion } : {}),
     summary: {
       // Totals describe logical findings after duplicate reconciliation.
       baselineTotal: baselineMap.size,
