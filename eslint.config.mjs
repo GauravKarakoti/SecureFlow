@@ -34,6 +34,21 @@ export default defineConfig([
     },
   },
   {
+    files: ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,tsx,js,mjs}"],
+    ignores: ["src/lib/prisma.ts", "**/*.test.*", "**/*.spec.*"],
+    rules: {
+      // Enforce a single shared PrismaClient instance in src/lib/prisma.ts (#2914).
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "NewExpression[callee.name='PrismaClient']",
+          message:
+            "Do not instantiate PrismaClient directly. Import the shared singleton from `@/lib/prisma`.",
+        },
+      ],
+    },
+  },
+  {
     files: [
       "src/lib/**/*.{ts,tsx}",
       "src/app/api/**/*.{ts,tsx}",
@@ -43,7 +58,28 @@ export default defineConfig([
     ],
     ignores: ["**/*.test.*", "**/*.spec.*", "src/lib/logger.ts", "src/lib/armor/__fixtures__/**"],
     rules: {
-      // Structured logger (`@/lib/logger`) must be used instead of console.log in server code (#2595).
+      // Structured logger (`@/lib/logger`) must be used instead of console.log in server code (#2595),
+      // and PrismaClient may only be constructed in src/lib/prisma.ts (#2914).
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.object.name='console'][callee.property.name='log']",
+          message: "Use `logger` from `@/lib/logger` instead of `console.log` in server code.",
+        },
+        {
+          selector: "NewExpression[callee.name='PrismaClient']",
+          message:
+            "Do not instantiate PrismaClient directly. Import the shared singleton from `@/lib/prisma`.",
+        },
+      ],
+      // Discourage remaining raw console.* usage in server code (#2595).
+      "no-console": "warn",
+    },
+  },
+  {
+    files: ["src/lib/prisma.ts"],
+    rules: {
+      // Allow the single canonical `new PrismaClient(...)` inside src/lib/prisma.ts while still banning console.log.
       "no-restricted-syntax": [
         "error",
         {
@@ -51,8 +87,6 @@ export default defineConfig([
           message: "Use `logger` from `@/lib/logger` instead of `console.log` in server code.",
         },
       ],
-      // Discourage remaining raw console.* usage in server code (#2595).
-      "no-console": "warn",
     },
   },
 ]);
