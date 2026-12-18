@@ -54,6 +54,7 @@
   },
   "footer": {
     "brand": "SecureFlow Mission Control",
+    "rulesReference": "Rules Reference",
     "dataHandling": "Data Handling",
     "changelog": "Changelog",
     "apiVersion": "/api/version"

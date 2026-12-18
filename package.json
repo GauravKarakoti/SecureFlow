@@ -78,6 +78,8 @@
     "lint:openapi": "spectral lint openapi.yaml --fail-severity=error",
     "verify:openapi": "tsx scripts/verify-openapi.ts",
     "verify:presets": "tsx scripts/validate-policy-presets.ts",
+    "docs:rules": "tsx scripts/generate-rules-docs.ts",
+    "verify:rules-docs": "tsx scripts/generate-rules-docs.ts --check",
     "verify:armoriq": "tsx scripts/armoriq-verify.ts",
     "analyze": "cross-env ANALYZE=true next build",
     "check:bundle-budget": "tsx scripts/check-bundle-budgets.ts",

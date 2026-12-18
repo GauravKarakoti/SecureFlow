@@ -72,7 +72,17 @@ export default async function PoliciesPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
           <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">{t("title")}</h1>
-          <p className="text-muted-foreground">{t("description")}</p>
+          <p className="text-muted-foreground">
+            {t("description")}{" "}
+            <a
+              href="https://secureflow-docs.netlify.app/rules"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-foreground transition-colors"
+            >
+              Rules Reference
+            </a>
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <PolicyCreateModal canCreate={canEditPolicies} />

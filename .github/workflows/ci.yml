@@ -83,6 +83,10 @@ jobs:
       - name: Verify Policy Preset Data Files
         run: npm run verify:presets
 
+      # Fails when docs/rules.md is out of date with the deterministic rule catalog (#2916).
+      - name: Verify Generated Rules Documentation
+        run: npm run verify:rules-docs
+
       # Fails when openapi.yaml has changed without regenerating packages/api-client.
       - name: Verify API client is in sync with OpenAPI spec
         run: npm run client:check-drift

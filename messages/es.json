@@ -54,6 +54,7 @@
   },
   "footer": {
     "brand": "Control de Misión SecureFlow",
+    "rulesReference": "Referencia de Reglas",
     "dataHandling": "Tratamiento de Datos",
     "changelog": "Registro de Cambios",
     "apiVersion": "/api/version"
