@@ -96,7 +96,7 @@ export default async function PoliciesPage(props?: {
           <h1 className="font-headline text-3xl font-bold tracking-tight mb-2">{t("title")}</h1>
           <p className="text-muted-foreground">
             {t("description")}{" "}
-            <Link href="/docs#severity-levels" className="text-primary hover:underline">
+            <Link href="/docs#severity-levels" className="text-primary underline underline-offset-4">
               Severity levels &amp; blocking guide
             </Link>
           </p>

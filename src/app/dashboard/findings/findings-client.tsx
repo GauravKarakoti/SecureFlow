@@ -1214,7 +1214,9 @@ function FindingsClientInner({
                                       reason={finding.confidenceReason}
                                     />
                                   )}
-                                  {preferences.visibleColumns.cwe && <CweBadge cwe={finding.cwe} />}
+                                  {preferences.visibleColumns.cwe && (
+                                    <CweBadge cwe={finding.cwe} showLink={false} />
+                                  )}
                                   {preferences.visibleColumns.owasp && (
                                     <OwaspBadge
                                       owasp={
@@ -1224,6 +1226,7 @@ function FindingsClientInner({
                                           complianceTags: finding.complianceTags,
                                         })
                                       }
+                                      showLink={false}
                                     />
                                   )}
                                   {finding.promptInjectionSuspected && (
