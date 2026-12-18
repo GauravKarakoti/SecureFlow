@@ -22,6 +22,8 @@ import {
   DEFAULT_CONTEXT_LINES,
   MAX_CONTEXT_LINES,
   MIN_CONTEXT_LINES,
+  resolveDedupProximityLines,
+  DEFAULT_DEDUP_PROXIMITY_LINES,
   resolvePostMergeScanEnabled,
 } from "./gate-config";
 import { ArmorIQPolicyEngine } from "@/lib/armor/iq";
@@ -856,6 +858,32 @@ describe("gate-config loader and parser (#1491, #1470)", () => {
         }),
       ).toBe("custom-skip");
       expect(findMatchingSkipLabel([{ name: "bug" }])).toBeNull();
+    });
+  });
+
+  describe("Near-duplicate merge proximity window (#2926)", () => {
+    it("defaults to DEFAULT_DEDUP_PROXIMITY_LINES (5) and parses root, dedup, scanner, and gate config", () => {
+      expect(DEFAULT_DEDUP_PROXIMITY_LINES).toBe(5);
+      expect(resolveDedupProximityLines(undefined)).toBe(5);
+      expect(resolveDedupProximityLines(0)).toBe(0);
+      expect(resolveDedupProximityLines({ dedupProximityLines: 12 })).toBe(12);
+      expect(resolveDedupProximityLines({ dedup: { proximityLines: 8 } })).toBe(8);
+      expect(resolveDedupProximityLines({ scanner: { mergeProximityLines: 10 } })).toBe(10);
+
+      expect(
+        parseSecureFlowConfig(JSON.stringify({ dedupProximityLines: 9 })).dedupProximityLines,
+      ).toBe(9);
+      expect(
+        parseSecureFlowConfig(JSON.stringify({ dedup: { proximityLines: 0 } })).dedupProximityLines,
+      ).toBe(0);
+      expect(
+        parseSecureFlowConfig(JSON.stringify({ scanner: { dedupProximityLines: -3 } }))
+          .dedupProximityLines,
+      ).toBe(0);
+      expect(
+        parseSecureFlowConfig(JSON.stringify({ gate: { dedupProximityLines: 999 } }))
+          .dedupProximityLines,
+      ).toBe(500);
     });
   });
 });
