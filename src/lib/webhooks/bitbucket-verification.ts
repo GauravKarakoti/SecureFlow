@@ -81,8 +81,14 @@ export function parseBitbucketEventKey(headerValue: string | null): string | nul
  *
  * Bitbucket signs the raw body bytes using a pre-shared secret.
  */
-export function computeBitbucketHmac(secret: string, body: string): string {
-  return createHmac("sha256", secret).update(body, "utf8").digest("hex");
+export function computeBitbucketHmac(secret: string, body: string | Buffer | Uint8Array): string {
+  const hmac = createHmac("sha256", secret);
+  if (typeof body === "string") {
+    hmac.update(body, "utf8");
+  } else {
+    hmac.update(Buffer.from(body));
+  }
+  return hmac.digest("hex");
 }
 
 /**
@@ -90,13 +96,13 @@ export function computeBitbucketHmac(secret: string, body: string): string {
  *
  * @param receivedHex  - Hex digest from the X-Hub-Signature header (without prefix).
  * @param secret       - Configured shared secret.
- * @param body         - Raw request body string.
+ * @param body         - Raw request body string or bytes.
  * @returns true when the signature is valid.
  */
 export function verifyBitbucketSignature(
   receivedHex: string,
   secret: string,
-  body: string,
+  body: string | Buffer | Uint8Array,
 ): boolean {
   if (!receivedHex || !secret) return false;
 
