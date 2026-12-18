@@ -133,4 +133,24 @@ describe("ensureWebhookQueuedCheckRun (#2553)", () => {
       expect.objectContaining({ repository: "acme/web" }),
     );
   });
+
+  it("includes details_url and summary footer when NEXT_PUBLIC_APP_URL is configured (#2720)", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_APP_URL;
+    process.env.NEXT_PUBLIC_APP_URL = "https://dashboard.secureflow.test";
+    try {
+      const createMock = vi.fn().mockResolvedValue({ data: { id: 9292 } });
+      await ensureWebhookQueuedCheckRun("pull_request", prPayload, {
+        getInstallationOctokit: async () => ({
+          rest: { checks: { create: createMock } },
+        }),
+      });
+
+      const payload = createMock.mock.calls[0][0];
+      expect(payload.details_url).toBe("https://dashboard.secureflow.test/dashboard");
+      expect(payload.output.summary).toContain("https://dashboard.secureflow.test/dashboard");
+    } finally {
+      if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = prevUrl;
+    }
+  });
 });

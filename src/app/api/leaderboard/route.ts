@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { loadLeaderboard } from "@/app/leaderboard/aggregate";
+import { summarizeLeaderboardStandings } from "@/lib/analytics/leaderboard-scorer";
 import { withRateLimit, TIERS } from "@/lib/middleware/rate-limit";
 import { withErrorHandler } from "@/lib/middleware/error-handler";
 import { createLogger } from "@/lib/logger";
@@ -49,11 +50,17 @@ async function handler(req: NextRequest): Promise<Response> {
   if (!wantsStream) {
     try {
       const contributors = await loadLeaderboard(DEFAULT_LEADERBOARD_LIMIT);
+      const summary = summarizeLeaderboardStandings(contributors);
       // Public and already cached server-side for a minute, so let the CDN absorb
       // repeat polls instead of invoking a function for each (#2427).
       return NextResponse.json(
         { contributors, timestamp: Date.now() },
-        { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } },
+        {
+          headers: {
+            "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+            "X-Leaderboard-Count": String(summary.contributorCount),
+          },
+        },
       );
     } catch (error) {
       log.error("Failed to load leaderboard", { error });

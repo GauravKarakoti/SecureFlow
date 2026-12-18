@@ -287,7 +287,7 @@ export function scanLinesForErrorStackAndDebug(
     // Python: returning str(e) or exception object in jsonify / Response / HTTPException
     if (isPython) {
       const sendsPyException =
-        /\bjsonify\s*\(\s*[^)]*(?:error|message|detail)\s*=\s*(?:str\s*\(\s*[a-zA-Z0-9_]*e(?:rr)?\s*\)|[a-zA-Z0-9_]*e(?:rr)?\b)/i.test(
+        /\bjsonify\s*\([^)]*(?:error|message|detail)\s*=\s*(?:str\s*\(\s*[a-zA-Z0-9_]*e(?:rr)?\s*\)|[a-zA-Z0-9_]*e(?:rr)?\b)/i.test(
           line,
         ) ||
         /\bjsonify\s*\(\s*\{\s*['"][^'"]*['"]\s*:\s*str\s*\(\s*[a-zA-Z0-9_]*e(?:rr)?\s*\)\s*\}\s*\)/i.test(
@@ -513,6 +513,13 @@ export function scanFileWithErrorStackDebugRules(
     });
 }
 
+import {
+  analyzeErrorStackPatch,
+  runErrorStackHardeningRules,
+} from "./error-stack-hardening";
+
+export { analyzeErrorStackPatch, runErrorStackHardeningRules };
+
 /**
  * Runs deterministic Error Stack & Debug Exposure security rules across all changed files (#2164).
  */
@@ -538,6 +545,14 @@ export function runErrorStackDebugRules(
   for (const file of files) {
     findings.push(...scanFileWithErrorStackDebugRules(file, options));
   }
+
+  const covered = new Set(
+    findings.map((f) => `${f.fileLocation ?? f.file ?? ""}:${f.lineStart ?? f.line ?? 0}`),
+  );
+  const hardening = runErrorStackHardeningRules(files, options.repositoryId).filter(
+    (f) => !covered.has(`${f.fileLocation ?? ""}:${f.lineStart ?? 0}`),
+  );
+  findings.push(...hardening);
 
   return findings;
 }

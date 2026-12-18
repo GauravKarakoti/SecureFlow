@@ -133,6 +133,83 @@ describe("Open Redirect Security Rules (#2161)", () => {
     });
   });
 
+  describe("Java / Spring Samples (Vulnerable vs Safe)", () => {
+    const vulnSpring = readFixture("open-redirect-spring.vulnerable.java");
+    const safeSpring = readFixture("open-redirect-spring.safe.java");
+
+    it("flags unvalidated Spring and Servlet redirects in Java", () => {
+      const findings = scanSourceForOpenRedirect(
+        vulnSpring,
+        "src/main/java/com/example/auth/controller/RedirectController.java",
+      );
+      expect(findings.length).toBeGreaterThanOrEqual(4);
+
+      for (const f of findings) {
+        expect(f.ruleId).toBe(OPEN_REDIRECT_RULE_IDS.OPEN_REDIRECT);
+        expect(f.cwe).toBe("CWE-601");
+        expect(f.severity).toBe("HIGH");
+      }
+
+      expect(findings.some((f) => f.snippet.includes('return "redirect:" + next'))).toBe(true);
+      expect(findings.some((f) => f.snippet.includes("new RedirectView(redirectUrl)"))).toBe(true);
+      expect(findings.some((f) => f.snippet.includes("sendRedirect"))).toBe(true);
+      expect(findings.some((f) => f.snippet.includes("new ModelAndView"))).toBe(true);
+    });
+
+    it("passes safe Java / Spring samples (constant, relative path check, allowlist)", () => {
+      const findings = scanSourceForOpenRedirect(
+        safeSpring,
+        "src/main/java/com/example/auth/controller/SafeRedirectController.java",
+      );
+      expect(findings.length).toBe(0);
+    });
+
+    it("respects disabledRules and openRedirect: false options on Java files", () => {
+      const config = parseSecureFlowConfig(JSON.stringify({ rules: { openRedirect: false } }));
+      const options = resolveOpenRedirectRuleOptions(config);
+      const file: FileChange = {
+        filename: "RedirectController.java",
+        patch: makeUnifiedPatch("RedirectController.java", vulnSpring),
+      };
+      expect(runOpenRedirectRules([file], options)).toEqual([]);
+      expect(runOpenRedirectRules([file], { disabledRules: ["SEC_OPEN_REDIRECT"] })).toEqual([]);
+    });
+  });
+
+  describe("Go (net/http & Gin) Samples (Vulnerable vs Safe)", () => {
+    const vulnGo = readFixture("open-redirect-go.vulnerable.go");
+    const safeGo = readFixture("open-redirect-go.safe.go");
+
+    it("flags unvalidated http.Redirect and Gin c.Redirect calls in Go", () => {
+      const findings = scanSourceForOpenRedirect(vulnGo, "internal/handlers/redirect.go");
+      expect(findings.length).toBeGreaterThanOrEqual(3);
+
+      for (const f of findings) {
+        expect(f.ruleId).toBe(OPEN_REDIRECT_RULE_IDS.OPEN_REDIRECT);
+        expect(f.cwe).toBe("CWE-601");
+        expect(f.severity).toBe("HIGH");
+      }
+
+      expect(findings.some((f) => f.snippet.includes("http.Redirect"))).toBe(true);
+      expect(findings.some((f) => f.snippet.includes("c.Redirect"))).toBe(true);
+    });
+
+    it("passes safe Go samples (constant, relative path guard, url.Parse allowlist)", () => {
+      const findings = scanSourceForOpenRedirect(safeGo, "internal/handlers/redirect.go");
+      expect(findings.length).toBe(0);
+    });
+
+    it("respects openRedirect: false on Go files", () => {
+      const config = parseSecureFlowConfig(JSON.stringify({ openRedirect: false }));
+      const options = resolveOpenRedirectRuleOptions(config);
+      const file: FileChange = {
+        filename: "internal/handlers/redirect.go",
+        patch: makeUnifiedPatch("internal/handlers/redirect.go", vulnGo),
+      };
+      expect(runOpenRedirectRules([file], options)).toEqual([]);
+    });
+  });
+
   describe("Constants and Validated Values are Not Flagged", () => {
     it("ignores hardcoded string literals and numeric status codes", () => {
       const code = `

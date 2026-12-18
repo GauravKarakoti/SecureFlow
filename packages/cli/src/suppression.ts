@@ -226,6 +226,48 @@ export function parseInlineDirective(
       }
     }
   }
+  
+  let bracketError: string | undefined;
+
+  if (bracketContent) {
+    const parts = bracketContent
+      .split(/[,;]+/)
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0);
+    for (const part of parts) {
+      const eqIdx = part.indexOf("=");
+      if (eqIdx === -1) {
+        bracketError = `Malformed suppression attribute "${part}" (expected key=value)`;
+        break;
+      }
+      const key = part.slice(0, eqIdx).trim().toLowerCase();
+      const val = part.slice(eqIdx + 1).trim();
+      if (key === "expires") {
+        if (!val) {
+          bracketError = 'Missing expiration date in "expires="';
+          break;
+        }
+        if (rawExpiry !== undefined) {
+          bracketError = 'Duplicate "expires" attribute';
+          break;
+        }
+        rawExpiry = val;
+      } else if (key === "rule") {
+        if (!val) {
+          bracketError = 'Missing rule filter in "rule="';
+          break;
+        }
+        if (rule !== undefined) {
+          bracketError = 'Duplicate "rule" attribute';
+          break;
+        }
+        rule = val;
+      } else {
+        bracketError = `Unknown suppression attribute "${key}"`;
+        break;
+      }
+    }
+  }
 
   if (rules.length > 0) {
     rule = rules.join(",");
@@ -241,6 +283,9 @@ export function parseInlineDirective(
   } else if (!hasReason) {
     isValid = false;
     rejectionReason = "Missing required suppression justification reason";
+  } else if (bracketError) {
+    isValid = false;
+    rejectionReason = bracketError;
   } else if (rawExpiry !== undefined) {
     const parsed = parseIsoDateUtc(rawExpiry);
     if (!parsed) {
@@ -292,9 +337,12 @@ export function parseAllDirectives(
 }
 
 /**
- * Checks if a violation rule matches an optional directive rule filter.
+ * Checks if a violation matches an optional directive rule filter by ruleId or reason.
  */
-function matchesRule(violation: Violation, directive: InlineDirective): boolean {
+function matchesRule(
+  violation: Pick<Violation, "reason" | "ruleId">,
+  directive: InlineDirective,
+): boolean {
   const rules = directive.rules ?? (directive.rule ? [directive.rule] : []);
   if (rules.length === 0) return true;
 
@@ -320,7 +368,7 @@ export function isViolationSuppressed(
   directivesByLine: Map<number, InlineDirective>,
   options?: InlineSuppressionOptions,
 ): SuppressionMatchResult {
-  if (options?.ignoreSuppressions) {
+  if (options?.ignoreSuppressions || !Number.isFinite(violation.line) || violation.line < 1) {
     return { isSuppressed: false };
   }
 
@@ -360,6 +408,32 @@ export function isViolationSuppressed(
         };
       }
     }
+    return {
+      isSuppressed: true,
+      directive,
+    };
+  }
+  
+  const candidates = [directivesByLine.get(violation.line)];
+  if (violation.line > 1) {
+    candidates.push(directivesByLine.get(violation.line - 1));
+  }
+
+  for (const directive of candidates) {
+    if (!directive || !matchesRule(violation, directive.rule)) {
+      continue;
+    }
+    if (!directive.isValid) {
+      return {
+        isSuppressed: false,
+        directive,
+        rejectionReason: directive.rejectionReason,
+      };
+    }
+    return {
+      isSuppressed: true,
+      directive,
+    };
   }
 
   return { isSuppressed: false };
@@ -455,4 +529,29 @@ export function applyInlineSuppressions(
   }
 
   return { activeViolations, suppressedViolations, rejectedSuppressions };
+}
+
+/**
+ * Returns true if any cached suppressed violation carries an expired or malformed expiry date
+ * relative to `now`, so callers know not to reuse stale cached suppression results.
+ */
+export function hasExpiredSuppression(
+  suppressedViolations: Violation[] | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!suppressedViolations || suppressedViolations.length === 0) {
+    return false;
+  }
+  const nowMs = now.getTime();
+  for (const violation of suppressedViolations) {
+    const rawExpiry = violation.suppression?.expires;
+    if (!rawExpiry) {
+      continue;
+    }
+    const parsed = parseIsoDateUtc(rawExpiry);
+    if (!parsed || nowMs > parsed.getTime()) {
+      return true;
+    }
+  }
+  return false;
 }

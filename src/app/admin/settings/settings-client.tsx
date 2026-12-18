@@ -351,7 +351,7 @@ export default function InstallationSettingsClient({
               </Button>
             </div>
           </CardHeader>
-          <CardContent className="pt-2">
+          <CardContent className="pt-2 space-y-5">
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
@@ -372,6 +372,109 @@ export default function InstallationSettingsClient({
                   {level}
                 </Button>
               ))}
+            </div>
+
+            {/* Blocking confidence opt-in & threshold (#2656) */}
+            <div className="border-t border-white/10 pt-4 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Label
+                      htmlFor="filter-blocking-switch"
+                      className="text-sm font-medium cursor-pointer"
+                    >
+                      Ignore low-confidence findings when blocking PRs
+                    </Label>
+                    {isLocked("filterBlocking") && (
+                      <Badge
+                        variant="outline"
+                        className="border-red-500/30 text-red-400 bg-red-500/10 gap-1 text-[10px]"
+                      >
+                        <Lock className="w-3 h-3" /> Locked
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    When enabled, findings below the blocking confidence threshold are excluded from
+                    BLOCKED / REVIEW REQUIRED decisions.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="filter-blocking-switch"
+                    aria-label="Ignore low-confidence findings when blocking PRs"
+                    checked={Boolean(settings.filterBlocking)}
+                    onCheckedChange={(checked) =>
+                      setSettings((p) => ({ ...p, filterBlocking: checked }))
+                    }
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 text-xs font-mono"
+                    onClick={() => toggleLock("filterBlocking")}
+                  >
+                    {isLocked("filterBlocking") ? (
+                      <Unlock className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
+                    {isLocked("filterBlocking") ? "Unlock" : "Lock Baseline"}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Minimum Blocking Confidence Threshold
+                    </span>
+                    {isLocked("minBlockingConfidence") && (
+                      <Badge
+                        variant="outline"
+                        className="border-red-500/30 text-red-400 bg-red-500/10 gap-1 text-[10px]"
+                      >
+                        <Lock className="w-3 h-3" /> Locked
+                      </Badge>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 text-xs font-mono"
+                    onClick={() => toggleLock("minBlockingConfidence")}
+                  >
+                    {isLocked("minBlockingConfidence") ? (
+                      <Unlock className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
+                    {isLocked("minBlockingConfidence") ? "Unlock" : "Lock Baseline"}
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={!settings.minBlockingConfidence ? "secondary" : "outline"}
+                    className="text-xs font-mono"
+                    onClick={() => setSettings((p) => ({ ...p, minBlockingConfidence: null }))}
+                  >
+                    Follow Comment Threshold ({settings.minCommentConfidence ?? "MEDIUM"})
+                  </Button>
+                  {CONFIDENCE_LEVELS.map((level) => (
+                    <Button
+                      key={`blocking-${level}`}
+                      size="sm"
+                      variant={settings.minBlockingConfidence === level ? "default" : "outline"}
+                      className="text-xs font-mono"
+                      onClick={() => setSettings((p) => ({ ...p, minBlockingConfidence: level }))}
+                    >
+                      {level}
+                    </Button>
+                  ))}
+                </div>
+              </div>
             </div>
           </CardContent>
         </Card>

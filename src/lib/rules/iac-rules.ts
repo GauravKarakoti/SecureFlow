@@ -18,6 +18,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { runAzureIacRules } from "@/lib/rules/azure-iac-rules";
 
 export const IAC_RULE_IDS = {
   DOCKERFILE_USER_ROOT: "IAC_DOCKERFILE_USER_ROOT",
@@ -420,7 +421,7 @@ export function isDockerComposeFile(filename: string): boolean {
   if (!filename) return false;
   const normalized = filename.replace(/\\/g, "/").toLowerCase();
   const basename = normalized.split("/").pop() || "";
-  return /^(?:docker-)?compose(?:[.-][a-z0-9_-]+)*\.ya?ml$/.test(basename);
+  return /^(?:docker-)?compose(?:[.-][a-z0-9_-]+)?\.ya?ml$/.test(basename);
 }
 
 /**
@@ -566,11 +567,12 @@ export function checkDockerfileSecretEnvArg(lines: IacLine[], filename: string):
 export function checkDockerfileCurlPipeShell(lines: IacLine[], filename: string): IacRuleFinding[] {
   const findings: IacRuleFinding[] = [];
   const def = IAC_RULES[IAC_RULE_IDS.DOCKERFILE_CURL_PIPE_SHELL];
-  const pipeRegex = /RUN\s+.*(?:curl|wget)\s+[^|]+\|\s*(sh|bash)(\s|$)/i;
+  const runPrefix = /\bRUN\s+/i;
+  const curlPipeShell = /\b(?:curl|wget)\s+\S[^|]*\|\s*(?:sh|bash)(?:\s|$)/i;
   for (const line of lines) {
     const trimmed = line.content.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    if (pipeRegex.test(trimmed)) {
+    if (runPrefix.test(trimmed) && curlPipeShell.test(trimmed)) {
       findings.push({
         ruleId: def.id,
         ruleName: def.name,
@@ -1018,7 +1020,7 @@ export function checkK8sPrivilegeEscalationOrCapabilities(
 
     if (/^add\s*:/i.test(trimmed)) {
       inCapabilitiesAdd = true;
-      if (/\[\s*[^\]]*\b(?:CAP_)?(?:SYS_ADMIN|NET_ADMIN|ALL)\b/i.test(trimmed)) {
+      if (/\[[^\]]*\b(?:CAP_)?(?:SYS_ADMIN|NET_ADMIN|ALL)\b/i.test(trimmed)) {
         findings.push({
           ruleId: rule.id,
           ruleName: rule.name,
@@ -1921,5 +1923,23 @@ export function runIacSecurityRules(
     findings.push(...fileFindings);
   }
 
+  findings.push(
+    ...runAzureIacRules(files, {
+      repositoryId: options.repositoryId,
+      enabled: options.enabled,
+      disabledRules: options.disabledRules,
+    }),
+  );
+
   return findings;
+}
+
+import { analyzeIacHardening } from "./iac-hardening";
+export { analyzeIacHardening } from "./iac-hardening";
+
+export function runIacHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeIacHardening(files, repositoryId);
 }

@@ -69,6 +69,9 @@ export interface ScanReportFinding {
   complianceTags?: readonly string[];
   helpUrl?: string | null;
   guidance?: string | null;
+  detectionSource?: string;
+  sources?: readonly string[];
+  modelExplanation?: string;
 }
 
 export interface ActivePresetReport {
@@ -252,6 +255,15 @@ function renderFindingBlock(
     .replace(/[`\r\n]/g, "")
     .trim();
   let block = `#### ${severityBadge(f.severity)} | **${cleanType}** in ${toCodeSpan(f.fileLocation)}\n`;
+  if (f.sources && f.sources.length > 1) {
+    const formattedSources = f.sources
+      .map((s) => sanitizeModelCommentMarkdown(String(s)).trim())
+      .filter(Boolean)
+      .join(" + ");
+    if (formattedSources) {
+      block += `**Sources:** ${formattedSources}\n\n`;
+    }
+  }
   const presetName = f.presetName || extractPresetFromComplianceTags(f.complianceTags)?.presetName;
   if (presetName) {
     block += `**Preset:** ${presetName}${f.policyName ? ` — \`${f.policyName}\`` : ""}\n\n`;
@@ -272,8 +284,17 @@ function renderFindingBlock(
     block += INJECTION_WARNING(f.severity);
   }
   const safeExplanation = sanitizeModelCommentMarkdown(maskFindingText(f.explanation ?? ""));
+  const safeModelExplanation = sanitizeModelCommentMarkdown(
+    maskFindingText(f.modelExplanation ?? ""),
+  );
   const safeRemediation = sanitizeModelCommentMarkdown(maskFindingText(f.remediation ?? ""));
-  block += `${toBlockquote(safeExplanation)}\n\n`;
+  const combinedExplanation =
+    safeModelExplanation && safeModelExplanation !== safeExplanation
+      ? safeExplanation
+        ? `${safeExplanation}\n\n**Model analysis:** ${safeModelExplanation}`
+        : safeModelExplanation
+      : safeExplanation;
+  block += `${toBlockquote(combinedExplanation)}\n\n`;
   const patchBadge = f.verifiedPatch ? " (Verified Ready Fix)" : "";
   block += `<details>\n<summary><b>🛠️ View Remediation Suggestions${patchBadge}</b></summary>\n\n`;
   block += `${safeRemediation}\n\n`;
@@ -376,6 +397,17 @@ export function renderUnscannedFilesSection(
 /**
  * Renders the PR comment body for a clean scan (0 active vulnerabilities) (#2140).
  */
+export const SEVERITY_GUIDE_PATH = "/severity-levels";
+export const SEVERITY_GUIDE_URL = "https://secureflow-docs.netlify.app/severity-levels";
+
+export function buildSeverityGuideUrl(baseDocsUrl = "https://secureflow-docs.netlify.app"): string {
+  return `${baseDocsUrl.replace(/\/+$/, "")}${SEVERITY_GUIDE_PATH}`;
+}
+
+export function formatSeverityGuideFooter(baseDocsUrl?: string): string {
+  return `📖 [Severity levels & PR blocking guide](${buildSeverityGuideUrl(baseDocsUrl)})`;
+}
+
 export function renderCleanScanComment(options: CleanScanCommentOptions): string {
   const dismissedNotice =
     options.previouslyDismissedCount && options.previouslyDismissedCount > 0
@@ -444,7 +476,8 @@ export function renderCleanScanComment(options: CleanScanCommentOptions): string
       ? `${compactDashboardLink}${dismissedNotice}${ruleNotice}${inlineCompactNote}`
       : `${unscannedSection}${excludedSection}${dismissedNotice}${ruleNotice}${inlineFullNotice}${expiredNotice}${defaultSkippedNotice}${
           options.coverageNotice ? `\n\n${options.coverageNotice}` : ""
-        }`);
+        }`) +
+    `\n\n${formatSeverityGuideFooter()}`;
 
   return truncateMarkdownToBytes(body, SAFE_PR_COMMENT_BYTES);
 }
@@ -675,7 +708,7 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
     body += `ℹ️ ${conciseNotes.join(" · ")}\n\n`;
   }
 
-  body += `🔗 [View Full Report in Dashboard](${appUrl}/dashboard/findings)\n`;
+  body += `🔗 [View Full Report in Dashboard](${appUrl}/dashboard/findings)\n\n${formatSeverityGuideFooter()}\n`;
   return truncateMarkdownToBytes(
     body,
     resolveEffectiveCommentBytes(input.maxBytes),
@@ -835,6 +868,7 @@ export function renderScanReportSummary({
   const orderedFindings = [...findings].sort(
     (a, b) => severityRank(parseSeverity(a.severity)) - severityRank(parseSeverity(b.severity)),
   );
+  footer += `\n${formatSeverityGuideFooter()}\n`;
   const findingBlocks = orderedFindings.map((f) => renderFindingBlock(f, appUrl, ownership));
 
   // Fast path: when header + all findings + footer fit within the safe budget,

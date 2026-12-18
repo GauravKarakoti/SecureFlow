@@ -5,6 +5,26 @@
  * elapsed SLA ratios, breach escalation tiers, and portfolio SLA compliance summaries.
  */
 
+import {
+  calculateSlaPriority,
+  rankFindingsBySlaPriority,
+  type PrioritySlaSeverity,
+  type SlaBreachStatus,
+  type SlaPriorityInput,
+  type SlaPriorityResult,
+} from "./sla-priority-calculator";
+
+export {
+  calculateSlaPriority,
+  rankFindingsBySlaPriority,
+};
+export type {
+  PrioritySlaSeverity,
+  SlaBreachStatus,
+  SlaPriorityInput,
+  SlaPriorityResult,
+};
+
 export type SlaSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 
 export type SlaEscalationTier = "EXEMPT" | "ON_TRACK" | "AT_RISK" | "BREACHED" | "CRITICAL_BREACH";
@@ -53,6 +73,7 @@ export interface FindingSlaAssessment {
   overdueHours: number;
   elapsedRatio: number;
   deadlineAt: string;
+  priorityScore?: number;
   title?: string;
   fileLocation?: string;
 }
@@ -69,6 +90,7 @@ export interface PortfolioSlaSummary {
   slaCompliancePercentage: number;
   breachesBySeverity: Record<SlaSeverity, number>;
   escalationQueue: FindingSlaAssessment[];
+  prioritizedQueue?: SlaPriorityResult[];
 }
 
 function normalizeSeverity(severity: string): SlaSeverity {
@@ -128,6 +150,17 @@ export function evaluateFindingSla(
     tier = "ON_TRACK";
   }
 
+  const priority = calculateSlaPriority(
+    {
+      id: finding.id,
+      severity,
+      status,
+      createdAt: new Date(safeCreatedMs),
+      customBudgetHours: budgetHours,
+    },
+    now,
+  );
+
   return {
     findingId: finding.id,
     severity,
@@ -139,6 +172,7 @@ export function evaluateFindingSla(
     overdueHours: roundTwo(overdueHours),
     elapsedRatio: roundTwo(elapsedRatio),
     deadlineAt: new Date(deadlineMs).toISOString(),
+    priorityScore: priority.priorityScore,
     title: finding.title,
     fileLocation: finding.fileLocation,
   };
@@ -206,6 +240,16 @@ export function evaluatePortfolioSla(
     return b.elapsedRatio - a.elapsedRatio;
   });
 
+  const prioritizedQueue = rankFindingsBySlaPriority(
+    findings.map((f) => ({
+      id: f.id,
+      severity: normalizeSeverity(f.severity),
+      status: f.status ?? "OPEN",
+      createdAt: f.createdAt,
+    })),
+    now,
+  );
+
   return {
     evaluatedAt: now.toISOString(),
     totalFindings: assessments.length,
@@ -218,5 +262,6 @@ export function evaluatePortfolioSla(
     slaCompliancePercentage,
     breachesBySeverity,
     escalationQueue,
+    prioritizedQueue,
   };
 }

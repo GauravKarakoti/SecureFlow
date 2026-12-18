@@ -544,7 +544,7 @@ export function applyInlineSuppression(
     // Valid suppression: remove from active findings, record in suppressed
     const safeReason = sanitizeSuppressionReason(directive.rawReason);
     const suppressed: SuppressedFinding = {
-      severity: f.severity,
+      severity: normalizeSeverity(f.severity),
       type: f.type,
       fileLocation: f.fileLocation,
       line: f.lineStart,

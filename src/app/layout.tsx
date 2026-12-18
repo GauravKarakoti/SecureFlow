@@ -5,19 +5,11 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { I18nProvider } from "@/components/i18n-provider";
+import { getLocaleDirection } from "@/lib/i18n/config";
 import { getRequestLocale } from "@/lib/i18n/server";
+import { buildRootMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: "SecureFlow | AI Security Gatekeeper",
-  description: "AI-Powered Security Gatekeeper for CI/CD Pull Requests",
-  icons: {
-    icon: [
-      { url: "/favicon.ico", sizes: "any" },
-      { url: "/icon.svg", type: "image/svg+xml" },
-    ],
-    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
-  },
-};
+export const metadata: Metadata = buildRootMetadata();
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -33,9 +25,10 @@ export default async function RootLayout({
   // Fetch the session once on the server and reuse it for locale resolution
   const session = await auth();
   const locale = await getRequestLocale(session);
+  const dir = getLocaleDirection(locale);
 
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} dir={dir} suppressHydrationWarning>
       <head>
         <script
           id="theme-initializer"
