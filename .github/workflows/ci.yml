@@ -213,16 +213,16 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Typecheck VS Code extension
-        run: npm --workspace=packages/vscode-extension run typecheck
+        run: npm --workspace=vscode-extension run typecheck
 
       - name: Test VS Code extension
-        run: npm --workspace=packages/vscode-extension run test
+        run: npm --workspace=vscode-extension run test
 
       - name: Build VS Code extension
-        run: npm --workspace=packages/vscode-extension run build
+        run: npm --workspace=vscode-extension run build
 
       - name: Verify VS Code extension bundle exists
-        run: test -f packages/vscode-extension/dist/extension.js
+        run: test -f vscode-extension/dist/extension.js
 
   test:
     name: Unit Tests

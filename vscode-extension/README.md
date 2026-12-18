@@ -27,9 +27,7 @@ Run the SecureFlow CLI automatically on save or on demand inside Visual Studio C
 ## Build & Test
 
 ```bash
-npm --workspace=packages/vscode-extension run typecheck
-npm --workspace=packages/vscode-extension run test
-npm --workspace=packages/vscode-extension run build
+npm --workspace=vscode-extension run typecheck
+npm --workspace=vscode-extension run test
+npm --workspace=vscode-extension run build
 ```
-
-See [the VS Code Extension Publish Guide](../../docs/vscode-extension.md) for Visual Studio Marketplace and Open VSX publishing instructions.
