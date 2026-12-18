@@ -22,6 +22,7 @@ import { compileIgnorePatterns } from "@/lib/armor/ignore-rules";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const DEFAULT_CREDENTIAL_RULE_IDS = {
   DEFAULT_CREDENTIAL_PAIR: "SEC_DEFAULT_CREDENTIAL_PAIR",
@@ -625,16 +626,8 @@ export function runDefaultCredentialRules(
   files: readonly FileChange[],
   options: DefaultCredentialRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false || files.length === 0) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("default-credentials") ||
-    disabledSet.has("defaultCredentials") ||
-    disabledSet.has("defaultCredentialRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "defaultCredentials");
+  if (disableFilter.familyDisabled || files.length === 0) return [];
 
   const repositoryId = options.repositoryId || "default-repo";
   const customPlaceholders = options.customPlaceholders ?? [];
@@ -709,7 +702,7 @@ export function runDefaultCredentialRules(
   });
 
   const allCandidates = [...productionCandidates, ...promotedExampleOrTest].filter(
-    (c) => !disabledSet.has(c.ruleId),
+    (c) => !disableFilter.isRuleDisabled(c.ruleId),
   );
 
   const findings: ScanFinding[] = [];

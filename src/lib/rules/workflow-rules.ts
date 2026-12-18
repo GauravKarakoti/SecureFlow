@@ -16,6 +16,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const RULE_IDS = {
   PULL_REQUEST_TARGET_CHECKOUT: "WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT",
@@ -102,6 +103,8 @@ export interface WorkflowRuleFinding {
 
 export interface WorkflowRuleOptions {
   repositoryId?: string;
+  enabled?: boolean;
+  disabledRules?: string[];
 }
 
 export interface WorkflowLine {
@@ -530,6 +533,10 @@ export function scanWorkflowFile(
   patchOrContent: string,
   options: WorkflowRuleOptions = {},
 ): ScanFinding[] {
+  const disableFilter = createRuleDisableFilter(options, "workflow");
+  if (disableFilter.familyDisabled) {
+    return [];
+  }
   if (!isWorkflowFile(filename)) {
     return [];
   }
@@ -547,9 +554,10 @@ export function scanWorkflowFile(
     ...checkThirdPartySecretsInherit(lines, filename),
   ];
 
+  const activeFindings = rawFindings.filter((f) => !disableFilter.isRuleDisabled(f.ruleId));
   const repositoryId = options.repositoryId || "default-repo";
 
-  return rawFindings.map((finding) => {
+  return activeFindings.map((finding) => {
     const dynFp = computeDynamicFingerprint(
       repositoryId,
       filename,
@@ -587,6 +595,10 @@ export function runWorkflowSecurityRules(
   files: FileChange[],
   options: WorkflowRuleOptions = {},
 ): ScanFinding[] {
+  const disableFilter = createRuleDisableFilter(options, "workflow");
+  if (disableFilter.familyDisabled) {
+    return [];
+  }
   const findings: ScanFinding[] = [];
 
   for (const file of files) {

@@ -13,6 +13,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const WEAK_CRYPTO_RULE_IDS = {
   WEAK_HASH: "SEC_CRYPTO_WEAK_HASH",
@@ -606,16 +607,8 @@ export function scanFileWithWeakCryptoRules(
   file: FileChange,
   options: WeakCryptoRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("weak-crypto") ||
-    disabledSet.has("weakCrypto") ||
-    disabledSet.has("weakCryptoRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "weakCrypto");
+  if (disableFilter.familyDisabled) return [];
 
   const raw = file.patch || file.content;
   if (!raw || !raw.trim()) return [];
@@ -624,7 +617,7 @@ export function scanFileWithWeakCryptoRules(
   const repositoryId = options.repositoryId || "default-repo";
 
   return rawFindings
-    .filter((f) => !disabledSet.has(f.ruleId))
+    .filter((f) => !disableFilter.isRuleDisabled(f.ruleId))
     .map((finding) => {
       const standardFp = computeFingerprint(
         repositoryId,
@@ -665,16 +658,8 @@ export function runWeakCryptoRules(
   files: FileChange[],
   options: WeakCryptoRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("weak-crypto") ||
-    disabledSet.has("weakCrypto") ||
-    disabledSet.has("weakCryptoRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "weakCrypto");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

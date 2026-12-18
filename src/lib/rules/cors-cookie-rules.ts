@@ -22,6 +22,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { resolveFrameworkRuleContext } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const CORS_COOKIE_RULE_IDS = {
   CORS_WILDCARD_CREDENTIALS: "SEC_CORS_WILDCARD_CREDENTIALS",
@@ -895,17 +896,8 @@ export function scanFileWithCorsCookieRules(
   file: FileChange,
   options: CorsCookieRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("cors") ||
-    disabledSet.has("cors-cookie") ||
-    disabledSet.has("corsCookie") ||
-    disabledSet.has("corsCookieRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "corsCookie");
+  if (disableFilter.familyDisabled) return [];
 
   const raw = file.patch || file.content;
   if (!raw || !raw.trim()) return [];
@@ -914,7 +906,7 @@ export function scanFileWithCorsCookieRules(
   const repositoryId = options.repositoryId || "default-repo";
 
   return rawFindings
-    .filter((f) => !disabledSet.has(f.ruleId))
+    .filter((f) => !disableFilter.isRuleDisabled(f.ruleId))
     .map((finding) => {
       const standardFp = computeFingerprint(
         repositoryId,
@@ -955,17 +947,8 @@ export function runCorsCookieSecurityRules(
   files: FileChange[],
   options: CorsCookieRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("cors") ||
-    disabledSet.has("cors-cookie") ||
-    disabledSet.has("corsCookie") ||
-    disabledSet.has("corsCookieRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "corsCookie");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

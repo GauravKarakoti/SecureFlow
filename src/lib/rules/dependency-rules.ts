@@ -15,6 +15,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const DEPENDENCY_RULE_IDS = {
   TYPOSQUAT: "DEPENDENCY_TYPOSQUAT",
@@ -196,6 +197,8 @@ export interface DependencyRuleFinding {
 
 export interface DependencyRuleOptions {
   repositoryId?: string;
+  enabled?: boolean;
+  disabledRules?: string[];
   enableRegistryLookup?: boolean;
   registryRateLimiter?: {
     consume: () => Promise<boolean>;
@@ -1170,6 +1173,10 @@ export function scanDependencyManifest(
   patchOrContent: string,
   options: DependencyRuleOptions = {},
 ): ScanFinding[] {
+  const disableFilter = createRuleDisableFilter(options, "dependency");
+  if (disableFilter.familyDisabled) {
+    return [];
+  }
   if (!isDependencyManifest(filename)) {
     return [];
   }
@@ -1203,9 +1210,10 @@ export function scanDependencyManifest(
     rawFindings = scanRequirementsTxt(filename, lines);
   }
 
+  const activeFindings = rawFindings.filter((f) => !disableFilter.isRuleDisabled(f.ruleId));
   const repositoryId = options.repositoryId || "default-repo";
 
-  return rawFindings.map((finding) => {
+  return activeFindings.map((finding) => {
     const dynFp = computeDynamicFingerprint(
       repositoryId,
       filename,
@@ -1242,6 +1250,10 @@ export function runDependencySecurityRules(
   files: FileChange[],
   options: DependencyRuleOptions = {},
 ): ScanFinding[] {
+  const disableFilter = createRuleDisableFilter(options, "dependency");
+  if (disableFilter.familyDisabled) {
+    return [];
+  }
   const findings: ScanFinding[] = [];
 
   for (const file of files) {

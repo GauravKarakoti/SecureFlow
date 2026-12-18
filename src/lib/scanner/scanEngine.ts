@@ -97,6 +97,10 @@ import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules"
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import {
+  formatRuleConfigWarningsNotice,
+  formatRuleConfigWarningsSection,
+} from "@/lib/rules/disable-resolver";
+import {
   resolveRuleTimeoutMs,
   resolveIacRuleOptions,
   resolvePatternRuleOptions,
@@ -111,6 +115,11 @@ import {
   resolveRedosRuleOptions,
   resolvePathTraversalRuleOptions,
   resolveJwtRuleOptions,
+  resolveObfuscationRuleOptions,
+  resolveOutboundRuleOptions,
+  resolveSensitiveFileRuleOptions,
+  resolveDependencyRuleOptions,
+  resolveWorkflowRuleOptions,
   resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
   resolvePiiRuleOptions,
@@ -1054,9 +1063,14 @@ export async function processScanJob(
       return outcome.findings;
   };
 
-  // Ensure deterministic dependency security checks are present (#2003)
+    // Ensure deterministic dependency security checks are present (#2003)
+  const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
-    runDependencySecurityRules(safeRuleFiles, { repositoryId }),
+    runDependencySecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: dependencyOptions.enabled,
+      disabledRules: dependencyOptions.disabledRules,
+    }),
   );
   for (const df of dependencyRuleFindings) {
     const alreadyExists = allFindings.some(
@@ -1071,8 +1085,13 @@ export async function processScanJob(
   }
 
   // Ensure deterministic workflow security rules are present (#2002)
+  const workflowOptions = resolveWorkflowRuleOptions(repositoryGateConfig);
   const workflowRuleFindings = await runGuardedRule("workflow-rules", () =>
-    runWorkflowSecurityRules(safeRuleFiles, { repositoryId }),
+    runWorkflowSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: workflowOptions.enabled,
+      disabledRules: workflowOptions.disabledRules,
+    }),
   );
   for (const wf of workflowRuleFindings) {
     const alreadyExists = allFindings.some(
@@ -1208,9 +1227,14 @@ export async function processScanJob(
     }
   }
 
-  // Ensure obfuscation detection rules are present (#2090)
+    // Ensure obfuscation detection rules are present (#2090)
+  const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
-    runObfuscationSecurityRules(safeRuleFiles, { repositoryId }),
+    runObfuscationSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: obfuscationOptions.enabled,
+      disabledRules: obfuscationOptions.disabledRules,
+    }),
   );
   for (const obf of obfuscationFindings) {
     const existingIndex = allFindings.findIndex(
@@ -1231,8 +1255,13 @@ export async function processScanJob(
   }
 
   // Ensure outbound-destination detection rules are present (#2091)
+  const outboundOptions = resolveOutboundRuleOptions(repositoryGateConfig);
   const outboundFindings = await runGuardedRule("outbound-rules", () =>
-    runOutboundSecurityRules(safeRuleFiles, { repositoryId }),
+    runOutboundSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: outboundOptions.enabled,
+      disabledRules: outboundOptions.disabledRules,
+    }),
   );
   for (const out of outboundFindings) {
     const existingIndex = allFindings.findIndex(
@@ -1253,8 +1282,13 @@ export async function processScanJob(
   }
 
   // Ensure sensitive filename detection rules are present (#2092)
+  const sensitiveFileOptions = resolveSensitiveFileRuleOptions(repositoryGateConfig);
   const sensitiveFileFindings = await runGuardedRule("sensitive-file-rules", () =>
-    runSensitiveFileRules(safeRuleFiles, { repositoryId }),
+    runSensitiveFileRules(safeRuleFiles, {
+      repositoryId,
+      enabled: sensitiveFileOptions.enabled,
+      disabledRules: sensitiveFileOptions.disabledRules,
+    }),
   );
   for (const sf of sensitiveFileFindings) {
     const existingIndex = allFindings.findIndex(
@@ -2080,8 +2114,12 @@ export async function processScanJob(
       const { owner, repo } = splitRepositoryFullName(repositoryFullName);
       const gateSummary = formatGateSummaryLine(repositoryGateConfig);
 
+      const ruleConfigWarnings = repositoryGateConfig.ruleConfigWarnings ?? [];
+      const ruleWarningNotice = formatRuleConfigWarningsNotice(ruleConfigWarnings);
+
       const checkNoticeParts: string[] = [];
       if (gateSummary) checkNoticeParts.push(gateSummary);
+      if (ruleWarningNotice) checkNoticeParts.push(ruleWarningNotice);
       if (reusedFromCache) {
         checkNoticeParts.push(
           "♻️ Cached scan result reused (identical diff and active policy set).",
@@ -2164,6 +2202,7 @@ export async function processScanJob(
         analyzedFilesCount === 0 ||
         defaultSkippedCount > 0 ||
         yamlConfigErrors.length > 0 ||
+        ruleConfigWarnings.length > 0 ||
         !commentOnClean
       ) {
         const scanTime = new Date().toISOString();
@@ -2178,6 +2217,9 @@ export async function processScanJob(
         }
         if (yamlConfigErrors.length > 0) {
           body += `${formatYamlConfigErrorSection(yamlConfigErrors)}\n\n`;
+        }
+        if (ruleConfigWarnings.length > 0) {
+          body += `${formatRuleConfigWarningsSection(ruleConfigWarnings)}\n\n`;
         }
         if (enrichedFindings.length > 0) {
           if (overrideResult.isOverridden) {

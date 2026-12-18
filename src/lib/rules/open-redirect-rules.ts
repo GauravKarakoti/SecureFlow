@@ -21,6 +21,7 @@ import {
 } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const OPEN_REDIRECT_RULE_IDS = {
   OPEN_REDIRECT: "SEC_OPEN_REDIRECT",
@@ -771,16 +772,8 @@ export function scanFileWithOpenRedirectRules(
   file: FileChange,
   options: OpenRedirectRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has(OPEN_REDIRECT_RULE_IDS.OPEN_REDIRECT) ||
-    disabledSet.has("open-redirect") ||
-    disabledSet.has("openRedirect")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "openRedirect");
+  if (disableFilter.familyDisabled) return [];
 
   const raw = file.patch || file.content;
   if (!raw || !raw.trim()) return [];
@@ -828,16 +821,8 @@ export function runOpenRedirectRules(
   files: FileChange[],
   options: OpenRedirectRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has(OPEN_REDIRECT_RULE_IDS.OPEN_REDIRECT) ||
-    disabledSet.has("open-redirect") ||
-    disabledSet.has("openRedirect")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "openRedirect");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {
