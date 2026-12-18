@@ -10,6 +10,7 @@
   "workspaces": [
     "packages/cli",
     "packages/api-client",
+    "packages/vscode-extension",
     "browser-extension",
     "forge/SecureFlow"
   ],
