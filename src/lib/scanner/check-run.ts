@@ -1,5 +1,12 @@
 import { checkRunConclusion } from "./scan-persistence";
-import { parseSeverity, storedSeverityRank } from "@/lib/severity";
+import {
+  normalizeSeverity,
+  parseSeverity,
+  SEVERITY_ORDER,
+  severityBadge,
+  storedSeverityRank,
+  type Severity,
+} from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { batchCheckAnnotations, maskAnnotationText } from "@/lib/github/check-annotation-batcher";
 import { extractGitHubRetryAfterMs, isGitHubApiRateLimitError } from "@/lib/github/throttling";
@@ -60,6 +67,8 @@ export interface ScanCheckParams {
   isOverridden?: boolean;
   overrideReason?: string;
   overrideActor?: string;
+  /** Whether to include decorative severity emoji alongside text severity labels (default: true). */
+  includeEmoji?: boolean;
 }
 
 /**
@@ -222,6 +231,7 @@ export interface BuildCheckAnnotationsOptions {
 
 interface PartitionedAnnotations {
   annotations: CheckAnnotation[];
+  annotatedFindings: unknown[];
   unannotated: unknown[];
 }
 
@@ -229,9 +239,14 @@ function partitionCheckAnnotations(
   findings?: readonly unknown[] | null,
   options?: BuildCheckAnnotationsOptions,
 ): PartitionedAnnotations {
-  if (!Array.isArray(findings)) return { annotations: [], unannotated: [] };
+  if (!Array.isArray(findings)) return { annotations: [], annotatedFindings: [], unannotated: [] };
 
-  const annotatedEntries: Array<{ annotation: CheckAnnotation; rank: number; index: number }> = [];
+  const annotatedEntries: Array<{
+    annotation: CheckAnnotation;
+    finding: unknown;
+    rank: number;
+    index: number;
+  }> = [];
   const unannotatedEntries: Array<{ finding: unknown; rank: number; index: number }> = [];
 
   for (let i = 0; i < findings.length; i++) {
@@ -239,7 +254,7 @@ function partitionCheckAnnotations(
     const rank = storedSeverityRank((finding as Record<string, unknown> | null)?.severity);
     const annotation = findingToAnnotation(finding, options?.commentableLinesByFile);
     if (annotation) {
-      annotatedEntries.push({ annotation, rank, index: i });
+      annotatedEntries.push({ annotation, finding, rank, index: i });
     } else {
       unannotatedEntries.push({ finding, rank, index: i });
     }
@@ -250,19 +265,30 @@ function partitionCheckAnnotations(
 
   return {
     annotations: annotatedEntries.map((e) => e.annotation),
+    annotatedFindings: annotatedEntries.map((e) => e.finding),
     unannotated: unannotatedEntries.map((e) => e.finding),
   };
 }
 
 const MAX_SUMMARY_FINDING_DESC_CHARS = 200;
 
-function formatUnannotatedFindingLine(finding: unknown): string {
+function extractSummaryFindingParts(finding: unknown): {
+  severity: Severity;
+  label: string;
+  location: string;
+  clippedDesc: string;
+} {
   if (!finding || typeof finding !== "object") {
-    return "- **[MEDIUM]** Security finding (missing file/line information)\n";
+    return {
+      severity: "MEDIUM",
+      label: "Security finding",
+      location: "",
+      clippedDesc: "missing file/line information",
+    };
   }
 
   const f = finding as Record<string, unknown>;
-  const severity = parseSeverity(f.severity);
+  const severity = normalizeSeverity(f.severity, "MEDIUM");
   const titleRaw = f.type ?? f.title;
   const label =
     typeof titleRaw === "string" && titleRaw.trim()
@@ -288,6 +314,19 @@ function formatUnannotatedFindingLine(finding: unknown): string {
       ? `${maskedDesc.slice(0, MAX_SUMMARY_FINDING_DESC_CHARS - 1)}…`
       : maskedDesc;
 
+  return { severity, label, location, clippedDesc };
+}
+
+function formatAnnotatedFindingSummaryLine(finding: unknown, includeEmoji: boolean): string {
+  const { severity, label, location, clippedDesc } = extractSummaryFindingParts(finding);
+  return `- ${severityBadge(severity, { includeEmoji })} | **${label}**${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
+}
+
+function formatUnannotatedFindingLine(finding: unknown): string {
+  if (!finding || typeof finding !== "object") {
+    return "- **[MEDIUM]** Security finding (missing file/line information)\n";
+  }
+  const { severity, label, location, clippedDesc } = extractSummaryFindingParts(finding);
   return `- **[${severity}]** ${label}${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
 }
 
@@ -344,10 +383,11 @@ export function buildScanCheckRunOutput(
   const safeNotice = p.notice ? maskFindingText(p.notice) : undefined;
   const safeOverrideReason = p.overrideReason ? maskFindingText(p.overrideReason) : undefined;
 
-  const { annotations, unannotated } = partitionCheckAnnotations(p.findings, {
+  const { annotations, annotatedFindings, unannotated } = partitionCheckAnnotations(p.findings, {
     commentableLinesByFile: p.commentableLinesByFile,
   });
   const unannotatedCount = unannotated.length;
+  const includeEmoji = p.includeEmoji !== false;
   const batchedAnnotations = batchCheckAnnotations(annotations, {
     maxBatchSize: ANNOTATION_BATCH_SIZE,
   });
@@ -357,6 +397,42 @@ export function buildScanCheckRunOutput(
     ? `Nothing to scan: ${emptyReason}.` + (safeNotice ? `\n\n${safeNotice}` : "")
     : `SecureFlow detected ${p.findingsCount} potential security issues across ${p.fileCount} analyzed file(s).` +
       (safeNotice ? `\n\n${safeNotice}` : "");
+
+  if (!isZeroScan && Array.isArray(p.findings) && p.findings.length > 0) {
+    const severityCounts: Record<Severity, number> = {
+      CRITICAL: 0,
+      HIGH: 0,
+      MEDIUM: 0,
+      LOW: 0,
+      NONE: 0,
+    };
+    for (const item of p.findings) {
+      const fObj = item && typeof item === "object" ? (item as Record<string, unknown>) : null;
+      const sev = normalizeSeverity(fObj?.severity, "MEDIUM");
+      severityCounts[sev] += 1;
+    }
+    const present = SEVERITY_ORDER.filter((level) => severityCounts[level] > 0);
+    if (present.length > 0) {
+      const breakdown = present
+        .map((level) => `${severityBadge(level, { includeEmoji })} (${severityCounts[level]})`)
+        .join(" | ");
+      summary += `\n\n**Severity breakdown:** ${breakdown}`;
+    }
+
+    if (annotatedFindings.length > 0) {
+      summary += `\n\n### Findings Summary (${annotatedFindings.length})\n`;
+      const reserveForOverflow = 128;
+      for (let i = 0; i < annotatedFindings.length; i++) {
+        const line = formatAnnotatedFindingSummaryLine(annotatedFindings[i], includeEmoji);
+        if (summary.length + line.length + reserveForOverflow > MAX_CHECK_RUN_SUMMARY_CHARS) {
+          const remaining = annotatedFindings.length - i;
+          summary += `- *...and ${remaining} more finding(s)*\n`;
+          break;
+        }
+        summary += line;
+      }
+    }
+  }
 
   if (unannotatedCount > 0) {
     summary += `\n\nℹ️ ${unannotatedCount} finding(s) could not be annotated inline (missing file/line information or outside the PR diff):\n`;
@@ -373,7 +449,8 @@ export function buildScanCheckRunOutput(
   }
 
   if (isPartial && p.unscannedFiles && p.unscannedFiles.length > 0) {
-    summary += `\n\n### ⚠️ Partial Scan — Unscanned Files (${p.unscannedFiles.length})\n`;
+    const partialSep = summary.endsWith("\n") ? "\n" : "\n\n";
+    summary += `${partialSep}### ⚠️ Partial Scan — Unscanned Files (${p.unscannedFiles.length})\n`;
     summary += `The scan time budget was reached or files were skipped. The following file(s) were not scanned:\n`;
     const reserveForOverflow = 128;
     for (let i = 0; i < p.unscannedFiles.length; i++) {
@@ -390,7 +467,8 @@ export function buildScanCheckRunOutput(
       summary += line;
     }
   } else if (isPartial && (!safeNotice || !/partial\s+scan/i.test(safeNotice))) {
-    summary += `\n\n### ⚠️ Partial Scan\nSome changed files could not be scanned; findings above reflect only the retrieved subset.\n`;
+    const partialSep = summary.endsWith("\n") ? "\n" : "\n\n";
+    summary += `${partialSep}### ⚠️ Partial Scan\nSome changed files could not be scanned; findings above reflect only the retrieved subset.\n`;
   }
 
   const rawTitle = p.isOverridden

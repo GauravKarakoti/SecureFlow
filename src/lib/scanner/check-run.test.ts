@@ -672,6 +672,10 @@ describe("Check Run annotations diff filtering, severity ordering & summary (#24
     );
     expect(built.summary).toContain("Gate: blockOn=CRITICAL");
     expect(built.summary).toContain("3 finding(s) could not be annotated inline");
+    expect(built.summary).toContain("**Severity breakdown:**");
+    expect(built.summary).toContain("### Findings Summary (2)");
+    expect(built.summary).toContain("- 🔴 CRITICAL | **Secret Leak** (`src/api.ts:5`)");
+    expect(built.summary).toContain("- 🔵 LOW | **Note** (`src/auth.ts:10`)");
   });
 
   it("orders mixed severities CRITICAL > HIGH > MEDIUM > LOW > INFO before batching (#2403)", () => {
