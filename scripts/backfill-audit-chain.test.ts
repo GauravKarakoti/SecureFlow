@@ -179,4 +179,120 @@ describe("backfillAuditChain (#2511)", () => {
     expect(check.valid).toBe(true);
     expect(check.totalVerified).toBe(2);
   });
+
+  it("falls back to auditLog.update when SET LOCAL throws on non-Postgres clients (#2935)", async () => {
+    const db = makeMockAuditDb([
+      {
+        id: "sqlite-1",
+        userId: "u1",
+        action: "LOGIN",
+        resource: "auth",
+        decision: "ALLOW",
+        metadata: null,
+        timestamp: new Date("2026-01-01T00:00:00Z"),
+        previousHash: null,
+        entryHash: null,
+      },
+    ]);
+    db.$queryRawUnsafe = vi.fn(async () => []);
+    db.$executeRawUnsafe = vi.fn(async () => {
+      throw new Error("SQLITE_ERROR: near SET");
+    });
+
+    const res = await backfillAuditChain(db, { apply: true });
+    expect(res.updatedCount).toBe(1);
+    expect(db.auditLog.update).toHaveBeenCalledTimes(1);
+    expect(db.$executeRawUnsafe).toHaveBeenCalledTimes(1);
+
+    const check = await verifyFullAuditChain(db);
+    expect(check.valid).toBe(true);
+    expect(check.totalVerified).toBe(1);
+  });
+
+  it("falls back to auditLog.update when raw SQL reports fewer affected rows than chunk size (#2935)", async () => {
+    const db = makeMockAuditDb([
+      {
+        id: "partial-1",
+        userId: "u1",
+        action: "LOGIN",
+        resource: "auth",
+        decision: "ALLOW",
+        metadata: null,
+        timestamp: new Date("2026-01-01T00:00:00Z"),
+        previousHash: null,
+        entryHash: null,
+      },
+      {
+        id: "partial-2",
+        userId: "u1",
+        action: "SCAN",
+        resource: "repo-1",
+        decision: "PASS",
+        metadata: null,
+        timestamp: new Date("2026-01-01T00:01:00Z"),
+        previousHash: null,
+        entryHash: null,
+      },
+    ]);
+    db.$queryRawUnsafe = vi.fn(async () => []);
+    db.$executeRawUnsafe = vi.fn(async () => 1);
+
+    const res = await backfillAuditChain(db, { apply: true });
+    expect(res.updatedCount).toBe(2);
+    expect(db.auditLog.update).toHaveBeenCalledTimes(2);
+
+    const check = await verifyFullAuditChain(db);
+    expect(check.valid).toBe(true);
+    expect(check.totalVerified).toBe(2);
+  });
+
+  it("uses batch UPDATE SQL without per-row ORM updates when Postgres locks succeed and affected rows match (#2935)", async () => {
+    const db = makeMockAuditDb([
+      {
+        id: "pg-1",
+        userId: "u1",
+        action: "LOGIN",
+        resource: "auth",
+        decision: "ALLOW",
+        metadata: null,
+        timestamp: new Date("2026-01-01T00:00:00Z"),
+        previousHash: null,
+        entryHash: null,
+      },
+      {
+        id: "pg-2",
+        userId: "u1",
+        action: "SCAN",
+        resource: "repo-1",
+        decision: "PASS",
+        metadata: null,
+        timestamp: new Date("2026-01-01T00:01:00Z"),
+        previousHash: null,
+        entryHash: null,
+      },
+    ]);
+    db.$queryRawUnsafe = vi.fn(async () => []);
+    db.$executeRawUnsafe = vi.fn(async (sql: string) => {
+      if (sql.includes('UPDATE "AuditLog"')) {
+        const tupleMatches = [...sql.matchAll(/\('([^']+)', '([^']+)', '([^']+)'\)/g)];
+        for (const [, id, previousHash, entryHash] of tupleMatches) {
+          const row = db.rows.find((r: any) => r.id === id);
+          if (row) {
+            row.previousHash = previousHash;
+            row.entryHash = entryHash;
+          }
+        }
+        return tupleMatches.length;
+      }
+      return 0;
+    });
+
+    const res = await backfillAuditChain(db, { apply: true });
+    expect(res.updatedCount).toBe(2);
+    expect(db.auditLog.update).not.toHaveBeenCalled();
+
+    const check = await verifyFullAuditChain(db);
+    expect(check.valid).toBe(true);
+    expect(check.totalVerified).toBe(2);
+  });
 });

@@ -294,6 +294,13 @@ export function scanFileWithObfuscationRules(
   return findings;
 }
 
+import {
+  analyzeObfuscationHardening,
+  runObfuscationHardeningRules,
+} from "./obfuscation-hardening";
+
+export { analyzeObfuscationHardening, runObfuscationHardeningRules };
+
 /**
  * Runs obfuscation detection rules across all changed files (#2090).
  */
@@ -306,5 +313,13 @@ export function runObfuscationSecurityRules(
   for (const file of files) {
     findings.push(...scanFileWithObfuscationRules(file, options));
   }
+  const covered = new Set(
+    findings.map((f) => `${f.file ?? f.fileLocation ?? ""}:${f.line ?? f.lineNumber ?? 0}`),
+  );
+  const hardening = runObfuscationHardeningRules(files, {
+    enabled: options.enabled,
+    repositoryId: options.repositoryId,
+  }).filter((f) => !covered.has(`${f.file ?? ""}:${f.line ?? 0}`));
+  findings.push(...hardening);
   return findings;
 }

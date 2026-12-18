@@ -216,8 +216,8 @@ describe("Fork PR Security Guarantees & Permissions (#2597)", () => {
     expect(checkArg.conclusion).toBe("failure");
 
     const commentMarkdown = renderScanReportSummary({
-      decision: "BLOCK",
-      filesCount: 1,
+      totalFindings: 1,
+      inlineCount: 0,
       findings: [
         {
           severity: "CRITICAL",
