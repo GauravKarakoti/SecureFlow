@@ -49,7 +49,9 @@ import {
 import WebhookConfigCard from "@/components/settings/webhook-config-card";
 import ApiTokensCard from "@/components/settings/api-tokens-card";
 import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
+import ActiveSessionsCard from "@/components/settings/active-sessions-card";
 import PrivacyCard from "@/components/settings/privacy-card";
+import type { ActiveSessionView } from "@/lib/auth/sessions";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useTranslations } from "@/components/i18n-provider";
 import { useTimezone } from "@/components/timezone-provider";
@@ -142,6 +144,7 @@ export default function SettingsClient({
   canManageWebhooks = true,
   canEditSettings = true,
   canManageTokens = true,
+  initialSessions = [],
 }: {
   initialChatWebhookStatus?: ChatWebhookStatus;
   initialWebhookUrl: string | null;
@@ -161,6 +164,7 @@ export default function SettingsClient({
   canEditSettings?: boolean;
   canManageTokens?: boolean;
   initialSsoConfig?: OrganizationSsoConfigView | null;
+  initialSessions?: ActiveSessionView[];
 }) {
   // --- In-app notification preferences state (#1979) ---
   const t = useTranslations("settings");
@@ -1807,6 +1811,9 @@ export default function SettingsClient({
 
       {/* Personal API Tokens (#1867) */}
       <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />
+
+      {/* Active Sessions & Device Sign-Out (#2729) */}
+      <ActiveSessionsCard initialSessions={initialSessions} />
 
       {/* Privacy & Self-Service Account Export / Deletion (#2409) */}
       <PrivacyCard accountName={accountName} />

@@ -7,6 +7,21 @@ import { isMockAuthEnabled } from "@/lib/mock-auth";
 import { captureGitHubAccessToken } from "@/lib/github/oauth-token-capture";
 import { isUserSessionRevoked } from "@/lib/privacy/session-revocation";
 import { consumeSsoLoginTicket } from "@/lib/auth/sso";
+import {
+  createUserSessionRecord,
+  isUserSessionActive,
+  SESSION_TOUCH_INTERVAL_MS,
+  touchUserSession,
+} from "@/lib/auth/sessions";
+
+async function readSafeRequestHeaders(): Promise<Headers | null> {
+  try {
+    const { headers } = await import("next/headers");
+    return await headers();
+  } catch {
+    return null;
+  }
+}
 
 const CITIES = [
   "Tokyo",
@@ -113,11 +128,19 @@ const nextAuthResult = NextAuth({
       return `${baseUrl}/dashboard`;
     },
     async session(params: any) {
+      const tokenUserId = params.token?.userId || params.token?.sub;
       if (
         !params.token ||
         params.token.deleted ||
-        (!params.token.userId && !params.token.sub) ||
-        (params.token.userId && (await isUserSessionRevoked(String(params.token.userId))))
+        params.token.revoked ||
+        !tokenUserId ||
+        (await isUserSessionRevoked(String(tokenUserId))) ||
+        !(await isUserSessionActive({
+          userId: String(tokenUserId),
+          sessionId: params.token.sessionId ? String(params.token.sessionId) : null,
+          issuedAt:
+            typeof params.token.sessionIssuedAt === "number" ? params.token.sessionIssuedAt : null,
+        }))
       ) {
         return null;
       }
@@ -143,26 +166,59 @@ const nextAuthResult = NextAuth({
         };
       }
 
-      // 1. Initial sign-in: Hydrate token with initial login properties
+      // 1. Initial sign-in: Hydrate token with initial login properties & tracked session (#2729)
       if (account && user) {
         token.accessToken = account.access_token;
         token.userId = user.id;
         token.codename = user.codename ?? null;
+        const reqHeaders = await readSafeRequestHeaders();
+        const createdSession = await createUserSessionRecord({
+          userId: user.id,
+          headers: reqHeaders,
+        });
+        token.sessionId = createdSession.sessionId;
+        token.sessionIssuedAt = createdSession.createdAt.getTime();
+        token.sessionLastSeenAt = createdSession.lastSeenAt.getTime();
       }
 
       // 2. Fetch roles and codename if missing OR if a session update is triggered
       const userId = (token.userId || user?.id || token.sub) as string | undefined;
-      if (userId && (await isUserSessionRevoked(userId))) {
+      if (
+        userId &&
+        ((await isUserSessionRevoked(userId)) ||
+          !(await isUserSessionActive({
+            userId,
+            sessionId: token.sessionId ? String(token.sessionId) : null,
+            issuedAt: typeof token.sessionIssuedAt === "number" ? token.sessionIssuedAt : null,
+          })))
+      ) {
         return {
           ...token,
           deleted: true,
+          revoked: true,
           userId: "",
           sub: "",
           roles: [],
           codename: null,
+          sessionId: undefined,
           accessToken: undefined,
           refreshToken: undefined,
         };
+      }
+
+      if (
+        userId &&
+        token.sessionId &&
+        !(account && user) &&
+        (typeof token.sessionLastSeenAt !== "number" ||
+          Date.now() - token.sessionLastSeenAt >= SESSION_TOUCH_INTERVAL_MS)
+      ) {
+        token.sessionLastSeenAt = Date.now();
+        await touchUserSession({
+          sessionId: String(token.sessionId),
+          userId,
+          headers: await readSafeRequestHeaders(),
+        });
       }
 
       const rolesStale =
@@ -282,7 +338,13 @@ export const auth = async (...args: any[]) => {
     return null;
   }
 
-  if (await isUserSessionRevoked(resolvedUserId)) {
+  if (
+    (await isUserSessionRevoked(resolvedUserId)) ||
+    !(await isUserSessionActive({
+      userId: resolvedUserId,
+      sessionId: (resolved as any)?.sessionId ? String((resolved as any).sessionId) : null,
+    }))
+  ) {
     return null;
   }
 

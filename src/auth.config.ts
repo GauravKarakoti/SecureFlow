@@ -137,6 +137,7 @@ export default {
       // `@/lib/github/user-access-token` instead.
       return {
         ...session,
+        ...(token?.sessionId ? { sessionId: String(token.sessionId) } : {}),
         error: token?.error,
       };
     },

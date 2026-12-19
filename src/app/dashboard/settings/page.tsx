@@ -20,6 +20,7 @@ import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
 import { getIncidentAlertChannels } from "@/lib/actions/incident-alert-channels";
 import { getNotificationPreferences } from "@/lib/actions/notifications";
 import { getSsoConfigAction } from "@/lib/actions/sso";
+import { listUserSessions } from "@/lib/auth/sessions";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,8 @@ export default async function SettingsPage() {
   const canManageWebhooks = can(effectiveUser, null, "webhooks:manage");
   const canEditSettings = can(effectiveUser, null, "settings:edit");
   const canManageTokens = can(effectiveUser, null, "api_tokens:manage");
+
+  const currentSessionId = (session as { sessionId?: string | null }).sessionId ?? null;
 
   const [
     chatWebhookStatus,
@@ -50,6 +53,7 @@ export default async function SettingsPage() {
     initialChatAlertChannels,
     initialSsoConfig,
     initialIncidentAlertChannels,
+    initialSessions,
   ] = await Promise.all([
     getChatWebhookStatus(),
     getSlackWebhook(),
@@ -65,6 +69,7 @@ export default async function SettingsPage() {
     getChatAlertChannels(),
     getSsoConfigAction(),
     getIncidentAlertChannels(),
+    listUserSessions(session.user.id, { currentSessionId }),
   ]);
 
   const accountName = getExpectedAccountConfirmationName({
@@ -95,6 +100,7 @@ export default async function SettingsPage() {
       initialChatAlertChannels={initialChatAlertChannels}
       initialSsoConfig={initialSsoConfig}
       initialIncidentAlertChannels={initialIncidentAlertChannels}
+      initialSessions={initialSessions}
     />
   );
 }

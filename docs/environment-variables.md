@@ -34,6 +34,9 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 | `GITHUB_WEBHOOK_IP_ALLOWLIST_ENABLED` | No | No | `false` | Restrict GitHub webhook requests to GitHub meta hook IP ranges. |
 | `GITHUB_WEBHOOK_META_URL` | No | No | `https://api.github.com/meta` | Endpoint used to fetch GitHub webhook source CIDR ranges. |
 | `GITHUB_WEBHOOK_IP_REFRESH_INTERVAL_SECONDS` | No | No | `3600` | Refresh interval (>= 60 seconds) for cached GitHub webhook IP allowlists. |
+| `WEBHOOK_REJECTION_ALERT_THRESHOLD` | No | No | `10` | Number of rejected GitHub webhook signatures within the alert window that raises an alert (0 disables alerts). |
+| `WEBHOOK_REJECTION_ALERT_WINDOW_SECONDS` | No | No | `300` | Sliding window in seconds used to count rejected GitHub webhook signatures for alerting. |
+| `WEBHOOK_SECURITY_EVENT_MAX_PER_MINUTE` | No | No | `60` | Maximum webhook security events persisted to Postgres per minute to prevent database flooding. |
 | `GITHUB_APP_URL` | No | No | — | Public installation URL for the GitHub App. |
 
 ## Authentication & Security
