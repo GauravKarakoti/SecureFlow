@@ -505,8 +505,6 @@ export function buildScanCheckRunOutput(
   });
   const unannotatedCount = unannotated.length;
   const includeEmoji = p.includeEmoji !== false;
-  const batchedAnnotations = batchCheckAnnotations(annotations, {
-    maxBatchSize: ANNOTATION_BATCH_SIZE,
   const chunked = chunkCheckRunAnnotations(annotations, {
     batchSize: ANNOTATION_BATCH_SIZE,
   });

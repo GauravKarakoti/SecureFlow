@@ -193,4 +193,41 @@ describe("GitHub Throttling & Rate Limit Resilience (#2014)", () => {
       expect(extractGitHubRetryAfterMs(err, 30_000)).toBe(30_000);
     });
   });
+
+  describe("getThrottledOctokit & lazy ThrottledOctokit (#2932)", () => {
+    it("does not throw at import time when Octokit lacks .plugin and falls back safely", async () => {
+      vi.resetModules();
+      const mockOctokit = vi.fn();
+      vi.doMock("octokit", () => ({
+        Octokit: mockOctokit,
+      }));
+
+      const mod = await import("./throttling");
+      expect(mod.getThrottledOctokit()).toBe(mockOctokit);
+
+      vi.doUnmock("octokit");
+      vi.resetModules();
+    });
+
+    it("attaches throttling plugin lazily on first access when Octokit.plugin exists", async () => {
+      vi.resetModules();
+      const pluginResult = vi.fn();
+      const pluginFn = vi.fn(() => pluginResult);
+      const mockOctokit = Object.assign(vi.fn(), { plugin: pluginFn });
+      vi.doMock("octokit", () => ({
+        Octokit: mockOctokit,
+      }));
+
+      const mod = await import("./throttling");
+      expect(pluginFn).not.toHaveBeenCalled();
+
+      expect(mod.getThrottledOctokit()).toBe(pluginResult);
+      expect(pluginFn).toHaveBeenCalledTimes(1);
+      expect(mod.getThrottledOctokit()).toBe(pluginResult);
+      expect(pluginFn).toHaveBeenCalledTimes(1);
+
+      vi.doUnmock("octokit");
+      vi.resetModules();
+    });
+  });
 });

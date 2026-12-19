@@ -108,7 +108,7 @@ export async function addWebhookJob(payload: WebhookJobData, options: AddWebhook
     };
   }
   if (isInlineWebhookWorkerEnabled()) {
-    const { processWebhookJobData } = await import("./worker");
+    const { processWebhookJobData } = await import("./webhook-processor");
     const jobId = options.jobId ?? `inline-${Date.now()}`;
     await processWebhookJobData(payload, jobId);
     return {
