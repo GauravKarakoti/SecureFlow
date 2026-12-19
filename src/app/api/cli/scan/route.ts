@@ -27,6 +27,7 @@ import {
 } from "@/lib/middleware/rate-limit";
 import { checkRateLimitDetailed } from "@/lib/redis";
 import { scanner, type FileChange } from "@/lib/armor/scanner";
+import { buildCliSarifReport, evaluateCliGate } from "@/lib/scanner/cli-sarif-gate";
 import { readBoundedRequestBody } from "@/lib/request-body";
 import {
   MAX_FILES_PER_REQUEST,
@@ -178,9 +179,24 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     }
   }
 
+  const gate = evaluateCliGate({
+    findings,
+    failOn: req.nextUrl.searchParams.get("failOn"),
+  });
+  const wantsSarif = req.nextUrl.searchParams.get("format") === "sarif";
+
   return NextResponse.json(
-    { findings, ...(audioBase64 ? { audioBase64 } : {}) },
-    { headers: { "Cache-Control": "no-store" } },
+    {
+      findings,
+      ...(audioBase64 ? { audioBase64 } : {}),
+      ...(wantsSarif ? { sarif: buildCliSarifReport({ findings }) } : {}),
+    },
+    {
+      headers: {
+        "Cache-Control": "no-store",
+        "X-SecureFlow-Exit-Code": String(gate.exitCode),
+      },
+    },
   );
 });
 

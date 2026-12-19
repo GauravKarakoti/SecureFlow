@@ -18,6 +18,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const JWT_RULE_IDS = {
   MISSING_VERIFICATION: "SEC_JWT_MISSING_VERIFICATION",
@@ -294,10 +295,14 @@ function extractSecretFromArg(
   if (kw) expr = kw[1].trim();
 
   // Strip TypeScript non-null / type assertions (`"abc" as string`, `secret!`)
-  expr = expr
-    .replace(/\s+as\s+[A-Za-z0-9_<>\[\]| ]+$/, "")
-    .replace(/!+$/, "")
-    .trim();
+  const asIndex = expr.lastIndexOf(" as ");
+  if (asIndex > 0) {
+    const candidateType = expr.slice(asIndex + 4).trim();
+    if (/^[A-Za-z0-9_<>\[\]| ]+$/.test(candidateType)) {
+      expr = expr.slice(0, asIndex);
+    }
+  }
+  expr = expr.replace(/!+$/, "").trim();
 
   const literal = isStringLiteral(expr);
   if (literal !== null) {
@@ -712,12 +717,8 @@ export function scanFileWithJwtRules(
   file: FileChange,
   options: JwtRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (disabledSet.has("jwt") || disabledSet.has("jwt-rules") || disabledSet.has("jwtRules")) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "jwt");
+  if (disableFilter.familyDisabled) return [];
 
   const raw = file.patch || file.content;
   if (!raw || !raw.trim()) return [];
@@ -726,7 +727,7 @@ export function scanFileWithJwtRules(
   const repositoryId = options.repositoryId || "default-repo";
 
   return rawFindings
-    .filter((f) => !disabledSet.has(f.ruleId))
+    .filter((f) => !disableFilter.isRuleDisabled(f.ruleId))
     .map((finding) => {
       const standardFp = computeFingerprint(
         repositoryId,
@@ -767,16 +768,22 @@ export function runJwtSecurityRules(
   files: FileChange[],
   options: JwtRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (disabledSet.has("jwt") || disabledSet.has("jwt-rules") || disabledSet.has("jwtRules")) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "jwt");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {
     findings.push(...scanFileWithJwtRules(file, options));
   }
   return findings;
+}
+
+import { analyzeJwtHardening } from "./jwt-hardening";
+export { analyzeJwtHardening } from "./jwt-hardening";
+
+export function runJwtHardeningRules(
+  files: FileChange[],
+  repositoryId?: string,
+): ScanFinding[] {
+  return analyzeJwtHardening(files, repositoryId);
 }

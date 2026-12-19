@@ -24,6 +24,13 @@ import {
   sliceCursorPage,
   type CursorDirection,
 } from "@/lib/pagination/cursor";
+import {
+  buildUserAuditLogWhere,
+  combineAuditLogWhereWithCursor,
+  type UserAuditLogQuery,
+} from "@/lib/audit/query";
+
+export type { UserAuditLogQuery };
 
 async function requireUser(): Promise<string> {
   const session = await auth();
@@ -48,66 +55,6 @@ export interface UserAuditLogResult {
   hasPreviousPage?: boolean;
 }
 
-export interface UserAuditLogQuery {
-  action?: string;
-  decision?: string;
-  search?: string;
-  mergedCriticalOnly?: boolean;
-  sort?: "newest" | "oldest";
-  page?: number;
-  pageSize?: number;
-  limit?: number;
-  cursor?: string;
-  cursorDir?: CursorDirection;
-  startDate?: Date;
-  endDate?: Date;
-}
-
-const MERGED_CRITICAL_ACTION = "MERGED_WITH_CRITICAL_FINDINGS";
-
-function buildUserAuditLogWhere(
-  userId: string,
-  query: Pick<
-    UserAuditLogQuery,
-    "action" | "decision" | "search" | "mergedCriticalOnly" | "startDate" | "endDate"
-  >,
-) {
-  const { action, decision, search, mergedCriticalOnly, startDate, endDate } = query;
-
-  const where: any = { userId };
-  if (mergedCriticalOnly) {
-    where.action = MERGED_CRITICAL_ACTION;
-  } else if (action) {
-    where.action = action;
-  }
-  if (decision) where.decision = decision;
-  if (search) {
-    where.OR = [
-      { action: { contains: search, mode: "insensitive" } },
-      { resource: { contains: search, mode: "insensitive" } },
-      { decision: { contains: search, mode: "insensitive" } },
-    ];
-  }
-  if (startDate || endDate) {
-    where.timestamp = {};
-    if (startDate) where.timestamp.gte = startDate;
-    if (endDate) where.timestamp.lte = endDate;
-  }
-
-  // Was two console.log("DEBUG ...") statements printing this clause -- and with
-  // it `query.search`, the raw string the user typed into the filter box -- to
-  // stdout on every page load, unbounded and with no LOG_LEVEL to turn it off
-  // (#563). Kept at debug level, where it is off by default in production.
-  logger.debug("Built audit log filter", {
-    userId,
-    hasSearch: Boolean(search),
-    action: action ?? null,
-    decision: decision ?? null,
-  });
-
-  return where;
-}
-
 export async function getUserAuditLogs(query: UserAuditLogQuery = {}): Promise<UserAuditLogResult> {
   const userId = await requireUser();
 
@@ -127,19 +74,28 @@ export async function getUserAuditLogs(query: UserAuditLogQuery = {}): Promise<U
   const pageSize = Math.min(100, Math.max(1, Math.floor(requestedPageSize)));
   const baseWhere = buildUserAuditLogWhere(userId, query);
 
+  logger.debug("Built audit log filter", {
+    userId,
+    hasSearch: Boolean(query.search),
+    actor: query.actor ?? null,
+    action: query.action ?? null,
+    decision: query.decision ?? null,
+  });
+
   const sortOrder = query.sort === "oldest" ? "asc" : "desc";
   const direction: CursorDirection = query.cursorDir === "prev" ? "prev" : "next";
   const decodedCursor = decodeCursor(query.cursor);
-  const where = {
-    ...baseWhere,
-    ...(query.cursor
+  const where = combineAuditLogWhereWithCursor(
+    baseWhere,
+    query.cursor
       ? buildKeysetCursorWhere(decodedCursor, { field: "timestamp", direction, sortOrder })
-      : {}),
-  };
+      : null,
+  );
 
   const countAuditEfficiently = async (): Promise<{ total: number; isApproximate: boolean }> => {
     const hasNarrowFilter = Boolean(
       query.action ||
+      query.actor ||
       query.decision ||
       query.search ||
       query.mergedCriticalOnly ||
@@ -247,7 +203,7 @@ export async function getUserAuditLogs(query: UserAuditLogQuery = {}): Promise<U
 export async function getUserAuditLogsForExport(
   query: Pick<
     UserAuditLogQuery,
-    "action" | "decision" | "search" | "mergedCriticalOnly" | "startDate" | "endDate"
+    "action" | "actor" | "decision" | "search" | "mergedCriticalOnly" | "startDate" | "endDate"
   > = {},
 ): Promise<UserAuditLogExport> {
   const userId = await requireUser();

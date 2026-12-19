@@ -139,6 +139,102 @@ export const PR_COMMENT_AND_CHECK_RUN_SCENARIOS = {
     return { comment, compactComment, checkRun };
   },
 
+  buildAllSeveritiesPlainText() {
+    const findings: ScanReportFinding[] = [
+      {
+        id: "f-low",
+        severity: "LOW",
+        type: "Cookie Flag",
+        fileLocation: "src/auth/cookies.ts",
+        explanation: "Session cookie lacks explicit `SameSite=Lax` attribute.",
+        remediation: "Set `sameSite: 'lax'` on session cookies.",
+      },
+      {
+        id: "f-crit",
+        severity: "CRITICAL",
+        type: "Secret",
+        fileLocation: "src/config/stripe.ts",
+        explanation: "Live Stripe secret key committed in source configuration.",
+        remediation: "Load the key from `process.env.STRIPE_SECRET_KEY` or your secret manager.",
+        verifiedPatch: true,
+      },
+      {
+        id: "f-med",
+        severity: "MEDIUM",
+        type: "CORS Misconfiguration",
+        fileLocation: "src/server.ts",
+        explanation: "Wildcard CORS header combined with credentials enabled.",
+        remediation: "Restrict `origin` to an explicit allowlist.",
+      },
+      {
+        id: "f-high",
+        severity: "HIGH",
+        type: "SQL Injection",
+        fileLocation: "src/db/users.ts",
+        explanation: "Unsanitized user input interpolated into SQL query template.",
+        remediation: "Use parameterized prepared statements.",
+      },
+    ];
+
+    const comment = renderScanReportSummary({
+      findings,
+      totalFindings: findings.length,
+      inlineCount: 0,
+      commitSha: SNAPSHOT_FIXED_COMMIT,
+      scanTime: SNAPSHOT_FIXED_TIME,
+      includeEmoji: false,
+    });
+
+    const compactComment = renderScanReportSummary({
+      findings,
+      totalFindings: findings.length,
+      inlineCount: 0,
+      commitSha: SNAPSHOT_FIXED_COMMIT,
+      scanTime: SNAPSHOT_FIXED_TIME,
+      commentFormat: "compact",
+      includeEmoji: false,
+    });
+
+    const checkRun = buildScanCheckRunOutput({
+      decision: "BLOCKED",
+      findingsCount: findings.length,
+      fileCount: 4,
+      includeEmoji: false,
+      findings: [
+        {
+          fileLocation: "src/auth/cookies.ts",
+          lineStart: 8,
+          severity: "LOW",
+          type: "Cookie Flag",
+          description: "Missing SameSite attribute.",
+        },
+        {
+          fileLocation: "src/config/stripe.ts",
+          lineStart: 4,
+          severity: "CRITICAL",
+          type: "Secret",
+          description: "Live Stripe secret key committed.",
+        },
+        {
+          fileLocation: "src/server.ts",
+          lineStart: 22,
+          severity: "MEDIUM",
+          type: "CORS Misconfiguration",
+          description: "Permissive CORS origin.",
+        },
+        {
+          fileLocation: "src/db/users.ts",
+          lineStart: 12,
+          severity: "HIGH",
+          type: "SQL Injection",
+          description: "Unsanitized SQL query interpolation.",
+        },
+      ],
+    });
+
+    return { comment, compactComment, checkRun };
+  },
+
   buildBlocked() {
     const comment = renderScanReportSummary({
       findings: [

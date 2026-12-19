@@ -25,6 +25,28 @@ vi.mock("@/lib/analytics/scan-history", () => ({
   getAnalyticsPayload: vi.fn(),
 }));
 
+vi.mock("@/lib/analytics/rule-dismissal", () => ({
+  fetchRuleDismissalAnalytics: vi.fn().mockResolvedValue({
+    rules: [],
+    repositories: [],
+    summary: {
+      totalRules: 0,
+      totalFindings: 0,
+      totalDismissedFalsePositive: 0,
+      totalConfirmedOrFixed: 0,
+      overallDismissalRate: 0,
+      lowConfidenceRules: 0,
+      minFindingsForConfidence: 5,
+    },
+    filter: {
+      repositoryId: "all",
+      days: 30,
+      startDate: "2026-09-25T00:00:00.000Z",
+      endDate: "2026-10-25T23:59:59.999Z",
+    },
+  }),
+}));
+
 vi.mock("@/lib/analytics/range", () => ({
   parseAnalyticsRange: vi.fn((val) => (val === "7" ? 7 : val === "90" ? 90 : 30)),
 }));

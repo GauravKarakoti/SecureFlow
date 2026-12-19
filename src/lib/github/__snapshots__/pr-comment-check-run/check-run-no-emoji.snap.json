@@ -1,0 +1,42 @@
+{
+  "conclusion": "failure",
+  "title": "Policy Decision: BLOCKED",
+  "summary": "SecureFlow detected 4 potential security issues across 4 analyzed file(s).\n\n**Severity breakdown:** CRITICAL (1) | HIGH (1) | MEDIUM (1) | LOW (1)\n\n### Findings Summary (4)\n- CRITICAL | **Secret** (`src/config/stripe.ts:4`): Live Stripe secret key committed.\n- HIGH | **SQL Injection** (`src/db/users.ts:12`): Unsanitized SQL query interpolation.\n- MEDIUM | **CORS Misconfiguration** (`src/server.ts:22`): Permissive CORS origin.\n- LOW | **Cookie Flag** (`src/auth/cookies.ts:8`): Missing SameSite attribute.\n",
+  "annotationBatches": [
+    [
+      {
+        "path": "src/config/stripe.ts",
+        "start_line": 4,
+        "end_line": 4,
+        "annotation_level": "failure",
+        "message": "Live Stripe secret key committed.",
+        "title": "Secret"
+      },
+      {
+        "path": "src/db/users.ts",
+        "start_line": 12,
+        "end_line": 12,
+        "annotation_level": "failure",
+        "message": "Unsanitized SQL query interpolation.",
+        "title": "SQL Injection"
+      },
+      {
+        "path": "src/server.ts",
+        "start_line": 22,
+        "end_line": 22,
+        "annotation_level": "warning",
+        "message": "Permissive CORS origin.",
+        "title": "CORS Misconfiguration"
+      },
+      {
+        "path": "src/auth/cookies.ts",
+        "start_line": 8,
+        "end_line": 8,
+        "annotation_level": "notice",
+        "message": "Missing SameSite attribute.",
+        "title": "Cookie Flag"
+      }
+    ]
+  ],
+  "unannotatedCount": 0
+}

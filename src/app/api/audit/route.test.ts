@@ -200,4 +200,36 @@ describe("GET /api/audit", () => {
       }),
     );
   });
+
+  it("returns weak ETag + Cache-Control: private, 304 on matching If-None-Match, and new ETag when logs change (#2652)", async () => {
+    const ts = new Date("2026-12-10T10:00:00.000Z");
+    const log = makeLog("log-1", ts);
+    auditLogFindMany.mockResolvedValue([log]);
+    auditLogCount.mockResolvedValue(1);
+
+    const res200 = await GET(new Request("http://localhost:9002/api/audit") as any);
+    expect(res200.status).toBe(200);
+    const etag = res200.headers.get("ETag");
+    expect(etag).toMatch(/^W\/"[0-9a-f]{32}"$/);
+    expect(res200.headers.get("Cache-Control")).toContain("private");
+
+    const res304 = await GET(
+      new Request("http://localhost:9002/api/audit", {
+        headers: { "If-None-Match": etag! },
+      }) as any,
+    );
+    expect(res304.status).toBe(304);
+    expect(res304.headers.get("ETag")).toBe(etag);
+
+    auditLogFindMany.mockResolvedValueOnce([log, makeLog("log-2", ts)]);
+    auditLogCount.mockResolvedValueOnce(2);
+
+    const resChanged = await GET(
+      new Request("http://localhost:9002/api/audit", {
+        headers: { "If-None-Match": etag! },
+      }) as any,
+    );
+    expect(resChanged.status).toBe(200);
+    expect(resChanged.headers.get("ETag")).not.toBe(etag);
+  });
 });

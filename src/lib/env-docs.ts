@@ -1,4 +1,4 @@
-import { ENV_SCHEMA_KEYS, isSecretEnvVar, type Env } from "./env";
+import { ENV_SCHEMA_KEYS, isSecretEnvVar, type Env } from "./env-schema";
 
 export type EnvVarGroup =
   | "Database"
@@ -44,7 +44,8 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     required: true,
     secret: true,
     example: "postgresql://user:password@localhost:5432/secureflow?sslmode=require",
-    description: "Primary PostgreSQL connection URL used for Prisma migrations and direct DB access.",
+    description:
+      "Primary PostgreSQL connection URL used for Prisma migrations and direct DB access.",
   },
   DATABASE_POOL_URL: {
     group: "Database",
@@ -113,6 +114,15 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     example: "https://github.com",
     description: "GitHub web base URL for Enterprise Server links (HTTPS required in production).",
   },
+  ALLOW_INSECURE_LOCAL_GITHUB_API: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "false",
+    example: "false",
+    description: "Permit plain HTTP loopback GitHub API URLs for local testing.",
+    omitFromExample: true,
+  },
   GITHUB_APP_URL: {
     group: "GitHub App & Webhooks",
     required: false,
@@ -167,6 +177,33 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     defaultValue: "3600",
     example: "3600",
     description: "Refresh interval (>= 60 seconds) for cached GitHub webhook IP allowlists.",
+  },
+  WEBHOOK_REJECTION_ALERT_THRESHOLD: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "10",
+    example: "10",
+    description:
+      "Number of rejected GitHub webhook signatures within the alert window that raises an alert (0 disables alerts).",
+  },
+  WEBHOOK_REJECTION_ALERT_WINDOW_SECONDS: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "300",
+    example: "300",
+    description:
+      "Sliding window in seconds used to count rejected GitHub webhook signatures for alerting.",
+  },
+  WEBHOOK_SECURITY_EVENT_MAX_PER_MINUTE: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "60",
+    example: "60",
+    description:
+      "Maximum webhook security events persisted to Postgres per minute to prevent database flooding.",
   },
 
   AUTH_SECRET: {
@@ -287,7 +324,8 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     required: false,
     secret: true,
     example: "",
-    description: "Comma-separated or JSON map of keyId:hexKey pairs for decrypting rotated findings.",
+    description:
+      "Comma-separated or JSON map of keyId:hexKey pairs for decrypting rotated findings.",
   },
   ARMORIQ_API_KEY: {
     group: "Authentication & Security",
@@ -433,6 +471,24 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     defaultValue: "0",
     example: "0",
     description: "Simulated mock LLM latency in milliseconds (0-10000).",
+  },
+  SECUREFLOW_AI_PATCH_SUGGESTIONS: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    defaultValue: "false",
+    example: "false",
+    description:
+      "Opt-in flag enabling AI-generated PR patch suggestions when deterministic remediation lacks a replacement.",
+  },
+  SECUREFLOW_AI_PATCH_MAX_CALLS: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    defaultValue: "3",
+    example: "3",
+    description:
+      "Hard cap on AI patch suggestion provider calls per webhook run (0 disables, max 10).",
   },
   FINDING_AGE_TARGET_CRITICAL: {
     group: "AI & Scanning",
@@ -946,4 +1002,3 @@ export function generateEnvDocsMarkdown(): string {
 
   return `${lines.join("\n").trimEnd()}\n`;
 }
-

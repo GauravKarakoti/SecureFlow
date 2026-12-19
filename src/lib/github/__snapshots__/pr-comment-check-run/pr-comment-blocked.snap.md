@@ -20,3 +20,5 @@ Inject database credentials from environment variables or a secret manager.
 
 ---
 
+
+📖 [Severity levels & PR blocking guide](https://secureflow-docs.netlify.app/severity-levels)

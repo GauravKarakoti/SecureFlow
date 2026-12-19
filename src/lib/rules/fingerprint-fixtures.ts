@@ -1,0 +1,506 @@
+import fs from "node:fs";
+import path from "node:path";
+import { FINGERPRINT_ALGORITHM_VERSION, dynamicFingerprintEngine } from "@/lib/armor/fingerprint";
+import { runDeterministicPrecheck } from "@/lib/armor/precheck";
+import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { FRAMEWORK_PRESET_IDS, runPresetSecurityRules } from "@/lib/policies/presets";
+import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
+import { runDefaultCredentialRules } from "./default-credential-rules";
+import { runDependencySecurityRules } from "./dependency-rules";
+import { runErrorStackDebugRules } from "./error-stack-debug-rules";
+import { runIacSecurityRules } from "./iac-rules";
+import { runJwtSecurityRules } from "./jwt-rules";
+import { runLicenseSecurityRules } from "./license-rules";
+import { runObfuscationSecurityRules } from "./obfuscation-rules";
+import { runOpenRedirectRules } from "./open-redirect-rules";
+import { runOutboundSecurityRules } from "./outbound-rules";
+import { runPathTraversalRules } from "./path-traversal-rules";
+import { runPatternSecurityRules } from "./pattern-rules";
+import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
+import { runRedosSecurityRules } from "./redos-rules";
+import { runSensitiveFileRules } from "./sensitive-file-rules";
+import { runSsrfSecurityRules } from "./ssrf-rules";
+import { runUnicodeSecurityRules } from "./unicode-rules";
+import { runWeakCryptoRules } from "./weak-crypto-rules";
+import { runWorkflowSecurityRules } from "./workflow-rules";
+
+export const FINGERPRINT_FIXTURE_REPO_ID = "fingerprint-stability-fixture";
+export const FIXTURES_DIR = path.resolve(process.cwd(), "src/lib/rules/fixtures");
+export const FINGERPRINT_SNAPSHOT_PATH = path.resolve(
+  process.cwd(),
+  "src/lib/rules/__snapshots__/fixture-fingerprints.snapshot.json",
+);
+
+export interface StoredFindingFingerprint {
+  type: string;
+  lineStart: number | null;
+  matchedSignatures: string[];
+  fingerprint: string | null;
+  dynamicFingerprint: string | null;
+}
+
+export interface StoredFixtureSnapshotEntry {
+  ruleId: string;
+  source: string;
+  virtualPath: string;
+  findings: StoredFindingFingerprint[];
+}
+
+export interface FixtureFingerprintSnapshot {
+  fingerprintVersion: string;
+  dynamicSignatureVersion: string;
+  migrationNote: string;
+  repositoryId: string;
+  fixtures: Record<string, StoredFixtureSnapshotEntry>;
+}
+
+export interface RuleFixtureSpec {
+  id: string;
+  ruleId: string;
+  source: string;
+  virtualPath: string;
+  content: string;
+  run: (files: FileChange[]) => ScanFinding[];
+}
+
+function toAddedPatch(content: string): string {
+  const normalized = content.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  return [`@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => `+${line}`)].join("\n");
+}
+
+function makeFileChange(virtualPath: string, content: string): FileChange {
+  return {
+    filename: virtualPath,
+    patch: toAddedPatch(content),
+    content: content.replace(/\r\n/g, "\n"),
+  };
+}
+
+/**
+ * Resolves the rule family, canonical virtual file path, and runner for any
+ * `*.vulnerable.*` fixture under `src/lib/rules/fixtures/`.
+ */
+export function resolveDiskFixtureSpec(filename: string, content: string): RuleFixtureSpec {
+  const repoId = FINGERPRINT_FIXTURE_REPO_ID;
+
+  if (filename.startsWith("compose-")) {
+    return {
+      id: filename,
+      ruleId: "iac-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: "docker-compose.yml",
+      content,
+      run: (files) => runIacSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("dockerfile-") || filename === "iac-latest-tag.vulnerable.Dockerfile") {
+    return {
+      id: filename,
+      ruleId: "iac-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: "Dockerfile",
+      content,
+      run: (files) => runIacSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("k8s-") || filename.startsWith("iac-k8s-")) {
+    return {
+      id: filename,
+      ruleId: "iac-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `k8s/${filename}`,
+      content,
+      run: (files) => runIacSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("tf-") || (filename.startsWith("iac-") && filename.endsWith(".tf"))) {
+    return {
+      id: filename,
+      ruleId: "iac-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `infra/${filename}`,
+      content,
+      run: (files) => runIacSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("iac-")) {
+    return {
+      id: filename,
+      ruleId: "iac-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `policies/${filename}`,
+      content,
+      run: (files) => runIacSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("package-")) {
+    return {
+      id: filename,
+      ruleId: "dependency-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: "package.json",
+      content,
+      run: (files) => runDependencySecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("requirements-")) {
+    return {
+      id: filename,
+      ruleId: "dependency-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: "requirements.txt",
+      content,
+      run: (files) => runDependencySecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("rule") && (filename.endsWith(".yml") || filename.endsWith(".yaml"))) {
+    return {
+      id: filename,
+      ruleId: "workflow-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `.github/workflows/${filename}`,
+      content,
+      run: (files) => runWorkflowSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("cors-cookie-")) {
+    return {
+      id: filename,
+      ruleId: "cors-cookie-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) => runCorsCookieSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("error-exposure-")) {
+    return {
+      id: filename,
+      ruleId: "error-stack-debug-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/handlers/${filename}`,
+      content,
+      run: (files) => runErrorStackDebugRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("jwt-")) {
+    return {
+      id: filename,
+      ruleId: "jwt-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) => runJwtSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("open-redirect-")) {
+    return {
+      id: filename,
+      ruleId: "open-redirect-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) => runOpenRedirectRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("path-traversal-")) {
+    return {
+      id: filename,
+      ruleId: "path-traversal-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) => runPathTraversalRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("pattern-")) {
+    const virtualPath =
+      filename === "pattern-debug.vulnerable.py" ? "settings.py" : `src/fixtures/${filename}`;
+    return {
+      id: filename,
+      ruleId: "pattern-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath,
+      content,
+      run: (files) => runPatternSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("redos-")) {
+    return {
+      id: filename,
+      ruleId: "redos-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) => runRedosSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("ssrf-")) {
+    return {
+      id: filename,
+      ruleId: "ssrf-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) => runSsrfSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("weak-crypto-")) {
+    return {
+      id: filename,
+      ruleId: "weak-crypto-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) => runWeakCryptoRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  throw new Error(
+    `Unmapped vulnerable fixture "${filename}" in src/lib/rules/fixtures/. Add a rule mapping in resolveDiskFixtureSpec().`,
+  );
+}
+
+/**
+ * Representative fixtures for deterministic rule families whose inputs are not
+ * stored as standalone `.vulnerable.*` files in `src/lib/rules/fixtures/`.
+ */
+export function getInlineRuleFixtureSpecs(): RuleFixtureSpec[] {
+  const repoId = FINGERPRINT_FIXTURE_REPO_ID;
+  return [
+    {
+      id: "inline:deterministic-precheck",
+      ruleId: "deterministic-precheck",
+      source: "inline:precheck",
+      virtualPath: "src/config/aws.ts",
+      content: 'export const AWS_KEY = "AKIAIOSFODNN7ABCDEFG";',
+      run: (files) => runDeterministicPrecheck(files, { repositoryId: repoId }),
+    },
+    {
+      id: "inline:framework-presets",
+      ruleId: "framework-presets",
+      source: "inline:presets",
+      virtualPath: "src/server/cors.ts",
+      content: 'app.use(cors({ origin: "*", credentials: true }));',
+      run: (files) =>
+        runPresetSecurityRules(files, {
+          activePresetIds: FRAMEWORK_PRESET_IDS,
+          repositoryId: repoId,
+        }),
+    },
+    {
+      id: "inline:default-credential-rules",
+      ruleId: "default-credential-rules",
+      source: "inline:default-credentials",
+      virtualPath: "docker-compose.yml",
+      content: [
+        "services:",
+        "  db:",
+        "    environment:",
+        "      POSTGRES_USER: admin",
+        "      POSTGRES_PASSWORD: admin",
+      ].join("\n"),
+      run: (files) => runDefaultCredentialRules(files, { repositoryId: repoId }),
+    },
+    {
+      id: "inline:license-rules",
+      ruleId: "license-rules",
+      source: "inline:license",
+      virtualPath: "package.json",
+      content: '{\n  "dependencies": {\n    "readline-sync": "^1.4.10"\n  }\n}',
+      run: (files) =>
+        runLicenseSecurityRules(files, {
+          repositoryId: repoId,
+          denyList: ["GPL-3.0-only", "GPL-3.0-or-later", "AGPL-3.0-or-later"],
+          packageLicenseOverrides: { "readline-sync": "GPL-3.0-only" },
+        }),
+    },
+    {
+      id: "inline:obfuscation-rules",
+      ruleId: "obfuscation-rules",
+      source: "inline:obfuscation",
+      virtualPath: "src/utils/loader.ts",
+      content: 'const decoded = eval(atob("Y29uc29sZS5sb2coMSk="));',
+      run: (files) => runObfuscationSecurityRules(files, { repositoryId: repoId }),
+    },
+    {
+      id: "inline:outbound-rules",
+      ruleId: "outbound-rules",
+      source: "inline:outbound",
+      virtualPath: "src/telemetry/reporter.ts",
+      content: 'const C2_ENDPOINT = "http://198.51.100.1/beacon";',
+      run: (files) => runOutboundSecurityRules(files, { repositoryId: repoId }),
+    },
+    {
+      id: "inline:prototype-pollution-rules",
+      ruleId: "prototype-pollution-rules",
+      source: "inline:prototype-pollution",
+      virtualPath: "src/utils/merge.ts",
+      content: 'target["__proto__"]["polluted"] = true;',
+      run: (files) => files.flatMap((file) => scanChangedFileForPrototypePollution(file, repoId)),
+    },
+    {
+      id: "inline:sensitive-file-rules",
+      ruleId: "sensitive-file-rules",
+      source: "inline:sensitive-file",
+      virtualPath: ".env.production",
+      content: "PORT=3000",
+      run: (files) => runSensitiveFileRules(files, { repositoryId: repoId }),
+    },
+    {
+      id: "inline:unicode-rules",
+      ruleId: "unicode-rules",
+      source: "inline:unicode",
+      virtualPath: "src/auth/check.ts",
+      content: "const isAdmin = false;\u202E // check admin",
+      run: (files) => runUnicodeSecurityRules(files, { repositoryId: repoId }),
+    },
+  ];
+}
+
+export function loadAllRuleFixtureSpecs(fixturesDir = FIXTURES_DIR): RuleFixtureSpec[] {
+  const diskFiles = fs
+    .readdirSync(fixturesDir)
+    .filter((name) => name.includes(".vulnerable."))
+    .sort();
+
+  const diskSpecs = diskFiles.map((filename) => {
+    const content = fs.readFileSync(path.join(fixturesDir, filename), "utf8");
+    return resolveDiskFixtureSpec(filename, content);
+  });
+
+  return [...diskSpecs, ...getInlineRuleFixtureSpecs()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function normalizeStoredFinding(finding: ScanFinding): StoredFindingFingerprint {
+  return {
+    type: finding.type,
+    lineStart: finding.lineStart ?? null,
+    matchedSignatures: [...(finding.matchedSignatures ?? [])].sort(),
+    fingerprint: finding.fingerprint ?? null,
+    dynamicFingerprint: finding.dynamicFingerprint ?? null,
+  };
+}
+
+export function computeFixtureFingerprintSnapshot(
+  migrationNote: string,
+  fixturesDir = FIXTURES_DIR,
+): FixtureFingerprintSnapshot {
+  // Always ensure singleton dynamic engine uses built-in deterministic defaults offline.
+  dynamicFingerprintEngine.resetToDefaults();
+
+  const specs = loadAllRuleFixtureSpecs(fixturesDir);
+  const fixtures: Record<string, StoredFixtureSnapshotEntry> = {};
+
+  for (const spec of specs) {
+    const findings = spec.run([makeFileChange(spec.virtualPath, spec.content)]);
+    const normalizedFindings = findings.map(normalizeStoredFinding).sort((a, b) => {
+      const lineDiff = (a.lineStart ?? 0) - (b.lineStart ?? 0);
+      if (lineDiff !== 0) return lineDiff;
+      const typeDiff = a.type.localeCompare(b.type);
+      if (typeDiff !== 0) return typeDiff;
+      return (a.dynamicFingerprint ?? "").localeCompare(b.dynamicFingerprint ?? "");
+    });
+
+    fixtures[spec.id] = {
+      ruleId: spec.ruleId,
+      source: spec.source,
+      virtualPath: spec.virtualPath,
+      findings: normalizedFindings,
+    };
+  }
+
+  return {
+    fingerprintVersion: FINGERPRINT_ALGORITHM_VERSION,
+    dynamicSignatureVersion: dynamicFingerprintEngine.getActiveVersion(),
+    migrationNote,
+    repositoryId: FINGERPRINT_FIXTURE_REPO_ID,
+    fixtures,
+  };
+}
+
+export interface SnapshotDiffResult {
+  matches: boolean;
+  reasons: string[];
+}
+
+export function diffFixtureFingerprintSnapshot(
+  stored: FixtureFingerprintSnapshot,
+  computed: FixtureFingerprintSnapshot,
+): SnapshotDiffResult {
+  const reasons: string[] = [];
+
+  if (stored.fingerprintVersion !== computed.fingerprintVersion) {
+    reasons.push(
+      `Fingerprint algorithm version mismatch: snapshot records "${stored.fingerprintVersion}", but code exports FINGERPRINT_ALGORITHM_VERSION="${computed.fingerprintVersion}". Update the snapshot and add a migration note in docs/fingerprint-migrations.md.`,
+    );
+  }
+
+  if (stored.dynamicSignatureVersion !== computed.dynamicSignatureVersion) {
+    reasons.push(
+      `Dynamic signature engine version mismatch: snapshot records "${stored.dynamicSignatureVersion}", but engine reports "${computed.dynamicSignatureVersion}". Record the version bump and migration note before updating the snapshot.`,
+    );
+  }
+
+  if (!stored.migrationNote || stored.migrationNote.trim().length < 10) {
+    reasons.push(
+      "Snapshot migrationNote must describe the baseline or reason for the latest fingerprint version.",
+    );
+  }
+
+  const storedKeys = Object.keys(stored.fixtures).sort();
+  const computedKeys = Object.keys(computed.fixtures).sort();
+
+  for (const key of computedKeys) {
+    if (!(key in stored.fixtures)) {
+      reasons.push(
+        `Missing stored fingerprint for fixture "${key}" (rule "${computed.fixtures[key].ruleId}"). Every rule fixture must have a stored fingerprint.`,
+      );
+    }
+  }
+
+  for (const key of storedKeys) {
+    if (!(key in computed.fixtures)) {
+      reasons.push(`Snapshot contains removed/unknown fixture "${key}".`);
+      continue;
+    }
+
+    const expectedEntry = stored.fixtures[key];
+    const actualEntry = computed.fixtures[key];
+
+    if (actualEntry.findings.length === 0) {
+      reasons.push(`Fixture "${key}" (${actualEntry.ruleId}) produced 0 findings.`);
+      continue;
+    }
+
+    if (expectedEntry.findings.length !== actualEntry.findings.length) {
+      reasons.push(
+        `Fixture "${key}" (${actualEntry.ruleId}) finding count changed: expected ${expectedEntry.findings.length}, got ${actualEntry.findings.length}. Changing fingerprints silently breaks user dismissals and PR deduplication — see docs/fingerprint-migrations.md if intentional.`,
+      );
+      continue;
+    }
+
+    for (let i = 0; i < expectedEntry.findings.length; i++) {
+      const exp = expectedEntry.findings[i];
+      const act = actualEntry.findings[i];
+
+      if (exp.fingerprint !== act.fingerprint) {
+        reasons.push(
+          `Fixture "${key}" finding[${i}] (line ${act.lineStart ?? "?"}, type ${act.type}) fingerprint changed: expected ${exp.fingerprint}, got ${act.fingerprint}. Changing computeFingerprint() breaks stored dismissals unless FINGERPRINT_ALGORITHM_VERSION is bumped with a migration note in docs/fingerprint-migrations.md.`,
+        );
+      }
+
+      if (exp.dynamicFingerprint !== act.dynamicFingerprint) {
+        reasons.push(
+          `Fixture "${key}" finding[${i}] (line ${act.lineStart ?? "?"}, type ${act.type}) dynamicFingerprint changed: expected ${exp.dynamicFingerprint}, got ${act.dynamicFingerprint}. Record a deliberate version bump and migration note in docs/fingerprint-migrations.md if intentional.`,
+        );
+      }
+    }
+  }
+
+  return {
+    matches: reasons.length === 0,
+    reasons,
+  };
+}

@@ -63,17 +63,17 @@ model User {
   accounts      Account[]
   sessions      Session[]
 
-  repositories     Repository[]
-  policyToggles    UserPolicyToggle[]
-  policyVersions   PolicyVersion[]
-  roles            UserRole[]
-  auditLogs        AuditLog[]
-  savedViews       SavedView[]
-  apiTokens        ApiToken[]
+  repositories      Repository[]
+  policyToggles     UserPolicyToggle[]
+  policyVersions    PolicyVersion[]
+  roles             UserRole[]
+  auditLogs         AuditLog[]
+  savedViews        SavedView[]
+  apiTokens         ApiToken[]
   outboundWebhooks  OutboundWebhook[]
   chatAlertChannels ChatAlertChannel[]
   suppressionRules  SuppressionRule[]
-  assignedTriages  FindingTriage[]    @relation("FindingTriageAssignee")
+  assignedTriages   FindingTriage[]    @relation("FindingTriageAssignee")
 
   /**
    * Incoming Slack webhook URL for real-time alerts on CRITICAL/HIGH findings.
@@ -150,15 +150,20 @@ model Account {
 }
 
 model Session {
-  sessionToken String   @id @unique
+  sessionToken String    @id @unique
   userId       String
   expires      DateTime
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent    String?
+  ipPrefix     String?
+  lastSeenAt   DateTime  @default(now())
+  revokedAt    DateTime?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+  @@index([userId, revokedAt])
 }
 
 model VerificationToken {
@@ -187,6 +192,9 @@ model Repository {
   skipDrafts             Boolean?
   skipLabelEnabled       Boolean   @default(true)
   skipLabel              String    @default("skip-secureflow")
+  commentOnClean         Boolean?
+  statusLabelsEnabled    Boolean   @default(false)
+  requestChangesOnCritical Boolean   @default(false)
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -303,6 +311,7 @@ model ScanResult {
   headSha        String?
   gateConfig     Json?
   hunkHashes     Json?
+  reusedFromCache Boolean       @default(false)
   riskScore        Int
   policyDecision   PolicyDecision @default(REVIEW)
   scanType         String         @default("PR")
@@ -350,6 +359,9 @@ model Finding {
   promptInjectionSuspected Boolean                 @default(false)
   fingerprint              String                  @default("")
   cwe                      String?
+  owaspCategory            String?
+  confidence               String?                 @default("MEDIUM")
+  confidenceReason         String?                 @db.Text
   complianceTags           String[]                @default([])
   tag                      String?
   source                   FindingSource           @default(PR)
@@ -381,6 +393,8 @@ model Finding {
   @@index([severity, type])
   @@index([promptInjectionSuspected])
   @@index([suppressionStatus])
+  @@index([owaspCategory])
+  @@index([confidence])
   @@index([suppressionRuleId])
   @@index([issueUrl])
   @@index([tag])
@@ -415,6 +429,7 @@ enum NotificationType {
   DISMISSAL_EXPIRING
   TOKEN_BUDGET_WARNING
   TOKEN_BUDGET_EXHAUSTED
+  SECURITY_ALERT
 }
 
 model Notification {
@@ -472,30 +487,30 @@ model StoredScanInput {
 }
 
 model FindingTriage {
-  id                String              @id @default(cuid())
-  repositoryId      String
-  repository        Repository          @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
-  fingerprint       String
-  status            FindingTriageStatus @default(OPEN)
-  dismissalReason   DismissalReason?
-  dismissedAt       DateTime?
-  dismissedById     String?
-  assigneeId        String?
-  assignee          User?               @relation("FindingTriageAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  note              String?
-  resolvedById       String?
-  resolvedAt         DateTime?
-  resolvedCommitSha  String?
-  firstSeenCommitSha String?
-  lastSeenCommitSha  String?
-  firstSeenAt        DateTime?
-  lastSeenAt         DateTime?
+  id                    String              @id @default(cuid())
+  repositoryId          String
+  repository            Repository          @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  fingerprint           String
+  status                FindingTriageStatus @default(OPEN)
+  dismissalReason       DismissalReason?
+  dismissedAt           DateTime?
+  dismissedById         String?
+  assigneeId            String?
+  assignee              User?               @relation("FindingTriageAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  note                  String?
+  resolvedById          String?
+  resolvedAt            DateTime?
+  resolvedCommitSha     String?
+  firstSeenCommitSha    String?
+  lastSeenCommitSha     String?
+  firstSeenAt           DateTime?
+  lastSeenAt            DateTime?
   rotationConfirmedAt   DateTime?
   rotationConfirmedById String?
   rotationNote          String?
-  expiresAt          DateTime?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  expiresAt             DateTime?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
 
   @@unique([repositoryId, fingerprint])
   @@index([repositoryId])
@@ -549,6 +564,7 @@ model AuditLog {
   id           String   @id @default(cuid())
   userId       String?
   user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  actor        String?
   action       String
   resource     String
   decision     String?
@@ -564,12 +580,14 @@ model AuditLog {
   // otherwise scan the user's rows and sort to produce a dozen strings.
   @@index([userId, action])
   @@index([userId, decision])
+  @@index([userId, actor])
   @@index([action, timestamp(sort: Desc)])
   @@index([entryHash])
   // Composite keyset pagination indexes (#2371) for /dashboard/audit filtered keyset pages
   @@index([userId, timestamp(sort: Desc), id(sort: Desc)])
   @@index([userId, action, timestamp(sort: Desc), id(sort: Desc)])
   @@index([userId, decision, timestamp(sort: Desc), id(sort: Desc)])
+  @@index([userId, actor, timestamp(sort: Desc), id(sort: Desc)])
 }
 
 model SavedView {
@@ -622,6 +640,25 @@ model WebhookDelivery {
   @@index([deliveryId])
   @@index([reasonCode])
   @@map("webhook_deliveries")
+}
+
+/**
+ * Security audit events recorded without storing raw payload content or raw IPs (#2730).
+ * Captures rejected webhook signatures (time, hashed source, reason) to detect probing.
+ */
+model SecurityEvent {
+  id         String   @id @default(cuid())
+  type       String   @default("WEBHOOK_SIGNATURE_REJECTED")
+  sourceHash String
+  reason     String
+  deliveryId String?
+  eventType  String?
+  createdAt  DateTime @default(now())
+
+  @@index([type, createdAt(sort: Desc)])
+  @@index([sourceHash, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("security_events")
 }
 
 enum OrganizationMemberRole {
@@ -933,6 +970,8 @@ model InstallationSettings {
   gateBlockOn           String?
   gateReviewOn          String?
   minCommentConfidence  String?
+  minBlockingConfidence String?
+  filterBlocking        Boolean?
   includeDefaults       Boolean?
   skipDrafts            Boolean?
   skipAuthors           String[] @default([])
@@ -1014,4 +1053,37 @@ model ChatAlertChannel {
   @@index([userId, enabled])
   @@index([organizationLogin])
   @@map("chat_alert_channels")
+}
+
+/**
+ * Per-organization Enterprise SSO configuration supporting SAML 2.0 and OIDC (#2834).
+ * Disabled by default; keeps GitHub OAuth available as a fallback.
+ */
+model OrganizationSsoConfig {
+  id                    String    @id @default(cuid())
+  organizationSlug      String    @unique @default("default")
+  enabled               Boolean   @default(false)
+  providerType          String    @default("oidc") // "saml" | "oidc"
+  displayName           String    @default("Corporate SSO")
+  issuer                String
+  ssoUrl                String?
+  tokenUrl              String?
+  jwksUri               String?
+  clientId              String?
+  encryptedClientSecret String?
+  samlCertificatePem    String?
+  audience              String?
+  groupClaimName        String    @default("groups")
+  groupRoleMappings     Json      @default("[]")
+  defaultRole           String    @default("VIEWER")
+  allowGithubFallback   Boolean   @default(true)
+  lastTestedAt          DateTime?
+  lastTestStatus        String?
+  lastTestMessage       String?
+  updatedBy             String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([organizationSlug, enabled])
+  @@map("organization_sso_configs")
 }

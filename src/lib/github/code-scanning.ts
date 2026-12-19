@@ -3,6 +3,12 @@ import { normalizeFindingType, type FindingCategory } from "@/lib/finding-taxono
 import { storedSeverityRank, toStoredSeverity, type StoredSeverity } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { resolveCwe } from "@/lib/cwe";
+import {
+  GITHUB_SARIF_MAX_GZIP_BYTES,
+  GITHUB_SARIF_MAX_JSON_BYTES,
+  validateSarifAgainstOfficialSchema,
+  type SarifSchemaValidationOptions,
+} from "./sarif-schema";
 
 /**
  * Publishing scan results to GitHub's native Code Scanning UI.
@@ -46,10 +52,23 @@ export interface SarifDocument {
   runs: SarifRun[];
 }
 
+interface SarifInvocationNotification {
+  descriptor?: { id: string };
+  level: SarifLevel;
+  message: { text: string };
+}
+
+interface SarifInvocation {
+  executionSuccessful: boolean;
+  toolExecutionNotifications?: SarifInvocationNotification[];
+}
+
 interface SarifRun {
   tool: { driver: SarifDriver };
   automationDetails?: { id: string };
+  invocations?: SarifInvocation[];
   results: SarifResult[];
+  properties?: Record<string, unknown>;
 }
 
 interface SarifDriver {
@@ -64,6 +83,7 @@ interface SarifRule {
   name: string;
   shortDescription: { text: string };
   fullDescription: { text: string };
+  help: { text: string; markdown?: string };
   defaultConfiguration: { level: SarifLevel };
   properties: { tags: string[]; "security-severity": string };
   helpUri: string;
@@ -112,6 +132,17 @@ export const FINGERPRINT_KEY = "secureflow/finding/v1";
  * than letting the server decide which findings survive.
  */
 export const MAX_RESULTS = 5000;
+export const MAX_SARIF_JSON_BYTES = GITHUB_SARIF_MAX_JSON_BYTES;
+export const MAX_SARIF_GZIP_BYTES = GITHUB_SARIF_MAX_GZIP_BYTES;
+
+export interface SarifBuildOptions {
+  /** Override max results per run (defaults to MAX_RESULTS = 5000). */
+  maxResults?: number;
+  /** Override uncompressed SARIF JSON size limit in bytes (defaults to 50 MiB). */
+  maxJsonBytes?: number;
+  /** Override gzipped SARIF size limit in bytes (defaults to 10 MiB). */
+  maxGzipBytes?: number;
+}
 
 /** Severity as GitHub's alert list understands it, via the `security-severity` property. */
 const SECURITY_SEVERITY: Readonly<Record<StoredSeverity, string>> = {
@@ -137,15 +168,38 @@ const CATEGORY_DESCRIPTION: Readonly<Record<FindingCategory, string>> = {
   OTHER: "A security-relevant finding outside the named categories.",
 };
 
+const CATEGORY_HELP: Readonly<Record<FindingCategory, string>> = {
+  SECRET:
+    "Remove hardcoded secrets, revoke exposed credentials immediately, and load secrets from a managed vault or environment variables.",
+  VULNERABILITY:
+    "Validate and sanitize untrusted inputs, enforce parameterized/safe APIs, and follow defense-in-depth controls.",
+  MISCONFIG:
+    "Harden security settings to follow least privilege, disable insecure defaults, and enforce explicit allowlists.",
+  OTHER:
+    "Inspect the flagged location and apply remediation guidance to ensure secure coding compliance.",
+};
+
+const DEFAULT_CATEGORY_CWE: Readonly<Record<FindingCategory, string>> = {
+  SECRET: "CWE-798",
+  VULNERABILITY: "CWE-20",
+  MISCONFIG: "CWE-16",
+  OTHER: "CWE-693",
+};
+
 /**
  * Repository-relative POSIX path, which is the only thing GitHub can match
  * against the commit's tree. A Windows runner produces backslashes and some
  * scanners prefix `./`; both make GitHub drop the location silently.
  */
 function normalizeUri(fileLocation: string | null | undefined): string {
-  if (!fileLocation) return "";
+  if (!fileLocation) return "unknown";
 
-  return fileLocation.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+  const cleaned = fileLocation
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/|\/)+/, "")
+    .replace(/\/+/g, "/")
+    .trim();
+  return cleaned.length > 0 ? cleaned : "unknown";
 }
 
 /** A positive integer line, or null when the scanner could not place the finding. */
@@ -173,52 +227,52 @@ function messageFor(finding: CodeScanningFinding, category: FindingCategory): st
   return `SecureFlow flagged a ${category.toLowerCase()} finding here.`;
 }
 
-/**
- * Map server findings onto a SARIF 2.1.0 document.
- *
- * An empty `findings` list is not a reason to skip the upload: a run with no
- * results is how GitHub learns that previously reported alerts are fixed, and
- * skipping it leaves them open forever.
- */
-export function buildSarifDocument(findings: readonly CodeScanningFinding[]): SarifDocument {
+function resolveNormalizedRuleCwe(finding: CodeScanningFinding, category: FindingCategory): string {
+  if (typeof finding.cwe === "string" && finding.cwe.trim()) {
+    const match = finding.cwe.toUpperCase().match(/(?:CWE-)?(\d+)/);
+    if (match) return `CWE-${match[1]}`;
+  }
+  const resolved = resolveCwe({
+    cwe: typeof finding.cwe === "string" ? finding.cwe : undefined,
+    type: typeof finding.type === "string" ? finding.type : undefined,
+    explanation: finding.explanation ?? undefined,
+    description: finding.description ?? undefined,
+    fileLocation: finding.fileLocation ?? undefined,
+  });
+  return resolved ? resolved.toUpperCase() : DEFAULT_CATEGORY_CWE[category];
+}
+
+function assembleSarifDocument(
+  selected: readonly CodeScanningFinding[],
+  truncationInfo?: {
+    totalFindingsCount: number;
+    reason: string;
+  },
+): SarifDocument {
   const rules: SarifRule[] = [];
   const ruleIndexById = new Map<string, number>();
   const results: SarifResult[] = [];
 
-  // Most severe first, so the cap below drops the least important findings
-  // rather than whichever happened to be scanned last.
-  const ordered = [...findings].sort(
-    (a, b) =>
-      storedSeverityRank(toStoredSeverity(a.severity)) -
-      storedSeverityRank(toStoredSeverity(b.severity)),
-  );
-
-  for (const finding of ordered.slice(0, MAX_RESULTS)) {
+  for (const finding of selected) {
     const category = normalizeFindingType(finding.type);
     const severity = toStoredSeverity(finding.severity);
     const id = ruleIdFor(category, severity);
-    const resolvedCwe =
-      (typeof finding.cwe === "string" ? finding.cwe : undefined) ||
-      resolveCwe({
-        type: typeof finding.type === "string" ? finding.type : undefined,
-        explanation: finding.explanation ?? undefined,
-        description: finding.description ?? undefined,
-        fileLocation: finding.fileLocation ?? undefined,
-      });
+    const resolvedCwe = resolveNormalizedRuleCwe(finding, category);
 
     let ruleIndex = ruleIndexById.get(id);
     if (ruleIndex === undefined) {
       ruleIndex = rules.length;
       ruleIndexById.set(id, ruleIndex);
-      const tags = ["security", `secureflow:${category.toLowerCase()}`];
-      if (resolvedCwe && !tags.includes(resolvedCwe)) {
-        tags.push(resolvedCwe);
-      }
+      const tags = ["security", `secureflow:${category.toLowerCase()}`, resolvedCwe];
       rules.push({
         id,
         name: `${category}${severity}`,
         shortDescription: { text: `${severity} ${category.toLowerCase()} finding` },
         fullDescription: { text: CATEGORY_DESCRIPTION[category] },
+        help: {
+          text: `${CATEGORY_DESCRIPTION[category]} ${CATEGORY_HELP[category]}`,
+          markdown: `${CATEGORY_DESCRIPTION[category]}\n\n**Remediation:** ${CATEGORY_HELP[category]}`,
+        },
         defaultConfiguration: { level: LEVEL[severity] },
         properties: {
           tags,
@@ -226,10 +280,8 @@ export function buildSarifDocument(findings: readonly CodeScanningFinding[]): Sa
         },
         helpUri: INFORMATION_URI,
       });
-    } else {
-      if (resolvedCwe && !rules[ruleIndex].properties.tags.includes(resolvedCwe)) {
-        rules[ruleIndex].properties.tags.push(resolvedCwe);
-      }
+    } else if (!rules[ruleIndex].properties.tags.includes(resolvedCwe)) {
+      rules[ruleIndex].properties.tags.push(resolvedCwe);
     }
 
     const startLine = normalizeLine(finding.lineStart);
@@ -274,6 +326,13 @@ export function buildSarifDocument(findings: readonly CodeScanningFinding[]): Sa
     });
   }
 
+  const truncated =
+    truncationInfo !== undefined && selected.length < truncationInfo.totalFindingsCount;
+  const omittedCount = truncated ? truncationInfo.totalFindingsCount - selected.length : 0;
+  const truncationNote = truncated
+    ? `SecureFlow truncated ${omittedCount} lower-severity finding(s) (kept top ${selected.length} of ${truncationInfo.totalFindingsCount} highest-severity results; ${truncationInfo.reason}).`
+    : undefined;
+
   return {
     $schema: SARIF_SCHEMA_URL,
     version: "2.1.0",
@@ -290,85 +349,152 @@ export function buildSarifDocument(findings: readonly CodeScanningFinding[]): Sa
         // Keeps this analysis distinct from any other tool's results on the
         // same commit, so uploads do not overwrite each other.
         automationDetails: { id: "secureflow/pull-request-scan" },
+        ...(truncationNote
+          ? {
+              invocations: [
+                {
+                  executionSuccessful: true,
+                  toolExecutionNotifications: [
+                    {
+                      descriptor: { id: "secureflow/results-truncated" },
+                      level: "note",
+                      message: { text: truncationNote },
+                    },
+                  ],
+                },
+              ],
+              properties: {
+                truncated: true,
+                totalFindingsCount: truncationInfo!.totalFindingsCount,
+                keptFindingsCount: selected.length,
+                omittedFindingsCount: omittedCount,
+                truncationReason: truncationInfo!.reason,
+                truncationNote,
+              },
+            }
+          : {}),
         results,
       },
     ],
   };
 }
 
+function fitsSarifByteLimits(
+  doc: SarifDocument,
+  maxJsonBytes: number,
+  maxGzipBytes: number,
+  checkGzip: boolean,
+): boolean {
+  const json = JSON.stringify(doc);
+  const jsonBytes = Buffer.byteLength(json, "utf8");
+  if (jsonBytes > maxJsonBytes) return false;
+  if (!checkGzip && jsonBytes <= maxGzipBytes) return true;
+  return gzipSync(Buffer.from(json, "utf8")).length <= maxGzipBytes;
+}
+
 /**
- * Validates that a serialized payload satisfies the SARIF 2.1.0 structure
- * expected by GitHub Code Scanning and OASIS SARIF consumers (#2353).
+ * Map server findings onto a SARIF 2.1.0 document.
+ *
+ * Enforces GitHub Code Scanning limits (5,000 results per run and byte/gzip caps),
+ * preserving the highest-severity findings first and attaching a documented truncation
+ * note in `run.invocations` and `run.properties` when findings are omitted (#2924).
  */
-export function validateSarifDocumentSchema(doc: unknown): { valid: boolean; errors: string[] } {
-  const errors: string[] = [];
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
-    return { valid: false, errors: ["SARIF document must be an object"] };
+export function buildSarifDocument(
+  findings: readonly CodeScanningFinding[],
+  options: SarifBuildOptions = {},
+): SarifDocument {
+  const effectiveMaxResults =
+    typeof options.maxResults === "number" &&
+    Number.isFinite(options.maxResults) &&
+    options.maxResults >= 0
+      ? Math.floor(options.maxResults)
+      : MAX_RESULTS;
+  const effectiveMaxJsonBytes =
+    typeof options.maxJsonBytes === "number" &&
+    Number.isFinite(options.maxJsonBytes) &&
+    options.maxJsonBytes > 0
+      ? Math.floor(options.maxJsonBytes)
+      : MAX_SARIF_JSON_BYTES;
+  const effectiveMaxGzipBytes =
+    typeof options.maxGzipBytes === "number" &&
+    Number.isFinite(options.maxGzipBytes) &&
+    options.maxGzipBytes > 0
+      ? Math.floor(options.maxGzipBytes)
+      : MAX_SARIF_GZIP_BYTES;
+  const checkGzipExplicit = options.maxGzipBytes !== undefined;
+
+  // Most severe first, so truncation drops the least important findings
+  // rather than whichever happened to be scanned last.
+  const ordered = [...findings].sort(
+    (a, b) =>
+      storedSeverityRank(toStoredSeverity(a.severity)) -
+      storedSeverityRank(toStoredSeverity(b.severity)),
+  );
+
+  const countCapped = ordered.length > effectiveMaxResults;
+  const initialCount = Math.min(ordered.length, effectiveMaxResults);
+  const initialDoc = assembleSarifDocument(
+    ordered.slice(0, initialCount),
+    countCapped
+      ? {
+          totalFindingsCount: ordered.length,
+          reason: `result count ceiling (${effectiveMaxResults}) exceeded`,
+        }
+      : undefined,
+  );
+
+  if (
+    fitsSarifByteLimits(initialDoc, effectiveMaxJsonBytes, effectiveMaxGzipBytes, checkGzipExplicit)
+  ) {
+    return initialDoc;
   }
-  const root = doc as Record<string, unknown>;
-  if (typeof root.$schema !== "string" || !root.$schema.includes("sarif")) {
-    errors.push("$schema must reference SARIF 2.1.0 schema");
-  }
-  if (root.version !== "2.1.0") {
-    errors.push("version must be '2.1.0'");
-  }
-  if (!Array.isArray(root.runs) || root.runs.length === 0) {
-    errors.push("runs must be a non-empty array");
-    return { valid: false, errors };
-  }
-  for (const [runIdx, runVal] of root.runs.entries()) {
-    const run = runVal as Record<string, unknown>;
-    const driver = (run?.tool as Record<string, unknown> | undefined)?.driver as
-      Record<string, unknown> | undefined;
-    if (!driver || typeof driver.name !== "string" || !driver.name.trim()) {
-      errors.push(`runs[${runIdx}].tool.driver.name is required`);
-    }
-    if (!Array.isArray(driver?.rules)) {
-      errors.push(`runs[${runIdx}].tool.driver.rules must be an array`);
-    }
-    if (!Array.isArray(run?.results)) {
-      errors.push(`runs[${runIdx}].results must be an array`);
+
+  // Binary-search the largest prefix `k` of highest-severity findings fitting within byte/gzip limits.
+  let lo = 0;
+  let hi = initialCount;
+  let bestDoc = assembleSarifDocument([], {
+    totalFindingsCount: ordered.length,
+    reason: "SARIF payload byte size limit exceeded",
+  });
+
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const reason =
+      countCapped && mid === effectiveMaxResults
+        ? `result count ceiling (${effectiveMaxResults}) exceeded`
+        : "SARIF payload byte size limit exceeded";
+    const candidate = assembleSarifDocument(ordered.slice(0, mid), {
+      totalFindingsCount: ordered.length,
+      reason,
+    });
+    if (
+      fitsSarifByteLimits(
+        candidate,
+        effectiveMaxJsonBytes,
+        effectiveMaxGzipBytes,
+        checkGzipExplicit,
+      )
+    ) {
+      bestDoc = candidate;
+      lo = mid + 1;
     } else {
-      const ruleCount = Array.isArray(driver?.rules) ? driver.rules.length : 0;
-      for (const [resIdx, resVal] of run.results.entries()) {
-        const res = resVal as Record<string, unknown>;
-        if (typeof res.ruleId !== "string" || !res.ruleId.trim()) {
-          errors.push(`runs[${runIdx}].results[${resIdx}].ruleId is required`);
-        }
-        if (
-          typeof res.ruleIndex === "number" &&
-          (res.ruleIndex < 0 || res.ruleIndex >= ruleCount)
-        ) {
-          errors.push(`runs[${runIdx}].results[${resIdx}].ruleIndex out of range`);
-        }
-        if (!["error", "warning", "note"].includes(String(res.level))) {
-          errors.push(`runs[${runIdx}].results[${resIdx}].level must be error|warning|note`);
-        }
-        const msg = (res.message as Record<string, unknown> | undefined)?.text;
-        if (typeof msg !== "string" || !msg.trim()) {
-          errors.push(`runs[${runIdx}].results[${resIdx}].message.text is required`);
-        }
-        if (!Array.isArray(res.locations) || res.locations.length === 0) {
-          errors.push(`runs[${runIdx}].results[${resIdx}].locations is required`);
-        } else {
-          const region = (
-            (res.locations[0] as Record<string, unknown>)?.physicalLocation as
-              Record<string, unknown> | undefined
-          )?.region as Record<string, unknown> | undefined;
-          if (region !== undefined) {
-            if (
-              typeof region.startLine !== "number" ||
-              !Number.isInteger(region.startLine) ||
-              region.startLine < 1
-            ) {
-              errors.push(`runs[${runIdx}].results[${resIdx}].region.startLine must be >= 1`);
-            }
-          }
-        }
-      }
+      hi = mid - 1;
     }
   }
-  return { valid: errors.length === 0, errors };
+
+  return bestDoc;
+}
+
+/**
+ * Validates that a serialized payload satisfies the OASIS SARIF 2.1.0 schema and
+ * GitHub Code Scanning limits, rule metadata, and location invariants (#2353, #2924).
+ */
+export function validateSarifDocumentSchema(
+  doc: unknown,
+  options?: SarifSchemaValidationOptions,
+): { valid: boolean; errors: string[] } {
+  const { valid, errors } = validateSarifAgainstOfficialSchema(doc, options);
+  return { valid, errors };
 }
 
 /** gzip, then Base64 — the encoding the endpoint requires. */

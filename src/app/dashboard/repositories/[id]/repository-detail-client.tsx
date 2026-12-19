@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { SecurityGradeBadge } from "@/components/repositories/security-grade-badge";
+import { RepositoryHealthScoreCard } from "@/components/repositories/health-score-card";
 import { TrendSparkline } from "@/components/repositories/trend-sparkline";
 import { TimeAgo } from "@/components/time-ago";
 import { SECURITY_GRADE_FORMULA_DOCS } from "@/lib/repositories/security-grade";
@@ -321,6 +322,17 @@ export default function RepositoryDetailClient({ overview }: RepositoryDetailCli
           </CardContent>
         </Card>
       </div>
+
+      {/* Health Score Breakdown & Remediation Priorities */}
+      <RepositoryHealthScoreCard
+        repositoryId={repository.id}
+        input={{
+          hasScans: repository.hasScans,
+          openFindings: repository.openFindings,
+          blockedPrsLast30Days: repository.blockedPrsLast30Days,
+          medianResolveTimeMs: repository.medianResolveTimeMs,
+        }}
+      />
 
       {/* Recent Scans & Most Triggered Policies */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

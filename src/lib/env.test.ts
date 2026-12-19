@@ -543,10 +543,9 @@ describe("environment validation (src/lib/env.ts)", () => {
       expect(missingInExample).toEqual([]);
       expect(unknownInExample).toEqual([]);
 
-      const docsContent = fs.readFileSync(
-        path.join(repoRoot, "docs/environment-variables.md"),
-        "utf8",
-      );
+      const docsContent = fs
+        .readFileSync(path.join(repoRoot, "docs/environment-variables.md"), "utf8")
+        .replace(/\r\n/g, "\n");
       expect(docsContent).toBe(generateEnvDocsMarkdown());
     });
   });

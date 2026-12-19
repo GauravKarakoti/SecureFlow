@@ -83,10 +83,13 @@ export const DEFAULT_MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
  * Read a configured body cap such as `WEBHOOK_MAX_BYTES`, falling back to the
  * default for anything that is not a positive integer.
  */
-export function resolveMaxWebhookBodyBytes(raw: string | undefined): number {
-  if (raw === undefined || raw.trim() === "") return DEFAULT_MAX_WEBHOOK_BODY_BYTES;
+export function resolveMaxWebhookBodyBytes(
+  raw: string | undefined,
+  defaultBytes: number = DEFAULT_MAX_WEBHOOK_BODY_BYTES,
+): number {
+  if (raw === undefined || raw.trim() === "") return defaultBytes;
   const parsed = Number(raw.trim());
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_WEBHOOK_BODY_BYTES;
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : defaultBytes;
 }
 
 const PAYLOAD_TOO_LARGE = {

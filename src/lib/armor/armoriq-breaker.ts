@@ -19,8 +19,10 @@ import {
   isTimeoutError,
 } from "@/ai/resilience";
 
+import { ARMORIQ_BREAKER_KEY, isArmorIQBreakerOpen } from "@/ai/breaker-registry";
+
 /** Registry key for the shared ArmorIQ breaker. */
-export const ARMORIQ_BREAKER_KEY = "armoriq:control-plane";
+export { ARMORIQ_BREAKER_KEY, isArmorIQBreakerOpen };
 
 const DEFAULT_FAILURE_THRESHOLD = 3;
 const DEFAULT_RESET_TIMEOUT_MS = 30_000;

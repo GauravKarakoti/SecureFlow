@@ -70,14 +70,25 @@ export const cliScanResponseSchema = z.object({
 
 export type CliScanResponse = z.infer<typeof cliScanResponseSchema>;
 
+export const SECUREFLOW_JSON_SCHEMA_ID = "https://secure-flow-six.vercel.app/schema.json";
+
 export const GATE_LEVEL_VALUES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"] as const;
 export type GateLevel = (typeof GATE_LEVEL_VALUES)[number];
 
-export const gateLevelSchema = z.enum(["CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"]);
+export const gateLevelSchema = z
+  .enum(["CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"])
+  .meta({ id: "GateLevel", description: "Severity gate level threshold." });
+
+export const confidenceThresholdSchema = z
+  .enum(["HIGH", "MEDIUM", "LOW"])
+  .describe("Minimum finding confidence threshold.");
 
 export const gateOverrideSchema = z
   .object({
-    type: z.string().min(1, "Override must have a non-empty string 'type'"),
+    type: z
+      .string()
+      .min(1, "Override must have a non-empty string 'type'")
+      .describe("Vulnerability type or category name to override (e.g. 'SECRET')."),
     blockOn: gateLevelSchema.optional(),
     blockAt: gateLevelSchema.optional(),
     reviewOn: gateLevelSchema.optional(),
@@ -89,7 +100,10 @@ export type GateOverrideConfig = z.infer<typeof gateOverrideSchema>;
 
 export const gatePathRuleSchema = z
   .object({
-    glob: z.string().min(1, "Path rule must have a non-empty string 'glob'"),
+    glob: z
+      .string()
+      .min(1, "Path rule must have a non-empty string 'glob'")
+      .describe("Glob pattern matching repository paths (e.g. 'infra/**', 'tests/**')."),
     blockOn: gateLevelSchema.optional(),
     blockAt: gateLevelSchema.optional(),
     reviewOn: gateLevelSchema.optional(),
@@ -103,13 +117,79 @@ export const policyScopeRuleSchema = z
   .object({
     paths: z
       .array(z.string().min(1, "Path glob cannot be empty"))
-      .min(1, "policyScopes entry must have at least one path"),
-    enable: z.array(z.string()).optional(),
-    disable: z.array(z.string()).optional(),
+      .min(1, "policyScopes entry must have at least one path")
+      .describe("Glob patterns specifying which files or directories this policy rule applies to."),
+    enable: z.array(z.string()).optional().describe("Policy names to enable for matched paths."),
+    disable: z.array(z.string()).optional().describe("Policy names to disable for matched paths."),
+  })
+  .strict()
+  .meta({
+    id: "PolicyScopeRule",
+    description: "Path-scoped policy rule enabling or disabling specific policies.",
+  });
+
+export type PolicyScopeConfig = z.infer<typeof policyScopeRuleSchema>;
+
+export const ignoreSettingsSchema = z
+  .object({
+    includeDefaults: z
+      .boolean()
+      .optional()
+      .describe("Whether to apply built-in default ignore patterns (default: true)."),
+    forceInclude: z
+      .array(z.string().min(1))
+      .optional()
+      .describe("Glob patterns to force-include in scanning, overriding default ignores."),
   })
   .strict();
 
-export type PolicyScopeConfig = z.infer<typeof policyScopeRuleSchema>;
+export const scannerSettingsSchema = z
+  .object({
+    timeoutBudget: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("Total scan time budget in seconds before stopping with partial results."),
+    timeoutBudgetSeconds: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("Alias for timeoutBudget in seconds."),
+    requestTimeout: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("Per-request LLM timeout in seconds."),
+    requestTimeoutSeconds: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("Alias for requestTimeout in seconds."),
+    contextLines: z
+      .number()
+      .int()
+      .min(0)
+      .max(20)
+      .optional()
+      .describe("Number of surrounding context lines sent around diff hunks (0-20)."),
+    verifyCritical: z
+      .boolean()
+      .optional()
+      .describe("Enable second-pass LLM verification on CRITICAL findings."),
+    verifyCriticalFindings: z.boolean().optional().describe("Alias for verifyCritical."),
+    maxVerificationCalls: z
+      .number()
+      .int()
+      .min(1)
+      .max(20)
+      .optional()
+      .describe("Maximum number of verification calls per scan (1-20)."),
+  })
+  .strict();
 
 export const gateConfigSchema = z
   .object({
@@ -120,6 +200,44 @@ export const gateConfigSchema = z
     overrides: z.array(gateOverrideSchema).optional(),
     paths: z.array(gatePathRuleSchema).optional(),
     policyScopes: z.array(policyScopeRuleSchema).optional(),
+    includeDefaults: z
+      .boolean()
+      .optional()
+      .describe("Whether to apply built-in default ignore patterns (default: true)."),
+    forceInclude: z
+      .array(z.string().min(1))
+      .optional()
+      .describe("Glob patterns to force-include in scanning, overriding default ignores."),
+    timeoutBudget: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("Total scan time budget in seconds before partial completion."),
+    timeoutBudgetSeconds: z.number().int().min(1).optional(),
+    requestTimeout: z.number().int().min(1).optional(),
+    requestTimeoutSeconds: z.number().int().min(1).optional(),
+    skipDrafts: z
+      .boolean()
+      .optional()
+      .describe("Skip security scans on draft pull requests until ready_for_review."),
+    skipAuthors: z
+      .array(z.string().min(1))
+      .optional()
+      .describe("PR author logins or wildcard patterns (e.g. 'dependabot[bot]') to skip."),
+    skipLabelEnabled: z.boolean().optional(),
+    skipLabels: z.array(z.string().min(1)).optional(),
+    skipLabel: z.string().min(1).optional(),
+    contextLines: z.number().int().min(0).max(20).optional(),
+    minCommentConfidence: confidenceThresholdSchema.optional(),
+    minConfidence: confidenceThresholdSchema.optional(),
+    filterBlocking: z.boolean().optional(),
+    verifyCritical: z.boolean().optional(),
+    verifyCriticalFindings: z.boolean().optional(),
+    maxVerificationCalls: z.number().int().min(1).max(20).optional(),
+    postMergeScan: z.boolean().optional(),
+    presets: z.union([z.array(z.string().min(1)), z.record(z.string(), z.boolean())]).optional(),
+    commentOnClean: z.boolean().optional(),
   })
   .strict();
 
@@ -133,7 +251,7 @@ export const customRuleContractSchema = z
     globs: z.union([z.string().min(1), z.array(z.string().min(1))]).optional(),
     fileGlobs: z.union([z.string().min(1), z.array(z.string().min(1))]).optional(),
     paths: z.union([z.string().min(1), z.array(z.string().min(1))]).optional(),
-    severity: z.string().min(1),
+    severity: z.enum(["CRITICAL", "HIGH", "MEDIUM", "LOW"]),
     message: z.string().min(1, "Rule must have a non-empty string 'message'"),
     description: z.string().min(1).optional(),
     flags: z.string().optional(),
@@ -148,22 +266,85 @@ export const customRuleContractSchema = z
       .optional(),
     guidance: z.string().trim().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .meta({
+    id: "CustomRule",
+    description: "Custom project-specific regex rule evaluated against file contents.",
+  });
 
 export type CustomRuleContractSchema = z.infer<typeof customRuleContractSchema>;
 
 export const secureFlowConfigSchema = z
   .object({
-    $schema: z.string().optional(),
-    $comment: z.string().optional(),
-    gate: gateConfigSchema.optional(),
-    policyScopes: z.array(policyScopeRuleSchema).optional(),
-    rules: z.array(customRuleContractSchema).optional(),
-    customRules: z.array(customRuleContractSchema).optional(),
+    $schema: z
+      .string()
+      .optional()
+      .describe("URI of the JSON Schema for validation and editor autocompletion."),
+    $comment: z
+      .string()
+      .optional()
+      .describe("Optional comment or documentation explaining this configuration."),
+    gate: gateConfigSchema
+      .optional()
+      .describe("Security gate thresholds, path rules, and overrides for PR scans."),
+    policyScopes: z
+      .array(policyScopeRuleSchema)
+      .optional()
+      .describe("Path-scoped policy rules enabling or disabling checks for specific directories."),
+    rules: z
+      .array(customRuleContractSchema)
+      .optional()
+      .describe("Custom project-specific regex security rules."),
+    customRules: z.array(customRuleContractSchema).optional().describe("Alias for rules."),
+    ignore: ignoreSettingsSchema.optional().describe("Ignore settings and overrides."),
+    scanner: scannerSettingsSchema.optional().describe("Scanner timeout and context settings."),
+    includeDefaults: z.boolean().optional(),
+    forceInclude: z.array(z.string().min(1)).optional(),
+    timeoutBudget: z.number().int().min(1).optional(),
+    timeoutBudgetSeconds: z.number().int().min(1).optional(),
+    requestTimeout: z.number().int().min(1).optional(),
+    requestTimeoutSeconds: z.number().int().min(1).optional(),
+    skipDrafts: z.boolean().optional(),
+    skipAuthors: z.array(z.string().min(1)).optional(),
+    skipLabelEnabled: z.boolean().optional(),
+    skipLabels: z.array(z.string().min(1)).optional(),
+    skipLabel: z.string().min(1).optional(),
+    contextLines: z.number().int().min(0).max(20).optional(),
+    minCommentConfidence: confidenceThresholdSchema.optional(),
+    minConfidence: confidenceThresholdSchema.optional(),
+    filterBlocking: z.boolean().optional(),
+    verifyCritical: z.boolean().optional(),
+    verifyCriticalFindings: z.boolean().optional(),
+    maxVerificationCalls: z.number().int().min(1).max(20).optional(),
+    postMergeScan: z.boolean().optional(),
+    presets: z.union([z.array(z.string().min(1)), z.record(z.string(), z.boolean())]).optional(),
+    commentOnClean: z.boolean().optional(),
   })
   .strict();
 
 export type SecureFlowConfigSchema = z.infer<typeof secureFlowConfigSchema>;
+
+/**
+ * Generates the Draft-07 JSON Schema for `.secureflow.json` directly from
+ * `secureFlowConfigSchema` so editor validation and runtime validation stay in sync (#2722).
+ */
+export function generateSecureFlowJsonSchema(): Record<string, unknown> {
+  const raw = z.toJSONSchema(secureFlowConfigSchema, {
+    target: "draft-07",
+    unrepresentable: "any",
+  }) as Record<string, unknown>;
+  const { $schema: draftSchema, ...rest } = raw;
+
+  return {
+    $schema:
+      typeof draftSchema === "string" ? draftSchema : "http://json-schema.org/draft-07/schema#",
+    $id: SECUREFLOW_JSON_SCHEMA_ID,
+    title: "SecureFlow Configuration Schema",
+    description:
+      "JSON Schema for SecureFlow configuration file (.secureflow.json) controlling security gate thresholds, path-specific rules, timeouts, and monorepo policy scopes.",
+    ...rest,
+  };
+}
 
 export interface ValidationError {
   file: string;
@@ -709,14 +890,7 @@ export function validateSecureFlowJson(
     return errors;
   }
 
-  const allowedRootKeys = new Set([
-    "$schema",
-    "$comment",
-    "gate",
-    "policyScopes",
-    "rules",
-    "customRules",
-  ]);
+  const allowedRootKeys = new Set(Object.keys(secureFlowConfigSchema.shape));
 
   for (const prop of root.properties) {
     if (!allowedRootKeys.has(prop.key)) {
@@ -724,7 +898,7 @@ export function validateSecureFlowJson(
         file: filePath,
         line: prop.keyLine,
         column: prop.keyColumn,
-        message: `Unknown key "${prop.key}" at root level. Allowed keys: gate, policyScopes, rules, customRules, $schema, $comment`,
+        message: `Unknown key "${prop.key}" at root level. Allowed keys: gate, policyScopes, rules, customRules, commentOnClean, $schema, $comment`,
         code: "UNKNOWN_KEY",
       });
       continue;
@@ -736,6 +910,14 @@ export function validateSecureFlowJson(
       validatePolicyScopesNode(prop.valueNode, filePath, "policyScopes", errors);
     } else if (prop.key === "rules" || prop.key === "customRules") {
       validateRulesNode(prop.valueNode, filePath, errors);
+    } else if (prop.key === "commentOnClean" && prop.valueNode.type !== "boolean") {
+      errors.push({
+        file: filePath,
+        line: prop.valueNode.line,
+        column: prop.valueNode.column,
+        message: `'commentOnClean' must be a boolean`,
+        code: "INVALID_TYPE",
+      });
     }
   }
 
@@ -758,21 +940,7 @@ function validateRulesNode(
     return;
   }
 
-  const allowedRuleKeys = new Set([
-    "id",
-    "pattern",
-    "regex",
-    "globs",
-    "fileGlobs",
-    "paths",
-    "severity",
-    "message",
-    "description",
-    "flags",
-    "timeoutMs",
-    "helpUrl",
-    "guidance",
-  ]);
+  const allowedRuleKeys = new Set(Object.keys(customRuleContractSchema.shape));
 
   const seenIds = new Set<string>();
 
@@ -1025,15 +1193,7 @@ function validateGateNode(
     return;
   }
 
-  const allowedGateKeys = new Set([
-    "blockOn",
-    "blockAt",
-    "reviewOn",
-    "reviewAt",
-    "overrides",
-    "paths",
-    "policyScopes",
-  ]);
+  const allowedGateKeys = new Set(Object.keys(gateConfigSchema.shape));
 
   for (const prop of gateNode.properties) {
     if (!allowedGateKeys.has(prop.key)) {
@@ -1041,7 +1201,7 @@ function validateGateNode(
         file: filePath,
         line: prop.keyLine,
         column: prop.keyColumn,
-        message: `Unknown key "${prop.key}" in "gate". Allowed keys: blockOn, reviewOn, overrides, paths, policyScopes`,
+        message: `Unknown key "${prop.key}" in "gate". Allowed keys: blockOn, reviewOn, overrides, paths, policyScopes, commentOnClean`,
         code: "UNKNOWN_KEY",
       });
       continue;
@@ -1060,6 +1220,14 @@ function validateGateNode(
       validatePathsNode(prop.valueNode, filePath, errors);
     } else if (prop.key === "policyScopes") {
       validatePolicyScopesNode(prop.valueNode, filePath, "gate.policyScopes", errors);
+    } else if (prop.key === "commentOnClean" && prop.valueNode.type !== "boolean") {
+      errors.push({
+        file: filePath,
+        line: prop.valueNode.line,
+        column: prop.valueNode.column,
+        message: `'gate.commentOnClean' must be a boolean`,
+        code: "INVALID_TYPE",
+      });
     }
   }
 }
@@ -1080,7 +1248,7 @@ function validateOverridesNode(
     return;
   }
 
-  const allowedOverrideKeys = new Set(["type", "blockOn", "blockAt", "reviewOn", "reviewAt"]);
+  const allowedOverrideKeys = new Set(Object.keys(gateOverrideSchema.shape));
 
   node.items.forEach((item, index) => {
     if (item.type !== "object" || !item.properties) {

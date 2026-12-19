@@ -35,10 +35,12 @@ if (unknownInExample.length > 0) {
 
 if (!fs.existsSync(docsPath)) {
   hasFailure = true;
-  console.error(`Missing generated docs file: ${path.relative(rootDir, docsPath)}. Run: npm run env:docs`);
+  console.error(
+    `Missing generated docs file: ${path.relative(rootDir, docsPath)}. Run: npm run env:docs`,
+  );
 } else {
-  const actualDocs = fs.readFileSync(docsPath, "utf8");
-  if (actualDocs !== expectedDocs) {
+  const actualDocs = fs.readFileSync(docsPath, "utf8").replace(/\r\n/g, "\n");
+  if (actualDocs !== expectedDocs.replace(/\r\n/g, "\n")) {
     hasFailure = true;
     console.error(
       `${path.relative(rootDir, docsPath)} is out of date with envSchema. Run: npm run env:docs`,
@@ -51,4 +53,3 @@ if (hasFailure) {
 }
 
 console.log("✅ .env.example and docs/environment-variables.md match envSchema.");
-

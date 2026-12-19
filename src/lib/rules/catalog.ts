@@ -1,0 +1,1566 @@
+import type { Severity } from "@/lib/severity";
+import { CORS_COOKIE_RULE_IDS } from "./cors-cookie-rules";
+import { DEFAULT_CREDENTIAL_RULE_IDS } from "./default-credential-rules";
+import { DEPENDENCY_RULES, DEPENDENCY_RULE_IDS } from "./dependency-rules";
+import { ERROR_STACK_DEBUG_RULE_IDS } from "./error-stack-debug-rules";
+import { IAC_RULES, IAC_RULE_IDS } from "./iac-rules";
+import { JWT_RULE_IDS } from "./jwt-rules";
+import { LICENSE_RULE_IDS } from "./license-rules";
+import { OBFUSCATION_RULE_IDS } from "./obfuscation-rules";
+import { OPEN_REDIRECT_RULE_IDS } from "./open-redirect-rules";
+import { OUTBOUND_RULE_IDS } from "./outbound-rules";
+import { PATH_TRAVERSAL_RULE_IDS } from "./path-traversal-rules";
+import { PATTERN_RULES, PATTERN_RULE_IDS } from "./pattern-rules";
+import { PROTOTYPE_POLLUTION_RULE_IDS } from "./prototype-pollution-rules";
+import { REDOS_RULE_IDS } from "./redos-rules";
+import { SENSITIVE_FILE_RULE_IDS } from "./sensitive-file-rules";
+import { SSRF_RULE_IDS } from "./ssrf-rules";
+import { UNICODE_RULE_IDS } from "./unicode-rules";
+import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
+import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
+
+export type RuleCatalogCategory =
+  | "Injection & Web Sinks"
+  | "Authentication, CORS & Cookies"
+  | "Cryptography & Secrets"
+  | "Error Handling & Debug Exposure"
+  | "Dangerous Language Patterns"
+  | "Supply Chain & Dependencies"
+  | "Obfuscation, Outbound & Unicode"
+  | "Infrastructure-as-Code (IaC)"
+  | "GitHub Actions Workflows";
+
+export interface RuleFixtureExample {
+  /** Workspace-relative path to the fixture file or inline test fixture source. */
+  fixturePath: string;
+  /** Fenced code language identifier in generated Markdown. */
+  language: string;
+  /** Inline snippet when the rule's fixtures live inside its `.test.ts` file rather than `src/lib/rules/fixtures/`. */
+  inlineCode?: string;
+}
+
+export interface DeterministicRuleCatalogEntry {
+  id: string;
+  name: string;
+  category: RuleCatalogCategory;
+  cwe: string;
+  severity: Severity;
+  languages: readonly string[];
+  description: string;
+  /** Exact `.secureflow.json` configuration key or `disabledRules` value to disable this rule or family. */
+  disableKey: string;
+  /** Family-level `.secureflow.json` boolean flag, when supported. */
+  familyFlag?: string;
+  vulnerableExample: RuleFixtureExample;
+  safeExample: RuleFixtureExample;
+}
+
+/**
+ * Authoritative metadata catalog of every deterministic rule implemented under
+ * `src/lib/rules/`, used by `scripts/generate-rules-docs.ts` to generate `docs/rules.md`.
+ */
+export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[] = [
+  // ── Injection & Web Sinks ───────────────────────────────────────────────────
+  {
+    id: SSRF_RULE_IDS.SSRF,
+    name: "Server-Side Request Forgery (SSRF)",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-918",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript", "Python (Flask, Django, FastAPI)"],
+    description:
+      "Detects outbound HTTP requests (fetch, axios, requests, httpx, urllib) targeting unvalidated request parameters or cloud metadata endpoints.",
+    disableKey: `disabledRules: ["${SSRF_RULE_IDS.SSRF}"]`,
+    familyFlag: "ssrfRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/ssrf-javascript.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/ssrf-javascript.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: OPEN_REDIRECT_RULE_IDS.OPEN_REDIRECT,
+    name: "Unvalidated Open Redirect",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-601",
+    severity: "MEDIUM",
+    languages: ["JavaScript", "TypeScript (Express)", "Python (Flask, Django, FastAPI)"],
+    description:
+      "Flags HTTP redirect responses whose target URL is derived from unvalidated query/body parameters without host or route allowlist validation.",
+    disableKey: `disabledRules: ["${OPEN_REDIRECT_RULE_IDS.OPEN_REDIRECT}"]`,
+    familyFlag: "openRedirectRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/open-redirect-express.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/open-redirect-express.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: PATH_TRAVERSAL_RULE_IDS.PATH_TRAVERSAL,
+    name: "Path Traversal in Filesystem Sinks",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-22",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript (Node.js)", "Python"],
+    description:
+      "Detects file reads, writes, or downloads passing user-controlled paths without canonicalization and root-directory prefix containment checks.",
+    disableKey: `disabledRules: ["${PATH_TRAVERSAL_RULE_IDS.PATH_TRAVERSAL}"]`,
+    familyFlag: "pathTraversalRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/path-traversal-node.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/path-traversal-node.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: PATH_TRAVERSAL_RULE_IDS.ZIP_SLIP,
+    name: "Zip Slip / Unsafe Archive Extraction",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-22",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript (Node.js)", "Python"],
+    description:
+      "Flags archive extraction calls (adm-zip, tar, zipfile, tarfile.extractall) that extract entries without validating destination path containment.",
+    disableKey: `disabledRules: ["${PATH_TRAVERSAL_RULE_IDS.ZIP_SLIP}"]`,
+    familyFlag: "pathTraversalRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/path-traversal-python.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/path-traversal-python.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: PROTOTYPE_POLLUTION_RULE_IDS.DIRECT_PROTO_SINK,
+    name: "Direct Prototype Property Mutation",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-1321",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript"],
+    description:
+      "Detects direct assignments to __proto__, constructor.prototype, or Object.prototype bracket keys.",
+    disableKey: `disabledRules: ["${PROTOTYPE_POLLUTION_RULE_IDS.DIRECT_PROTO_SINK}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/prototype-pollution-rules.test.ts",
+      language: "ts",
+      inlineCode: `obj["__proto__"]["isAdmin"] = true;`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/prototype-pollution-rules.test.ts",
+      language: "ts",
+      inlineCode: `const store = new Map<string, boolean>();\nstore.set("isAdmin", true);`,
+    },
+  },
+  {
+    id: PROTOTYPE_POLLUTION_RULE_IDS.UNGUARDED_DYNAMIC_ASSIGN,
+    name: "Unguarded Dynamic Object Merge",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-1321",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript"],
+    description:
+      "Detects unguarded dynamic key copy (target[key] = source[key]) without Object.hasOwn or __proto__ key filtering.",
+    disableKey: `disabledRules: ["${PROTOTYPE_POLLUTION_RULE_IDS.UNGUARDED_DYNAMIC_ASSIGN}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/prototype-pollution-rules.test.ts",
+      language: "ts",
+      inlineCode: `for (const key in input) {\n  target[key] = input[key];\n}`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/prototype-pollution-rules.test.ts",
+      language: "ts",
+      inlineCode: `for (const key of Object.keys(input)) {\n  if (key === "__proto__" || !Object.hasOwn(input, key)) continue;\n  target[key] = input[key];\n}`,
+    },
+  },
+  {
+    id: PROTOTYPE_POLLUTION_RULE_IDS.UNSAFE_OBJECT_ASSIGN,
+    name: "Unsafe Object.assign From Request Input",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-1321",
+    severity: "MEDIUM",
+    languages: ["JavaScript", "TypeScript"],
+    description:
+      "Flags Object.assign() calls directly merging req.body, req.query, or unvalidated user objects into shared targets.",
+    disableKey: `disabledRules: ["${PROTOTYPE_POLLUTION_RULE_IDS.UNSAFE_OBJECT_ASSIGN}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/prototype-pollution-rules.test.ts",
+      language: "ts",
+      inlineCode: `Object.assign(settings, req.body);`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/prototype-pollution-rules.test.ts",
+      language: "ts",
+      inlineCode: `const { theme, timezone } = settingsSchema.parse(req.body);\nObject.assign(settings, { theme, timezone });`,
+    },
+  },
+  {
+    id: REDOS_RULE_IDS.REDOS,
+    name: "Catastrophic Backtracking Regular Expression (ReDoS)",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-1333",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects nested quantifiers and ambiguous alternation inside regular expression literals, RegExp constructors, and re.compile calls.",
+    disableKey: `disabledRules: ["${REDOS_RULE_IDS.REDOS}"]`,
+    familyFlag: "redosRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/redos-js.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/redos-js.safe.ts",
+      language: "ts",
+    },
+  },
+
+  // ── Authentication, CORS & Cookies ──────────────────────────────────────────
+  {
+    id: CORS_COOKIE_RULE_IDS.CORS_WILDCARD_CREDENTIALS,
+    name: "Wildcard CORS Origin With Credentials",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-942",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript (Express)", "Python (Flask, Django, FastAPI)"],
+    description:
+      "Flags CORS middleware combining wildcard/permissive origin ('*' or true) with credentials: true / supports_credentials=True.",
+    disableKey: `disabledRules: ["${CORS_COOKIE_RULE_IDS.CORS_WILDCARD_CREDENTIALS}"]`,
+    familyFlag: "corsCookieRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-express.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-express.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: CORS_COOKIE_RULE_IDS.CORS_ORIGIN_REFLECTION,
+    name: "Unvalidated CORS Origin Reflection",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-942",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript (Express)", "Python (Flask, Django, FastAPI)"],
+    description:
+      "Detects Access-Control-Allow-Origin headers or CORS origin callbacks that dynamically reflect incoming Origin headers without an allowlist check.",
+    disableKey: `disabledRules: ["${CORS_COOKIE_RULE_IDS.CORS_ORIGIN_REFLECTION}"]`,
+    familyFlag: "corsCookieRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-flask.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-flask.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY,
+    name: "Session Cookie Missing HttpOnly Flag",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-1004",
+    severity: "MEDIUM",
+    languages: ["JavaScript", "TypeScript (Express)", "Python (Flask, Django, FastAPI)"],
+    description:
+      "Detects session/auth cookies explicitly setting httpOnly: false or omitting HttpOnly protection, exposing tokens to XSS reads.",
+    disableKey: `disabledRules: ["${CORS_COOKIE_RULE_IDS.COOKIE_MISSING_HTTPONLY}"]`,
+    familyFlag: "corsCookieRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-fastapi.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-fastapi.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE,
+    name: "Session Cookie Missing Secure Flag",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-614",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript (Express)", "Python (Flask, Django, FastAPI)"],
+    description:
+      "Flags cookies or Django SESSION_COOKIE_SECURE/CSRF_COOKIE_SECURE settings configured with secure: false or omitting TLS transport protection.",
+    disableKey: `disabledRules: ["${CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SECURE}"]`,
+    familyFlag: "corsCookieRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-django.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-django.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE,
+    name: "Session Cookie Weak or Missing SameSite Attribute",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-1275",
+    severity: "MEDIUM",
+    languages: ["JavaScript", "TypeScript (Express)", "Python (Flask, Django, FastAPI)"],
+    description:
+      "Flags session cookies omitting SameSite or using SameSite=None without strict CSRF/Secure hardening.",
+    disableKey: `disabledRules: ["${CORS_COOKIE_RULE_IDS.COOKIE_MISSING_SAMESITE}"]`,
+    familyFlag: "corsCookieRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-dev.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cors-cookie-express.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: JWT_RULE_IDS.MISSING_VERIFICATION,
+    name: "JWT Decoded Without Signature Verification",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-347",
+    severity: "CRITICAL",
+    languages: ["JavaScript", "TypeScript (jsonwebtoken)", "Python (PyJWT)"],
+    description:
+      "Detects jwt.decode() usage or jwt.verify/decode calls with verify_signature=False or ignoreExpiration=True.",
+    disableKey: `disabledRules: ["${JWT_RULE_IDS.MISSING_VERIFICATION}"]`,
+    familyFlag: "jwtRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: JWT_RULE_IDS.NONE_ALGORITHM,
+    name: "JWT Allows Unsigned 'none' Algorithm",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-327",
+    severity: "CRITICAL",
+    languages: ["JavaScript", "TypeScript (jsonwebtoken)", "Python (PyJWT)"],
+    description:
+      "Blocks JWT verification or signing calls permitting algorithm 'none' (algorithm downgrade / signature bypass).",
+    disableKey: `disabledRules: ["${JWT_RULE_IDS.NONE_ALGORITHM}"]`,
+    familyFlag: "jwtRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/jwt-pyjwt.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/jwt-pyjwt.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: JWT_RULE_IDS.WEAK_LITERAL_SECRET,
+    name: "JWT Signed With Hardcoded Literal Secret",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["JavaScript", "TypeScript (jsonwebtoken)", "Python (PyJWT)"],
+    description:
+      "Flags jwt.sign/encode/verify calls passing hardcoded string literal secrets instead of environment or KMS keys.",
+    disableKey: `disabledRules: ["${JWT_RULE_IDS.WEAK_LITERAL_SECRET}"]`,
+    familyFlag: "jwtRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: JWT_RULE_IDS.EXCESSIVE_EXPIRY,
+    name: "JWT Missing or Excessive Expiration Lifetime",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-613",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript (jsonwebtoken)", "Python (PyJWT)"],
+    description:
+      "Detects jwt.sign/encode tokens issued without an expiration or with lifetimes exceeding jwtMaxExpirySeconds.",
+    disableKey: `disabledRules: ["${JWT_RULE_IDS.EXCESSIVE_EXPIRY}"]`,
+    familyFlag: "jwtRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts",
+      language: "ts",
+    },
+  },
+
+  // ── Cryptography & Secrets ──────────────────────────────────────────────────
+  {
+    id: WEAK_CRYPTO_RULE_IDS.WEAK_HASH,
+    name: "Weak Hash Function (MD5 / SHA-1) in Security Context",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-328",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript", "Python"],
+    description:
+      "Flags MD5 or SHA-1 hashes used for passwords, tokens, API keys, or cryptographic signatures.",
+    disableKey: `disabledRules: ["${WEAK_CRYPTO_RULE_IDS.WEAK_HASH}"]`,
+    familyFlag: "weakCryptoRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-js.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: WEAK_CRYPTO_RULE_IDS.WEAK_CIPHER_OR_ECB,
+    name: "Broken Cipher or ECB Mode (DES / 3DES / RC4)",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-327",
+    severity: "CRITICAL",
+    languages: ["JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects DES, 3DES, RC4, deprecated crypto.createCipher(), or AES-ECB modes that leak plaintext patterns.",
+    disableKey: `disabledRules: ["${WEAK_CRYPTO_RULE_IDS.WEAK_CIPHER_OR_ECB}"]`,
+    familyFlag: "weakCryptoRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-python.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-python.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: WEAK_CRYPTO_RULE_IDS.STATIC_IV,
+    name: "Static or Zero-Filled Encryption IV / Nonce",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-329",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects hardcoded literal or zero-filled initialization vectors (IVs) or nonces passed to symmetric encryption routines.",
+    disableKey: `disabledRules: ["${WEAK_CRYPTO_RULE_IDS.STATIC_IV}"]`,
+    familyFlag: "weakCryptoRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-js.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: WEAK_CRYPTO_RULE_IDS.INSECURE_RANDOM,
+    name: "Non-Cryptographic PRNG for Tokens or Secrets",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-338",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript", "Python"],
+    description:
+      "Flags Math.random() or Python random.* in token, session, OTP, password, or secret generation contexts.",
+    disableKey: `disabledRules: ["${WEAK_CRYPTO_RULE_IDS.INSECURE_RANDOM}"]`,
+    familyFlag: "weakCryptoRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-python.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-python.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: WEAK_CRYPTO_RULE_IDS.WEAK_RSA_KEY,
+    name: "Insufficient RSA Key Size (< 2048 bits)",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-326",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript", "Python"],
+    description: "Detects RSA key generation using modulus lengths below 2048 bits.",
+    disableKey: `disabledRules: ["${WEAK_CRYPTO_RULE_IDS.WEAK_RSA_KEY}"]`,
+    familyFlag: "weakCryptoRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-js.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/weak-crypto-js.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: DEFAULT_CREDENTIAL_RULE_IDS.DEFAULT_CREDENTIAL_PAIR,
+    name: "Known Default Credential Pair",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Docker Compose", "YAML", "JSON", "Environment Configs", "SQL Seeds"],
+    description:
+      "Detects well-known default username/password pairs (such as admin/admin or postgres/postgres) committed outside example/test files.",
+    disableKey: `disabledRules: ["${DEFAULT_CREDENTIAL_RULE_IDS.DEFAULT_CREDENTIAL_PAIR}"]`,
+    familyFlag: "defaultCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/default-credential-rules.test.ts",
+      language: "yaml",
+      inlineCode: `services:\n  db:\n    environment:\n      POSTGRES_USER: admin\n      POSTGRES_PASSWORD: admin`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/default-credential-rules.test.ts",
+      language: "yaml",
+      inlineCode: `services:\n  db:\n    environment:\n      POSTGRES_USER: app_service\n      POSTGRES_PASSWORD: \${DB_PASSWORD}`,
+    },
+  },
+  {
+    id: DEFAULT_CREDENTIAL_RULE_IDS.WEAK_DEFAULT_PASSWORD,
+    name: "Weak or Placeholder Password Literal",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Docker Compose", "YAML", "JSON", "CI Workflows", "SQL Seeds"],
+    description:
+      "Detects weak hardcoded credential literals (e.g. changeme, password123, secret) in non-example configuration files.",
+    disableKey: `disabledRules: ["${DEFAULT_CREDENTIAL_RULE_IDS.WEAK_DEFAULT_PASSWORD}"]`,
+    familyFlag: "defaultCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/default-credential-rules.test.ts",
+      language: "json",
+      inlineCode: `{\n  "adminPassword": "changeme123"\n}`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/default-credential-rules.test.ts",
+      language: "ts",
+      inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
+    },
+  },
+  {
+    id: SENSITIVE_FILE_RULE_IDS.SENSITIVE_FILE_NAME,
+    name: "Committed Sensitive File Name or Key Material",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-200",
+    severity: "HIGH",
+    languages: ["All Repositories"],
+    description:
+      "Flags newly added private key files (.pem, .key, id_rsa), .env files, keystores, and database dumps committed outside example variants.",
+    disableKey: `disabledRules: ["${SENSITIVE_FILE_RULE_IDS.SENSITIVE_FILE_NAME}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/sensitive-file-rules.test.ts",
+      language: "text",
+      inlineCode: `+++ b/.env.production`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/sensitive-file-rules.test.ts",
+      language: "text",
+      inlineCode: `+++ b/.env.example`,
+    },
+  },
+
+  // ── Error Handling & Debug Exposure ─────────────────────────────────────────
+  {
+    id: ERROR_STACK_DEBUG_RULE_IDS.STACK_TRACE_EXPOSURE,
+    name: "Stack Trace Exposure in HTTP Response",
+    category: "Error Handling & Debug Exposure",
+    cwe: "CWE-209",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript (Express)", "Python (Flask, FastAPI)"],
+    description:
+      "Flags HTTP responses returning err.stack or traceback.format_exc() directly to API callers.",
+    disableKey: `disabledRules: ["${ERROR_STACK_DEBUG_RULE_IDS.STACK_TRACE_EXPOSURE}"]`,
+    familyFlag: "errorStackDebugRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/error-exposure-express.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/error-exposure-express.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: ERROR_STACK_DEBUG_RULE_IDS.EXCEPTION_OBJECT_EXPOSURE,
+    name: "Raw Exception Details Returned to Client",
+    category: "Error Handling & Debug Exposure",
+    cwe: "CWE-209",
+    severity: "MEDIUM",
+    languages: ["JavaScript", "TypeScript (Express)", "Python (Flask, FastAPI)"],
+    description:
+      "Flags HTTP responses serializing raw exception objects or str(exc) / err.message payloads directly to clients.",
+    disableKey: `disabledRules: ["${ERROR_STACK_DEBUG_RULE_IDS.EXCEPTION_OBJECT_EXPOSURE}"]`,
+    familyFlag: "errorStackDebugRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/error-exposure-fastapi.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/error-exposure-fastapi.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: ERROR_STACK_DEBUG_RULE_IDS.DATABASE_ERROR_EXPOSURE,
+    name: "Database / SQL Error Detail Exposure",
+    category: "Error Handling & Debug Exposure",
+    cwe: "CWE-209",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript (Express)", "Python (Flask, FastAPI)"],
+    description: "Detects raw SQL / ORM / database error messages returned in HTTP responses.",
+    disableKey: `disabledRules: ["${ERROR_STACK_DEBUG_RULE_IDS.DATABASE_ERROR_EXPOSURE}"]`,
+    familyFlag: "errorStackDebugRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/error-exposure-flask.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/error-exposure-flask.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: ERROR_STACK_DEBUG_RULE_IDS.PRODUCTION_DEBUG_MODE,
+    name: "Production Debug Mode Enabled",
+    category: "Error Handling & Debug Exposure",
+    cwe: "CWE-489",
+    severity: "HIGH",
+    languages: ["Python (Flask, Django, FastAPI)", "JavaScript", "TypeScript"],
+    description:
+      "Detects debug=True or DEBUG=True enabled in non-test application code or server entrypoints.",
+    disableKey: `disabledRules: ["${ERROR_STACK_DEBUG_RULE_IDS.PRODUCTION_DEBUG_MODE}"]`,
+    familyFlag: "errorStackDebugRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/error-exposure-flask.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/error-exposure-flask.safe.py",
+      language: "python",
+    },
+  },
+
+  // ── Dangerous Language Patterns ─────────────────────────────────────────────
+  {
+    id: PATTERN_RULE_IDS.PYTHON_TLS_VERIFY_DISABLED,
+    name: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_TLS_VERIFY_DISABLED].name,
+    category: "Dangerous Language Patterns",
+    cwe: "CWE-295",
+    severity: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_TLS_VERIFY_DISABLED].severity,
+    languages: ["Python"],
+    description: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_TLS_VERIFY_DISABLED].description,
+    disableKey: `disabledRules: ["${PATTERN_RULE_IDS.PYTHON_TLS_VERIFY_DISABLED}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-tls-verify.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-tls-verify.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: PATTERN_RULE_IDS.PYTHON_UNSAFE_YAML_LOAD,
+    name: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_UNSAFE_YAML_LOAD].name,
+    category: "Dangerous Language Patterns",
+    cwe: "CWE-502",
+    severity: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_UNSAFE_YAML_LOAD].severity,
+    languages: ["Python"],
+    description: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_UNSAFE_YAML_LOAD].description,
+    disableKey: `disabledRules: ["${PATTERN_RULE_IDS.PYTHON_UNSAFE_YAML_LOAD}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-yaml-load.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-yaml-load.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: PATTERN_RULE_IDS.PYTHON_UNSAFE_PICKLE,
+    name: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_UNSAFE_PICKLE].name,
+    category: "Dangerous Language Patterns",
+    cwe: "CWE-502",
+    severity: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_UNSAFE_PICKLE].severity,
+    languages: ["Python"],
+    description: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_UNSAFE_PICKLE].description,
+    disableKey: `disabledRules: ["${PATTERN_RULE_IDS.PYTHON_UNSAFE_PICKLE}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-pickle.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-pickle.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: PATTERN_RULE_IDS.PYTHON_DEBUG_ENABLED,
+    name: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_DEBUG_ENABLED].name,
+    category: "Dangerous Language Patterns",
+    cwe: "CWE-489",
+    severity: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_DEBUG_ENABLED].severity,
+    languages: ["Python"],
+    description: PATTERN_RULES[PATTERN_RULE_IDS.PYTHON_DEBUG_ENABLED].description,
+    disableKey: `disabledRules: ["${PATTERN_RULE_IDS.PYTHON_DEBUG_ENABLED}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-debug.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-debug.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: PATTERN_RULE_IDS.JS_TLS_REJECT_UNAUTHORIZED,
+    name: PATTERN_RULES[PATTERN_RULE_IDS.JS_TLS_REJECT_UNAUTHORIZED].name,
+    category: "Dangerous Language Patterns",
+    cwe: "CWE-295",
+    severity: PATTERN_RULES[PATTERN_RULE_IDS.JS_TLS_REJECT_UNAUTHORIZED].severity,
+    languages: ["JavaScript", "TypeScript"],
+    description: PATTERN_RULES[PATTERN_RULE_IDS.JS_TLS_REJECT_UNAUTHORIZED].description,
+    disableKey: `disabledRules: ["${PATTERN_RULE_IDS.JS_TLS_REJECT_UNAUTHORIZED}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-node-tls.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-node-tls.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: PATTERN_RULE_IDS.JS_EVAL_USAGE,
+    name: PATTERN_RULES[PATTERN_RULE_IDS.JS_EVAL_USAGE].name,
+    category: "Dangerous Language Patterns",
+    cwe: "CWE-95",
+    severity: PATTERN_RULES[PATTERN_RULE_IDS.JS_EVAL_USAGE].severity,
+    languages: ["JavaScript", "TypeScript"],
+    description: PATTERN_RULES[PATTERN_RULE_IDS.JS_EVAL_USAGE].description,
+    disableKey: `disabledRules: ["${PATTERN_RULE_IDS.JS_EVAL_USAGE}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-eval.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-eval.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: PATTERN_RULE_IDS.JS_DANGEROUS_INNER_HTML,
+    name: PATTERN_RULES[PATTERN_RULE_IDS.JS_DANGEROUS_INNER_HTML].name,
+    category: "Dangerous Language Patterns",
+    cwe: "CWE-79",
+    severity: PATTERN_RULES[PATTERN_RULE_IDS.JS_DANGEROUS_INNER_HTML].severity,
+    languages: ["JavaScript", "TypeScript"],
+    description: PATTERN_RULES[PATTERN_RULE_IDS.JS_DANGEROUS_INNER_HTML].description,
+    disableKey: `disabledRules: ["${PATTERN_RULE_IDS.JS_DANGEROUS_INNER_HTML}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-innerhtml.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-innerhtml.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: PATTERN_RULE_IDS.SHELL_CHMOD_777,
+    name: PATTERN_RULES[PATTERN_RULE_IDS.SHELL_CHMOD_777].name,
+    category: "Dangerous Language Patterns",
+    cwe: "CWE-732",
+    severity: PATTERN_RULES[PATTERN_RULE_IDS.SHELL_CHMOD_777].severity,
+    languages: ["Shell", "Bash"],
+    description: PATTERN_RULES[PATTERN_RULE_IDS.SHELL_CHMOD_777].description,
+    disableKey: `disabledRules: ["${PATTERN_RULE_IDS.SHELL_CHMOD_777}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-chmod.vulnerable.sh",
+      language: "bash",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-chmod.safe.sh",
+      language: "bash",
+    },
+  },
+  {
+    id: PATTERN_RULE_IDS.SHELL_CURL_PIPE_SH,
+    name: PATTERN_RULES[PATTERN_RULE_IDS.SHELL_CURL_PIPE_SH].name,
+    category: "Dangerous Language Patterns",
+    cwe: "CWE-494",
+    severity: PATTERN_RULES[PATTERN_RULE_IDS.SHELL_CURL_PIPE_SH].severity,
+    languages: ["Shell", "Bash"],
+    description: PATTERN_RULES[PATTERN_RULE_IDS.SHELL_CURL_PIPE_SH].description,
+    disableKey: `disabledRules: ["${PATTERN_RULE_IDS.SHELL_CURL_PIPE_SH}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-curl-pipe-sh.vulnerable.sh",
+      language: "bash",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/pattern-curl-pipe-sh.safe.sh",
+      language: "bash",
+    },
+  },
+
+  // ── Supply Chain & Dependencies ─────────────────────────────────────────────
+  {
+    id: DEPENDENCY_RULE_IDS.TYPOSQUAT,
+    name: DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.TYPOSQUAT].name,
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-1104",
+    severity: DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.TYPOSQUAT].severity,
+    languages: ["npm (package.json, lockfiles)", "Python (requirements.txt)"],
+    description: DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.TYPOSQUAT].description,
+    disableKey: `disabledRules: ["${DEPENDENCY_RULE_IDS.TYPOSQUAT}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/package-typosquat.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/package-legitimate.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: DEPENDENCY_RULE_IDS.GIT_OR_TARBALL,
+    name: DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.GIT_OR_TARBALL].name,
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-829",
+    severity: DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.GIT_OR_TARBALL].severity,
+    languages: ["npm (package.json, lockfiles)", "Python (requirements.txt)"],
+    description: DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.GIT_OR_TARBALL].description,
+    disableKey: `disabledRules: ["${DEPENDENCY_RULE_IDS.GIT_OR_TARBALL}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/requirements-git-tarball.vulnerable.txt",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/requirements-legitimate.safe.txt",
+      language: "text",
+    },
+  },
+  {
+    id: DEPENDENCY_RULE_IDS.LIFECYCLE_SCRIPT,
+    name: DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.LIFECYCLE_SCRIPT].name,
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-506",
+    severity: DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.LIFECYCLE_SCRIPT].severity,
+    languages: ["npm (package.json)"],
+    description: DEPENDENCY_RULES[DEPENDENCY_RULE_IDS.LIFECYCLE_SCRIPT].description,
+    disableKey: `disabledRules: ["${DEPENDENCY_RULE_IDS.LIFECYCLE_SCRIPT}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/package-scripts.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/package-scripts.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: LICENSE_RULE_IDS.DENIED_LICENSE,
+    name: "Denied Dependency SPDX License",
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-1104",
+    severity: "HIGH",
+    languages: [
+      "npm (package.json, lockfiles)",
+      "Python (requirements.txt, Pipfile.lock, poetry.lock)",
+    ],
+    description:
+      "Flags newly added dependencies whose resolved SPDX license matches the repository denyList or falls outside allowList.",
+    disableKey: `disabledRules: ["${LICENSE_RULE_IDS.DENIED_LICENSE}"]`,
+    familyFlag: "licenses.enabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/license-rules.test.ts",
+      language: "json",
+      inlineCode: `{\n  "dependencies": {\n    "readline-sync": "^1.4.10"\n  }\n}`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/package-legitimate.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: LICENSE_RULE_IDS.UNKNOWN_LICENSE,
+    name: "Unrecognized Dependency SPDX License",
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-1104",
+    severity: "LOW",
+    languages: [
+      "npm (package.json, lockfiles)",
+      "Python (requirements.txt, Pipfile.lock, poetry.lock)",
+    ],
+    description:
+      "Reports newly added dependencies whose SPDX license could not be resolved offline (configurable via licenses.reportUnknown).",
+    disableKey: `disabledRules: ["${LICENSE_RULE_IDS.UNKNOWN_LICENSE}"]`,
+    familyFlag: "licenses.reportUnknown: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/license-rules.test.ts",
+      language: "json",
+      inlineCode: `{\n  "dependencies": {\n    "obscure-internal-pkg": "^0.1.0"\n  }\n}`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/package-legitimate.safe.json",
+      language: "json",
+    },
+  },
+
+  // ── Obfuscation, Outbound & Unicode ─────────────────────────────────────────
+  {
+    id: OBFUSCATION_RULE_IDS.DECODE_AND_EXECUTE,
+    name: "Obfuscated Decode-and-Execute Call",
+    category: "Obfuscation, Outbound & Unicode",
+    cwe: "CWE-506",
+    severity: "HIGH",
+    languages: ["JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects eval(atob(...)), Function(...), exec(base64.b64decode(...)), and similar decode-and-execute chains.",
+    disableKey: `disabledRules: ["${OBFUSCATION_RULE_IDS.DECODE_AND_EXECUTE}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/obfuscation-rules.test.ts",
+      language: "ts",
+      inlineCode: `const payload = eval(atob("Y29uc29sZS5sb2coMSk="));`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/obfuscation-rules.test.ts",
+      language: "ts",
+      inlineCode: `const decoded = Buffer.from(encodedJson, "base64").toString("utf8");\nconst payload = JSON.parse(decoded);`,
+    },
+  },
+  {
+    id: OBFUSCATION_RULE_IDS.LONG_BASE64_BLOB,
+    name: "Long Contiguous Base64 Payload Blob",
+    category: "Obfuscation, Outbound & Unicode",
+    cwe: "CWE-506",
+    severity: "MEDIUM",
+    languages: ["All Source Files (excluding lockfiles & small data URIs)"],
+    description:
+      "Flags long contiguous Base64 blobs (>= 200 chars) embedded directly in added source lines.",
+    disableKey: `disabledRules: ["${OBFUSCATION_RULE_IDS.LONG_BASE64_BLOB}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/obfuscation-rules.test.ts",
+      language: "ts",
+      inlineCode: `const blob = "${"A".repeat(48)}..."; // >= 200 contiguous base64 chars`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/obfuscation-rules.test.ts",
+      language: "ts",
+      inlineCode: `const iconUri = "data:image/png;base64,iVBORw0KGgo=";`,
+    },
+  },
+  {
+    id: OBFUSCATION_RULE_IDS.LONG_HEX_BLOB,
+    name: "Long Contiguous Hexadecimal Payload Blob",
+    category: "Obfuscation, Outbound & Unicode",
+    cwe: "CWE-506",
+    severity: "MEDIUM",
+    languages: ["All Source Files (excluding lockfiles)"],
+    description:
+      "Flags long contiguous hexadecimal blobs (>= 200 chars) embedded in added code outside SHA digests and lockfiles.",
+    disableKey: `disabledRules: ["${OBFUSCATION_RULE_IDS.LONG_HEX_BLOB}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/obfuscation-rules.test.ts",
+      language: "ts",
+      inlineCode: `const shellcode = "${"4a".repeat(32)}..."; // >= 200 contiguous hex chars`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/obfuscation-rules.test.ts",
+      language: "ts",
+      inlineCode: `const sha256Digest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";`,
+    },
+  },
+  {
+    id: OUTBOUND_RULE_IDS.RAW_IP_ADDRESS,
+    name: "Hardcoded Public Raw IPv4 / IPv6 Destination",
+    category: "Obfuscation, Outbound & Unicode",
+    cwe: "CWE-200",
+    severity: "MEDIUM",
+    languages: ["All Source Files"],
+    description:
+      "Detects hardcoded non-RFC-1918 public IP addresses in added source lines outside allowlisted hosts.",
+    disableKey: `disabledRules: ["${OUTBOUND_RULE_IDS.RAW_IP_ADDRESS}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/outbound-rules.test.ts",
+      language: "ts",
+      inlineCode: `const endpoint = "http://198.51.100.1/beacon";`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/outbound-rules.test.ts",
+      language: "ts",
+      inlineCode: `const localRedis = "127.0.0.1";\nconst apiUrl = "https://api.example.com/health";`,
+    },
+  },
+  {
+    id: OUTBOUND_RULE_IDS.URL_SHORTENER,
+    name: "URL Shortener Domain Reference",
+    category: "Obfuscation, Outbound & Unicode",
+    cwe: "CWE-829",
+    severity: "MEDIUM",
+    languages: ["All Source Files"],
+    description:
+      "Flags newly added links to URL shortener services (bit.ly, tinyurl.com, t.co, etc.) that obscure destination hosts.",
+    disableKey: `disabledRules: ["${OUTBOUND_RULE_IDS.URL_SHORTENER}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/outbound-rules.test.ts",
+      language: "ts",
+      inlineCode: `const scriptUrl = "https://bit.ly/3example";`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/outbound-rules.test.ts",
+      language: "ts",
+      inlineCode: `const docsUrl = "https://docs.example.com/security";`,
+    },
+  },
+  {
+    id: OUTBOUND_RULE_IDS.PASTE_SITE,
+    name: "Paste / Ephemeral File-Sharing Host Reference",
+    category: "Obfuscation, Outbound & Unicode",
+    cwe: "CWE-829",
+    severity: "MEDIUM",
+    languages: ["All Source Files"],
+    description:
+      "Flags newly added references to paste and ephemeral file-sharing domains (pastebin.com, hastebin.com, file.io, transfer.sh).",
+    disableKey: `disabledRules: ["${OUTBOUND_RULE_IDS.PASTE_SITE}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/outbound-rules.test.ts",
+      language: "ts",
+      inlineCode: `await fetch("https://pastebin.com/raw/abc123");`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/outbound-rules.test.ts",
+      language: "ts",
+      inlineCode: `await fetch("https://api.github.com/zen");`,
+    },
+  },
+  {
+    id: UNICODE_RULE_IDS.BIDI_CONTROL,
+    name: "Bidirectional Unicode Override (Trojan Source)",
+    category: "Obfuscation, Outbound & Unicode",
+    cwe: "CWE-1007",
+    severity: "HIGH",
+    languages: ["All Source Files"],
+    description:
+      "Detects Unicode Bidi override and isolate characters (CVE-2021-42574) capable of reordering displayed source logic.",
+    disableKey: `disabledRules: ["${UNICODE_RULE_IDS.BIDI_CONTROL}"]`,
+    familyFlag: "unicodeRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/unicode-rules.test.ts",
+      language: "ts",
+      inlineCode: `const isAdmin = false; // \\u202E reversed comment`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/unicode-rules.test.ts",
+      language: "ts",
+      inlineCode: `const isAdmin = false; // plain ASCII comment`,
+    },
+  },
+  {
+    id: UNICODE_RULE_IDS.ZERO_WIDTH,
+    name: "Zero-Width / Invisible Unicode Characters",
+    category: "Obfuscation, Outbound & Unicode",
+    cwe: "CWE-1007",
+    severity: "HIGH",
+    languages: ["All Source Files"],
+    description:
+      "Detects zero-width spaces, joiners, and hidden formatting codepoints inside source code outside localization files.",
+    disableKey: `disabledRules: ["${UNICODE_RULE_IDS.ZERO_WIDTH}"]`,
+    familyFlag: "unicodeRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/unicode-rules.test.ts",
+      language: "ts",
+      inlineCode: `const user\\u200BRole = "guest";`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/unicode-rules.test.ts",
+      language: "ts",
+      inlineCode: `const userRole = "guest";`,
+    },
+  },
+  {
+    id: UNICODE_RULE_IDS.HOMOGLYPH_IDENTIFIER,
+    name: "Mixed-Script Homoglyph Identifier",
+    category: "Obfuscation, Outbound & Unicode",
+    cwe: "CWE-1007",
+    severity: "HIGH",
+    languages: ["All Source Files (excluding i18n/docs)"],
+    description:
+      "Flags Cyrillic or Greek lookalike characters embedded inside ASCII identifiers (CVE-2021-42694).",
+    disableKey: `disabledRules: ["${UNICODE_RULE_IDS.HOMOGLYPH_IDENTIFIER}"]`,
+    familyFlag: "unicodeRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/unicode-rules.test.ts",
+      language: "ts",
+      inlineCode: `const p\\u0430sswordValid = true; // Cyrillic 'а'`,
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/unicode-rules.test.ts",
+      language: "ts",
+      inlineCode: `const passwordValid = true;`,
+    },
+  },
+
+  // ── Infrastructure-as-Code (IaC) ────────────────────────────────────────────
+  {
+    id: IAC_RULE_IDS.DOCKERFILE_USER_ROOT,
+    name: IAC_RULES[IAC_RULE_IDS.DOCKERFILE_USER_ROOT].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-250",
+    severity: IAC_RULES[IAC_RULE_IDS.DOCKERFILE_USER_ROOT].severity,
+    languages: ["Dockerfile"],
+    description: IAC_RULES[IAC_RULE_IDS.DOCKERFILE_USER_ROOT].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.DOCKERFILE_USER_ROOT}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dockerfile-root.vulnerable.Dockerfile",
+      language: "dockerfile",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dockerfile-root.safe.Dockerfile",
+      language: "dockerfile",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.K8S_PRIVILEGED_CONTAINER,
+    name: IAC_RULES[IAC_RULE_IDS.K8S_PRIVILEGED_CONTAINER].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-250",
+    severity: IAC_RULES[IAC_RULE_IDS.K8S_PRIVILEGED_CONTAINER].severity,
+    languages: ["Kubernetes YAML"],
+    description: IAC_RULES[IAC_RULE_IDS.K8S_PRIVILEGED_CONTAINER].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.K8S_PRIVILEGED_CONTAINER}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/k8s-privileged.vulnerable.yaml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/k8s-privileged.safe.yaml",
+      language: "yaml",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.K8S_HOSTPATH_VOLUME,
+    name: IAC_RULES[IAC_RULE_IDS.K8S_HOSTPATH_VOLUME].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-732",
+    severity: IAC_RULES[IAC_RULE_IDS.K8S_HOSTPATH_VOLUME].severity,
+    languages: ["Kubernetes YAML"],
+    description: IAC_RULES[IAC_RULE_IDS.K8S_HOSTPATH_VOLUME].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.K8S_HOSTPATH_VOLUME}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/k8s-hostpath.vulnerable.yaml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/k8s-hostpath.safe.yaml",
+      language: "yaml",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.LATEST_IMAGE_TAG,
+    name: IAC_RULES[IAC_RULE_IDS.LATEST_IMAGE_TAG].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-829",
+    severity: IAC_RULES[IAC_RULE_IDS.LATEST_IMAGE_TAG].severity,
+    languages: ["Dockerfile", "Kubernetes YAML"],
+    description: IAC_RULES[IAC_RULE_IDS.LATEST_IMAGE_TAG].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.LATEST_IMAGE_TAG}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/k8s-latest-tag.vulnerable.yaml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/k8s-latest-tag.safe.yaml",
+      language: "yaml",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.TF_OPEN_INGRESS,
+    name: IAC_RULES[IAC_RULE_IDS.TF_OPEN_INGRESS].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-284",
+    severity: IAC_RULES[IAC_RULE_IDS.TF_OPEN_INGRESS].severity,
+    languages: ["Terraform (.tf)"],
+    description: IAC_RULES[IAC_RULE_IDS.TF_OPEN_INGRESS].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.TF_OPEN_INGRESS}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/tf-open-ingress.vulnerable.tf",
+      language: "hcl",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/tf-open-ingress.safe.tf",
+      language: "hcl",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.TF_PUBLIC_S3_ACL,
+    name: IAC_RULES[IAC_RULE_IDS.TF_PUBLIC_S3_ACL].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-732",
+    severity: IAC_RULES[IAC_RULE_IDS.TF_PUBLIC_S3_ACL].severity,
+    languages: ["Terraform (.tf)"],
+    description: IAC_RULES[IAC_RULE_IDS.TF_PUBLIC_S3_ACL].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.TF_PUBLIC_S3_ACL}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/tf-public-s3.vulnerable.tf",
+      language: "hcl",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/tf-public-s3.safe.tf",
+      language: "hcl",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.TF_UNENCRYPTED_STORAGE,
+    name: IAC_RULES[IAC_RULE_IDS.TF_UNENCRYPTED_STORAGE].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-311",
+    severity: IAC_RULES[IAC_RULE_IDS.TF_UNENCRYPTED_STORAGE].severity,
+    languages: ["Terraform (.tf)"],
+    description: IAC_RULES[IAC_RULE_IDS.TF_UNENCRYPTED_STORAGE].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.TF_UNENCRYPTED_STORAGE}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/tf-unencrypted-storage.vulnerable.tf",
+      language: "hcl",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/tf-unencrypted-storage.safe.tf",
+      language: "hcl",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.DOCKER_SOCKET_MOUNT,
+    name: IAC_RULES[IAC_RULE_IDS.DOCKER_SOCKET_MOUNT].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-250",
+    severity: IAC_RULES[IAC_RULE_IDS.DOCKER_SOCKET_MOUNT].severity,
+    languages: ["Docker Compose", "Kubernetes YAML"],
+    description: IAC_RULES[IAC_RULE_IDS.DOCKER_SOCKET_MOUNT].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.DOCKER_SOCKET_MOUNT}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/compose-docker-socket.vulnerable.yaml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/compose-docker-socket.safe.yaml",
+      language: "yaml",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.CONTAINER_HOST_NAMESPACE,
+    name: IAC_RULES[IAC_RULE_IDS.CONTAINER_HOST_NAMESPACE].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-250",
+    severity: IAC_RULES[IAC_RULE_IDS.CONTAINER_HOST_NAMESPACE].severity,
+    languages: ["Docker Compose", "Kubernetes YAML"],
+    description: IAC_RULES[IAC_RULE_IDS.CONTAINER_HOST_NAMESPACE].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.CONTAINER_HOST_NAMESPACE}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-k8s-cluster-admin.vulnerable.yaml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-k8s-cluster-admin.safe.yaml",
+      language: "yaml",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.K8S_PRIVILEGE_ESCALATION_OR_CAP,
+    name: IAC_RULES[IAC_RULE_IDS.K8S_PRIVILEGE_ESCALATION_OR_CAP].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-250",
+    severity: IAC_RULES[IAC_RULE_IDS.K8S_PRIVILEGE_ESCALATION_OR_CAP].severity,
+    languages: ["Kubernetes YAML"],
+    description: IAC_RULES[IAC_RULE_IDS.K8S_PRIVILEGE_ESCALATION_OR_CAP].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.K8S_PRIVILEGE_ESCALATION_OR_CAP}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/k8s-privileged.vulnerable.yaml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/k8s-privileged.safe.yaml",
+      language: "yaml",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.TF_IAM_WILDCARD_POLICY,
+    name: IAC_RULES[IAC_RULE_IDS.TF_IAM_WILDCARD_POLICY].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-732",
+    severity: IAC_RULES[IAC_RULE_IDS.TF_IAM_WILDCARD_POLICY].severity,
+    languages: ["Terraform (.tf)"],
+    description: IAC_RULES[IAC_RULE_IDS.TF_IAM_WILDCARD_POLICY].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.TF_IAM_WILDCARD_POLICY}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-iam-admin.vulnerable.tf",
+      language: "hcl",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-iam-admin.safe.tf",
+      language: "hcl",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.IAM_WILDCARD_FULL_ADMIN,
+    name: IAC_RULES[IAC_RULE_IDS.IAM_WILDCARD_FULL_ADMIN].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-269",
+    severity: IAC_RULES[IAC_RULE_IDS.IAM_WILDCARD_FULL_ADMIN].severity,
+    languages: ["IAM JSON", "YAML", "Terraform (.tf)"],
+    description: IAC_RULES[IAC_RULE_IDS.IAM_WILDCARD_FULL_ADMIN].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.IAM_WILDCARD_FULL_ADMIN}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-iam-full-admin.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-iam-full-admin.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS,
+    name: IAC_RULES[IAC_RULE_IDS.IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-284",
+    severity: IAC_RULES[IAC_RULE_IDS.IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS].severity,
+    languages: ["IAM JSON", "YAML"],
+    description: IAC_RULES[IAC_RULE_IDS.IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-iam-principal.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-iam-principal.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.IAM_PASSROLE_WILDCARD,
+    name: IAC_RULES[IAC_RULE_IDS.IAM_PASSROLE_WILDCARD].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-269",
+    severity: IAC_RULES[IAC_RULE_IDS.IAM_PASSROLE_WILDCARD].severity,
+    languages: ["IAM JSON", "Terraform (.tf)"],
+    description: IAC_RULES[IAC_RULE_IDS.IAM_PASSROLE_WILDCARD].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.IAM_PASSROLE_WILDCARD}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-iam-passrole.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-iam-passrole.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC,
+    name: IAC_RULES[IAC_RULE_IDS.K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-269",
+    severity: IAC_RULES[IAC_RULE_IDS.K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC].severity,
+    languages: ["Kubernetes RBAC YAML"],
+    description: IAC_RULES[IAC_RULE_IDS.K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-k8s-wildcard-rbac.vulnerable.yaml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/iac-k8s-wildcard-rbac.safe.yaml",
+      language: "yaml",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.DOCKERFILE_SECRET_ENV_ARG,
+    name: IAC_RULES[IAC_RULE_IDS.DOCKERFILE_SECRET_ENV_ARG].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-798",
+    severity: IAC_RULES[IAC_RULE_IDS.DOCKERFILE_SECRET_ENV_ARG].severity,
+    languages: ["Dockerfile"],
+    description: IAC_RULES[IAC_RULE_IDS.DOCKERFILE_SECRET_ENV_ARG].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.DOCKERFILE_SECRET_ENV_ARG}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dockerfile-secret-env-arg.vulnerable.Dockerfile",
+      language: "dockerfile",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dockerfile-secret-env-arg.safe.Dockerfile",
+      language: "dockerfile",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.DOCKERFILE_CURL_PIPE_SHELL,
+    name: IAC_RULES[IAC_RULE_IDS.DOCKERFILE_CURL_PIPE_SHELL].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-494",
+    severity: IAC_RULES[IAC_RULE_IDS.DOCKERFILE_CURL_PIPE_SHELL].severity,
+    languages: ["Dockerfile"],
+    description: IAC_RULES[IAC_RULE_IDS.DOCKERFILE_CURL_PIPE_SHELL].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.DOCKERFILE_CURL_PIPE_SHELL}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dockerfile-curl-pipe-sh.vulnerable.Dockerfile",
+      language: "dockerfile",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dockerfile-curl-pipe-sh.safe.Dockerfile",
+      language: "dockerfile",
+    },
+  },
+  {
+    id: IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER,
+    name: IAC_RULES[IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER].name,
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-250",
+    severity: IAC_RULES[IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER].severity,
+    languages: ["Docker Compose"],
+    description: IAC_RULES[IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER].description,
+    disableKey: `disabledRules: ["${IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER}"]`,
+    familyFlag: "iacRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/compose-privileged.vulnerable.yaml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/compose-privileged.safe.yaml",
+      language: "yaml",
+    },
+  },
+
+  // ── GitHub Actions Workflows ────────────────────────────────────────────────
+  {
+    id: WORKFLOW_RULE_IDS.PULL_REQUEST_TARGET_CHECKOUT,
+    name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.PULL_REQUEST_TARGET_CHECKOUT].name,
+    category: "GitHub Actions Workflows",
+    cwe: "CWE-94",
+    severity: WORKFLOW_RULES[WORKFLOW_RULE_IDS.PULL_REQUEST_TARGET_CHECKOUT].severity,
+    languages: ["GitHub Actions YAML"],
+    description: WORKFLOW_RULES[WORKFLOW_RULE_IDS.PULL_REQUEST_TARGET_CHECKOUT].description,
+    disableKey: `disabledRules: ["${WORKFLOW_RULE_IDS.PULL_REQUEST_TARGET_CHECKOUT}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/rule1-pr-target-checkout.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/rule1-pr-target-checkout.safe.yml",
+      language: "yaml",
+    },
+  },
+  {
+    id: WORKFLOW_RULE_IDS.SCRIPT_INJECTION,
+    name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SCRIPT_INJECTION].name,
+    category: "GitHub Actions Workflows",
+    cwe: "CWE-94",
+    severity: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SCRIPT_INJECTION].severity,
+    languages: ["GitHub Actions YAML"],
+    description: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SCRIPT_INJECTION].description,
+    disableKey: `disabledRules: ["${WORKFLOW_RULE_IDS.SCRIPT_INJECTION}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/rule2-script-injection.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/rule2-script-injection.safe.yml",
+      language: "yaml",
+    },
+  },
+  {
+    id: WORKFLOW_RULE_IDS.UNPINNED_ACTION,
+    name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.UNPINNED_ACTION].name,
+    category: "GitHub Actions Workflows",
+    cwe: "CWE-829",
+    severity: WORKFLOW_RULES[WORKFLOW_RULE_IDS.UNPINNED_ACTION].severity,
+    languages: ["GitHub Actions YAML"],
+    description: WORKFLOW_RULES[WORKFLOW_RULE_IDS.UNPINNED_ACTION].description,
+    disableKey: `disabledRules: ["${WORKFLOW_RULE_IDS.UNPINNED_ACTION}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/rule3-unpinned-action.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/rule3-unpinned-action.safe.yml",
+      language: "yaml",
+    },
+  },
+  {
+    id: WORKFLOW_RULE_IDS.PERMISSIONS_BROAD_OR_MISSING,
+    name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.PERMISSIONS_BROAD_OR_MISSING].name,
+    category: "GitHub Actions Workflows",
+    cwe: "CWE-250",
+    severity: WORKFLOW_RULES[WORKFLOW_RULE_IDS.PERMISSIONS_BROAD_OR_MISSING].severity,
+    languages: ["GitHub Actions YAML"],
+    description: WORKFLOW_RULES[WORKFLOW_RULE_IDS.PERMISSIONS_BROAD_OR_MISSING].description,
+    disableKey: `disabledRules: ["${WORKFLOW_RULE_IDS.PERMISSIONS_BROAD_OR_MISSING}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/rule4-permissions-write-all.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/rule4-permissions.safe.yml",
+      language: "yaml",
+    },
+  },
+  {
+    id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
+    name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
+    category: "GitHub Actions Workflows",
+    cwe: "CWE-200",
+    severity: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].severity,
+    languages: ["GitHub Actions YAML"],
+    description: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].description,
+    disableKey: `disabledRules: ["${WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY}"]`,
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/rule5-secrets-inherit.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/rule5-secrets-inherit.safe.yml",
+      language: "yaml",
+    },
+  },
+];

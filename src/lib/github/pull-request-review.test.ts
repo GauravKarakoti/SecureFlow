@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   syncPullRequestReview,
+  shouldRequestChangesForScan,
+  isOwnSecureFlowReview,
   SECUREFLOW_REVIEW_MARKER,
   type ReviewClient,
 } from "./pull-request-review";
@@ -211,6 +213,148 @@ describe("Pull Request Review Mode (#2095)", () => {
 
       expect(result.action).toBe("FAILED_GRACEFULLY");
       expect(result.warning).toContain("Resource not accessible by integration");
+    });
+  });
+
+  describe("CRITICAL-only Review Mode & Strict Own-Review Dismissal (#2728)", () => {
+    it("triggers REQUEST_CHANGES only when CRITICAL findings exist under triggerOn: CRITICAL", () => {
+      const config = { enabled: true, triggerOn: "CRITICAL" as const, dismissOnPass: true };
+
+      // HIGH finding alone does not trigger CRITICAL review mode
+      expect(
+        shouldRequestChangesForScan({
+          config,
+          decision: "BLOCKED",
+          findings: [{ severity: "HIGH" }, { severity: "MEDIUM" }],
+        }),
+      ).toEqual({ shouldBlockReview: false, matchingFindingsCount: 0 });
+
+      // CRITICAL finding triggers REQUEST_CHANGES
+      expect(
+        shouldRequestChangesForScan({
+          config,
+          decision: "BLOCKED",
+          findings: [{ severity: "CRITICAL" }, { severity: "HIGH" }],
+        }),
+      ).toEqual({ shouldBlockReview: true, matchingFindingsCount: 1 });
+
+      // Break-glass override clears review block
+      expect(
+        shouldRequestChangesForScan({
+          config,
+          decision: "BLOCKED",
+          findings: [{ severity: "CRITICAL" }],
+          isOverridden: true,
+        }),
+      ).toEqual({ shouldBlockReview: false, matchingFindingsCount: 0 });
+    });
+
+    it("covers create -> keep -> dismiss lifecycle across consecutive scans without touching human reviews", async () => {
+      const config = { enabled: true, triggerOn: "CRITICAL" as const, dismissOnPass: true };
+
+      // 1. CREATE path: 1 CRITICAL finding, no existing SecureFlow review
+      listReviewsMock.mockResolvedValueOnce({ data: [] });
+      const created = await syncPullRequestReview({
+        client: mockClient,
+        owner: "acme",
+        repo: "api",
+        prNumber: 77,
+        isBlocked: true,
+        findingsCount: 1,
+        config,
+        headSha: "sha-1",
+      });
+      expect(created.action).toBe("REQUESTED_CHANGES");
+      expect(createReviewMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          commit_id: "sha-1",
+          event: "REQUEST_CHANGES",
+          body: expect.stringContaining("CRITICAL"),
+        }),
+      );
+
+      // 2. KEEP path: CRITICAL finding still exists and SecureFlow review is active
+      createReviewMock.mockClear();
+      listReviewsMock.mockResolvedValueOnce({
+        data: [
+          {
+            id: 501,
+            user: { login: "secureflow[bot]" },
+            state: "CHANGES_REQUESTED",
+            body: `${SECUREFLOW_REVIEW_MARKER}\n### SecureFlow Security Gate`,
+          },
+        ],
+      });
+      const kept = await syncPullRequestReview({
+        client: mockClient,
+        owner: "acme",
+        repo: "api",
+        prNumber: 77,
+        isBlocked: true,
+        findingsCount: 1,
+        config,
+        headSha: "sha-2",
+      });
+      expect(kept).toEqual({ action: "SKIPPED_ALREADY_REQUESTED", reviewId: 501 });
+      expect(createReviewMock).not.toHaveBeenCalled();
+      expect(dismissReviewMock).not.toHaveBeenCalled();
+
+      // 3. DISMISS path: CRITICAL resolved -> dismisses ONLY SecureFlow's review, keeps human reviewer's CHANGES_REQUESTED
+      // Verify even when appLogin is omitted that human review WITHOUT marker is untouched!
+      listReviewsMock.mockResolvedValueOnce({
+        data: [
+          {
+            id: 501,
+            user: { login: "secureflow[bot]" },
+            state: "CHANGES_REQUESTED",
+            body: `${SECUREFLOW_REVIEW_MARKER}\n### SecureFlow Security Gate`,
+          },
+          {
+            id: 502,
+            user: { login: "alice-maintainer" },
+            state: "CHANGES_REQUESTED",
+            body: "Please add unit tests before merging.",
+          },
+        ],
+      });
+      const dismissed = await syncPullRequestReview({
+        client: mockClient,
+        owner: "acme",
+        repo: "api",
+        prNumber: 77,
+        isBlocked: false,
+        findingsCount: 0,
+        config,
+        headSha: "sha-3",
+      });
+      expect(dismissed).toEqual({ action: "DISMISSED_REVIEW", dismissedReviewIds: [501] });
+      expect(dismissReviewMock).toHaveBeenCalledTimes(1);
+      expect(dismissReviewMock).toHaveBeenCalledWith(expect.objectContaining({ review_id: 501 }));
+      expect(createReviewMock).not.toHaveBeenCalled();
+    });
+
+    it("never treats a human review as SecureFlow even when marker comment text is pasted if appLogin is provided", () => {
+      expect(
+        isOwnSecureFlowReview(
+          {
+            user: { login: "human-reviewer" },
+            state: "CHANGES_REQUESTED",
+            body: `${SECUREFLOW_REVIEW_MARKER}\nspoofed`,
+          },
+          "secureflow[bot]",
+        ),
+      ).toBe(false);
+
+      expect(
+        isOwnSecureFlowReview(
+          {
+            user: { login: "human-reviewer" },
+            state: "CHANGES_REQUESTED",
+            body: "Human review without marker",
+          },
+          undefined,
+        ),
+      ).toBe(false);
     });
   });
 });

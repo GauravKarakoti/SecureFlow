@@ -16,6 +16,15 @@ vi.mock("next/link", () => ({
 }));
 
 describe("DashboardFooter component", () => {
+  it("links to the Deterministic Rules Reference documentation in a new tab", () => {
+    render(<DashboardFooter />);
+
+    const link = screen.getByRole("link", { name: "Rules Reference" });
+    expect(link).toHaveAttribute("href", "https://secureflow-docs.netlify.app/rules");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
   it("links to the Data Handling & Privacy documentation in a new tab", () => {
     render(<DashboardFooter />);
 

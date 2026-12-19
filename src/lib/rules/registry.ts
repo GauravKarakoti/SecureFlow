@@ -1,1 +1,284 @@
 export * from "secureflow-cli/contracts";
+import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { runDeterministicPrecheck } from "@/lib/armor/precheck";
+import { FRAMEWORK_PRESET_IDS, runPresetSecurityRules } from "@/lib/policies/presets";
+import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
+import { runDefaultCredentialRules } from "./default-credential-rules";
+import { runDependencySecurityRules } from "./dependency-rules";
+import { runErrorStackDebugRules } from "./error-stack-debug-rules";
+import { runIacSecurityRules } from "./iac-rules";
+import { runJwtSecurityRules } from "./jwt-rules";
+import { runLicenseSecurityRules } from "./license-rules";
+import { runObfuscationSecurityRules } from "./obfuscation-rules";
+import { runOpenRedirectRules } from "./open-redirect-rules";
+import { runOutboundSecurityRules } from "./outbound-rules";
+import { runPathTraversalRules } from "./path-traversal-rules";
+import { runPatternSecurityRules } from "./pattern-rules";
+import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
+import { runRedosSecurityRules } from "./redos-rules";
+import { runSensitiveFileRules } from "./sensitive-file-rules";
+import { runSsrfSecurityRules } from "./ssrf-rules";
+import { runUnicodeSecurityRules } from "./unicode-rules";
+import { runWeakCryptoRules } from "./weak-crypto-rules";
+import { runWorkflowSecurityRules } from "./workflow-rules";
+
+export interface RuleRunnerContext {
+  repositoryId?: string;
+  activePresetIds?: readonly string[];
+}
+
+export interface RegisteredRuleRunner {
+  /** Stable identifier for the rule family or preset suite. */
+  id: string;
+  /** Human-readable name reported in test failures. */
+  name: string;
+  /** Module filename under `src/lib/rules/` (or workspace path for core/preset runners). */
+  moduleFile: string;
+  /** Executes the rule family deterministically across changed files. */
+  run: (files: readonly FileChange[], context?: RuleRunnerContext) => ScanFinding[];
+}
+
+export interface IntentionalRuleException {
+  /** Module filename under `src/lib/rules/` (or rule identifier). */
+  moduleFile: string;
+  /** Clear explanation of why this module is excluded from synchronous offline corpus checks. */
+  reason: string;
+}
+
+export interface RuleExecutionFinding {
+  runnerId: string;
+  runnerName: string;
+  finding: ScanFinding;
+}
+
+/**
+ * Registry of all synchronous deterministic rule suites executed during PR scans.
+ * Adding a new rule family here (or a new `*-rules.ts` file under `src/lib/rules/`)
+ * automatically includes it in the safe-corpus zero-false-positive check.
+ */
+export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
+  {
+    id: "deterministic-precheck",
+    name: "Deterministic Secret Pre-Scanner",
+    moduleFile: "@/lib/armor/precheck.ts",
+    run: (files, ctx) =>
+      runDeterministicPrecheck([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "framework-presets",
+    name: "Framework Policy Presets",
+    moduleFile: "@/lib/policies/presets.ts",
+    run: (files, ctx) =>
+      runPresetSecurityRules(files, {
+        activePresetIds: ctx?.activePresetIds ?? FRAMEWORK_PRESET_IDS,
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "cors-cookie-rules",
+    name: "CORS & Cookie Security Rules",
+    moduleFile: "cors-cookie-rules.ts",
+    run: (files, ctx) =>
+      runCorsCookieSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "default-credential-rules",
+    name: "Default & Weak Credential Rules",
+    moduleFile: "default-credential-rules.ts",
+    run: (files, ctx) =>
+      runDefaultCredentialRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "dependency-rules",
+    name: "Dependency Supply-Chain Rules",
+    moduleFile: "dependency-rules.ts",
+    run: (files, ctx) =>
+      runDependencySecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "error-stack-debug-rules",
+    name: "Error Stack Trace & Debug Mode Rules",
+    moduleFile: "error-stack-debug-rules.ts",
+    run: (files, ctx) =>
+      runErrorStackDebugRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "iac-rules",
+    name: "Infrastructure-as-Code Rules",
+    moduleFile: "iac-rules.ts",
+    run: (files, ctx) =>
+      runIacSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "jwt-rules",
+    name: "JWT Misuse Detection Rules",
+    moduleFile: "jwt-rules.ts",
+    run: (files, ctx) =>
+      runJwtSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "license-rules",
+    name: "License Compliance Rules",
+    moduleFile: "license-rules.ts",
+    run: (files, ctx) =>
+      runLicenseSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "obfuscation-rules",
+    name: "Code Obfuscation Rules",
+    moduleFile: "obfuscation-rules.ts",
+    run: (files, ctx) =>
+      runObfuscationSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "open-redirect-rules",
+    name: "Open Redirect Rules",
+    moduleFile: "open-redirect-rules.ts",
+    run: (files, ctx) =>
+      runOpenRedirectRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "outbound-rules",
+    name: "Outbound Destination Rules",
+    moduleFile: "outbound-rules.ts",
+    run: (files, ctx) =>
+      runOutboundSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "path-traversal-rules",
+    name: "Path Traversal & Zip Slip Rules",
+    moduleFile: "path-traversal-rules.ts",
+    run: (files, ctx) =>
+      runPathTraversalRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "pattern-rules",
+    name: "Dangerous Pattern Rules",
+    moduleFile: "pattern-rules.ts",
+    run: (files, ctx) =>
+      runPatternSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "prototype-pollution-rules",
+    name: "Prototype Pollution Rules",
+    moduleFile: "prototype-pollution-rules.ts",
+    run: (files, ctx) =>
+      files.flatMap((file) =>
+        scanChangedFileForPrototypePollution(file, ctx?.repositoryId ?? "safe-corpus"),
+      ),
+  },
+  {
+    id: "redos-rules",
+    name: "ReDoS Regular Expression Rules",
+    moduleFile: "redos-rules.ts",
+    run: (files, ctx) =>
+      runRedosSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "sensitive-file-rules",
+    name: "Sensitive Filename Rules",
+    moduleFile: "sensitive-file-rules.ts",
+    run: (files, ctx) =>
+      runSensitiveFileRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "ssrf-rules",
+    name: "SSRF Rules",
+    moduleFile: "ssrf-rules.ts",
+    run: (files, ctx) =>
+      runSsrfSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "unicode-rules",
+    name: "Hidden Unicode & Trojan Source Rules",
+    moduleFile: "unicode-rules.ts",
+    run: (files, ctx) =>
+      runUnicodeSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "weak-crypto-rules",
+    name: "Weak Cryptography & Randomness Rules",
+    moduleFile: "weak-crypto-rules.ts",
+    run: (files, ctx) =>
+      runWeakCryptoRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "workflow-rules",
+    name: "GitHub Actions Workflow Rules",
+    moduleFile: "workflow-rules.ts",
+    run: (files, ctx) =>
+      runWorkflowSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+];
+
+/**
+ * Rule modules under `src/lib/rules/` intentionally excluded from the
+ * offline deterministic safe-corpus run, each paired with an explicit reason.
+ */
+export const INTENTIONAL_RULE_EXCEPTIONS: readonly IntentionalRuleException[] = [
+  {
+    moduleFile: "dependency-cve-rules.ts",
+    reason:
+      "Async OSV.dev advisory lookup (POST /v1/querybatch) requires outbound network/API mocks rather than offline pattern evaluation; covered separately in dependency-cve-rules.test.ts.",
+  },
+];
+
+/**
+ * Runs every registered synchronous rule runner against the supplied files and
+ * returns findings tagged with the runner that emitted them.
+ */
+export function runAllRegisteredRules(
+  files: readonly FileChange[],
+  context: RuleRunnerContext = {},
+): RuleExecutionFinding[] {
+  const results: RuleExecutionFinding[] = [];
+  for (const runner of REGISTERED_RULE_RUNNERS) {
+    const findings = runner.run(files, context);
+    for (const finding of findings) {
+      results.push({
+        runnerId: runner.id,
+        runnerName: runner.name,
+        finding,
+      });
+    }
+  }
+  return results;
+}
