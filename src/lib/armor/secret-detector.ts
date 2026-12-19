@@ -10,6 +10,8 @@ import { parseUnifiedPatch, addedLines } from "./diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "./scanner";
 import { verifySecretCandidate } from "./secret-verifier";
+import { decodeTextBuffer, splitDecodedTextIntoLines, stripUtf8Bom } from "./text-encoding";
+import { detectWalletSecretsInLine, maskWalletSecretValue } from "./wallet-secrets";
 
 export interface SecretFamily {
   id: string;
@@ -75,6 +77,9 @@ export function isPlaceholder(val: string, customPlaceholders: string[] = []): b
 export function maskSecretValue(secret: string): string {
   if (secret.startsWith("-----BEGIN")) {
     return "-----BEGIN PRIVATE KEY [MASKED]-----";
+  }
+  if (secret.includes(" ")) {
+    return maskWalletSecretValue(secret);
   }
   if (secret.startsWith("github_pat_")) {
     return `github_pat_${secret.slice(11, 14)}...${secret.slice(-4)}`;
@@ -178,12 +183,49 @@ export function detectSecretsInAddedLines(
     const detectedSecretsInLine: string[] = [];
     let lineFinding: ScanFinding | null = null;
 
+    const walletMatches = detectWalletSecretsInLine(content, {
+      filename,
+      customPlaceholders,
+    });
+    for (const walletMatch of walletMatches) {
+      if (isPlaceholder(walletMatch.rawValue, customPlaceholders)) {
+        continue;
+      }
+      detectedSecretsInLine.push(walletMatch.rawValue);
+      if (!lineFinding) {
+        const dynFp = computeDynamicFingerprint(
+          repositoryId,
+          filename,
+          "Secret",
+          maskSecretValue(walletMatch.rawValue),
+        );
+
+        lineFinding = {
+          type: "Secret",
+          severity: walletMatch.severity,
+          description: `Deterministic detection: ${walletMatch.familyName} leaked in added line.`,
+          fileLocation: filename,
+          codeSnippet: content,
+          lineStart: line.number,
+          lineEnd: line.number,
+          dynamicFingerprint: dynFp.fingerprint,
+          signatureVersion: dynFp.signatureVersion,
+          matchedSignatures: [walletMatch.familyId],
+          isZeroDay: false,
+        };
+      }
+    }
+
     for (const family of SECRET_FAMILIES) {
       family.pattern.lastIndex = 0;
       let match: RegExpExecArray | null;
 
       while ((match = family.pattern.exec(content)) !== null) {
         const rawSecret = family.extractValue ? family.extractValue(match) : match[0];
+
+        if (detectedSecretsInLine.includes(rawSecret)) {
+          continue;
+        }
 
         if (isPlaceholder(rawSecret, customPlaceholders)) {
           continue;
@@ -252,14 +294,15 @@ export function extractAddedLinesFromPatch(
   patch: string,
 ): Array<{ number: number; content: string }> {
   if (!patch) return [];
+  const normalized = stripUtf8Bom(patch);
 
-  if (patch.includes("@@")) {
-    const parsed = parseUnifiedPatch(patch);
+  if (normalized.includes("@@")) {
+    const parsed = parseUnifiedPatch(normalized);
     return addedLines(parsed);
   }
 
   // Fallback for bare diffs without standard hunk headers
-  const lines = patch.split("\n");
+  const lines = normalized.split(/\r?\n/);
   const result: Array<{ number: number; content: string }> = [];
   let lineNum = 1;
 
@@ -268,9 +311,10 @@ export function extractAddedLinesFromPatch(
       continue;
     }
     if (line.startsWith("+")) {
+      const rawContent = line.slice(1);
       result.push({
         number: lineNum,
-        content: line.slice(1),
+        content: lineNum === 1 ? stripUtf8Bom(rawContent) : rawContent,
       });
       lineNum++;
     } else if (!line.startsWith("-")) {
@@ -279,6 +323,24 @@ export function extractAddedLinesFromPatch(
   }
 
   return result;
+}
+
+/**
+ * Decodes a raw file buffer (UTF-8, UTF-8 with BOM, UTF-16LE, UTF-16BE) and
+ * scans the decoded lines for secrets. Binary buffers are skipped (`[]`).
+ */
+export function detectSecretsInFileBuffer(
+  filename: string,
+  rawBytes: Uint8Array | Buffer,
+  customPlaceholders: string[] = [],
+  repositoryId: string = "default-repo",
+): ScanFinding[] {
+  const decoded = decodeTextBuffer(rawBytes);
+  if (decoded.isBinary || decoded.text === null) {
+    return [];
+  }
+  const lines = splitDecodedTextIntoLines(decoded.text);
+  return detectSecretsInAddedLines(filename, lines, customPlaceholders, repositoryId);
 }
 
 /**

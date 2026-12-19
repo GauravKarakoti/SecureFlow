@@ -110,7 +110,19 @@ export const SEVERITY_RISK_WEIGHT: Readonly<Record<Severity, number>> = {
 };
 
 /**
- * Emoji-prefixed label used in GitHub pull request comments.
+ * Decorative emoji glyphs corresponding to canonical severity levels.
+ * Always optional; every user-facing finding line still outputs the text word.
+ */
+export const SEVERITY_EMOJI: Readonly<Record<Severity, string>> = {
+  CRITICAL: "🔴",
+  HIGH: "🟠",
+  MEDIUM: "🟡",
+  LOW: "🔵",
+  NONE: "⚪",
+};
+
+/**
+ * Emoji-prefixed label used in GitHub pull request comments and Check Runs.
  *
  * The worker previously open-coded this as a nested ternary that only special
  * cased CRITICAL and HIGH, so `LOW` and `NONE` findings were both rendered as
@@ -118,12 +130,17 @@ export const SEVERITY_RISK_WEIGHT: Readonly<Record<Severity, number>> = {
  * severe findings.
  */
 export const SEVERITY_BADGE: Readonly<Record<Severity, string>> = {
-  CRITICAL: "🔴 CRITICAL",
-  HIGH: "🟠 HIGH",
-  MEDIUM: "🟡 MEDIUM",
-  LOW: "🔵 LOW",
-  NONE: "⚪ NONE",
+  CRITICAL: `${SEVERITY_EMOJI.CRITICAL} CRITICAL`,
+  HIGH: `${SEVERITY_EMOJI.HIGH} HIGH`,
+  MEDIUM: `${SEVERITY_EMOJI.MEDIUM} MEDIUM`,
+  LOW: `${SEVERITY_EMOJI.LOW} LOW`,
+  NONE: `${SEVERITY_EMOJI.NONE} NONE`,
 };
+
+export interface SeverityBadgeOptions {
+  /** Include the decorative emoji prefix alongside the severity text (default: true). */
+  includeEmoji?: boolean;
+}
 
 /**
  * The severity levels the database can actually hold.
@@ -384,9 +401,21 @@ export function riskWeight(value: unknown): number {
   return severity === null ? 0 : SEVERITY_RISK_WEIGHT[severity];
 }
 
-/** Pull request comment badge for a severity. Unparseable input renders as NONE. */
-export function severityBadge(value: unknown): string {
-  return SEVERITY_BADGE[normalizeSeverity(value, "NONE")];
+/** Canonical text label for a severity. Unparseable input renders as NONE (or `fallback`). */
+export function severityText(value: unknown, fallback: Severity = "NONE"): Severity {
+  return normalizeSeverity(value, fallback);
+}
+
+/**
+ * Severity badge containing the canonical severity word and optional decorative emoji.
+ * Unparseable input renders as NONE.
+ */
+export function severityBadge(value: unknown, options?: SeverityBadgeOptions): string {
+  const level = normalizeSeverity(value, "NONE");
+  if (options?.includeEmoji === false) {
+    return level;
+  }
+  return SEVERITY_BADGE[level];
 }
 
 /**

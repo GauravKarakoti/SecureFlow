@@ -44,7 +44,9 @@
   - [PR Description Template](#pr-description-template)
   - [Interactive Checklist](#interactive-checklist)
 - [💻 Coding Standards](#-coding-standards)
+- [🛡️ Adding a Built-In Policy](#adding-a-built-in-policy)
 - [📚 Documentation Standards](#-documentation-standards)
+- [🏛️ Architecture Decision Records (ADRs)](#-architecture-decision-records-adrs)
 - [📦 Changelog (Changesets)](#-changelog-changesets)
 - [📁 Folder Structure Explained](#-folder-structure-explained)
 - [💡 Tips for First-Time Contributors](#-tips-for-first-time-contributors)
@@ -170,12 +172,12 @@ A new contributor can clone the repository, install dependencies, and run all un
 
 Make sure the following tools are installed on your machine:
 
-| Requirement             | Minimum Version   | Recommended | Notes                                              |
-| :---------------------- | :---------------- | :---------- | :------------------------------------------------- |
-| **Node.js**             | `>= 20.0.0`       | `22.x`      | Check `.nvmrc` (`nvm use` or `fnm use`)            |
-| **npm**                 | `>= 10.0.0`       | Latest      | Comes bundled with Node.js                         |
-| **Git**                 | `>= 2.30.0`       | Latest      | Required for CLI git diffing features              |
-| **Docker** _(Optional)_ | Docker Compose v2 | Latest      | Only needed if running full Postgres/Redis locally |
+| Requirement             | Minimum Version   | Recommended         | Notes                                                                                |
+| :---------------------- | :---------------- | :------------------ | :----------------------------------------------------------------------------------- |
+| **Node.js**             | `>= 22.0.0`       | `22 LTS` / `24 LTS` | Check `.nvmrc` (`nvm use` or `fnm use`; verified via `npm run verify:node-versions`) |
+| **npm**                 | `>= 10.0.0`       | Latest              | Comes bundled with Node.js                                                           |
+| **Git**                 | `>= 2.30.0`       | Latest              | Required for CLI git diffing features                                                |
+| **Docker** _(Optional)_ | Docker Compose v2 | Latest              | Only needed if running full Postgres/Redis locally                                   |
 
 ### Quickstart: Clone, Install & Run Tests
 
@@ -272,6 +274,8 @@ npm run cli:test
 npm run cli:typecheck
 ```
 
+For instructions on cutting npm, standalone binary, and Homebrew releases, see [docs/cli-publishing.md](./docs/cli-publishing.md).
+
 ---
 
 ### 2. Running the Mission Control Dashboard
@@ -349,7 +353,10 @@ We prioritize deterministic, fast, and comprehensive testing. Always ensure rele
 | Command                         | Scope                | Description                                                                     |
 | :------------------------------ | :------------------- | :------------------------------------------------------------------------------ |
 | `npm test`                      | Unit & Integration   | Runs all root and workspace unit tests via Vitest                               |
+| `npm run test:coverage`         | Root Coverage        | Runs root unit & integration suite with v8 coverage and threshold enforcement   |
+| `npm run test:mutation`         | Mutation Testing     | Runs Stryker mutation tests on scanner, secret-masking, and blocking modules    |
 | `npm run cli:test`              | CLI Workspace        | Runs all 700+ CLI parser, argument, and diff integration tests                  |
+| `npm run cli:test:coverage`     | CLI Coverage         | Runs CLI tests with v8 coverage and threshold enforcement                       |
 | `npm run typecheck`             | TypeScript           | Verifies root and dashboard types with `tsc --noEmit`                           |
 | `npm run cli:typecheck`         | TypeScript           | Verifies CLI types against `packages/cli/tsconfig.json`                         |
 | `npm run lint`                  | ESLint               | Lints TypeScript and React source code                                          |
@@ -382,6 +389,28 @@ npx vitest src/components/theme-toggle.test.tsx
 npx vitest run src/lib/armor/prompt-regression.test.ts
 ```
 
+### 📊 Coverage Thresholds & CI Job Summaries
+
+Both the root application and the CLI package enforce minimum v8 coverage thresholds so new code cannot silently reduce test coverage:
+
+| Package             | Config File                     | Lines | Statements | Functions | Branches |
+| :------------------ | :------------------------------ | ----: | ---------: | --------: | -------: |
+| `secureflow` (root) | `vitest.config.ts`              | `78%` |      `78%` |     `80%` |    `70%` |
+| `packages/cli`      | `packages/cli/vitest.config.ts` | `82%` |      `82%` |     `85%` |    `73%` |
+
+```bash
+# Run root coverage locally (fails if coverage drops below thresholds)
+npm run test:coverage
+
+# Build CLI and run CLI coverage locally
+npm run cli:build && npm run cli:test:coverage
+
+# Preview the combined per-package Markdown summary
+node scripts/write-coverage-summary.mjs
+```
+
+- **CI Enforcement & Fork PR Support**: The `Core CI Pipeline` workflow ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs `npm run test:coverage` in `test` and `npm run test:coverage` in `cli` (failing the build if any threshold is missed), then runs the read-only `coverage-summary` job (`node scripts/write-coverage-summary.mjs`) to post a per-package table to `$GITHUB_STEP_SUMMARY`. Because the summary uses GitHub Actions job summaries with `contents: read` and skips Codecov uploads on forked PRs, forked pull requests run without requiring any repository secrets.
+
 ### ⎈ Testing the Helm Chart Locally
 
 SecureFlow uses [`helm-unittest`](https://github.com/helm-unittest/helm-unittest) to unit-test Kubernetes manifests generated by the Helm chart without requiring an active cluster. Tests live under `helm/secureflow/tests/` and cover `Deployment`, `Service`, `Ingress`, `ServiceMonitor`, and secret providers with default and overridden values.
@@ -405,6 +434,7 @@ npm run test:helm
 
 # Run a specific template test suite
 helm unittest -f 'tests/deployment_test.yaml' helm/secureflow
+helm unittest -f 'tests/hpa_test.yaml' helm/secureflow
 helm unittest -f 'tests/service_test.yaml' helm/secureflow
 helm unittest -f 'tests/ingress_test.yaml' helm/secureflow
 helm unittest -f 'tests/servicemonitor_test.yaml' helm/secureflow
@@ -432,26 +462,35 @@ To prevent silent performance regressions where new dependencies make the dashbo
 
 #### 1. Bundle Size Budgets (`bundle-budget.json`)
 
-Per-route JavaScript budgets are configured in `bundle-budget.json`. During CI (`npm run check:bundle-budget`), per-route JavaScript sizes are extracted from Next.js build manifests and checked against:
+Per-route first-load JavaScript budgets are configured in one file: [`bundle-budget.json`](./bundle-budget.json). In CI (`.github/workflows/ci.yml`), `npm run check:bundle-budget` runs right after `npm run build`, extracts JavaScript chunk sizes (`.js`/`.mjs`) from Next.js build manifests (`.next/app-build-manifest.json` and `.next/build-manifest.json`), prints a size-vs-budget summary table to the job log (and `$GITHUB_STEP_SUMMARY`), and checks every configured route against:
 
-- **Absolute Limit (`budgetKb`)**: Maximum allowed JavaScript size for that route.
+- **Absolute Limit (`budgetKb`)**: Maximum allowed first-load JavaScript size for that route.
 - **Growth Threshold (`maxRouteGrowthPercent` & `maxRouteGrowthKb`)**: Maximum allowed increase relative to the recorded baseline.
+- **Build & Route Presence**: Fails immediately with guidance if `.next` build manifests are missing or a configured route is missing from the build output.
 
 ```bash
-# Run bundle budget verification locally
-npm run check:bundle-budget
+# Build first, then run bundle budget verification locally
+npm run build && npm run check:bundle-budget
 
 # Generate interactive bundle analysis reports (.next/analyze/client.html)
 npm run analyze
 ```
 
-#### 2. Lighthouse CI Quality Gate (`lighthouse-budget.json`)
+When a route exceeds its budget, CI prints the failing routes (actual vs budget kB) along with remediation guidance (`npm run analyze`, `next/dynamic` code splitting, or moving non-interactive code to Server Components).
 
-Critical user journeys (the authentication sign-in page `/api/auth/signin` and Mission Control `/dashboard`) are continuously audited for Performance, Accessibility, and Best Practices. Results are automatically published to the GitHub Actions Job Summary (`$GITHUB_STEP_SUMMARY`).
+#### 2. Lighthouse CI Quality Gate (`lighthouse-budget.json` & `lighthouserc.json`)
+
+Critical user journeys — the **Landing Page (`/`)**, **Login (`/login` / `/api/auth/signin`)**, and **Mission Control (`/dashboard`)** — are continuously audited for Performance, Accessibility, and Best Practices against budgets stored in [`lighthouse-budget.json`](./lighthouse-budget.json) and collection settings in [`lighthouserc.json`](./lighthouserc.json).
+
+- **Workflow Triggering (`.github/workflows/lighthouse.yml`)**: Runs on pull requests touching web/frontend code (`src/**`, `public/**`, config, or Lighthouse files) and **is skipped automatically for docs-only PRs**.
+- **Failure & Artifacts**: The job fails when any score drops below `minScores`, writes results to `$GITHUB_STEP_SUMMARY`, and uploads full `.lighthouseci/` HTML/JSON reports as the `lighthouse-ci-reports` CI artifact.
 
 ```bash
-# Run Lighthouse audits locally
+# Run Lighthouse budget evaluation locally (uses .lighthouseci/manifest.json when present)
 npm run lhci:audit
+
+# Require live collected scores from headless Chrome (`npx @lhci/cli collect --config=lighthouserc.json`)
+npm run lhci:audit -- --strict
 ```
 
 #### 3. How to Adjust Budgets with Justification
@@ -501,15 +540,45 @@ Always inspect the updated images in `git diff e2e/__screenshots__/` before comm
 
 ### Property-Based Testing (`fast-check`)
 
-Core parsers and matchers that process untrusted repository input (`diff.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
+Core parsers, secret masking helpers, and matchers that process untrusted repository input (`diff.ts`, `secret-masking.ts`, `ignore-rules.ts`, and `fingerprint.ts`) are verified with `fast-check` property tests in [property-based.test.ts](./src/lib/armor/property-based.test.ts).
 
 - **Kept fast for CI**: Properties use bounded generator sizes (`{ numRuns: 100 }`) so the entire suite completes in well under a second in CI.
-- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }`. Add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
+- **Reproducing & Saving Counterexamples**: When `fast-check` shrinks a failing input, it prints `{ seed, path, counterexample }` along with `FAST_CHECK_SEED=<seed>`. Re-run the exact failing seed locally with `FAST_CHECK_SEED`, then add the minimal shrunk input as an explicit regression test inside `describe("Regression tests for discovered counterexamples ...")` in `src/lib/armor/property-based.test.ts` (and/or fix the root bug) so future runs always verify that edge case deterministically:
 
 ```bash
 # Run property-based tests locally
 npx vitest run src/lib/armor/property-based.test.ts
+
+# Replay a specific failing seed reported by CI
+FAST_CHECK_SEED=-196647454 npx vitest run src/lib/armor/property-based.test.ts
 ```
+
+### 🧬 Mutation Testing (Stryker)
+
+To ensure unit tests catch subtle security regressions in redaction rules, secret detection filters, and PR blocking logic (not just execute lines), SecureFlow runs [Stryker](https://stryker-mutator.io/) mutation testing via `@stryker-mutator/vitest-runner`.
+
+- **Targeted Modules (`stryker.config.mjs` + `vitest.mutation.config.ts`)**: Scoped intentionally to security-critical scanner, secret masking, and blocking-decision modules so runs complete quickly (~5 minutes locally):
+  - `src/lib/armor/secret-masking.ts`
+  - `src/lib/armor/secret-verifier.ts`
+  - `src/lib/armor/secret-entropy.ts`
+  - `src/lib/armor/iq.ts`
+  - `src/lib/scanner/breakglass-override.ts`
+  - `src/lib/scanner/critical-verification.ts`
+  - `src/lib/scanner/finding-dedup.ts`
+  - `src/lib/scanner/ignore-config.ts`
+- **Mutation Score Thresholds**: Configured in `stryker.config.mjs` as `high: 80`, `low: 70`, `break: 70` (CI fails if total mutation score drops below **70%**).
+- **Running Locally**:
+
+```bash
+# Run Stryker mutation tests on targeted modules and generate reports
+npm run test:mutation
+
+# Inspect the generated interactive HTML report
+open reports/mutation/mutation.html
+```
+
+- **Scheduled & Manual CI Execution**: [`.github/workflows/mutation-testing.yml`](./.github/workflows/mutation-testing.yml) runs weekly (Mondays at 03:00 UTC) and on demand via `workflow_dispatch`, posts a per-module score summary to the workflow summary, and uploads `reports/mutation/` as the `stryker-mutation-report` artifact (`14`-day retention).
+- **Handling Surviving Mutants**: Prioritize adding targeted tests for any surviving mutant affecting secret redaction boundaries, entropy/length cutoffs, ignore/dedup matching, or blocking/override precedence. Remaining surviving mutants that are low-risk or equivalent include log/warning `StringLiteral` messages, redundant type guards already narrowed by callers, and live SDK/database fallback error paths mocked in unit suites (`ArmorIQService.getRiskTrend`, breaker unavailability branches).
 
 ### PR Comment & Check-Run Text Snapshots
 
@@ -532,6 +601,12 @@ npx vitest run -u src/lib/github/pr-comment-check-run.snapshots.test.ts
 ```
 
 Review the resulting `git diff src/lib/github/__snapshots__/` before committing.
+
+### Finding Fingerprint Stability
+
+Finding fingerprints (`computeFingerprint` and `computeDynamicFingerprint`) tie findings across pushes, dismissals, and deduplication. Every deterministic rule fixture is snapshot-tested offline by `src/lib/rules/fingerprint-stability.test.ts` against `src/lib/rules/__snapshots__/fixture-fingerprints.snapshot.json`.
+
+If a change intentionally modifies fingerprint outputs, follow the versioning, migration note, and snapshot regeneration workflow in [`docs/fingerprint-migrations.md`](docs/fingerprint-migrations.md).
 
 #### CI Workflow & Diff Artifacts
 
@@ -660,6 +735,18 @@ Every Pull Request title is automatically validated in CI by [`.github/workflows
 - **Local check**:
   ```bash
   PR_TITLE="feat(cli): add output flag" npm run lint:pr-title
+  ```
+
+### Threat Model & Security Checklist Gate (CI)
+
+When a Pull Request modifies security-sensitive code paths (webhooks, queues, redaction/LLM prompts, SSRF defenses, policy trust anchors, or auth/RBAC/audit logs), [`.github/workflows/pr-security-checklist.yml`](.github/workflows/pr-security-checklist.yml) verifies that the matching items under `## Threat Model & Security Checklist` in the PR description are present and checked off.
+
+- **Path-to-checklist mapping**: Managed centrally in [`.github/security-checklist.json`](.github/security-checklist.json).
+- **Non-sensitive changes**: PRs that do not touch mapped sensitive paths pass automatically.
+- **Forked PRs**: Handled without requiring repository secrets; missing items are reported in job logs and `$GITHUB_STEP_SUMMARY`, and explanatory PR comments are posted on non-fork PRs using the default `GITHUB_TOKEN`.
+- **Local check**:
+  ```bash
+  CHANGED_FILES="src/lib/webhooks/signature.ts" PR_BODY="$(cat .github/PULL_REQUEST_TEMPLATE.md)" npm run lint:security-checklist
   ```
 
 ### Commit Types & Examples
@@ -807,6 +894,7 @@ Closes #
 - [ ] **Documentation Updated**: Relevant sections in `README.md`, `docs/`, or JSDocs are updated.
 - [ ] **Architecture Diagrams Updated**: Update the Mermaid sequence, component, or ER diagrams in [`docs/architecture.md`](./docs/architecture.md) whenever modifying the scan/webhook pipeline or `prisma/schema.prisma`.
 - [ ] **Changeset Created**: Changeset file exists in `.changeset/` for runtime changes.
+- [ ] **Built-In Policy Checklist** _(if adding a built-in policy)_: Completed every item in the [Adding a Built-In Policy Checklist](./docs/adding-a-policy.md#pre-merge-checklist).
 
 ---
 
@@ -839,10 +927,39 @@ export async function generateRemediation(options: any) {
 }
 ```
 
+### BigInt Serialization & DTOs
+
+Database columns like `Repository.githubId` and `PullRequest.githubId` are stored as PostgreSQL `BigInt` values, which `JSON.stringify()` and `NextResponse.json()` reject by design. **Never** monkey-patch `BigInt.prototype.toJSON`.
+
+Instead, convert `BigInt` values explicitly at API route and Server Component boundaries using the helpers in [`src/lib/serialization/bigint.ts`](src/lib/serialization/bigint.ts):
+
+- `serializeBigIntId(value)` — converts a single `bigint | number | string | null | undefined` to `string | null`.
+- `serializeRepositoryDto(repo)` / `serializePullRequestDto(pr)` — maps Prisma records containing `githubId` into JSON-safe DTOs with string `githubId` fields while preserving `Date` values and other properties.
+- `serializeBigInts(payload)` / `jsonWithBigInt(payload, init)` — recursively converts nested `bigint` values to strings when returning structured payloads from API routes.
+- `assertNoRawBigInt(payload)` — test guard that throws if any raw `bigint` leaks into a serialized response.
+
+```typescript
+import { jsonWithBigInt, serializePullRequestDto } from "@/lib/serialization/bigint";
+
+// In a Server Component:
+const recentPRs = recentPRsRaw.map((pr) => serializePullRequestDto(pr));
+
+// In a Next.js Route Handler:
+return jsonWithBigInt({ pullRequests: recentPRs });
+```
+
 ### ESLint & Prettier
 
 - Run `npm run lint` to catch syntax and linting errors.
 - Run `npm run format` to automatically format all TypeScript, JavaScript, JSON, and Markdown files.
+
+---
+
+<a id="adding-a-built-in-policy"></a>
+
+## 🛡️ Adding a Built-In Policy
+
+When adding a new built-in security policy template to `BUILT_IN_POLICIES` (`src/lib/policies/built-in.ts`), follow the end-to-end walkthrough and copy-paste Vitest template in **[docs/adding-a-policy.md](./docs/adding-a-policy.md)**, and verify every item in the **[Pre-Merge Checklist](./docs/adding-a-policy.md#pre-merge-checklist)** (definition, severity/action justification, remediation `guidance` + HTTPS `helpUrl`, `docs/policies/<slug>.md` entry, unit tests, and `npm run db:seed` / Defense Strategy dashboard check).
 
 ---
 
@@ -861,6 +978,31 @@ export async function generateRemediation(options: any) {
     npm run lint:docs-links       # fast offline check (internal links & anchors)
     npm run lint:docs-links:all   # check internal + external links
     ```
+
+---
+
+## 🏛️ Architecture Decision Records (ADRs)
+
+SecureFlow records major architectural choices in [`docs/adr/`](./docs/adr/index.md) so contributors understand _why_ subsystems (queues, LLM providers, database, authentication) are structured the way they are.
+
+### When to Add an ADR
+
+Open an ADR in the same PR (or a design PR ahead of implementation) whenever your change introduces or alters:
+
+- **Queueing, worker topology, or reliability semantics** (e.g., new BullMQ queues, lock/DLQ mechanics, execution models).
+- **AI / LLM orchestration or external provider boundaries** (e.g., new inference SDKs, model routing, prompt/guardrail boundaries).
+- **Persistence, schema patterns, or encryption/audit invariants** (e.g., storage backends, index/sharding strategies, audit chaining).
+- **Authentication, authorization, or security trust boundaries** (e.g., session models, OAuth/token flows, webhook verification).
+- **Cross-cutting public protocols or build/deployment targets** (e.g., breaking API versioning, runtime target requirements).
+
+Routine bug fixes, UI tweaks, copy updates, and localized test additions do **not** require an ADR.
+
+### How to Create One
+
+1. Copy [`docs/adr/template.md`](./docs/adr/template.md) to `docs/adr/NNNN-short-kebab-title.md` using the next sequential number.
+2. Fill in **Context**, **Decision**, **Alternatives Considered**, **Consequences** (both positive and trade-offs), and **Related Files & References**.
+3. Add a row to the table in [`docs/adr/index.md`](./docs/adr/index.md) and register the page in [`docs/.vitepress/config.ts`](./docs/.vitepress/config.ts).
+4. Validate links and docs build locally with `npm run docs:build && npm run lint:docs-links`.
 
 ---
 
@@ -928,6 +1070,39 @@ Unmarked destructive statements will fail CI. For full details, see [docs/safe-m
 
 ---
 
+## 📜 Dependency License Allowlist & Exceptions
+
+CI enforces production dependency license compliance via `npm run check:licenses` (implemented in [scripts/check-dependency-licenses.ts](./scripts/check-dependency-licenses.ts) and wired into `.github/workflows/ci.yml` and `.github/workflows/dependency-audit.yml`). Every production package in `package-lock.json` is listed in CI output and verified against the SPDX allowlist in [`.github/license-policy.json`](./.github/license-policy.json). Disallowed or unknown licenses fail the build.
+
+### Approved Production SPDX Licenses
+
+- `MIT`
+- `Apache-2.0`
+- `ISC`
+- `BSD-2-Clause`
+- `BSD-3-Clause`
+- `BSD`
+- `0BSD`
+- `BlueOak-1.0.0`
+- `Python-2.0`
+- `CC0-1.0`
+- `CC-BY-4.0`
+- `Unlicense`
+
+Compound SPDX expressions (e.g., `(MIT OR Apache-2.0)` or `(MIT AND BSD-3-Clause)`) are evaluated deterministically: `OR` succeeds if at least one branch is allowlisted, while `AND` succeeds only when all branches are allowlisted.
+
+### Recording Exceptions
+
+When a legitimate transitive dependency uses a license outside the allowlist (or an unparseable legacy `SEE LICENSE IN ...` / URL field), document it under `exceptions` in [`.github/license-policy.json`](./.github/license-policy.json) with:
+
+- `package`: exact package name or prefix wildcard (e.g., `@img/sharp-libvips-*`)
+- `license`: exact expected license string (if omitted, `reason` must still explain the exception)
+- `reason`: clear justification (minimum 15 characters) explaining why the dependency is safe to ship and why it is scoped/runtime-compatible
+
+Exceptions without a valid `reason` fail the CI check immediately.
+
+---
+
 ## 📦 Changelog (Changesets)
 
 SecureFlow uses [Changesets](https://github.com/changesets/changesets) to manage versioning and maintain [`CHANGELOG.md`](./CHANGELOG.md) across releases.
@@ -939,6 +1114,29 @@ npx changeset
 ```
 
 Follow the interactive prompts to choose the change severity (`patch`, `minor`, `major`) and enter a clear description of what changed. Commit the generated markdown file in `.changeset/`.
+
+### Automated GitHub Releases from Changesets
+
+GitHub Releases are generated automatically from Changesets entries rather than written by hand:
+
+1. **Changeset Collection & Ordering**: [`scripts/generate-release-notes.ts`](./scripts/generate-release-notes.ts) extracts entries for the released version from consumed `.changeset/*.md` files and the package's `CHANGELOG.md`, formatting sections in priority order:
+   - **Breaking Changes** (`major` changeset bumps and any entry containing `BREAKING CHANGE:` / `feat!:` / `fix!:`) are **always listed first**.
+   - **Features & Minor Changes** (`minor` bumps)
+   - **Bug Fixes & Patch Changes** (`patch` bumps)
+   - **Dependency Updates** & full git `compare/<previous-tag>...<tag>` link
+2. **Automated Release Publishing**:
+   - On `main`, the `release` job in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs `changesets/action` and publishes/updates GitHub Release notes for every published package via `--publish`.
+   - On version tag pushes (`v*`, `cli-v*`, `secureflow-cli@*`, `@secureflow/*`, `secureflow@*`) or manual `workflow_dispatch`, [`.github/workflows/release.yml`](./.github/workflows/release.yml) generates notes for the tag and creates or updates the GitHub Release idempotently.
+3. **Idempotent Tag Re-runs**: Publishing uses `gh release view <tag>` followed by `gh release edit` (if the release already exists) or `gh release create --verify-tag` (if missing), so re-running the workflow or `workflow_dispatch` for any existing tag updates the release notes safely without failing.
+4. **Local Preview**: Preview release notes for any existing tag locally before re-running CI:
+
+   ```bash
+   npm run release:notes -- --tag secureflow-cli@3.27.0
+   ```
+   
+#### CLI Publishing & Provenance Policy
+
+Official releases of `secureflow-cli` are published exclusively via `.github/workflows/publish-cli.yml` using the `npm-publish` trusted environment and GitHub OIDC (`--provenance`). Direct local publishes are blocked by `packages/cli/scripts/check-publish-provenance.mjs` (and `publishConfig.provenance: true`) unless explicitly flagged as unsigned (`SECUREFLOW_ALLOW_UNSIGNED_PUBLISH=1 npm publish --provenance=false`). See [docs/cli-provenance.md](./docs/cli-provenance.md) for consumer verification steps.
 
 ---
 

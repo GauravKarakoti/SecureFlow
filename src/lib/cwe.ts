@@ -175,6 +175,68 @@ export const CWE_CATALOG: Readonly<Record<string, CweDefinition>> = {
       "The software does not restrict or incorrectly restricts access to a resource from an unauthorized actor.",
     category: "MISCONFIG",
   },
+  "CWE-532": {
+    id: "CWE-532",
+    name: "Insertion of Sensitive Information into Log File",
+    description:
+      "Information written to log files can be exposed to unintended actors or contain sensitive PII/credentials.",
+    category: "SECRET",
+  },
+  "CWE-942": {
+    id: "CWE-942",
+    name: "Permissive Cross-domain Policy with Untrusted Domains",
+    description:
+      "The software configures an overly permissive CORS policy allowing untrusted origins to interact with endpoints.",
+    category: "MISCONFIG",
+  },
+  "CWE-477": {
+    id: "CWE-477",
+    name: "Use of Obsolete Function",
+    description:
+      "The code uses deprecated or unsafe authentication/control primitives such as tx.origin in Solidity.",
+    category: "VULNERABILITY",
+  },
+  "CWE-190": {
+    id: "CWE-190",
+    name: "Integer Overflow or Wraparound",
+    description:
+      "Arithmetic operations perform calculations that wrap around or overflow without bounds checks.",
+    category: "VULNERABILITY",
+  },
+  "CWE-613": {
+    id: "CWE-613",
+    name: "Insufficient Session Expiration",
+    description:
+      "Access tokens or sessions remain valid indefinitely or for excessively long durations.",
+    category: "MISCONFIG",
+  },
+  "CWE-308": {
+    id: "CWE-308",
+    name: "Use of Single-factor Authentication",
+    description: "Privileged accounts are not protected by multi-factor authentication.",
+    category: "MISCONFIG",
+  },
+  "CWE-693": {
+    id: "CWE-693",
+    name: "Protection Mechanism Failure",
+    description:
+      "The application does not enforce security protections such as Content-Security-Policy headers.",
+    category: "MISCONFIG",
+  },
+  "CWE-319": {
+    id: "CWE-319",
+    name: "Cleartext Transmission of Sensitive Information",
+    description:
+      "The software transmits sensitive information over unencrypted plaintext channels such as HTTP.",
+    category: "MISCONFIG",
+  },
+  "CWE-778": {
+    id: "CWE-778",
+    name: "Insufficient Logging",
+    description:
+      "Security-relevant or privileged operations are performed without recording audit logs.",
+    category: "MISCONFIG",
+  },
 };
 
 /**
@@ -249,6 +311,13 @@ const TYPE_OR_POLICY_TO_CWE: Readonly<Record<string, string>> = {
   UNPINNED_ACTION: "CWE-1395",
   SCRIPT_INJECTION: "CWE-78",
   WRITE_ALL_PERMISSIONS: "CWE-250",
+  PII_LOGGING: "CWE-532",
+  CORS_WILDCARD: "CWE-942",
+  WEAK_HASH: "CWE-327",
+  MISSING_MFA: "CWE-308",
+  MISSING_CSP: "CWE-693",
+  PLAINTEXT_HTTP: "CWE-319",
+  INSUFFICIENT_LOGGING: "CWE-778",
 };
 
 /**
@@ -312,6 +381,7 @@ export function resolveCwe(finding: {
   cwe?: string | null;
   type?: string | null;
   policy?: string | null;
+  policyName?: string | null;
   ruleId?: string | null;
   explanation?: string | null;
   description?: string | null;
@@ -329,8 +399,14 @@ export function resolveCwe(finding: {
     if (match) return `CWE-${match[1]}`;
   }
 
+  // 2b. Check built-in policy taxonomy mapping by policyName / policy / ruleId / type
+  const builtInTax = resolvePolicyTaxonomy(finding);
+  if (builtInTax.cwe && isValidCwe(builtInTax.cwe)) {
+    return normalizeCwe(builtInTax.cwe);
+  }
+
   // 3. Exact matching on type / policy
-  const candidates = [finding.type, finding.policy]
+  const candidates = [finding.type, finding.policy, finding.policyName]
     .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
     .map((v) =>
       v
@@ -374,6 +450,7 @@ export function resolveCwe(finding: {
 }
 
 import { enrichCweTaxonomy, type TaxonomyEnrichment } from "@/lib/armor/taxonomy-enricher";
+import { resolvePolicyTaxonomy } from "@/lib/policies/built-in";
 export { enrichCweTaxonomy, type TaxonomyEnrichment } from "@/lib/armor/taxonomy-enricher";
 
 export function resolveCweWithTaxonomy(finding: {

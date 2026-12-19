@@ -11,7 +11,6 @@ vi.mock("@/auth", () => ({
 }));
 
 import { GET, DELETE } from "./route";
-import { POST as POST_REVOKE_ALL } from "./revoke-all/route";
 import { DELETE as DELETE_BY_ID } from "./[id]/route";
 
 describe("/api/settings/sessions routes (#2729)", () => {
@@ -24,7 +23,6 @@ describe("/api/settings/sessions routes (#2729)", () => {
     mockAuth.mockResolvedValue(null);
     expect((await GET()).status).toBe(401);
     expect((await DELETE()).status).toBe(401);
-    expect((await POST_REVOKE_ALL()).status).toBe(401);
     expect(
       (
         await DELETE_BY_ID(new Request("http://localhost"), {
@@ -92,7 +90,7 @@ describe("/api/settings/sessions routes (#2729)", () => {
     expect(missingRes.status).toBe(404);
   });
 
-  it("revokes all sessions via POST /revoke-all and DELETE /sessions", async () => {
+  it("revokes all sessions via DELETE /api/settings/sessions", async () => {
     mockAuth.mockResolvedValue({
       user: { id: "user-1" },
       sessionId: "sess-current",
@@ -104,7 +102,7 @@ describe("/api/settings/sessions routes (#2729)", () => {
     ] as any);
     vi.mocked(prisma.session.updateMany).mockResolvedValueOnce({ count: 2 } as any);
 
-    const res = await POST_REVOKE_ALL();
+    const res = await DELETE();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       success: true,

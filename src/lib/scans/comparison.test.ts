@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { REDACTION_PLACEHOLDER } from "@/lib/armor/secret-masking";
 import {
   compareScans,
   isScanFailed,
@@ -375,6 +376,119 @@ describe("Scan Comparison (#1923)", () => {
         "target-third",
       ]);
       expect(result.groups.fixed.findings.map((finding) => finding.id)).toEqual(["base-only"]);
+    });
+
+    it("handles completely disjoint non-empty multi-finding result sets (#2736)", () => {
+      const base = makeScan({
+        id: "scan-base",
+        findings: [
+          makeFinding({ id: "b1", fingerprint: "fp-base-1", severity: "CRITICAL" }),
+          makeFinding({ id: "b2", fingerprint: "fp-base-2", severity: "MEDIUM" }),
+        ],
+      });
+      const target = makeScan({
+        id: "scan-target",
+        findings: [
+          makeFinding({ id: "t1", fingerprint: "fp-target-1", severity: "HIGH" }),
+          makeFinding({ id: "t2", fingerprint: "fp-target-2", severity: "LOW" }),
+          makeFinding({ id: "t3", fingerprint: "fp-target-3", severity: "HIGH" }),
+        ],
+      });
+
+      const result = compareScans(base, target);
+
+      expect(result.isComparable).toBe(true);
+      expect(result.summary).toMatchObject({
+        newCount: 3,
+        fixedCount: 2,
+        unchangedCount: 0,
+        newSeverityCounts: { CRITICAL: 0, HIGH: 2, MEDIUM: 0, LOW: 1 },
+        fixedSeverityCounts: { CRITICAL: 1, HIGH: 0, MEDIUM: 1, LOW: 0 },
+        unchangedSeverityCounts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 },
+      });
+      expect(result.groups.new.findings.map((f) => f.fingerprint)).toEqual([
+        "fp-target-1",
+        "fp-target-2",
+        "fp-target-3",
+      ]);
+      expect(result.groups.fixed.findings.map((f) => f.fingerprint)).toEqual([
+        "fp-base-1",
+        "fp-base-2",
+      ]);
+      expect(result.groups.unchanged.findings).toHaveLength(0);
+    });
+
+    it("handles overlapping result sets accurately across shared and unique fingerprints (#2736)", () => {
+      const base = makeScan({
+        id: "scan-1",
+        findings: [
+          makeFinding({ id: "b-fixed", fingerprint: "fp-only-base", severity: "LOW" }),
+          makeFinding({ id: "b-shared-1", fingerprint: "fp-shared-a", severity: "HIGH" }),
+          makeFinding({ id: "b-shared-2", fingerprint: "fp-shared-b", severity: "CRITICAL" }),
+        ],
+      });
+      const target = makeScan({
+        id: "scan-3",
+        findings: [
+          makeFinding({ id: "t-shared-1", fingerprint: "fp-shared-a", severity: "HIGH" }),
+          makeFinding({ id: "t-shared-2", fingerprint: "fp-shared-b", severity: "CRITICAL" }),
+          makeFinding({ id: "t-new", fingerprint: "fp-only-target", severity: "MEDIUM" }),
+        ],
+      });
+
+      const result = compareScans(base, target);
+
+      expect(result.summary).toMatchObject({
+        newCount: 1,
+        fixedCount: 1,
+        unchangedCount: 2,
+      });
+      expect(result.groups.new.findings.map((f) => f.fingerprint)).toEqual(["fp-only-target"]);
+      expect(result.groups.fixed.findings.map((f) => f.fingerprint)).toEqual(["fp-only-base"]);
+      expect(result.groups.unchanged.findings.map((f) => f.fingerprint)).toEqual([
+        "fp-shared-a",
+        "fp-shared-b",
+      ]);
+    });
+
+    it("masks secrets in finding snippets, explanations, and remediations without mutating inputs (#2736)", () => {
+      const githubSecret = ["ghp", "1234567890abcdefghijklmnopqrstuvwxyz"].join("_");
+      const awsSecret = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+      const dbUrl = "postgres://admin:SuperSecretPass99@db.example.com:5432/prod";
+
+      const fixedFinding = makeFinding({
+        id: "f-fixed-secret",
+        fingerprint: "fp-secret-fixed",
+        codeSnippet: `const ghToken = "${githubSecret}";`,
+        explanation: `Exposed token ${awsSecret} in old revision`,
+        remediation: `Rotate ${dbUrl} immediately`,
+      });
+      const newFinding = makeFinding({
+        id: "f-new-secret",
+        fingerprint: "fp-secret-new",
+        codeSnippet: `Authorization: Bearer ${githubSecret}`,
+        explanation: null,
+      });
+
+      const base = makeScan({ id: "scan-base", findings: [fixedFinding] });
+      const target = makeScan({ id: "scan-target", findings: [newFinding] });
+
+      const result = compareScans(base, target);
+
+      expect(result.groups.fixed.findings[0].codeSnippet).toContain(REDACTION_PLACEHOLDER);
+      expect(result.groups.fixed.findings[0].codeSnippet).not.toContain(githubSecret);
+      expect(result.groups.fixed.findings[0].explanation).toContain(REDACTION_PLACEHOLDER);
+      expect(result.groups.fixed.findings[0].explanation).not.toContain(awsSecret);
+      expect(result.groups.fixed.findings[0].remediation).toContain(REDACTION_PLACEHOLDER);
+      expect(result.groups.fixed.findings[0].remediation).not.toContain("SuperSecretPass99");
+
+      expect(result.groups.new.findings[0].codeSnippet).toContain(REDACTION_PLACEHOLDER);
+      expect(result.groups.new.findings[0].codeSnippet).not.toContain(githubSecret);
+      expect(result.groups.new.findings[0].explanation).toBeNull();
+
+      // Verify inputs were not mutated in place
+      expect(fixedFinding.codeSnippet).toContain(githubSecret);
+      expect(newFinding.codeSnippet).toContain(githubSecret);
     });
   });
 

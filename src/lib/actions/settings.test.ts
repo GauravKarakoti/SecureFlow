@@ -85,6 +85,7 @@ import {
   getOutboundWebhookDeliveries,
   updateRepositoryCodeScanning,
   updateRepositoryScanSkipSettings,
+  updateRepositoryCommentOnClean,
   getPrCommentFormat,
   updatePrCommentFormat,
 } from "./settings";
@@ -336,6 +337,48 @@ describe("updateRepositoryCodeScanning", () => {
   });
 });
 
+describe("updateRepositoryCommentOnClean (#2721)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    session = { user: { id: "user-1" } };
+  });
+
+  it("rejects unauthenticated requests", async () => {
+    session = null;
+    await expect(updateRepositoryCommentOnClean("repo-1", false)).rejects.toThrow("Unauthorized");
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("returns error when repository does not exist or is unauthorized", async () => {
+    mockRepoFindFirst.mockResolvedValueOnce(null);
+    const res = await updateRepositoryCommentOnClean("repo-missing", false);
+    expect(res).toEqual({ success: false, error: "Repository not found or unauthorized" });
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("updates commentOnClean, logs audit entry, and revalidates /dashboard/settings", async () => {
+    mockRepoFindFirst.mockResolvedValueOnce({ id: "repo-1", fullName: "acme/app" });
+    mockRepoUpdate.mockResolvedValueOnce({ commentOnClean: false });
+    mockAuditLogCreate.mockResolvedValueOnce({});
+
+    const res = await updateRepositoryCommentOnClean("repo-1", false);
+    expect(res).toEqual({ success: true, commentOnClean: false });
+    expect(mockRepoUpdate).toHaveBeenCalledWith({
+      where: { id: "repo-1" },
+      data: { commentOnClean: false },
+      select: { commentOnClean: true },
+    });
+    expect(mockAuditLogCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: "user-1",
+        action: "REPOSITORY_CLEAN_COMMENT_SETTING_UPDATE",
+        resource: "repository:acme/app",
+      }),
+    });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/dashboard/settings");
+  });
+});
+
 describe("updateRepositoryPublicBadge", () => {
   it("rejects unauthenticated requests", async () => {
     session = null;
@@ -359,6 +402,48 @@ describe("updateRepositoryPublicBadge", () => {
     expect(mockRepoUpdate).toHaveBeenCalledWith({
       where: { id: "repo-1" },
       data: { publicBadgeEnabled: true },
+    });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/dashboard/settings");
+  });
+});
+
+describe("updateRepositoryCommentOnClean (#2721)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    session = { user: { id: "user-1" } };
+  });
+
+  it("rejects unauthenticated requests", async () => {
+    session = null;
+    await expect(updateRepositoryCommentOnClean("repo-1", false)).rejects.toThrow("Unauthorized");
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("returns error when repository does not exist or is unauthorized", async () => {
+    mockRepoFindFirst.mockResolvedValueOnce(null);
+    const res = await updateRepositoryCommentOnClean("repo-missing", false);
+    expect(res).toEqual({ success: false, error: "Repository not found or unauthorized" });
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("updates commentOnClean, logs audit entry, and revalidates /dashboard/settings", async () => {
+    mockRepoFindFirst.mockResolvedValueOnce({ id: "repo-1", fullName: "acme/app" });
+    mockRepoUpdate.mockResolvedValueOnce({ commentOnClean: false });
+    mockAuditLogCreate.mockResolvedValueOnce({});
+
+    const res = await updateRepositoryCommentOnClean("repo-1", false);
+    expect(res).toEqual({ success: true, commentOnClean: false });
+    expect(mockRepoUpdate).toHaveBeenCalledWith({
+      where: { id: "repo-1" },
+      data: { commentOnClean: false },
+      select: { commentOnClean: true },
+    });
+    expect(mockAuditLogCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: "user-1",
+        action: "REPOSITORY_CLEAN_COMMENT_SETTING_UPDATE",
+        resource: "repository:acme/app",
+      }),
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith("/dashboard/settings");
   });
@@ -878,6 +963,48 @@ describe("updateRepositoryScanSkipSettings", () => {
   });
 });
 
+describe("updateRepositoryCommentOnClean (#2721)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    session = { user: { id: "user-1" } };
+  });
+
+  it("rejects unauthenticated requests", async () => {
+    session = null;
+    await expect(updateRepositoryCommentOnClean("repo-1", false)).rejects.toThrow("Unauthorized");
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("returns error when repository does not exist or is unauthorized", async () => {
+    mockRepoFindFirst.mockResolvedValueOnce(null);
+    const res = await updateRepositoryCommentOnClean("repo-missing", false);
+    expect(res).toEqual({ success: false, error: "Repository not found or unauthorized" });
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("updates commentOnClean, logs audit entry, and revalidates /dashboard/settings", async () => {
+    mockRepoFindFirst.mockResolvedValueOnce({ id: "repo-1", fullName: "acme/app" });
+    mockRepoUpdate.mockResolvedValueOnce({ commentOnClean: false });
+    mockAuditLogCreate.mockResolvedValueOnce({});
+
+    const res = await updateRepositoryCommentOnClean("repo-1", false);
+    expect(res).toEqual({ success: true, commentOnClean: false });
+    expect(mockRepoUpdate).toHaveBeenCalledWith({
+      where: { id: "repo-1" },
+      data: { commentOnClean: false },
+      select: { commentOnClean: true },
+    });
+    expect(mockAuditLogCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: "user-1",
+        action: "REPOSITORY_CLEAN_COMMENT_SETTING_UPDATE",
+        resource: "repository:acme/app",
+      }),
+    });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/dashboard/settings");
+  });
+});
+
 describe("PR comment format preference (#2540)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -914,6 +1041,48 @@ describe("PR comment format preference (#2540)", () => {
       where: { id: "user-1" },
       data: { prCommentFormat: "compact" },
       select: { prCommentFormat: true },
+    });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/dashboard/settings");
+  });
+});
+
+describe("updateRepositoryCommentOnClean (#2721)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    session = { user: { id: "user-1" } };
+  });
+
+  it("rejects unauthenticated requests", async () => {
+    session = null;
+    await expect(updateRepositoryCommentOnClean("repo-1", false)).rejects.toThrow("Unauthorized");
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("returns error when repository does not exist or is unauthorized", async () => {
+    mockRepoFindFirst.mockResolvedValueOnce(null);
+    const res = await updateRepositoryCommentOnClean("repo-missing", false);
+    expect(res).toEqual({ success: false, error: "Repository not found or unauthorized" });
+    expect(mockRepoUpdate).not.toHaveBeenCalled();
+  });
+
+  it("updates commentOnClean, logs audit entry, and revalidates /dashboard/settings", async () => {
+    mockRepoFindFirst.mockResolvedValueOnce({ id: "repo-1", fullName: "acme/app" });
+    mockRepoUpdate.mockResolvedValueOnce({ commentOnClean: false });
+    mockAuditLogCreate.mockResolvedValueOnce({});
+
+    const res = await updateRepositoryCommentOnClean("repo-1", false);
+    expect(res).toEqual({ success: true, commentOnClean: false });
+    expect(mockRepoUpdate).toHaveBeenCalledWith({
+      where: { id: "repo-1" },
+      data: { commentOnClean: false },
+      select: { commentOnClean: true },
+    });
+    expect(mockAuditLogCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: "user-1",
+        action: "REPOSITORY_CLEAN_COMMENT_SETTING_UPDATE",
+        resource: "repository:acme/app",
+      }),
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith("/dashboard/settings");
   });

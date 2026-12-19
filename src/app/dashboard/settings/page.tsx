@@ -17,6 +17,7 @@ import {
   getTimezonePreference,
 } from "@/lib/actions/settings";
 import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
+import { getIncidentAlertChannels } from "@/lib/actions/incident-alert-channels";
 import { getNotificationPreferences } from "@/lib/actions/notifications";
 import { listUserSessions } from "@/lib/auth/sessions";
 
@@ -49,6 +50,7 @@ export default async function SettingsPage() {
     initialTimezone,
     initialNotificationPreferences,
     initialChatAlertChannels,
+    initialIncidentAlertChannels,
     initialSessions,
   ] = await Promise.all([
     getChatWebhookStatus(),
@@ -63,6 +65,7 @@ export default async function SettingsPage() {
     getTimezonePreference(),
     getNotificationPreferences(),
     getChatAlertChannels(),
+    getIncidentAlertChannels(),
     listUserSessions(session.user.id, { currentSessionId }),
   ]);
 
@@ -92,6 +95,7 @@ export default async function SettingsPage() {
       canEditSettings={canEditSettings}
       canManageTokens={canManageTokens}
       initialChatAlertChannels={initialChatAlertChannels}
+      initialIncidentAlertChannels={initialIncidentAlertChannels}
       initialSessions={initialSessions}
     />
   );

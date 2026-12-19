@@ -119,8 +119,8 @@ describe("ActiveSessionsCard (#2729)", () => {
     fireEvent.click(screen.getByTestId("sign-out-everywhere-button"));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith("/api/settings/sessions/revoke-all", {
-        method: "POST",
+      expect(fetchMock).toHaveBeenCalledWith("/api/settings/sessions", {
+        method: "DELETE",
       });
       expect(screen.getByTestId("active-sessions-empty")).toBeInTheDocument();
       expect(mockSignOut).toHaveBeenCalledWith({ callbackUrl: "/login" });

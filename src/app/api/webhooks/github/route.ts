@@ -8,6 +8,7 @@ export const maxDuration = 60; // optionally increase timeout if not already set
 
 import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
+import { readBoundedRequestBytes } from "@/lib/request-body";
 import {
   isPayloadTooLarge,
   isTrackedEvent,
@@ -17,8 +18,6 @@ import {
   parseGithubSignature,
   parseMaxWebhookBytes,
   parseWebhookPayload,
-  payloadByteLength,
-  verifySignature,
   verifyWebhookSignatureWithRotation,
   resolveWebhookSecretCandidates,
   webhookJobId,
@@ -38,7 +37,11 @@ import { verifyGithubWebhookSourceIp } from "@/lib/github/webhook-ip-allowlist";
 import { UNKNOWN_CLIENT_IP } from "@/lib/client-ip";
 import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
 import { ensureWebhookQueuedCheckRun } from "@/lib/github/queued-check-run";
-import { parseIssueCommentRescanPayload } from "@/lib/github/rescan-command";
+import {
+  checkPrRescanRateLimit,
+  extractCheckRerunTarget,
+  parseIssueCommentRescanPayload,
+} from "@/lib/github/rescan-command";
 
 /**
  * GitHub webhook ingest (#562, #1534).
@@ -211,50 +214,24 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       throw new AppError("Missing or invalid x-hub-signature-256 header", 401);
     }
 
-    // Read the raw text so the signature is verified over the exact bytes sent,
-    // before anything parses them.
-    // We stream the body if possible to enforce the size limit on unbounded
-    // chunked requests and prevent memory exhaustion (OOM).
-    let rawPayloadText = "";
-    if (req.body) {
-      let totalBytes = 0;
-      const reader = req.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        totalBytes += value.length;
-        if (totalBytes > maxBytes) {
-          reader.releaseLock();
-          log.warn("Webhook payload exceeds the configured size limit during stream");
-          await recordWebhookDelivery({
-            deliveryId,
-            eventType: eventHeader,
-            outcome: "rejected",
-            reasonCode: WEBHOOK_REASON_CODES.PAYLOAD_TOO_LARGE,
-            error: "Webhook payload exceeds the configured size limit during stream",
-          });
-          throw new AppError("Webhook payload exceeds the configured size limit", 413);
-        }
-        rawPayloadText += decoder.decode(value, { stream: true });
-      }
-      rawPayloadText += decoder.decode();
-    } else {
-      rawPayloadText = await req.text();
-      // `Content-Length` is attacker-supplied, so the real length is re-checked. A
-      // chunked request legitimately omits the header, which is why the first check
-      // cannot be the only one.
-      if (isPayloadTooLarge(payloadByteLength(rawPayloadText), maxBytes)) {
-        log.warn("Webhook payload exceeds the configured size limit after read");
+    // Read bounded raw bytes (streaming abort if > maxBytes) so the HMAC signature is
+    // checked over the exact bytes received before anything parses them.
+    let rawPayloadBytes: Uint8Array;
+    try {
+      rawPayloadBytes = await readBoundedRequestBytes(req, maxBytes);
+    } catch (error) {
+      if (error instanceof AppError && error.statusCode === 413) {
+        log.warn("Webhook payload exceeds the configured size limit");
         await recordWebhookDelivery({
           deliveryId,
           eventType: eventHeader,
           outcome: "rejected",
           reasonCode: WEBHOOK_REASON_CODES.PAYLOAD_TOO_LARGE,
-          error: "Webhook payload exceeds the configured size limit after read",
+          error: "Webhook payload exceeds the configured size limit",
         });
         throw new AppError("Webhook payload exceeds the configured size limit", 413);
       }
+      throw error;
     }
 
     // 5. Signature, before the body is interpreted in any way.
@@ -265,7 +242,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       await resolveWebhookSecretCandidates(secret);
 
     const matchedSecret = verifyWebhookSignatureWithRotation(
-      rawPayloadText,
+      rawPayloadBytes,
       currentSecret,
       previousSecrets,
       signatureHex,
@@ -283,6 +260,8 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       });
       throw new AppError("Invalid GitHub webhook signature", 401);
     }
+
+    const rawPayloadText = new TextDecoder("utf-8").decode(rawPayloadBytes);
 
     if (matchedSecret === "previous") {
       log.warn("GitHub webhook signature verified using previous secret", {
@@ -451,13 +430,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       );
     }
 
-    // Pre-filter check_run and check_suite re-requests: ignore foreign checks or untracked actions (#1863)
-    if (event === "check_run") {
+    // Pre-filter check_run and check_suite re-requests: ignore foreign checks or untracked actions (#1863, #2726)
+    if (event === "check_run" || event === "check_suite") {
       if (parsed.payload.action !== "rerequested") {
-        log.info(`check_run action not tracked: ${parsed.payload.action}`);
+        log.info(`${event} action not tracked: ${parsed.payload.action}`);
         await recordWebhookDelivery({
           deliveryId,
-          eventType: "check_run",
+          eventType: event,
           action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
           repository: (parsed.payload as any)?.repository?.full_name ?? null,
           outcome: "ignored",
@@ -468,57 +447,81 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
           { status: 200 },
         );
       }
-      const configuredAppId = env.GITHUB_APP_ID ?? process.env.GITHUB_APP_ID;
-      if (!isSecureFlowCheckRun(parsed.payload.check_run, configuredAppId)) {
-        log.info("Check run not created by SecureFlow ignored");
-        await recordWebhookDelivery({
-          deliveryId,
-          eventType: "check_run",
-          action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
-          repository: (parsed.payload as any)?.repository?.full_name ?? null,
-          outcome: "ignored",
-          reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
-          error: "Check run not created by SecureFlow ignored",
-        });
-        return NextResponse.json(
-          { message: "Check run not created by SecureFlow ignored", deliveryId, correlationId },
-          { status: 200 },
-        );
-      }
-    }
 
-    if (event === "check_suite") {
-      if (parsed.payload.action !== "rerequested") {
-        log.info(`check_suite action not tracked: ${parsed.payload.action}`);
-        await recordWebhookDelivery({
-          deliveryId,
-          eventType: "check_suite",
-          action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
-          repository: (parsed.payload as any)?.repository?.full_name ?? null,
-          outcome: "ignored",
-          reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
-        });
-        return NextResponse.json(
-          { message: "Action not tracked", deliveryId, correlationId },
-          { status: 200 },
-        );
-      }
       const configuredAppId = env.GITHUB_APP_ID ?? process.env.GITHUB_APP_ID;
-      if (!isSecureFlowCheckSuite(parsed.payload.check_suite, configuredAppId)) {
-        log.info("Check suite not created by SecureFlow ignored");
+      const isOwnedBySecureFlow =
+        event === "check_run"
+          ? isSecureFlowCheckRun(parsed.payload.check_run, configuredAppId)
+          : isSecureFlowCheckSuite(parsed.payload.check_suite, configuredAppId);
+
+      if (!isOwnedBySecureFlow) {
+        const ignoreMessage =
+          event === "check_run"
+            ? "Check run not created by SecureFlow ignored"
+            : "Check suite not created by SecureFlow ignored";
+        log.info(ignoreMessage);
         await recordWebhookDelivery({
           deliveryId,
-          eventType: "check_suite",
+          eventType: event,
           action: typeof parsed.payload.action === "string" ? parsed.payload.action : null,
           repository: (parsed.payload as any)?.repository?.full_name ?? null,
           outcome: "ignored",
           reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
-          error: "Check suite not created by SecureFlow ignored",
+          error: ignoreMessage,
         });
         return NextResponse.json(
-          { message: "Check suite not created by SecureFlow ignored", deliveryId, correlationId },
+          { message: ignoreMessage, deliveryId, correlationId },
           { status: 200 },
         );
+      }
+
+      const rerunTarget = extractCheckRerunTarget(event, parsed.payload);
+      if (rerunTarget.prNumber) {
+        span.setAttribute("secureflow.pr_number", rerunTarget.prNumber);
+      }
+      if (rerunTarget.repositoryFullName && rerunTarget.prNumber) {
+        const rateDecision = await checkPrRescanRateLimit(
+          rerunTarget.repositoryFullName,
+          rerunTarget.prNumber,
+        );
+        if (!rateDecision.allowed) {
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil((rateDecision.resetAt - Date.now()) / 1000),
+          );
+          const rateMsg = `Per-PR rescan rate limit exceeded for ${rerunTarget.repositoryFullName}#${rerunTarget.prNumber}`;
+          log.warn(`[Webhook] ${rateMsg}`, {
+            event,
+            deliveryId,
+            limit: rateDecision.limit,
+            retryAfterSeconds,
+          });
+          await recordWebhookDelivery({
+            deliveryId,
+            eventType: event,
+            action: "rerequested",
+            repository: rerunTarget.repositoryFullName,
+            installationId: (parsed.payload as any)?.installation?.id ?? null,
+            outcome: "rejected",
+            reasonCode: WEBHOOK_REASON_CODES.RATE_LIMITED,
+            error: rateMsg,
+          });
+          return NextResponse.json(
+            {
+              error: rateMsg,
+              reasonCode: WEBHOOK_REASON_CODES.RATE_LIMITED,
+              retryAfterSeconds,
+              deliveryId,
+              correlationId,
+            },
+            {
+              status: 429,
+              headers: {
+                "Retry-After": String(retryAfterSeconds),
+              },
+            },
+          );
+        }
       }
     }
 

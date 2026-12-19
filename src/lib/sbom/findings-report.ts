@@ -1,5 +1,7 @@
 import type { SbomScanResult, SeverityLevel, VulnerabilityMatch } from "@/types/sbom";
 import { isSupportedManifest } from "./dependency-parser";
+import type { DependencyGraph } from "./dependency-graph";
+import { aggregateReachablePackageRisks } from "./reachability-risk-aggregator";
 
 /** The fields of a findings-page row this module reads. */
 export interface SbomFindingInput {
@@ -55,15 +57,26 @@ function toVulnerabilityMatch(finding: SbomFindingInput): VulnerabilityMatch {
 }
 
 /** The Dependency Security card for the SBOM findings on this page, or null when there are none. */
-export function buildSbomReport(findings: readonly SbomFindingInput[]): SbomScanResult | null {
+export function buildSbomReport(
+  findings: readonly SbomFindingInput[],
+  options?: { graph?: DependencyGraph },
+): SbomScanResult | null {
   const sbomFindings = findings.filter(isSbomFinding);
   if (sbomFindings.length === 0) return null;
+
+  const rawMatches = sbomFindings.map(toVulnerabilityMatch);
+  const vulnerabilities = options?.graph
+    ? aggregateReachablePackageRisks({
+        graph: options.graph,
+        matches: rawMatches,
+      }).flatMap((pkg) => pkg.matches)
+    : rawMatches;
 
   return {
     scanId: "aggregated-scan",
     timestamp: new Date(),
     totalDependencies: sbomFindings.length,
-    vulnerabilities: sbomFindings.map(toVulnerabilityMatch),
+    vulnerabilities,
     status: sbomFindings.some((f) => f.severity === "CRITICAL" || f.severity === "HIGH")
       ? "VULNERABLE"
       : "WARNING",

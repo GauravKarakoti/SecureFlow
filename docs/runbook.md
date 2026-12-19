@@ -27,7 +27,8 @@ Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are valid
 ### Relevant Environment Variables
 
 - `GITHUB_WEBHOOK_SECRET` _(Required)_: The secret string configured in the GitHub App settings used to verify the HMAC-SHA256 signature in the `X-Hub-Signature-256` header.
-- `GITHUB_WEBHOOK_MAX_BYTES` _(Optional, default: `5242880` / 5 MB)_: Maximum allowable byte length for inbound webhook payloads. Exceeding requests are rejected immediately with HTTP 413.
+- `GITHUB_WEBHOOK_MAX_BYTES` _(Optional, default: `5242880` / 5 MiB)_: Maximum allowable byte length for inbound GitHub webhook payloads (intentionally stricter than GitHub's 25 MB maximum). Both `Content-Length` headers and chunked request streams are bounded before signature hashing or JSON parsing; exceeding requests abort the stream and return HTTP `413` immediately.
+- `WEBHOOK_MAX_BYTES` _(Optional, default: `1048576` / 1 MiB)_: Maximum allowable byte length for generic, Bitbucket, and GitLab inbound webhooks, enforced via the same pre-hash streaming guard (`readBoundedRequestBytes`).
 - `GITHUB_APP_ID` _(Required)_: Numeric GitHub App ID used for authenticating API operations.
 - `GITHUB_PRIVATE_KEY` _(Required)_: RSA private key (`.pem`) used to generate installation access tokens.
 - `GITHUB_APP_URL` _(Required)_: Canonical public URL of the GitHub App.
@@ -352,9 +353,10 @@ SecureFlow uses PostgreSQL with Prisma ORM and `@prisma/adapter-pg` backed by `p
 
 ### Relevant Environment Variables
 
-- `DATABASE_POOL_URL` _(Recommended for production runtime)_: Pooled PostgreSQL connection string (PgBouncer or Neon connection pooler). SecureFlow runtime queries prioritize this over `DATABASE_URL`.
-- `DATABASE_URL` _(Required)_: Direct PostgreSQL connection string. Used by Prisma CLI for running migrations (`npm run db:migrate`) and schema pushes, and as runtime fallback.
-- `DB_POOL_MAX` _(Optional, default: `10`, clamped between `1` and `100`)_: Maximum connections allocated per process instance pool.
+- `DATABASE_URL` _(Required)_: PostgreSQL connection string. In serverless environments using a pooler URL for `DATABASE_URL`, include `?pgbouncer=true&connection_limit=1` (and supply `DIRECT_URL` for migrations). Otherwise keep `DATABASE_URL` as the direct endpoint alongside `DATABASE_POOL_URL`.
+- `DATABASE_POOL_URL` _(Recommended for production runtime)_: Pooled PostgreSQL connection string (PgBouncer or Neon connection pooler, e.g. `?pgbouncer=true&connection_limit=1`). SecureFlow runtime queries prioritize this over `DATABASE_URL`.
+- `DIRECT_URL` _(Recommended for serverless migrations)_: Direct non-pooled PostgreSQL URL (port `5432`) prioritized by `prisma.config.ts` when running `prisma migrate deploy` or `pg_dump`.
+- `DB_POOL_MAX` _(Optional, default: `10`, clamped between `1` and `100`; use `1`–`5` in serverless)_: Maximum connections allocated per process instance pool.
 - `NEXT_PUBLIC_MOCK_DB` _(Development only)_: In-memory mock database flag. _Strictly refused in production runtime._
 
 ---

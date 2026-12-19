@@ -6,6 +6,8 @@
  * and returns structured conflict diagnostics without mutating source content.
  */
 
+import { detectOverlappingHunks } from "./multi-hunk-verifier";
+
 export interface DiffHunkLine {
   type: "context" | "add" | "remove";
   text: string;
@@ -218,6 +220,21 @@ export function applyUnifiedPatchWithConflictDetection(
           message: parsed.parseError,
         },
       ],
+    };
+  }
+
+  const overlaps = detectOverlappingHunks(parsed.hunks);
+  if (overlaps.length > 0) {
+    return {
+      success: false,
+      dryRun,
+      appliedHunks: [],
+      conflicts: overlaps.map((o) => ({
+        hunkIndex: o.secondHunkIndex,
+        reason: "overlapping_hunks",
+        expectedLine: o.rangeB[0],
+        message: o.message,
+      })),
     };
   }
 

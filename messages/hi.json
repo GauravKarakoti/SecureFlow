@@ -6,7 +6,8 @@
     "languages": {
       "en": "English",
       "hi": "हिन्दी (Hindi)",
-      "es": "Español (Spanish)"
+      "es": "Español (Spanish)",
+      "ar": "العربية (Arabic)"
     }
   },
   "common": {
@@ -54,6 +55,7 @@
   },
   "footer": {
     "brand": "SecureFlow मिशन कंट्रोल",
+    "rulesReference": "नियम संदर्भ",
     "dataHandling": "डेटा प्रबंधन",
     "changelog": "चेंजलॉग",
     "apiVersion": "/api/version"

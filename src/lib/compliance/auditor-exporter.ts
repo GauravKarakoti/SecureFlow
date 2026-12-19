@@ -13,6 +13,10 @@ import {
   type OpenVexDocument,
   type OpenVexDocumentOptions,
 } from "@/lib/compliance/vex-exporter";
+import {
+  analyzeCrossFrameworkCoverageGaps,
+  type CrossFrameworkCoverageReport,
+} from "@/lib/compliance/coverage-gap-analyzer";
 /**
  * Compliance Auditor Export Engine
  *
@@ -93,6 +97,7 @@ export interface AuditorComplianceDossier {
     cwe?: string;
     createdAt: string;
   }>;
+  coverageGapManifest?: CrossFrameworkCoverageReport;
 }
 
 /**
@@ -396,6 +401,13 @@ export async function generateAuditorComplianceDossier(
       cwe: f.cwe ? (Array.isArray(f.cwe) ? f.cwe[0] : f.cwe) : undefined,
       createdAt: f.createdAt ? new Date(f.createdAt).toISOString() : new Date().toISOString(),
     })),
+    coverageGapManifest: analyzeCrossFrameworkCoverageGaps(
+      enrichedFindings.map((f) => ({
+        id: f.id || "finding",
+        cwe: f.cwe ? (Array.isArray(f.cwe) ? f.cwe[0] : f.cwe) : null,
+        severity: String(f.severity),
+      })),
+    ),
   };
 }
 

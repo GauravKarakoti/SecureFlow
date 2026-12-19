@@ -18,6 +18,11 @@ import crypto from "node:crypto";
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/queue/redis";
 import {
+  formatDiscordEmbedPayload,
+  formatSlackBlockKitPayload,
+  type NotificationFinding,
+} from "@/lib/notifications/payload-formatter";
+import {
   dispatchOutboundWebhook,
   resolveDispatchConfig,
   type DispatchConfig,
@@ -196,22 +201,58 @@ export interface BuildChatAlertParams {
   count: number;
   prNumber?: number | null;
   dashboardUrl?: string;
+  findings?: readonly NotificationFinding[];
+  minSeverity?: string;
+  scanId?: string | null;
 }
 
 /**
  * Constructs a concise chat alert payload.
- * Strictly includes ONLY: repository, severity (CRITICAL), count, and dashboard link.
- * Never includes code snippets or secrets.
+ * When structured `findings` are provided, delegates to the severity-filtered,
+ * secret-masked Slack Block Kit / Discord Embed formatter.
  */
 export function buildChatAlertPayload(
   provider: ChatProvider,
-  { repositoryFullName, count, prNumber, dashboardUrl }: BuildChatAlertParams,
+  {
+    repositoryFullName,
+    count,
+    prNumber,
+    dashboardUrl,
+    findings,
+    minSeverity,
+    scanId,
+  }: BuildChatAlertParams,
 ): Record<string, unknown> {
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://app.secureflow.dev").replace(
     /\/+$/,
     "",
   );
   const targetDashboardUrl = dashboardUrl || `${appUrl}/dashboard`;
+
+  if (findings && findings.length > 0) {
+    const formatted =
+      provider === "slack"
+        ? formatSlackBlockKitPayload({
+            repositoryFullName,
+            prNumber,
+            scanId,
+            dashboardUrl: targetDashboardUrl,
+            findings,
+            minSeverity: minSeverity ?? "CRITICAL",
+          })
+        : formatDiscordEmbedPayload({
+            repositoryFullName,
+            prNumber,
+            scanId,
+            dashboardUrl: targetDashboardUrl,
+            findings,
+            minSeverity: minSeverity ?? "CRITICAL",
+          });
+
+    if (formatted) {
+      return formatted as unknown as Record<string, unknown>;
+    }
+  }
   const prLabel = prNumber ? ` #${prNumber}` : "";
   const noun = count === 1 ? "finding" : "findings";
 

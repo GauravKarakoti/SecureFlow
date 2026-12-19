@@ -17,9 +17,12 @@ import {
   updateRepositoryCodeScanning,
   updateRepositoryPresets,
   updateRepositoryScanSkipSettings,
+  updateRepositoryCommentOnClean,
+  updateRepositoryStatusLabels,
   updateWeeklyDigestPreference,
   updatePrCommentFormat,
   updateTimezonePreference,
+  updateRepositoryRequestChangesOnCritical,
 } from "@/lib/actions/settings";
 import { FRAMEWORK_PRESETS } from "@/lib/policies/presets";
 import {
@@ -55,6 +58,7 @@ import { useTimezone } from "@/components/timezone-provider";
 import { TimeAgo } from "@/components/time-ago";
 import { AUTO_TIMEZONE, COMMON_TIMEZONES, normalizePreferredTimezone } from "@/lib/timezone";
 import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
+import IncidentAlertChannelsCard from "@/components/settings/incident-alert-channels-card";
 import type {
   OutboundWebhookView,
   RepoBadgeSetting,
@@ -63,6 +67,7 @@ import type {
   PrCommentFormat,
 } from "@/lib/actions/settings-types";
 import { type ChatAlertChannelView } from "@/lib/actions/chat-alert-channels";
+import { type IncidentAlertChannelView } from "@/lib/actions/incident-alert-channels";
 import { updateNotificationPreferences } from "@/lib/actions/notifications";
 import { NotificationPreferencesDto } from "@/lib/notifications/format";
 
@@ -123,6 +128,7 @@ export default function SettingsClient({
   initialApiTokens = [],
   initialOutboundWebhooks = [],
   initialChatAlertChannels = [],
+  initialIncidentAlertChannels = [],
   initialWeeklyDigestEnabled = true,
   initialPrCommentFormat = "detailed",
   initialTimezone = null,
@@ -145,6 +151,7 @@ export default function SettingsClient({
   initialApiTokens?: ApiTokenItem[];
   initialOutboundWebhooks?: OutboundWebhookView[];
   initialChatAlertChannels?: ChatAlertChannelView[];
+  initialIncidentAlertChannels?: IncidentAlertChannelView[];
   initialWeeklyDigestEnabled?: boolean;
   initialPrCommentFormat?: PrCommentFormat;
   initialTimezone?: string | null;
@@ -398,6 +405,34 @@ export default function SettingsClient({
     });
   };
 
+  const handleRequestChangesOnCriticalToggle = (repoId: string, checked: boolean) => {
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, requestChangesOnCritical: checked } : r)),
+    );
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryRequestChangesOnCritical(repoId, checked);
+        if (res.success) {
+          toast.success(
+            checked
+              ? "PR REQUEST_CHANGES review on CRITICAL findings enabled."
+              : "PR REQUEST_CHANGES review on CRITICAL findings disabled.",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, requestChangesOnCritical: !checked } : r)),
+          );
+          toast.error(res.error || "Failed to update PR review setting.");
+        }
+      } catch (e: any) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, requestChangesOnCritical: !checked } : r)),
+        );
+        toast.error(e.message || "Failed to update PR review setting.");
+      }
+    });
+  };
+
   const handleCopyMarkdown = (markdown: string) => {
     if (navigator?.clipboard?.writeText) {
       navigator.clipboard.writeText(markdown);
@@ -573,6 +608,37 @@ export default function SettingsClient({
     });
   };
 
+  const handleCommentOnCleanToggle = (repoId: string, checked: boolean) => {
+    const previousValue = repositories.find((r) => r.id === repoId)?.commentOnClean ?? true;
+
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, commentOnClean: checked } : r)),
+    );
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryCommentOnClean(repoId, checked);
+        if (res.success) {
+          toast.success(
+            checked
+              ? "Clean scan PR comments enabled."
+              : "Clean scan PR comments disabled (Check Run only).",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, commentOnClean: previousValue } : r)),
+          );
+          toast.error(res.error || "Failed to update clean comment setting.");
+        }
+      } catch (e: unknown) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, commentOnClean: previousValue } : r)),
+        );
+        toast.error(e instanceof Error ? e.message : "Failed to update clean comment setting.");
+      }
+    });
+  };
+
   const handleSkipLabelSave = (repoId: string) => {
     const rawLabel = (skipLabelInputs[repoId] ?? "skip-secureflow").trim();
     if (!rawLabel) {
@@ -594,6 +660,37 @@ export default function SettingsClient({
         }
       } catch (e: unknown) {
         toast.error(e instanceof Error ? e.message : "Failed to update skip label.");
+      }
+    });
+  };
+
+  const handleStatusLabelsToggle = (repoId: string, checked: boolean) => {
+    const previousValue = repositories.find((r) => r.id === repoId)?.statusLabelsEnabled ?? false;
+
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, statusLabelsEnabled: checked } : r)),
+    );
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryStatusLabels(repoId, checked);
+        if (res.success) {
+          toast.success(
+            checked
+              ? "Pull request status labels enabled."
+              : "Pull request status labels disabled.",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) => (r.id === repoId ? { ...r, statusLabelsEnabled: previousValue } : r)),
+          );
+          toast.error(res.error || "Failed to update PR status labels setting.");
+        }
+      } catch (e: unknown) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, statusLabelsEnabled: previousValue } : r)),
+        );
+        toast.error(e instanceof Error ? e.message : "Failed to update PR status labels setting.");
       }
     });
   };
@@ -720,6 +817,12 @@ export default function SettingsClient({
 
       {/* ── Multi-Channel Chat Alerts (Slack, Discord, Microsoft Teams) (#2357) ── */}
       <ChatAlertChannelsCard initialChannels={initialChatAlertChannels} />
+
+      {/* ── On-Call Incident Escalation (PagerDuty & Opsgenie) (#2841) ── */}
+      <IncidentAlertChannelsCard
+        initialChannels={initialIncidentAlertChannels}
+        canEdit={canEditSettings}
+      />
 
       {/* ── Chat Alerts Integration (Slack & Discord) ── */}
       <Card className="glass-card">
@@ -1169,6 +1272,29 @@ export default function SettingsClient({
                     />
                   </div>
 
+                  {/* Opt-in PR Review Blocking on CRITICAL findings (#2728) */}
+                  <div className="flex items-center justify-between border-t border-border/40 pt-3">
+                    <div>
+                      <p className="text-sm font-medium">
+                        Request changes on CRITICAL findings (PR Review)
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {repo.requestChangesOnCritical
+                          ? "Enabled — submits a REQUEST_CHANGES review for CRITICAL findings and dismisses SecureFlow's review once resolved (requires pull_requests: write)"
+                          : "Disabled by default — relies on Check Run status alone"}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={repo.requestChangesOnCritical ?? false}
+                      onCheckedChange={(checked) =>
+                        handleRequestChangesOnCriticalToggle(repo.id, checked)
+                      }
+                      disabled={isBadgePending}
+                      data-testid={`request-changes-critical-toggle-${repo.id}`}
+                      aria-label={`Toggle request changes on CRITICAL findings for ${repo.fullName}`}
+                    />
+                  </div>
+
                   {repo.codeScanningEnabled && repo.codeScanningWarning && (
                     <div className="flex items-start gap-2 rounded-md bg-amber-500/10 border border-amber-500/20 p-3 text-amber-200 text-xs">
                       <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -1224,6 +1350,25 @@ export default function SettingsClient({
                       </div>
                     </div>
                   )}
+
+                  {/* Pull Request Status Labels (#2727) */}
+                  <div className="flex items-center justify-between border-t border-border/40 pt-3">
+                    <div>
+                      <p className="text-sm font-medium">Pull Request Status Labels</p>
+                      <p className="text-xs text-muted-foreground">
+                        {repo.statusLabelsEnabled
+                          ? "Enabled — applies secureflow: blocked, secureflow: warnings, or secureflow: clean to scanned PRs"
+                          : "Disabled by default — relies on Check Run status without adding PR labels"}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={repo.statusLabelsEnabled ?? false}
+                      onCheckedChange={(checked) => handleStatusLabelsToggle(repo.id, checked)}
+                      disabled={isBadgePending}
+                      data-testid={`status-labels-toggle-${repo.id}`}
+                      aria-label={`Toggle PR status labels for ${repo.fullName}`}
+                    />
+                  </div>
 
                   {/* Scheduled Baseline Security Scan (#2011) */}
                   <div className="flex flex-col gap-3 border-t border-border/40 pt-3">
@@ -1421,6 +1566,26 @@ export default function SettingsClient({
                           </div>
                         )}
                       </div>
+
+                      <div className="md:col-span-2 flex items-start justify-between gap-3 rounded-md border border-border/60 bg-muted/20 p-3">
+                        <div className="space-y-0.5">
+                          <span className="text-xs font-semibold">Comment on Clean Scans</span>
+                          <p className="text-[11px] text-muted-foreground leading-snug">
+                            Post a PR summary comment when a scan finds zero vulnerabilities. When
+                            off, clean scans only update the Check Run (and update any earlier
+                            findings comment).
+                          </p>
+                        </div>
+                        <Switch
+                          checked={repo.commentOnClean ?? true}
+                          onCheckedChange={(checked) =>
+                            handleCommentOnCleanToggle(repo.id, checked)
+                          }
+                          disabled={isBadgePending}
+                          data-testid={`comment-on-clean-toggle-${repo.id}`}
+                          aria-label={`Comment on clean scans for ${repo.fullName}`}
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -1546,6 +1711,34 @@ export default function SettingsClient({
                             {repo.effectiveSettings.minCommentConfidence.value}
                           </div>
                         </div>
+
+                        {/* Blocking Confidence Filter */}
+                        {(repo.effectiveSettings.filterBlocking ||
+                          repo.effectiveSettings.minBlockingConfidence) && (
+                          <div className="rounded-md border border-border/60 bg-muted/20 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-medium text-muted-foreground">
+                                Blocking Confidence
+                              </span>
+                              <SettingSourceBadge
+                                source={
+                                  repo.effectiveSettings.filterBlocking?.source ??
+                                  repo.effectiveSettings.minBlockingConfidence?.source ??
+                                  "built-in"
+                                }
+                                isLocked={Boolean(
+                                  repo.effectiveSettings.filterBlocking?.isLocked ||
+                                  repo.effectiveSettings.minBlockingConfidence?.isLocked,
+                                )}
+                              />
+                            </div>
+                            <div className="font-mono text-sm font-semibold">
+                              {repo.effectiveSettings.filterBlocking?.value
+                                ? `Minimum ${repo.effectiveSettings.minBlockingConfidence?.value ?? repo.effectiveSettings.minCommentConfidence.value}`
+                                : "All confidences block"}
+                            </div>
+                          </div>
+                        )}
 
                         {/* Include Defaults */}
                         <div className="rounded-md border border-border/60 bg-muted/20 p-2.5 space-y-1.5">

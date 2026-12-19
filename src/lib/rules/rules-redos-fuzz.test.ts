@@ -1,0 +1,200 @@
+import { describe, expect, it } from "vitest";
+import fc from "fast-check";
+import type { FileChange } from "@/lib/armor/scanner";
+import { runDeterministicPrecheck } from "@/lib/armor/precheck";
+import { detectSecretsInPatch } from "@/lib/armor/secret-detector";
+import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
+import { runDefaultCredentialRules } from "./default-credential-rules";
+import { extractChangedManifestDependencies } from "./dependency-cve-rules";
+import { runDependencySecurityRules } from "./dependency-rules";
+import { runErrorStackDebugRules } from "./error-stack-debug-rules";
+import { runIacSecurityRules } from "./iac-rules";
+import { runJwtSecurityRules } from "./jwt-rules";
+import { runLicenseSecurityRules } from "./license-rules";
+import { runObfuscationSecurityRules } from "./obfuscation-rules";
+import { runOpenRedirectRules } from "./open-redirect-rules";
+import { runOutboundSecurityRules } from "./outbound-rules";
+import { runPathTraversalRules } from "./path-traversal-rules";
+import { runPatternSecurityRules } from "./pattern-rules";
+import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
+import { runRedosSecurityRules } from "./redos-rules";
+import { runSensitiveFileRules } from "./sensitive-file-rules";
+import { runSsrfSecurityRules } from "./ssrf-rules";
+import { runUnicodeSecurityRules } from "./unicode-rules";
+import { runWeakCryptoRules } from "./weak-crypto-rules";
+import { runWorkflowSecurityRules } from "./workflow-rules";
+
+const ADVERSARIAL_PAYLOADS: string[] = [
+  // Repeated zeros inside Uint8Array (triggers unfixed weak-crypto-rules nested quantifier)
+  `const iv = new Uint8Array([${"0".repeat(12000)}!);`,
+  // Repeated dashes inside compose filename check (handled separately too)
+  `${" ".repeat(12000)}RUN curl ${"https://x.test/".repeat(500)} |`,
+  // Unclosed jsonify + whitespace (polynomial backtracking guard)
+  `return jsonify(${" ".repeat(12000)}error = str(err))`,
+  // Repeated template chunks inside open-redirect / SSRF safe literal checks
+  `res.redirect(\`/${"${x}/a".repeat(2500)}!\`);`,
+  `fetch(\`https://api.example.com/${"${x}/a".repeat(2500)}!\`);`,
+  // Repeated TS `as` assertions in JWT rules
+  `jwt.sign(payload, "s"${" as string".repeat(2000)}!!);`,
+  // Deeply nested brackets and slashes
+  `${"[".repeat(5000)}${"]".repeat(5000)}${"/..".repeat(4000)}`,
+  // Workflow YAML long lines
+  `on: ${" ".repeat(12000)}pull_request_target\nref: ${" ".repeat(12000)}main`,
+  // Long package.json / go.mod lines
+  `require ${"a".repeat(12000)} v1.2.3-${"beta".repeat(2000)}`,
+];
+
+function makePatchFromPayload(payload: string): string {
+  const lines = payload.split("\n");
+  return `@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join("\n")}`;
+}
+
+const MAX_RULE_FUZZ_BUDGET_MS = 500;
+
+describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
+  const combinedAdversarial = ADVERSARIAL_PAYLOADS.join("\n");
+  const patch = makePatchFromPayload(combinedAdversarial);
+
+  const testCases: Array<{
+    name: string;
+    run: (files: FileChange[]) => unknown;
+    filenames: string[];
+  }> = [
+    {
+      name: "workflow-rules",
+      filenames: [".github/workflows/ci.yml"],
+      run: (files) => runWorkflowSecurityRules(files),
+    },
+    {
+      name: "dependency-rules",
+      filenames: ["package.json", "yarn.lock", "pnpm-lock.yaml"],
+      run: (files) => runDependencySecurityRules(files),
+    },
+    {
+      name: "iac-rules",
+      filenames: ["Dockerfile", `docker-compose${"-a".repeat(4000)}.yml`, "infra/main.tf"],
+      run: (files) => runIacSecurityRules(files),
+    },
+    {
+      name: "license-rules",
+      filenames: ["package.json", "Cargo.toml"],
+      run: (files) => runLicenseSecurityRules(files),
+    },
+    {
+      name: "pattern-rules",
+      filenames: ["src/app.ts", "app.py"],
+      run: (files) => runPatternSecurityRules(files),
+    },
+    {
+      name: "unicode-rules",
+      filenames: ["src/app.ts"],
+      run: (files) => runUnicodeSecurityRules(files),
+    },
+    {
+      name: "obfuscation-rules",
+      filenames: ["src/app.ts"],
+      run: (files) => runObfuscationSecurityRules(files),
+    },
+    {
+      name: "outbound-rules",
+      filenames: ["src/app.ts", "app.py"],
+      run: (files) => runOutboundSecurityRules(files),
+    },
+    {
+      name: "sensitive-file-rules",
+      filenames: ["src/app.ts", `.env.${"a".repeat(2000)}`],
+      run: (files) => runSensitiveFileRules(files),
+    },
+    {
+      name: "weak-crypto-rules",
+      filenames: ["src/crypto.ts", "crypto.py"],
+      run: (files) => runWeakCryptoRules(files),
+    },
+    {
+      name: "redos-rules",
+      filenames: ["src/regex.ts", "regex.py"],
+      run: (files) => runRedosSecurityRules(files),
+    },
+    {
+      name: "path-traversal-rules",
+      filenames: ["src/files.ts", "files.py"],
+      run: (files) => runPathTraversalRules(files),
+    },
+    {
+      name: "jwt-rules",
+      filenames: ["src/auth.ts", "auth.py"],
+      run: (files) => runJwtSecurityRules(files),
+    },
+    {
+      name: "ssrf-rules",
+      filenames: ["src/proxy.ts", "proxy.py"],
+      run: (files) => runSsrfSecurityRules(files),
+    },
+    {
+      name: "open-redirect-rules",
+      filenames: ["src/redirect.ts", "redirect.py"],
+      run: (files) => runOpenRedirectRules(files),
+    },
+    {
+      name: "cors-cookie-rules",
+      filenames: ["src/server.ts", "settings.py"],
+      run: (files) => runCorsCookieSecurityRules(files),
+    },
+    {
+      name: "default-credential-rules",
+      filenames: ["src/config.ts", "config.py"],
+      run: (files) => runDefaultCredentialRules(files),
+    },
+    {
+      name: "error-stack-debug-rules",
+      filenames: ["src/errors.ts", "errors.py"],
+      run: (files) => runErrorStackDebugRules(files),
+    },
+    {
+      name: "dependency-cve-rules",
+      filenames: ["go.mod", "requirements.txt", "package.json"],
+      run: (files) => extractChangedManifestDependencies(files),
+    },
+    {
+      name: "prototype-pollution-rules",
+      filenames: ["src/merge.ts"],
+      run: (files) => files.map((f) => scanChangedFileForPrototypePollution(f)),
+    },
+    {
+      name: "deterministic-precheck",
+      filenames: ["src/secrets.ts"],
+      run: (files) => runDeterministicPrecheck(files),
+    },
+  ];
+
+  it.each(testCases)(
+    "completes $name within time budget on long adversarial strings",
+    ({ run, filenames }) => {
+      const files: FileChange[] = filenames.map((filename) => ({
+        filename,
+        patch,
+        content: combinedAdversarial,
+      }));
+      const t0 = performance.now();
+      run(files);
+      const elapsed = performance.now() - t0;
+      expect(elapsed).toBeLessThan(MAX_RULE_FUZZ_BUDGET_MS);
+    },
+  );
+
+  it("handles property-based arbitrary adversarial strings smoothly across secret and pattern scanners", () => {
+    fc.assert(
+      fc.property(fc.string({ minLength: 100, maxLength: 3000 }), (arbitraryLine) => {
+        const t0 = performance.now();
+        const linePatch = makePatchFromPayload(arbitraryLine);
+        detectSecretsInPatch("src/secrets.ts", linePatch);
+        runIacSecurityRules([{ filename: "Dockerfile", patch: linePatch }]);
+        runWeakCryptoRules([{ filename: "app.ts", patch: linePatch }]);
+        runOpenRedirectRules([{ filename: "app.ts", patch: linePatch }]);
+        runSsrfSecurityRules([{ filename: "app.ts", patch: linePatch }]);
+        expect(performance.now() - t0).toBeLessThan(MAX_RULE_FUZZ_BUDGET_MS);
+      }),
+      { numRuns: 25 },
+    );
+  });
+});

@@ -174,6 +174,7 @@ import {
   recordWebhookSecretRotation,
   resetInMemoryWebhookSecretStore,
 } from "@/lib/github/webhook-secret-store";
+import { resetPrRescanMemoryRateLimit } from "@/lib/github/rescan-command";
 
 // ---- Helpers ----
 
@@ -247,6 +248,7 @@ describe("GitHub webhook route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetInMemoryWebhookSecretStore();
+    resetPrRescanMemoryRateLimit();
     process.env.GITHUB_WEBHOOK_SECRET = SECRET;
     delete process.env.GITHUB_WEBHOOK_MAX_BYTES;
     mockRedisSet.mockResolvedValue("OK");
@@ -846,6 +848,80 @@ describe("GitHub webhook route", () => {
       const res = await POST(req);
       expect(res.status).toBe(413);
       expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("cancels stream and returns 413 without buffering remaining chunks or parsing JSON when Content-Length is missing (#2910)", async () => {
+      process.env.GITHUB_WEBHOOK_MAX_BYTES = "32";
+      let chunksEmitted = 0;
+      let streamCancelled = false;
+
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            chunksEmitted += 1;
+            if (chunksEmitted <= 10) {
+              controller.enqueue(new TextEncoder().encode("{{{x".repeat(5)));
+            } else {
+              controller.close();
+            }
+          },
+          cancel() {
+            streamCancelled = true;
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+      const sigSpy = vi.spyOn(
+        await import("@/lib/github/webhook-verification"),
+        "verifyWebhookSignatureWithRotation",
+      );
+      const parseSpy = vi.spyOn(JSON, "parse");
+      const req = {
+        headers: new Headers({
+          "x-github-delivery": "delivery-stream-oversize",
+          "x-github-event": "pull_request",
+          "x-hub-signature-256": sign("placeholder"),
+        }),
+        body: stream,
+      } as unknown as Parameters<typeof POST>[0];
+
+      const res = await POST(req);
+      expect(res.status).toBe(413);
+      expect(streamCancelled).toBe(true);
+      expect(chunksEmitted).toBeLessThanOrEqual(2);
+      expect(sigSpy).not.toHaveBeenCalled();
+      expect(parseSpy).not.toHaveBeenCalledWith(expect.stringMatching(/^\{\{\{x/));
+      expect(addWebhookJob).not.toHaveBeenCalled();
+      sigSpy.mockRestore();
+      parseSpy.mockRestore();
+    });
+
+    it("accepts a chunked payload below GITHUB_WEBHOOK_MAX_BYTES when Content-Length is missing (#2910)", async () => {
+      const payload = minimalPRPayload;
+      process.env.GITHUB_WEBHOOK_MAX_BYTES = String(Buffer.byteLength(payload, "utf8") + 128);
+      const midpoint = Math.floor(payload.length / 2);
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(payload.slice(0, midpoint)));
+          controller.enqueue(new TextEncoder().encode(payload.slice(midpoint)));
+          controller.close();
+        },
+      });
+
+      const req = {
+        headers: new Headers({
+          "x-github-delivery": "delivery-chunked-valid",
+          "x-github-event": "pull_request",
+          "x-hub-signature-256": sign(payload),
+        }),
+        body: stream,
+      } as unknown as Parameters<typeof POST>[0];
+
+      const res = await POST(req);
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledOnce();
     });
   });
 
@@ -1534,6 +1610,30 @@ describe("GitHub webhook route", () => {
         message: "Check suite not created by SecureFlow ignored",
       });
       expect(addWebhookJob).not.toHaveBeenCalled();
+    });
+
+    it("ignores foreign check_run spoofing check name when GITHUB_APP_ID is unset (#2726)", async () => {
+      const prevAppId = process.env.GITHUB_APP_ID;
+      delete process.env.GITHUB_APP_ID;
+      try {
+        const spoofedPayload = JSON.stringify({
+          action: "rerequested",
+          check_run: {
+            id: 5005,
+            name: "SecureFlow Scan",
+            app: { id: 9999, name: "Other App", slug: "other-app" },
+          },
+        });
+        const req = makeRequest(spoofedPayload, {}, "check_run");
+        const res = await POST(req);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({
+          message: "Check run not created by SecureFlow ignored",
+        });
+        expect(addWebhookJob).not.toHaveBeenCalled();
+      } finally {
+        if (prevAppId !== undefined) process.env.GITHUB_APP_ID = prevAppId;
+      }
     });
   });
 

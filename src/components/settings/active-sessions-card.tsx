@@ -56,8 +56,8 @@ export default function ActiveSessionsCard({
   const handleSignOutEverywhere = async () => {
     setIsRevokingAll(true);
     try {
-      const res = await fetch("/api/settings/sessions/revoke-all", {
-        method: "POST",
+      const res = await fetch("/api/settings/sessions", {
+        method: "DELETE",
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {

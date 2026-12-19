@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ScanComparisonView } from "./scan-comparison-view";
 import type { ScanComparisonResult } from "@/lib/scans/comparison";
+import { REDACTION_PLACEHOLDER } from "@/lib/armor/secret-masking";
 
 describe("ScanComparisonView Component (#1923)", () => {
   const mockScans = [
@@ -217,5 +218,93 @@ describe("ScanComparisonView Component (#1923)", () => {
     });
 
     fetchSpy.mockRestore();
+  });
+
+  it("masks secrets inside finding snippets and explanations rendered in compare view (#2736)", () => {
+    const secretToken = ["ghp", "1234567890abcdefghijklmnopqrstuvwxyz"].join("_");
+    const sensitiveComparison: ScanComparisonResult = {
+      ...mockComparableResult,
+      groups: {
+        ...mockComparableResult.groups,
+        new: {
+          status: "NEW",
+          count: 1,
+          severityCounts: { CRITICAL: 1, HIGH: 0, MEDIUM: 0, LOW: 0 },
+          findings: [
+            {
+              id: "f-secret-render",
+              fingerprint: "fp-secret-render",
+              type: "Secret",
+              severity: "CRITICAL",
+              fileLocation: "src/config.ts",
+              lineStart: 8,
+              codeSnippet: `const apiToken = "${secretToken}";`,
+              explanation: `Hardcoded credential ${secretToken} detected`,
+            },
+          ],
+        },
+      },
+    };
+
+    render(
+      <ScanComparisonView
+        pullRequestId="pr-1"
+        initialComparison={sensitiveComparison}
+        scans={mockScans}
+      />,
+    );
+
+    expect(screen.queryByText(new RegExp(secretToken))).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText(new RegExp(REDACTION_PLACEHOLDER.replace(/[[\]]/g, "\\$&"))).length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it("allows selecting any two scans out of three or more scans for comparison (#2736)", async () => {
+    const threeScans = [
+      ...mockScans,
+      {
+        id: "scan-0",
+        headSha: "sha0000000",
+        createdAt: new Date("2026-11-22T08:00:00Z").toISOString(),
+        findingsCount: 1,
+        riskScore: 10,
+        policyDecision: "REVIEW",
+      },
+    ];
+
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockResolvedValue({ ok: true, json: async () => mockComparableResult } as any);
+
+    render(
+      <ScanComparisonView
+        pullRequestId="pr-1"
+        initialComparison={mockComparableResult}
+        scans={threeScans}
+      />,
+    );
+
+    const baseSelect = screen.getByLabelText(/Base Scan/i) as HTMLSelectElement;
+    const targetSelect = screen.getByLabelText(/Target Scan/i) as HTMLSelectElement;
+    expect(baseSelect.options).toHaveLength(3);
+    expect(targetSelect.options).toHaveLength(3);
+
+    fireEvent.change(baseSelect, { target: { value: "scan-0" } });
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/scans/compare?pullRequestId=pr-1&baseScanId=scan-0"),
+      );
+    });
+
+    fetchSpy.mockRestore();
+  });
+
+  it("shows helpful prompt when fewer than two scans exist (#2736)", () => {
+    render(
+      <ScanComparisonView pullRequestId="pr-1" initialComparison={null} scans={[mockScans[0]]} />,
+    );
+
+    expect(screen.getByTestId("compare-needs-two-scans")).toBeInTheDocument();
   });
 });

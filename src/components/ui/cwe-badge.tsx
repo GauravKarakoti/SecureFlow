@@ -14,7 +14,7 @@ interface CweBadgeProps {
  * If cwe is empty or not provided, renders null so existing findings without CWE render seamlessly (#2008).
  */
 export function CweBadge({ cwe, className = "", showLink = true }: CweBadgeProps) {
-  if (!cwe || typeof cwe !== "string") {
+  if (!isValidCwe(cwe)) {
     return null;
   }
 
@@ -24,7 +24,7 @@ export function CweBadge({ cwe, className = "", showLink = true }: CweBadgeProps
   const badgeContent = (
     <Badge
       variant="outline"
-      className={`border-sky-500/30 bg-sky-500/10 text-sky-400 font-mono text-[10px] shrink-0 inline-flex items-center gap-1 hover:bg-sky-500/20 transition-colors ${className}`}
+      className={`border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400 font-mono text-[10px] shrink-0 inline-flex items-center gap-1 hover:bg-sky-500/20 transition-colors ${className}`}
       title={`Common Weakness Enumeration: ${normalized}`}
       data-testid="cwe-badge"
     >

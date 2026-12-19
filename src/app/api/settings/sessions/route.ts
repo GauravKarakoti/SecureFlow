@@ -26,7 +26,7 @@ export async function GET() {
   });
 }
 
-export async function handleRevokeAllSessions() {
+export async function DELETE() {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -55,8 +55,4 @@ export async function handleRevokeAllSessions() {
     revokedCount: result.revokedCount,
     revokedCurrent: result.revokedCurrent,
   });
-}
-
-export async function DELETE() {
-  return handleRevokeAllSessions();
 }

@@ -27,6 +27,7 @@ import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { getGitHubWebUrl } from "@/lib/github/app-auth";
 import {
   dispatchOutboundWebhook,
+  OutboundDeliveryError,
   resolveDispatchConfig,
   type DispatchConfig,
 } from "@/lib/queue/outbound-dispatch";
@@ -38,8 +39,17 @@ import {
   delayMs,
 } from "./chat-webhook";
 import { ALLOWED_TEAMS_HOST_SUFFIXES, assertTeamsWebhookUrl } from "./teams";
+import {
+  TELEGRAM_API_HOST,
+  assertTelegramEndpointUrl,
+  buildTelegramAlertPayload,
+  formatTelegramDeliveryError,
+  getTelegramSendMessageUrl,
+  maskTelegramDestination,
+  maskTelegramSecrets,
+} from "./telegram";
 
-export const CHAT_ALERT_PROVIDERS = ["slack", "discord", "teams"] as const;
+export const CHAT_ALERT_PROVIDERS = ["slack", "discord", "teams", "telegram"] as const;
 export type ChatAlertProvider = (typeof CHAT_ALERT_PROVIDERS)[number];
 
 export const CHAT_ALERT_SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const;
@@ -69,6 +79,7 @@ export interface BuildScanChatAlertArgs {
   minSeverity?: ChatAlertSeverity;
   webUrl?: string;
   dashboardUrl?: string;
+  telegramChatId?: string;
   isTest?: boolean;
 }
 
@@ -184,6 +195,9 @@ export function assertChatAlertChannelUrl(
   ) {
     const res = assertChatWebhookUrl(rawUrl);
     detected = { url: res.url, provider: res.provider };
+  } else if (hostname === TELEGRAM_API_HOST) {
+    const target = assertTelegramEndpointUrl(rawUrl);
+    detected = { url: target.endpointUrl, provider: "telegram" };
   } else if (hostname.endsWith(".api.powerplatform.com")) {
     if (!parsedUrl.pathname || parsedUrl.pathname === "/") {
       throw new Error("Teams Power Automate webhook URL must specify a workflow path.");
@@ -196,7 +210,7 @@ export function assertChatAlertChannelUrl(
 
   if (!detected) {
     throw new Error(
-      `Invalid webhook host "${hostname}" — only official Slack (hooks.slack.com), Discord (discord.com), or Microsoft Teams domains are allowed.`,
+      `Invalid webhook host "${hostname}" — only official Slack (hooks.slack.com), Discord (discord.com), Microsoft Teams, or Telegram (api.telegram.org) domains are allowed.`,
     );
   }
 
@@ -219,6 +233,10 @@ export function maskChatChannelUrl(rawUrl: string | null | undefined): string {
 
   try {
     const { url, provider } = assertChatAlertChannelUrl(rawUrl);
+    if (provider === "telegram") {
+      const target = assertTelegramEndpointUrl(url.toString());
+      return maskTelegramDestination(target.botToken, target.chatId);
+    }
     if (provider === "slack" || provider === "discord") {
       return maskWebhookUrl(url.toString()) ?? `${url.origin}/••••••••`;
     }
@@ -314,6 +332,17 @@ export function buildScanChatAlertPayload(
   provider: ChatAlertProvider,
   args: BuildScanChatAlertArgs,
 ): Record<string, unknown> {
+  if (provider === "telegram") {
+    return buildTelegramAlertPayload({
+      chatId: args.telegramChatId || "",
+      repositoryFullName: args.repositoryFullName,
+      prNumber: args.prNumber,
+      findings: args.findings,
+      webUrl: args.webUrl,
+      isTest: args.isTest,
+    });
+  }
+
   const { repositoryFullName, prNumber, findings, isTest = false } = args;
   const prUrl = buildPrUrl(repositoryFullName, prNumber, args.webUrl);
   const dashboardUrl = buildDashboardUrl(args.dashboardUrl);
@@ -478,6 +507,7 @@ export async function deliverChatAlertToUrl(
     expectedProvider?: ChatAlertProvider;
     maxRetries?: number;
     initialBackoffMs?: number;
+    maxRetryDelayMs?: number;
     timeoutMs?: number;
     config?: DispatchConfig;
   } = {},
@@ -497,13 +527,25 @@ export async function deliverChatAlertToUrl(
       maskedUrl: maskChatChannelUrl(rawUrl),
       success: false,
       attempts: 0,
-      error: err instanceof Error ? err.message : String(err),
+      error: maskTelegramSecrets(err instanceof Error ? err.message : String(err)),
     };
   }
 
-  const payload = buildScanChatAlertPayload(validated.provider, args);
+  let outboundUrl = validated.url.toString();
+  let telegramChatId = args.telegramChatId;
+  if (validated.provider === "telegram") {
+    const tg = assertTelegramEndpointUrl(outboundUrl);
+    outboundUrl = getTelegramSendMessageUrl(tg.endpointUrl);
+    telegramChatId = tg.chatId;
+  }
+
+  const payload = buildScanChatAlertPayload(validated.provider, {
+    ...args,
+    ...(telegramChatId ? { telegramChatId } : {}),
+  });
   const maxRetries = options.maxRetries ?? 2;
   const initialBackoffMs = options.initialBackoffMs ?? 150;
+  const maxRetryDelayMs = options.maxRetryDelayMs ?? 15_000;
   const baseConfig = options.config ?? resolveDispatchConfig();
 
   const config: DispatchConfig = {
@@ -522,7 +564,7 @@ export async function deliverChatAlertToUrl(
     try {
       const res = await dispatchOutboundWebhook(
         {
-          url: validated.url.toString(),
+          url: outboundUrl,
           payload,
         },
         { config },
@@ -535,18 +577,47 @@ export async function deliverChatAlertToUrl(
           attempts,
         };
       }
-      lastError = `Chat webhook responded with HTTP ${res.status}`;
-      const isRetryable = res.status === 429 || res.status >= 500;
+      const resAny = res as {
+        status: number;
+        bodyPreview?: string;
+        retryAfterSeconds?: number;
+      };
+      lastError =
+        validated.provider === "telegram"
+          ? formatTelegramDeliveryError(resAny.status, resAny.bodyPreview)
+          : `Chat webhook responded with HTTP ${resAny.status}`;
+      const isRetryable = resAny.status === 429 || resAny.status >= 500;
       if (!isRetryable || attempt >= maxRetries) {
         break;
       }
-      await delayMs(initialBackoffMs * Math.pow(2, attempt - 1));
+      const expDelay = initialBackoffMs * Math.pow(2, attempt - 1);
+      const rateLimitDelay =
+        resAny.status === 429 && typeof resAny.retryAfterSeconds === "number"
+          ? Math.max(expDelay, resAny.retryAfterSeconds * 1000)
+          : expDelay;
+      await delayMs(Math.min(rateLimitDelay, maxRetryDelayMs));
     } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
-      if (attempt >= maxRetries) {
-        break;
+      if (err instanceof OutboundDeliveryError) {
+        lastError =
+          validated.provider === "telegram"
+            ? formatTelegramDeliveryError(err.status, err.bodyPreview)
+            : maskTelegramSecrets(err.message);
+        if (!err.retryable || attempt >= maxRetries) {
+          break;
+        }
+        const expDelay = initialBackoffMs * Math.pow(2, attempt - 1);
+        const rateLimitDelay =
+          err.status === 429 && typeof err.retryAfterSeconds === "number"
+            ? Math.max(expDelay, err.retryAfterSeconds * 1000)
+            : expDelay;
+        await delayMs(Math.min(rateLimitDelay, maxRetryDelayMs));
+      } else {
+        lastError = maskTelegramSecrets(err instanceof Error ? err.message : String(err));
+        if (attempt >= maxRetries) {
+          break;
+        }
+        await delayMs(Math.min(initialBackoffMs * Math.pow(2, attempt - 1), maxRetryDelayMs));
       }
-      await delayMs(initialBackoffMs * Math.pow(2, attempt - 1));
     }
   }
 
@@ -555,7 +626,7 @@ export async function deliverChatAlertToUrl(
     maskedUrl: maskChatChannelUrl(validated.url.toString()),
     success: false,
     attempts,
-    error: lastError || "Unknown webhook delivery error",
+    error: maskTelegramSecrets(lastError || "Unknown webhook delivery error"),
   };
 }
 
@@ -632,6 +703,7 @@ export async function dispatchScanChatAlerts(
         where: {
           userId: params.userId,
           enabled: true,
+          provider: { in: [...CHAT_ALERT_PROVIDERS] },
           ...(repoOwner
             ? {
                 OR: [{ organizationLogin: null }, { organizationLogin: repoOwner }],
