@@ -206,6 +206,10 @@ export default function FindingsToolbar({
   const activeRepo =
     rawRepo && options.repositories.some((repo) => repo.id === rawRepo) ? rawRepo : ANY;
 
+  const rawGroup = searchParams.get("group")?.trim() || searchParams.get("groupId")?.trim();
+  const activeGroup =
+    rawGroup && (options.groups ?? []).some((group) => group.id === rawGroup) ? rawGroup : ANY;
+
   // Validate and restore date range from URL, ignoring invalid values and falling back to default ("")
   const activeFrom = parseDateParam(searchParams.get("from")) ?? "";
   const activeTo = parseDateParam(searchParams.get("to")) ?? "";
@@ -259,6 +263,7 @@ export default function FindingsToolbar({
   const hasActiveStatus = activeStatus !== ANY;
   const hasActiveCategory = activeCategory !== ANY;
   const hasActiveRepo = activeRepo !== ANY;
+  const hasActiveGroup = activeGroup !== ANY;
   const hasActiveSearch = Boolean(searchDraft.trim());
   const hasActiveFrom = Boolean(activeFrom);
   const hasActiveTo = Boolean(activeTo);
@@ -275,6 +280,7 @@ export default function FindingsToolbar({
     hasActiveStatus,
     hasActiveCategory,
     hasActiveRepo,
+    hasActiveGroup,
     hasActiveSearch,
     hasActiveFrom,
     hasActiveTo,
@@ -294,6 +300,8 @@ export default function FindingsToolbar({
       "cwe",
       "owasp",
       "repo",
+      "group",
+      "groupId",
       "q",
       "from",
       "to",
@@ -455,6 +463,26 @@ export default function FindingsToolbar({
           </SelectContent>
         </Select>
 
+        {(options.groups?.length ?? 0) > 0 && (
+          <Select value={activeGroup} onValueChange={(value) => setSingle("group", value)}>
+            <SelectTrigger
+              className="w-full sm:w-[200px] min-h-[44px]"
+              aria-label="Filter by repository group"
+              data-testid="group-filter"
+            >
+              <SelectValue placeholder="Group" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY}>All groups</SelectItem>
+              {(options.groups ?? []).map((group) => (
+                <SelectItem key={group.id} value={group.id}>
+                  {group.name} ({group.repositoryCount})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+
         {options.repositories.length > 1 && (
           <Select value={activeRepo} onValueChange={(value) => setSingle("repo", value)}>
             <SelectTrigger
@@ -596,6 +624,8 @@ export default function FindingsToolbar({
                   "cwe",
                   "owasp",
                   "repo",
+                  "group",
+                  "groupId",
                   "q",
                   "from",
                   "to",

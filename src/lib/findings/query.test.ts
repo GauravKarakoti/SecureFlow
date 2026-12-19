@@ -960,4 +960,29 @@ describe("Assignee filtering (#1921)", () => {
       expect(toSearchParams(parsed)).toBe("confidence=HIGH");
     });
   });
+
+  describe("Repository group filtering (#3005)", () => {
+    it("round-trips groupId in searchParams and scopes Prisma where to member repository IDs", () => {
+      const parsed = fromSearchParams({ group: "grp-checkout" });
+      expect(parsed.groupId).toBe("grp-checkout");
+      expect(hasActiveFilters(parsed)).toBe(true);
+      expect(toSearchParams(parsed)).toBe("group=grp-checkout");
+
+      const scoped = normalizeFindingsQuery({
+        groupId: "grp-checkout",
+        groupRepositoryIds: ["repo-1", "repo-2"],
+      });
+      const where = buildFindingsWhere(CONTEXT, scoped) as any;
+      expect(where.scanResult.pullRequest.repository.id).toEqual({ in: ["repo-1", "repo-2"] });
+
+      // Intersects single repo with group members
+      const mismatch = normalizeFindingsQuery({
+        groupId: "grp-checkout",
+        groupRepositoryIds: ["repo-1"],
+        repositoryId: "repo-outside",
+      });
+      const mismatchWhere = buildFindingsWhere(CONTEXT, mismatch) as any;
+      expect(mismatchWhere.scanResult.pullRequest.repository.id).toBe("__none__");
+    });
+  });
 });

@@ -43,6 +43,19 @@ vi.mock("@/lib/prisma", () => ({
     auditEventLedger: { findMany: vi.fn(async () => []), create: vi.fn() },
     scanResult: { aggregate: vi.fn(), findMany: vi.fn(async () => []) },
     repository: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
+    repositoryGroup: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      create: vi.fn(async (args: any) => ({ id: "mock-group-1", ...args?.data })),
+      update: vi.fn(async (args: any) => ({ id: "mock-group-1", ...args?.data })),
+      delete: vi.fn(async () => ({ id: "mock-group-1" })),
+    },
+    repositoryGroupMember: {
+      findMany: vi.fn(async () => []),
+      createMany: vi.fn(async () => ({ count: 0 })),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
     finding: { findFirst: vi.fn(), findMany: vi.fn(async () => []), update: vi.fn() },
     findingTriage: { findMany: vi.fn(async () => []) },
     notification: {
