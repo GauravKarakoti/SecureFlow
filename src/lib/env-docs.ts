@@ -178,6 +178,33 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     example: "3600",
     description: "Refresh interval (>= 60 seconds) for cached GitHub webhook IP allowlists.",
   },
+  WEBHOOK_REJECTION_ALERT_THRESHOLD: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "10",
+    example: "10",
+    description:
+      "Number of rejected GitHub webhook signatures within the alert window that raises an alert (0 disables alerts).",
+  },
+  WEBHOOK_REJECTION_ALERT_WINDOW_SECONDS: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "300",
+    example: "300",
+    description:
+      "Sliding window in seconds used to count rejected GitHub webhook signatures for alerting.",
+  },
+  WEBHOOK_SECURITY_EVENT_MAX_PER_MINUTE: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "60",
+    example: "60",
+    description:
+      "Maximum webhook security events persisted to Postgres per minute to prevent database flooding.",
+  },
 
   AUTH_SECRET: {
     group: "Authentication & Security",

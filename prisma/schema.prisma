@@ -424,6 +424,7 @@ enum NotificationType {
   DISMISSAL_EXPIRING
   TOKEN_BUDGET_WARNING
   TOKEN_BUDGET_EXHAUSTED
+  SECURITY_ALERT
 }
 
 model Notification {
@@ -634,6 +635,25 @@ model WebhookDelivery {
   @@index([deliveryId])
   @@index([reasonCode])
   @@map("webhook_deliveries")
+}
+
+/**
+ * Security audit events recorded without storing raw payload content or raw IPs (#2730).
+ * Captures rejected webhook signatures (time, hashed source, reason) to detect probing.
+ */
+model SecurityEvent {
+  id         String   @id @default(cuid())
+  type       String   @default("WEBHOOK_SIGNATURE_REJECTED")
+  sourceHash String
+  reason     String
+  deliveryId String?
+  eventType  String?
+  createdAt  DateTime @default(now())
+
+  @@index([type, createdAt(sort: Desc)])
+  @@index([sourceHash, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("security_events")
 }
 
 enum OrganizationMemberRole {
