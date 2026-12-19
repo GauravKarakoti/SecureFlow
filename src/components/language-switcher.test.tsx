@@ -65,6 +65,7 @@ describe("LanguageSwitcher and live client switching (#2367)", () => {
 
     expect(screen.getByTestId("nav-label").textContent).toBe("Mission Control");
     expect(screen.getByTestId("defense-label").textContent).toBe("Defense Strategy");
+    expect(document.documentElement.dir).toBe("ltr");
 
     const select = screen.getByTestId("language-switcher") as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "es" } });
@@ -73,6 +74,7 @@ describe("LanguageSwitcher and live client switching (#2367)", () => {
     expect(screen.getByTestId("defense-label").textContent).toBe("Estrategia de Defensa");
     expect(screen.getByTestId("vault-label").textContent).toBe("Registros de la Bóveda");
     expect(document.documentElement.lang).toBe("es");
+    expect(document.documentElement.dir).toBe("ltr");
     expect(window.localStorage.getItem("secureflow-locale")).toBe("es");
 
     await waitFor(() => {
@@ -85,8 +87,14 @@ describe("LanguageSwitcher and live client switching (#2367)", () => {
       );
     });
 
+    fireEvent.change(select, { target: { value: "ar" } });
+    expect(screen.getByTestId("nav-label").textContent).toBe("مركز العمليات");
+    expect(document.documentElement.lang).toBe("ar");
+    expect(document.documentElement.dir).toBe("rtl");
+
     fireEvent.change(select, { target: { value: "hi" } });
     expect(screen.getByTestId("nav-label").textContent).toBe("मिशन कंट्रोल");
     expect(document.documentElement.lang).toBe("hi");
+    expect(document.documentElement.dir).toBe("ltr");
   });
 });

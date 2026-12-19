@@ -1,7 +1,7 @@
 {
   "conclusion": "failure",
   "title": "Policy Decision: BLOCKED",
-  "summary": "SecureFlow detected 5 potential security issues across 5 analyzed file(s).",
+  "summary": "SecureFlow detected 5 potential security issues across 5 analyzed file(s).\n\n**Severity breakdown:** 🔴 CRITICAL (1) | 🟠 HIGH (1) | 🟡 MEDIUM (1) | 🔵 LOW (1) | ⚪ NONE (1)\n\n### Findings Summary (5)\n- 🔴 CRITICAL | **Secret** (`src/config/stripe.ts:4`): Live Stripe secret key committed.\n- 🟠 HIGH | **SQL Injection** (`src/db/users.ts:12`): Unsanitized SQL query interpolation.\n- 🟡 MEDIUM | **CORS Misconfiguration** (`src/server.ts:22`): Permissive CORS origin.\n- 🔵 LOW | **Cookie Flag** (`src/auth/cookies.ts:8`): Missing SameSite attribute.\n- ⚪ NONE | **Informational Notice** (`src/utils/logger.ts:3`): Debug timing log.\n",
   "annotationBatches": [
     [
       {
@@ -45,5 +45,6 @@
         "title": "Informational Notice"
       }
     ]
-  ]
+  ],
+  "unannotatedCount": 0
 }

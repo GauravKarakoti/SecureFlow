@@ -1,4 +1,23 @@
 import { severityRank } from "@/lib/severity";
+import {
+  compareScopedPolicyRules,
+  evaluatePolicyPrecedence,
+  type PolicyPrecedenceDecision,
+  type PolicyScopeLevel,
+  type PrecedenceAction,
+  type ScopedPolicyRule,
+} from "./precedence-evaluator";
+
+export {
+  compareScopedPolicyRules,
+  evaluatePolicyPrecedence,
+};
+export type {
+  PolicyPrecedenceDecision,
+  PolicyScopeLevel,
+  PrecedenceAction,
+  ScopedPolicyRule,
+};
 
 export type PolicyAction = "BLOCK" | "REVIEW" | "WARN" | "IGNORE";
 
@@ -28,6 +47,7 @@ export interface PolicyConflictResolutionReport {
   conflicts: PolicyConflictDiagnostic[];
   resolvedOrder: PolicyRuleDescriptor[];
   hasConflicts: boolean;
+  precedenceSummary?: PolicyPrecedenceDecision | null;
 }
 
 const ACTION_STRICTNESS: Record<string, number> = {
@@ -162,9 +182,21 @@ export function detectAndResolvePolicyConflicts(
     return res.winner.id === a.id ? -1 : 1;
   });
 
+  const scopedRules: ScopedPolicyRule[] = activeRules.map((r) => ({
+    id: r.id,
+    scope: r.pathGlob ? "path" : "repo",
+    action:
+      String(r.action).toUpperCase() === "BLOCK"
+        ? "block"
+        : String(r.action).toUpperCase() === "IGNORE"
+          ? "allow"
+          : "warn",
+  }));
+
   return {
     conflicts,
     resolvedOrder,
     hasConflicts: conflicts.length > 0,
+    precedenceSummary: evaluatePolicyPrecedence(scopedRules),
   };
 }

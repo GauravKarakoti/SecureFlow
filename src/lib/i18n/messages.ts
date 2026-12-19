@@ -1,6 +1,7 @@
 import enMessages from "../../../messages/en.json";
 import hiMessages from "../../../messages/hi.json";
 import esMessages from "../../../messages/es.json";
+import arMessages from "../../../messages/ar.json";
 import { DEFAULT_LOCALE, normalizeLocale, type Locale } from "./config";
 
 export type MessageDictionary = typeof enMessages;
@@ -10,6 +11,7 @@ export const MESSAGES: Record<Locale, Record<string, unknown>> = {
   en: enMessages as Record<string, unknown>,
   hi: hiMessages as Record<string, unknown>,
   es: esMessages as Record<string, unknown>,
+  ar: arMessages as Record<string, unknown>,
 };
 
 /**
@@ -20,6 +22,7 @@ export const DEFAULT_IDENTICAL_KEY_ALLOWLIST: ReadonlySet<string> = new Set([
   "meta.languages.en",
   "meta.languages.hi",
   "meta.languages.es",
+  "meta.languages.ar",
   "nav.api",
   "footer.apiVersion",
 ]);

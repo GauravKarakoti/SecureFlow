@@ -32,31 +32,47 @@ describe("readBoundedRequestBody", () => {
     expect(body).toBe(payload);
   });
 
-  it("rejects immediately with 413 when Content-Length exceeds limit", async () => {
-    const payload = JSON.stringify({ test: "data" });
-    const req = new Request("http://localhost/api/test", {
-      method: "POST",
-      headers: {
+  it("rejects immediately with 413 when Content-Length exceeds limit without reading stream", async () => {
+    let readerCalled = false;
+    const req = {
+      headers: new Headers({
         "content-type": "application/json",
         "content-length": "1000",
+      }),
+      body: {
+        getReader() {
+          readerCalled = true;
+          throw new Error("should not open stream");
+        },
       },
-      body: payload,
-    });
+    } as unknown as Request;
 
     await expect(readBoundedRequestBody(req, 500)).rejects.toMatchObject({
       statusCode: 413,
       message: "Request payload exceeds maximum allowed size",
     });
+    expect(readerCalled).toBe(false);
   });
 
-  it("rejects streaming payload when chunks exceed limit without Content-Length", async () => {
-    const stream = new ReadableStream({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode("a".repeat(300)));
-        controller.enqueue(new TextEncoder().encode("b".repeat(300)));
-        controller.close();
+  it("cancels and aborts streaming payload without buffering tail chunks when Content-Length is missing", async () => {
+    let chunksServed = 0;
+    let cancelled = false;
+    const stream = new ReadableStream(
+      {
+        pull(controller) {
+          chunksServed += 1;
+          if (chunksServed <= 10) {
+            controller.enqueue(new TextEncoder().encode("x".repeat(300)));
+          } else {
+            controller.close();
+          }
+        },
+        cancel() {
+          cancelled = true;
+        },
       },
-    });
+      { highWaterMark: 0 },
+    );
 
     const req = new Request("http://localhost/api/test", {
       method: "POST",
@@ -70,5 +86,28 @@ describe("readBoundedRequestBody", () => {
       statusCode: 413,
       message: "Request payload exceeds maximum allowed size",
     });
+    expect(cancelled).toBe(true);
+    expect(chunksServed).toBeLessThanOrEqual(2);
+  });
+
+  it("accepts a chunked streaming payload below the limit when Content-Length is omitted", async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"ok":'));
+        controller.enqueue(new TextEncoder().encode("true}"));
+        controller.close();
+      },
+    });
+
+    const req = new Request("http://localhost/api/test", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: stream,
+      // @ts-expect-error Node fetch duplex option
+      duplex: "half",
+    });
+
+    const body = await readBoundedRequestBody(req, 500);
+    expect(body).toBe('{"ok":true}');
   });
 });

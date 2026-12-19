@@ -18,6 +18,7 @@ export const AUDIT_EXPORT_COLUMNS = [
   "id",
   "action",
   "userId",
+  "actor",
   "resource",
   "decision",
   "metadata",
@@ -32,6 +33,7 @@ export type AuditExportSort = "newest" | "oldest";
 
 export interface AuditExportQuery {
   action?: string;
+  actor?: string;
   decision?: string;
   search?: string;
   from?: Date;
@@ -76,6 +78,9 @@ export function parseAuditExportQuery(searchParams: URLSearchParams): AuditExpor
   const rawAction = searchParams.get("action")?.trim();
   const action = rawAction && rawAction !== "ALL" ? rawAction : undefined;
 
+  const rawActor = searchParams.get("actor")?.trim();
+  const actor = rawActor && rawActor !== "ALL" ? rawActor : undefined;
+
   const rawDecision = searchParams.get("decision")?.trim();
   const decision = rawDecision && rawDecision !== "ALL" ? rawDecision : undefined;
 
@@ -98,6 +103,7 @@ export function parseAuditExportQuery(searchParams: URLSearchParams): AuditExpor
 
   return {
     action,
+    actor,
     decision,
     search,
     from,
@@ -118,6 +124,7 @@ export function buildAuditExportWhere(
   const where: Record<string, unknown> = { userId };
 
   if (query.action) where.action = query.action;
+  if (query.actor) where.actor = query.actor;
   if (query.decision) where.decision = query.decision;
 
   if (query.from || query.to) {
@@ -133,6 +140,7 @@ export function buildAuditExportWhere(
     andClauses.push({
       OR: [
         { action: { contains: query.search, mode: "insensitive" } },
+        { actor: { contains: query.search, mode: "insensitive" } },
         { resource: { contains: query.search, mode: "insensitive" } },
         { decision: { contains: query.search, mode: "insensitive" } },
       ],
@@ -181,6 +189,7 @@ export function toAuditExportRow(log: {
   id: string;
   action: string;
   userId: string | null;
+  actor?: string | null;
   resource: string;
   decision: string | null;
   metadata?: unknown;
@@ -190,6 +199,7 @@ export function toAuditExportRow(log: {
     id: log.id,
     action: log.action,
     userId: log.userId ?? "",
+    actor: log.actor ?? "",
     resource: log.resource,
     decision: log.decision ?? "INFO",
     metadata: log.metadata ?? null,
@@ -215,6 +225,7 @@ async function fetchAuditExportBatch(
     select: {
       id: true,
       userId: true,
+      actor: true,
       action: true,
       resource: true,
       decision: true,

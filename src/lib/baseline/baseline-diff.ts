@@ -6,6 +6,27 @@
  * and enforcing configurable zero-regression PR gate policies.
  */
 
+import {
+  isolateBaselineRegressions,
+  resolveFindingIdentityKey,
+  type RegressionIsolationResult,
+  type SnapshotFinding,
+} from "./regression-isolator";
+import {
+  evaluateBaselinePromotion,
+  type BaselinePromotionEvaluation,
+  type BaselinePromotionPolicy,
+} from "./promotion-guard";
+
+export {
+  isolateBaselineRegressions,
+  resolveFindingIdentityKey,
+};
+export type {
+  RegressionIsolationResult,
+  SnapshotFinding,
+};
+
 export type BaselineSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 
 export type BaselineDiffStatus = "NEW" | "PERSISTENT" | "RESOLVED" | "SEVERITY_ESCALATED";
@@ -31,6 +52,11 @@ export interface BaselineGatePolicy {
   failOnSeverityEscalation?: boolean;
   maxNewHigh?: number;
   maxNetRegression?: number;
+  promotionContext?: {
+    sourceBranch: string;
+    targetBranch?: string;
+    policy?: BaselinePromotionPolicy;
+  };
 }
 
 export type BaselineGateVerdict = "PASS" | "BLOCK";
@@ -47,6 +73,8 @@ export interface BaselineDiffResult<T extends BaselineFindingLike = BaselineFind
   netDelta: number;
   verdict: BaselineGateVerdict;
   blockReasons: string[];
+  regressionIsolation?: RegressionIsolationResult<T>;
+  promotion?: BaselinePromotionEvaluation<T>;
   summary: {
     baselineTotal: number;
     currentTotal: number;
@@ -192,6 +220,21 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
     );
   }
 
+  const regressionIsolation = isolateBaselineRegressions(
+    Array.from(currentMap.values()),
+    Array.from(baselineMap.values()),
+  );
+
+  const promotion = policy.promotionContext
+    ? evaluateBaselinePromotion({
+        sourceBranch: policy.promotionContext.sourceBranch,
+        targetBranch: policy.promotionContext.targetBranch,
+        baselineFindings,
+        candidateFindings: currentFindings,
+        policy: policy.promotionContext.policy,
+      })
+    : undefined;
+
   return {
     newFindings,
     persistentFindings,
@@ -200,6 +243,8 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
     netDelta,
     verdict: blockReasons.length > 0 ? "BLOCK" : "PASS",
     blockReasons,
+    regressionIsolation,
+    ...(promotion ? { promotion } : {}),
     summary: {
       // Totals describe logical findings after duplicate reconciliation.
       baselineTotal: baselineMap.size,

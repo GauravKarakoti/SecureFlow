@@ -57,6 +57,40 @@ describe("PR comment and check-run snapshot suite (#2140)", () => {
     );
   });
 
+  it("matches snapshots when decorative severity emoji are omitted and preserves order and counts (#2909)", async () => {
+    const { comment, compactComment, checkRun } =
+      PR_COMMENT_AND_CHECK_RUN_SCENARIOS.buildAllSeveritiesPlainText();
+
+    await expect(comment).toMatchFileSnapshot(snap("pr-comment-no-emoji.snap.md"));
+    await expect(compactComment).toMatchFileSnapshot(snap("pr-comment-compact-no-emoji.snap.md"));
+    await expect(JSON.stringify(checkRun, null, 2) + "\n").toMatchFileSnapshot(
+      snap("check-run-no-emoji.snap.json"),
+    );
+
+    for (const output of [comment, checkRun.summary]) {
+      for (const glyph of ["🔴", "🟠", "🟡", "🔵", "⚪"]) {
+        expect(output).not.toContain(glyph);
+      }
+      const critIdx = output.indexOf("CRITICAL");
+      const highIdx = output.indexOf("HIGH");
+      const medIdx = output.indexOf("MEDIUM");
+      const lowIdx = output.indexOf("LOW");
+      expect(critIdx).toBeGreaterThan(-1);
+      expect(highIdx).toBeGreaterThan(critIdx);
+      expect(medIdx).toBeGreaterThan(highIdx);
+      expect(lowIdx).toBeGreaterThan(medIdx);
+    }
+
+    // Check Run summary finding lines still precede lower-severity findings in strict order
+    const summaryStart = checkRun.summary.indexOf("### Findings Summary (4)");
+    expect(summaryStart).toBeGreaterThan(-1);
+    const findingsBody = checkRun.summary.slice(summaryStart);
+    expect(findingsBody.indexOf("- CRITICAL |")).toBeGreaterThan(-1);
+    expect(findingsBody.indexOf("- HIGH |")).toBeGreaterThan(findingsBody.indexOf("- CRITICAL |"));
+    expect(findingsBody.indexOf("- MEDIUM |")).toBeGreaterThan(findingsBody.indexOf("- HIGH |"));
+    expect(findingsBody.indexOf("- LOW |")).toBeGreaterThan(findingsBody.indexOf("- MEDIUM |"));
+  });
+
   it("never includes code snippets in compact comment format (#2540)", () => {
     const comment = renderScanReportSummary({
       commentFormat: "compact",

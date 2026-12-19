@@ -1,4 +1,4 @@
-import { ENV_SCHEMA_KEYS, isSecretEnvVar, type Env } from "./env";
+import { ENV_SCHEMA_KEYS, isSecretEnvVar, type Env } from "./env-schema";
 
 export type EnvVarGroup =
   | "Database"
@@ -113,6 +113,15 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     defaultValue: "https://github.com",
     example: "https://github.com",
     description: "GitHub web base URL for Enterprise Server links (HTTPS required in production).",
+  },
+  ALLOW_INSECURE_LOCAL_GITHUB_API: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "false",
+    example: "false",
+    description: "Permit plain HTTP loopback GitHub API URLs for local testing.",
+    omitFromExample: true,
   },
   GITHUB_APP_URL: {
     group: "GitHub App & Webhooks",
@@ -462,6 +471,24 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     defaultValue: "0",
     example: "0",
     description: "Simulated mock LLM latency in milliseconds (0-10000).",
+  },
+  SECUREFLOW_AI_PATCH_SUGGESTIONS: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    defaultValue: "false",
+    example: "false",
+    description:
+      "Opt-in flag enabling AI-generated PR patch suggestions when deterministic remediation lacks a replacement.",
+  },
+  SECUREFLOW_AI_PATCH_MAX_CALLS: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    defaultValue: "3",
+    example: "3",
+    description:
+      "Hard cap on AI patch suggestion provider calls per webhook run (0 disables, max 10).",
   },
   FINDING_AGE_TARGET_CRITICAL: {
     group: "AI & Scanning",

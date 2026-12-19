@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   SEVERITY_ORDER,
+  SEVERITY_EMOJI,
   SEVERITY_RISK_WEIGHT,
   SEVERITY_BADGE,
   isSeverity,
@@ -10,6 +11,7 @@ import {
   compareSeverity,
   isAtLeast,
   riskWeight,
+  severityText,
   severityBadge,
   maxSeverity,
   emptySeverityCounts,
@@ -215,6 +217,20 @@ describe("severityBadge", () => {
 
   it("renders unparseable input as NONE rather than throwing", () => {
     expect(severityBadge(null)).toBe(SEVERITY_BADGE.NONE);
+  });
+
+  it("always outputs the severity word and allows disabling decorative emoji (#2909)", () => {
+    for (const level of SEVERITY_ORDER) {
+      const withEmoji = severityBadge(level);
+      const withoutEmoji = severityBadge(level, { includeEmoji: false });
+
+      expect(withEmoji).toContain(level);
+      expect(withEmoji).toContain(SEVERITY_EMOJI[level]);
+      expect(withoutEmoji).toBe(level);
+      expect(withoutEmoji).not.toContain(SEVERITY_EMOJI[level]);
+      expect(severityText(level)).toBe(level);
+    }
+    expect(severityText("unrecognized-level", "MEDIUM")).toBe("MEDIUM");
   });
 });
 

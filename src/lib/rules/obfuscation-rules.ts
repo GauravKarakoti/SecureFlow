@@ -16,6 +16,7 @@ import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/finge
 import { parseUnifiedPatch, addedLines } from "@/lib/armor/diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const OBFUSCATION_RULE_IDS = {
   DECODE_AND_EXECUTE: "SEC_OBFUSC_DECODE_EXECUTE",
@@ -116,13 +117,14 @@ const HEX_REGEX = /(?:0x)?[0-9a-fA-F]{200,}/g;
 export function checkLineForObfuscation(
   line: string,
   lineNumber: number,
-  options: { disabledSet: Set<string>; minBlobLength: number; filename: string },
+  options: { disabledSet?: Set<string>; minBlobLength: number; filename: string },
 ): ObfuscationFinding[] {
   const { disabledSet, minBlobLength } = options;
+  const isDisabled = (ruleId: string) => disabledSet?.has(ruleId) ?? false;
   const findings: ObfuscationFinding[] = [];
 
   // 1. Decode-and-execute
-  if (!disabledSet.has(OBFUSCATION_RULE_IDS.DECODE_AND_EXECUTE)) {
+  if (!isDisabled(OBFUSCATION_RULE_IDS.DECODE_AND_EXECUTE)) {
     for (const pattern of DECODE_EXECUTE_PATTERNS) {
       if (pattern.test(line)) {
         const match = line.match(pattern);
@@ -145,7 +147,7 @@ export function checkLineForObfuscation(
   if (isDataUri(line)) return findings;
 
   // 2. Long base64 blob
-  if (!disabledSet.has(OBFUSCATION_RULE_IDS.LONG_BASE64_BLOB)) {
+  if (!isDisabled(OBFUSCATION_RULE_IDS.LONG_BASE64_BLOB)) {
     BASE64_REGEX.lastIndex = 0;
     const b64matches = [...line.matchAll(BASE64_REGEX)];
     const longestB64 = b64matches.reduce((max, m) => Math.max(max, m[0].length), 0);
@@ -164,7 +166,7 @@ export function checkLineForObfuscation(
   }
 
   // 3. Long hex blob
-  if (!disabledSet.has(OBFUSCATION_RULE_IDS.LONG_HEX_BLOB)) {
+  if (!isDisabled(OBFUSCATION_RULE_IDS.LONG_HEX_BLOB)) {
     HEX_REGEX.lastIndex = 0;
     const hexMatches = [...line.matchAll(HEX_REGEX)];
     const longestHex = hexMatches.reduce((max, m) => Math.max(max, m[0].length), 0);
@@ -217,22 +219,14 @@ export function scanFileWithObfuscationRules(
     options = (typeof optionsOrPatch === "object" ? optionsOrPatch : maybeOptions) || {};
   }
 
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "obfuscation");
+  if (disableFilter.familyDisabled) return [];
   if (!file.patch || !file.patch.trim()) return [];
   if (isLockfile(file.filename)) return [];
   if (isIgnoredPath(file.filename, options.ignorePaths)) return [];
 
-  const disabledSet = new Set(options.disabledRules ?? []);
   const minBlobLength = options.minBlobLength ?? MIN_BLOB_LENGTH;
   const repositoryId = options.repositoryId ?? "default-repo";
-
-  if (
-    disabledSet.has(OBFUSCATION_RULE_IDS.DECODE_AND_EXECUTE) &&
-    disabledSet.has(OBFUSCATION_RULE_IDS.LONG_BASE64_BLOB) &&
-    disabledSet.has(OBFUSCATION_RULE_IDS.LONG_HEX_BLOB)
-  ) {
-    return [];
-  }
 
   // Extract only added lines from the unified diff
   let added: Array<{ number: number; content: string }> = [];
@@ -263,10 +257,9 @@ export function scanFileWithObfuscationRules(
 
   for (const { number, content } of added) {
     const rawFindings = checkLineForObfuscation(content, number, {
-      disabledSet,
       minBlobLength,
       filename: file.filename,
-    });
+    }).filter((raw) => !disableFilter.isRuleDisabled(raw.ruleId));
 
     for (const raw of rawFindings) {
       const snippet = raw.lineSnippet.trim().slice(0, 300);
@@ -294,6 +287,13 @@ export function scanFileWithObfuscationRules(
   return findings;
 }
 
+import {
+  analyzeObfuscationHardening,
+  runObfuscationHardeningRules,
+} from "./obfuscation-hardening";
+
+export { analyzeObfuscationHardening, runObfuscationHardeningRules };
+
 /**
  * Runs obfuscation detection rules across all changed files (#2090).
  */
@@ -301,10 +301,19 @@ export function runObfuscationSecurityRules(
   files: FileChange[],
   options: ObfuscationRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "obfuscation");
+  if (disableFilter.familyDisabled) return [];
   const findings: ScanFinding[] = [];
   for (const file of files) {
     findings.push(...scanFileWithObfuscationRules(file, options));
   }
+  const covered = new Set(
+    findings.map((f) => `${f.file ?? f.fileLocation ?? ""}:${f.line ?? f.lineNumber ?? 0}`),
+  );
+  const hardening = runObfuscationHardeningRules(files, {
+    enabled: options.enabled,
+    repositoryId: options.repositoryId,
+  }).filter((f) => !covered.has(`${f.file ?? ""}:${f.line ?? 0}`));
+  findings.push(...hardening);
   return findings;
 }

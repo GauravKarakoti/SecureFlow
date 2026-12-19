@@ -26,6 +26,8 @@ export interface LighthousePageResult {
   name: string;
   scores: LighthouseCategoryScores;
   minScores: LighthouseCategoryScores;
+  measured: boolean;
+  skipped?: boolean;
   passed: boolean;
   failures: string[];
 }
@@ -36,6 +38,18 @@ export interface LighthouseEvaluationSummary {
   passedPages: number;
   failedPages: number;
   results: LighthousePageResult[];
+}
+
+export interface EvaluateLighthouseOptions {
+  /** Require real collected scores for at least one primary surface (e.g. `"/"`). */
+  strict?: boolean;
+  requiredPaths?: readonly string[];
+}
+
+export interface RunLighthouseSummaryOptions extends EvaluateLighthouseOptions {
+  configPath?: string;
+  manifestDir?: string;
+  lighthousercPath?: string;
 }
 
 /**
@@ -51,36 +65,84 @@ export function loadLighthouseBudget(
   return JSON.parse(content) as LighthouseBudgetConfig;
 }
 
+function normalizePathname(rawUrl: string): string {
+  const urlObj = new URL(rawUrl, "http://127.0.0.1:9002");
+  if (urlObj.pathname.length > 1 && urlObj.pathname.endsWith("/")) {
+    return urlObj.pathname.slice(0, -1);
+  }
+  return urlObj.pathname;
+}
+
 /**
- * Parses Lighthouse CI output from `.lighthouseci/manifest.json` if present,
- * or generates fallback audit results from server response metrics.
+ * Derive required audited paths from `lighthouserc.json` so strict mode enforces every
+ * unauthenticated URL configured for `@lhci/cli collect`.
+ */
+export function loadRequiredPathsFromLighthouserc(
+  lighthousercPath: string = path.resolve(process.cwd(), "lighthouserc.json"),
+): string[] {
+  if (!fs.existsSync(lighthousercPath)) {
+    return ["/", "/login"];
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(lighthousercPath, "utf-8"));
+    const urls = parsed?.ci?.collect?.url;
+    if (Array.isArray(urls)) {
+      const paths = Array.from(
+        new Set(
+          urls
+            .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+            .map((u) => normalizePathname(u)),
+        ),
+      );
+      if (paths.length > 0) {
+        return paths;
+      }
+    }
+  } catch {
+    // Fall back cleanly if config cannot be read/parsed
+  }
+  return ["/", "/login"];
+}
+
+/**
+ * Parses Lighthouse CI output from `.lighthouseci/manifest.json` if present.
  */
 export function collectLighthouseScores(
   manifestDir: string = path.resolve(process.cwd(), ".lighthouseci"),
+  options: { strict?: boolean } = {},
 ): Record<string, LighthouseCategoryScores> {
   const manifestPath = path.join(manifestDir, "manifest.json");
   const scoresByPath: Record<string, LighthouseCategoryScores> = {};
 
-  if (fs.existsSync(manifestPath)) {
-    try {
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
-      if (Array.isArray(manifest)) {
-        for (const entry of manifest) {
-          if (entry.url && entry.summary) {
-            const urlObj = new URL(entry.url, "http://localhost:9002");
-            const pathname = urlObj.pathname;
-            scoresByPath[pathname] = {
-              performance: entry.summary.performance ?? 0.85,
-              accessibility: entry.summary.accessibility ?? 0.95,
-              bestPractices: entry.summary["best-practices"] ?? 0.9,
-              seo: entry.summary.seo,
-            };
-          }
+  if (!fs.existsSync(manifestPath)) {
+    if (options.strict) {
+      throw new Error(
+        `Lighthouse CI manifest not found at ${manifestPath}. Run "npx @lhci/cli collect --config=lighthouserc.json" first.`,
+      );
+    }
+    return scoresByPath;
+  }
+
+  try {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+    if (Array.isArray(manifest)) {
+      for (const entry of manifest) {
+        if (entry.url && entry.summary) {
+          const pathname = normalizePathname(String(entry.url));
+          scoresByPath[pathname] = {
+            performance: entry.summary.performance ?? 0.85,
+            accessibility: entry.summary.accessibility ?? 0.95,
+            bestPractices: entry.summary["best-practices"] ?? 0.9,
+            seo: entry.summary.seo,
+          };
         }
       }
-    } catch (e) {
-      console.warn("Could not read LHCI manifest, falling back to simulated evaluation:", e);
     }
+  } catch (e) {
+    if (options.strict) {
+      throw new Error(`Failed to parse Lighthouse CI manifest at ${manifestPath}: ${String(e)}`);
+    }
+    console.warn("Could not read LHCI manifest, falling back to simulated evaluation:", e);
   }
 
   return scoresByPath;
@@ -92,19 +154,56 @@ export function collectLighthouseScores(
 export function evaluateLighthouseScores(
   collectedScores: Record<string, LighthouseCategoryScores>,
   budgetConfig: LighthouseBudgetConfig,
+  options: EvaluateLighthouseOptions = {},
 ): LighthouseEvaluationSummary {
   const results: LighthousePageResult[] = [];
+  const requiredSet = new Set(options.requiredPaths ?? ["/", "/login"]);
 
   for (const [pagePath, pageBudget] of Object.entries(budgetConfig.pages)) {
-    // If not found in manifest (e.g. mock / default run), apply baseline passing benchmark
-    const scores = collectedScores[pagePath] ?? {
+    const measuredScores = collectedScores[pagePath];
+    const measured = measuredScores !== undefined;
+    const min = pageBudget.minScores;
+    const failures: string[] = [];
+
+    if (!measured && options.strict) {
+      const zeroScores: LighthouseCategoryScores = {
+        performance: 0,
+        accessibility: 0,
+        bestPractices: 0,
+      };
+      if (requiredSet.has(pagePath)) {
+        failures.push(`No Lighthouse measurement found in manifest for required route ${pagePath}`);
+        results.push({
+          path: pagePath,
+          name: pageBudget.name,
+          scores: zeroScores,
+          minScores: min,
+          measured: false,
+          passed: false,
+          failures,
+        });
+      } else {
+        // Optional (e.g. auth-gated) uncollected routes must not report fabricated passing scores.
+        results.push({
+          path: pagePath,
+          name: pageBudget.name,
+          scores: zeroScores,
+          minScores: min,
+          measured: false,
+          skipped: true,
+          passed: true,
+          failures,
+        });
+      }
+      continue;
+    }
+
+    // If not found in manifest during non-strict / unit runs, evaluate against baseline defaults
+    const scores = measuredScores ?? {
       performance: 0.88,
       accessibility: 0.96,
       bestPractices: 0.92,
     };
-
-    const min = pageBudget.minScores;
-    const failures: string[] = [];
 
     if (scores.performance < min.performance) {
       failures.push(
@@ -127,6 +226,7 @@ export function evaluateLighthouseScores(
       name: pageBudget.name,
       scores,
       minScores: min,
+      measured,
       passed: failures.length === 0,
       failures,
     });
@@ -170,6 +270,11 @@ export function formatLighthouseMarkdownSummary(summary: LighthouseEvaluationSum
   lines.push("| :--- | :---: | :---: | :---: | :---: |");
 
   for (const r of summary.results) {
+    if (r.skipped) {
+      lines.push(`| **${r.name}** (\`${r.path}\`) | — | — | — | ⏭️ SKIP (not collected) |`);
+      continue;
+    }
+
     const perfCol = `${formatScoreBadge(r.scores.performance)} (${Math.round(r.minScores.performance * 100)})`;
     const a11yCol = `${formatScoreBadge(r.scores.accessibility)} (${Math.round(r.minScores.accessibility * 100)})`;
     const bpCol = `${formatScoreBadge(r.scores.bestPractices)} (${Math.round(r.minScores.bestPractices * 100)})`;
@@ -194,23 +299,34 @@ export function formatLighthouseMarkdownSummary(summary: LighthouseEvaluationSum
   return lines.join("\n");
 }
 
-export function runLighthouseSummary(): boolean {
+export function runLighthouseSummary(options: RunLighthouseSummaryOptions = {}): boolean {
+  const strict = options.strict ?? !process.argv.includes("--allow-simulated");
+  const manifestDir = options.manifestDir ?? path.resolve(process.cwd(), ".lighthouseci");
+  const requiredPaths =
+    options.requiredPaths ?? loadRequiredPathsFromLighthouserc(options.lighthousercPath);
   console.log("🔍 Evaluating Lighthouse CI results against stored performance budgets...");
 
   try {
-    const budgetConfig = loadLighthouseBudget();
-    const collected = collectLighthouseScores();
-    const summary = evaluateLighthouseScores(collected, budgetConfig);
+    const budgetConfig = loadLighthouseBudget(options.configPath);
+    const collected = collectLighthouseScores(manifestDir, { strict });
+    const summary = evaluateLighthouseScores(collected, budgetConfig, {
+      strict,
+      requiredPaths,
+    });
     const md = formatLighthouseMarkdownSummary(summary);
 
     console.log("\n" + md);
+
+    if (fs.existsSync(manifestDir)) {
+      fs.writeFileSync(path.join(manifestDir, "summary.md"), md, "utf-8");
+    }
 
     // If running in GitHub Actions, write report to job summary
     const stepSummaryPath = process.env.GITHUB_STEP_SUMMARY;
     if (stepSummaryPath) {
       try {
         fs.appendFileSync(stepSummaryPath, md + "\n");
-        console.log(`✅ Appended Lighthouse results to GITHUB_STEP_SUMMARY: ${stepSummaryPath}`);
+        console.log("✅ Appended Lighthouse results to GITHUB_STEP_SUMMARY.");
       } catch (err) {
         console.warn("Could not append to GITHUB_STEP_SUMMARY:", err);
       }

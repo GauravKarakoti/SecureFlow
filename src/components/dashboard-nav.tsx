@@ -96,8 +96,8 @@ function SidebarContent({
               className={cn(
                 "flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-sm text-sm font-bold uppercase tracking-wide transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isActive
-                  ? "bg-primary/10 text-primary border-l-2 border-primary"
-                  : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground border-l-2 border-transparent forced-colors:border-transparent",
+                  ? "bg-primary/10 text-primary border-s-2 border-primary"
+                  : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground border-s-2 border-transparent forced-colors:border-transparent",
               )}
             >
               <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -115,8 +115,8 @@ function SidebarContent({
               className={cn(
                 "flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-sm text-sm font-bold uppercase tracking-wide transition-all mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 pathname?.startsWith("/admin")
-                  ? "bg-red-500/10 text-red-700 dark:text-red-400 border-l-2 border-red-600 dark:border-red-500"
-                  : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground border-l-2 border-transparent forced-colors:border-transparent",
+                  ? "bg-red-500/10 text-red-700 dark:text-red-400 border-s-2 border-red-600 dark:border-red-500"
+                  : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground border-s-2 border-transparent forced-colors:border-transparent",
               )}
             >
               <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -143,7 +143,7 @@ function SidebarContent({
 // ─── Desktop Sidebar ──────────────────────────────────────────────────────────
 export function DashboardSidebar() {
   return (
-    <aside className="hidden lg:flex w-64 border-r border-white/5 bg-sidebar min-h-screen flex-col gap-8">
+    <aside className="hidden lg:flex w-64 border-e border-white/5 bg-sidebar min-h-screen flex-col gap-8">
       <SidebarContent />
     </aside>
   );
@@ -233,8 +233,10 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
         aria-hidden={!open}
         data-testid="mobile-drawer"
         className={cn(
-          "fixed top-0 left-0 z-50 h-full w-72 max-w-[85vw] bg-sidebar border-r border-border flex flex-col gap-4 overflow-y-auto overscroll-contain transition-transform duration-300 ease-in-out lg:hidden",
-          open ? "translate-x-0 pointer-events-auto" : "-translate-x-full pointer-events-none",
+          "fixed top-0 start-0 z-50 h-full w-72 max-w-[85vw] bg-sidebar border-e border-border flex flex-col gap-4 overflow-y-auto overscroll-contain transition-transform duration-300 ease-in-out lg:hidden",
+          open
+            ? "translate-x-0 pointer-events-auto"
+            : "-translate-x-full rtl:translate-x-full pointer-events-none",
         )}
       >
         <div className="flex justify-end px-4 pt-4">
@@ -304,7 +306,6 @@ export function DashboardHeader({
           }}
           className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground bg-foreground/5 hover:bg-foreground/10 border border-border rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-[44px]"
           title={t("openCommandPalette")}
-          aria-label={t("openCommandPalette")}
         >
           <span className="text-[11px] font-mono">{t("searchCommands")}</span>
           <kbd
