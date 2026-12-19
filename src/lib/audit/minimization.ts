@@ -175,6 +175,19 @@ export function sanitizeAuditMetadata(metadata: unknown, depth = 0): unknown {
   return sanitizeValue(metadata, depth, new WeakSet<object>());
 }
 
+function isSimpleEmailString(value: string): boolean {
+  if (!value || value.length > 320 || /\s/.test(value)) {
+    return false;
+  }
+  const atIndex = value.indexOf("@");
+  if (atIndex <= 0 || value.indexOf("@", atIndex + 1) !== -1) {
+    return false;
+  }
+  const domain = value.slice(atIndex + 1);
+  const lastDotIndex = domain.lastIndexOf(".");
+  return lastDotIndex > 0 && lastDotIndex < domain.length - 1;
+}
+
 /**
  * Sanitise a single string value: fingerprints pass through untouched, secrets
  * are redacted, emails masked, and anything absurdly long is truncated.
@@ -184,8 +197,8 @@ function sanitizeString(value: string): string {
   // redact them, but they are still subject to the length cap below.
   const cleaned = isPureHex(value) ? value : maskSecretValue(value);
 
-  // Simple heuristic for detecting email strings.
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+  // Linear-time heuristic for detecting email strings without backtracking risk.
+  if (isSimpleEmailString(cleaned)) {
     return maskEmail(cleaned);
   }
 

@@ -1,10 +1,12 @@
 import NextAuth from "next-auth";
+import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import prisma from "@/lib/prisma";
 import authConfig from "./auth.config";
 import { isMockAuthEnabled } from "@/lib/mock-auth";
 import { captureGitHubAccessToken } from "@/lib/github/oauth-token-capture";
 import { isUserSessionRevoked } from "@/lib/privacy/session-revocation";
+import { consumeSsoLoginTicket } from "@/lib/auth/sso";
 import {
   createUserSessionRecord,
   isUserSessionActive,
@@ -50,6 +52,31 @@ export const ROLES_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const nextAuthResult = NextAuth({
   // Spread authConfig first to inherit providers, pages, and base session logic
   ...authConfig,
+  providers: [
+    ...authConfig.providers,
+    Credentials({
+      id: "sso",
+      name: "Enterprise SSO",
+      credentials: {
+        ticket: { label: "SSO Ticket", type: "text" },
+      },
+      async authorize(credentials) {
+        const ticket = typeof credentials?.ticket === "string" ? credentials.ticket : "";
+        const verified = consumeSsoLoginTicket(ticket);
+        if (!verified) return null;
+        return {
+          id: verified.id,
+          email: verified.email,
+          name: verified.name,
+          roles: [verified.role],
+          organizationRole:
+            verified.role === "OWNER" || verified.role === "ADMIN" || verified.role === "VIEWER"
+              ? verified.role
+              : null,
+        } as any;
+      },
+    }),
+  ],
   adapter: {
     ...PrismaAdapter(prisma),
     createUser: async (user: any) => {
