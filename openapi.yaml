@@ -1559,6 +1559,12 @@ paths:
           schema:
             type: string
           description: GitLab event type (e.g. "Merge Request Hook", "Push Hook").
+        - name: X-Gitlab-Event-UUID
+          in: header
+          required: false
+          schema:
+            type: string
+          description: GitLab event UUID for delivery deduplication.
       requestBody:
         required: true
         content:
@@ -1567,7 +1573,7 @@ paths:
               type: object
       responses:
         "200":
-          description: Webhook accepted or ignored
+          description: Webhook accepted, deduplicated, or ignored
           content:
             application/json:
               schema:
@@ -1575,11 +1581,19 @@ paths:
                 properties:
                   status:
                     type: string
-                    enum: [queued, received, ignored]
+                    enum: [queued, received, ignored, duplicate]
                   message:
                     type: string
+                  deliveryId:
+                    type: string
+                  correlationId:
+                    type: string
+                  scanJobId:
+                    type: string
+                  deduplicated:
+                    type: boolean
         "400":
-          description: Missing header or invalid JSON
+          description: Missing header, invalid JSON, or incomplete PR/MR payload
           content:
             application/json:
               schema:
@@ -1594,6 +1608,8 @@ paths:
           description: Payload too large
         "500":
           description: Server misconfiguration
+        "503":
+          description: Queue and DLQ dispatch unavailable
   /api/webhooks/bitbucket:
     post:
       operationId: ingestBitbucketWebhook
@@ -1622,7 +1638,7 @@ paths:
           required: false
           schema:
             type: string
-          description: Bitbucket delivery UUID for idempotency logging.
+          description: Bitbucket delivery UUID for idempotency deduplication.
       requestBody:
         required: true
         content:
@@ -1631,7 +1647,7 @@ paths:
               type: object
       responses:
         "200":
-          description: Webhook accepted or ignored
+          description: Webhook accepted, deduplicated, or ignored
           content:
             application/json:
               schema:
@@ -1639,11 +1655,19 @@ paths:
                 properties:
                   status:
                     type: string
-                    enum: [queued, received, ignored]
+                    enum: [queued, received, ignored, duplicate]
                   message:
                     type: string
+                  deliveryId:
+                    type: string
+                  correlationId:
+                    type: string
+                  scanJobId:
+                    type: string
+                  deduplicated:
+                    type: boolean
         "400":
-          description: Missing header or invalid JSON
+          description: Missing header, invalid JSON, or incomplete PR payload
           content:
             application/json:
               schema:
@@ -1658,6 +1682,8 @@ paths:
           description: Payload too large
         "500":
           description: Server misconfiguration
+        "503":
+          description: Queue and DLQ dispatch unavailable
 
   /api/webhooks/github:
     post:

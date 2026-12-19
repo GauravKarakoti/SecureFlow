@@ -14,6 +14,7 @@ import { timingSafeEqual } from "crypto";
 
 export const GITLAB_TOKEN_HEADER = "x-gitlab-token";
 export const GITLAB_EVENT_HEADER = "x-gitlab-event";
+export const GITLAB_EVENT_UUID_HEADER = "x-gitlab-event-uuid";
 
 /** Maximum payload size accepted from GitLab (1 MiB by default). */
 export const GITLAB_MAX_PAYLOAD_BYTES = 1_048_576;
@@ -52,6 +53,15 @@ export function parseGitLabToken(headerValue: string | null): string | null {
 export function parseGitLabEvent(headerValue: string | null): string | null {
   if (!headerValue || !headerValue.trim()) return null;
   return headerValue.trim();
+}
+
+/**
+ * Parses the X-Gitlab-Event-UUID header value.
+ * Returns a normalised lowercase string or null when missing/empty.
+ */
+export function parseGitLabEventUuid(headerValue: string | null): string | null {
+  if (!headerValue || !headerValue.trim()) return null;
+  return headerValue.trim().toLowerCase();
 }
 
 /**
