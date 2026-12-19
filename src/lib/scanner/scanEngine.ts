@@ -833,8 +833,8 @@ export async function processScanJob(
               repositoryGateConfig.requestTimeout !== undefined ||
               repositoryGateConfig.requestTimeoutSeconds !== undefined ||
               repositoryGateConfig.contextLines !== undefined ||
-              repositoryGateConfig.maxLineLength !== undefined;
-              repositoryGateConfig.ruleTimeoutMs !== undefined;
+              repositoryGateConfig.maxLineLength !== undefined ||
+              repositoryGateConfig.ruleTimeoutMs !== undefined ||
               repositoryGateConfig.dedupProximityLines !== undefined;
 
             const remainingBudgetMs = Math.max(0, timeoutBudgetMs - (Date.now() - scanStartedAt));
@@ -844,8 +844,10 @@ export async function processScanJob(
               contextLines: repositoryGateConfig.contextLines,
               ...(repositoryGateConfig.maxLineLength !== undefined
                 ? { maxLineLength: configuredMaxLineLength }
+                : {}),
               ...(repositoryGateConfig.ruleTimeoutMs !== undefined
                 ? { ruleTimeoutMs: repositoryGateConfig.ruleTimeoutMs }
+                : {}),
               ...(repositoryGateConfig.dedupProximityLines !== undefined
                 ? { dedupProximityLines: repositoryGateConfig.dedupProximityLines }
                 : {}),

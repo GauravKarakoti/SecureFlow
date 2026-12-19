@@ -670,7 +670,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
         if (typeof nextAfter === "function") {
           try {
             nextAfter(async () => {
-              const { processWebhookJobData } = await import("@/lib/queue/worker");
+              const { processWebhookJobData } = await import("@/lib/queue/webhook-processor");
               await processWebhookJobData(jobData, webhookJobId(deliveryId));
             });
           } catch (afterErr: any) {

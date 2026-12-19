@@ -161,7 +161,11 @@ export function attachRateLimitHeaders<T extends Response>(
     }
   }
 
-  if (typeof Response === "function") {
+  const isResponseLike =
+    (typeof Response === "function" && response instanceof Response) ||
+    typeof (response.headers as Headers | undefined)?.forEach === "function";
+
+  if (typeof Response === "function" && isResponseLike) {
     const clonedHeaders = new Headers();
     if (typeof (response.headers as Headers)?.forEach === "function") {
       (response.headers as Headers).forEach((value, key) => {
