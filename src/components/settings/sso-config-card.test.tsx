@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import SsoConfigCard from "./sso-config-card";
@@ -8,8 +9,6 @@ import SsoConfigCard from "./sso-config-card";
 const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
-  saveSso: vi.fn(),
-  testSso: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -19,45 +18,50 @@ vi.mock("sonner", () => ({
   },
 }));
 
-vi.mock("@/lib/actions/sso", () => ({
-  saveSsoConfigAction: mocks.saveSso,
-  testSsoConnectionAction: mocks.testSso,
-}));
-
 describe("SsoConfigCard component (#2834)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("renders disabled by default and lets an admin configure and test an IdP connection", async () => {
-    mocks.testSso.mockResolvedValueOnce({
-      ok: true,
-      message: "Verified OIDC discovery for https://corp.okta.com/oauth2/default.",
+  it("renders disabled by default and lets an admin configure and test an IdP connection via /api/settings/sso", async () => {
+    const savedConfig = {
+      organizationSlug: "default",
+      enabled: true,
+      providerType: "oidc",
+      displayName: "Okta",
+      issuer: "https://corp.okta.com/oauth2/default",
+      ssoUrl: null,
+      tokenUrl: null,
+      jwksUri: null,
+      clientId: "okta-client-1",
+      hasClientSecret: true,
+      samlCertificatePem: null,
+      audience: null,
+      groupClaimName: "groups",
+      groupRoleMappings: [{ group: "security-admins", role: "ADMIN" }],
+      defaultRole: "VIEWER",
+      allowGithubFallback: true,
+      lastTestedAt: null,
+      lastTestStatus: null,
+      lastTestMessage: null,
+    };
+
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            message: "Verified OIDC discovery for https://corp.okta.com/oauth2/default.",
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({ ok: true, config: savedConfig }),
+      };
     });
-    mocks.saveSso.mockResolvedValueOnce({
-      success: true,
-      config: {
-        organizationSlug: "default",
-        enabled: true,
-        providerType: "oidc",
-        displayName: "Okta",
-        issuer: "https://corp.okta.com/oauth2/default",
-        ssoUrl: null,
-        tokenUrl: null,
-        jwksUri: null,
-        clientId: "okta-client-1",
-        hasClientSecret: true,
-        samlCertificatePem: null,
-        audience: null,
-        groupClaimName: "groups",
-        groupRoleMappings: [{ group: "security-admins", role: "ADMIN" }],
-        defaultRole: "VIEWER",
-        allowGithubFallback: true,
-        lastTestedAt: null,
-        lastTestStatus: null,
-        lastTestMessage: null,
-      },
-    });
+    vi.stubGlobal("fetch", fetchMock);
 
     render(<SsoConfigCard initialConfig={null} canEdit={true} />);
 
@@ -75,12 +79,15 @@ describe("SsoConfigCard component (#2834)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Test IdP Connection" }));
 
     await waitFor(() => {
-      expect(mocks.testSso).toHaveBeenCalledWith(
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/settings/sso",
+        expect.objectContaining({ method: "PUT" }),
+      );
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/settings/sso",
         expect.objectContaining({
-          enabled: true,
-          providerType: "oidc",
-          issuer: "https://corp.okta.com/oauth2/default",
-          clientId: "okta-client-1",
+          method: "POST",
+          body: JSON.stringify({ organizationSlug: "default" }),
         }),
       );
       expect(
@@ -90,7 +97,7 @@ describe("SsoConfigCard component (#2834)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save SSO Settings" }));
     await waitFor(() => {
-      expect(mocks.saveSso).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(mocks.toastSuccess).toHaveBeenCalledWith("Enterprise SSO configuration saved.");
     });
   });

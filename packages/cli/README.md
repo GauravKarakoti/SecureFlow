@@ -15,6 +15,7 @@ The SecureFlow CLI intercepts code vulnerabilities and exposed secrets right at 
 
 - [🌟 Features](#-features)
 - [📦 Installation](#-installation)
+- [🔐 Supply Chain Verification & Provenance](#-supply-chain-verification--provenance)
 - [⌨️ Shell Completion (`completion`)](#️-shell-completion-completion)
 - [🚀 Quick Start](#-quick-start)
 - [🪝 Git Hook Setup (Husky)](#-git-hook-setup-husky)
@@ -66,6 +67,28 @@ npm install --save-dev secureflow-cli
 ```bash
 npx secureflow --help
 ```
+
+---
+
+## 🔐 Supply Chain Verification & Provenance
+
+Official `secureflow-cli` releases are published exclusively from GitHub Actions (`.github/workflows/publish-cli.yml` inside the `npm-publish` environment) with **npm SLSA provenance** enabled.
+
+1. **Provenance Badge on npm**: Check the **Provenance** badge on [npmjs.com/package/secureflow-cli](https://www.npmjs.com/package/secureflow-cli) to inspect the exact source commit SHA, build workflow, and Sigstore Rekor transparency log entry.
+2. **Verify locally with npm**:
+
+   ```bash
+   npm audit signatures
+   ```
+
+3. **Inspect raw SLSA provenance from the registry**:
+
+   ```bash
+   curl -fsSL "https://registry.npmjs.org/-/npm/v1/attestations/secureflow-cli@$(npm view secureflow-cli version)" \
+     | jq -r '.attestations[] | select(.predicateType == "https://slsa.dev/provenance/v1") | .bundle.dsseEnvelope.payload | @base64d | fromjson | .predicate.buildDefinition.externalParameters.workflow'
+   ```
+
+See the full **[CLI Package Provenance & Supply Chain Verification Guide](../../docs/cli-provenance.md)** for details and unsigned local publish safeguards.
 
 ---
 

@@ -550,7 +550,7 @@ export default function FindingsToolbar({
           )}
           <Link
             href="/docs#severity-levels"
-            className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+            className="text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
           >
             Severity levels &amp; blocking guide
           </Link>

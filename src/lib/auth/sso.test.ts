@@ -339,5 +339,25 @@ describe("Enterprise SSO (SAML 2.0 & OIDC) (#2834)", () => {
       expect(res.message).toContain("Verified OIDC discovery");
       fetchSpy.mockRestore();
     });
+
+    it("rejects obfuscated or internal SSRF OIDC issuer URLs", async () => {
+      for (const badIssuer of [
+        "https://169.254.169.254/latest",
+        "https://0x7f000001/oauth2",
+        "https://idp.internal/oauth2",
+      ]) {
+        const res = await testSsoConnection(
+          {
+            enabled: true,
+            providerType: "oidc",
+            displayName: "Bad",
+            issuer: badIssuer,
+            clientId: "cid-1",
+          },
+          "admin-1",
+        );
+        expect(res.ok).toBe(false);
+      }
+    });
   });
 });

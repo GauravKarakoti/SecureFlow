@@ -111,6 +111,7 @@ export default defineConfig({
           { text: "Fork Pull Request Security", link: "/fork-pull-requests" },
           { text: "HTTP Response Headers", link: "/security/response-headers" },
           { text: "Outbound Webhook Dispatch", link: "/security/outbound-webhooks" },
+          { text: "CLI NPM Provenance", link: "/cli-provenance" },
         ],
       },
       {
@@ -119,9 +120,11 @@ export default defineConfig({
         items: [
           { text: "Severity Levels & PR Blocking", link: "/severity-levels" },
           { text: "Configurable PR Gate (.secureflow.json)", link: "/gate-configuration" },
+          { text: "Framework-Aware Web Rules Reference", link: "/framework-rules-reference" },
           { text: "Repository YAML Configuration (.secureflow.yml)", link: "/yaml-configuration" },
           { text: "Blocking Merges on Critical Findings", link: "/block-merge-on-critical" },
           { text: "Policy Export and Import Format", link: "/policy-export-import" },
+          { text: "Deterministic Security Rules Reference", link: "/rules" },
           { text: "Adding a Built-In Policy", link: "/adding-a-policy" },
           { text: "QNX Real-Time Paths", link: "/policies/bound-qnx-real-time-paths" },
           {
@@ -151,6 +154,8 @@ export default defineConfig({
           { text: "Operations Runbook", link: "/runbook" },
           { text: "Logging & Metrics Observability", link: "/observability" },
           { text: "Threat Intelligence MCP Server", link: "/mcp-server" },
+          { text: "VS Code Extension & Publishing", link: "/vscode-extension" },
+          { text: "Browser Extension & Publishing", link: "/browser-extension" },
           { text: "QNX 8.0 Build Provenance", link: "/qnx-build-provenance" },
         ],
       },

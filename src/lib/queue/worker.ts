@@ -46,7 +46,9 @@ import {
 import { isGitHubApiRateLimitError, extractGitHubRetryAfterMs } from "@/lib/github/throttling";
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
+import { buildInlineSuppressionAuditMetadata } from "@/lib/armor/inline-suppression";
 import { processScanJob } from "@/lib/scanner/scanEngine";
+import { formatLongLineSkipNotice, type LongLineSummary } from "@/lib/scanner/long-line-guard";
 import { applyYamlBlockingSeverity, formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import {
   assertLatestPullRequestHead,
@@ -1782,6 +1784,10 @@ export async function runPullRequestScan({
             deliveryId,
             findingsCount: activeFindings.length,
             suppressedCount: findings.length - activeFindings.length,
+            ...buildInlineSuppressionAuditMetadata({
+              suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings ?? [],
+              rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions ?? [],
+            }),
             reusedFromCache: scanResult.reusedFromCache ?? false,
             cacheHit: scanResult.reusedFromCache ?? false,
             cacheStatus: scanResult.reusedFromCache ? "reused from cache" : "fresh scan",
@@ -1939,6 +1945,11 @@ export async function runPullRequestScan({
       }
     }
 
+    const longLineNotice = formatLongLineSkipNotice(
+      (scanResult as { skippedLongLines?: LongLineSummary }).skippedLongLines ??
+        scanner.lastLongLineSummary,
+    ).trim();
+
     if (enrichedFindings.length > 0) {
       // Badge rendering comes from `@/lib/severity`. The previous inline
       // ternary only special-cased CRITICAL and HIGH, so LOW and NONE findings
@@ -2000,7 +2011,9 @@ export async function runPullRequestScan({
         totalFindings: enrichedFindings.length,
         inlineCount: prCommentFormat === "compact" ? 0 : inlineComments.length,
         commentFormat: prCommentFormat,
-        coverageNotice: [budgetNotice, coverageNotice].filter(Boolean).join("\n\n") || undefined,
+        coverageNotice:
+          [budgetNotice, coverageNotice, longLineNotice || null].filter(Boolean).join("\n\n") ||
+          undefined,
         unscannedFiles: unscannedFilesList,
         excludedFiles: excludedFilesList.length > 0 ? excludedFilesList : undefined,
         suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
@@ -2185,6 +2198,8 @@ export async function runPullRequestScan({
         commentFormat: prCommentFormat,
         previouslyDismissedCount: suppressedFindings.length,
         ruleSuppressedCount: ruleSuppressedFindings.length,
+        suppressedFindings: scanner.lastSuppressionResult?.suppressedFindings,
+        rejectedSuppressions: scanner.lastSuppressionResult?.rejectedSuppressions,
         expiredIgnoreRules: scanResult.expiredIgnoreRules,
         defaultSkippedCount: scanResult.defaultSkippedCount,
         unscannedFiles: unscannedFilesList,
@@ -2195,6 +2210,7 @@ export async function runPullRequestScan({
           [
             budgetNotice,
             coverageNotice,
+            longLineNotice || null,
             yamlConfigErrorNotice || null,
             cleanPresetsNotice ? cleanPresetsNotice.trim() : null,
           ]

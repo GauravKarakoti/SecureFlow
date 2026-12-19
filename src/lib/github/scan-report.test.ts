@@ -789,6 +789,29 @@ describe("PR comment size budget, safe margin, and severity-prioritized truncati
     );
   });
 
+  it("notes both deterministic and model sources and renders attached model analysis for merged findings (#2926)", () => {
+    const body = renderScanReportSummary({
+      findings: [
+        finding({
+          severity: "HIGH",
+          type: "Open Redirect",
+          fileLocation: "src/routes/auth.ts",
+          explanation: "[SEC_OPEN_REDIRECT] Unvalidated redirect sink detected.",
+          modelExplanation: "Untrusted query parameter flows directly to res.redirect().",
+          remediation: "Validate target starts with '/'.",
+          sources: ["deterministic", "model"],
+        }),
+      ],
+      totalFindings: 1,
+      inlineCount: 0,
+    });
+
+    expect(body).toContain("**Sources:** deterministic + model");
+    expect(body).toContain(
+      "**Model analysis:** Untrusted query parameter flows directly to res.redirect().",
+    );
+  });
+  
   it("links PR comment footers to severity-levels docs and documents all severities & conclusions (#2642)", () => {
     const clean = renderCleanScanComment({ analyzedFilesCount: 3 });
     expect(clean).toContain(`📖 [Severity levels & PR blocking guide](${SEVERITY_GUIDE_URL})`);

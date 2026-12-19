@@ -713,6 +713,15 @@ To verify local environment health (`.env`, database/Redis connectivity, and Git
 npx secureflow doctor
 ```
 
+#### Verify `secureflow-cli` NPM Provenance
+
+Official `secureflow-cli` packages on npm are published with **SLSA provenance attestations** via GitHub Actions OIDC (`id-token: write`). Verify package signatures and trace releases back to their source commit and workflow with:
+
+```bash
+npm audit signatures
+```
+
+See **[CLI Package Provenance & Verification](./docs/cli-provenance.md)** for raw Rekor/SLSA inspection commands and release policy details.
 > **Maintainers:** See the [CLI Publishing & Release Guide](./docs/cli-publishing.md) for npm, standalone binary, checksum, and Homebrew tap release workflows.
 
 ### 2. Threat Intelligence MCP Server (Cursor / Claude Desktop / Windsurf)
@@ -1072,6 +1081,7 @@ For more in-depth details about the architecture, developer API, and security pr
 - **[System Blueprint](./docs/blueprint.md)**: Explains the application blueprint, core capabilities, style guidelines, visual tokens, and heist-themed copywriting dictionary.
 - **[API Reference](./docs/api.md)**: Provides exhaustive details on HTTP endpoints, authentication, rate limits, error formats, and system types.
 - **[Threat Model & STRIDE Analysis](./docs/threat-model.md)**: Comprehensive threat modeling across webhook ingestion, BullMQ worker queues, static scanning, LLM providers, PostgreSQL audit ledgers, and outbound dispatchers, detailing mitigations, trust boundaries, and residual risks.
+- **[Deterministic Security Rules Reference](./docs/rules.md)**: Auto-generated catalog of every deterministic security rule (Rule ID, CWE mapping, severity, supported languages, vulnerable/safe fixture examples, and `.secureflow.json` disable keys).
 - **[Data Handling & Privacy](./docs/data-handling.md)**: Documents every data flow item (purpose, location, masking, retention, deletion paths), self-hosting for zero cloud egress, and settings that minimize code sent or stored.
 - **[AI Security & Prompt Injection Defense](./docs/security/prompt-injection.md)**: Documents the threat vector, policy isolation boundaries, pre-filtering layers, and UI indicators used to protect against LLM prompt injection attacks.
 - **[Threat Intelligence MCP Server](./docs/mcp-server.md)**: Guide to connecting IDE agents (Cursor, Claude Desktop, Windsurf) to the SecureFlow CLI MCP server with ArmorIQ cryptographic intent verification.
@@ -1080,6 +1090,8 @@ For more in-depth details about the architecture, developer API, and security pr
 - **[Operator Runbook](./docs/runbook.md)**: Operational troubleshooting guide for scan outages, webhook delivery failures, queue/Redis stalls, Groq rate limits, database pooling errors, and proxy configuration.
 - **[Webhook Load Testing](./docs/load-testing.md)**: Performance benchmarks and k6 load testing suite for webhook ingestion throughput and response latency.
 - **[Status Badge](./docs/status-badge.md)**: Embed a live SVG badge in your README showing the latest scan status.
+- **[VS Code Extension & Publishing](./docs/vscode-extension.md)**: Run SecureFlow scans on save or on demand inside VS Code with Problems diagnostics, hover fixes, and Marketplace publishing steps.
+- **[Browser Extension & Publishing](./docs/browser-extension.md)**: Build, configure, and publish the Chrome & Firefox extension that shows PR verdicts and top findings directly on connected GitHub pull requests.
 
 ---
 

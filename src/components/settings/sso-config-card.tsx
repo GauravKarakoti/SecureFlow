@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Building2, CheckCircle2, KeyRound, Plus, Save, Trash2, XCircle } from "lucide-react";
-import { saveSsoConfigAction, testSsoConnectionAction } from "@/lib/actions/sso";
 import type { GroupRoleMapping, OrganizationSsoConfigView, SsoProviderType } from "@/lib/auth/sso";
 import type { InstallationRole } from "@/lib/auth/permissions";
 
@@ -93,17 +92,35 @@ function SsoConfigCard({ initialConfig = null, canEdit = true }: SsoConfigCardPr
     allowGithubFallback,
   });
 
+  const persistConfig = async (): Promise<
+    { ok: true; config: OrganizationSsoConfigView } | { ok: false; error: string }
+  > => {
+    const res = await fetch("/api/settings/sso", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildPayload()),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body?.config) {
+      return { ok: false, error: body?.error || "Failed to save SSO configuration." };
+    }
+    const config = body.config as OrganizationSsoConfigView;
+    setHasClientSecret(config.hasClientSecret);
+    setClientSecret("");
+    return { ok: true, config };
+  };
+
   const handleSave = async () => {
     setIsPending(true);
     try {
-      const res = await saveSsoConfigAction(buildPayload());
-      if (!res.success || !res.config) {
-        toast.error(res.error || "Failed to save SSO configuration.");
+      const saved = await persistConfig();
+      if (!saved.ok) {
+        toast.error(saved.error);
         return;
       }
-      setHasClientSecret(res.config.hasClientSecret);
-      setClientSecret("");
       toast.success("Enterprise SSO configuration saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save SSO configuration.");
     } finally {
       setIsPending(false);
     }
@@ -112,13 +129,35 @@ function SsoConfigCard({ initialConfig = null, canEdit = true }: SsoConfigCardPr
   const handleTest = async () => {
     setIsPending(true);
     try {
-      const res = await testSsoConnectionAction(buildPayload());
-      setTestResult({ ok: res.ok, message: res.message });
-      if (res.ok) {
-        toast.success(res.message);
-      } else {
-        toast.error(res.message);
+      const payload = buildPayload();
+      const saved = await persistConfig();
+      if (!saved.ok) {
+        setTestResult({ ok: false, message: saved.error });
+        toast.error(saved.error);
+        return;
       }
+
+      const res = await fetch("/api/settings/sso", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organizationSlug: payload.organizationSlug }),
+      });
+      const body = await res.json().catch(() => ({}));
+      const message =
+        typeof body?.message === "string" && body.message
+          ? body.message
+          : "Failed to test SSO connection.";
+      const ok = Boolean(res.ok && body?.ok);
+      setTestResult({ ok, message });
+      if (ok) {
+        toast.success(message);
+      } else {
+        toast.error(message);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to test SSO connection.";
+      setTestResult({ ok: false, message });
+      toast.error(message);
     } finally {
       setIsPending(false);
     }

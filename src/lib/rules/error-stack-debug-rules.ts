@@ -24,6 +24,7 @@ import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/finge
 import { parseUnifiedPatch } from "@/lib/armor/diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const ERROR_STACK_DEBUG_RULE_IDS = {
   STACK_TRACE_EXPOSURE: "SEC_ERROR_STACK_EXPOSURE",
@@ -287,7 +288,7 @@ export function scanLinesForErrorStackAndDebug(
     // Python: returning str(e) or exception object in jsonify / Response / HTTPException
     if (isPython) {
       const sendsPyException =
-        /\bjsonify\s*\(\s*[^)]*(?:error|message|detail)\s*=\s*(?:str\s*\(\s*[a-zA-Z0-9_]*e(?:rr)?\s*\)|[a-zA-Z0-9_]*e(?:rr)?\b)/i.test(
+        /\bjsonify\s*\([^)]*(?:error|message|detail)\s*=\s*(?:str\s*\(\s*[a-zA-Z0-9_]*e(?:rr)?\s*\)|[a-zA-Z0-9_]*e(?:rr)?\b)/i.test(
           line,
         ) ||
         /\bjsonify\s*\(\s*\{\s*['"][^'"]*['"]\s*:\s*str\s*\(\s*[a-zA-Z0-9_]*e(?:rr)?\s*\)\s*\}\s*\)/i.test(
@@ -438,19 +439,8 @@ export function scanFileWithErrorStackDebugRules(
   file: FileChange,
   options: ErrorStackDebugRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("error-stack") ||
-    disabledSet.has("errorStack") ||
-    disabledSet.has("error-exposure") ||
-    disabledSet.has("errorExposure") ||
-    disabledSet.has("errorStackDebug") ||
-    disabledSet.has("errorStackDebugRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "errorStackDebug");
+  if (disableFilter.familyDisabled) return [];
 
   if (isTestOrDevelopmentFile(file.filename)) {
     return [];
@@ -479,7 +469,7 @@ export function scanFileWithErrorStackDebugRules(
   const repositoryId = options.repositoryId || "default-repo";
 
   return rawFindings
-    .filter((f) => !disabledSet.has(f.ruleId))
+    .filter((f) => !disableFilter.isRuleDisabled(f.ruleId))
     .map((finding) => {
       const standardFp = computeFingerprint(
         repositoryId,
@@ -527,19 +517,8 @@ export function runErrorStackDebugRules(
   files: FileChange[],
   options: ErrorStackDebugRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("error-stack") ||
-    disabledSet.has("errorStack") ||
-    disabledSet.has("error-exposure") ||
-    disabledSet.has("errorExposure") ||
-    disabledSet.has("errorStackDebug") ||
-    disabledSet.has("errorStackDebugRules")
-  ) {
-    return [];
-  }
+  const disableFilter = createRuleDisableFilter(options, "errorStackDebug");
+  if (disableFilter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

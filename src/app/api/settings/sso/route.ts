@@ -4,7 +4,7 @@ import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { can, PermissionDeniedError } from "@/lib/auth/permissions";
 import {
   getOrganizationSsoConfig,
-  testSsoConnection,
+  testSavedSsoConnection,
   upsertOrganizationSsoConfig,
   type OrganizationSsoConfigInput,
 } from "@/lib/auth/sso";
@@ -68,8 +68,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as OrganizationSsoConfigInput;
-    const result = await testSsoConnection(body, session.user.id);
+    const body = (await req.json().catch(() => ({}))) as { organizationSlug?: string };
+    const orgSlug =
+      typeof body?.organizationSlug === "string" && body.organizationSlug.trim()
+        ? body.organizationSlug.trim()
+        : "default";
+    const result = await testSavedSsoConnection(orgSlug, session.user.id);
     return NextResponse.json(result, { status: result.ok ? 200 : 400 });
   } catch (err: unknown) {
     return NextResponse.json(

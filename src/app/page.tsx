@@ -14,6 +14,9 @@ import {
   Terminal,
   Package,
   Workflow,
+  Blocks,
+  Download,
+  Code,
 } from "lucide-react";
 import Image from "next/image";
 import { LoginButton } from "@/components/ui/login-button";
@@ -31,8 +34,9 @@ const getCachedLandingStats = unstable_cache(() => getLandingStats(), ["landing-
   tags: ["landing-stats"],
 });
 
-// Published packages linked from the navbar (#2170). Labels are icon-only below xl,
-// so each link carries its own accessible name.
+// Published packages and extensions linked from the navbar (#2170, #2948). Labels are
+// icon-only below xl (below 2xl for `compact` links, which also hide below sm like the
+// CLI link, so the bar stays on one row), so each link carries its own accessible name.
 const packageLinks = [
   {
     href: "https://www.npmjs.com/package/@secureflow/api-client",
@@ -40,6 +44,7 @@ const packageLinks = [
     title: "API Client on npm",
     ariaLabel: "SecureFlow API Client on npm (opens in a new tab)",
     icon: Package,
+    compact: false,
   },
   {
     href: "https://github.com/marketplace/actions/secureflow-security-scan",
@@ -47,6 +52,31 @@ const packageLinks = [
     title: "GitHub Action on the Marketplace",
     ariaLabel: "SecureFlow Security Scan GitHub Action on the Marketplace (opens in a new tab)",
     icon: Workflow,
+    compact: false,
+  },
+  {
+    href: "https://github.com/GauravKarakoti/homebrew-tap/blob/main/Formula/secureflow.rb",
+    label: "Homebrew",
+    title: "SecureFlow CLI on Homebrew",
+    ariaLabel: "SecureFlow CLI on Homebrew (opens in a new tab)",
+    icon: Download,
+    compact: true,
+  },
+  {
+    href: "https://open-vsx.org/extension/gauravkarakoti/secureflow-vscode",
+    label: "VS Code",
+    title: "VS Code extension on Open VSX",
+    ariaLabel: "SecureFlow VS Code extension on Open VSX (opens in a new tab)",
+    icon: Code,
+    compact: true,
+  },
+  {
+    href: "https://github.com/GauravKarakoti/SecureFlow/releases",
+    label: "Extensions",
+    title: "Extensions and releases on GitHub",
+    ariaLabel: "SecureFlow extensions and releases on GitHub (opens in a new tab)",
+    icon: Blocks,
+    compact: true,
   },
 ];
 
@@ -75,7 +105,7 @@ export default async function LandingPage() {
 
         {/* Sits next to the logo on small screens; the buttons wrap to a second row there. */}
         <div className="flex items-center gap-1 xl:gap-4">
-          {packageLinks.map(({ href, label, title, ariaLabel, icon: Icon }) => (
+          {packageLinks.map(({ href, label, title, ariaLabel, icon: Icon, compact }) => (
             <Link
               key={href}
               href={href}
@@ -83,10 +113,14 @@ export default async function LandingPage() {
               rel="noopener noreferrer"
               aria-label={ariaLabel}
               title={title}
-              className="inline-flex min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 items-center justify-center gap-2 text-sm font-bold uppercase tracking-wide text-muted-foreground hover:text-primary transition-colors"
+              className={`min-h-[44px] min-w-[44px] ${
+                compact
+                  ? "hidden sm:inline-flex 2xl:min-h-0 2xl:min-w-0"
+                  : "inline-flex xl:min-h-0 xl:min-w-0"
+              } items-center justify-center gap-2 text-sm font-bold uppercase tracking-wide text-muted-foreground hover:text-primary transition-colors`}
             >
               <Icon className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden xl:inline">{label}</span>
+              <span className={compact ? "hidden 2xl:inline" : "hidden xl:inline"}>{label}</span>
             </Link>
           ))}
         </div>

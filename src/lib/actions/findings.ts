@@ -486,9 +486,18 @@ export async function getUserFindingFilters(): Promise<FindingFilterOptions> {
     }),
   ]);
 
+  const safeSeverityRows = Array.isArray(severityRows) ? severityRows : [];
+  const safeTypeRows = Array.isArray(typeRows) ? typeRows : [];
+  const safeRepositories = Array.isArray(repositories) ? repositories : [];
+  const safeCategoryRows = Array.isArray(categoryRows) ? categoryRows : [];
+
   const owaspSet = new Set<string>();
   const cweSet = new Set<string>();
-  for (const row of categoryRows as Array<{ cwe?: string | null; owaspCategory?: string | null }>) {
+  for (const row of safeCategoryRows as Array<{
+    cwe?: string | null;
+    owaspCategory?: string | null;
+  }>) {
+    if (!row) continue;
     if (row.owaspCategory) owaspSet.add(row.owaspCategory);
     if (row.cwe) cweSet.add(row.cwe);
     const derivedOwasp = resolveOwaspCategory({ owaspCategory: row.owaspCategory, cwe: row.cwe });
@@ -496,9 +505,9 @@ export async function getUserFindingFilters(): Promise<FindingFilterOptions> {
   }
 
   return {
-    severities: severityRows.map((row: { severity: string }) => row.severity),
-    types: typeRows.map((row: { type: string }) => row.type),
-    repositories: repositories.map((repo: { id: string; fullName: string }) => ({
+    severities: safeSeverityRows.map((row: { severity: string }) => row.severity),
+    types: safeTypeRows.map((row: { type: string }) => row.type),
+    repositories: safeRepositories.map((repo: { id: string; fullName: string }) => ({
       id: repo.id,
       fullName: repo.fullName,
     })),

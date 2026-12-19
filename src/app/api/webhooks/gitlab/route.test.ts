@@ -162,4 +162,96 @@ describe("POST /api/webhooks/gitlab", () => {
     const body = await res.json();
     expect(body.status).toBe("received");
   });
+
+  describe("body size cap (WEBHOOK_MAX_BYTES, #2910)", () => {
+    afterEach(() => {
+      delete process.env.WEBHOOK_MAX_BYTES;
+    });
+
+    it("returns 413 from Content-Length before reading the body", async () => {
+      process.env.WEBHOOK_MAX_BYTES = "64";
+      let readCalled = false;
+
+      const req = {
+        headers: new Headers({
+          "Content-Type": "application/json",
+          "Content-Length": "4096",
+          "X-Gitlab-Token": GITLAB_SECRET,
+          "X-Gitlab-Event": "Push Hook",
+        }),
+        text: async () => {
+          readCalled = true;
+          return "{}";
+        },
+      };
+
+      const res = await POST(req as never);
+      expect(res.status).toBe(413);
+      expect(readCalled).toBe(false);
+    });
+
+    it("cancels stream with 413 without buffering remaining chunks when Content-Length is missing", async () => {
+      process.env.WEBHOOK_MAX_BYTES = "48";
+      let chunksEmitted = 0;
+      let streamCancelled = false;
+
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            chunksEmitted += 1;
+            if (chunksEmitted <= 8) {
+              controller.enqueue(new TextEncoder().encode("{{{z".repeat(8)));
+            } else {
+              controller.close();
+            }
+          },
+          cancel() {
+            streamCancelled = true;
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+      const parseSpy = vi.spyOn(JSON, "parse");
+      const req = {
+        headers: new Headers({
+          "Content-Type": "application/json",
+          "X-Gitlab-Token": GITLAB_SECRET,
+          "X-Gitlab-Event": "Push Hook",
+        }),
+        body: stream,
+      };
+
+      const res = await POST(req as never);
+      expect(res.status).toBe(413);
+      expect(streamCancelled).toBe(true);
+      expect(chunksEmitted).toBeLessThanOrEqual(2);
+      expect(parseSpy).not.toHaveBeenCalledWith(expect.stringMatching(/^\{\{\{z/));
+      parseSpy.mockRestore();
+    });
+
+    it("accepts a payload below WEBHOOK_MAX_BYTES when Content-Length is missing", async () => {
+      const payload = JSON.stringify({ ref: "refs/heads/main", repository: { id: 1 } });
+      process.env.WEBHOOK_MAX_BYTES = String(Buffer.byteLength(payload, "utf8") + 64);
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(payload));
+          controller.close();
+        },
+      });
+
+      const req = {
+        headers: new Headers({
+          "Content-Type": "application/json",
+          "X-Gitlab-Token": GITLAB_SECRET,
+          "X-Gitlab-Event": "Push Hook",
+        }),
+        body: stream,
+      };
+
+      const res = await POST(req as never);
+      expect(res.status).toBe(200);
+    });
+  });
 });

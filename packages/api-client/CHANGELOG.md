@@ -1,5 +1,11 @@
 # @secureflow/api-client
 
+## 1.6.0
+
+### Minor Changes
+
+- 32f8782: feat(audit): add contiguous Merkle checkpoint sequence verifier and tampered-leaf diagnostic detector
+
 ## 1.5.0
 
 ### Minor Changes

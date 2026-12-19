@@ -602,6 +602,12 @@ npx vitest run -u src/lib/github/pr-comment-check-run.snapshots.test.ts
 
 Review the resulting `git diff src/lib/github/__snapshots__/` before committing.
 
+### Finding Fingerprint Stability
+
+Finding fingerprints (`computeFingerprint` and `computeDynamicFingerprint`) tie findings across pushes, dismissals, and deduplication. Every deterministic rule fixture is snapshot-tested offline by `src/lib/rules/fingerprint-stability.test.ts` against `src/lib/rules/__snapshots__/fixture-fingerprints.snapshot.json`.
+
+If a change intentionally modifies fingerprint outputs, follow the versioning, migration note, and snapshot regeneration workflow in [`docs/fingerprint-migrations.md`](docs/fingerprint-migrations.md).
+
 #### CI Workflow & Diff Artifacts
 
 Visual regression tests run automatically in CI via `.github/workflows/visual-regression.yml`:
@@ -729,6 +735,18 @@ Every Pull Request title is automatically validated in CI by [`.github/workflows
 - **Local check**:
   ```bash
   PR_TITLE="feat(cli): add output flag" npm run lint:pr-title
+  ```
+
+### Threat Model & Security Checklist Gate (CI)
+
+When a Pull Request modifies security-sensitive code paths (webhooks, queues, redaction/LLM prompts, SSRF defenses, policy trust anchors, or auth/RBAC/audit logs), [`.github/workflows/pr-security-checklist.yml`](.github/workflows/pr-security-checklist.yml) verifies that the matching items under `## Threat Model & Security Checklist` in the PR description are present and checked off.
+
+- **Path-to-checklist mapping**: Managed centrally in [`.github/security-checklist.json`](.github/security-checklist.json).
+- **Non-sensitive changes**: PRs that do not touch mapped sensitive paths pass automatically.
+- **Forked PRs**: Handled without requiring repository secrets; missing items are reported in job logs and `$GITHUB_STEP_SUMMARY`, and explanatory PR comments are posted on non-fork PRs using the default `GITHUB_TOKEN`.
+- **Local check**:
+  ```bash
+  CHANGED_FILES="src/lib/webhooks/signature.ts" PR_BODY="$(cat .github/PULL_REQUEST_TEMPLATE.md)" npm run lint:security-checklist
   ```
 
 ### Commit Types & Examples
@@ -909,6 +927,27 @@ export async function generateRemediation(options: any) {
 }
 ```
 
+### BigInt Serialization & DTOs
+
+Database columns like `Repository.githubId` and `PullRequest.githubId` are stored as PostgreSQL `BigInt` values, which `JSON.stringify()` and `NextResponse.json()` reject by design. **Never** monkey-patch `BigInt.prototype.toJSON`.
+
+Instead, convert `BigInt` values explicitly at API route and Server Component boundaries using the helpers in [`src/lib/serialization/bigint.ts`](src/lib/serialization/bigint.ts):
+
+- `serializeBigIntId(value)` — converts a single `bigint | number | string | null | undefined` to `string | null`.
+- `serializeRepositoryDto(repo)` / `serializePullRequestDto(pr)` — maps Prisma records containing `githubId` into JSON-safe DTOs with string `githubId` fields while preserving `Date` values and other properties.
+- `serializeBigInts(payload)` / `jsonWithBigInt(payload, init)` — recursively converts nested `bigint` values to strings when returning structured payloads from API routes.
+- `assertNoRawBigInt(payload)` — test guard that throws if any raw `bigint` leaks into a serialized response.
+
+```typescript
+import { jsonWithBigInt, serializePullRequestDto } from "@/lib/serialization/bigint";
+
+// In a Server Component:
+const recentPRs = recentPRsRaw.map((pr) => serializePullRequestDto(pr));
+
+// In a Next.js Route Handler:
+return jsonWithBigInt({ pullRequests: recentPRs });
+```
+
 ### ESLint & Prettier
 
 - Run `npm run lint` to catch syntax and linting errors.
@@ -1031,6 +1070,39 @@ Unmarked destructive statements will fail CI. For full details, see [docs/safe-m
 
 ---
 
+## 📜 Dependency License Allowlist & Exceptions
+
+CI enforces production dependency license compliance via `npm run check:licenses` (implemented in [scripts/check-dependency-licenses.ts](./scripts/check-dependency-licenses.ts) and wired into `.github/workflows/ci.yml` and `.github/workflows/dependency-audit.yml`). Every production package in `package-lock.json` is listed in CI output and verified against the SPDX allowlist in [`.github/license-policy.json`](./.github/license-policy.json). Disallowed or unknown licenses fail the build.
+
+### Approved Production SPDX Licenses
+
+- `MIT`
+- `Apache-2.0`
+- `ISC`
+- `BSD-2-Clause`
+- `BSD-3-Clause`
+- `BSD`
+- `0BSD`
+- `BlueOak-1.0.0`
+- `Python-2.0`
+- `CC0-1.0`
+- `CC-BY-4.0`
+- `Unlicense`
+
+Compound SPDX expressions (e.g., `(MIT OR Apache-2.0)` or `(MIT AND BSD-3-Clause)`) are evaluated deterministically: `OR` succeeds if at least one branch is allowlisted, while `AND` succeeds only when all branches are allowlisted.
+
+### Recording Exceptions
+
+When a legitimate transitive dependency uses a license outside the allowlist (or an unparseable legacy `SEE LICENSE IN ...` / URL field), document it under `exceptions` in [`.github/license-policy.json`](./.github/license-policy.json) with:
+
+- `package`: exact package name or prefix wildcard (e.g., `@img/sharp-libvips-*`)
+- `license`: exact expected license string (if omitted, `reason` must still explain the exception)
+- `reason`: clear justification (minimum 15 characters) explaining why the dependency is safe to ship and why it is scoped/runtime-compatible
+
+Exceptions without a valid `reason` fail the CI check immediately.
+
+---
+
 ## 📦 Changelog (Changesets)
 
 SecureFlow uses [Changesets](https://github.com/changesets/changesets) to manage versioning and maintain [`CHANGELOG.md`](./CHANGELOG.md) across releases.
@@ -1042,6 +1114,29 @@ npx changeset
 ```
 
 Follow the interactive prompts to choose the change severity (`patch`, `minor`, `major`) and enter a clear description of what changed. Commit the generated markdown file in `.changeset/`.
+
+### Automated GitHub Releases from Changesets
+
+GitHub Releases are generated automatically from Changesets entries rather than written by hand:
+
+1. **Changeset Collection & Ordering**: [`scripts/generate-release-notes.ts`](./scripts/generate-release-notes.ts) extracts entries for the released version from consumed `.changeset/*.md` files and the package's `CHANGELOG.md`, formatting sections in priority order:
+   - **Breaking Changes** (`major` changeset bumps and any entry containing `BREAKING CHANGE:` / `feat!:` / `fix!:`) are **always listed first**.
+   - **Features & Minor Changes** (`minor` bumps)
+   - **Bug Fixes & Patch Changes** (`patch` bumps)
+   - **Dependency Updates** & full git `compare/<previous-tag>...<tag>` link
+2. **Automated Release Publishing**:
+   - On `main`, the `release` job in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs `changesets/action` and publishes/updates GitHub Release notes for every published package via `--publish`.
+   - On version tag pushes (`v*`, `cli-v*`, `secureflow-cli@*`, `@secureflow/*`, `secureflow@*`) or manual `workflow_dispatch`, [`.github/workflows/release.yml`](./.github/workflows/release.yml) generates notes for the tag and creates or updates the GitHub Release idempotently.
+3. **Idempotent Tag Re-runs**: Publishing uses `gh release view <tag>` followed by `gh release edit` (if the release already exists) or `gh release create --verify-tag` (if missing), so re-running the workflow or `workflow_dispatch` for any existing tag updates the release notes safely without failing.
+4. **Local Preview**: Preview release notes for any existing tag locally before re-running CI:
+
+   ```bash
+   npm run release:notes -- --tag secureflow-cli@3.27.0
+   ```
+   
+#### CLI Publishing & Provenance Policy
+
+Official releases of `secureflow-cli` are published exclusively via `.github/workflows/publish-cli.yml` using the `npm-publish` trusted environment and GitHub OIDC (`--provenance`). Direct local publishes are blocked by `packages/cli/scripts/check-publish-provenance.mjs` (and `publishConfig.provenance: true`) unless explicitly flagged as unsigned (`SECUREFLOW_ALLOW_UNSIGNED_PUBLISH=1 npm publish --provenance=false`). See [docs/cli-provenance.md](./docs/cli-provenance.md) for consumer verification steps.
 
 ---
 

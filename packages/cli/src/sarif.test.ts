@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import {
+  CLI_SARIF_MAX_BYTES,
+  CLI_SARIF_MAX_RESULTS,
   generateSarifReport,
   formatSarifJson,
   streamSarifResults,
@@ -16,6 +18,7 @@ import {
   type SarifDocument,
   type SarifResult,
 } from "./sarif.js";
+import { validateSarifAgainstOfficialSchema } from "../../../src/lib/github/sarif-schema.js";
 import {
   filterBySeverity,
   formatScanResults,
@@ -798,6 +801,139 @@ describe("SARIF Export Functionality for SecureFlow CLI (#728)", () => {
       expect(validation.valid).toBe(false);
       expect(validation.errors.some((e: string) => e.includes("partialFingerprints"))).toBe(true);
       expect(validation.errors.some((e: string) => e.includes("description.text"))).toBe(true);
+    });
+  });
+
+  describe("Official SARIF 2.1.0 Schema, Rule Metadata & Truncation Limits (#2924)", () => {
+    it("produces schema-compliant SARIF for empty, small, and very large (5,500+) scan sets", () => {
+      expect(CLI_SARIF_MAX_RESULTS).toBe(5000);
+      expect(CLI_SARIF_MAX_BYTES).toBe(25 * 1024 * 1024);
+
+      const emptyReport = generateSarifReport([]);
+      expect(validateSarifAgainstOfficialSchema(emptyReport).valid).toBe(true);
+      expect(emptyReport.runs[0].results).toHaveLength(0);
+
+      const smallReport = generateSarifReport([
+        {
+          path: "./src\\handlers\\auth.ts",
+          violations: [
+            {
+              line: 42,
+              text: "console.log(process.env.JWT_SECRET);",
+              reason: "environment variable",
+              severity: "CRITICAL",
+            },
+            {
+              line: 55,
+              text: "console.log(req.body.password);",
+              reason: "password literal",
+              severity: "HIGH",
+              ruleId: "no-raw-password-log",
+              custom: true,
+            },
+          ],
+        },
+      ]);
+      const smallCheck = validateSarifAgainstOfficialSchema(smallReport);
+      expect(smallCheck.valid).toBe(true);
+      expect(smallCheck.errors).toEqual([]);
+      expect(
+        smallReport.runs[0].results.every(
+          (r) => r.locations[0].physicalLocation.artifactLocation.uri === "src/handlers/auth.ts",
+        ),
+      ).toBe(true);
+      for (const rule of smallReport.runs[0].tool.driver.rules) {
+        expect(rule.id.length).toBeGreaterThan(0);
+        expect(rule.help?.text.length).toBeGreaterThan(0);
+        expect(rule.helpUri).toMatch(/^https:\/\//);
+        const tags = (rule.properties?.tags as string[]) ?? [];
+        expect(tags.some((t) => /^CWE-\d+$/.test(t))).toBe(true);
+      }
+
+      const hugeResults: FileScanResult[] = [
+        {
+          path: "src/low.ts",
+          violations: Array.from({ length: 1_200 }, (_, i) => ({
+            line: i + 1,
+            text: `console.log(userToken_${i});`,
+            reason: "generic token logging",
+            severity: "LOW",
+          })),
+        },
+        {
+          path: "src/critical.ts",
+          violations: Array.from({ length: 4_300 }, (_, i) => ({
+            line: i + 1,
+            text: `console.log(process.env.SECRET_${i});`,
+            reason: "environment variable",
+            severity: i < 200 ? "CRITICAL" : "HIGH",
+          })),
+        },
+      ];
+
+      const hugeReport = generateSarifReport(hugeResults);
+      const hugeCheck = validateSarifAgainstOfficialSchema(hugeReport);
+      expect(hugeCheck.valid).toBe(true);
+      expect(hugeReport.runs[0].results).toHaveLength(CLI_SARIF_MAX_RESULTS);
+      expect(hugeReport.runs[0].results[0].level).toBe("error");
+      expect(hugeReport.runs[0].results[4299].level).toBe("error");
+      expect(
+        hugeReport.runs[0].invocations?.[0]?.toolExecutionNotifications?.[0]?.message.text,
+      ).toMatch(/truncated 500 lower-severity finding\(s\)/);
+      expect(hugeReport.runs[0].properties).toMatchObject({
+        truncated: true,
+        totalFindingsCount: 5_500,
+        keptFindingsCount: CLI_SARIF_MAX_RESULTS,
+        omittedFindingsCount: 500,
+      });
+    });
+
+    it("truncates to fit maxBytes while keeping CRITICAL/HIGH results and attaching a truncation note", () => {
+      const mixedResults: FileScanResult[] = [
+        {
+          path: "src/low.ts",
+          violations: [
+            {
+              line: 1,
+              text: "console.log(debugNote);",
+              reason: "Low info " + "X".repeat(500),
+              severity: "LOW",
+            },
+          ],
+        },
+        {
+          path: "src/critical.ts",
+          violations: [
+            {
+              line: 10,
+              text: "console.log(process.env.API_SECRET);",
+              reason: "environment variable",
+              severity: "CRITICAL",
+            },
+          ],
+        },
+        {
+          path: "src/medium.ts",
+          violations: [
+            {
+              line: 20,
+              text: "console.log(sessionId);",
+              reason: "Medium log " + "Y".repeat(500),
+              severity: "MEDIUM",
+            },
+          ],
+        },
+      ];
+
+      const constrained = generateSarifReport(mixedResults, { maxBytes: 2_600 });
+      expect(Buffer.byteLength(JSON.stringify(constrained), "utf8")).toBeLessThanOrEqual(2_600);
+      expect(validateSarifAgainstOfficialSchema(constrained).valid).toBe(true);
+      expect(constrained.runs[0].results.length).toBeGreaterThan(0);
+      expect(constrained.runs[0].results.length).toBeLessThan(3);
+      expect(
+        constrained.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri,
+      ).toBe("src/critical.ts");
+      expect(constrained.runs[0].properties?.truncated).toBe(true);
     });
   });
 });

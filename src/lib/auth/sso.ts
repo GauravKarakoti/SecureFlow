@@ -12,6 +12,8 @@ import prisma from "@/lib/prisma";
 import { writeChainedAuditLog } from "@/lib/audit/audit-chain";
 import { sanitizeAuditMetadata } from "@/lib/audit/minimization";
 import type { InstallationRole } from "@/lib/auth/permissions";
+import { validateOutboundUrlSafety } from "@/lib/security/ssrf-guard";
+import { validateOutboundWebhookUrl } from "@/lib/webhooks/outbound-security";
 
 export type SsoProviderType = "oidc" | "saml";
 
@@ -212,6 +214,9 @@ export function assertValidIdpUrl(rawUrl: string, label: string): URL {
   if (parsed.protocol !== "https:") {
     throw new Error(`${label} must use HTTPS.`);
   }
+  if (parsed.username || parsed.password) {
+    throw new Error(`${label} must not embed credentials.`);
+  }
   const host = parsed.hostname.toLowerCase();
   if (
     host === "localhost" ||
@@ -223,6 +228,10 @@ export function assertValidIdpUrl(rawUrl: string, label: string): URL {
     host.startsWith("192.168.")
   ) {
     throw new Error(`${label} host "${host}" is not permitted.`);
+  }
+  const safety = validateOutboundUrlSafety(parsed.toString());
+  if (!safety.safe) {
+    throw new Error(safety.message || `${label} host "${host}" is not permitted.`);
   }
   return parsed;
 }
@@ -268,13 +277,16 @@ export async function recordSsoAuditEvent(params: {
 
 // --- SAML 2.0 Assertion Verification (XMLDSig) ---
 
+const XML_ENTITY_MAP: Record<string, string> = {
+  "&lt;": "<",
+  "&gt;": ">",
+  "&amp;": "&",
+  "&quot;": '"',
+  "&apos;": "'",
+};
+
 function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+  return value.replace(/&(lt|gt|amp|quot|apos);/g, (entity) => XML_ENTITY_MAP[entity] ?? entity);
 }
 
 function extractSingleTagText(xml: string, localName: string): string | null {
@@ -1033,33 +1045,44 @@ export async function testSsoConnection(
     if (providerType === "oidc") {
       const issuerUrl = assertValidIdpUrl(input.issuer, "OIDC Issuer");
       const discoveryUrl = `${issuerUrl.origin}${issuerUrl.pathname.replace(/\/+$/, "")}/.well-known/openid-configuration`;
-      const res = await fetch(discoveryUrl, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(6000),
+      const ssrfCheck = await validateOutboundWebhookUrl(discoveryUrl, {
+        resolveDns: process.env.NODE_ENV !== "test",
       });
-      if (!res.ok) {
+      if (!ssrfCheck.ok) {
         result = {
           ok: false,
-          message: `OIDC discovery endpoint returned HTTP ${res.status}.`,
+          message: ssrfCheck.error || "OIDC discovery URL failed SSRF validation.",
         };
       } else {
-        const discovery = (await res.json()) as Record<string, unknown>;
-        if (!discovery.authorization_endpoint || !discovery.jwks_uri) {
+        const res = await fetch(discoveryUrl, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          redirect: "error",
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!res.ok) {
           result = {
             ok: false,
-            message: "OIDC discovery document is missing authorization_endpoint or jwks_uri.",
+            message: `OIDC discovery endpoint returned HTTP ${res.status}.`,
           };
         } else {
-          result = {
-            ok: true,
-            message: `Verified OIDC discovery for ${String(discovery.issuer || input.issuer)}.`,
-            details: {
-              issuer: discovery.issuer,
-              authorizationEndpoint: discovery.authorization_endpoint,
-              jwksUri: discovery.jwks_uri,
-            },
-          };
+          const discovery = (await res.json()) as Record<string, unknown>;
+          if (!discovery.authorization_endpoint || !discovery.jwks_uri) {
+            result = {
+              ok: false,
+              message: "OIDC discovery document is missing authorization_endpoint or jwks_uri.",
+            };
+          } else {
+            result = {
+              ok: true,
+              message: `Verified OIDC discovery for ${String(discovery.issuer || input.issuer)}.`,
+              details: {
+                issuer: discovery.issuer,
+                authorizationEndpoint: discovery.authorization_endpoint,
+                jwksUri: discovery.jwks_uri,
+              },
+            };
+          }
         }
       }
     } else {
@@ -1114,6 +1137,44 @@ export async function testSsoConnection(
   });
 
   return result;
+}
+
+/**
+ * Tests the persisted SSO configuration stored for an organization rather than
+ * fetching unpersisted URLs supplied directly in an HTTP request body.
+ */
+export async function testSavedSsoConnection(
+  organizationSlug = "default",
+  actorUserId?: string,
+): Promise<SsoConnectionTestResult> {
+  const slug = organizationSlug.trim() || "default";
+  const saved = await getOrganizationSsoConfig(slug);
+  if (!saved) {
+    return {
+      ok: false,
+      message: "Save SSO configuration before testing the IdP connection.",
+    };
+  }
+  return testSsoConnection(
+    {
+      organizationSlug: saved.organizationSlug,
+      enabled: saved.enabled,
+      providerType: saved.providerType,
+      displayName: saved.displayName,
+      issuer: saved.issuer,
+      ssoUrl: saved.ssoUrl,
+      tokenUrl: saved.tokenUrl,
+      jwksUri: saved.jwksUri,
+      clientId: saved.clientId,
+      samlCertificatePem: saved.samlCertificatePem,
+      audience: saved.audience,
+      groupClaimName: saved.groupClaimName,
+      groupRoleMappings: saved.groupRoleMappings,
+      defaultRole: saved.defaultRole,
+      allowGithubFallback: saved.allowGithubFallback,
+    },
+    actorUserId,
+  );
 }
 
 // --- User Provisioning & Role Sync ---

@@ -17,6 +17,7 @@ import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { scanChangedFileForPrototypePollution } from "@/lib/rules/prototype-pollution-rules";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const PATTERN_RULE_IDS = {
   // Python
@@ -310,16 +311,16 @@ export function scanFileWithPatternRules(
   file: FileChange,
   options: PatternRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "patterns");
+  if (disableFilter.familyDisabled) return [];
   if (!file.patch || !file.patch.trim()) return [];
 
-  const disabledSet = new Set(options.disabledRules ?? []);
   const langFamily = getLanguageFamily(file.filename);
   const repositoryId = options.repositoryId || "default-repo";
 
   // Select rules applicable to this file's language or generic
   const applicableRules = Object.values(PATTERN_RULES).filter((rule) => {
-    if (disabledSet.has(rule.id)) return false;
+    if (disableFilter.isRuleDisabled(rule.id)) return false;
     return (
       rule.languages.includes("generic") ||
       rule.languages.includes(langFamily) ||
@@ -375,7 +376,7 @@ export function scanFileWithPatternRules(
     }
   }
 
-  return [...findings, ...scanChangedFileForPrototypePollution(file, repositoryId)];
+  return [...findings, ...scanChangedFileForPrototypePollution(file, repositoryId, options)];
 }
 
 /**
@@ -385,7 +386,8 @@ export function runPatternSecurityRules(
   files: FileChange[],
   options: PatternRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const disableFilter = createRuleDisableFilter(options, "patterns");
+  if (disableFilter.familyDisabled) return [];
   const findings: ScanFinding[] = [];
 
   for (const file of files) {
