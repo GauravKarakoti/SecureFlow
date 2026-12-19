@@ -1,0 +1,1510 @@
+/**
+ * Canonical Deterministic Rule Registry (#2908).
+ *
+ * Single source of truth describing every registered deterministic rule across
+ * SecureFlow's scanner engines and CLI, including:
+ *   - Canonical rule ID
+ *   - CWE identifier (or explicit "none")
+ *   - Default severity
+ *   - Supported languages / frameworks / targets
+ *   - Supported `.secureflow.json` disable keys and `disabledRules` IDs
+ */
+
+export type RuleSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+
+export const NO_CWE_VALUE = "none" as const;
+
+export const RULES_LIST_SCHEMA_VERSION = "1.0" as const;
+
+export interface RuleRegistryEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly family: string;
+  readonly cwe: string;
+  readonly defaultSeverity: RuleSeverity;
+  readonly languages: readonly string[];
+  readonly disableKeys: readonly string[];
+  readonly description: string;
+}
+
+export interface RulesListJsonPayload {
+  schemaVersion: typeof RULES_LIST_SCHEMA_VERSION;
+  totalRules: number;
+  configExamples: {
+    disableRuleById: {
+      rules: {
+        disabledRules: string[];
+      };
+    };
+    disableRuleFamily: {
+      rules: Record<string, boolean>;
+    };
+  };
+  rules: RuleRegistryEntry[];
+}
+
+export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
+  // ── Pattern Rules (`src/lib/rules/pattern-rules.ts`) ────────────────────────
+  {
+    id: "SEC_PY_TLS_VERIFY_DISABLED",
+    name: "Python TLS verification disabled",
+    family: "patterns",
+    cwe: "CWE-295",
+    defaultSeverity: "CRITICAL",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_PY_TLS_VERIFY_DISABLED"]',
+      "rules.patterns: false",
+      "rules.patternRules: false",
+    ],
+    description:
+      "Flags requests/HTTP clients disabling TLS certificate verification (`verify=False`, `_create_unverified_context`).",
+  },
+  {
+    id: "SEC_PY_UNSAFE_YAML_LOAD",
+    name: "Python unsafe yaml.load usage",
+    family: "patterns",
+    cwe: "CWE-502",
+    defaultSeverity: "HIGH",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_PY_UNSAFE_YAML_LOAD"]',
+      "rules.patterns: false",
+      "rules.patternRules: false",
+    ],
+    description:
+      "Flags `yaml.load()` calls missing a safe Loader (`SafeLoader`, `CSafeLoader`, or `BaseLoader`).",
+  },
+  {
+    id: "SEC_PY_UNSAFE_PICKLE",
+    name: "Python unsafe pickle deserialization",
+    family: "patterns",
+    cwe: "CWE-502",
+    defaultSeverity: "CRITICAL",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_PY_UNSAFE_PICKLE"]',
+      "rules.patterns: false",
+      "rules.patternRules: false",
+    ],
+    description:
+      "Flags `pickle.load()` / `pickle.loads()` deserialization sinks that can execute arbitrary code.",
+  },
+  {
+    id: "SEC_PY_DEBUG_ENABLED",
+    name: "Python debug mode enabled",
+    family: "patterns",
+    cwe: "CWE-489",
+    defaultSeverity: "HIGH",
+    languages: ["python", "flask", "django"],
+    disableKeys: [
+      'disabledRules: ["SEC_PY_DEBUG_ENABLED"]',
+      "rules.patterns: false",
+      "rules.patternRules: false",
+    ],
+    description: "Flags `DEBUG = True` or `app.run(debug=True)` in Python application settings.",
+  },
+  {
+    id: "SEC_JS_TLS_REJECT_UNAUTHORIZED",
+    name: "Node.js TLS rejectUnauthorized disabled",
+    family: "patterns",
+    cwe: "CWE-295",
+    defaultSeverity: "CRITICAL",
+    languages: ["javascript", "typescript", "node"],
+    disableKeys: [
+      'disabledRules: ["SEC_JS_TLS_REJECT_UNAUTHORIZED"]',
+      "rules.patterns: false",
+      "rules.patternRules: false",
+    ],
+    description:
+      "Flags `rejectUnauthorized: false` and `NODE_TLS_REJECT_UNAUTHORIZED=0` disabling TLS verification.",
+  },
+  {
+    id: "SEC_JS_EVAL_USAGE",
+    name: "JavaScript dynamic code evaluation via eval()",
+    family: "patterns",
+    cwe: "CWE-95",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_JS_EVAL_USAGE"]',
+      "rules.patterns: false",
+      "rules.patternRules: false",
+    ],
+    description:
+      "Flags direct `eval(...)` calls that execute dynamically constructed code strings.",
+  },
+  {
+    id: "SEC_JS_DANGEROUS_INNER_HTML",
+    name: "Unsanitized innerHTML or dangerouslySetInnerHTML usage",
+    family: "patterns",
+    cwe: "CWE-79",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "react"],
+    disableKeys: [
+      'disabledRules: ["SEC_JS_DANGEROUS_INNER_HTML"]',
+      "rules.patterns: false",
+      "rules.patternRules: false",
+    ],
+    description:
+      "Flags assignments to `innerHTML` / `outerHTML` and React `dangerouslySetInnerHTML` sinks.",
+  },
+  {
+    id: "SEC_SHELL_CHMOD_777",
+    name: "Overly permissive chmod 777 permissions",
+    family: "patterns",
+    cwe: "CWE-732",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "bash"],
+    disableKeys: [
+      'disabledRules: ["SEC_SHELL_CHMOD_777"]',
+      "rules.patterns: false",
+      "rules.patternRules: false",
+    ],
+    description: "Flags `chmod 777` commands granting world read/write/execute permissions.",
+  },
+  {
+    id: "SEC_SHELL_CURL_PIPE_SH",
+    name: "Remote script piping to shell execution",
+    family: "patterns",
+    cwe: "CWE-829",
+    defaultSeverity: "CRITICAL",
+    languages: ["shell", "bash"],
+    disableKeys: [
+      'disabledRules: ["SEC_SHELL_CURL_PIPE_SH"]',
+      "rules.patterns: false",
+      "rules.patternRules: false",
+    ],
+    description: "Flags piping `curl` or `wget` directly into `sh`, `bash`, `zsh`, or `dash`.",
+  },
+
+  // ── Prototype Pollution (`src/lib/rules/prototype-pollution-rules.ts`) ─────
+  {
+    id: "SEC_JS_PROTOTYPE_POLLUTION_DIRECT",
+    name: "Direct prototype property manipulation",
+    family: "prototypePollution",
+    cwe: "CWE-1321",
+    defaultSeverity: "CRITICAL",
+    languages: ["javascript", "typescript"],
+    disableKeys: ['disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_DIRECT"]', "rules.patterns: false"],
+    description:
+      "Flags direct writes to `__proto__`, `constructor.prototype`, or `Object.prototype`.",
+  },
+  {
+    id: "SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN",
+    name: "Unguarded dynamic property assignment",
+    family: "prototypePollution",
+    cwe: "CWE-1321",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN"]',
+      "rules.patterns: false",
+    ],
+    description:
+      "Flags `target[key] = source[key]` assignments lacking `__proto__` / `hasOwn` guards.",
+  },
+  {
+    id: "SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN",
+    name: "Unsafe Object.assign merge from untrusted input",
+    family: "prototypePollution",
+    cwe: "CWE-1321",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "express"],
+    disableKeys: [
+      'disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN"]',
+      "rules.patterns: false",
+    ],
+    description:
+      "Flags `Object.assign()` merging request body, query, or user input directly into objects.",
+  },
+
+  // ── SSRF & Open Redirect ────────────────────────────────────────────────────
+  {
+    id: "SEC_SSRF",
+    name: "Server-Side Request Forgery (SSRF)",
+    family: "ssrf",
+    cwe: "CWE-918",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_SSRF"]',
+      'disabledRules: ["ssrf"]',
+      'disabledRules: ["ssrfRules"]',
+      "rules.ssrf: false",
+      "rules.ssrfRules: false",
+    ],
+    description:
+      "Flags outbound HTTP client calls (`fetch`, `axios`, `requests`, `httpx`, `urllib`) using unvalidated user-controlled URLs.",
+  },
+  {
+    id: "SEC_OPEN_REDIRECT",
+    name: "Unvalidated Open Redirect",
+    family: "openRedirect",
+    cwe: "CWE-601",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_OPEN_REDIRECT"]',
+      'disabledRules: ["open-redirect"]',
+      'disabledRules: ["openRedirect"]',
+      "rules.openRedirect: false",
+      "rules.openRedirectRules: false",
+    ],
+    description:
+      "Flags HTTP redirects whose destination URL derives from request parameters or headers without validation.",
+  },
+
+  // ── CORS & Cookie Security (`src/lib/rules/cors-cookie-rules.ts`) ──────────
+  {
+    id: "SEC_CORS_WILDCARD_CREDENTIALS",
+    name: "Wildcard CORS origin with credentials enabled",
+    family: "corsCookie",
+    cwe: "CWE-942",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_CORS_WILDCARD_CREDENTIALS"]',
+      'disabledRules: ["cors"]',
+      'disabledRules: ["cors-cookie"]',
+      'disabledRules: ["corsCookie"]',
+      'disabledRules: ["corsCookieRules"]',
+      "rules.corsCookie: false",
+      "rules.corsCookieRules: false",
+      "rules.cors: false",
+    ],
+    description:
+      "Flags `Access-Control-Allow-Origin: *` combined with `Access-Control-Allow-Credentials: true`.",
+  },
+  {
+    id: "SEC_CORS_ORIGIN_REFLECTION",
+    name: "Unvalidated CORS Origin header reflection",
+    family: "corsCookie",
+    cwe: "CWE-942",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_CORS_ORIGIN_REFLECTION"]',
+      'disabledRules: ["cors"]',
+      'disabledRules: ["cors-cookie"]',
+      'disabledRules: ["corsCookie"]',
+      "rules.corsCookie: false",
+      "rules.cors: false",
+    ],
+    description:
+      "Flags `cors({ origin: true })` or mirroring the incoming `Origin` header without an allowlist.",
+  },
+  {
+    id: "SEC_COOKIE_MISSING_HTTPONLY",
+    name: "Cookie missing HttpOnly attribute",
+    family: "corsCookie",
+    cwe: "CWE-1004",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_COOKIE_MISSING_HTTPONLY"]',
+      'disabledRules: ["cors-cookie"]',
+      'disabledRules: ["corsCookie"]',
+      "rules.corsCookie: false",
+    ],
+    description:
+      "Flags session or authentication cookies set with `httpOnly: false` or omitting `HttpOnly`.",
+  },
+  {
+    id: "SEC_COOKIE_MISSING_SECURE",
+    name: "Cookie missing Secure attribute",
+    family: "corsCookie",
+    cwe: "CWE-614",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_COOKIE_MISSING_SECURE"]',
+      'disabledRules: ["cors-cookie"]',
+      'disabledRules: ["corsCookie"]',
+      "rules.corsCookie: false",
+    ],
+    description:
+      "Flags sensitive cookies set with `secure: false` or omitting the `Secure` attribute.",
+  },
+  {
+    id: "SEC_COOKIE_MISSING_SAMESITE",
+    name: "Cookie missing SameSite attribute",
+    family: "corsCookie",
+    cwe: "CWE-1275",
+    defaultSeverity: "MEDIUM",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_COOKIE_MISSING_SAMESITE"]',
+      'disabledRules: ["cors-cookie"]',
+      'disabledRules: ["corsCookie"]',
+      "rules.corsCookie: false",
+    ],
+    description:
+      "Flags cookies missing a restrictive `SameSite` attribute or setting `SameSite=None` carelessly.",
+  },
+
+  // ── Weak Cryptography (`src/lib/rules/weak-crypto-rules.ts`) ───────────────
+  {
+    id: "SEC_CRYPTO_WEAK_HASH",
+    name: "Weak hash algorithm in security context",
+    family: "weakCrypto",
+    cwe: "CWE-328",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CRYPTO_WEAK_HASH"]',
+      'disabledRules: ["weak-crypto"]',
+      'disabledRules: ["weakCrypto"]',
+      "rules.weakCrypto: false",
+      "rules.weakCryptoRules: false",
+      "rules.crypto: false",
+    ],
+    description:
+      "Flags MD5 or SHA-1 used for password hashing, signatures, tokens, or security digests.",
+  },
+  {
+    id: "SEC_CRYPTO_WEAK_CIPHER_OR_ECB",
+    name: "Weak symmetric cipher or ECB mode",
+    family: "weakCrypto",
+    cwe: "CWE-327",
+    defaultSeverity: "CRITICAL",
+    languages: ["javascript", "typescript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CRYPTO_WEAK_CIPHER_OR_ECB"]',
+      'disabledRules: ["weak-crypto"]',
+      'disabledRules: ["weakCrypto"]',
+      "rules.weakCrypto: false",
+      "rules.crypto: false",
+    ],
+    description: "Flags DES, 3DES, RC4, deprecated `createCipher`, or ECB block cipher mode usage.",
+  },
+  {
+    id: "SEC_CRYPTO_STATIC_IV",
+    name: "Static or hardcoded initialization vector (IV)",
+    family: "weakCrypto",
+    cwe: "CWE-329",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CRYPTO_STATIC_IV"]',
+      'disabledRules: ["weak-crypto"]',
+      'disabledRules: ["weakCrypto"]',
+      "rules.weakCrypto: false",
+    ],
+    description:
+      "Flags constant, literal, or zero-filled IV/nonce values passed into symmetric cipher calls.",
+  },
+  {
+    id: "SEC_CRYPTO_INSECURE_RANDOM",
+    name: "Insecure PRNG in security context",
+    family: "weakCrypto",
+    cwe: "CWE-338",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CRYPTO_INSECURE_RANDOM"]',
+      'disabledRules: ["weak-crypto"]',
+      'disabledRules: ["weakCrypto"]',
+      "rules.weakCrypto: false",
+    ],
+    description:
+      "Flags `Math.random()` or Python `random.*` calls used to generate tokens, secrets, or keys.",
+  },
+  {
+    id: "SEC_CRYPTO_WEAK_RSA_KEY",
+    name: "Insufficient RSA modulus key size (< 2048 bits)",
+    family: "weakCrypto",
+    cwe: "CWE-326",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CRYPTO_WEAK_RSA_KEY"]',
+      'disabledRules: ["weak-crypto"]',
+      'disabledRules: ["weakCrypto"]',
+      "rules.weakCrypto: false",
+    ],
+    description: "Flags RSA keypair generation configured with fewer than 2048 modulus bits.",
+  },
+
+  // ── JWT Misuse (`src/lib/rules/jwt-rules.ts`) ──────────────────────────────
+  {
+    id: "SEC_JWT_MISSING_VERIFICATION",
+    name: "JWT missing signature or expiration verification",
+    family: "jwt",
+    cwe: "CWE-347",
+    defaultSeverity: "CRITICAL",
+    languages: ["javascript", "typescript", "python", "jsonwebtoken", "pyjwt"],
+    disableKeys: [
+      'disabledRules: ["SEC_JWT_MISSING_VERIFICATION"]',
+      'disabledRules: ["jwt"]',
+      'disabledRules: ["jwt-rules"]',
+      'disabledRules: ["jwtRules"]',
+      "rules.jwt: false",
+      "rules.jwtRules: false",
+    ],
+    description:
+      "Flags `jwt.decode()` without verification or options setting `verify=False` / `ignoreExpiration: true`.",
+  },
+  {
+    id: "SEC_JWT_NONE_ALGORITHM",
+    name: "JWT configured with insecure 'none' algorithm",
+    family: "jwt",
+    cwe: "CWE-327",
+    defaultSeverity: "CRITICAL",
+    languages: ["javascript", "typescript", "python", "jsonwebtoken", "pyjwt"],
+    disableKeys: [
+      'disabledRules: ["SEC_JWT_NONE_ALGORITHM"]',
+      'disabledRules: ["jwt"]',
+      'disabledRules: ["jwtRules"]',
+      "rules.jwt: false",
+    ],
+    description: 'Flags JWT signing or verification allowing `"none"` in accepted algorithms.',
+  },
+  {
+    id: "SEC_JWT_WEAK_LITERAL_SECRET",
+    name: "JWT signed or verified with literal/short secret",
+    family: "jwt",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["javascript", "typescript", "python", "jsonwebtoken", "pyjwt"],
+    disableKeys: [
+      'disabledRules: ["SEC_JWT_WEAK_LITERAL_SECRET"]',
+      'disabledRules: ["jwt"]',
+      'disabledRules: ["jwtRules"]',
+      "rules.jwt: false",
+    ],
+    description: "Flags hardcoded string literals or short keys passed into JWT sign/verify calls.",
+  },
+  {
+    id: "SEC_JWT_EXCESSIVE_EXPIRY",
+    name: "JWT configured with excessive or missing expiration",
+    family: "jwt",
+    cwe: "CWE-613",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "jsonwebtoken", "pyjwt"],
+    disableKeys: [
+      'disabledRules: ["SEC_JWT_EXCESSIVE_EXPIRY"]',
+      'disabledRules: ["jwt"]',
+      'disabledRules: ["jwtRules"]',
+      "rules.jwt: false",
+    ],
+    description:
+      "Flags JWT `expiresIn` / `exp` lifetimes exceeding `rules.jwt.maxExpirySeconds` (default 24h) or missing expiry.",
+  },
+
+  // ── Path Traversal & Zip Slip (`src/lib/rules/path-traversal-rules.ts`) ────
+  {
+    id: "SEC_PATH_TRAVERSAL",
+    name: "Path traversal via unsanitized file path",
+    family: "pathTraversal",
+    cwe: "CWE-22",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_PATH_TRAVERSAL"]',
+      'disabledRules: ["path-traversal"]',
+      'disabledRules: ["pathTraversal"]',
+      'disabledRules: ["pathTraversalRules"]',
+      "rules.pathTraversal: false",
+      "rules.pathTraversalRules: false",
+    ],
+    description:
+      "Flags filesystem reads, writes, or `sendFile()` calls combining base paths with untrusted user input without containment verification.",
+  },
+  {
+    id: "SEC_ZIP_SLIP",
+    name: "Archive extraction without entry path validation (Zip Slip)",
+    family: "pathTraversal",
+    cwe: "CWE-22",
+    defaultSeverity: "CRITICAL",
+    languages: ["javascript", "typescript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_ZIP_SLIP"]',
+      'disabledRules: ["zip-slip"]',
+      'disabledRules: ["zipSlip"]',
+      'disabledRules: ["pathTraversal"]',
+      "rules.pathTraversal: false",
+      "rules.zipSlip: false",
+    ],
+    description:
+      "Flags `tarfile.extractall()`, `zipfile.extract()`, or `unzipper` extraction calls lacking destination boundary checks.",
+  },
+
+  // ── Error Stack & Debug Exposure (`src/lib/rules/error-stack-debug-rules.ts`)
+  {
+    id: "SEC_ERROR_STACK_EXPOSURE",
+    name: "Stack trace leaked in HTTP response",
+    family: "errorStackDebug",
+    cwe: "CWE-209",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_ERROR_STACK_EXPOSURE"]',
+      'disabledRules: ["error-stack"]',
+      'disabledRules: ["errorStack"]',
+      'disabledRules: ["errorStackDebug"]',
+      "rules.errorStackDebug: false",
+      "rules.errorStack: false",
+    ],
+    description:
+      "Flags HTTP responses returning `err.stack`, `traceback.format_exc()`, or raw stack trace payloads.",
+  },
+  {
+    id: "SEC_ERROR_EXCEPTION_EXPOSURE",
+    name: "Raw exception object returned in HTTP response",
+    family: "errorStackDebug",
+    cwe: "CWE-209",
+    defaultSeverity: "MEDIUM",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_ERROR_EXCEPTION_EXPOSURE"]',
+      'disabledRules: ["error-exposure"]',
+      'disabledRules: ["errorExposure"]',
+      'disabledRules: ["errorStackDebug"]',
+      "rules.errorStackDebug: false",
+      "rules.errorExposure: false",
+    ],
+    description:
+      "Flags HTTP endpoints returning raw serialized `err` objects or unhandled exception strings to clients.",
+  },
+  {
+    id: "SEC_ERROR_DB_EXPOSURE",
+    name: "Raw database error details leaked in response",
+    family: "errorStackDebug",
+    cwe: "CWE-209",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_ERROR_DB_EXPOSURE"]',
+      'disabledRules: ["errorStackDebug"]',
+      "rules.errorStackDebug: false",
+    ],
+    description:
+      "Flags HTTP responses returning database driver fields like `sqlMessage`, `driverError`, or `pgError`.",
+  },
+  {
+    id: "SEC_DEBUG_MODE_ENABLED",
+    name: "Debug mode enabled in server configuration",
+    family: "errorStackDebug",
+    cwe: "CWE-489",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "express", "flask", "django", "fastapi"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEBUG_MODE_ENABLED"]',
+      'disabledRules: ["errorStackDebug"]',
+      "rules.errorStackDebug: false",
+    ],
+    description:
+      "Flags production server configuration enabling debug mode (`app.run(debug=True)`, `app.set('env', 'development')`).",
+  },
+
+  // ── Default Credentials (`src/lib/rules/default-credential-rules.ts`) ──────
+  {
+    id: "SEC_DEFAULT_CREDENTIAL_PAIR",
+    name: "Default or vendor username/password pair",
+    family: "defaultCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["docker-compose", "yaml", "json", "env", "javascript", "typescript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEFAULT_CREDENTIAL_PAIR"]',
+      'disabledRules: ["default-credentials"]',
+      'disabledRules: ["defaultCredentials"]',
+      'disabledRules: ["defaultCredentialRules"]',
+      "rules.defaultCredentials: false",
+      "rules.defaultCredentialRules: false",
+    ],
+    description:
+      "Flags well-known default credential pairs (e.g. `admin/admin`, `root/toor`, `postgres/postgres`).",
+  },
+  {
+    id: "SEC_WEAK_DEFAULT_PASSWORD",
+    name: "Weak literal password in configuration or seed data",
+    family: "defaultCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["docker-compose", "yaml", "json", "env", "javascript", "typescript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEAK_DEFAULT_PASSWORD"]',
+      'disabledRules: ["default-credentials"]',
+      'disabledRules: ["defaultCredentials"]',
+      "rules.defaultCredentials: false",
+    ],
+    description:
+      "Flags trivial literal passwords (`password123`, `admin123`, `123456`) outside example or test files.",
+  },
+
+  // ── ReDoS (`src/lib/rules/redos-rules.ts`) ─────────────────────────────────
+  {
+    id: "SEC_REDOS",
+    name: "Regular Expression Denial of Service (ReDoS)",
+    family: "redos",
+    cwe: "CWE-1333",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_REDOS"]',
+      'disabledRules: ["redos"]',
+      'disabledRules: ["redosRules"]',
+      "rules.redos: false",
+      "rules.redosRules: false",
+    ],
+    description:
+      "Flags catastrophic backtracking hazards (nested quantifiers, overlapping alternations) in JS/TS and Python regexes.",
+  },
+
+  // ── Unicode / Trojan Source (`src/lib/rules/unicode-rules.ts`) ─────────────
+  {
+    id: "SEC_UNICODE_BIDI_CONTROL",
+    name: "Hidden bidirectional Unicode control character (Trojan Source)",
+    family: "unicode",
+    cwe: "CWE-1007",
+    defaultSeverity: "HIGH",
+    languages: ["all"],
+    disableKeys: [
+      'disabledRules: ["SEC_UNICODE_BIDI_CONTROL"]',
+      "rules.unicode: false",
+      "rules.unicodeRules: false",
+    ],
+    description:
+      "Flags bidirectional override/isolate codepoints (CVE-2021-42574) in source files outside localized assets.",
+  },
+  {
+    id: "SEC_UNICODE_ZERO_WIDTH",
+    name: "Zero-width or invisible Unicode character",
+    family: "unicode",
+    cwe: "CWE-1007",
+    defaultSeverity: "HIGH",
+    languages: ["all"],
+    disableKeys: [
+      'disabledRules: ["SEC_UNICODE_ZERO_WIDTH"]',
+      "rules.unicode: false",
+      "rules.unicodeRules: false",
+    ],
+    description:
+      "Flags invisible zero-width joiners/spaces or embedded BOM characters (CVE-2021-42694) inside code.",
+  },
+  {
+    id: "SEC_UNICODE_HOMOGLYPH_IDENTIFIER",
+    name: "Mixed-script homoglyph identifier",
+    family: "unicode",
+    cwe: "CWE-1007",
+    defaultSeverity: "HIGH",
+    languages: ["all"],
+    disableKeys: [
+      'disabledRules: ["SEC_UNICODE_HOMOGLYPH_IDENTIFIER"]',
+      "rules.unicode: false",
+      "rules.unicodeRules: false",
+    ],
+    description:
+      "Flags look-alike Cyrillic or Greek confusable characters mixed into Latin code identifiers.",
+  },
+
+  // ── Obfuscation (`src/lib/rules/obfuscation-rules.ts`) ─────────────────────
+  {
+    id: "SEC_OBFUSC_DECODE_EXECUTE",
+    name: "Decode-and-execute obfuscated payload",
+    family: "obfuscation",
+    cwe: "CWE-506",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript", "python", "shell"],
+    disableKeys: ['disabledRules: ["SEC_OBFUSC_DECODE_EXECUTE"]'],
+    description:
+      "Flags dynamic decode-and-execute chains such as `eval(atob(...))` or `exec(base64.b64decode(...))`.",
+  },
+  {
+    id: "SEC_OBFUSC_LONG_BASE64_BLOB",
+    name: "Suspiciously long encoded base64 blob",
+    family: "obfuscation",
+    cwe: "CWE-506",
+    defaultSeverity: "MEDIUM",
+    languages: ["all"],
+    disableKeys: ['disabledRules: ["SEC_OBFUSC_LONG_BASE64_BLOB"]'],
+    description:
+      "Flags long contiguous base64 payloads (>= 200 chars) introduced outside lockfiles and image data URIs.",
+  },
+  {
+    id: "SEC_OBFUSC_LONG_HEX_BLOB",
+    name: "Suspiciously long hex-encoded blob",
+    family: "obfuscation",
+    cwe: "CWE-506",
+    defaultSeverity: "MEDIUM",
+    languages: ["all"],
+    disableKeys: ['disabledRules: ["SEC_OBFUSC_LONG_HEX_BLOB"]'],
+    description: "Flags long contiguous hex strings (>= 200 chars) outside lockfiles and fixtures.",
+  },
+
+  // ── Outbound Destinations (`src/lib/rules/outbound-rules.ts`) ──────────────
+  {
+    id: "SEC_OUTBOUND_RAW_IP",
+    name: "Outbound call or URL targeting a public IP literal",
+    family: "outbound",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "MEDIUM",
+    languages: ["all"],
+    disableKeys: ['disabledRules: ["SEC_OUTBOUND_RAW_IP"]'],
+    description:
+      "Flags newly added non-RFC1918 public IPv4/IPv6 URLs introduced in source code or configs.",
+  },
+  {
+    id: "SEC_OUTBOUND_URL_SHORTENER",
+    name: "URL shortener domain in code or scripts",
+    family: "outbound",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "MEDIUM",
+    languages: ["all"],
+    disableKeys: ['disabledRules: ["SEC_OUTBOUND_URL_SHORTENER"]'],
+    description:
+      "Flags well-known URL shortener links (e.g. `bit.ly`, `t.co`, `tinyurl.com`) obfuscating destinations.",
+  },
+  {
+    id: "SEC_OUTBOUND_PASTE_SITE",
+    name: "Paste or temporary file-hosting domain reference",
+    family: "outbound",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "MEDIUM",
+    languages: ["all"],
+    disableKeys: ['disabledRules: ["SEC_OUTBOUND_PASTE_SITE"]'],
+    description:
+      "Flags references to paste or anonymous upload hosts (`pastebin.com`, `hastebin.com`, `file.io`).",
+  },
+
+  // ── Sensitive Files (`src/lib/rules/sensitive-file-rules.ts`) ──────────────
+  {
+    id: "SEC_SENSITIVE_FILE_NAME",
+    name: "Sensitive key, certificate, env, or database dump file committed",
+    family: "sensitiveFiles",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "HIGH",
+    languages: ["repository"],
+    disableKeys: ['disabledRules: ["SEC_SENSITIVE_FILE_NAME"]'],
+    description:
+      "Flags committed private keys (`.pem`, `.key`, `.p12`), env files (`.env`), or database dumps (`.sql`, `.sqlite`).",
+  },
+
+  // ── Dependency & License Rules ─────────────────────────────────────────────
+  {
+    id: "DEPENDENCY_TYPOSQUAT",
+    name: "Potential typosquatted dependency",
+    family: "dependencies",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "HIGH",
+    languages: ["npm", "pypi"],
+    disableKeys: ['disabledRules: ["DEPENDENCY_TYPOSQUAT"]'],
+    description:
+      "Flags newly added npm/PyPI dependencies within small edit distance of popular packages.",
+  },
+  {
+    id: "DEPENDENCY_GIT_OR_TARBALL",
+    name: "Git URL or raw tarball dependency source",
+    family: "dependencies",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "HIGH",
+    languages: ["npm", "pypi"],
+    disableKeys: ['disabledRules: ["DEPENDENCY_GIT_OR_TARBALL"]'],
+    description:
+      "Flags package dependencies fetched directly from git repositories or arbitrary tarball URLs.",
+  },
+  {
+    id: "DEPENDENCY_LIFECYCLE_SCRIPT",
+    name: "Automatic install lifecycle script",
+    family: "dependencies",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "HIGH",
+    languages: ["npm"],
+    disableKeys: ['disabledRules: ["DEPENDENCY_LIFECYCLE_SCRIPT"]'],
+    description:
+      "Flags newly introduced `preinstall`, `install`, or `postinstall` shell hooks in `package.json`.",
+  },
+  {
+    id: "SEC_LICENSE_DENIED",
+    name: "Disallowed dependency license",
+    family: "licenses",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "HIGH",
+    languages: ["npm", "pypi"],
+    disableKeys: ['disabledRules: ["SEC_LICENSE_DENIED"]', "rules.licenses.enabled: false"],
+    description:
+      "Flags newly added dependencies whose SPDX license appears in `.secureflow.json` `denyList` or violates `allowList`.",
+  },
+  {
+    id: "SEC_LICENSE_UNKNOWN",
+    name: "Unknown dependency license",
+    family: "licenses",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "LOW",
+    languages: ["npm", "pypi"],
+    disableKeys: [
+      'disabledRules: ["SEC_LICENSE_UNKNOWN"]',
+      "rules.licenses.reportUnknown: false",
+      "rules.licenses.enabled: false",
+    ],
+    description:
+      "Reports newly added dependencies whose SPDX license cannot be resolved deterministically offline.",
+  },
+
+  // ── IaC Rules (`src/lib/rules/iac-rules.ts`) ───────────────────────────────
+  {
+    id: "IAC_DOCKERFILE_USER_ROOT",
+    name: "Dockerfile running as root user",
+    family: "iac",
+    cwe: "CWE-250",
+    defaultSeverity: "HIGH",
+    languages: ["dockerfile"],
+    disableKeys: ['disabledRules: ["IAC_DOCKERFILE_USER_ROOT"]', "rules.iac: false", "iac: false"],
+    description:
+      "Flags `USER root` / `USER 0` or missing non-root `USER` instruction in Dockerfiles.",
+  },
+  {
+    id: "IAC_K8S_PRIVILEGED_CONTAINER",
+    name: "Kubernetes privileged container enabled",
+    family: "iac",
+    cwe: "CWE-250",
+    defaultSeverity: "HIGH",
+    languages: ["kubernetes", "yaml", "helm"],
+    disableKeys: [
+      'disabledRules: ["IAC_K8S_PRIVILEGED_CONTAINER"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description:
+      "Flags `privileged: true` inside Kubernetes container securityContext definitions.",
+  },
+  {
+    id: "IAC_K8S_HOSTPATH_VOLUME",
+    name: "Kubernetes hostPath volume mount",
+    family: "iac",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "HIGH",
+    languages: ["kubernetes", "yaml", "helm"],
+    disableKeys: ['disabledRules: ["IAC_K8S_HOSTPATH_VOLUME"]', "rules.iac: false", "iac: false"],
+    description: "Flags Kubernetes pod `hostPath` volumes exposing host filesystem directories.",
+  },
+  {
+    id: "IAC_LATEST_IMAGE_TAG",
+    name: "Latest or unpinned container image tag",
+    family: "iac",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "MEDIUM",
+    languages: ["dockerfile", "kubernetes", "docker-compose"],
+    disableKeys: ['disabledRules: ["IAC_LATEST_IMAGE_TAG"]', "rules.iac: false", "iac: false"],
+    description:
+      "Flags container images using `:latest` or mutable tags instead of versioned tags or SHA256 digests.",
+  },
+  {
+    id: "IAC_TF_OPEN_INGRESS",
+    name: "Terraform open ingress security group rule (0.0.0.0/0)",
+    family: "iac",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "HIGH",
+    languages: ["terraform", "hcl"],
+    disableKeys: ['disabledRules: ["IAC_TF_OPEN_INGRESS"]', "rules.iac: false", "iac: false"],
+    description:
+      "Flags Terraform ingress rules permitting unrestricted `0.0.0.0/0` or `::/0` network access.",
+  },
+  {
+    id: "IAC_TF_PUBLIC_S3_ACL",
+    name: "Terraform public S3 bucket ACL",
+    family: "iac",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "HIGH",
+    languages: ["terraform", "hcl"],
+    disableKeys: ['disabledRules: ["IAC_TF_PUBLIC_S3_ACL"]', "rules.iac: false", "iac: false"],
+    description:
+      "Flags S3 bucket configurations using `public-read`, `public-read-write`, or website ACLs.",
+  },
+  {
+    id: "IAC_TF_UNENCRYPTED_STORAGE",
+    name: "Terraform unencrypted storage flag",
+    family: "iac",
+    cwe: "CWE-311",
+    defaultSeverity: "HIGH",
+    languages: ["terraform", "hcl"],
+    disableKeys: [
+      'disabledRules: ["IAC_TF_UNENCRYPTED_STORAGE"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description:
+      "Flags Terraform storage resources explicitly setting `encrypted = false` or `storage_encrypted = false`.",
+  },
+  {
+    id: "IAC_DOCKER_SOCKET_MOUNT",
+    name: "Docker socket mount exposure",
+    family: "iac",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "CRITICAL",
+    languages: ["dockerfile", "docker-compose", "kubernetes"],
+    disableKeys: ['disabledRules: ["IAC_DOCKER_SOCKET_MOUNT"]', "rules.iac: false", "iac: false"],
+    description: "Flags mounting `/var/run/docker.sock` inside containers or pods.",
+  },
+  {
+    id: "IAC_CONTAINER_HOST_NAMESPACE",
+    name: "Container host namespace sharing",
+    family: "iac",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "HIGH",
+    languages: ["kubernetes", "docker-compose"],
+    disableKeys: [
+      'disabledRules: ["IAC_CONTAINER_HOST_NAMESPACE"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description:
+      "Flags `hostNetwork: true`, `hostPID: true`, `hostIPC: true`, or `network_mode: host`.",
+  },
+  {
+    id: "IAC_K8S_PRIVILEGE_ESCALATION_OR_CAP",
+    name: "Kubernetes privilege escalation or dangerous Linux capability",
+    family: "iac",
+    cwe: "CWE-250",
+    defaultSeverity: "HIGH",
+    languages: ["kubernetes", "yaml", "helm"],
+    disableKeys: [
+      'disabledRules: ["IAC_K8S_PRIVILEGE_ESCALATION_OR_CAP"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description:
+      "Flags `allowPrivilegeEscalation: true` or added dangerous capabilities (`SYS_ADMIN`, `NET_ADMIN`, `ALL`).",
+  },
+  {
+    id: "IAC_TF_IAM_WILDCARD_POLICY",
+    name: "Terraform IAM wildcard action policy",
+    family: "iac",
+    cwe: "CWE-732",
+    defaultSeverity: "HIGH",
+    languages: ["terraform", "hcl", "iam"],
+    disableKeys: [
+      'disabledRules: ["IAC_TF_IAM_WILDCARD_POLICY"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description: "Flags IAM policy statements granting wildcard `Action: '*'` privileges.",
+  },
+  {
+    id: "IAC_IAM_WILDCARD_FULL_ADMIN",
+    name: "IAM policy grants wildcard Action on wildcard Resource",
+    family: "iac",
+    cwe: "CWE-732",
+    defaultSeverity: "CRITICAL",
+    languages: ["terraform", "hcl", "iam"],
+    disableKeys: [
+      'disabledRules: ["IAC_IAM_WILDCARD_FULL_ADMIN"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description:
+      "Flags IAM policy statements allowing both `Action: '*'` and `Resource: '*'` (full admin).",
+  },
+  {
+    id: "IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS",
+    name: "IAM policy grants wildcard Principal without conditions",
+    family: "iac",
+    cwe: "CWE-732",
+    defaultSeverity: "HIGH",
+    languages: ["terraform", "hcl", "iam"],
+    disableKeys: [
+      'disabledRules: ["IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description:
+      "Flags IAM trust or resource policies setting `Principal: '*'` with no Condition block.",
+  },
+  {
+    id: "IAC_IAM_PASSROLE_WILDCARD",
+    name: "IAM policy grants iam:PassRole on wildcard Resource",
+    family: "iac",
+    cwe: "CWE-269",
+    defaultSeverity: "HIGH",
+    languages: ["terraform", "hcl", "iam"],
+    disableKeys: ['disabledRules: ["IAC_IAM_PASSROLE_WILDCARD"]', "rules.iac: false", "iac: false"],
+    description:
+      "Flags `iam:PassRole` allowed on `Resource: '*'`, permitting role privilege escalation.",
+  },
+  {
+    id: "IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC",
+    name: "Kubernetes ClusterRoleBinding to cluster-admin or wildcard RBAC",
+    family: "iac",
+    cwe: "CWE-269",
+    defaultSeverity: "CRITICAL",
+    languages: ["kubernetes", "yaml", "helm"],
+    disableKeys: [
+      'disabledRules: ["IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description:
+      "Flags Kubernetes RBAC rules binding to `cluster-admin` or granting `'*'` verbs on `'*'` resources.",
+  },
+  {
+    id: "IAC_DOCKERFILE_SECRET_ENV_ARG",
+    name: "Dockerfile secret in ENV or ARG directive",
+    family: "iac",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dockerfile"],
+    disableKeys: [
+      'disabledRules: ["IAC_DOCKERFILE_SECRET_ENV_ARG"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description:
+      "Flags hardcoded secrets or passwords assigned inside Dockerfile `ENV` or `ARG` instructions.",
+  },
+  {
+    id: "IAC_DOCKERFILE_CURL_PIPE_SHELL",
+    name: "Dockerfile piping remote download into shell interpreter",
+    family: "iac",
+    cwe: "CWE-829",
+    defaultSeverity: "HIGH",
+    languages: ["dockerfile"],
+    disableKeys: [
+      'disabledRules: ["IAC_DOCKERFILE_CURL_PIPE_SHELL"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description:
+      "Flags Dockerfile `RUN` instructions executing `curl ... | sh` or `wget ... | bash`.",
+  },
+  {
+    id: "IAC_COMPOSE_PRIVILEGED_CONTAINER",
+    name: "Docker Compose privileged container enabled",
+    family: "iac",
+    cwe: "CWE-250",
+    defaultSeverity: "HIGH",
+    languages: ["docker-compose", "yaml"],
+    disableKeys: [
+      'disabledRules: ["IAC_COMPOSE_PRIVILEGED_CONTAINER"]',
+      "rules.iac: false",
+      "iac: false",
+    ],
+    description: "Flags `privileged: true` services in `docker-compose.yml`.",
+  },
+
+  // ── GitHub Actions Workflow Rules (`src/lib/rules/workflow-rules.ts`) ──────
+  {
+    id: "WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT",
+    name: "PR target trigger with PR head checkout",
+    family: "workflow",
+    cwe: "CWE-94",
+    defaultSeverity: "CRITICAL",
+    languages: ["github-actions", "yaml"],
+    disableKeys: ['disabledRules: ["WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT"]'],
+    description:
+      "Flags `pull_request_target` workflows checking out untrusted pull request head code.",
+  },
+  {
+    id: "WORKFLOW_SCRIPT_INJECTION",
+    name: "Script injection via github.event context",
+    family: "workflow",
+    cwe: "CWE-94",
+    defaultSeverity: "HIGH",
+    languages: ["github-actions", "yaml"],
+    disableKeys: ['disabledRules: ["WORKFLOW_SCRIPT_INJECTION"]'],
+    description:
+      "Flags `${{ github.event.* }}` interpolated directly into `run:` shell commands without `env:`.",
+  },
+  {
+    id: "WORKFLOW_UNPINNED_ACTION",
+    name: "Action not pinned to full commit SHA",
+    family: "workflow",
+    cwe: "CWE-829",
+    defaultSeverity: "MEDIUM",
+    languages: ["github-actions", "yaml"],
+    disableKeys: ['disabledRules: ["WORKFLOW_UNPINNED_ACTION"]'],
+    description:
+      "Flags third-party GitHub Actions pinned to mutable tags/branches instead of 40-char commit SHAs.",
+  },
+  {
+    id: "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
+    name: "Excessive or missing workflow permissions",
+    family: "workflow",
+    cwe: "CWE-250",
+    defaultSeverity: "HIGH",
+    languages: ["github-actions", "yaml"],
+    disableKeys: ['disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]'],
+    description:
+      "Flags GitHub Actions workflows declaring `permissions: write-all` or omitting explicit `permissions:`.",
+  },
+  {
+    id: "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
+    name: "Secrets inherit on third-party reusable workflow",
+    family: "workflow",
+    cwe: "CWE-200",
+    defaultSeverity: "HIGH",
+    languages: ["github-actions", "yaml"],
+    disableKeys: ['disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]'],
+    description: "Flags `secrets: inherit` passed to external reusable GitHub Actions workflows.",
+  },
+
+  // ── CLI Workflow Rules (`packages/cli/src/workflow-rules.ts`) ──────────────
+  {
+    id: "WORKFLOW-UNPINNED-ACTION",
+    name: "CLI: Action not pinned to full commit SHA",
+    family: "cliWorkflow",
+    cwe: "CWE-829",
+    defaultSeverity: "MEDIUM",
+    languages: ["github-actions", "yaml"],
+    disableKeys: ["inline: // secureflow-ignore WORKFLOW-UNPINNED-ACTION"],
+    description: "CLI deterministic check for third-party actions not pinned to a 40-char SHA.",
+  },
+  {
+    id: "WORKFLOW-PR-TARGET-CHECKOUT",
+    name: "CLI: PR target trigger with PR head checkout",
+    family: "cliWorkflow",
+    cwe: "CWE-94",
+    defaultSeverity: "CRITICAL",
+    languages: ["github-actions", "yaml"],
+    disableKeys: ["inline: # secureflow-ignore WORKFLOW-PR-TARGET-CHECKOUT"],
+    description: "CLI check for `pull_request_target` combined with PR head ref checkout.",
+  },
+  {
+    id: "WORKFLOW-PERMISSIONS-BROAD-OR-MISSING",
+    name: "CLI: Missing or overly broad workflow permissions",
+    family: "cliWorkflow",
+    cwe: "CWE-250",
+    defaultSeverity: "HIGH",
+    languages: ["github-actions", "yaml"],
+    disableKeys: ["inline: # secureflow-ignore WORKFLOW-PERMISSIONS-BROAD-OR-MISSING"],
+    description: "CLI check for missing or `write-all` GitHub Actions permissions.",
+  },
+  {
+    id: "WORKFLOW-SCRIPT-INJECTION",
+    name: "CLI: Untrusted event field in run step",
+    family: "cliWorkflow",
+    cwe: "CWE-94",
+    defaultSeverity: "HIGH",
+    languages: ["github-actions", "yaml"],
+    disableKeys: ["inline: # secureflow-ignore WORKFLOW-SCRIPT-INJECTION"],
+    description: "CLI check for inline `${{ github.event.* }}` interpolation in `run:` scripts.",
+  },
+
+  // ── QNX DDK Rules (`packages/cli/src/qnx-ddk-rules.ts`) ────────────────────
+  {
+    id: "QNX-RT-001",
+    name: "Dynamic memory allocation on a real-time path",
+    family: "qnxDdk",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-RT-001]"],
+    description:
+      "Flags dynamic heap allocation (`malloc`/`calloc`/`new`) inside annotated QNX real-time paths.",
+  },
+  {
+    id: "QNX-RT-002",
+    name: "Blocking call on a real-time path",
+    family: "qnxDdk",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-RT-002]"],
+    description: "Flags blocking I/O or unbounded sleeps inside QNX real-time sections.",
+  },
+  {
+    id: "QNX-API-001",
+    name: "InterruptAttach() was removed in QNX 8.0",
+    family: "qnxDdk",
+    cwe: "CWE-477",
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-API-001]"],
+    description: "Flags deprecated `InterruptAttach()` calls removed in QNX SDP 8.0.",
+  },
+  {
+    id: "QNX-MSG-001",
+    name: "MsgReceive() result is not checked",
+    family: "qnxDdk",
+    cwe: "CWE-252",
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-MSG-001]"],
+    description:
+      "Flags QNX `MsgReceive()` / `MsgReceivev()` calls whose return status is unchecked.",
+  },
+  {
+    id: "QNX-MSG-002",
+    name: "ctp->info.msglen used in a resource manager",
+    family: "qnxDdk",
+    cwe: "CWE-20",
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-MSG-002]"],
+    description:
+      "Flags trusting `ctp->info.msglen` instead of `ctp->size` for combine-message safety.",
+  },
+  {
+    id: "QNX-IOCTL-001",
+    name: "devctl payload read without checking received length",
+    family: "qnxDdk",
+    cwe: "CWE-20",
+    defaultSeverity: "HIGH",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-IOCTL-001]"],
+    description:
+      "Flags `_IO_INPUT_PAYLOAD` / `_DEVCTL_DATA` reads without verifying `ctp->size` or `resmgr_msgget()`.",
+  },
+  {
+    id: "QNX-IOCTL-002",
+    name: "msg->i.nbytes used in a devctl handler",
+    family: "qnxDdk",
+    cwe: "CWE-20",
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-IOCTL-002]"],
+    description: "Flags trusting client-supplied `msg->i.nbytes` instead of `ctp->size`.",
+  },
+  {
+    id: "QNX-MEM-001",
+    name: "Device mapping result is not checked",
+    family: "qnxDdk",
+    cwe: "CWE-252",
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-MEM-001]"],
+    description:
+      "Flags `mmap_device_memory()` or `mmap_device_io()` results not checked against failure sentinels.",
+  },
+  {
+    id: "QNX-RES-001",
+    name: "Resource acquired but never released in file",
+    family: "qnxDdk",
+    cwe: "CWE-772",
+    defaultSeverity: "LOW",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-RES-001]"],
+    description:
+      "Flags `resmgr_attach`, `ChannelCreate`, `mmap_device_*` without a matching release call.",
+  },
+  {
+    id: "QNX-BOUNDS-001",
+    name: "Client-supplied length used as copy size without bounds check",
+    family: "qnxDdk",
+    cwe: "CWE-130",
+    defaultSeverity: "HIGH",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-BOUNDS-001]"],
+    description:
+      "Flags `memcpy`/`resmgr_msgread` copy lengths derived from client headers without destination bounds checks.",
+  },
+  {
+    id: "QNX-BOUNDS-002",
+    name: "Arithmetic on client-supplied value in allocation size",
+    family: "qnxDdk",
+    cwe: "CWE-190",
+    defaultSeverity: "HIGH",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-BOUNDS-002]"],
+    description:
+      "Flags unchecked multiplication or addition on client-supplied sizes passed into allocation calls.",
+  },
+  {
+    id: "QNX-BOUNDS-003",
+    name: "Unbounded string function in driver code",
+    family: "qnxDdk",
+    cwe: "CWE-120",
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "c", "cpp"],
+    disableKeys: ["inline: // secureflow-ignore[rule=QNX-BOUNDS-003]"],
+    description: "Flags `strcpy`/`sprintf` in QNX drivers instead of `strlcpy`/`snprintf`.",
+  },
+
+  // ── QNX Build Provenance Rules (`packages/cli/src/qnx-build-rules.ts`) ─────
+  {
+    id: "QNX-BUILD-001",
+    name: "qcc target selected without compiler version",
+    family: "qnxBuild",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "LOW",
+    languages: ["qnx", "makefile", "cmake", "shell"],
+    disableKeys: ["inline: # secureflow-ignore[rule=QNX-BUILD-001]"],
+    description: "Flags `qcc -V` invocations selecting a target without a pinned compiler version.",
+  },
+  {
+    id: "QNX-BUILD-002",
+    name: "Compiler invoked without target architecture",
+    family: "qnxBuild",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "makefile", "cmake", "shell"],
+    disableKeys: ["inline: # secureflow-ignore[rule=QNX-BUILD-002]"],
+    description: "Flags `qcc`/`q++` commands lacking an explicit target architecture tuple.",
+  },
+  {
+    id: "QNX-BUILD-003",
+    name: "QNX Software Center install without package version",
+    family: "qnxBuild",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "shell", "ci"],
+    disableKeys: ["inline: # secureflow-ignore[rule=QNX-BUILD-003]"],
+    description: "Flags `qnxsoftwarecenter_clt` package installs missing `/package_version`.",
+  },
+  {
+    id: "QNX-BUILD-004",
+    name: "Bootable buildfile does not name target architecture",
+    family: "qnxBuild",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "MEDIUM",
+    languages: ["qnx", "buildfile"],
+    disableKeys: ["inline: # secureflow-ignore[rule=QNX-BUILD-004]"],
+    description: "Flags bootable `.build` files omitting `[virtual=<arch>,...]` in bootstrap.",
+  },
+  {
+    id: "QNX-BUILD-005",
+    name: "mkqnximage virtual target created without --arch",
+    family: "qnxBuild",
+    cwe: NO_CWE_VALUE,
+    defaultSeverity: "LOW",
+    languages: ["qnx", "shell", "makefile"],
+    disableKeys: ["inline: # secureflow-ignore[rule=QNX-BUILD-005]"],
+    description: "Flags `mkqnximage` invocations omitting explicit `--arch`.",
+  },
+  {
+    id: "QNX-SECRET-001",
+    name: "Password or license key written on command line",
+    family: "qnxBuild",
+    cwe: "CWE-214",
+    defaultSeverity: "HIGH",
+    languages: ["qnx", "shell", "ci"],
+    disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-001]"],
+    description: "Flags passwords or license keys passed inline to QNX CLI or `sshpass` commands.",
+  },
+  {
+    id: "QNX-SECRET-002",
+    name: "Private key embedded in build file",
+    family: "qnxBuild",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["qnx", "buildfile", "shell"],
+    disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-002]"],
+    description: "Flags embedded PEM private key headers inside QNX buildfiles or scripts.",
+  },
+  {
+    id: "QNX-SECRET-003",
+    name: "Credential value hardcoded in build file",
+    family: "qnxBuild",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["qnx", "buildfile", "makefile", "cmake", "shell"],
+    disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-003]"],
+    description: "Flags hardcoded password or token literals in QNX build files.",
+  },
+  {
+    id: "QNX-SECRET-004",
+    name: "Password hash embedded in image shadow file",
+    family: "qnxBuild",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["qnx", "buildfile"],
+    disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
+    description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
+  },
+];
+
+export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
+  DETERMINISTIC_RULE_REGISTRY.map((entry) => [entry.id, entry]),
+);
+
+const VALID_RULE_SEVERITIES = new Set<RuleSeverity>(["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]);
+
+/**
+ * Validates that every registered rule carries complete, non-empty metadata.
+ */
+export function validateRuleRegistry(
+  entries: readonly RuleRegistryEntry[] = DETERMINISTIC_RULE_REGISTRY,
+): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const seenIds = new Set<string>();
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const label = entry.id || `index[${i}]`;
+
+    if (!entry.id || !entry.id.trim()) {
+      errors.push(`Rule at index ${i} is missing required 'id'.`);
+    } else if (seenIds.has(entry.id)) {
+      errors.push(`Duplicate rule id registered: '${entry.id}'.`);
+    } else {
+      seenIds.add(entry.id);
+    }
+
+    if (!entry.name || !entry.name.trim()) {
+      errors.push(`Rule '${label}' is missing required 'name'.`);
+    }
+    if (!entry.family || !entry.family.trim()) {
+      errors.push(`Rule '${label}' is missing required 'family'.`);
+    }
+    if (!entry.cwe || (entry.cwe !== NO_CWE_VALUE && !/^CWE-\d+$/.test(entry.cwe))) {
+      errors.push(
+        `Rule '${label}' has invalid 'cwe' (${String(entry.cwe)}); expected 'CWE-<id>' or '${NO_CWE_VALUE}'.`,
+      );
+    }
+    if (!VALID_RULE_SEVERITIES.has(entry.defaultSeverity)) {
+      errors.push(
+        `Rule '${label}' has invalid defaultSeverity '${String(entry.defaultSeverity)}'.`,
+      );
+    }
+    if (!Array.isArray(entry.languages) || entry.languages.length === 0) {
+      errors.push(`Rule '${label}' must list at least one supported language or framework.`);
+    } else if (entry.languages.some((lang) => typeof lang !== "string" || !lang.trim())) {
+      errors.push(`Rule '${label}' contains an empty entry in 'languages'.`);
+    }
+    if (!Array.isArray(entry.disableKeys) || entry.disableKeys.length === 0) {
+      errors.push(`Rule '${label}' must list at least one supported disable key.`);
+    } else if (entry.disableKeys.some((k) => typeof k !== "string" || !k.trim())) {
+      errors.push(`Rule '${label}' contains an empty entry in 'disableKeys'.`);
+    }
+    if (!entry.description || !entry.description.trim()) {
+      errors.push(`Rule '${label}' is missing required 'description'.`);
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+  };
+}
+
+/**
+ * Returns a deterministic snapshot of all registered rules sorted by family and rule ID.
+ */
+export function getRegisteredRules(): RuleRegistryEntry[] {
+  return [...DETERMINISTIC_RULE_REGISTRY].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * Builds the stable, documented JSON payload emitted by `secureflow rules list --json`.
+ */
+export function buildRulesListJsonPayload(
+  rules: readonly RuleRegistryEntry[] = getRegisteredRules(),
+): RulesListJsonPayload {
+  return {
+    schemaVersion: RULES_LIST_SCHEMA_VERSION,
+    totalRules: rules.length,
+    configExamples: {
+      disableRuleById: {
+        rules: {
+          disabledRules: [rules[0]?.id ?? "SEC_PY_TLS_VERIFY_DISABLED"],
+        },
+      },
+      disableRuleFamily: {
+        rules: {
+          patterns: false,
+        },
+      },
+    },
+    rules: rules.map((r) => ({
+      id: r.id,
+      name: r.name,
+      family: r.family,
+      cwe: r.cwe || NO_CWE_VALUE,
+      defaultSeverity: r.defaultSeverity,
+      languages: [...r.languages],
+      disableKeys: [...r.disableKeys],
+      description: r.description,
+    })),
+  };
+}
