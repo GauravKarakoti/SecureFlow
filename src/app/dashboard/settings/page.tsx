@@ -19,6 +19,7 @@ import {
 import { getChatAlertChannels } from "@/lib/actions/chat-alert-channels";
 import { getIncidentAlertChannels } from "@/lib/actions/incident-alert-channels";
 import { getNotificationPreferences } from "@/lib/actions/notifications";
+import { getSsoConfigAction } from "@/lib/actions/sso";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,7 @@ export default async function SettingsPage() {
     initialTimezone,
     initialNotificationPreferences,
     initialChatAlertChannels,
+    initialSsoConfig,
     initialIncidentAlertChannels,
   ] = await Promise.all([
     getChatWebhookStatus(),
@@ -61,6 +63,7 @@ export default async function SettingsPage() {
     getTimezonePreference(),
     getNotificationPreferences(),
     getChatAlertChannels(),
+    getSsoConfigAction(),
     getIncidentAlertChannels(),
   ]);
 
@@ -90,6 +93,7 @@ export default async function SettingsPage() {
       canEditSettings={canEditSettings}
       canManageTokens={canManageTokens}
       initialChatAlertChannels={initialChatAlertChannels}
+      initialSsoConfig={initialSsoConfig}
       initialIncidentAlertChannels={initialIncidentAlertChannels}
     />
   );
