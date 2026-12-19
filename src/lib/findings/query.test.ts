@@ -934,7 +934,7 @@ describe("Assignee filtering (#1921)", () => {
       expect(toSearchParams(parsed)).toBe("category=A07%3A2021&category=CWE-798");
     });
   });
-  
+
   describe("Confidence filtering (#2656)", () => {
     it("parses valid confidence values, ignores invalid ones, and preserves canonical order", () => {
       expect(parseConfidenceFilter(["low", "HIGH", "bogus", "med", "HIGH"])).toEqual([
@@ -958,6 +958,23 @@ describe("Assignee filtering (#1921)", () => {
       const parsed = fromSearchParams({ confidence: ["bogus", "high"] });
       expect(parsed.confidence).toEqual(["HIGH"]);
       expect(toSearchParams(parsed)).toBe("confidence=HIGH");
+    });
+  });
+
+  describe("Secret type filtering (#3006)", () => {
+    it("round-trips valid secretType in searchParams, drops unknown values, and builds SECRET where clause", () => {
+      const parsed = fromSearchParams({ type: "SECRET", secretType: "aws-access-key-id" });
+      expect(parsed.secretType).toBe("aws-access-key-id");
+      expect(hasActiveFilters(parsed)).toBe(true);
+      expect(toSearchParams(parsed)).toContain("secretType=aws-access-key-id");
+
+      const where = buildFindingsWhere(CONTEXT, parsed) as any;
+      expect(where.type).toBe("SECRET");
+      expect(where.AND).toHaveLength(1);
+      expect(where.AND[0].OR.length).toBeGreaterThan(0);
+
+      const bogus = fromSearchParams({ secretType: "not-a-secret-type" });
+      expect(bogus.secretType).toBeUndefined();
     });
   });
 });

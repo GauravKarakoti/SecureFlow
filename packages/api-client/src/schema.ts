@@ -1613,6 +1613,35 @@ export interface paths {
       };
     };
   };
+  "/api/analytics/secrets": {
+    "get": {
+      parameters: {
+        query?: {
+          "repositoryId"?: string;
+          "provider"?: string;
+          "secretType"?: string;
+          "format"?: "json" | "csv";
+          "days"?: 7 | 30 | 90;
+          "from"?: string;
+          "to"?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": Record<string, unknown>;
+            "text/csv": string;
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "404": {
+        };
+      };
+    };
+  };
   "/api/policies/effectiveness": {
     "get": {
       parameters: {
@@ -2053,6 +2082,7 @@ export interface operations {
   "testPolicy": paths["/api/policies/test"]["post"];
   "previewPolicyImpact": paths["/api/policies/preview-impact"]["post"];
   "getRuleDismissalAnalytics": paths["/api/analytics/rules"]["get"];
+  "getSecretInventoryAnalytics": paths["/api/analytics/secrets"]["get"];
   "getPolicyEffectiveness": paths["/api/policies/effectiveness"]["get"];
   "exportPolicyEffectivenessCSV": paths["/api/policies/effectiveness/export"]["get"];
   "getStatusBadge": paths["/api/badge/{owner}/{repo}"]["get"];
