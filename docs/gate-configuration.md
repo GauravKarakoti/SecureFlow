@@ -398,6 +398,19 @@ npx secureflow validate .secureflow.yml
 
 `secureflow validate` reports unknown keys, invalid severity levels, and malformed globs with exact file and line numbers, exiting non-zero when errors are detected.
 
+---
+
+## Discovering Rule IDs & Disable Keys (`secureflow rules list`)
+
+To inspect every registered deterministic rule ID, CWE mapping (`"none"` when unmapped), default severity, supported language/framework targets, and the exact `.secureflow.json` disable keys to configure under `rules`, run:
+
+```bash
+secureflow rules list
+secureflow rules list --json
+```
+
+See the [CLI Reference (`secureflow rules list`)](../packages/cli/README.md#deterministic-rule-registry-secureflow-rules-list) for the full `--json` schema and filter flags (`--severity`, `--family`, `--language`).
+
 ## Editor Autocomplete & Schema Validation
 
 SecureFlow publishes a Draft-07 JSON Schema at `public/schema.json` (served at `https://secure-flow-six.vercel.app/schema.json`), generated directly from the CLI's Zod configuration schema (`secureFlowConfigSchema`).

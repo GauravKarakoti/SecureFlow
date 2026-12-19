@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export * from "./rule-registry.js";
+
 export const MAX_FILES_PER_REQUEST = 100;
 export const MAX_FILE_CONTENT_LENGTH = 512 * 1024; // 512 KB
 export const MAX_PATH_LENGTH = 1024;

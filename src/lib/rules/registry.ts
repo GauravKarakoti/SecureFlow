@@ -1,3 +1,4 @@
+export * from "secureflow-cli/contracts";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { FRAMEWORK_PRESET_IDS, runPresetSecurityRules } from "@/lib/policies/presets";
