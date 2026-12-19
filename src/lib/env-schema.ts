@@ -191,6 +191,28 @@ export const envSchema = z
           message: "GITHUB_WEBHOOK_IP_REFRESH_INTERVAL_SECONDS must be an integer >= 60",
         },
       ),
+    WEBHOOK_REJECTION_ALERT_THRESHOLD: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const num = Number(val.trim());
+          return Number.isInteger(num) && num >= 0;
+        },
+        {
+          message:
+            "WEBHOOK_REJECTION_ALERT_THRESHOLD must be a non-negative integer (0 disables alerts)",
+        },
+      ),
+    WEBHOOK_REJECTION_ALERT_WINDOW_SECONDS: positiveIntStringSchema(
+      "WEBHOOK_REJECTION_ALERT_WINDOW_SECONDS",
+      "seconds",
+    ),
+    WEBHOOK_SECURITY_EVENT_MAX_PER_MINUTE: positiveIntStringSchema(
+      "WEBHOOK_SECURITY_EVENT_MAX_PER_MINUTE",
+      "events per minute",
+    ),
     GITHUB_APP_URL: optionalUrlSchema("GITHUB_APP_URL", ["http:", "https:"]),
     ARMORIQ_API_KEY: z.string().optional(),
     ARMORIQ_PROOF_SIGNING_KEY: z.string().optional(),
