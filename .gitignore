@@ -24,6 +24,7 @@ dist/
 # misc
 .DS_Store
 *.pem
+.secureflow-signing
 
 # debug
 npm-debug.log*
@@ -46,6 +47,8 @@ playwright-report
 test-results/
 .vitest-cache/
 .turbo/
+.intellijPlatform
+.kotlin
 
 # eslint
 .eslintcache
