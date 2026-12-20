@@ -12,7 +12,8 @@
     "packages/api-client",
     "vscode-extension",
     "browser-extension",
-    "forge/SecureFlow"
+    "forge/SecureFlow",
+    "jetbrains-plugin"
   ],
   "scripts": {
     "dev": "concurrently \"next dev --turbopack -p 9002\" \"tsx scripts/prewarm.ts\"",
@@ -66,7 +67,7 @@
     "db:backup": "tsx scripts/db-backup.ts",
     "db:restore": "tsx scripts/db-restore.ts",
     "db:verify-backup": "tsx scripts/db-verify-backup.ts",
-    "postinstall": "npm run db:gen && npm run client:generate && npm run schema:generate && npm run docs:rules",
+    "postinstall": "npm run db:gen && npm run client:generate && npm run schema:generate && npm run docs:rules && npm run fingerprints:update",
     "worker": "tsx --env-file=.env scripts/start-worker.ts",
     "worker:render": "tsx scripts/start-worker.ts",
     "retention": "tsx --env-file=.env scripts/retention.ts",
@@ -77,7 +78,7 @@
     "format:check": "prettier --check . || node -e \"console.error('\\n❌ Formatting check failed! Run: npm run format\\n'); process.exit(1)\"",
     "audit:verify": "tsx scripts/verify-audit-chain.ts",
     "changeset": "changeset",
-    "changeset:version": "changeset version",
+    "changeset:version": "changeset version && node scripts/sync-jetbrains-version.mjs",
     "release:notes": "tsx scripts/generate-release-notes.ts",
     "changeset:publish": "npm run homebrew:publish; SECUREFLOW_ALLOW_UNSIGNED_PUBLISH=1 npm_config_provenance=false changeset publish",
     "prepare": "husky",
@@ -122,7 +123,11 @@
     "vscode:build": "npm --workspace=vscode-extension run build",
     "vscode:package": "npm --workspace=vscode-extension run package",
     "vscode:publish": "npx --yes ovsx publish vscode-extension/*.vsix -p \"$OVSX_PAT\"",
-    "vscode": "npm run vscode:build && npm run vscode:package && npm run vscode:publish"
+    "vscode": "npm run vscode:build && npm run vscode:package && npm run vscode:publish",
+    "jetbrains:build": "npm run --workspace=jetbrains-plugin build",
+    "jetbrains:sign": "npm run --workspace=jetbrains-plugin sign",
+    "jetbrains:publish": "npm run --workspace=jetbrains-plugin publish",
+    "jetbrains": "set -a && source .env && set +a && npm run jetbrains:build && npm run jetbrains:sign && npm run jetbrains:publish"
   },
   "dependencies": {
     "@armoriq/sdk": "^1.0.1",
@@ -190,7 +195,7 @@
     "react-hook-form": "^7.93.0",
     "react-is": "^19.3.1",
     "recharts": "^3.11.3",
-    "secureflow-cli": "^4.1.0",
+    "secureflow-cli": "^4.1.1",
     "sonner": "^2.0.8",
     "swagger-ui-react": "^5.36.0",
     "tailwind-merge": "^3.7.3",

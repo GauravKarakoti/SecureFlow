@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **81** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **100** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -18,13 +18,13 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 ## Categories
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
-- [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (14 rules)
-- [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
+- [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (26 rules)
+- [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
 - [Obfuscation, Outbound & Unicode](#obfuscation-outbound-unicode) (9 rules)
-- [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (18 rules)
+- [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (21 rules)
 - [GitHub Actions Workflows](#github-actions-workflows) (5 rules)
 
 ## Summary Table
@@ -112,6 +112,108 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_AI_MISTRAL_KEY`](#secaimistralkey)                                             | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_MISTRAL_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)                  |
 | [`SEC_AI_PERPLEXITY_KEY`](#secaiperplexitykey)                                       | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_PERPLEXITY_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)               |
 | [`SEC_AI_ELEVENLABS_KEY`](#secaielevenlabskey)                                       | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_ELEVENLABS_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)               |
+| Rule ID                                                                              | CWE      | Severity | Languages                                                                                                                                                                      | Disable Key                                                                                         |
+| ------------------------------------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| [`SEC_SSRF`](#secssrf)                                                               | CWE-918  | HIGH     | JavaScript, TypeScript, Python (Flask, Django, FastAPI)                                                                                                                        | `disabledRules: ["SEC_SSRF"]` (or `ssrfRulesEnabled: false`)                                        |
+| [`SEC_OPEN_REDIRECT`](#secopenredirect)                                              | CWE-601  | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                                                                                                              | `disabledRules: ["SEC_OPEN_REDIRECT"]` (or `openRedirectRulesEnabled: false`)                       |
+| [`SEC_PATH_TRAVERSAL`](#secpathtraversal)                                            | CWE-22   | HIGH     | JavaScript, TypeScript (Node.js), Python                                                                                                                                       | `disabledRules: ["SEC_PATH_TRAVERSAL"]` (or `pathTraversalRulesEnabled: false`)                     |
+| [`SEC_ZIP_SLIP`](#seczipslip)                                                        | CWE-22   | HIGH     | JavaScript, TypeScript (Node.js), Python                                                                                                                                       | `disabledRules: ["SEC_ZIP_SLIP"]` (or `pathTraversalRulesEnabled: false`)                           |
+| [`SEC_JS_PROTOTYPE_POLLUTION_DIRECT`](#secjsprototypepollutiondirect)                | CWE-1321 | HIGH     | JavaScript, TypeScript                                                                                                                                                         | `disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_DIRECT"]` (or `patternRulesEnabled: false`)            |
+| [`SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN`](#secjsprototypepollutiondynamicassign) | CWE-1321 | HIGH     | JavaScript, TypeScript                                                                                                                                                         | `disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN"]` (or `patternRulesEnabled: false`)    |
+| [`SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN`](#secjsprototypepollutionobjectassign)   | CWE-1321 | MEDIUM   | JavaScript, TypeScript                                                                                                                                                         | `disabledRules: ["SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN"]` (or `patternRulesEnabled: false`)     |
+| [`SEC_REDOS`](#secredos)                                                             | CWE-1333 | HIGH     | JavaScript, TypeScript, Python                                                                                                                                                 | `disabledRules: ["SEC_REDOS"]` (or `redosRulesEnabled: false`)                                      |
+| [`SEC_CORS_WILDCARD_CREDENTIALS`](#seccorswildcardcredentials)                       | CWE-942  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                                                                                                              | `disabledRules: ["SEC_CORS_WILDCARD_CREDENTIALS"]` (or `corsCookieRulesEnabled: false`)             |
+| [`SEC_CORS_ORIGIN_REFLECTION`](#seccorsoriginreflection)                             | CWE-942  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                                                                                                              | `disabledRules: ["SEC_CORS_ORIGIN_REFLECTION"]` (or `corsCookieRulesEnabled: false`)                |
+| [`SEC_COOKIE_MISSING_HTTPONLY`](#seccookiemissinghttponly)                           | CWE-1004 | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                                                                                                              | `disabledRules: ["SEC_COOKIE_MISSING_HTTPONLY"]` (or `corsCookieRulesEnabled: false`)               |
+| [`SEC_COOKIE_MISSING_SECURE`](#seccookiemissingsecure)                               | CWE-614  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                                                                                                              | `disabledRules: ["SEC_COOKIE_MISSING_SECURE"]` (or `corsCookieRulesEnabled: false`)                 |
+| [`SEC_COOKIE_MISSING_SAMESITE`](#seccookiemissingsamesite)                           | CWE-1275 | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, Django, FastAPI)                                                                                                              | `disabledRules: ["SEC_COOKIE_MISSING_SAMESITE"]` (or `corsCookieRulesEnabled: false`)               |
+| [`SEC_JWT_MISSING_VERIFICATION`](#secjwtmissingverification)                         | CWE-347  | CRITICAL | JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)                                                                                                                          | `disabledRules: ["SEC_JWT_MISSING_VERIFICATION"]` (or `jwtRulesEnabled: false`)                     |
+| [`SEC_JWT_NONE_ALGORITHM`](#secjwtnonealgorithm)                                     | CWE-327  | CRITICAL | JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)                                                                                                                          | `disabledRules: ["SEC_JWT_NONE_ALGORITHM"]` (or `jwtRulesEnabled: false`)                           |
+| [`SEC_JWT_WEAK_LITERAL_SECRET`](#secjwtweakliteralsecret)                            | CWE-798  | CRITICAL | JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)                                                                                                                          | `disabledRules: ["SEC_JWT_WEAK_LITERAL_SECRET"]` (or `jwtRulesEnabled: false`)                      |
+| [`SEC_JWT_EXCESSIVE_EXPIRY`](#secjwtexcessiveexpiry)                                 | CWE-613  | HIGH     | JavaScript, TypeScript (jsonwebtoken), Python (PyJWT)                                                                                                                          | `disabledRules: ["SEC_JWT_EXCESSIVE_EXPIRY"]` (or `jwtRulesEnabled: false`)                         |
+| [`SEC_CRYPTO_WEAK_HASH`](#seccryptoweakhash)                                         | CWE-328  | HIGH     | JavaScript, TypeScript, Python                                                                                                                                                 | `disabledRules: ["SEC_CRYPTO_WEAK_HASH"]` (or `weakCryptoRulesEnabled: false`)                      |
+| [`SEC_CRYPTO_WEAK_CIPHER_OR_ECB`](#seccryptoweakcipherorecb)                         | CWE-327  | CRITICAL | JavaScript, TypeScript, Python                                                                                                                                                 | `disabledRules: ["SEC_CRYPTO_WEAK_CIPHER_OR_ECB"]` (or `weakCryptoRulesEnabled: false`)             |
+| [`SEC_CRYPTO_STATIC_IV`](#seccryptostaticiv)                                         | CWE-329  | HIGH     | JavaScript, TypeScript, Python                                                                                                                                                 | `disabledRules: ["SEC_CRYPTO_STATIC_IV"]` (or `weakCryptoRulesEnabled: false`)                      |
+| [`SEC_CRYPTO_INSECURE_RANDOM`](#seccryptoinsecurerandom)                             | CWE-338  | HIGH     | JavaScript, TypeScript, Python                                                                                                                                                 | `disabledRules: ["SEC_CRYPTO_INSECURE_RANDOM"]` (or `weakCryptoRulesEnabled: false`)                |
+| [`SEC_CRYPTO_WEAK_RSA_KEY`](#seccryptoweakrsakey)                                    | CWE-326  | HIGH     | JavaScript, TypeScript, Python                                                                                                                                                 | `disabledRules: ["SEC_CRYPTO_WEAK_RSA_KEY"]` (or `weakCryptoRulesEnabled: false`)                   |
+| [`SEC_DEFAULT_CREDENTIAL_PAIR`](#secdefaultcredentialpair)                           | CWE-798  | HIGH     | Docker Compose, YAML, JSON, Environment Configs, SQL Seeds                                                                                                                     | `disabledRules: ["SEC_DEFAULT_CREDENTIAL_PAIR"]` (or `defaultCredentialRulesEnabled: false`)        |
+| [`SEC_WEAK_DEFAULT_PASSWORD`](#secweakdefaultpassword)                               | CWE-798  | HIGH     | Docker Compose, YAML, JSON, CI Workflows, SQL Seeds                                                                                                                            | `disabledRules: ["SEC_WEAK_DEFAULT_PASSWORD"]` (or `defaultCredentialRulesEnabled: false`)          |
+| [`SEC_SENSITIVE_FILE_NAME`](#secsensitivefilename)                                   | CWE-200  | HIGH     | All Repositories                                                                                                                                                               | `disabledRules: ["SEC_SENSITIVE_FILE_NAME"]`                                                        |
+| [`SEC_ERROR_STACK_EXPOSURE`](#secerrorstackexposure)                                 | CWE-209  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                                                                                                                      | `disabledRules: ["SEC_ERROR_STACK_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)             |
+| [`SEC_ERROR_EXCEPTION_EXPOSURE`](#secerrorexceptionexposure)                         | CWE-209  | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                                                                                                                      | `disabledRules: ["SEC_ERROR_EXCEPTION_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)         |
+| [`SEC_ERROR_DB_EXPOSURE`](#secerrordbexposure)                                       | CWE-209  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                                                                                                                      | `disabledRules: ["SEC_ERROR_DB_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)                |
+| [`SEC_DEBUG_MODE_ENABLED`](#secdebugmodeenabled)                                     | CWE-489  | HIGH     | Python (Flask, Django, FastAPI), JavaScript, TypeScript                                                                                                                        | `disabledRules: ["SEC_DEBUG_MODE_ENABLED"]` (or `errorStackDebugRulesEnabled: false`)               |
+| [`SEC_PY_TLS_VERIFY_DISABLED`](#secpytlsverifydisabled)                              | CWE-295  | CRITICAL | Python                                                                                                                                                                         | `disabledRules: ["SEC_PY_TLS_VERIFY_DISABLED"]` (or `patternRulesEnabled: false`)                   |
+| [`SEC_PY_UNSAFE_YAML_LOAD`](#secpyunsafeyamlload)                                    | CWE-502  | HIGH     | Python                                                                                                                                                                         | `disabledRules: ["SEC_PY_UNSAFE_YAML_LOAD"]` (or `patternRulesEnabled: false`)                      |
+| [`SEC_PY_UNSAFE_PICKLE`](#secpyunsafepickle)                                         | CWE-502  | CRITICAL | Python                                                                                                                                                                         | `disabledRules: ["SEC_PY_UNSAFE_PICKLE"]` (or `patternRulesEnabled: false`)                         |
+| [`SEC_PY_DEBUG_ENABLED`](#secpydebugenabled)                                         | CWE-489  | HIGH     | Python                                                                                                                                                                         | `disabledRules: ["SEC_PY_DEBUG_ENABLED"]` (or `patternRulesEnabled: false`)                         |
+| [`SEC_JS_TLS_REJECT_UNAUTHORIZED`](#secjstlsrejectunauthorized)                      | CWE-295  | CRITICAL | JavaScript, TypeScript                                                                                                                                                         | `disabledRules: ["SEC_JS_TLS_REJECT_UNAUTHORIZED"]` (or `patternRulesEnabled: false`)               |
+| [`SEC_JS_EVAL_USAGE`](#secjsevalusage)                                               | CWE-95   | HIGH     | JavaScript, TypeScript                                                                                                                                                         | `disabledRules: ["SEC_JS_EVAL_USAGE"]` (or `patternRulesEnabled: false`)                            |
+| [`SEC_JS_DANGEROUS_INNER_HTML`](#secjsdangerousinnerhtml)                            | CWE-79   | HIGH     | JavaScript, TypeScript                                                                                                                                                         | `disabledRules: ["SEC_JS_DANGEROUS_INNER_HTML"]` (or `patternRulesEnabled: false`)                  |
+| [`SEC_SHELL_CHMOD_777`](#secshellchmod777)                                           | CWE-732  | HIGH     | Shell, Bash                                                                                                                                                                    | `disabledRules: ["SEC_SHELL_CHMOD_777"]` (or `patternRulesEnabled: false`)                          |
+| [`SEC_SHELL_CURL_PIPE_SH`](#secshellcurlpipesh)                                      | CWE-494  | CRITICAL | Shell, Bash                                                                                                                                                                    | `disabledRules: ["SEC_SHELL_CURL_PIPE_SH"]` (or `patternRulesEnabled: false`)                       |
+| [`DEPENDENCY_TYPOSQUAT`](#dependencytyposquat)                                       | CWE-1104 | HIGH     | npm (package.json, lockfiles), Python (requirements.txt)                                                                                                                       | `disabledRules: ["DEPENDENCY_TYPOSQUAT"]`                                                           |
+| [`DEPENDENCY_GIT_OR_TARBALL`](#dependencygitortarball)                               | CWE-829  | HIGH     | npm (package.json, lockfiles), Python (requirements.txt)                                                                                                                       | `disabledRules: ["DEPENDENCY_GIT_OR_TARBALL"]`                                                      |
+| [`DEPENDENCY_LIFECYCLE_SCRIPT`](#dependencylifecyclescript)                          | CWE-506  | HIGH     | npm (package.json)                                                                                                                                                             | `disabledRules: ["DEPENDENCY_LIFECYCLE_SCRIPT"]`                                                    |
+| [`SEC_LICENSE_DENIED`](#seclicensedenied)                                            | CWE-1104 | HIGH     | npm (package.json, lockfiles), Python (requirements.txt, Pipfile.lock, poetry.lock)                                                                                            | `disabledRules: ["SEC_LICENSE_DENIED"]` (or `licenses.enabled: false`)                              |
+| [`SEC_LICENSE_UNKNOWN`](#seclicenseunknown)                                          | CWE-1104 | LOW      | npm (package.json, lockfiles), Python (requirements.txt, Pipfile.lock, poetry.lock)                                                                                            | `disabledRules: ["SEC_LICENSE_UNKNOWN"]` (or `licenses.reportUnknown: false`)                       |
+| [`SEC_OBFUSC_DECODE_EXECUTE`](#secobfuscdecodeexecute)                               | CWE-506  | HIGH     | JavaScript, TypeScript, Python                                                                                                                                                 | `disabledRules: ["SEC_OBFUSC_DECODE_EXECUTE"]`                                                      |
+| [`SEC_OBFUSC_LONG_BASE64_BLOB`](#secobfusclongbase64blob)                            | CWE-506  | MEDIUM   | All Source Files (excluding lockfiles & small data URIs)                                                                                                                       | `disabledRules: ["SEC_OBFUSC_LONG_BASE64_BLOB"]`                                                    |
+| [`SEC_OBFUSC_LONG_HEX_BLOB`](#secobfusclonghexblob)                                  | CWE-506  | MEDIUM   | All Source Files (excluding lockfiles)                                                                                                                                         | `disabledRules: ["SEC_OBFUSC_LONG_HEX_BLOB"]`                                                       |
+| [`SEC_OUTBOUND_RAW_IP`](#secoutboundrawip)                                           | CWE-200  | MEDIUM   | All Source Files                                                                                                                                                               | `disabledRules: ["SEC_OUTBOUND_RAW_IP"]`                                                            |
+| [`SEC_OUTBOUND_URL_SHORTENER`](#secoutboundurlshortener)                             | CWE-829  | MEDIUM   | All Source Files                                                                                                                                                               | `disabledRules: ["SEC_OUTBOUND_URL_SHORTENER"]`                                                     |
+| [`SEC_OUTBOUND_PASTE_SITE`](#secoutboundpastesite)                                   | CWE-829  | MEDIUM   | All Source Files                                                                                                                                                               | `disabledRules: ["SEC_OUTBOUND_PASTE_SITE"]`                                                        |
+| [`SEC_UNICODE_BIDI_CONTROL`](#secunicodebidicontrol)                                 | CWE-1007 | HIGH     | All Source Files                                                                                                                                                               | `disabledRules: ["SEC_UNICODE_BIDI_CONTROL"]` (or `unicodeRulesEnabled: false`)                     |
+| [`SEC_UNICODE_ZERO_WIDTH`](#secunicodezerowidth)                                     | CWE-1007 | HIGH     | All Source Files                                                                                                                                                               | `disabledRules: ["SEC_UNICODE_ZERO_WIDTH"]` (or `unicodeRulesEnabled: false`)                       |
+| [`SEC_UNICODE_HOMOGLYPH_IDENTIFIER`](#secunicodehomoglyphidentifier)                 | CWE-1007 | HIGH     | All Source Files (excluding i18n/docs)                                                                                                                                         | `disabledRules: ["SEC_UNICODE_HOMOGLYPH_IDENTIFIER"]` (or `unicodeRulesEnabled: false`)             |
+| [`IAC_DOCKERFILE_USER_ROOT`](#iacdockerfileuserroot)                                 | CWE-250  | HIGH     | Dockerfile                                                                                                                                                                     | `disabledRules: ["IAC_DOCKERFILE_USER_ROOT"]` (or `iacRulesEnabled: false`)                         |
+| [`IAC_K8S_PRIVILEGED_CONTAINER`](#iack8sprivilegedcontainer)                         | CWE-250  | HIGH     | Kubernetes YAML                                                                                                                                                                | `disabledRules: ["IAC_K8S_PRIVILEGED_CONTAINER"]` (or `iacRulesEnabled: false`)                     |
+| [`IAC_K8S_HOSTPATH_VOLUME`](#iack8shostpathvolume)                                   | CWE-732  | HIGH     | Kubernetes YAML                                                                                                                                                                | `disabledRules: ["IAC_K8S_HOSTPATH_VOLUME"]` (or `iacRulesEnabled: false`)                          |
+| [`IAC_LATEST_IMAGE_TAG`](#iaclatestimagetag)                                         | CWE-829  | MEDIUM   | Dockerfile, Kubernetes YAML                                                                                                                                                    | `disabledRules: ["IAC_LATEST_IMAGE_TAG"]` (or `iacRulesEnabled: false`)                             |
+| [`IAC_TF_OPEN_INGRESS`](#iactfopeningress)                                           | CWE-284  | HIGH     | Terraform (.tf)                                                                                                                                                                | `disabledRules: ["IAC_TF_OPEN_INGRESS"]` (or `iacRulesEnabled: false`)                              |
+| [`IAC_TF_PUBLIC_S3_ACL`](#iactfpublics3acl)                                          | CWE-732  | HIGH     | Terraform (.tf)                                                                                                                                                                | `disabledRules: ["IAC_TF_PUBLIC_S3_ACL"]` (or `iacRulesEnabled: false`)                             |
+| [`IAC_TF_UNENCRYPTED_STORAGE`](#iactfunencryptedstorage)                             | CWE-311  | HIGH     | Terraform (.tf)                                                                                                                                                                | `disabledRules: ["IAC_TF_UNENCRYPTED_STORAGE"]` (or `iacRulesEnabled: false`)                       |
+| [`IAC_DOCKER_SOCKET_MOUNT`](#iacdockersocketmount)                                   | CWE-250  | CRITICAL | Docker Compose, Kubernetes YAML                                                                                                                                                | `disabledRules: ["IAC_DOCKER_SOCKET_MOUNT"]` (or `iacRulesEnabled: false`)                          |
+| [`IAC_CONTAINER_HOST_NAMESPACE`](#iaccontainerhostnamespace)                         | CWE-250  | HIGH     | Docker Compose, Kubernetes YAML                                                                                                                                                | `disabledRules: ["IAC_CONTAINER_HOST_NAMESPACE"]` (or `iacRulesEnabled: false`)                     |
+| [`IAC_K8S_PRIVILEGE_ESCALATION_OR_CAP`](#iack8sprivilegeescalationorcap)             | CWE-250  | HIGH     | Kubernetes YAML                                                                                                                                                                | `disabledRules: ["IAC_K8S_PRIVILEGE_ESCALATION_OR_CAP"]` (or `iacRulesEnabled: false`)              |
+| [`IAC_TF_IAM_WILDCARD_POLICY`](#iactfiamwildcardpolicy)                              | CWE-732  | HIGH     | Terraform (.tf)                                                                                                                                                                | `disabledRules: ["IAC_TF_IAM_WILDCARD_POLICY"]` (or `iacRulesEnabled: false`)                       |
+| [`IAC_IAM_WILDCARD_FULL_ADMIN`](#iaciamwildcardfulladmin)                            | CWE-269  | CRITICAL | IAM JSON, YAML, Terraform (.tf)                                                                                                                                                | `disabledRules: ["IAC_IAM_WILDCARD_FULL_ADMIN"]` (or `iacRulesEnabled: false`)                      |
+| [`IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS`](#iaciamwildcardprincipalnoconditions)   | CWE-284  | HIGH     | IAM JSON, YAML                                                                                                                                                                 | `disabledRules: ["IAC_IAM_WILDCARD_PRINCIPAL_NO_CONDITIONS"]` (or `iacRulesEnabled: false`)         |
+| [`IAC_IAM_PASSROLE_WILDCARD`](#iaciampassrolewildcard)                               | CWE-269  | HIGH     | IAM JSON, Terraform (.tf)                                                                                                                                                      | `disabledRules: ["IAC_IAM_PASSROLE_WILDCARD"]` (or `iacRulesEnabled: false`)                        |
+| [`IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC`](#iack8sclusteradminorwildcardrbac)        | CWE-269  | CRITICAL | Kubernetes RBAC YAML                                                                                                                                                           | `disabledRules: ["IAC_K8S_CLUSTER_ADMIN_OR_WILDCARD_RBAC"]` (or `iacRulesEnabled: false`)           |
+| [`IAC_DOCKERFILE_SECRET_ENV_ARG`](#iacdockerfilesecretenvarg)                        | CWE-798  | HIGH     | Dockerfile                                                                                                                                                                     | `disabledRules: ["IAC_DOCKERFILE_SECRET_ENV_ARG"]` (or `iacRulesEnabled: false`)                    |
+| [`IAC_DOCKERFILE_CURL_PIPE_SHELL`](#iacdockerfilecurlpipeshell)                      | CWE-494  | HIGH     | Dockerfile                                                                                                                                                                     | `disabledRules: ["IAC_DOCKERFILE_CURL_PIPE_SHELL"]` (or `iacRulesEnabled: false`)                   |
+| [`IAC_COMPOSE_PRIVILEGED_CONTAINER`](#iaccomposeprivilegedcontainer)                 | CWE-250  | HIGH     | Docker Compose                                                                                                                                                                 | `disabledRules: ["IAC_COMPOSE_PRIVILEGED_CONTAINER"]` (or `iacRulesEnabled: false`)                 |
+| [`WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT`](#workflowpullrequesttargetcheckout)        | CWE-94   | CRITICAL | GitHub Actions YAML                                                                                                                                                            | `disabledRules: ["WORKFLOW_PULL_REQUEST_TARGET_CHECKOUT"]`                                          |
+| [`WORKFLOW_SCRIPT_INJECTION`](#workflowscriptinjection)                              | CWE-94   | HIGH     | GitHub Actions YAML                                                                                                                                                            | `disabledRules: ["WORKFLOW_SCRIPT_INJECTION"]`                                                      |
+| [`WORKFLOW_UNPINNED_ACTION`](#workflowunpinnedaction)                                | CWE-829  | MEDIUM   | GitHub Actions YAML                                                                                                                                                            | `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`                                                       |
+| [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                                                                                                            | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                          |
+| [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                                                                                                            | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                           |
+| [`SEC_MONITORING_NEW_RELIC_USER_KEY`](#secmonitoringnewrelicuserkey)                 | CWE-798  | CRITICAL | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_MONITORING_NEW_RELIC_USER_KEY"]` (or `monitoringKeyRulesEnabled: false`)      |
+| [`SEC_MONITORING_SENTRY_AUTH_TOKEN`](#secmonitoringsentryauthtoken)                  | CWE-798  | CRITICAL | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_MONITORING_SENTRY_AUTH_TOKEN"]` (or `monitoringKeyRulesEnabled: false`)       |
+| [`SEC_MONITORING_HONEYCOMB_API_KEY`](#secmonitoringhoneycombapikey)                  | CWE-798  | CRITICAL | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_MONITORING_HONEYCOMB_API_KEY"]` (or `monitoringKeyRulesEnabled: false`)       |
+| [`SEC_MONITORING_MAPBOX_SECRET_TOKEN`](#secmonitoringmapboxsecrettoken)              | CWE-798  | CRITICAL | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_MONITORING_MAPBOX_SECRET_TOKEN"]` (or `monitoringKeyRulesEnabled: false`)     |
+| [`SEC_MONITORING_ALGOLIA_ADMIN_KEY`](#secmonitoringalgoliaadminkey)                  | CWE-798  | CRITICAL | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_MONITORING_ALGOLIA_ADMIN_KEY"]` (or `monitoringKeyRulesEnabled: false`)       |
+| [`SEC_MONITORING_MIXPANEL_SERVICE_SECRET`](#secmonitoringmixpanelservicesecret)      | CWE-798  | CRITICAL | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_MONITORING_MIXPANEL_SERVICE_SECRET"]` (or `monitoringKeyRulesEnabled: false`) |
+| [`SEC_MONITORING_LAUNCHDARKLY_SDK_KEY`](#secmonitoringlaunchdarklysdkkey)            | CWE-798  | CRITICAL | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_MONITORING_LAUNCHDARKLY_SDK_KEY"]` (or `monitoringKeyRulesEnabled: false`)    |
+| [`SEC_MONITORING_POSTHOG_PERSONAL_KEY`](#secmonitoringposthogpersonalkey)            | CWE-798  | CRITICAL | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_MONITORING_POSTHOG_PERSONAL_KEY"]` (or `monitoringKeyRulesEnabled: false`)    |
+| [`SEC_AWS_PRESIGNED_URL`](#secawspresignedurl)                                       | CWE-798  | HIGH     | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_AWS_PRESIGNED_URL"]` (or `presignedUrlRulesEnabled: false`)                   |
+| [`SEC_GCP_SIGNED_URL`](#secgcpsignedurl)                                             | CWE-798  | HIGH     | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_GCP_SIGNED_URL"]` (or `presignedUrlRulesEnabled: false`)                      |
+| [`SEC_AZURE_SAS_TOKEN`](#secazuresastoken)                                           | CWE-798  | HIGH     | All Source & Config Files                                                                                                                                                      | `disabledRules: ["SEC_AZURE_SAS_TOKEN"]` (or `presignedUrlRulesEnabled: false`)                     |
+| [`SEC_SOURCEMAP_SOURCES_CONTENT_SECRET`](#secsourcemapsourcescontentsecret)          | CWE-312  | HIGH     | Source Maps (*.map)                                                                                                                                                            | `disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_SECRET"]` (or `sourceMapRulesEnabled: false`)       |
+| [`SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE`](#secsourcemapsourcescontentdisclosure)  | CWE-540  | LOW      | Source Maps (*.map)                                                                                                                                                            | `disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE"]` (or `sourceMapRulesEnabled: false`)   |
+| [`SEC_SOURCEMAP_NO_SOURCES_CONTENT`](#secsourcemapnosourcescontent)                  | CWE-540  | LOW      | Source Maps (*.map)                                                                                                                                                            | `disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]` (or `sourceMapRulesEnabled: false`)           |
+| [`SEC_IDE_CONFIG_SECRET`](#secideconfigsecret)                                       | CWE-798  | HIGH     | VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)                                                                                                    | `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (or `ideConfigRulesEnabled: false`)                      |
+| [`SEC_LOG_SECRET_EXPOSURE`](#seclogsecretexposure)                                   | CWE-532  | HIGH     | Log & Debug Output (*.log, npm-debug.log, yarn-error.log)                                                                                                                      | `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (or `logFileRulesEnabled: false`)                      |
+| [`SEC_WEBSERVER_DIR_LISTING`](#secwebserverdirlisting)                               | CWE-548  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (or `webserverRulesEnabled: false`)                  |
+| [`SEC_WEBSERVER_VERSION_DISCLOSURE`](#secwebserverversiondisclosure)                 | CWE-200  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (or `webserverRulesEnabled: false`)           |
+| [`SEC_WEBSERVER_OUTDATED_TLS`](#secwebserveroutdatedtls)                             | CWE-326  | HIGH     | Nginx, Apache (.conf)                                                                                                                                                          | `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (or `webserverRulesEnabled: false`)                 |
+| [`SEC_WEBSERVER_WEAK_CIPHERS`](#secwebserverweakciphers)                             | CWE-327  | HIGH     | Nginx, Apache (.conf)                                                                                                                                                          | `disabledRules: ["SEC_WEBSERVER_WEAK_CIPHERS"]` (or `webserverRulesEnabled: false`)                 |
+| [`SEC_WEBSERVER_MISSING_HEADERS`](#secwebservermissingheaders)                       | CWE-693  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_MISSING_HEADERS"]` (or `webserverRulesEnabled: false`)              |
+| [`SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER`](#secwebserveruntrustedproxyipheader)     | CWE-348  | HIGH     | Nginx, Apache (.conf)                                                                                                                                                          | `disabledRules: ["SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"]` (or `webserverRulesEnabled: false`)    |
+| [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
+| [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
+| [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
 
 ## Injection & Web Sinks
 
@@ -1120,6 +1222,177 @@ export function signWithExplicitExpClaim(userId: string) {
 ... (truncated; see src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts)
 ```
 
+### SEC_GRPC_PLAINTEXT_CHANNEL
+
+**Plaintext gRPC Client Channel**
+
+Flags unencrypted gRPC channels (`grpc.insecure_channel`, `grpc.aio.insecure_channel`, `grpc.WithInsecure`, `insecure.NewCredentials`, `grpc.Dial` / `grpc.NewClient` missing `WithTransportCredentials`, `ManagedChannelBuilder.usePlaintext()`, `InsecureChannelCredentials.create()`, `credentials.createInsecure()`). Loopback targets (`localhost`, `127.0.0.1`, `::1`, `[::1]`) are lowered to LOW severity by default or skipped via `rules.grpc.loopbackBehavior`.
+
+- **CWE:** `CWE-319`
+- **Severity:** `HIGH`
+- **Languages:** Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)
+- **Disable:** `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (family flag: `grpcRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/grpc-go.vulnerable.go`](../src/lib/rules/fixtures/grpc-go.vulnerable.go)):
+
+```go
+package grpcservice
+
+import "google.golang.org/grpc"
+
+func dialOrders() (*grpc.ClientConn, error) {
+	return grpc.Dial("orders.internal:50051", grpc.WithInsecure())
+}
+
+func newOrdersServer() *grpc.Server {
+	return grpc.NewServer()
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/grpc-go.safe.go`](../src/lib/rules/fixtures/grpc-go.safe.go)):
+
+```go
+package grpcservice
+
+import (
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+)
+
+func dialOrders(certFile string) (*grpc.ClientConn, error) {
+	creds, err := credentials.NewClientTLSFromFile(certFile, "")
+	if err != nil {
+		return nil, err
+	}
+	return grpc.NewClient("orders.internal:443", grpc.WithTransportCredentials(creds))
+}
+
+func newOrdersServer(certFile string, keyFile string, authInterceptor grpc.UnaryServerInterceptor) (*grpc.Server, error) {
+	creds, err := credentials.NewServerTLSFromFile(certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	return grpc.NewServer(
+		grpc.Creds(creds),
+		grpc.UnaryInterceptor(authInterceptor),
+	), nil
+... (truncated; see src/lib/rules/fixtures/grpc-go.safe.go)
+```
+
+### SEC_GRPC_SERVER_NO_TLS
+
+**gRPC Server Configured Without TLS Credentials**
+
+Flags gRPC servers binding plaintext listeners (`add_insecure_port`, `grpc.NewServer()` without `grpc.Creds`, `ServerBuilder.forPort` without `useTransportSecurity`/`TlsServerCredentials`, `ServerCredentials.createInsecure()`).
+
+- **CWE:** `CWE-319`
+- **Severity:** `HIGH`
+- **Languages:** Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)
+- **Disable:** `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (family flag: `grpcRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/grpc-java.vulnerable.java`](../src/lib/rules/fixtures/grpc-java.vulnerable.java)):
+
+```java
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.Server;
+import io.grpc.ServerBuilder;
+
+public class BillingGrpcConfig {
+  public ManagedChannel createChannel() {
+    return ManagedChannelBuilder.forAddress("billing.internal", 50051)
+        .usePlaintext()
+        .build();
+  }
+
+  public Server createServer() {
+    return ServerBuilder.forPort(9090)
+        .build();
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/grpc-java.safe.java`](../src/lib/rules/fixtures/grpc-java.safe.java)):
+
+```java
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.Server;
+import io.grpc.ServerBuilder;
+import io.grpc.ServerInterceptor;
+import java.io.File;
+
+public class BillingGrpcConfig {
+  public ManagedChannel createChannel() {
+    return ManagedChannelBuilder.forAddress("billing.internal", 443)
+        .useTransportSecurity()
+        .build();
+  }
+
+  public Server createServer(File certChain, File privateKey, ServerInterceptor authInterceptor) {
+    return ServerBuilder.forPort(443)
+        .useTransportSecurity(certChain, privateKey)
+        .intercept(authInterceptor)
+        .build();
+  }
+}
+```
+
+### SEC_GRPC_NO_AUTH_INTERCEPTOR
+
+**gRPC Server Missing Authentication Interceptor**
+
+Flags gRPC servers constructed without authentication interceptors (`interceptors=[...]` in Python, `UnaryInterceptor`/`ChainUnaryInterceptor` in Go, `.intercept(...)` in Java, or server interceptor / metadata authorization checks in Node.js).
+
+- **CWE:** `CWE-306`
+- **Severity:** `MEDIUM`
+- **Languages:** Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)
+- **Disable:** `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (family flag: `grpcRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/grpc-python.vulnerable.py`](../src/lib/rules/fixtures/grpc-python.vulnerable.py)):
+
+```python
+import grpc
+from concurrent import futures
+
+
+def create_client():
+    return grpc.insecure_channel("payments.internal:50051")
+
+
+def serve():
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
+    server.add_insecure_port("[::]:50051")
+    return server
+```
+
+**Safe example** ([`src/lib/rules/fixtures/grpc-python.safe.py`](../src/lib/rules/fixtures/grpc-python.safe.py)):
+
+```python
+import grpc
+from concurrent import futures
+
+
+class AuthInterceptor(grpc.ServerInterceptor):
+    def intercept_service(self, continuation, handler_call_details):
+        return continuation(handler_call_details)
+
+
+def create_client(ca_pem: bytes):
+    creds = grpc.ssl_channel_credentials(root_certificates=ca_pem)
+    return grpc.secure_channel("payments.internal:443", creds)
+
+
+def serve(private_key_pem: bytes, cert_chain_pem: bytes):
+    server_creds = grpc.ssl_server_credentials([(private_key_pem, cert_chain_pem)])
+    server = grpc.server(
+        futures.ThreadPoolExecutor(max_workers=4),
+        interceptors=[AuthInterceptor()],
+    )
+    server.add_secure_port("[::]:443", server_creds)
+    return server
+```
+
 ## Cryptography & Secrets
 
 ### SEC_CRYPTO_WEAK_HASH
@@ -1844,6 +2117,744 @@ SUPPORTED_ENV_VARS = [
 ]
 ```
 
+### SEC_MONITORING_NEW_RELIC_USER_KEY
+
+**New Relic User API Key Exposed**
+
+Detects privileged New Relic user keys (`NRAK-*`) while ignoring public `NRJS-*` browser license keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_NEW_RELIC_USER_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_SENTRY_AUTH_TOKEN
+
+**Sentry Auth Token Exposed**
+
+Detects Sentry org/user auth tokens (`sntrys_`, `sntryu_`, `SENTRY_AUTH_TOKEN`) while ignoring public Sentry DSNs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_SENTRY_AUTH_TOKEN"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_HONEYCOMB_API_KEY
+
+**Honeycomb API Key Exposed**
+
+Detects Honeycomb API/admin keys (`hcaik_`, `hcmik_`, `HONEYCOMB_API_KEY`, `x-honeycomb-team`).
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_HONEYCOMB_API_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_MAPBOX_SECRET_TOKEN
+
+**Mapbox Secret Access Token Exposed**
+
+Detects privileged Mapbox `sk.*` tokens while ignoring public browser `pk.*` tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_MAPBOX_SECRET_TOKEN"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_ALGOLIA_ADMIN_KEY
+
+**Algolia Admin API Key Exposed**
+
+Detects Algolia admin API keys while ignoring public search-only keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_ALGOLIA_ADMIN_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_MIXPANEL_SERVICE_SECRET
+
+**Mixpanel Service Account Secret Exposed**
+
+Detects Mixpanel service account and API secrets while ignoring public project tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_MIXPANEL_SERVICE_SECRET"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_LAUNCHDARKLY_SDK_KEY
+
+**LaunchDarkly Server SDK Key Exposed**
+
+Detects LaunchDarkly `sdk-*` server SDK keys while ignoring `mob-*` mobile/client IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_LAUNCHDARKLY_SDK_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_POSTHOG_PERSONAL_KEY
+
+**PostHog Personal API Key Exposed**
+
+Detects PostHog `phx_*` personal API keys while ignoring public `phc_*` project ingestion keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_POSTHOG_PERSONAL_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_AWS_PRESIGNED_URL
+
+**Committed AWS Pre-Signed Storage URL**
+
+Detects committed AWS S3 pre-signed URLs (`X-Amz-Signature` / `AWSAccessKeyId`), adjusting severity based on `X-Amz-Date` + `X-Amz-Expires` and masking signatures.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_AWS_PRESIGNED_URL"]` (family flag: `presignedUrlRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts`](../src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts)):
+
+```ts
+// Positive fixtures for AWS, GCP, and Azure pre-signed URLs & SAS tokens (#2995)
+
+export const AWS_LONG_LIVED_URL =
+  "https://my-bucket.s3.us-east-1.amazonaws.com/backups/db.sql?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLERUN000000/20261201/us-east-1/s3/aws4_request&X-Amz-Date=20261201T000000Z&X-Amz-Expires=2592000&X-Amz-SignedHeaders=host&X-Amz-Signature=9f8e7d6c5b4a39281726354433221100fedcba9876543210";
+
+export const GCP_NON_EXPIRING_OR_LONG_URL =
+  "https://storage.googleapis.com/private-assets/keys.tar.gz?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=svc@proj.iam.gserviceaccount.com/20261201/auto/storage/goog4_request&X-Goog-Date=20261201T000000Z&X-Goog-Expires=1209600&X-Goog-SignedHeaders=host&X-Goog-Signature=4a5b6c7d8e9f00112233445566778899aabbccddeeff00112233";
+
+export const AZURE_SAS_URL =
+  "https://contoso.blob.core.windows.net/exports/users.csv?sv=2022-11-02&ss=b&srt=co&sp=rwdlac&se=2030-01-01T00:00:00Z&st=2026-12-01T00:00:00Z&spr=https&sig=AzUrEsAsSiGnAtUrE987654321AbCdEfGhIjKlMnOpQr%3D";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/presigned-url-cloud.safe.ts`](../src/lib/rules/fixtures/presigned-url-cloud.safe.ts)):
+
+```ts
+// Negative fixtures: ordinary URLs with unrelated `sig` query params and placeholder URLs (#2995)
+
+export const WEBHOOK_CALLBACK_URL =
+  "https://example.com/webhooks/verify?event=invoice.paid&sig=deadbeefcafebabe12345678&ts=1735000000";
+
+export const CDN_ASSET_URL =
+  "https://cdn.example.org/images/logo.png?version=2026&sig=99aabbccddeeff001122";
+
+export const PLACEHOLDER_AWS_URL =
+  "https://bucket.s3.amazonaws.com/file.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=YOUR_SIGNATURE_PLACEHOLDER";
+```
+
+### SEC_GCP_SIGNED_URL
+
+**Committed Google Cloud Signed URL**
+
+Detects committed Google Cloud Storage signed URLs (`X-Goog-Signature` or `GoogleAccessId`), parsing expiry and masking cryptographic signatures.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_GCP_SIGNED_URL"]` (family flag: `presignedUrlRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts`](../src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts)):
+
+```ts
+// Positive fixtures for AWS, GCP, and Azure pre-signed URLs & SAS tokens (#2995)
+
+export const AWS_LONG_LIVED_URL =
+  "https://my-bucket.s3.us-east-1.amazonaws.com/backups/db.sql?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLERUN000000/20261201/us-east-1/s3/aws4_request&X-Amz-Date=20261201T000000Z&X-Amz-Expires=2592000&X-Amz-SignedHeaders=host&X-Amz-Signature=9f8e7d6c5b4a39281726354433221100fedcba9876543210";
+
+export const GCP_NON_EXPIRING_OR_LONG_URL =
+  "https://storage.googleapis.com/private-assets/keys.tar.gz?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=svc@proj.iam.gserviceaccount.com/20261201/auto/storage/goog4_request&X-Goog-Date=20261201T000000Z&X-Goog-Expires=1209600&X-Goog-SignedHeaders=host&X-Goog-Signature=4a5b6c7d8e9f00112233445566778899aabbccddeeff00112233";
+
+export const AZURE_SAS_URL =
+  "https://contoso.blob.core.windows.net/exports/users.csv?sv=2022-11-02&ss=b&srt=co&sp=rwdlac&se=2030-01-01T00:00:00Z&st=2026-12-01T00:00:00Z&spr=https&sig=AzUrEsAsSiGnAtUrE987654321AbCdEfGhIjKlMnOpQr%3D";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/presigned-url-cloud.safe.ts`](../src/lib/rules/fixtures/presigned-url-cloud.safe.ts)):
+
+```ts
+// Negative fixtures: ordinary URLs with unrelated `sig` query params and placeholder URLs (#2995)
+
+export const WEBHOOK_CALLBACK_URL =
+  "https://example.com/webhooks/verify?event=invoice.paid&sig=deadbeefcafebabe12345678&ts=1735000000";
+
+export const CDN_ASSET_URL =
+  "https://cdn.example.org/images/logo.png?version=2026&sig=99aabbccddeeff001122";
+
+export const PLACEHOLDER_AWS_URL =
+  "https://bucket.s3.amazonaws.com/file.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=YOUR_SIGNATURE_PLACEHOLDER";
+```
+
+### SEC_AZURE_SAS_TOKEN
+
+**Committed Azure Shared Access Signature (SAS)**
+
+Detects Azure SAS tokens (`sig=`, `sv=`, `se=`), avoiding false positives on unrelated `?sig=` query params and calibrating severity by `se=` expiration.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_AZURE_SAS_TOKEN"]` (family flag: `presignedUrlRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts`](../src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts)):
+
+```ts
+// Positive fixtures for AWS, GCP, and Azure pre-signed URLs & SAS tokens (#2995)
+
+export const AWS_LONG_LIVED_URL =
+  "https://my-bucket.s3.us-east-1.amazonaws.com/backups/db.sql?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLERUN000000/20261201/us-east-1/s3/aws4_request&X-Amz-Date=20261201T000000Z&X-Amz-Expires=2592000&X-Amz-SignedHeaders=host&X-Amz-Signature=9f8e7d6c5b4a39281726354433221100fedcba9876543210";
+
+export const GCP_NON_EXPIRING_OR_LONG_URL =
+  "https://storage.googleapis.com/private-assets/keys.tar.gz?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=svc@proj.iam.gserviceaccount.com/20261201/auto/storage/goog4_request&X-Goog-Date=20261201T000000Z&X-Goog-Expires=1209600&X-Goog-SignedHeaders=host&X-Goog-Signature=4a5b6c7d8e9f00112233445566778899aabbccddeeff00112233";
+
+export const AZURE_SAS_URL =
+  "https://contoso.blob.core.windows.net/exports/users.csv?sv=2022-11-02&ss=b&srt=co&sp=rwdlac&se=2030-01-01T00:00:00Z&st=2026-12-01T00:00:00Z&spr=https&sig=AzUrEsAsSiGnAtUrE987654321AbCdEfGhIjKlMnOpQr%3D";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/presigned-url-cloud.safe.ts`](../src/lib/rules/fixtures/presigned-url-cloud.safe.ts)):
+
+```ts
+// Negative fixtures: ordinary URLs with unrelated `sig` query params and placeholder URLs (#2995)
+
+export const WEBHOOK_CALLBACK_URL =
+  "https://example.com/webhooks/verify?event=invoice.paid&sig=deadbeefcafebabe12345678&ts=1735000000";
+
+export const CDN_ASSET_URL =
+  "https://cdn.example.org/images/logo.png?version=2026&sig=99aabbccddeeff001122";
+
+export const PLACEHOLDER_AWS_URL =
+  "https://bucket.s3.amazonaws.com/file.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=YOUR_SIGNATURE_PLACEHOLDER";
+```
+
+### SEC_SOURCEMAP_SOURCES_CONTENT_SECRET
+
+**Secret Embedded in Source Map sourcesContent**
+
+Detects secrets embedded inside `sourcesContent` of committed `.map` files in build output and reports the original source file path.
+
+- **CWE:** `CWE-312`
+- **Severity:** `HIGH`
+- **Languages:** Source Maps (*.map)
+- **Disable:** `disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_SECRET"]` (family flag: `sourceMapRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/config/payments.ts"],
+  "sourcesContent": ["export const SECRET = 'Bearer prod-token-abc1234567890';"]
+}
+```
+
+**Safe example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/index.ts"],
+  "mappings": "AAAA"
+}
+```
+
+### SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE
+
+**Source Code Embedded in Committed Source Map**
+
+Low-severity notice when committed `.map` build files embed `sourcesContent` containing original source code and comments.
+
+- **CWE:** `CWE-540`
+- **Severity:** `LOW`
+- **Languages:** Source Maps (*.map)
+- **Disable:** `disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE"]` (family flag: `sourceMapRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/index.ts"],
+  "sourcesContent": ["export const ok = true;"]
+}
+```
+
+**Safe example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/index.ts"],
+  "mappings": "AAAA"
+}
+```
+
+### SEC_SOURCEMAP_NO_SOURCES_CONTENT
+
+**Committed Source Map Without sourcesContent**
+
+Low-severity notice when committed `.map` files exist without `sourcesContent`.
+
+- **CWE:** `CWE-540`
+- **Severity:** `LOW`
+- **Languages:** Source Maps (*.map)
+- **Disable:** `disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]` (family flag: `sourceMapRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/index.ts"],
+  "mappings": "AAAA"
+}
+```
+
+**Safe example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```text
+# Exclude build source maps from Git
+*.map
+dist/
+```
+
+### SEC_IDE_CONFIG_SECRET
+
+**Hardcoded Credential in IDE Launch or Run Configuration**
+
+Detects hardcoded secrets inside `env`, `envFile`, and argument values of `.vscode/launch.json` (with JSONC comment support), `.vscode/settings.json`, and `.idea` run configuration XML files, reporting the configuration name.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)
+- **Disable:** `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (family flag: `ideConfigRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/ide-config-rules.test.ts`](../src/lib/rules/ide-config-rules.test.ts)):
+
+```json
+{
+  "configurations": [
+    {
+      "name": "Launch API",
+      "env": { "API_SIGNING_SECRET": "Bearer prod-session-secret-token-9f8e7d6c" }
+    }
+  ]
+}
+```
+
+**Safe example** ([`src/lib/rules/ide-config-rules.test.ts`](../src/lib/rules/ide-config-rules.test.ts)):
+
+```json
+{
+  "configurations": [
+    {
+      "name": "Launch API",
+      "envFile": "${workspaceFolder}/.env.local"
+    }
+  ]
+}
+```
+
+### SEC_LOG_SECRET_EXPOSURE
+
+**Secret, Header, Cookie, or Connection String Exposed in Committed Log**
+
+Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (sampling oversized logs with a skipped notice) for tokens, Authorization headers, cookies, and database connection strings, recommending `.gitignore` exclusions.
+
+- **CWE:** `CWE-532`
+- **Severity:** `HIGH`
+- **Languages:** Log & Debug Output (*.log, npm-debug.log, yarn-error.log)
+- **Disable:** `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (family flag: `logFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/log-file-rules.test.ts`](../src/lib/rules/log-file-rules.test.ts)):
+
+```text
+Authorization: Bearer super_secret_prod_bearer_token_987654321
+```
+
+**Safe example** ([`src/lib/rules/log-file-rules.test.ts`](../src/lib/rules/log-file-rules.test.ts)):
+
+```text
+[2026-12-20T10:00:00Z] INFO Healthcheck passed
+Authorization: Bearer [REDACTED]
+```
+
+### SEC_WEBSERVER_OUTDATED_TLS
+
+**Web Server Outdated TLS Protocol**
+
+Detects SSLv2, SSLv3, TLSv1, or TLSv1.1 enabled in `ssl_protocols` (nginx) or `SSLProtocol` (Apache).
+
+- **CWE:** `CWE-326`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_WEAK_CIPHERS
+
+**Web Server Weak TLS Cipher List**
+
+Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_ciphers` (nginx) or `SSLCipherSuite` (Apache).
+
+- **CWE:** `CWE-327`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_WEAK_CIPHERS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
 ## Error Handling & Debug Exposure
 
 ### SEC_ERROR_STACK_EXPOSURE
@@ -2126,6 +3137,69 @@ def get_data():
 @app.route("/api/process", methods=["POST"])
 def process_data():
 ... (truncated; see src/lib/rules/fixtures/error-exposure-flask.safe.py)
+```
+
+### SEC_WEBSERVER_VERSION_DISCLOSURE
+
+**Web Server Version Disclosure**
+
+Flags `server_tokens on;` or missing `server_tokens off;` in nginx and non-`Prod` `ServerTokens` / active `ServerSignature` in Apache.
+
+- **CWE:** `CWE-200`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
 ## Dangerous Language Patterns
@@ -3601,6 +4675,197 @@ services:
     privileged: false
     cap_add:
       - NET_BIND_SERVICE
+```
+
+### SEC_WEBSERVER_DIR_LISTING
+
+**Web Server Directory Listing Enabled**
+
+Detects directory listing enabled via `autoindex on;` (nginx) or `Options +Indexes` / `All` (Apache) in configs and included files.
+
+- **CWE:** `CWE-548`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_MISSING_HEADERS
+
+**Web Server Missing Security Response Headers**
+
+Flags nginx `server` and Apache `&lt;VirtualHost&gt;` configs missing `X-Content-Type-Options`, `X-Frame-Options`, or `Strict-Transport-Security`.
+
+- **CWE:** `CWE-693`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_MISSING_HEADERS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER
+
+**Proxy Forwarding Client IP Headers Without Trusted-Proxy Limit**
+
+Flags client IP forwarding (`proxy_set_header X-Forwarded-For` / `real_ip_header` without `set_real_ip_from` CIDR restriction in nginx; `RemoteIPHeader` / forwarded `RequestHeader` without `RemoteIPTrustedProxy` in Apache).
+
+- **CWE:** `CWE-348`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
 ## GitHub Actions Workflows

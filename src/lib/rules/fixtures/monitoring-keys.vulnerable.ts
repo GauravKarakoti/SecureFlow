@@ -1,0 +1,9 @@
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};

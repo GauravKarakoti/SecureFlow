@@ -45,6 +45,13 @@ import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules"
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
+import { runMonitoringAdminKeyRules } from "@/lib/rules/monitoring-key-rules";
+import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
+import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
+import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
+import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
+import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { buildLanguageSecurityHintsSection } from "./language-hints";
@@ -150,11 +157,13 @@ import {
   markScanModelUnavailable,
   getUnavailableScanModels,
   resetUnavailableScanModels,
+  DEFAULT_DIFF_MAX_CHARS,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
   DEFAULT_SCAN_CHUNK_CONCURRENCY,
   MAX_SCAN_CHUNK_CONCURRENCY,
+  resolveDiffMaxChars,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
   resolveDiffChunkMaxTokens,
@@ -185,11 +194,13 @@ export {
   markScanModelUnavailable,
   getUnavailableScanModels,
   resetUnavailableScanModels,
+  DEFAULT_DIFF_MAX_CHARS,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
   DEFAULT_SCAN_CHUNK_CONCURRENCY,
   MAX_SCAN_CHUNK_CONCURRENCY,
+  resolveDiffMaxChars,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
   resolveDiffChunkMaxTokens,
@@ -601,6 +612,8 @@ export class ArmorIQScanner {
       deterministicOnly?: boolean;
       maxChunkChars?: number;
       maxChunkTokens?: number;
+      maxDiffChars?: number;
+      maxDiffSize?: number;
       concurrency?: number;
       model?: string;
       fallbackModels?: readonly string[];
@@ -641,8 +654,12 @@ export class ArmorIQScanner {
     const analyzedFiles: string[] = [];
     const detectedFileMap = new Map<string, { language: string; framework?: string }>();
     const ABSOLUTE_MAX_FILE_SIZE = resolveDiffFileMaxChars();
-    const MAX_COMBINED_LENGTH = timeoutOptions?.maxChunkChars ?? resolveDiffChunkMaxChars();
-    const MAX_CHUNK_TOKENS = timeoutOptions?.maxChunkTokens ?? resolveDiffChunkMaxTokens();
+    const MAX_TOTAL_DIFF_CHARS = resolveDiffMaxChars(
+      timeoutOptions?.maxDiffChars ?? timeoutOptions?.maxDiffSize,
+    );
+    const MAX_COMBINED_LENGTH = resolveDiffChunkMaxChars(timeoutOptions?.maxChunkChars);
+    const MAX_CHUNK_TOKENS = resolveDiffChunkMaxTokens(timeoutOptions?.maxChunkTokens);
+    let cumulativeDiffChars = 0;
     const chunkConcurrency = resolveScanChunkConcurrency(timeoutOptions?.concurrency);
     const rateLimitBudget = timeoutOptions?.rateLimitBudget ?? sharedLlmRateLimitBudget;
     const deadlineAt = scanStartedAt + effectiveTotalScanMs;
@@ -717,6 +734,26 @@ export class ArmorIQScanner {
         addSkippedFile(sn.filename, sn.reason);
       }
       logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
+    }
+
+    // Source maps are frequently single-line JSON and live in build directories, so
+    // inspect raw `files` prior to long-line filtering (#2996).
+    const sourceMapInspection = inspectSourceMaps(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    for (const sm of sourceMapInspection.skippedMaps) {
+      addSkippedFile(sm.filename, sm.notice);
+      logger.warn(`[Scanner] ${sm.notice}`);
+    }
+    
+    const logInspection = inspectLogFiles(safeFiles, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    for (const sl of logInspection.skippedLogs) {
+      addSkippedFile(sl.filename, sl.notice);
+      logger.warn(`[Scanner] ${sl.notice}`);
     }
 
     const guardedRuleSuite = await runDeterministicRulesWithGuard(
@@ -825,6 +862,42 @@ export class ArmorIQScanner {
               customPlaceholders: combinedPlaceholders,
             }),
         },
+        {
+          ruleName: "monitoring-key-rules",
+          run: () =>
+            runMonitoringAdminKeyRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "presigned-url-rules",
+          run: () =>
+            runPresignedUrlSecurityRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "ide-config-rules",
+          run: () =>
+            inspectIdeConfigs(files, { repositoryId, customPlaceholders: combinedPlaceholders })
+              .findings,
+        },
+        {
+          ruleName: "log-file-rules",
+          run: () =>
+            inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
+              .findings,
+        },
+        {
+          ruleName: "webserver-rules",
+          run: () => runWebServerConfigRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "grpc-rules",
+          run: () => runGrpcSecurityRules(files, { repositoryId }),
+        },
       ],
       { budgetMs: effectiveRuleTimeoutMs },
     );
@@ -862,6 +935,8 @@ export class ArmorIQScanner {
       ...deterministicFindings,
       ...guardedRuleSuite.findings,
       ...notebookInspection.findings,
+      ...sourceMapInspection.findings,
+      ...logInspection.findings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -932,6 +1007,19 @@ export class ArmorIQScanner {
         skippedFiles.push({ filename: file.filename, reason: "oversized" });
         continue;
       }
+
+      if (
+        addedLines.length > MAX_TOTAL_DIFF_CHARS ||
+        (cumulativeDiffChars > 0 && cumulativeDiffChars + addedLines.length > MAX_TOTAL_DIFF_CHARS)
+      ) {
+        console.warn(
+          `Skipping ${file.filename}: PR diff exceeds max diff limit of ${MAX_TOTAL_DIFF_CHARS} characters.`,
+        );
+        addSkippedFile(file.filename, "max_diff_exceeded");
+        continue;
+      }
+
+      cumulativeDiffChars += addedLines.length;
 
       let fileContext = "";
       const lowerFile = file.filename.toLowerCase();
@@ -1695,6 +1783,39 @@ export {
   FRONTEND_SECURITY_RULE_IDS,
 } from "@/lib/rules/frontend-security-rules";
 export { runAiPlatformKeyRules, AI_PLATFORM_KEY_RULE_IDS } from "@/lib/rules/ai-platform-key-rules";
+export { runWebServerConfigRules, WEBSERVER_RULE_IDS } from "@/lib/rules/webserver-rules";
+export {
+  runGrpcSecurityRules,
+  GRPC_RULE_IDS,
+  isLoopbackTarget,
+  isTargetAllowlisted,
+} from "@/lib/rules/grpc-rules";
+export {
+  inspectLogFiles,
+  runLogFileSecurityRules,
+  isLogOrDebugFile,
+  LOG_FILE_RULE_IDS,
+} from "@/lib/rules/log-file-rules";
+export {
+  inspectIdeConfigs,
+  runIdeConfigSecurityRules,
+  classifyIdeConfigFile,
+  IDE_CONFIG_RULE_IDS,
+} from "@/lib/rules/ide-config-rules";
+export {
+  inspectSourceMaps,
+  runSourceMapSecurityRules,
+  isSourceMapFile,
+  SOURCEMAP_RULE_IDS,
+} from "@/lib/rules/sourcemap-rules";
+export {
+  runPresignedUrlSecurityRules,
+  PRESIGNED_URL_RULE_IDS,
+} from "@/lib/rules/presigned-url-rules";
+export {
+  runMonitoringAdminKeyRules,
+  MONITORING_KEY_RULE_IDS,
+} from "@/lib/rules/monitoring-key-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

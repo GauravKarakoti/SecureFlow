@@ -24,6 +24,10 @@ vi.mock("@/lib/client-ip", () => ({
   getClientIp: () => "127.0.0.1",
 }));
 
+vi.mock("@/lib/prisma", () => ({
+  default: { $queryRaw: vi.fn().mockResolvedValue([{ "?column?": 1 }]) },
+}));
+
 import rawMiddleware from "./proxy";
 import { GET as healthGet } from "@/app/api/health/route";
 import { buildAuthCookieConfigFromEnv } from "@/lib/security/auth-cookies";

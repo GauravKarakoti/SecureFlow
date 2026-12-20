@@ -24,6 +24,13 @@ import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
 import { runAiPlatformKeyRules } from "./ai-platform-key-rules";
+import { runMonitoringAdminKeyRules } from "./monitoring-key-rules";
+import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
+import { runSourceMapSecurityRules } from "./sourcemap-rules";
+import { runIdeConfigSecurityRules } from "./ide-config-rules";
+import { runLogFileSecurityRules } from "./log-file-rules";
+import { runWebServerConfigRules } from "./webserver-rules";
+import { runGrpcSecurityRules } from "./grpc-rules";
 
 const ADVERSARIAL_PAYLOADS: string[] = [
   // Repeated zeros inside Uint8Array (triggers unfixed weak-crypto-rules nested quantifier)
@@ -155,6 +162,45 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "ai-platform-key-rules",
       filenames: ["scripts/infer.py", "src/ai.ts"],
       run: (files) => runAiPlatformKeyRules(files),
+    },
+    {
+      name: "monitoring-key-rules",
+      filenames: ["src/telemetry.ts", "config/analytics.ts"],
+      run: (files) => runMonitoringAdminKeyRules(files),
+    },
+    {
+      name: "presigned-url-rules",
+      filenames: ["src/storage.ts", "config/urls.json"],
+      run: (files) => runPresignedUrlSecurityRules(files),
+    },
+    {
+      name: "sourcemap-rules",
+      filenames: ["dist/app.js.map"],
+      run: (files) => runSourceMapSecurityRules(files),
+    },
+    {
+      name: "ide-config-rules",
+      filenames: [
+        ".vscode/launch.json",
+        ".vscode/settings.json",
+        ".idea/runConfigurations/Api.xml",
+      ],
+      run: (files) => runIdeConfigSecurityRules(files),
+    },
+    {
+      name: "log-file-rules",
+      filenames: ["npm-debug.log", "yarn-error.log", "logs/app.log"],
+      run: (files) => runLogFileSecurityRules(files),
+    },
+    {
+      name: "webserver-rules",
+      filenames: ["deploy/nginx/nginx.conf", "deploy/apache/httpd.conf"],
+      run: (files) => runWebServerConfigRules(files),
+    },
+    {
+      name: "grpc-rules",
+      filenames: ["src/client.ts", "client.py", "client.go", "Client.java"],
+      run: (files) => runGrpcSecurityRules(files),
     },
     {
       name: "dependency-cve-rules",

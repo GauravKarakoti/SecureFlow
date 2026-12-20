@@ -62,6 +62,7 @@ const STATUS_BADGE: Record<TriageStatus, string> = {
   RESOLVED: "bg-green-500/10 text-green-400 border-green-500/20",
   FALSE_POSITIVE: "bg-zinc-500/10 text-zinc-300 border-zinc-500/20",
   IGNORED: "bg-zinc-500/10 text-zinc-300 border-zinc-500/20",
+  PENDING_APPROVAL: "bg-amber-500/15 text-amber-300 border-amber-500/40",
 };
 
 const EXPIRY_OPTIONS = [
@@ -93,6 +94,7 @@ function isBulkProps(props: FindingTriageControlsProps): props is BulkFindingTri
 }
 
 function statusLabel(status: TriageStatus): string {
+  if (status === "PENDING_APPROVAL") return "Pending approval";
   return STATUS_OPTIONS.find((option) => option.value === status)?.label ?? status;
 }
 
