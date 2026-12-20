@@ -448,6 +448,12 @@ model Finding {
   @@index([severity, createdAt(sort: Desc), id(sort: Desc)])
   @@index([scanResultId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([scanResultId, severity, createdAt(sort: Desc), id(sort: Desc)])
+  // Dashboard pull request, type, tab/source, severity & date filter composite indexes (#2495)
+  @@index([scanResultId, type, createdAt(sort: Desc)])
+  @@index([type, severity, createdAt(sort: Desc)])
+  @@index([tag, severity, createdAt(sort: Desc)])
+  @@index([source, severity, createdAt(sort: Desc)])
+  @@index([fileLocation, createdAt(sort: Desc)])
 }
 
 model FindingNote {
@@ -630,6 +636,11 @@ model AuditLog {
   @@index([userId, action, timestamp(sort: Desc), id(sort: Desc)])
   @@index([userId, decision, timestamp(sort: Desc), id(sort: Desc)])
   @@index([userId, actor, timestamp(sort: Desc), id(sort: Desc)])
+  // Dashboard Audit Log global time/filter & multi-predicate composite indexes (#2495)
+  @@index([timestamp(sort: Desc), id(sort: Desc)])
+  @@index([decision, timestamp(sort: Desc)])
+  @@index([actor, timestamp(sort: Desc)])
+  @@index([userId, action, decision, timestamp(sort: Desc)])
 }
 
 model SavedView {
