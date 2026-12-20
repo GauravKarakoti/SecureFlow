@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -128,6 +129,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveSourceMapRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1062,10 +1064,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1231,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {
@@ -1617,6 +1619,36 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = nbf;
     } else {
       allFindings.push(nbf);
+    }
+  }
+
+  // Ensure deterministic source map (sourcesContent) inspection is present (#2996)
+  const sourceMapOptions = resolveSourceMapRuleOptions(repositoryGateConfig);
+  const sourceMapInspection = inspectSourceMaps(fileChanges, {
+    repositoryId,
+    enabled: sourceMapOptions.enabled,
+    disabledRules: sourceMapOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const sm of sourceMapInspection.skippedMaps) {
+    allSkippedFiles.push({ filename: sm.filename, reason: sm.notice });
+    logger.warn(`[ScanEngine] ${sm.notice}`);
+  }
+  for (const smf of sourceMapInspection.findings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === smf.fileLocation && f.lineStart === smf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === smf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === smf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        smf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = smf;
+    } else {
+      allFindings.push(smf);
     }
   }
 

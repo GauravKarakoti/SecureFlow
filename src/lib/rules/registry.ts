@@ -21,6 +21,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runSourceMapSecurityRules } from "./sourcemap-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -244,6 +245,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "workflow-rules.ts",
     run: (files, ctx) =>
       runWorkflowSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "sourcemap-rules",
+    name: "Source Map Inspection Rules",
+    moduleFile: "sourcemap-rules.ts",
+    run: (files, ctx) =>
+      runSourceMapSecurityRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

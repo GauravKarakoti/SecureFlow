@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { buildLanguageSecurityHintsSection } from "./language-hints";
@@ -680,7 +681,7 @@ export class ArmorIQScanner {
         const sevLabel = policy.severity ? ` (Effective Severity: ${policy.severity})` : "";
         policyInstructions += `- Rule ${index + 1} [${label}]${sevLabel}: ${policy.description}\n`;
       });
-        } else {
+    } else {
       policyInstructions += `\n\nCRITICAL: DO NOT focus on or flag general vulnerabilities like SQL injection, XSS, or logic flaws. ONLY FOCUS ON THE DEFAULT SECRET-RELATED ISSUES ABOVE.`;
     }
 
@@ -716,6 +717,17 @@ export class ArmorIQScanner {
         addSkippedFile(sn.filename, sn.reason);
       }
       logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
+    }
+
+    // Source maps are frequently single-line JSON and live in build directories, so
+    // inspect raw `files` prior to long-line filtering (#2996).
+    const sourceMapInspection = inspectSourceMaps(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    for (const sm of sourceMapInspection.skippedMaps) {
+      addSkippedFile(sm.filename, sm.notice);
+      logger.warn(`[Scanner] ${sm.notice}`);
     }
 
     const guardedRuleSuite = await runDeterministicRulesWithGuard(
@@ -853,6 +865,7 @@ export class ArmorIQScanner {
       ...deterministicFindings,
       ...guardedRuleSuite.findings,
       ...notebookInspection.findings,
+      ...sourceMapInspection.findings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -1685,6 +1698,12 @@ export {
   mergeFrontendSecurityWithFindings,
   FRONTEND_SECURITY_RULE_IDS,
 } from "@/lib/rules/frontend-security-rules";
+export {
+  inspectSourceMaps,
+  runSourceMapSecurityRules,
+  isSourceMapFile,
+  SOURCEMAP_RULE_IDS,
+} from "@/lib/rules/sourcemap-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,
