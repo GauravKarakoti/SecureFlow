@@ -55,6 +55,7 @@ import {
   type CursorPaginationPlan,
   type CursorPayload,
 } from "./cursor-filter";
+import { getSecretTypeDefinition, isValidSecretType } from "@/lib/analytics/secret-catalog";
 
 /**
  * Triage states a finding can be filtered by, and the ones that hide it from
@@ -125,6 +126,7 @@ export interface FindingsQuery {
   source?: string | null;
   pathPrefix?: string | null;
   path?: string | null;
+  secretType?: string | null;
 }
 
 export type AssigneeFilter = "me" | "unassigned" | null;
@@ -161,6 +163,7 @@ export interface NormalizedFindingsQuery {
   tag: string | null;
   source: string | null;
   pathPrefix: string | null;
+  secretType?: string | null;
 }
 
 /** Longest search string worth sending to Postgres as an ILIKE pattern. */
@@ -478,13 +481,14 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
   if (query.limit !== undefined) {
     result.limit = query.limit !== null ? clampCursorLimit(query.limit, DEFAULT_PAGE_SIZE) : null;
   }
+  if (typeof query.secretType === "string" && isValidSecretType(query.secretType)) {
+    result.secretType = query.secretType.trim().toLowerCase();
+  }
 
   return result;
 }
 
-export function planFindingsCursorPagination(
-  query: FindingsQuery = {},
-): CursorPaginationPlan {
+export function planFindingsCursorPagination(query: FindingsQuery = {}): CursorPaginationPlan {
   return buildCursorPaginationPlan(normalizeFindingsQuery(query));
 }
 
@@ -830,6 +834,22 @@ export function buildFindingsWhere(
     andClauses.push(categoryClause);
   }
 
+  if (query.secretType) {
+    const secretDef = getSecretTypeDefinition(query.secretType);
+    if (secretDef) {
+      where.type = "SECRET";
+      const matchOr: Record<string, unknown>[] = [];
+      for (const term of secretDef.matchTerms) {
+        matchOr.push({ explanation: { contains: term, mode: "insensitive" } });
+        matchOr.push({ tag: { contains: term, mode: "insensitive" } });
+        matchOr.push({ complianceTags: { has: term } });
+      }
+      if (matchOr.length > 0) {
+        andClauses.push({ OR: matchOr });
+      }
+    }
+  }
+
   if (query.pathPrefix) {
     const prefix = query.pathPrefix.trim();
     if (prefix === "(root)" || prefix === "root" || prefix === "/") {
@@ -901,7 +921,8 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
     query.tab !== null ||
     query.tag !== null ||
     query.source !== null ||
-    query.pathPrefix !== null
+    query.pathPrefix !== null ||
+    Boolean(query.secretType)
   );
 }
 
@@ -926,6 +947,7 @@ export function toSearchParams(query: NormalizedFindingsQuery): string {
   if (query.tag) params.set("tag", query.tag);
   if (query.source) params.set("source", query.source);
   if (query.pathPrefix) params.set("path", query.pathPrefix);
+  if (query.secretType) params.set("secretType", query.secretType);
   for (const severity of query.severity) params.append("severity", severity);
   for (const confidence of query.confidence) params.append("confidence", confidence);
   for (const type of query.type) params.append("type", type);
@@ -974,6 +996,7 @@ export function fromSearchParams(
     tag: single(params.tag),
     source: single(params.source),
     pathPrefix: single(params.path) ?? single(params.pathPrefix),
+    ...(single(params.secretType) ? { secretType: single(params.secretType) } : {}),
   });
 }
 
@@ -992,8 +1015,4 @@ export {
   decodeFilterBoundCursor,
   encodeFilterBoundCursor,
 };
-export type {
-  CursorDecodeResult,
-  CursorPaginationPlan,
-  CursorPayload,
-};
+export type { CursorDecodeResult, CursorPaginationPlan, CursorPayload };
