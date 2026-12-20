@@ -881,7 +881,7 @@ export default function SettingsClient({
   };
 
   return (
-    <div className="space-y-8 w-full animate-in fade-in duration-700 max-w-4xl">
+    <div className="space-y-8 w-full animate-in fade-in duration-700 max-w-4xl mx-auto">
       <div>
         <span className="text-sm font-medium uppercase tracking-widest text-primary">
           {t("eyebrow")}

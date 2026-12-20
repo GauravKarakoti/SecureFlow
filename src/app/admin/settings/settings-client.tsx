@@ -153,7 +153,7 @@ export default function InstallationSettingsClient({
   };
 
   return (
-    <div className="space-y-8 max-w-5xl">
+    <div className="space-y-8 max-w-5xl mx-auto">
       <div>
         <span className="text-sm font-medium uppercase tracking-widest text-primary">
           Governance &amp; Baseline Controls
