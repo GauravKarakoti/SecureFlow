@@ -40,6 +40,7 @@ export type RuleFamilyKey =
   | "sensitiveFile"
   | "dependency"
   | "workflow"
+  | "aiPlatformKeys"
   | "monitoringKeys"
   | "presignedUrls"
   | "sourceMaps"
@@ -306,6 +307,21 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_UNPINNED_ACTION",
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
+    ],
+  },
+  aiPlatformKeys: {
+    family: "aiPlatformKeys",
+    canonicalKey: "aiPlatformKeys",
+    keyAliases: ["aiPlatformKeys", "aiKeys", "aiSecrets", "aiPlatformKeyRules"],
+    topLevelFlag: "aiPlatformKeyRulesEnabled",
+    disableAliases: ["aiPlatformKeys", "ai-platform-keys", "aiKeys", "aiPlatformKeyRules"],
+    ruleIds: [
+      "SEC_AI_HUGGINGFACE_TOKEN",
+      "SEC_AI_COHERE_KEY",
+      "SEC_AI_REPLICATE_TOKEN",
+      "SEC_AI_MISTRAL_KEY",
+      "SEC_AI_PERPLEXITY_KEY",
+      "SEC_AI_ELEVENLABS_KEY",
     ],
   },
   monitoringKeys: {

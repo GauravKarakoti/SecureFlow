@@ -120,7 +120,30 @@ const RULES: readonly MaskRule[] = [
   { id: "gitlab-pipeline-token", pattern: /glcbt-[a-zA-Z0-9\-_]{20,}/g },
   { id: "gitlab-deploy-token", pattern: /gldt-[a-zA-Z0-9\-_]{20,}/g },
   { id: "hashicorp-vault-token", pattern: /(?:hvs\.[a-zA-Z0-9_-]{24,}|s\.[a-zA-Z0-9_-]{24,})/g },
-  { id: "huggingface-token", pattern: /hf_[a-zA-Z0-9]{34,}/g },
+  { id: "huggingface-token", pattern: /hf_[a-zA-Z0-9]{24,}/g },
+  { id: "replicate-token", pattern: /\br8_[A-Za-z0-9]{20,}\b/g },
+  { id: "perplexity-api-key", pattern: /\bpplx-[A-Za-z0-9]{20,}\b/g },
+  {
+    id: "elevenlabs-api-key",
+    pattern:
+      /(?:((?:ELEVENLABS_API_KEY|ELEVEN_API_KEY|xi-api-key)["']?\s*[:=]\s*["']?)([A-Za-z0-9_-]{20,})(["']?)|\b(sk_[a-f0-9]{40,})\b)/gi,
+    replace: (match, prefix?: string, val?: string, suffix?: string, bareSk?: string) =>
+      bareSk ? REDACTION_PLACEHOLDER : `${prefix ?? ""}${REDACTION_PLACEHOLDER}${suffix ?? ""}`,
+  },
+  {
+    id: "cohere-api-key",
+    pattern:
+      /((?:COHERE_API_KEY|CO_API_KEY|cohereApiKey)["']?\s*[:=]\s*["']?|cohere\.(?:Client|ClientV2)\(\s*(?:api_key\s*=\s*)?["'])([A-Za-z0-9_-]{20,})(["']?)/gi,
+    replace: (_m, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim()) ? _m : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "mistral-api-key",
+    pattern:
+      /((?:MISTRAL_API_KEY|mistralApiKey)["']?\s*[:=]\s*["']?|Mistral(?:Client)?\(\s*(?:api_key\s*=\s*)?["'])([A-Za-z0-9_-]{20,})(["']?)/gi,
+    replace: (_m, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim()) ? _m : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   {
     id: "discord-bot-token",
     pattern:

@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
 import { runMonitoringAdminKeyRules } from "@/lib/rules/monitoring-key-rules";
 import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
@@ -135,6 +136,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveAiPlatformKeyRuleOptions,
   resolveMonitoringKeyRuleOptions,
   resolvePresignedUrlRuleOptions,
   resolveSourceMapRuleOptions,
@@ -1911,36 +1913,10 @@ export async function processScanJob(
       );
       if (!isDeterministic) allFindings[existingIndex] = fef;
     } else {
-      allFindings.push(fef);
+        allFindings.push(fef);
     }
   }
 
-  // Ensure deterministic monitoring/analytics admin key rules are present (#2994)
-  const monitoringKeyOptions = resolveMonitoringKeyRuleOptions(repositoryGateConfig);
-  const monitoringKeyFindings = runMonitoringAdminKeyRules(fileChanges, {
-    repositoryId,
-    enabled: monitoringKeyOptions.enabled,
-    disabledRules: monitoringKeyOptions.disabledRules,
-    customPlaceholders,
-  });
-  for (const mkf of monitoringKeyFindings) {
-    const existingIndex = allFindings.findIndex(
-      (f) =>
-        (f.fileLocation === mkf.fileLocation && f.lineStart === mkf.lineStart) ||
-        (f.dynamicFingerprint && f.dynamicFingerprint === mkf.dynamicFingerprint) ||
-        (f.fingerprint && f.fingerprint === mkf.fingerprint),
-    );
-    if (existingIndex >= 0) {
-      const existing = allFindings[existingIndex];
-      const isDeterministic = existing.matchedSignatures?.some((s) =>
-        mkf.matchedSignatures?.includes(s),
-      );
-      if (!isDeterministic) allFindings[existingIndex] = mkf;
-    } else {
-      allFindings.push(mkf);
-    }
-  }
-  
   const mergeDeterministicFindings = (incoming: typeof allFindings) => {
     for (const candidate of incoming) {
       const existingIndex = allFindings.findIndex(
@@ -1960,6 +1936,26 @@ export async function processScanJob(
       }
     }
   };
+
+  // Ensure deterministic AI platform API key rules are present (#2993)
+  const aiKeyOptions = resolveAiPlatformKeyRuleOptions(repositoryGateConfig);
+  const aiKeyFindings = runAiPlatformKeyRules(fileChanges, {
+    repositoryId,
+    enabled: aiKeyOptions.enabled,
+    disabledRules: aiKeyOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(aiKeyFindings);
+
+  // Ensure deterministic monitoring/analytics admin key rules are present (#2994)
+  const monitoringKeyOptions = resolveMonitoringKeyRuleOptions(repositoryGateConfig);
+  const monitoringKeyFindings = runMonitoringAdminKeyRules(fileChanges, {
+    repositoryId,
+    enabled: monitoringKeyOptions.enabled,
+    disabledRules: monitoringKeyOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(monitoringKeyFindings);
 
   // Ensure deterministic pre-signed storage URL & SAS rules are present (#2995)
   const presignedOptions = resolvePresignedUrlRuleOptions(repositoryGateConfig);

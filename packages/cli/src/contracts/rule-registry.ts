@@ -1402,6 +1402,73 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── AI Platform API Key Rules (`src/lib/rules/ai-platform-key-rules.ts`) ────
+  {
+    id: "SEC_AI_HUGGINGFACE_TOKEN",
+    name: "Hugging Face User Access Token Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_HUGGINGFACE_TOKEN"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Hugging Face user access tokens (`hf_*` and `HF_TOKEN`/`HUGGINGFACEHUB_API_TOKEN`) with spend risk notes.",
+  },
+  {
+    id: "SEC_AI_COHERE_KEY",
+    name: "Cohere API Key Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_COHERE_KEY"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Cohere API keys (`COHERE_API_KEY`, `CO_API_KEY`, `cohere.Client`) with billing/spend risk remediation.",
+  },
+  {
+    id: "SEC_AI_REPLICATE_TOKEN",
+    name: "Replicate API Token Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_REPLICATE_TOKEN"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Replicate API tokens (`r8_*` and `REPLICATE_API_TOKEN`) with GPU spend risk warnings.",
+  },
+  {
+    id: "SEC_AI_MISTRAL_KEY",
+    name: "Mistral API Key Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_MISTRAL_KEY"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Mistral API keys (`MISTRAL_API_KEY`, `Mistral(api_key=...)`) with spend risk remediation.",
+  },
+  {
+    id: "SEC_AI_PERPLEXITY_KEY",
+    name: "Perplexity API Key Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_PERPLEXITY_KEY"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Perplexity API keys (`pplx-*` and `PERPLEXITY_API_KEY`) with spend risk remediation.",
+  },
+  {
+    id: "SEC_AI_ELEVENLABS_KEY",
+    name: "ElevenLabs API Key Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_ELEVENLABS_KEY"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects ElevenLabs API keys (`ELEVENLABS_API_KEY`, `xi-api-key`, `ElevenLabs`, `sk_*` with context).",
+  },
   // ── Monitoring, Search & Analytics Admin Keys (`src/lib/rules/monitoring-key-rules.ts`) ──
   {
     id: "SEC_MONITORING_NEW_RELIC_USER_KEY",

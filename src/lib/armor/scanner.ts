@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
 import { runMonitoringAdminKeyRules } from "@/lib/rules/monitoring-key-rules";
 import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
@@ -852,6 +853,14 @@ export class ArmorIQScanner {
         {
           ruleName: "frontend-rules",
           run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "ai-platform-key-rules",
+          run: () =>
+            runAiPlatformKeyRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
         },
         {
           ruleName: "monitoring-key-rules",
@@ -1773,6 +1782,7 @@ export {
   mergeFrontendSecurityWithFindings,
   FRONTEND_SECURITY_RULE_IDS,
 } from "@/lib/rules/frontend-security-rules";
+export { runAiPlatformKeyRules, AI_PLATFORM_KEY_RULE_IDS } from "@/lib/rules/ai-platform-key-rules";
 export { runWebServerConfigRules, WEBSERVER_RULE_IDS } from "@/lib/rules/webserver-rules";
 export {
   runGrpcSecurityRules,

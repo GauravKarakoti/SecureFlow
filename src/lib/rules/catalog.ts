@@ -18,6 +18,7 @@ import { SSRF_RULE_IDS } from "./ssrf-rules";
 import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
+import { AI_PLATFORM_KEY_RULE_IDS } from "./ai-platform-key-rules";
 import { MONITORING_KEY_RULE_IDS } from "./monitoring-key-rules";
 import { PRESIGNED_URL_RULE_IDS } from "./presigned-url-rules";
 import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
@@ -1552,7 +1553,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-  {
+    {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -1570,6 +1571,57 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
+  // ── AI Platform API Key & Token Rules (#2993) ───────────────────────────────
+  ...[
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.HUGGINGFACE_TOKEN,
+      name: "Hugging Face User Access Token Exposed",
+      desc: "Detects hardcoded Hugging Face tokens (`hf_*`, `HF_TOKEN`, `HUGGINGFACEHUB_API_TOKEN`) with spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.COHERE_KEY,
+      name: "Cohere API Key Exposed",
+      desc: "Detects hardcoded Cohere API keys (`COHERE_API_KEY`, `CO_API_KEY`, `cohere.Client`) with spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.REPLICATE_TOKEN,
+      name: "Replicate API Token Exposed",
+      desc: "Detects hardcoded Replicate API tokens (`r8_*`, `REPLICATE_API_TOKEN`) with GPU spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.MISTRAL_KEY,
+      name: "Mistral API Key Exposed",
+      desc: "Detects hardcoded Mistral AI API keys (`MISTRAL_API_KEY`, `Mistral(api_key=...)`) with spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.PERPLEXITY_KEY,
+      name: "Perplexity API Key Exposed",
+      desc: "Detects hardcoded Perplexity API keys (`pplx-*`, `PERPLEXITY_API_KEY`) with spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.ELEVENLABS_KEY,
+      name: "ElevenLabs API Key Exposed",
+      desc: "Detects hardcoded ElevenLabs API keys (`ELEVENLABS_API_KEY`, `xi-api-key`, `ElevenLabs`, contextual `sk_*`) with spend risk remediation.",
+    },
+  ].map((item) => ({
+    id: item.id,
+    name: item.name,
+    category: "Cryptography & Secrets" as const,
+    cwe: "CWE-798",
+    severity: "CRITICAL" as const,
+    languages: ["Python", "Jupyter Notebooks (.ipynb)", "TypeScript", "JavaScript", "Configs"],
+    description: item.desc,
+    disableKey: `disabledRules: ["${item.id}"]`,
+    familyFlag: "aiPlatformKeyRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/ai-platform-keys.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/ai-platform-keys.safe.py",
+      language: "python",
+    },
+  })),
   // ── Monitoring, Search & Analytics Admin Keys (#2994) ───────────────────────
   ...[
     {
@@ -1690,7 +1742,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.safe.ts",
       language: "ts",
-    }
+    },
   },
   // ── Source Map Inspection Rules (#2996) ─────────────────────────────────────
   {
@@ -1758,7 +1810,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
       language: "text",
       inlineCode: "# Exclude build source maps from Git\n*.map\ndist/\n",
-    }
+    },
   },
   // ── IDE Launch & Run Configurations (#2997) ─────────────────────────────────
   {
@@ -1783,7 +1835,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "json",
       inlineCode:
         '{\n  "configurations": [{\n    "name": "Launch API",\n    "envFile": "${workspaceFolder}/.env.local"\n  }]\n}',
-    }
+    },
   },
   // ── Committed Log & Debug Output Files (#2998) ──────────────────────────────
   {
@@ -1807,7 +1859,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "text",
       inlineCode:
         "[2026-12-20T10:00:00Z] INFO Healthcheck passed\nAuthorization: Bearer [REDACTED]",
-    }
+    },
   },
   // ── Nginx & Apache Web Server Config Rules (#2999) ──────────────────────────
   {

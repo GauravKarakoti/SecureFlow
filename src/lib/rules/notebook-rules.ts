@@ -71,6 +71,14 @@ const SUPPLEMENTAL_OUTPUT_TOKEN_PATTERNS: readonly { name: string; pattern: RegE
   { name: "Google API Key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { name: "GitLab Personal Access Token", pattern: /\bglpat-[A-Za-z0-9_-]{16,}\b/g },
   { name: "npm Access Token", pattern: /\bnpm_[A-Za-z0-9]{16,}\b/g },
+  { name: "Hugging Face User Access Token", pattern: /\bhf_[A-Za-z0-9]{24,}\b/g },
+  { name: "Replicate API Token", pattern: /\br8_[A-Za-z0-9]{20,}\b/g },
+  { name: "Perplexity API Key", pattern: /\bpplx-[A-Za-z0-9]{20,}\b/g },
+  {
+    name: "Cohere / Mistral / ElevenLabs API Key",
+    pattern:
+      /\b(?:COHERE_API_KEY|CO_API_KEY|MISTRAL_API_KEY|PERPLEXITY_API_KEY|REPLICATE_API_TOKEN|ELEVENLABS_API_KEY|ELEVEN_API_KEY|xi-api-key)["']?\s*[:=]\s*["']([A-Za-z0-9_-]{20,})["']/gi,
+  },
 ];
 
 /**
