@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
@@ -857,6 +858,14 @@ export class ArmorIQScanner {
         {
           ruleName: "frontend-rules",
           run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "cloud-provider-rules",
+          run: () =>
+            runCloudProviderRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
         },
         {
           ruleName: "saas-token-rules",
@@ -1868,6 +1877,12 @@ export {
   SAAS_TOKEN_RULE_IDS,
   SAAS_PROVIDER_REVOCATION_URLS,
 } from "@/lib/rules/saas-token-rules";
+export {
+  runCloudProviderRules,
+  CLOUD_PROVIDER_RULE_IDS,
+  CLOUD_PROVIDER_DETECTORS,
+  maskCloudProviderCredential,
+} from "@/lib/rules/cloud-provider-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

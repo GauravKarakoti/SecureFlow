@@ -479,6 +479,10 @@ export interface GateConfig {
   submoduleAllowedHosts?: string[];
   /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
   ansibleServerlessRulesEnabled?: boolean;
+  /** Toggle deterministic extended cloud provider credential rules (#2988). Default true. */
+  cloudProviderRulesEnabled?: boolean;
+  /** Allowlisted example keys for extended cloud provider detectors (#2988). */
+  cloudProviderAllowlist?: string[];
   /** Toggle deterministic business SaaS API token rules (#2989). Default true. */
   saasTokenRulesEnabled?: boolean;
   /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
@@ -667,6 +671,14 @@ export interface RulesConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  cloudProviders?:
+    | boolean
+    | {
+        enabled?: boolean;
+        allowlist?: string[];
+        disabled?: string[];
+        disabledRules?: string[];
       };
   saasTokens?:
     | boolean
@@ -894,6 +906,14 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  cloudProviders?:
+    | boolean
+    | {
+        enabled?: boolean;
+        allowlist?: string[];
+        disabled?: string[];
+        disabledRules?: string[];
       };
   saasTokens?:
     | boolean
@@ -1887,6 +1907,23 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const cloudProviderRulesEnabled = ruleDisable.familyEnabled.cloudProviders;
+
+  let cloudProviderAllowlist: string[] | undefined = undefined;
+  const rawCloudProviders = ruleDisable.rawFamilyValues.cloudProviders;
+  if (
+    rawCloudProviders &&
+    typeof rawCloudProviders === "object" &&
+    !Array.isArray(rawCloudProviders)
+  ) {
+    const cpObj = rawCloudProviders as Record<string, unknown>;
+    if (Array.isArray(cpObj.allowlist)) {
+      cloudProviderAllowlist = cpObj.allowlist
+        .filter((v): v is string => typeof v === "string")
+        .map((v) => v.trim())
+        .filter(Boolean);
+    }
+  }
   const saasTokenRulesEnabled = ruleDisable.familyEnabled.saasTokens;
   const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
   const dataPlatformRulesEnabled = ruleDisable.familyEnabled.dataPlatforms;
@@ -2529,6 +2566,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(cloudProviderRulesEnabled !== undefined ? { cloudProviderRulesEnabled } : {}),
+    ...(cloudProviderAllowlist && cloudProviderAllowlist.length > 0
+      ? { cloudProviderAllowlist }
+      : {}),
     ...(saasTokenRulesEnabled !== undefined ? { saasTokenRulesEnabled } : {}),
     ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
     ...(dataPlatformRulesEnabled !== undefined ? { dataPlatformRulesEnabled } : {}),
@@ -2913,6 +2954,24 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options and documented example allowlist for extended cloud provider detectors (#2988).
+ */
+export function resolveCloudProviderRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  allowlist: string[];
+} {
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "cloudProviders",
+  );
+  return {
+    ...base,
+    allowlist: config?.cloudProviderAllowlist ?? [],
+  };
 }
 
 /**

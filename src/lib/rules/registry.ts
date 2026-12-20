@@ -2,6 +2,7 @@ export * from "secureflow-cli/contracts";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { FRAMEWORK_PRESET_IDS, runPresetSecurityRules } from "@/lib/policies/presets";
+import { runCloudProviderRules } from "./cloud-provider-rules";
 import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
 import { runDataPlatformRules } from "./data-platform-rules";
 import { runDefaultCredentialRules } from "./default-credential-rules";
@@ -85,6 +86,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     run: (files, ctx) =>
       runPresetSecurityRules(files, {
         activePresetIds: ctx?.activePresetIds ?? FRAMEWORK_PRESET_IDS,
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "cloud-provider-rules",
+    name: "Extended Cloud Provider Credential Rules",
+    moduleFile: "cloud-provider-rules.ts",
+    run: (files, ctx) =>
+      runCloudProviderRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

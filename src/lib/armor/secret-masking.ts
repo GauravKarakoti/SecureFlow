@@ -165,6 +165,14 @@ const RULES: readonly MaskRule[] = [
   { id: "sendgrid", pattern: /SG\.[A-Za-z0-9\-_]{16,}\.[A-Za-z0-9\-_]{16,}/g },
   { id: "npm-token", pattern: /npm_[A-Za-z0-9]{36}/g },
   { id: "twilio", pattern: /(?:AC|SK)[a-f0-9]{32}/g },
+  { id: "alibaba-access-key-id", pattern: /\bLTAI[A-Za-z0-9]{16,24}\b/g },
+  { id: "tencent-secret-id", pattern: /\bAKID[A-Za-z0-9]{32,}\b/g },
+  { id: "huawei-ak", pattern: /\bHPUA[A-Z0-9]{16,}\b/g },
+  {
+    id: "huawei-basic-credentials",
+    pattern: /(\bBasicCredentials\b[^\r\n]*?\b(?:ak|sk)\s*=\s*["'])(?!\[REDACTED)([^"'\r\n]+)/gi,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
   { id: "atlassian-api-token", pattern: /\bATATT[A-Za-z0-9_-]{24,}\b/g },
   { id: "airtable-pat", pattern: /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{32,64}\b/gi },
   {
@@ -285,6 +293,12 @@ const RULES: readonly MaskRule[] = [
   {
     id: "auth-header-basic",
     pattern: /((?:Authorization|Proxy-Authorization)\s*:\s*Basic\s+)([a-zA-Z0-9+/=]{16,})/gi,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "scaleway-x-auth-token",
+    pattern:
+      /(["']?\bX-Auth-Token["']?\s*:\s*["']?)(?!\[REDACTED)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[^\s"'\r\n;,]{20,})/gi,
     replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
   },
   {

@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
@@ -132,6 +133,7 @@ import {
   resolveSensitiveFileRuleOptions,
   resolveDependencyRuleOptions,
   resolveWorkflowRuleOptions,
+  resolveCloudProviderRuleOptions,
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
   resolveDataPlatformRuleOptions,
@@ -1528,6 +1530,35 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(dataPlatformFindings);
+
+  // Ensure deterministic extended cloud provider credential rules run (#2988)
+  const cloudProviderOptions = resolveCloudProviderRuleOptions(repositoryGateConfig);
+  const cloudProviderFindings = await runGuardedRule("cloud-provider-rules", () =>
+    runCloudProviderRules(safeRuleFiles, {
+      repositoryId,
+      enabled: cloudProviderOptions.enabled,
+      disabledRules: cloudProviderOptions.disabledRules,
+      customPlaceholders,
+      allowlist: cloudProviderOptions.allowlist,
+    }),
+  );
+  for (const cpf of cloudProviderFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === cpf.fileLocation && f.lineStart === cpf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === cpf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === cpf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        cpf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = cpf;
+    } else {
+      allFindings.push(cpf);
+    }
+  }
 
   // Ensure enabled framework policy preset rules run deterministically (#2166)
   const presetFindings = await runGuardedRule("preset-rules", () =>

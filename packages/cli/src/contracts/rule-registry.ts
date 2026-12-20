@@ -1402,6 +1402,125 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── Extended Cloud Provider Credential Rules (`src/lib/rules/cloud-provider-rules.ts`) ──
+  {
+    id: "SEC_CLOUD_ALIBABA_ACCESS_KEY",
+    name: "Alibaba Cloud AccessKey ID or Secret",
+    family: "cloudProviders",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "terraform", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_CLOUD_ALIBABA_ACCESS_KEY"]',
+      "rules.cloudProviders: false",
+      "rules.cloudProviderRules: false",
+    ],
+    description:
+      "Detects Alibaba Cloud AccessKey IDs (`LTAI...`) and contextual AccessKey secrets with documented example key allowlist support.",
+  },
+  {
+    id: "SEC_CLOUD_TENCENT_SECRET",
+    name: "Tencent Cloud SecretId or SecretKey",
+    family: "cloudProviders",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "terraform"],
+    disableKeys: [
+      'disabledRules: ["SEC_CLOUD_TENCENT_SECRET"]',
+      "rules.cloudProviders: false",
+      "rules.cloudProviderRules: false",
+    ],
+    description: "Detects Tencent Cloud SecretId (`AKID...`) and contextual SecretKey credentials.",
+  },
+  {
+    id: "SEC_CLOUD_HUAWEI_SECRET",
+    name: "Huawei Cloud AK/SK credential",
+    family: "cloudProviders",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "python", "typescript", "javascript", "terraform"],
+    disableKeys: [
+      'disabledRules: ["SEC_CLOUD_HUAWEI_SECRET"]',
+      "rules.cloudProviders: false",
+      "rules.cloudProviderRules: false",
+    ],
+    description:
+      "Detects Huawei Cloud Access Key (AK/SK) credentials via Huawei/OBS SDK and key-name context.",
+  },
+  {
+    id: "SEC_CLOUD_ORACLE_SIGNING_KEY",
+    name: "Oracle Cloud (OCI) API signing key",
+    family: "cloudProviders",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "config", "python", "terraform"],
+    disableKeys: [
+      'disabledRules: ["SEC_CLOUD_ORACLE_SIGNING_KEY"]',
+      "rules.cloudProviders: false",
+      "rules.cloudProviderRules: false",
+    ],
+    description:
+      "Detects Oracle Cloud Infrastructure (OCI) inline API signing private keys and passphrases while ignoring public OCIDs and key file paths.",
+  },
+  {
+    id: "SEC_CLOUD_IBM_CLOUD_KEY",
+    name: "IBM Cloud API key",
+    family: "cloudProviders",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "terraform"],
+    disableKeys: [
+      'disabledRules: ["SEC_CLOUD_IBM_CLOUD_KEY"]',
+      "rules.cloudProviders: false",
+      "rules.cloudProviderRules: false",
+    ],
+    description:
+      "Detects IBM Cloud IAM API keys (`IBMCLOUD_API_KEY` and `IamAuthenticator` context).",
+  },
+  {
+    id: "SEC_CLOUD_LINODE_TOKEN",
+    name: "Linode personal access token",
+    family: "cloudProviders",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "shell", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CLOUD_LINODE_TOKEN"]',
+      "rules.cloudProviders: false",
+      "rules.cloudProviderRules: false",
+    ],
+    description:
+      "Detects Linode APIv4 personal access tokens with Linode key-name or API endpoint context.",
+  },
+  {
+    id: "SEC_CLOUD_VULTR_TOKEN",
+    name: "Vultr API token",
+    family: "cloudProviders",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "shell", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CLOUD_VULTR_TOKEN"]',
+      "rules.cloudProviders: false",
+      "rules.cloudProviderRules: false",
+    ],
+    description: "Detects Vultr API keys with Vultr key-name or `api.vultr.com` endpoint context.",
+  },
+  {
+    id: "SEC_CLOUD_SCALEWAY_TOKEN",
+    name: "Scaleway secret key",
+    family: "cloudProviders",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "terraform"],
+    disableKeys: [
+      'disabledRules: ["SEC_CLOUD_SCALEWAY_TOKEN"]',
+      "rules.cloudProviders: false",
+      "rules.cloudProviderRules: false",
+    ],
+    description:
+      "Detects Scaleway secret keys (`SCW_SECRET_KEY` and `X-Auth-Token` in Scaleway context) while ignoring public access/organization UUIDs.",
+  },
   // ── Business SaaS API Token Rules (`src/lib/rules/saas-token-rules.ts`) ─────
   {
     id: "SEC_SAAS_ATLASSIAN_TOKEN",

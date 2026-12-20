@@ -1,4 +1,5 @@
 import type { Severity } from "@/lib/severity";
+import { CLOUD_PROVIDER_RULE_IDS } from "./cloud-provider-rules";
 import { CORS_COOKIE_RULE_IDS } from "./cors-cookie-rules";
 import { DATA_PLATFORM_RULE_IDS } from "./data-platform-rules";
 import { DEFAULT_CREDENTIAL_RULE_IDS } from "./default-credential-rules";
@@ -1030,6 +1031,163 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     },
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CLOUD_PROVIDER_RULE_IDS.ALIBABA_ACCESS_KEY,
+    name: "Alibaba Cloud AccessKey Pair",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Terraform"],
+    description:
+      "Detects Alibaba Cloud AccessKey IDs (`LTAI...`) and contextual AccessKey secrets.",
+    disableKey: `disabledRules: ["${CLOUD_PROVIDER_RULE_IDS.ALIBABA_ACCESS_KEY}"]`,
+    familyFlag: "cloudProviderRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CLOUD_PROVIDER_RULE_IDS.TENCENT_SECRET,
+    name: "Tencent Cloud SecretId / SecretKey",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Terraform"],
+    description: "Detects Tencent Cloud SecretId (`AKID...`) and contextual SecretKey credentials.",
+    disableKey: `disabledRules: ["${CLOUD_PROVIDER_RULE_IDS.TENCENT_SECRET}"]`,
+    familyFlag: "cloudProviderRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CLOUD_PROVIDER_RULE_IDS.HUAWEI_SECRET,
+    name: "Huawei Cloud AK/SK",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "Python", "JavaScript", "TypeScript", "Terraform"],
+    description:
+      "Detects Huawei Cloud AK/SK credentials using Huawei / OBS SDK and key-name context.",
+    disableKey: `disabledRules: ["${CLOUD_PROVIDER_RULE_IDS.HUAWEI_SECRET}"]`,
+    familyFlag: "cloudProviderRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CLOUD_PROVIDER_RULE_IDS.ORACLE_SIGNING_KEY,
+    name: "Oracle Cloud (OCI) API Signing Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "OCI Config", "Python", "Terraform"],
+    description:
+      "Detects Oracle Cloud inline API signing private keys and passphrases while ignoring public OCIDs.",
+    disableKey: `disabledRules: ["${CLOUD_PROVIDER_RULE_IDS.ORACLE_SIGNING_KEY}"]`,
+    familyFlag: "cloudProviderRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CLOUD_PROVIDER_RULE_IDS.IBM_CLOUD_KEY,
+    name: "IBM Cloud API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Terraform"],
+    description: "Detects IBM Cloud IAM API keys via explicit key names and IBM Cloud SDK context.",
+    disableKey: `disabledRules: ["${CLOUD_PROVIDER_RULE_IDS.IBM_CLOUD_KEY}"]`,
+    familyFlag: "cloudProviderRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CLOUD_PROVIDER_RULE_IDS.LINODE_TOKEN,
+    name: "Linode Personal Access Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "Shell", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Linode APIv4 personal access tokens with Linode key-name or endpoint context.",
+    disableKey: `disabledRules: ["${CLOUD_PROVIDER_RULE_IDS.LINODE_TOKEN}"]`,
+    familyFlag: "cloudProviderRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CLOUD_PROVIDER_RULE_IDS.VULTR_TOKEN,
+    name: "Vultr API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "Shell", "JavaScript", "TypeScript", "Python"],
+    description: "Detects Vultr API keys with Vultr key-name or API endpoint context.",
+    disableKey: `disabledRules: ["${CLOUD_PROVIDER_RULE_IDS.VULTR_TOKEN}"]`,
+    familyFlag: "cloudProviderRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CLOUD_PROVIDER_RULE_IDS.SCALEWAY_TOKEN,
+    name: "Scaleway Secret Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Terraform"],
+    description:
+      "Detects Scaleway secret keys (`SCW_SECRET_KEY`, `X-Auth-Token`) while ignoring non-secret UUIDs.",
+    disableKey: `disabledRules: ["${CLOUD_PROVIDER_RULE_IDS.SCALEWAY_TOKEN}"]`,
+    familyFlag: "cloudProviderRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cloud-providers.safe.env",
       language: "dotenv",
     },
   },
