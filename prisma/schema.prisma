@@ -26,6 +26,13 @@ enum FindingTriageStatus {
   FALSE_POSITIVE
   IGNORED
   DISMISSED
+  PENDING_APPROVAL
+}
+
+enum DismissalApprovalState {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum DismissalReason {
@@ -64,6 +71,7 @@ model User {
   sessions      Session[]
 
   repositories      Repository[]
+  repositoryGroups  RepositoryGroup[]
   policyToggles     UserPolicyToggle[]
   policyVersions    PolicyVersion[]
   roles             UserRole[]
@@ -71,9 +79,11 @@ model User {
   savedViews        SavedView[]
   apiTokens         ApiToken[]
   outboundWebhooks  OutboundWebhook[]
-  chatAlertChannels ChatAlertChannel[]
-  suppressionRules  SuppressionRule[]
-  assignedTriages   FindingTriage[]    @relation("FindingTriageAssignee")
+  chatAlertChannels          ChatAlertChannel[]
+  suppressionRules           SuppressionRule[]
+  assignedTriages            FindingTriage[]             @relation("FindingTriageAssignee")
+  dismissalRequestsCreated   DismissalApprovalRequest[]  @relation("DismissalRequestCreator")
+  dismissalRequestsReviewed  DismissalApprovalRequest[]  @relation("DismissalRequestReviewer")
 
   /**
    * Incoming Slack webhook URL for real-time alerts on CRITICAL/HIGH findings.
@@ -199,18 +209,48 @@ model Repository {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  pullRequests     PullRequest[]
-  webhookEvents    WebhookEvent[]
-  triages          FindingTriage[]
-  createdAt        DateTime          @default(now())
-  scanJobs         ScanJob[]
-  storedScanInputs StoredScanInput[]
+  pullRequests               PullRequest[]
+  webhookEvents              WebhookEvent[]
+  triages                    FindingTriage[]
+  dismissalApprovalRequests  DismissalApprovalRequest[]
+  createdAt                  DateTime                    @default(now())
+  scanJobs                   ScanJob[]
+  storedScanInputs           StoredScanInput[]
+  groupMemberships RepositoryGroupMember[]
 
   @@index([userId])
   @@index([userId, isActive])
   @@index([fullName])
   @@index([owner])
   @@index([createdAt(sort: Desc)])
+}
+
+model RepositoryGroup {
+  id          String                  @id @default(cuid())
+  name        String
+  description String?
+  color       String?                 @default("#6366f1")
+  userId      String
+  user        User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  members     RepositoryGroupMember[]
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model RepositoryGroupMember {
+  id           String          @id @default(cuid())
+  groupId      String
+  repositoryId String
+  group        RepositoryGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  repository   Repository      @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt    DateTime        @default(now())
+
+  @@unique([groupId, repositoryId])
+  @@index([groupId])
+  @@index([repositoryId])
 }
 
 model PolicyTemplate {
@@ -1086,4 +1126,55 @@ model OrganizationSsoConfig {
 
   @@index([organizationSlug, enabled])
   @@map("organization_sso_configs")
+}
+
+/**
+ * Policy requiring multi-party approval before dismissing findings of selected severities (#3004).
+ * Off by default (`enabled = false`).
+ */
+model DismissalApprovalPolicy {
+  id                 String   @id @default(cuid())
+  scopeKey           String   @unique @default("default")
+  enabled            Boolean  @default(false)
+  requiredSeverities String[] @default(["CRITICAL", "HIGH"])
+  approverRoles      String[] @default(["OWNER", "ADMIN"])
+  approverUserIds    String[] @default([])
+  updatedById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([scopeKey])
+  @@map("dismissal_approval_policies")
+}
+
+/**
+ * Individual pending/reviewed dismissal approval requests (#3004).
+ * Requesters cannot approve or reject their own request.
+ */
+model DismissalApprovalRequest {
+  id              String                 @id @default(cuid())
+  repositoryId    String
+  repository      Repository             @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  fingerprint     String
+  findingId       String?
+  findingSeverity FindingSeverity        @default(MEDIUM)
+  requestedStatus FindingTriageStatus    @default(DISMISSED)
+  dismissalReason DismissalReason?
+  requestNote     String?
+  expiresAt       DateTime?
+  state           DismissalApprovalState @default(PENDING)
+  requestedById   String
+  requestedBy     User                   @relation("DismissalRequestCreator", fields: [requestedById], references: [id], onDelete: Cascade)
+  reviewedById    String?
+  reviewedBy      User?                  @relation("DismissalRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewComment   String?
+  reviewedAt      DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([repositoryId, fingerprint])
+  @@index([state, createdAt(sort: Desc)])
+  @@index([requestedById])
+  @@index([reviewedById])
+  @@map("dismissal_approval_requests")
 }
