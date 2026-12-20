@@ -3,10 +3,12 @@ import { mockCreate } from "../../../__mocks__/groq-sdk";
 
 import {
   scanner,
+  resolveDiffMaxChars,
   resolveDiffChunkMaxChars,
   resolveDiffChunkMaxTokens,
   resolveDiffFileMaxChars,
   resolveScanChunkConcurrency,
+  DEFAULT_DIFF_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
   DEFAULT_DIFF_FILE_MAX_CHARS,
@@ -62,6 +64,12 @@ describe("Diff chunking & size limits configuration", () => {
     expect(resolveScanChunkConcurrency(99)).toBe(MAX_SCAN_CHUNK_CONCURRENCY);
     expect(resolveScanChunkConcurrency("abc")).toBe(DEFAULT_SCAN_CHUNK_CONCURRENCY);
     expect(estimateTextTokens("abcdefgh")).toBe(2);
+
+    expect(resolveDiffMaxChars(undefined)).toBe(DEFAULT_DIFF_MAX_CHARS);
+    expect(resolveDiffMaxChars("120000")).toBe(120000);
+    expect(resolveDiffMaxChars(75000)).toBe(75000);
+    expect(resolveDiffMaxChars("-1")).toBe(DEFAULT_DIFF_MAX_CHARS);
+    expect(resolveDiffMaxChars("invalid")).toBe(DEFAULT_DIFF_MAX_CHARS);
   });
 });
 
@@ -526,5 +534,53 @@ describe("scanner.scanPullRequest chunking and skipped files", () => {
 
     // Pool size is 2 over 6 chunks: at most 2 chunks could start before the fatal abort stops the rest.
     expect(callsStarted).toBeLessThanOrEqual(2);
+  });
+
+  it("enforces configurable total maxDiffSize across files, skips overflow files, and scans remaining chunks sequentially (#2508)", async () => {
+    vi.stubEnv("SCAN_CHUNK_CONCURRENCY", "1");
+
+    mockCreate.mockResolvedValue({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              findings: [
+                {
+                  type: "Vulnerability",
+                  severity: "HIGH",
+                  description: "SQL injection in first file",
+                  fileLocation: "src/first.ts",
+                  codeSnippet: "db.raw(input)",
+                  lineStart: 1,
+                  lineEnd: 1,
+                },
+              ],
+            }),
+          },
+        },
+      ],
+    });
+
+    const patch = `+db.raw(input);\n${"+const filler = 'padding_to_exceed_total_pr_max_diff_budget';\n".repeat(4)}`;
+    const files: FileChange[] = [
+      { filename: "src/first.ts", patch: `@@ -0,0 +1,5 @@\n${patch}` },
+      { filename: "src/second.ts", patch: `@@ -0,0 +1,5 @@\n${patch}` },
+      { filename: "src/third.ts", patch: `@@ -0,0 +1,5 @@\n${patch}` },
+    ];
+
+    // Enough budget for first file (~280 chars rendered), not second or third
+    const findings = await scanner.scanPullRequest(files, [], [], [], "repo-limit", undefined, {
+      maxDiffChars: 350,
+      maxChunkChars: 900,
+      concurrency: 1,
+    });
+
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].fileLocation).toBe("src/first.ts");
+    expect(scanner.lastSkippedFiles).toEqual([
+      { filename: "src/second.ts", reason: "max_diff_exceeded" },
+      { filename: "src/third.ts", reason: "max_diff_exceeded" },
+    ]);
   });
 });

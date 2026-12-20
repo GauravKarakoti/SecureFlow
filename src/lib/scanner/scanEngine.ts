@@ -848,6 +848,9 @@ export async function processScanJob(
               repositoryGateConfig.requestTimeoutSeconds !== undefined ||
               repositoryGateConfig.contextLines !== undefined ||
               repositoryGateConfig.maxLineLength !== undefined ||
+              repositoryGateConfig.maxDiffSize !== undefined ||
+              repositoryGateConfig.chunkSize !== undefined ||
+              repositoryGateConfig.maxChunkTokens !== undefined ||
               repositoryGateConfig.ruleTimeoutMs !== undefined ||
               repositoryGateConfig.dedupProximityLines !== undefined;
 
@@ -858,6 +861,15 @@ export async function processScanJob(
               contextLines: repositoryGateConfig.contextLines,
               ...(repositoryGateConfig.maxLineLength !== undefined
                 ? { maxLineLength: configuredMaxLineLength }
+                : {}),
+              ...(repositoryGateConfig.maxDiffSize !== undefined
+                ? { maxDiffChars: repositoryGateConfig.maxDiffSize }
+                : {}),
+              ...(repositoryGateConfig.chunkSize !== undefined
+                ? { maxChunkChars: repositoryGateConfig.chunkSize }
+                : {}),
+              ...(repositoryGateConfig.maxChunkTokens !== undefined
+                ? { maxChunkTokens: repositoryGateConfig.maxChunkTokens }
                 : {}),
               ...(repositoryGateConfig.ruleTimeoutMs !== undefined
                 ? { ruleTimeoutMs: repositoryGateConfig.ruleTimeoutMs }

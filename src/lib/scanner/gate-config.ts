@@ -374,6 +374,12 @@ export interface GateConfig {
   contextLines?: number;
   /** Maximum line length before lines are skipped for regex rules (#2920). */
   maxLineLength?: number;
+  /** Maximum total rendered diff size in chars across the PR before excess files are skipped (#2508). */
+  maxDiffSize?: number;
+  /** Maximum per-chunk diff size in chars (#2508). */
+  chunkSize?: number;
+  /** Maximum per-chunk token budget (#2508). */
+  maxChunkTokens?: number;
   ruleTimeoutMs?: number;
   dedupProximityLines?: number;
   suggestions?:
@@ -942,6 +948,12 @@ export interface SecureFlowConfig {
         includePrivateRepos?: boolean;
       };
   contextLines?: number;
+  maxLineLength?: number;
+  maxDiffSize?: number;
+  maxDiffChars?: number;
+  chunkSize?: number;
+  maxChunkChars?: number;
+  maxChunkTokens?: number;
   dedupProximityLines?: number;
   scanner?: {
     timeoutBudget?: number;
@@ -952,6 +964,12 @@ export interface SecureFlowConfig {
     verifyCriticalFindings?: boolean;
     maxVerificationCalls?: number;
     contextLines?: number;
+    maxLineLength?: number;
+    maxDiffSize?: number;
+    maxDiffChars?: number;
+    chunkSize?: number;
+    maxChunkChars?: number;
+    maxChunkTokens?: number;
     ruleTimeoutMs?: number;
     dedupProximityLines?: number;
     mergeProximityLines?: number;
@@ -1614,6 +1632,41 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       );
     }
   }
+
+  const parsePositiveConfigInt = (rawVal: unknown, fieldName: string): number | undefined => {
+    if (rawVal === undefined || rawVal === null) return undefined;
+    const num = typeof rawVal === "number" ? rawVal : Number(String(rawVal).trim());
+    if (Number.isInteger(num) && num > 0) {
+      return num;
+    }
+    console.warn(
+      `[GateConfig] Invalid ${fieldName} value '${String(rawVal)}' (expected positive integer); ignoring.`,
+    );
+    return undefined;
+  };
+
+  const maxDiffSize = parsePositiveConfigInt(
+    root.maxDiffSize ??
+      root.maxDiffChars ??
+      rawScannerObj?.maxDiffSize ??
+      rawScannerObj?.maxDiffChars ??
+      gateObj.maxDiffSize ??
+      gateObj.maxDiffChars,
+    "maxDiffSize",
+  );
+  const chunkSize = parsePositiveConfigInt(
+    root.chunkSize ??
+      root.maxChunkChars ??
+      rawScannerObj?.chunkSize ??
+      rawScannerObj?.maxChunkChars ??
+      gateObj.chunkSize ??
+      gateObj.maxChunkChars,
+    "chunkSize",
+  );
+  const maxChunkTokens = parsePositiveConfigInt(
+    root.maxChunkTokens ?? rawScannerObj?.maxChunkTokens ?? gateObj.maxChunkTokens,
+    "maxChunkTokens",
+  );
   let contextLines: number | undefined = undefined;
   if (rawContextLines !== undefined && rawContextLines !== null) {
     const num =
@@ -2363,6 +2416,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(maxVerificationCalls !== undefined ? { maxVerificationCalls } : {}),
     ...(contextLines !== undefined ? { contextLines } : {}),
     ...(maxLineLength !== undefined ? { maxLineLength } : {}),
+    ...(maxDiffSize !== undefined ? { maxDiffSize } : {}),
+    ...(chunkSize !== undefined ? { chunkSize } : {}),
+    ...(maxChunkTokens !== undefined ? { maxChunkTokens } : {}),
     ...(ruleTimeoutMs !== undefined ? { ruleTimeoutMs } : {}),
     ...(dedupProximityLines !== undefined ? { dedupProximityLines } : {}),
     ...(suggestions !== undefined ? { suggestions } : {}),
