@@ -89,7 +89,7 @@ services:
       MOCK_LLM: ${MOCK_LLM:-false}
       MOCK_LLM_LATENCY_MS: ${MOCK_LLM_LATENCY_MS:-0}
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9002/api/ready || exit 1"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9002/api/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
