@@ -31,6 +31,11 @@
  */
 
 /** Pool size used when `DB_POOL_MAX` is unset or unusable. */
+import {
+  evaluatePoolSaturationGuard,
+  type PoolSaturationEvaluation,
+} from "./backup-pool-guard";
+
 export const DEFAULT_POOL_MAX = 10;
 
 /**
@@ -215,4 +220,20 @@ export function resolveMockDb(env: NodeJS.ProcessEnv = process.env): MockDbDecis
   }
 
   return { requested: true, allowed: true };
+}
+
+/**
+ * Evaluates current pool utilization against resolved `max` connections
+ * and returns admission and backoff guidance.
+ */
+export function checkPoolSaturation(
+  snapshot: { activeConnections: number; waitingCount: number },
+  env: NodeJS.ProcessEnv = process.env,
+): PoolSaturationEvaluation {
+  const { value } = resolvePoolMax(env);
+  return evaluatePoolSaturationGuard({
+    activeConnections: snapshot.activeConnections,
+    waitingCount: snapshot.waitingCount,
+    maxConnections: value,
+  });
 }
