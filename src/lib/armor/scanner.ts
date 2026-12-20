@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { logger } from "@/lib/logger";
@@ -720,6 +721,15 @@ export class ArmorIQScanner {
       logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
     }
 
+    const logInspection = inspectLogFiles(safeFiles, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    for (const sl of logInspection.skippedLogs) {
+      addSkippedFile(sl.filename, sl.notice);
+      logger.warn(`[Scanner] ${sl.notice}`);
+    }
+
     const guardedRuleSuite = await runDeterministicRulesWithGuard(
       [
         {
@@ -819,6 +829,12 @@ export class ArmorIQScanner {
           run: () => runFrontendSecurityRules(files, { repositoryId }),
         },
         {
+          ruleName: "log-file-rules",
+          run: () =>
+            inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
+              .findings,
+        },
+        {
           ruleName: "webserver-rules",
           run: () => runWebServerConfigRules(files, { repositoryId }),
         },
@@ -863,6 +879,7 @@ export class ArmorIQScanner {
       ...deterministicFindings,
       ...guardedRuleSuite.findings,
       ...notebookInspection.findings,
+      ...logInspection.findings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -1702,6 +1719,12 @@ export {
   isLoopbackTarget,
   isTargetAllowlisted,
 } from "@/lib/rules/grpc-rules";
+export {
+  inspectLogFiles,
+  runLogFileSecurityRules,
+  isLogOrDebugFile,
+  LOG_FILE_RULE_IDS,
+} from "@/lib/rules/log-file-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

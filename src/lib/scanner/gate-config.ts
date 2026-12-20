@@ -433,6 +433,8 @@ export interface GateConfig {
   sensitiveFileRulesEnabled?: boolean;
   dependencyRulesEnabled?: boolean;
   workflowRulesEnabled?: boolean;
+  /** Toggle deterministic committed log & debug output secret scanning (#2998). Default true. */
+  logFileRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
   webserverRulesEnabled?: boolean;
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
@@ -642,7 +644,14 @@ export interface RulesConfig {
         prefixes?: string[];
         additionalPrefixes?: string[];
       };
-    webserver?:
+  logFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  webserver?:
     | boolean
     | {
         enabled?: boolean;
@@ -798,6 +807,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  logFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   webserver?:
     | boolean
@@ -1674,6 +1690,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
@@ -2303,6 +2320,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
@@ -2677,6 +2695,16 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic committed log file secret rules (#2998).
+ */
+export function resolveLogFileRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "logFiles");
 }
 
 /**

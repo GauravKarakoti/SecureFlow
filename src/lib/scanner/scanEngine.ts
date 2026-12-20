@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import {
@@ -130,6 +131,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveLogFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
   resolveActivePresetIds,
@@ -1621,6 +1623,35 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = nbf;
     } else {
       allFindings.push(nbf);
+    }
+  }
+
+  // Ensure deterministic committed log & debug output secret scanning is present (#2998)
+  const logFileOptions = resolveLogFileRuleOptions(repositoryGateConfig);
+  const logInspection = inspectLogFiles(fileChanges, {
+    repositoryId,
+    enabled: logFileOptions.enabled,
+    disabledRules: logFileOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const sl of logInspection.skippedLogs) {
+    logger.warn(`[ScanEngine] ${sl.notice}`);
+  }
+  for (const lf of logInspection.findings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === lf.fileLocation && f.lineStart === lf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === lf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === lf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        lf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = lf;
+    } else {
+      allFindings.push(lf);
     }
   }
 
