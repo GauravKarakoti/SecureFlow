@@ -23,6 +23,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 
 const ADVERSARIAL_PAYLOADS: string[] = [
@@ -150,6 +151,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "error-stack-debug-rules",
       filenames: ["src/errors.ts", "errors.py"],
       run: (files) => runErrorStackDebugRules(files),
+    },
+    {
+      name: "webserver-rules",
+      filenames: ["deploy/nginx/nginx.conf", "deploy/apache/httpd.conf"],
+      run: (files) => runWebServerConfigRules(files),
     },
     {
       name: "grpc-rules",

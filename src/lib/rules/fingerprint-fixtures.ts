@@ -23,6 +23,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 
 export const FINGERPRINT_FIXTURE_REPO_ID = "fingerprint-stability-fixture";
@@ -255,6 +256,18 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: `src/fixtures/${filename}`,
       content,
       run: (files) => runWeakCryptoRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("webserver-")) {
+    return {
+      id: filename,
+      ruleId: "webserver-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename.includes("nginx")
+        ? "deploy/nginx/site.conf"
+        : "deploy/apache/vhost.conf",
+      content,
+      run: (files) => runWebServerConfigRules(files, { repositoryId: repoId }),
     };
   }
   if (filename.startsWith("grpc-")) {

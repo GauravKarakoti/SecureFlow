@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import {
   formatRuleConfigWarningsNotice,
@@ -129,6 +130,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
@@ -1844,6 +1846,35 @@ export async function processScanJob(
     }
   }
 
+  const mergeDeterministicFindings = (incoming: typeof allFindings) => {
+    for (const candidate of incoming) {
+      const existingIndex = allFindings.findIndex(
+        (f) =>
+          (f.fileLocation === candidate.fileLocation && f.lineStart === candidate.lineStart) ||
+          (f.dynamicFingerprint && f.dynamicFingerprint === candidate.dynamicFingerprint) ||
+          (f.fingerprint && f.fingerprint === candidate.fingerprint),
+      );
+      if (existingIndex >= 0) {
+        const existing = allFindings[existingIndex];
+        const isDeterministic = existing.matchedSignatures?.some((s) =>
+          candidate.matchedSignatures?.includes(s),
+        );
+        if (!isDeterministic) allFindings[existingIndex] = candidate;
+      } else {
+        allFindings.push(candidate);
+      }
+    }
+  };
+
+  // Ensure deterministic web server config rules (nginx/Apache) are present (#2999)
+  const webServerOptions = resolveWebServerRuleOptions(repositoryGateConfig);
+  const webServerFindings = runWebServerConfigRules(fileChanges, {
+    repositoryId,
+    enabled: webServerOptions.enabled,
+    disabledRules: webServerOptions.disabledRules,
+  });
+  mergeDeterministicFindings(webServerFindings);
+
   // Ensure deterministic gRPC transport & authentication rules are present (#3000)
   const grpcOptions = resolveGrpcRuleOptions(repositoryGateConfig);
   const grpcFindings = runGrpcSecurityRules(fileChanges, {
@@ -1854,23 +1885,7 @@ export async function processScanJob(
     loopbackBehavior: grpcOptions.loopbackBehavior,
     allowTestFiles: grpcOptions.allowTestFiles,
   });
-  for (const grf of grpcFindings) {
-    const existingIndex = allFindings.findIndex(
-      (f) =>
-        (f.fileLocation === grf.fileLocation && f.lineStart === grf.lineStart) ||
-        (f.dynamicFingerprint && f.dynamicFingerprint === grf.dynamicFingerprint) ||
-        (f.fingerprint && f.fingerprint === grf.fingerprint),
-    );
-    if (existingIndex >= 0) {
-      const existing = allFindings[existingIndex];
-      const isDeterministic = existing.matchedSignatures?.some((s) =>
-        grf.matchedSignatures?.includes(s),
-      );
-      if (!isDeterministic) allFindings[existingIndex] = grf;
-    } else {
-      allFindings.push(grf);
-    }
-  }
+  mergeDeterministicFindings(grpcFindings);
 
   onProgress({
     phase: "enriching",

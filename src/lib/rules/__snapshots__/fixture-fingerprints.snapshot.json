@@ -2124,7 +2124,7 @@
         }
       ]
     },
-    "grpc-go.vulnerable.go": {
+        "grpc-go.vulnerable.go": {
       "ruleId": "grpc-rules",
       "source": "src/lib/rules/fixtures/grpc-go.vulnerable.go",
       "virtualPath": "src/fixtures/grpc-go.vulnerable.go",
@@ -2257,6 +2257,137 @@
           ],
           "fingerprint": "d4764a0bf3f53d3a49d9f3573de4639978ce7a0b12a2423190f9fd74300510a0",
           "dynamicFingerprint": "f0113dcd14d16cf0d7e4851b95ecd9e87b067a43d56e54d4f5612ce89e738610"
+        }
+      ]
+    },
+    "webserver-apache.vulnerable.conf": {
+      "ruleId": "webserver-rules",
+      "source": "src/lib/rules/fixtures/webserver-apache.vulnerable.conf",
+      "virtualPath": "deploy/apache/vhost.conf",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_OUTDATED_TLS"
+          ],
+          "fingerprint": "b2063e8acd3e97848530d57556c1afb683c68eaf6a8f714590c01bfc089c9879",
+          "dynamicFingerprint": "b7222327101f2f0af06836b817c6f55582c953f1ded29114801c2120e02b6c82"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_WEAK_CIPHERS"
+          ],
+          "fingerprint": "c5c16a57a5e558473b7ec91720e253734610d34fe9aef2f63489ceac4fe18992",
+          "dynamicFingerprint": "ef6822fb81b1434b09cb92166ea9ebe0da84c435ba88c25e6ba048a4ac33352a"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_VERSION_DISCLOSURE"
+          ],
+          "fingerprint": "215826f77a2d0dbad7cc54d86051bfc97d2e122d6c6403ba24699f2a9bdb1230",
+          "dynamicFingerprint": "3c910c30dbb02d305c289934e855733ed73152477f5131e212ab8ee8d3749834"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_VERSION_DISCLOSURE"
+          ],
+          "fingerprint": "03711feabc6867110773dee915627e1eaece76ff3f46ca7acab90a889ab3f1fc",
+          "dynamicFingerprint": "a030ebf5ed66ccde2df94c4563bfcf78cc41fc0b7cbb80f427618fcc6abb83a2"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 13,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_DIR_LISTING"
+          ],
+          "fingerprint": "fc7141765912ec6bca818f526c3eb5b7d3ba4255ebc5b6a7b36850409097268f",
+          "dynamicFingerprint": "4dc592d2de48caa1021641015f495bace098de62dbd2cb495c190354570a444f"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_MISSING_HEADERS"
+          ],
+          "fingerprint": "3705effb35ed5ace7685344debe04811fe02f46206831c7b82ee8207a660fc72",
+          "dynamicFingerprint": "4097b99bb8bb2644fa52d4e70d173c5ab3d02a91b321e74e99fca91f37a85804"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 16,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"
+          ],
+          "fingerprint": "eae568dbf0fec43dedb40ed5a5651c6a69df857851465b57578652ed512c4df5",
+          "dynamicFingerprint": "71accc15b5824d1acf4369118481287ce29b36655720e85fcf72ac3f5af07755"
+        }
+      ]
+    },
+    "webserver-nginx.vulnerable.conf": {
+      "ruleId": "webserver-rules",
+      "source": "src/lib/rules/fixtures/webserver-nginx.vulnerable.conf",
+      "virtualPath": "deploy/nginx/site.conf",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_VERSION_DISCLOSURE"
+          ],
+          "fingerprint": "780d466a2e413f2ced96be0c69aa81a2ab87536f74ca3690087c4050ecf0e729",
+          "dynamicFingerprint": "f81b83196d11669d939d77593765a472c9b1f55246dc6a9742a7e92752ada319"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_OUTDATED_TLS"
+          ],
+          "fingerprint": "44ae14981666d80cecd48304d8c23ef2822688a525f22f95d17dd0a5a9f2564c",
+          "dynamicFingerprint": "90e4cdfe06791b21997b044facbe1daaea8922ffdd8aeed600cfd2427a1c4eb8"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_WEAK_CIPHERS"
+          ],
+          "fingerprint": "33ecfa82a4a65af8a67cf3755bf7de787049d2c341b3f92c14e5e571041b202b",
+          "dynamicFingerprint": "03afbe27c3c13b4681467c5c4aebd1ab22ad6a9df9329b65fa859bfa16acf210"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 11,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_DIR_LISTING"
+          ],
+          "fingerprint": "54b081a60f70903288b3fa4f629fd18f782d1f3df7f25992adb7bbd4eb562e23",
+          "dynamicFingerprint": "0da84e26c1bce15e17850843a19bf56bc4793d6fa87b10cadb0ee9e645ff95c0"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_MISSING_HEADERS"
+          ],
+          "fingerprint": "b4985152abc261991858f736fd5387b3253db9fb51187bbc388e419a7ce17b60",
+          "dynamicFingerprint": "d3a46f0649bc6e6f5a294c51783ccc287c71b122ebbf8cfe5f76eaf0aac829f7"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 15,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"
+          ],
+          "fingerprint": "a43315ab74abf85aae04d94299ce34479e72df71b69af0a53b827d2f09bcd512",
+          "dynamicFingerprint": "c862673d3e0772bf11c924bcbe5db525cd912add2bdb58cbf0482f1584b6913e"
         }
       ]
     }

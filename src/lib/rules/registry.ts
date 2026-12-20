@@ -21,6 +21,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 
 export interface RuleRunnerContext {
@@ -245,6 +246,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "workflow-rules.ts",
     run: (files, ctx) =>
       runWorkflowSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "webserver-rules",
+    name: "Nginx & Apache Web Server Config Rules",
+    moduleFile: "webserver-rules.ts",
+    run: (files, ctx) =>
+      runWebServerConfigRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
