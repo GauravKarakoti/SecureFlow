@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
@@ -827,6 +828,12 @@ export class ArmorIQScanner {
         {
           ruleName: "frontend-rules",
           run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "ide-config-rules",
+          run: () =>
+            inspectIdeConfigs(files, { repositoryId, customPlaceholders: combinedPlaceholders })
+              .findings,
         },
         {
           ruleName: "log-file-rules",
@@ -1725,6 +1732,12 @@ export {
   isLogOrDebugFile,
   LOG_FILE_RULE_IDS,
 } from "@/lib/rules/log-file-rules";
+export {
+  inspectIdeConfigs,
+  runIdeConfigSecurityRules,
+  classifyIdeConfigFile,
+  IDE_CONFIG_RULE_IDS,
+} from "@/lib/rules/ide-config-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

@@ -433,6 +433,8 @@ export interface GateConfig {
   sensitiveFileRulesEnabled?: boolean;
   dependencyRulesEnabled?: boolean;
   workflowRulesEnabled?: boolean;
+  /** Toggle deterministic IDE launch & settings config secret scanning (#2997). Default true. */
+  ideConfigRulesEnabled?: boolean;
   /** Toggle deterministic committed log & debug output secret scanning (#2998). Default true. */
   logFileRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
@@ -644,6 +646,13 @@ export interface RulesConfig {
         prefixes?: string[];
         additionalPrefixes?: string[];
       };
+  ideConfig?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   logFiles?:
     | boolean
     | {
@@ -807,6 +816,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  ideConfig?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   logFiles?:
     | boolean
@@ -1690,6 +1706,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
   const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
@@ -2320,6 +2337,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
     ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
@@ -2695,6 +2713,16 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic IDE launch/settings secret rules (#2997).
+ */
+export function resolveIdeConfigRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "ideConfig");
 }
 
 /**

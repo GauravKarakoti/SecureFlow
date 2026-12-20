@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
@@ -131,6 +132,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveIdeConfigRuleOptions,
   resolveLogFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
@@ -1877,6 +1879,34 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic IDE launch & settings secret scanning is present (#2997)
+  const ideConfigOptions = resolveIdeConfigRuleOptions(repositoryGateConfig);
+  const ideInspection = inspectIdeConfigs(fileChanges, {
+    repositoryId,
+    enabled: ideConfigOptions.enabled,
+    disabledRules: ideConfigOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const malformedFile of ideInspection.malformedFiles) {
+    logger.warn(`[ScanEngine] Skipped malformed IDE configuration file: ${malformedFile}`);
+  }
+  for (const icf of ideInspection.findings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === icf.fileLocation && f.lineStart === icf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === icf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === icf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        icf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = icf;
+    } else {
+      allFindings.push(icf);
+    }
+  }
   const mergeDeterministicFindings = (incoming: typeof allFindings) => {
     for (const candidate of incoming) {
       const existingIndex = allFindings.findIndex(

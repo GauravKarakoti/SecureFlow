@@ -40,6 +40,7 @@ export type RuleFamilyKey =
   | "sensitiveFile"
   | "dependency"
   | "workflow"
+  | "ideConfig"
   | "logFiles"
   | "webserver"
   | "grpc";
@@ -303,6 +304,14 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
     ],
+  },
+  ideConfig: {
+    family: "ideConfig",
+    canonicalKey: "ideConfig",
+    keyAliases: ["ideConfig", "ide", "vscode", "idea", "ideConfigRules"],
+    topLevelFlag: "ideConfigRulesEnabled",
+    disableAliases: ["ideConfig", "ide-config", "ideConfigRules", "vscode", "idea"],
+    ruleIds: ["SEC_IDE_CONFIG_SECRET"],
   },
   logFiles: {
     family: "logFiles",

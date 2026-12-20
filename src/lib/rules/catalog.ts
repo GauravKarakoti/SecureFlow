@@ -18,6 +18,7 @@ import { SSRF_RULE_IDS } from "./ssrf-rules";
 import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
+import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
@@ -1565,6 +1566,31 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       fixturePath: "src/lib/rules/fixtures/rule5-secrets-inherit.safe.yml",
       language: "yaml",
     },
+  },
+  // ── IDE Launch & Run Configurations (#2997) ─────────────────────────────────
+  {
+    id: IDE_CONFIG_RULE_IDS.IDE_CONFIG_SECRET,
+    name: "Hardcoded Credential in IDE Launch or Run Configuration",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["VS Code (.vscode/launch.json, .vscode/settings.json)", "JetBrains (.idea XML)"],
+    description:
+      "Detects hardcoded secrets inside `env`, `envFile`, and argument values of `.vscode/launch.json` (with JSONC comment support), `.vscode/settings.json`, and `.idea` run configuration XML files, reporting the configuration name.",
+    disableKey: `disabledRules: ["${IDE_CONFIG_RULE_IDS.IDE_CONFIG_SECRET}"]`,
+    familyFlag: "ideConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/ide-config-rules.test.ts",
+      language: "json",
+      inlineCode:
+        '{\n  "configurations": [{\n    "name": "Launch API",\n    "env": { "API_SIGNING_SECRET": "Bearer prod-session-secret-token-9f8e7d6c" }\n  }]\n}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/ide-config-rules.test.ts",
+      language: "json",
+      inlineCode:
+        '{\n  "configurations": [{\n    "name": "Launch API",\n    "envFile": "${workspaceFolder}/.env.local"\n  }]\n}',
+    }
   },
   // ── Committed Log & Debug Output Files (#2998) ──────────────────────────────
   {
