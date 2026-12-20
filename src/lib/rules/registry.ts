@@ -21,6 +21,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runRegistryTokenRules } from "./registry-token-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -244,6 +245,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "workflow-rules.ts",
     run: (files, ctx) =>
       runWorkflowSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "registry-token-rules",
+    name: "Package & Container Registry Token Rules",
+    moduleFile: "registry-token-rules.ts",
+    run: (files, ctx) =>
+      runRegistryTokenRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

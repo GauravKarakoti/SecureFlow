@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **75** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **81** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -22,7 +22,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 - [Cryptography & Secrets](#cryptography-secrets) (8 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
-- [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
+- [Supply Chain & Dependencies](#supply-chain-dependencies) (11 rules)
 - [Obfuscation, Outbound & Unicode](#obfuscation-outbound-unicode) (9 rules)
 - [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (18 rules)
 - [GitHub Actions Workflows](#github-actions-workflows) (5 rules)
@@ -106,6 +106,12 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`WORKFLOW_UNPINNED_ACTION`](#workflowunpinnedaction)                                | CWE-829  | MEDIUM   | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`                                                    |
 | [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                       |
 | [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                        |
+| [`SEC_REGISTRY_PYPI_TOKEN`](#secregistrypypitoken)                                   | CWE-798  | CRITICAL | All Source Files, .pypirc                                                           | `disabledRules: ["SEC_REGISTRY_PYPI_TOKEN"]` (or `registryTokenRulesEnabled: false`)             |
+| [`SEC_REGISTRY_RUBYGEMS_KEY`](#secregistryrubygemskey)                               | CWE-798  | CRITICAL | All Source Files, .gem/credentials                                                  | `disabledRules: ["SEC_REGISTRY_RUBYGEMS_KEY"]` (or `registryTokenRulesEnabled: false`)           |
+| [`SEC_REGISTRY_NUGET_KEY`](#secregistrynugetkey)                                     | CWE-798  | CRITICAL | All Source Files, NuGet.config                                                      | `disabledRules: ["SEC_REGISTRY_NUGET_KEY"]` (or `registryTokenRulesEnabled: false`)              |
+| [`SEC_REGISTRY_CRATES_IO_TOKEN`](#secregistrycratesiotoken)                          | CWE-798  | CRITICAL | All Source Files, .cargo/credentials.toml                                           | `disabledRules: ["SEC_REGISTRY_CRATES_IO_TOKEN"]` (or `registryTokenRulesEnabled: false`)        |
+| [`SEC_REGISTRY_DOCKER_HUB_TOKEN`](#secregistrydockerhubtoken)                        | CWE-798  | CRITICAL | All Source Files, .docker/config.json                                               | `disabledRules: ["SEC_REGISTRY_DOCKER_HUB_TOKEN"]` (or `registryTokenRulesEnabled: false`)       |
+| [`SEC_REGISTRY_PACKAGIST_TOKEN`](#secregistrypackagisttoken)                         | CWE-798  | CRITICAL | All Source Files, Composer Configs                                                  | `disabledRules: ["SEC_REGISTRY_PACKAGIST_TOKEN"]` (or `registryTokenRulesEnabled: false`)        |
 
 ## Injection & Web Sinks
 
@@ -2287,6 +2293,216 @@ Reports newly added dependencies whose SPDX license could not be resolved offlin
     "cross-env": "^7.0.3"
   }
 }
+```
+
+### SEC_REGISTRY_PYPI_TOKEN
+
+**PyPI Upload Token Exposed**
+
+Detects PyPI upload tokens (`pypi-*`, `.pypirc` passwords) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, .pypirc
+- **Disable:** `disabledRules: ["SEC_REGISTRY_PYPI_TOKEN"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_RUBYGEMS_KEY
+
+**RubyGems API Key Exposed**
+
+Detects RubyGems API keys (`rubygems_*`, `.gem/credentials`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, .gem/credentials
+- **Disable:** `disabledRules: ["SEC_REGISTRY_RUBYGEMS_KEY"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_NUGET_KEY
+
+**NuGet Publish API Key Exposed**
+
+Detects NuGet API keys (`oy2*`, `NuGet.config` `ClearTextPassword`, `NUGET_API_KEY`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, NuGet.config
+- **Disable:** `disabledRules: ["SEC_REGISTRY_NUGET_KEY"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_CRATES_IO_TOKEN
+
+**crates.io Publish Token Exposed**
+
+Detects crates.io tokens (`cio*`, `CARGO_REGISTRY_TOKEN`, `.cargo/credentials`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, .cargo/credentials.toml
+- **Disable:** `disabledRules: ["SEC_REGISTRY_CRATES_IO_TOKEN"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_DOCKER_HUB_TOKEN
+
+**Docker Hub Personal Access Token Exposed**
+
+Detects Docker Hub PATs (`dckr_pat_*`, `DOCKER_HUB_TOKEN`, `.docker/config.json`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, .docker/config.json
+- **Disable:** `disabledRules: ["SEC_REGISTRY_DOCKER_HUB_TOKEN"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_PACKAGIST_TOKEN
+
+**Packagist Publish Token Exposed**
+
+Detects Packagist tokens (`PACKAGIST_TOKEN`, `PACKAGIST_API_TOKEN`, `composer` / `packagist.org`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, Composer Configs
+- **Disable:** `disabledRules: ["SEC_REGISTRY_PACKAGIST_TOKEN"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
 ```
 
 ## Obfuscation, Outbound & Unicode

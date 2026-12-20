@@ -1688,6 +1688,67 @@
         }
       ]
     },
+    "registry-tokens.vulnerable.env": {
+      "ruleId": "registry-token-rules",
+      "source": "src/lib/rules/fixtures/registry-tokens.vulnerable.env",
+      "virtualPath": "src/fixtures/registry-tokens.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_REGISTRY_PYPI_TOKEN"
+          ],
+          "fingerprint": "b7520ef0fb8c2f8def044f2941ba9dcda35b3baf237d7e5e40e5f7c39c973734",
+          "dynamicFingerprint": "9d4793c03cffb5e714d3a6d478a75f4ab2dcc7c95ff1f6733605d065671dff95"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_REGISTRY_RUBYGEMS_KEY"
+          ],
+          "fingerprint": "bf22417e7b36e58ae28dfd962feefaa55cb2f927c90423977841e8f41c2ecc32",
+          "dynamicFingerprint": "544eb93c7519a305f2d31b902aeda77bf554c0a6dd8c9920c8a30f6d638992b8"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_REGISTRY_NUGET_KEY"
+          ],
+          "fingerprint": "47fb5935eb03df25fc99eba04f082a95b4c3cf958a3c8985bb04317e59fe403e",
+          "dynamicFingerprint": "79d1b885c082f3f361e9f604896e08032709007eb5362b83dd83fcae607074c8"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_REGISTRY_CRATES_IO_TOKEN"
+          ],
+          "fingerprint": "9f88fe7ecb083dea8e14ced0dd090ca9da856d134f553315256c3c17133c5898",
+          "dynamicFingerprint": "529d40fd87a413f5111a504f8eea492e9eecfc3e0b9bb275eefb2fd1788dc89d"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_REGISTRY_DOCKER_HUB_TOKEN"
+          ],
+          "fingerprint": "12219a1e41b89895054453f6fce93cbb6a5dfa6f82b50ad40797616ada1e0276",
+          "dynamicFingerprint": "d8d0f1da1a0573ff53f7ce4271bb889146eef2ce72e04dd4281cf397bc6a951c"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_REGISTRY_PACKAGIST_TOKEN"
+          ],
+          "fingerprint": "adf586cd72057ef1efe18292d4898823e7af37b3023d104b1644e630b583282c",
+          "dynamicFingerprint": "b63ff213ba06f3c097ebf6a22354bb4ec193554b13a91e9f3d6808ab9f0daa53"
+        }
+      ]
+    },
     "requirements-git-tarball.vulnerable.txt": {
       "ruleId": "dependency-rules",
       "source": "src/lib/rules/fixtures/requirements-git-tarball.vulnerable.txt",
