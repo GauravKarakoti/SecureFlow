@@ -52,6 +52,8 @@ import FindingsPagination from "./findings-pagination";
 import FindingsToolbar from "./findings-toolbar";
 import FindingAudioPlayer from "@/components/findings/finding-audio-player";
 import { SbomReportCard } from "@/components/findings/sbom-report-card"; // [NEW] Import SBOM Card
+import DismissalApprovalQueue from "@/components/findings/dismissal-approval-queue";
+import type { DismissalApprovalRequestDto } from "@/lib/triage/approval-workflow";
 import type { TriageStatus, DismissalReason } from "@/lib/actions/triage";
 import {
   getUserFindings,
@@ -79,6 +81,7 @@ const TRIAGE_LABELS: Record<string, string> = {
   RESOLVED: "Resolved",
   FALSE_POSITIVE: "False positive (legacy)",
   IGNORED: "Ignored (legacy)",
+  PENDING_APPROVAL: "Pending approval",
 };
 
 /**
@@ -102,6 +105,8 @@ interface FindingsClientProps {
   sbomReport?: SbomScanResult | null; // [NEW] Optional SBOM Report prop
   savedViews?: SavedViewDto[];
   userId?: string | null;
+  initialDismissalApprovals?: DismissalApprovalRequestDto[];
+  dismissalApprovalPolicyEnabled?: boolean;
 }
 
 export default function FindingsClient(props: FindingsClientProps) {
@@ -127,6 +132,8 @@ function FindingsClientInner({
   hasPreviousPage,
   sbomReport, // [NEW] Destructure SBOM report
   savedViews = [],
+  initialDismissalApprovals = [],
+  dismissalApprovalPolicyEnabled = false,
 }: FindingsClientProps) {
   const [prevFindings, setPrevFindings] = useState(findings);
   const [displayedFindings, setDisplayedFindings] = useState<FindingRow[]>(findings);
@@ -793,6 +800,11 @@ function FindingsClientInner({
           </div>
         </div>
       )}
+
+      <DismissalApprovalQueue
+        initialRequests={initialDismissalApprovals}
+        policyEnabled={dismissalApprovalPolicyEnabled}
+      />
 
       <FindingsToolbar
         options={filterOptions}

@@ -82,6 +82,27 @@ vi.mock("@/lib/prisma", () => ({
       deleteMany: vi.fn(async () => ({ count: 0 })),
       groupBy: vi.fn(async () => []),
     },
+    dismissalApprovalPolicy: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+      upsert: vi.fn(async (args: any) => ({
+        id: "mock-policy-1",
+        ...args?.create,
+        ...args?.update,
+      })),
+    },
+    dismissalApprovalRequest: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      create: vi.fn(async (args: any) => ({ id: "mock-approval-1", ...args?.data })),
+      update: vi.fn(async (args: any) => ({
+        id: args?.where?.id ?? "mock-approval-1",
+        ...args?.data,
+      })),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
   },
   getDatabaseConnectionString: vi.fn(() => undefined),
   getPgPoolConfig: vi.fn(() => ({})),

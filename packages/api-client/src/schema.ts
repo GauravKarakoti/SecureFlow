@@ -1917,6 +1917,108 @@ export interface paths {
       };
     };
   };
+  "/api/settings/dismissal-policy": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+    "put": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            enabled?: boolean;
+            requiredSeverities?: Array<"CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO">;
+            approverRoles?: Array<"OWNER" | "ADMIN" | "TRIAGER">;
+            approverUserIds?: Array<string>;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
+  "/api/dismissals/approvals": {
+    "get": {
+      parameters: {
+        query?: {
+          "state"?: "PENDING" | "APPROVED" | "REJECTED" | "ALL";
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
+  "/api/dismissals/approvals/{id}/review": {
+    "post": {
+      parameters: {
+        path: {
+          "id": string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": {
+            decision: "APPROVE" | "REJECT";
+            comment?: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "404": {
+        };
+        "409": {
+        };
+      };
+    };
+  };
 }
 
 export interface components {
@@ -2067,4 +2169,8 @@ export interface operations {
   "setLocalePreference": paths["/api/preferences/locale"]["post"];
   "getSetupCheck": paths["/api/setup/check"]["get"];
   "runSetupCheck": paths["/api/setup/check"]["post"];
+  "getDismissalApprovalPolicy": paths["/api/settings/dismissal-policy"]["get"];
+  "updateDismissalApprovalPolicy": paths["/api/settings/dismissal-policy"]["put"];
+  "listDismissalApprovalRequests": paths["/api/dismissals/approvals"]["get"];
+  "reviewDismissalApprovalRequest": paths["/api/dismissals/approvals/{id}/review"]["post"];
 }

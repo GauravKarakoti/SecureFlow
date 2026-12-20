@@ -3816,6 +3816,154 @@ paths:
         "500":
           description: Setup diagnostics check failed unexpectedly
 
+  /api/settings/dismissal-policy:
+    get:
+      summary: Get dismissal approval policy
+      description: Returns the current dismissal approval policy configuration and eligible designated approver candidates.
+      operationId: getDismissalApprovalPolicy
+      tags:
+        - Policies
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: Dismissal approval policy and approver candidates retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+    put:
+      summary: Update dismissal approval policy
+      description: Updates the dismissal approval policy controlling whether high-severity dismissals enter PENDING_APPROVAL and who may approve or reject them. Requires admin permissions.
+      operationId: updateDismissalApprovalPolicy
+      tags:
+        - Policies
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+                requiredSeverities:
+                  type: array
+                  items:
+                    type: string
+                    enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO]
+                approverRoles:
+                  type: array
+                  items:
+                    type: string
+                    enum: [OWNER, ADMIN, TRIAGER]
+                approverUserIds:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Policy updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid policy payload
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+
+  /api/dismissals/approvals:
+    get:
+      summary: List finding dismissal approval requests
+      description: Lists pending or reviewed finding dismissal approval requests visible to the signed-in user.
+      operationId: listDismissalApprovalRequests
+      tags:
+        - Findings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: query
+          name: state
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED, ALL]
+            default: PENDING
+          description: Filter dismissal approval requests by review state
+      responses:
+        "200":
+          description: Dismissal approval requests retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+
+  /api/dismissals/approvals/{id}/review:
+    post:
+      summary: Approve or reject a finding dismissal request
+      description: Allows a designated approver (other than the original requester) to approve or reject a pending finding dismissal request with an optional comment.
+      operationId: reviewDismissalApprovalRequest
+      tags:
+        - Findings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Unique identifier of the dismissal approval request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - decision
+              properties:
+                decision:
+                  type: string
+                  enum: [APPROVE, REJECT]
+                comment:
+                  type: string
+                  nullable: true
+      responses:
+        "200":
+          description: Dismissal approval request reviewed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid review decision payload
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden (self-approval or non-approver)
+        "404":
+          description: Request not found
+        "409":
+          description: Request already reviewed
+
 tags:
   - name: SBOM
     description: Software Bill of Materials scanning
