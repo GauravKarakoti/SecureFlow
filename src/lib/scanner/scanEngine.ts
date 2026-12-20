@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -128,6 +129,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveLogFileRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1062,10 +1064,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1231,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {
@@ -1617,6 +1619,35 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = nbf;
     } else {
       allFindings.push(nbf);
+    }
+  }
+
+  // Ensure deterministic committed log & debug output secret scanning is present (#2998)
+  const logFileOptions = resolveLogFileRuleOptions(repositoryGateConfig);
+  const logInspection = inspectLogFiles(fileChanges, {
+    repositoryId,
+    enabled: logFileOptions.enabled,
+    disabledRules: logFileOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const sl of logInspection.skippedLogs) {
+    logger.warn(`[ScanEngine] ${sl.notice}`);
+  }
+  for (const lf of logInspection.findings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === lf.fileLocation && f.lineStart === lf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === lf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === lf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        lf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = lf;
+    } else {
+      allFindings.push(lf);
     }
   }
 

@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **75** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **76** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (8 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (9 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
@@ -106,6 +106,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`WORKFLOW_UNPINNED_ACTION`](#workflowunpinnedaction)                                | CWE-829  | MEDIUM   | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`                                                    |
 | [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                       |
 | [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                        |
+| [`SEC_LOG_SECRET_EXPOSURE`](#seclogsecretexposure)                                   | CWE-532  | HIGH     | Log & Debug Output (*.log, npm-debug.log, yarn-error.log)                           | `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (or `logFileRulesEnabled: false`)                   |
 
 ## Injection & Web Sinks
 
@@ -1548,6 +1549,30 @@ Flags newly added private key files (.pem, .key, id_rsa), .env files, keystores,
 
 ```text
 +++ b/.env.example
+```
+
+### SEC_LOG_SECRET_EXPOSURE
+
+**Secret, Header, Cookie, or Connection String Exposed in Committed Log**
+
+Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (sampling oversized logs with a skipped notice) for tokens, Authorization headers, cookies, and database connection strings, recommending `.gitignore` exclusions.
+
+- **CWE:** `CWE-532`
+- **Severity:** `HIGH`
+- **Languages:** Log & Debug Output (*.log, npm-debug.log, yarn-error.log)
+- **Disable:** `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (family flag: `logFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/log-file-rules.test.ts`](../src/lib/rules/log-file-rules.test.ts)):
+
+```text
+Authorization: Bearer super_secret_prod_bearer_token_987654321
+```
+
+**Safe example** ([`src/lib/rules/log-file-rules.test.ts`](../src/lib/rules/log-file-rules.test.ts)):
+
+```text
+[2026-12-20T10:00:00Z] INFO Healthcheck passed
+Authorization: Bearer [REDACTED]
 ```
 
 ## Error Handling & Debug Exposure

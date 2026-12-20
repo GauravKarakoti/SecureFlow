@@ -1402,6 +1402,22 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── Log & Debug Output Rules (`src/lib/rules/log-file-rules.ts`) ──────────
+  {
+    id: "SEC_LOG_SECRET_EXPOSURE",
+    name: "Secret or Sensitive Header Exposed in Committed Log File",
+    family: "logFiles",
+    cwe: "CWE-532",
+    defaultSeverity: "HIGH",
+    languages: ["logs (npm-debug.log, yarn-error.log, *.log)"],
+    disableKeys: [
+      'disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]',
+      "rules.logFiles: false",
+      "logFileRulesEnabled: false",
+    ],
+    description:
+      "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (with head/tail size-cap sampling) for secrets, Authorization headers, session cookies, and database connection strings, recommending `.gitignore` entries.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

@@ -39,7 +39,8 @@ export type RuleFamilyKey =
   | "outbound"
   | "sensitiveFile"
   | "dependency"
-  | "workflow";
+  | "workflow"
+  | "logFiles";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -300,6 +301,14 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
     ],
+  },
+  logFiles: {
+    family: "logFiles",
+    canonicalKey: "logFiles",
+    keyAliases: ["logFiles", "logFile", "logs", "logFileRules"],
+    topLevelFlag: "logFileRulesEnabled",
+    disableAliases: ["logFiles", "log-files", "logFile", "log-file", "logFileRules", "logs"],
+    ruleIds: ["SEC_LOG_SECRET_EXPOSURE"],
   },
 };
 

@@ -18,6 +18,7 @@ import { SSRF_RULE_IDS } from "./ssrf-rules";
 import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
+import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -1561,6 +1562,30 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/rule5-secrets-inherit.safe.yml",
       language: "yaml",
+    },
+  },
+  // ── Committed Log & Debug Output Files (#2998) ──────────────────────────────
+  {
+    id: LOG_FILE_RULE_IDS.LOG_SECRET_EXPOSURE,
+    name: "Secret, Header, Cookie, or Connection String Exposed in Committed Log",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-532",
+    severity: "HIGH",
+    languages: ["Log & Debug Output (*.log, npm-debug.log, yarn-error.log)"],
+    description:
+      "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (sampling oversized logs with a skipped notice) for tokens, Authorization headers, cookies, and database connection strings, recommending `.gitignore` exclusions.",
+    disableKey: `disabledRules: ["${LOG_FILE_RULE_IDS.LOG_SECRET_EXPOSURE}"]`,
+    familyFlag: "logFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/log-file-rules.test.ts",
+      language: "text",
+      inlineCode: "Authorization: Bearer super_secret_prod_bearer_token_987654321",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/log-file-rules.test.ts",
+      language: "text",
+      inlineCode:
+        "[2026-12-20T10:00:00Z] INFO Healthcheck passed\nAuthorization: Bearer [REDACTED]",
     },
   },
 ];
