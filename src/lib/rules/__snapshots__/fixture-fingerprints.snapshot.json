@@ -1,5 +1,5 @@
 {
-  "fingerprintVersion": "1.0.0",
+  "fingerprintVersion": "1.0.1",
   "dynamicSignatureVersion": "1.0.0",
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
@@ -363,6 +363,164 @@
         }
       ]
     },
+    "cors-cookie-go.vulnerable.go": {
+      "ruleId": "cors-cookie-rules",
+      "source": "src/lib/rules/fixtures/cors-cookie-go.vulnerable.go",
+      "virtualPath": "src/fixtures/cors-cookie-go.vulnerable.go",
+      "findings": [
+        {
+          "type": "Permissive CORS Configuration",
+          "lineStart": 12,
+          "matchedSignatures": [
+            "SEC_CORS_WILDCARD_CREDENTIALS"
+          ],
+          "fingerprint": "24ee287d1602361648542a0c524d7923fb859b38c3aaa9ff2803e95625eef1a4",
+          "dynamicFingerprint": "f2face8497ab24171f25dd94215736f81c6347114edf35314fe9ce76fd38b5a8"
+        },
+        {
+          "type": "Insecure CORS Origin Reflection",
+          "lineStart": 18,
+          "matchedSignatures": [
+            "SEC_CORS_ORIGIN_REFLECTION"
+          ],
+          "fingerprint": "ceca468dbd9966ff5cdcc8b7327077661313978668fbc599712aac2cbd059738",
+          "dynamicFingerprint": "a521a6318c582ff07abd20f3e147b5187257be761b7cf948ad299e00a6f4ef42"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 23,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_HTTPONLY"
+          ],
+          "fingerprint": "8eb3eca1427ace07f3fbe9ce0a0f7a9d1b8cd40f29149a616787db13922b8544",
+          "dynamicFingerprint": "458b0106e531881c2b881e16aa7c83155630b7a4c4e803dd498c40743834950c"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 23,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_SECURE"
+          ],
+          "fingerprint": "8eb3eca1427ace07f3fbe9ce0a0f7a9d1b8cd40f29149a616787db13922b8544",
+          "dynamicFingerprint": "458b0106e531881c2b881e16aa7c83155630b7a4c4e803dd498c40743834950c"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 23,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_SAMESITE"
+          ],
+          "fingerprint": "8eb3eca1427ace07f3fbe9ce0a0f7a9d1b8cd40f29149a616787db13922b8544",
+          "dynamicFingerprint": "458b0106e531881c2b881e16aa7c83155630b7a4c4e803dd498c40743834950c"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 31,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_HTTPONLY"
+          ],
+          "fingerprint": "5159ab95c0e21448b9a9fcb9aa3d1fc1d94c8cbe2abad6210837556f4dcc15ac",
+          "dynamicFingerprint": "09683d2cfedb710e05097376e3415a009b12fce0e472db8c0356768ea8bd97e7"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 31,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_SECURE"
+          ],
+          "fingerprint": "5159ab95c0e21448b9a9fcb9aa3d1fc1d94c8cbe2abad6210837556f4dcc15ac",
+          "dynamicFingerprint": "09683d2cfedb710e05097376e3415a009b12fce0e472db8c0356768ea8bd97e7"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 31,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_SAMESITE"
+          ],
+          "fingerprint": "5159ab95c0e21448b9a9fcb9aa3d1fc1d94c8cbe2abad6210837556f4dcc15ac",
+          "dynamicFingerprint": "09683d2cfedb710e05097376e3415a009b12fce0e472db8c0356768ea8bd97e7"
+        }
+      ]
+    },
+    "cors-cookie-spring.vulnerable.java": {
+      "ruleId": "cors-cookie-rules",
+      "source": "src/lib/rules/fixtures/cors-cookie-spring.vulnerable.java",
+      "virtualPath": "src/fixtures/cors-cookie-spring.vulnerable.java",
+      "findings": [
+        {
+          "type": "Permissive CORS Configuration",
+          "lineStart": 18,
+          "matchedSignatures": [
+            "SEC_CORS_WILDCARD_CREDENTIALS"
+          ],
+          "fingerprint": "a9ea5720178df5abe5ca605ccd0b7000fca1116e07bcad11d2c97538ed5c9a51",
+          "dynamicFingerprint": "38be6135c6f2d137a12a7d76fd706731da0a155b2ae6744db851b0a8f7ace172"
+        },
+        {
+          "type": "Insecure CORS Origin Reflection",
+          "lineStart": 24,
+          "matchedSignatures": [
+            "SEC_CORS_ORIGIN_REFLECTION"
+          ],
+          "fingerprint": "84f27c73abcafcd9978a383694193bc446759b274886b7a69788923d711cc523",
+          "dynamicFingerprint": "afc99c531684b1c577ee870b114e431408329ad7f5ca6c5cc8bfb87c0ac99e32"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 29,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_HTTPONLY"
+          ],
+          "fingerprint": "1657c7d58caa57825cdfc8a28c0a044060116f97a81fd279ee433671b906a987",
+          "dynamicFingerprint": "786b9a899f5936a2bdd6311672742e3c958e70a44429876261a715b970968c66"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 29,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_SECURE"
+          ],
+          "fingerprint": "1657c7d58caa57825cdfc8a28c0a044060116f97a81fd279ee433671b906a987",
+          "dynamicFingerprint": "786b9a899f5936a2bdd6311672742e3c958e70a44429876261a715b970968c66"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 29,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_SAMESITE"
+          ],
+          "fingerprint": "1657c7d58caa57825cdfc8a28c0a044060116f97a81fd279ee433671b906a987",
+          "dynamicFingerprint": "786b9a899f5936a2bdd6311672742e3c958e70a44429876261a715b970968c66"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 34,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_HTTPONLY"
+          ],
+          "fingerprint": "8ada092972e75a45f3e80fc06b47f760df67d90f3f2282cae8f8eb7a00d34d14",
+          "dynamicFingerprint": "5c0d3880615e5c5cf2d0ad915aa602ee13ffd67041f1cb077097f0a410924f07"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 34,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_SECURE"
+          ],
+          "fingerprint": "8ada092972e75a45f3e80fc06b47f760df67d90f3f2282cae8f8eb7a00d34d14",
+          "dynamicFingerprint": "5c0d3880615e5c5cf2d0ad915aa602ee13ffd67041f1cb077097f0a410924f07"
+        },
+        {
+          "type": "Insecure Cookie Configuration",
+          "lineStart": 34,
+          "matchedSignatures": [
+            "SEC_COOKIE_MISSING_SAMESITE"
+          ],
+          "fingerprint": "8ada092972e75a45f3e80fc06b47f760df67d90f3f2282cae8f8eb7a00d34d14",
+          "dynamicFingerprint": "5c0d3880615e5c5cf2d0ad915aa602ee13ffd67041f1cb077097f0a410924f07"
+        }
+      ]
+    },
     "dockerfile-curl-pipe-sh.vulnerable.Dockerfile": {
       "ruleId": "iac-rules",
       "source": "src/lib/rules/fixtures/dockerfile-curl-pipe-sh.vulnerable.Dockerfile",
@@ -542,6 +700,142 @@
           ],
           "fingerprint": "902c1156ede1415332d1134b361a394f7d604237e38016dc96ba5a11de873f0c",
           "dynamicFingerprint": "82dfe9fb00fb45253eaccbb1a0069db6e11597b0238ca3757ef1605028a41e18"
+        }
+      ]
+    },
+    "grpc-go.vulnerable.go": {
+      "ruleId": "grpc-rules",
+      "source": "src/lib/rules/fixtures/grpc-go.vulnerable.go",
+      "virtualPath": "src/fixtures/grpc-go.vulnerable.go",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_GRPC_PLAINTEXT_CHANNEL"
+          ],
+          "fingerprint": "e42c4f4bfd08c4048dcbc5f99a58937902c82be902b151d65deb7c51cbe7f742",
+          "dynamicFingerprint": "f5d1c2444c8f32aeff5e13df9a1cb3f5b8bc904975323c431a8bf11cb6aea464"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_GRPC_SERVER_NO_TLS"
+          ],
+          "fingerprint": "2e85a7f497253804f1cc7a2244627083b7e922d4476d7880fe77d216b0f08108",
+          "dynamicFingerprint": "8f310f3c5054c37ee202d2a585720802926a77b347ff68418c4bf73be35dd074"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
+          ],
+          "fingerprint": "2e85a7f497253804f1cc7a2244627083b7e922d4476d7880fe77d216b0f08108",
+          "dynamicFingerprint": "8f310f3c5054c37ee202d2a585720802926a77b347ff68418c4bf73be35dd074"
+        }
+      ]
+    },
+    "grpc-java.vulnerable.java": {
+      "ruleId": "grpc-rules",
+      "source": "src/lib/rules/fixtures/grpc-java.vulnerable.java",
+      "virtualPath": "src/fixtures/grpc-java.vulnerable.java",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_GRPC_PLAINTEXT_CHANNEL"
+          ],
+          "fingerprint": "2b91b897be495c44a8de9528b67571b5b37ef3ac6e52d51835e112d2f4f1840c",
+          "dynamicFingerprint": "46758650c2920374244a179f240fe619d095fd9cd444f0c59ab149ade97687e2"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 14,
+          "matchedSignatures": [
+            "SEC_GRPC_SERVER_NO_TLS"
+          ],
+          "fingerprint": "0516336a672d85646cf1b9642b6ea2d6aa6065ee0501da8494c9b26cea3f66ad",
+          "dynamicFingerprint": "651c00aab94aa0bbefd895c030cdae287bec56fded40ee3c06c1d7146d01d3f1"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 14,
+          "matchedSignatures": [
+            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
+          ],
+          "fingerprint": "0516336a672d85646cf1b9642b6ea2d6aa6065ee0501da8494c9b26cea3f66ad",
+          "dynamicFingerprint": "651c00aab94aa0bbefd895c030cdae287bec56fded40ee3c06c1d7146d01d3f1"
+        }
+      ]
+    },
+    "grpc-node.vulnerable.ts": {
+      "ruleId": "grpc-rules",
+      "source": "src/lib/rules/fixtures/grpc-node.vulnerable.ts",
+      "virtualPath": "src/fixtures/grpc-node.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_GRPC_PLAINTEXT_CHANNEL"
+          ],
+          "fingerprint": "1782c9b6d85b3ca0dccf1869c9db85783fbbe3c67398dd8c0f4125d70928390e",
+          "dynamicFingerprint": "686ff4b7e5c6fcff9bbee4951f7c60f42761a28921b1df726e9d801adc21cc98"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
+          ],
+          "fingerprint": "4874f74d91f8399f1f5c7459389f39d4812c69605bd9e15a0086d7c2233b1ffc",
+          "dynamicFingerprint": "5b6a997acac3ada7520d8510321f8f4c945f2367995d224fbac22fb6bd09a830"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_GRPC_SERVER_NO_TLS"
+          ],
+          "fingerprint": "9839c7c18860ffd0359489e7d6f5a3d9c6d973bea4fdad6a29e1add5690cc350",
+          "dynamicFingerprint": "8eb2090908855185b314bef03f159b8781dcc67dffa849397886f9b348517f93"
+        }
+      ]
+    },
+    "grpc-python.vulnerable.py": {
+      "ruleId": "grpc-rules",
+      "source": "src/lib/rules/fixtures/grpc-python.vulnerable.py",
+      "virtualPath": "src/fixtures/grpc-python.vulnerable.py",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_GRPC_PLAINTEXT_CHANNEL"
+          ],
+          "fingerprint": "b27f8dfe80f9e6b32f92db1c081ecc87bdba3b41449b9246c4017bfbb1422fda",
+          "dynamicFingerprint": "ab3ac1d1b8c03c48bab98f65300ba31d2b47cdd2658f5c8b710a1138163a7d8a"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
+          ],
+          "fingerprint": "4210fb15d30d9d267b51205a7780921cff411a3b85c11f9245f22189fd276b42",
+          "dynamicFingerprint": "0c790f76e749e85b3a6633ac579e2b538a50887eaf4a52af3473727692ae7b1a"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 11,
+          "matchedSignatures": [
+            "SEC_GRPC_SERVER_NO_TLS"
+          ],
+          "fingerprint": "d4764a0bf3f53d3a49d9f3573de4639978ce7a0b12a2423190f9fd74300510a0",
+          "dynamicFingerprint": "f0113dcd14d16cf0d7e4851b95ecd9e87b067a43d56e54d4f5612ce89e738610"
         }
       ]
     },
@@ -1119,6 +1413,58 @@
         }
       ]
     },
+    "monitoring-keys.vulnerable.ts": {
+      "ruleId": "monitoring-key-rules",
+      "source": "src/lib/rules/fixtures/monitoring-keys.vulnerable.ts",
+      "virtualPath": "src/fixtures/monitoring-keys.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_MONITORING_SENTRY_AUTH_TOKEN"
+          ],
+          "fingerprint": "d45472007dd257e51324bc1830bb540bf5885a0f2ec260d9466d8a31f9520de7",
+          "dynamicFingerprint": "1650e7c9d3cc3629be70efd92186b53e110f8d4d6f6e2fd0ce4004486c6a5546"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_MONITORING_HONEYCOMB_API_KEY"
+          ],
+          "fingerprint": "0dcaac72ed52fc6803e567b505a8d64e705c4d9817ba4f20abff641be0e5c63b",
+          "dynamicFingerprint": "b62f5bdef35fb47faf96f3f43293577b058b9db174c66827e747be3dad762a5c"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_MONITORING_ALGOLIA_ADMIN_KEY"
+          ],
+          "fingerprint": "60500e5547132f30f0212fb647d63f2a8fdf38517610b6527c9d172cd428e80b",
+          "dynamicFingerprint": "011b3dda1b6530ff7241898d12370ce22027e6a64dc000be02d99e97038a3058"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_MONITORING_MIXPANEL_SERVICE_SECRET"
+          ],
+          "fingerprint": "7982e2a7901e8b3a301e80a63ce2d96a2bd15de1271be42368ba38143a677dfc",
+          "dynamicFingerprint": "be9571c745e0161e339ebd5ab7f3913d7bf127916472a54dc11a80798051ef52"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY"
+          ],
+          "fingerprint": "765ae79992c7ceee5ce5af6adad9ddadf8b58a735ea9eb9a699dfa995fd17568",
+          "dynamicFingerprint": "3890f154f770af39d1e29a011c486ca265a3d4184540f262eba9ac6dd99df735"
+        }
+      ]
+    },
     "open-redirect-django.vulnerable.py": {
       "ruleId": "open-redirect-rules",
       "source": "src/lib/rules/fixtures/open-redirect-django.vulnerable.py",
@@ -1252,6 +1598,83 @@
           ],
           "fingerprint": "c1d59ff19ba94d91bdfba8470bc10fb3b80cf79c41fbfdf3954589731b14ebe2",
           "dynamicFingerprint": "8de264477d9fba6cfe3460085f83e48421917f8451e141e678f40065751e9cbf"
+        }
+      ]
+    },
+    "open-redirect-go.vulnerable.go": {
+      "ruleId": "open-redirect-rules",
+      "source": "src/lib/rules/fixtures/open-redirect-go.vulnerable.go",
+      "virtualPath": "src/fixtures/open-redirect-go.vulnerable.go",
+      "findings": [
+        {
+          "type": "Open Redirect",
+          "lineStart": 11,
+          "matchedSignatures": [
+            "SEC_OPEN_REDIRECT"
+          ],
+          "fingerprint": "addc2ae1ab277e6cd5fca3b514b337bf16ebd18553c04df967c6475c20e4be80",
+          "dynamicFingerprint": "158874382096a88118c287ba57e891a9cf186f7ba3027da8506f071f59874e74"
+        },
+        {
+          "type": "Open Redirect",
+          "lineStart": 15,
+          "matchedSignatures": [
+            "SEC_OPEN_REDIRECT"
+          ],
+          "fingerprint": "e61a90d4d4c861ddcdeb2f7edf8638ad1db096f4a3a9e03179c4caf59045893d",
+          "dynamicFingerprint": "e4d9dd26e8d259282b05d65e94b8fa0c0884deea93659d72c95798069f72d806"
+        },
+        {
+          "type": "Open Redirect",
+          "lineStart": 20,
+          "matchedSignatures": [
+            "SEC_OPEN_REDIRECT"
+          ],
+          "fingerprint": "fc98cb742a30fde0c9f67e489a8d774a6a1d16ef28ad8ae58a77ed90068cdb5d",
+          "dynamicFingerprint": "1fc7f7efb07b2a8c6bbd8924fba49ae45ec02c092d4874e064dcb9bf1c3f1422"
+        }
+      ]
+    },
+    "open-redirect-spring.vulnerable.java": {
+      "ruleId": "open-redirect-rules",
+      "source": "src/lib/rules/fixtures/open-redirect-spring.vulnerable.java",
+      "virtualPath": "src/fixtures/open-redirect-spring.vulnerable.java",
+      "findings": [
+        {
+          "type": "Open Redirect",
+          "lineStart": 17,
+          "matchedSignatures": [
+            "SEC_OPEN_REDIRECT"
+          ],
+          "fingerprint": "d852c51c02ce574d421bfeeb67c4bf16c08d5c4fcdcfd37ab40d7076b0442f5f",
+          "dynamicFingerprint": "57336b26ff147c7a4f6f601ac8ba7db03a44ead4cb2f9c9fcc9fe5f5ca7adb9d"
+        },
+        {
+          "type": "Open Redirect",
+          "lineStart": 22,
+          "matchedSignatures": [
+            "SEC_OPEN_REDIRECT"
+          ],
+          "fingerprint": "6bdbb9559498452b5b0736d8a48997a528077ae9525cec4f09fa9579e3d5a4a9",
+          "dynamicFingerprint": "a017b5d21f7a89af81fa399f6683d4a9b3d93d5b7a2815a3c6d628a7068de12f"
+        },
+        {
+          "type": "Open Redirect",
+          "lineStart": 27,
+          "matchedSignatures": [
+            "SEC_OPEN_REDIRECT"
+          ],
+          "fingerprint": "21453b9a6afb801e9370ca20e44a8cc4c55159c6e360f7c010ebf5f722bbcb23",
+          "dynamicFingerprint": "eee4a57cb4fd3d665c336968e721afeb2707b4b2430d6dde81b52060c9913659"
+        },
+        {
+          "type": "Open Redirect",
+          "lineStart": 32,
+          "matchedSignatures": [
+            "SEC_OPEN_REDIRECT"
+          ],
+          "fingerprint": "1a2bb687c99d5f9ce1a6afae28e4a4937e525c8c3c96ef229d228363cb8e85f0",
+          "dynamicFingerprint": "cd65dc051266eeec9f6accb7ceebc6f2d05ea14a7c47dfdb724cb39cce8f605c"
         }
       ]
     },
@@ -1602,6 +2025,40 @@
         }
       ]
     },
+    "presigned-url-cloud.vulnerable.ts": {
+      "ruleId": "presigned-url-rules",
+      "source": "src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts",
+      "virtualPath": "src/fixtures/presigned-url-cloud.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_AWS_PRESIGNED_URL"
+          ],
+          "fingerprint": "f7136c017a54c53a27c2ee5569ccfb2224cf966bcbb2bd2a32c23490b98147cd",
+          "dynamicFingerprint": "a2d363ec945a37dc7eb88dfa4ed03a496fb247b2521f40d1feefb430552c8b23"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_GCP_SIGNED_URL"
+          ],
+          "fingerprint": "10e2f3d25ae5f6feed7b722d244436d616eeb03ef30f9c2519d30b4e70644b36",
+          "dynamicFingerprint": "f0cf0ddb591256b3c37e9d6b03890e53ea928d6ead0903d6e0b0d169027caf34"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_AZURE_SAS_TOKEN"
+          ],
+          "fingerprint": "8b9e23768f60c4b30689077d8257d5eb4e7f63379973b75c33ec34d8edc05346",
+          "dynamicFingerprint": "628d48806f62de9c9159b5de764176aac33fe7a9b060c87fe2e5a2d42f95a0f4"
+        }
+      ]
+    },
     "redos-js.vulnerable.ts": {
       "ruleId": "redos-rules",
       "source": "src/lib/rules/fixtures/redos-js.vulnerable.ts",
@@ -1854,6 +2311,40 @@
         }
       ]
     },
+    "ssrf-go.vulnerable.go": {
+      "ruleId": "ssrf-rules",
+      "source": "src/lib/rules/fixtures/ssrf-go.vulnerable.go",
+      "virtualPath": "src/fixtures/ssrf-go.vulnerable.go",
+      "findings": [
+        {
+          "type": "Server-Side Request Forgery",
+          "lineStart": 12,
+          "matchedSignatures": [
+            "SEC_SSRF"
+          ],
+          "fingerprint": "1dc03ac74d9cf5950cd1412a0c6a4e443045edcbdecc4caef3ae5d7b6ce8323b",
+          "dynamicFingerprint": "3cf44c794cad6d94cf4937cf94d9bc76229cba9c976ea7bcd4f93164b2a3c6eb"
+        },
+        {
+          "type": "Server-Side Request Forgery",
+          "lineStart": 22,
+          "matchedSignatures": [
+            "SEC_SSRF"
+          ],
+          "fingerprint": "ba6166d643ab1bfdd7c522289f431b4d80fb537c5cf3f5851833ce6052853866",
+          "dynamicFingerprint": "3afadab0cfbbc1251fc1f239bbf924b46bf62747d1b262fe123f69c0d54625cc"
+        },
+        {
+          "type": "Server-Side Request Forgery",
+          "lineStart": 33,
+          "matchedSignatures": [
+            "SEC_SSRF"
+          ],
+          "fingerprint": "8941468c7fb067dc331ceb60281e5ab0f75191eb5dce73ca39b7f385a58ebca9",
+          "dynamicFingerprint": "ead9a9a7dea58c7d9c611c75eb330e0ce332963868c4e5717ebc54b470d5d36b"
+        }
+      ]
+    },
     "ssrf-javascript.vulnerable.ts": {
       "ruleId": "ssrf-rules",
       "source": "src/lib/rules/fixtures/ssrf-javascript.vulnerable.ts",
@@ -1937,6 +2428,49 @@
           ],
           "fingerprint": "f1606dbf4f6b854c478e828eb9cfa345151be3bc0a6b6e46e822e13f1efac2e9",
           "dynamicFingerprint": "9b32951977ad01853fff3ce8ec714ed816b7512c5c0b0133a62b3c49f2c68bcf"
+        }
+      ]
+    },
+    "ssrf-spring.vulnerable.java": {
+      "ruleId": "ssrf-rules",
+      "source": "src/lib/rules/fixtures/ssrf-spring.vulnerable.java",
+      "virtualPath": "src/fixtures/ssrf-spring.vulnerable.java",
+      "findings": [
+        {
+          "type": "Server-Side Request Forgery",
+          "lineStart": 22,
+          "matchedSignatures": [
+            "SEC_SSRF"
+          ],
+          "fingerprint": "02d8b4fd7065a6d4b7e27fc1d5510884af28ee5c356c4c37e3ee443d36c768b8",
+          "dynamicFingerprint": "b3c12df3a8746e2d3a3833818e0ee9788100e7169d2feeaea43472b12ff93c7f"
+        },
+        {
+          "type": "Server-Side Request Forgery",
+          "lineStart": 28,
+          "matchedSignatures": [
+            "SEC_SSRF"
+          ],
+          "fingerprint": "c166e2dc2ded8ea6bd5c5fc8c7fea03798913caddcb12df468745760719ebd94",
+          "dynamicFingerprint": "1d6882478ae93a820e5f607f703a4a037074846956e60f46456a1805bb72417a"
+        },
+        {
+          "type": "Server-Side Request Forgery",
+          "lineStart": 33,
+          "matchedSignatures": [
+            "SEC_SSRF"
+          ],
+          "fingerprint": "c234083f5b4084850866037ae851127042058b56e1030ab615da444db597319b",
+          "dynamicFingerprint": "ae35220a628563b2980d7b854a3f2712f67016e5167ff4d4273328864e777a7d"
+        },
+        {
+          "type": "Server-Side Request Forgery",
+          "lineStart": 38,
+          "matchedSignatures": [
+            "SEC_SSRF"
+          ],
+          "fingerprint": "a3680881870e5188acd09f5eb070406d04b367af4f4cb9b5882b0742c502a77d",
+          "dynamicFingerprint": "123b09e12341001cea75a33b32cccbf1e2494e12dcb3f91d173288c8561cb54c"
         }
       ]
     },
@@ -2121,175 +2655,6 @@
           ],
           "fingerprint": "cc5e0eecbd27e72bd3338b1cf36d0b494a5cc49ce0a94581c7f8e16ddd3304e0",
           "dynamicFingerprint": "7a3741636b7c07f36b45cb894d429a582f3b46a8e3024463e54e95c1c4d11309"
-              ]
-    },
-    "presigned-url-cloud.vulnerable.ts": {
-      "ruleId": "presigned-url-rules",
-      "source": "src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts",
-      "virtualPath": "src/fixtures/presigned-url-cloud.vulnerable.ts",
-      "findings": [
-        {
-          "type": "Secret",
-          "lineStart": 4,
-          "matchedSignatures": [
-            "SEC_AWS_PRESIGNED_URL"
-          ],
-          "fingerprint": "f7136c017a54c53a27c2ee5569ccfb2224cf966bcbb2bd2a32c23490b98147cd",
-          "dynamicFingerprint": "a2d363ec945a37dc7eb88dfa4ed03a496fb247b2521f40d1feefb430552c8b23"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 7,
-          "matchedSignatures": [
-            "SEC_GCP_SIGNED_URL"
-          ],
-          "fingerprint": "10e2f3d25ae5f6feed7b722d244436d616eeb03ef30f9c2519d30b4e70644b36",
-          "dynamicFingerprint": "f0cf0ddb591256b3c37e9d6b03890e53ea928d6ead0903d6e0b0d169027caf34"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 10,
-          "matchedSignatures": [
-            "SEC_AZURE_SAS_TOKEN"
-          ],
-          "fingerprint": "8b9e23768f60c4b30689077d8257d5eb4e7f63379973b75c33ec34d8edc05346",
-          "dynamicFingerprint": "628d48806f62de9c9159b5de764176aac33fe7a9b060c87fe2e5a2d42f95a0f4"
-        }
-      ]
-    },
-    "grpc-go.vulnerable.go": {
-      "ruleId": "grpc-rules",
-      "source": "src/lib/rules/fixtures/grpc-go.vulnerable.go",
-      "virtualPath": "src/fixtures/grpc-go.vulnerable.go",
-      "findings": [
-        {
-          "type": "Misconfig",
-          "lineStart": 6,
-          "matchedSignatures": [
-            "SEC_GRPC_PLAINTEXT_CHANNEL"
-          ],
-          "fingerprint": "e42c4f4bfd08c4048dcbc5f99a58937902c82be902b151d65deb7c51cbe7f742",
-          "dynamicFingerprint": "f5d1c2444c8f32aeff5e13df9a1cb3f5b8bc904975323c431a8bf11cb6aea464"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 10,
-          "matchedSignatures": [
-            "SEC_GRPC_SERVER_NO_TLS"
-          ],
-          "fingerprint": "2e85a7f497253804f1cc7a2244627083b7e922d4476d7880fe77d216b0f08108",
-          "dynamicFingerprint": "8f310f3c5054c37ee202d2a585720802926a77b347ff68418c4bf73be35dd074"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 10,
-          "matchedSignatures": [
-            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
-          ],
-          "fingerprint": "2e85a7f497253804f1cc7a2244627083b7e922d4476d7880fe77d216b0f08108",
-          "dynamicFingerprint": "8f310f3c5054c37ee202d2a585720802926a77b347ff68418c4bf73be35dd074"
-        }
-      ]
-    },
-    "grpc-java.vulnerable.java": {
-      "ruleId": "grpc-rules",
-      "source": "src/lib/rules/fixtures/grpc-java.vulnerable.java",
-      "virtualPath": "src/fixtures/grpc-java.vulnerable.java",
-      "findings": [
-        {
-          "type": "Misconfig",
-          "lineStart": 9,
-          "matchedSignatures": [
-            "SEC_GRPC_PLAINTEXT_CHANNEL"
-          ],
-          "fingerprint": "2b91b897be495c44a8de9528b67571b5b37ef3ac6e52d51835e112d2f4f1840c",
-          "dynamicFingerprint": "46758650c2920374244a179f240fe619d095fd9cd444f0c59ab149ade97687e2"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 14,
-          "matchedSignatures": [
-            "SEC_GRPC_SERVER_NO_TLS"
-          ],
-          "fingerprint": "0516336a672d85646cf1b9642b6ea2d6aa6065ee0501da8494c9b26cea3f66ad",
-          "dynamicFingerprint": "651c00aab94aa0bbefd895c030cdae287bec56fded40ee3c06c1d7146d01d3f1"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 14,
-          "matchedSignatures": [
-            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
-          ],
-          "fingerprint": "0516336a672d85646cf1b9642b6ea2d6aa6065ee0501da8494c9b26cea3f66ad",
-          "dynamicFingerprint": "651c00aab94aa0bbefd895c030cdae287bec56fded40ee3c06c1d7146d01d3f1"
-        }
-      ]
-    },
-    "grpc-node.vulnerable.ts": {
-      "ruleId": "grpc-rules",
-      "source": "src/lib/rules/fixtures/grpc-node.vulnerable.ts",
-      "virtualPath": "src/fixtures/grpc-node.vulnerable.ts",
-      "findings": [
-        {
-          "type": "Misconfig",
-          "lineStart": 4,
-          "matchedSignatures": [
-            "SEC_GRPC_PLAINTEXT_CHANNEL"
-          ],
-          "fingerprint": "1782c9b6d85b3ca0dccf1869c9db85783fbbe3c67398dd8c0f4125d70928390e",
-          "dynamicFingerprint": "686ff4b7e5c6fcff9bbee4951f7c60f42761a28921b1df726e9d801adc21cc98"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 8,
-          "matchedSignatures": [
-            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
-          ],
-          "fingerprint": "4874f74d91f8399f1f5c7459389f39d4812c69605bd9e15a0086d7c2233b1ffc",
-          "dynamicFingerprint": "5b6a997acac3ada7520d8510321f8f4c945f2367995d224fbac22fb6bd09a830"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 9,
-          "matchedSignatures": [
-            "SEC_GRPC_SERVER_NO_TLS"
-          ],
-          "fingerprint": "9839c7c18860ffd0359489e7d6f5a3d9c6d973bea4fdad6a29e1add5690cc350",
-          "dynamicFingerprint": "8eb2090908855185b314bef03f159b8781dcc67dffa849397886f9b348517f93"
-        }
-      ]
-    },
-    "grpc-python.vulnerable.py": {
-      "ruleId": "grpc-rules",
-      "source": "src/lib/rules/fixtures/grpc-python.vulnerable.py",
-      "virtualPath": "src/fixtures/grpc-python.vulnerable.py",
-      "findings": [
-        {
-          "type": "Misconfig",
-          "lineStart": 6,
-          "matchedSignatures": [
-            "SEC_GRPC_PLAINTEXT_CHANNEL"
-          ],
-          "fingerprint": "b27f8dfe80f9e6b32f92db1c081ecc87bdba3b41449b9246c4017bfbb1422fda",
-          "dynamicFingerprint": "ab3ac1d1b8c03c48bab98f65300ba31d2b47cdd2658f5c8b710a1138163a7d8a"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 10,
-          "matchedSignatures": [
-            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
-          ],
-          "fingerprint": "4210fb15d30d9d267b51205a7780921cff411a3b85c11f9245f22189fd276b42",
-          "dynamicFingerprint": "0c790f76e749e85b3a6633ac579e2b538a50887eaf4a52af3473727692ae7b1a"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 11,
-          "matchedSignatures": [
-            "SEC_GRPC_SERVER_NO_TLS"
-          ],
-          "fingerprint": "d4764a0bf3f53d3a49d9f3573de4639978ce7a0b12a2423190f9fd74300510a0",
-          "dynamicFingerprint": "f0113dcd14d16cf0d7e4851b95ecd9e87b067a43d56e54d4f5612ce89e738610"
         }
       ]
     },
@@ -2298,6 +2663,15 @@
       "source": "src/lib/rules/fixtures/webserver-apache.vulnerable.conf",
       "virtualPath": "deploy/apache/vhost.conf",
       "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_MISSING_HEADERS"
+          ],
+          "fingerprint": "3705effb35ed5ace7685344debe04811fe02f46206831c7b82ee8207a660fc72",
+          "dynamicFingerprint": "4097b99bb8bb2644fa52d4e70d173c5ab3d02a91b321e74e99fca91f37a85804"
+        },
         {
           "type": "Misconfig",
           "lineStart": 6,
@@ -2345,15 +2719,6 @@
         },
         {
           "type": "Misconfig",
-          "lineStart": 1,
-          "matchedSignatures": [
-            "SEC_WEBSERVER_MISSING_HEADERS"
-          ],
-          "fingerprint": "3705effb35ed5ace7685344debe04811fe02f46206831c7b82ee8207a660fc72",
-          "dynamicFingerprint": "4097b99bb8bb2644fa52d4e70d173c5ab3d02a91b321e74e99fca91f37a85804"
-        },
-        {
-          "type": "Misconfig",
           "lineStart": 16,
           "matchedSignatures": [
             "SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"
@@ -2368,6 +2733,15 @@
       "source": "src/lib/rules/fixtures/webserver-nginx.vulnerable.conf",
       "virtualPath": "deploy/nginx/site.conf",
       "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_WEBSERVER_MISSING_HEADERS"
+          ],
+          "fingerprint": "b4985152abc261991858f736fd5387b3253db9fb51187bbc388e419a7ce17b60",
+          "dynamicFingerprint": "d3a46f0649bc6e6f5a294c51783ccc287c71b122ebbf8cfe5f76eaf0aac829f7"
+        },
         {
           "type": "Misconfig",
           "lineStart": 5,
@@ -2406,73 +2780,12 @@
         },
         {
           "type": "Misconfig",
-          "lineStart": 1,
-          "matchedSignatures": [
-            "SEC_WEBSERVER_MISSING_HEADERS"
-          ],
-          "fingerprint": "b4985152abc261991858f736fd5387b3253db9fb51187bbc388e419a7ce17b60",
-          "dynamicFingerprint": "d3a46f0649bc6e6f5a294c51783ccc287c71b122ebbf8cfe5f76eaf0aac829f7"
-        },
-        {
-          "type": "Misconfig",
           "lineStart": 15,
           "matchedSignatures": [
             "SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"
           ],
           "fingerprint": "a43315ab74abf85aae04d94299ce34479e72df71b69af0a53b827d2f09bcd512",
           "dynamicFingerprint": "c862673d3e0772bf11c924bcbe5db525cd912add2bdb58cbf0482f1584b6913e"
-        }
-      ]
-    },
-    "monitoring-keys.vulnerable.ts": {
-      "ruleId": "monitoring-key-rules",
-      "source": "src/lib/rules/fixtures/monitoring-keys.vulnerable.ts",
-      "virtualPath": "src/fixtures/monitoring-keys.vulnerable.ts",
-      "findings": [
-        {
-          "type": "Secret",
-          "lineStart": 4,
-          "matchedSignatures": [
-            "SEC_MONITORING_SENTRY_AUTH_TOKEN"
-          ],
-          "fingerprint": "d45472007dd257e51324bc1830bb540bf5885a0f2ec260d9466d8a31f9520de7",
-          "dynamicFingerprint": "1650e7c9d3cc3629be70efd92186b53e110f8d4d6f6e2fd0ce4004486c6a5546"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 5,
-          "matchedSignatures": [
-            "SEC_MONITORING_HONEYCOMB_API_KEY"
-          ],
-          "fingerprint": "0dcaac72ed52fc6803e567b505a8d64e705c4d9817ba4f20abff641be0e5c63b",
-          "dynamicFingerprint": "b62f5bdef35fb47faf96f3f43293577b058b9db174c66827e747be3dad762a5c"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 6,
-          "matchedSignatures": [
-            "SEC_MONITORING_ALGOLIA_ADMIN_KEY"
-          ],
-          "fingerprint": "60500e5547132f30f0212fb647d63f2a8fdf38517610b6527c9d172cd428e80b",
-          "dynamicFingerprint": "011b3dda1b6530ff7241898d12370ce22027e6a64dc000be02d99e97038a3058"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 7,
-          "matchedSignatures": [
-            "SEC_MONITORING_MIXPANEL_SERVICE_SECRET"
-          ],
-          "fingerprint": "7982e2a7901e8b3a301e80a63ce2d96a2bd15de1271be42368ba38143a677dfc",
-          "dynamicFingerprint": "be9571c745e0161e339ebd5ab7f3913d7bf127916472a54dc11a80798051ef52"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 8,
-          "matchedSignatures": [
-            "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY"
-          ],
-          "fingerprint": "765ae79992c7ceee5ce5af6adad9ddadf8b58a735ea9eb9a699dfa995fd17568",
-          "dynamicFingerprint": "3890f154f770af39d1e29a011c486ca265a3d4184540f262eba9ac6dd99df735"
         }
       ]
     }

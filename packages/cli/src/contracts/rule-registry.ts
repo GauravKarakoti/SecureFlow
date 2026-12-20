@@ -1560,7 +1560,6 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Detects Azure SAS query strings (`sig=`, `sv=`, `se=`), ignoring unrelated `?sig=` URLs, parsing `se=`/`st=` expiry, and masking SAS signatures.",
   },
-  {
   // ── Source Map Rules (`src/lib/rules/sourcemap-rules.ts`) ──────────────────
   {
     id: "SEC_SOURCEMAP_SOURCES_CONTENT_SECRET",
@@ -1606,7 +1605,6 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     ],
     description: "Low-severity notice when committed `.map` files exist without `sourcesContent`.",
   },
-  {
   // ── IDE Config Secret Rules (`src/lib/rules/ide-config-rules.ts`) ───────────
   {
     id: "SEC_IDE_CONFIG_SECRET",
