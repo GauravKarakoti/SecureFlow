@@ -7,6 +7,10 @@ import {
 } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { maskFindingText } from "@/lib/armor/secret-masking";
+import {
+  isSecretFindingType,
+  renderSecretHistoryRewriteMarkdown,
+} from "@/lib/findings/secret-history-rewrite";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { sanitizeHttpsUrl, sanitizeModelCommentMarkdown } from "./sanitize-comment-markdown";
 import {
@@ -311,6 +315,9 @@ function renderFindingBlock(
     block += `> ℹ️ ${sanitizeModelCommentMarkdown(maskFindingText(f.patchNote))}\n\n`;
   }
   block += `</details>\n\n`;
+  if (isSecretFindingType(f.type)) {
+    block += `${renderSecretHistoryRewriteMarkdown(f.fileLocation)}\n\n`;
+  }
   block += `---\n\n`;
   return block;
 }
@@ -865,7 +872,7 @@ export function renderScanReportSummary({
 
   if (ownership) body += renderOwnershipSummary(findings, ownership);
 
-    const inlineSections = renderInlineSuppressionsSection(suppressedFindings, rejectedSuppressions);
+  const inlineSections = renderInlineSuppressionsSection(suppressedFindings, rejectedSuppressions);
   body += inlineSections.summaryNotes;
 
   let footer = inlineSections.footerSections;
