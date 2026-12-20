@@ -8,7 +8,7 @@
  */
 
 import { App, Octokit } from "octokit";
-import { ThrottledOctokit, createThrottleConfig } from "./throttling";
+import { createThrottleConfig, getThrottledOctokit } from "./throttling";
 import { getEnv, type Env } from "@/lib/env";
 
 /**
@@ -187,9 +187,7 @@ export function createGitHubAppClient(
   const privateKey = options.privateKey ?? defaultPrivateKey!;
   const apiUrl = options.baseUrl ?? options.apiUrl ?? defaultApiUrl!;
 
-  const baseOctokitClass =
-    options.Octokit ??
-    (typeof ThrottledOctokit?.plugin === "function" ? ThrottledOctokit : Octokit);
+  const baseOctokitClass = options.Octokit ?? getThrottledOctokit();
   const throttleConfig = createThrottleConfig();
   const customOctokit =
     typeof baseOctokitClass?.defaults === "function"

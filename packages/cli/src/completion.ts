@@ -182,6 +182,22 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     flags: [{ long: "--poll", description: "Poll until SBOM scan finishes" }],
   },
   {
+    name: "rules",
+    description: "Inspect deterministic rules, CWEs, and disable keys",
+    subcommands: [
+      {
+        name: "list",
+        description: "List all registered deterministic rules",
+      },
+    ],
+    flags: [
+      { long: "--json", description: "Output rules metadata as JSON" },
+      { long: "--severity", description: "Filter by default severity" },
+      { long: "--family", description: "Filter by rule family" },
+      { long: "--language", description: "Filter by language or framework" },
+    ],
+  },
+  {
     name: "explain",
     description: "Show detailed guidance for built-in rules or Web3 findings",
     flags: [

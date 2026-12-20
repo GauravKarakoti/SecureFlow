@@ -39,7 +39,14 @@ export type RuleFamilyKey =
   | "outbound"
   | "sensitiveFile"
   | "dependency"
-  | "workflow";
+  | "workflow"
+  | "monitoringKeys"
+  | "presignedUrls"
+  | "sourceMaps"
+  | "ideConfig"
+  | "logFiles"
+  | "webserver"
+  | "grpc";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -301,6 +308,106 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
     ],
   },
+  monitoringKeys: {
+    family: "monitoringKeys",
+    canonicalKey: "monitoringKeys",
+    keyAliases: [
+      "monitoringKeys",
+      "monitoringKey",
+      "analyticsKeys",
+      "monitoring",
+      "monitoringKeyRules",
+    ],
+    topLevelFlag: "monitoringKeyRulesEnabled",
+    disableAliases: ["monitoringKeys", "monitoring-keys", "monitoringKeyRules", "analyticsKeys"],
+    ruleIds: [
+      "SEC_MONITORING_NEW_RELIC_USER_KEY",
+      "SEC_MONITORING_SENTRY_AUTH_TOKEN",
+      "SEC_MONITORING_HONEYCOMB_API_KEY",
+      "SEC_MONITORING_MAPBOX_SECRET_TOKEN",
+      "SEC_MONITORING_ALGOLIA_ADMIN_KEY",
+      "SEC_MONITORING_MIXPANEL_SERVICE_SECRET",
+      "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY",
+      "SEC_MONITORING_POSTHOG_PERSONAL_KEY",
+    ]
+  },
+  presignedUrls: {
+    family: "presignedUrls",
+    canonicalKey: "presignedUrls",
+    keyAliases: ["presignedUrls", "presignedUrl", "sasTokens", "signedUrls", "presignedUrlRules"],
+    topLevelFlag: "presignedUrlRulesEnabled",
+    disableAliases: [
+      "presignedUrls",
+      "presigned-urls",
+      "presignedUrlRules",
+      "signedUrls",
+      "sasTokens",
+    ],
+    ruleIds: ["SEC_AWS_PRESIGNED_URL", "SEC_GCP_SIGNED_URL", "SEC_AZURE_SAS_TOKEN"],
+  },
+  sourceMaps: {
+    family: "sourceMaps",
+    canonicalKey: "sourceMaps",
+    keyAliases: ["sourceMaps", "sourceMap", "sourcemap", "sourcemaps", "sourceMapRules"],
+    topLevelFlag: "sourceMapRulesEnabled",
+    disableAliases: ["sourceMaps", "source-maps", "sourcemap", "sourcemaps", "sourceMapRules"],
+    ruleIds: [
+      "SEC_SOURCEMAP_SOURCES_CONTENT_SECRET",
+      "SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE",
+      "SEC_SOURCEMAP_NO_SOURCES_CONTENT",
+    ]
+  },
+  ideConfig: {
+    family: "ideConfig",
+    canonicalKey: "ideConfig",
+    keyAliases: ["ideConfig", "ide", "vscode", "idea", "ideConfigRules"],
+    topLevelFlag: "ideConfigRulesEnabled",
+    disableAliases: ["ideConfig", "ide-config", "ideConfigRules", "vscode", "idea"],
+    ruleIds: ["SEC_IDE_CONFIG_SECRET"],
+  },
+  logFiles: {
+    family: "logFiles",
+    canonicalKey: "logFiles",
+    keyAliases: ["logFiles", "logFile", "logs", "logFileRules"],
+    topLevelFlag: "logFileRulesEnabled",
+    disableAliases: ["logFiles", "log-files", "logFile", "log-file", "logFileRules", "logs"],
+    ruleIds: ["SEC_LOG_SECRET_EXPOSURE"],
+  },
+  webserver: {
+    family: "webserver",
+    canonicalKey: "webserver",
+    keyAliases: ["webserver", "webServer", "webserverRules", "webServerRules", "nginx", "apache"],
+    topLevelFlag: "webserverRulesEnabled",
+    disableAliases: [
+      "webserver",
+      "web-server",
+      "webServer",
+      "webserver-rules",
+      "webserverRules",
+      "nginx",
+      "apache",
+    ],
+    ruleIds: [
+      "SEC_WEBSERVER_DIR_LISTING",
+      "SEC_WEBSERVER_VERSION_DISCLOSURE",
+      "SEC_WEBSERVER_OUTDATED_TLS",
+      "SEC_WEBSERVER_WEAK_CIPHERS",
+      "SEC_WEBSERVER_MISSING_HEADERS",
+      "SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER",
+    ],
+  },
+  grpc: {
+    family: "grpc",
+    canonicalKey: "grpc",
+    keyAliases: ["grpc", "grpcRules"],
+    topLevelFlag: "grpcRulesEnabled",
+    disableAliases: ["grpc", "grpc-rules", "grpcRules"],
+    ruleIds: [
+      "SEC_GRPC_PLAINTEXT_CHANNEL",
+      "SEC_GRPC_SERVER_NO_TLS",
+      "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
 };
 
 export interface RuleConfigWarning {
@@ -325,7 +432,13 @@ export interface RuleDisableFilter {
 }
 
 /** Reserved non-family keys accepted inside the `rules` block. */
-const KNOWN_RULES_RESERVED_KEYS = new Set(["disabled", "disabledRules", "presets", "licenses"]);
+const KNOWN_RULES_RESERVED_KEYS = new Set([
+  "disabled",
+  "disabledRules",
+  "presets",
+  "licenses",
+  "commitEmail",
+]);
 
 /** Non-rule `*Enabled` top-level / `gate` flags allowed in `.secureflow.json`. */
 const KNOWN_NON_RULE_ENABLED_FLAGS = new Set([
@@ -334,6 +447,7 @@ const KNOWN_NON_RULE_ENABLED_FLAGS = new Set([
   "verifyCritical",
   "verifyCriticalFindings",
   "postMergeScan",
+  "commitEmailCheckEnabled",
 ]);
 
 const ALL_KNOWN_RULE_IDS: readonly string[] = Object.values(RULE_FAMILY_SPECS).flatMap(

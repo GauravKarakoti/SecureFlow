@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import {
+  DETERMINISTIC_RULE_REGISTRY,
+  NO_CWE_VALUE,
+  RULE_REGISTRY_BY_ID,
+  validateRuleRegistry,
+} from "@/lib/rules/registry";
+import { CORS_COOKIE_RULE_IDS } from "@/lib/rules/cors-cookie-rules";
+import { DEFAULT_CREDENTIAL_RULE_IDS } from "@/lib/rules/default-credential-rules";
+import { DEPENDENCY_RULE_IDS } from "@/lib/rules/dependency-rules";
+import { ERROR_STACK_DEBUG_RULE_IDS } from "@/lib/rules/error-stack-debug-rules";
+import { IAC_RULE_IDS } from "@/lib/rules/iac-rules";
+import { JWT_RULE_IDS } from "@/lib/rules/jwt-rules";
+import { LICENSE_RULE_IDS } from "@/lib/rules/license-rules";
+import { OBFUSCATION_RULE_IDS } from "@/lib/rules/obfuscation-rules";
+import { OPEN_REDIRECT_RULE_IDS } from "@/lib/rules/open-redirect-rules";
+import { OUTBOUND_RULE_IDS } from "@/lib/rules/outbound-rules";
+import { PATH_TRAVERSAL_RULE_IDS } from "@/lib/rules/path-traversal-rules";
+import { PATTERN_RULE_IDS } from "@/lib/rules/pattern-rules";
+import { PROTOTYPE_POLLUTION_RULE_IDS } from "@/lib/rules/prototype-pollution-rules";
+import { REDOS_RULE_IDS } from "@/lib/rules/redos-rules";
+import { SENSITIVE_FILE_RULE_IDS } from "@/lib/rules/sensitive-file-rules";
+import { SSRF_RULE_IDS } from "@/lib/rules/ssrf-rules";
+import { UNICODE_RULE_IDS } from "@/lib/rules/unicode-rules";
+import { WEAK_CRYPTO_RULE_IDS } from "@/lib/rules/weak-crypto-rules";
+import { RULE_IDS as WORKFLOW_SERVER_RULE_IDS } from "@/lib/rules/workflow-rules";
+import { WORKFLOW_RULE_IDS as WORKFLOW_CLI_RULE_IDS } from "../../../packages/cli/src/workflow-rules";
+import { QNX_BUILD_RULES } from "../../../packages/cli/src/qnx-build-rules";
+import { QNX_RULES } from "../../../packages/cli/src/qnx-ddk-rules";
+
+describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
+  it("passes schema and metadata validation for every registered rule", () => {
+    const validation = validateRuleRegistry(DETERMINISTIC_RULE_REGISTRY);
+    expect(validation.errors).toEqual([]);
+    expect(validation.valid).toBe(true);
+  });
+
+  it("registers every deterministic rule exported by server rule modules and CLI rule modules", () => {
+    const allExportedIds = new Set<string>([
+      ...Object.values(CORS_COOKIE_RULE_IDS),
+      ...Object.values(DEFAULT_CREDENTIAL_RULE_IDS),
+      ...Object.values(DEPENDENCY_RULE_IDS),
+      ...Object.values(ERROR_STACK_DEBUG_RULE_IDS),
+      ...Object.values(IAC_RULE_IDS),
+      ...Object.values(JWT_RULE_IDS),
+      ...Object.values(LICENSE_RULE_IDS),
+      ...Object.values(OBFUSCATION_RULE_IDS),
+      ...Object.values(OPEN_REDIRECT_RULE_IDS),
+      ...Object.values(OUTBOUND_RULE_IDS),
+      ...Object.values(PATH_TRAVERSAL_RULE_IDS),
+      ...Object.values(PATTERN_RULE_IDS),
+      ...Object.values(PROTOTYPE_POLLUTION_RULE_IDS),
+      ...Object.values(REDOS_RULE_IDS),
+      ...Object.values(SENSITIVE_FILE_RULE_IDS),
+      ...Object.values(SSRF_RULE_IDS),
+      ...Object.values(UNICODE_RULE_IDS),
+      ...Object.values(WEAK_CRYPTO_RULE_IDS),
+      ...Object.values(WORKFLOW_SERVER_RULE_IDS),
+      ...Object.values(WORKFLOW_CLI_RULE_IDS),
+      ...Object.values(QNX_BUILD_RULES).map((rule) => rule.id),
+      ...Object.values(QNX_RULES).map((rule) => rule.id),
+    ]);
+
+    const missingIds = [...allExportedIds].filter((id) => !RULE_REGISTRY_BY_ID.has(id));
+    expect(missingIds).toEqual([]);
+
+    for (const id of allExportedIds) {
+      const entry = RULE_REGISTRY_BY_ID.get(id);
+      expect(entry, `Missing registry entry for ${id}`).toBeDefined();
+      expect(entry!.id).toBe(id);
+      expect(entry!.name.trim().length).toBeGreaterThan(0);
+      expect(entry!.family.trim().length).toBeGreaterThan(0);
+      expect(entry!.cwe === NO_CWE_VALUE || /^CWE-\d+$/.test(entry!.cwe)).toBe(true);
+      expect(entry!.languages.length).toBeGreaterThan(0);
+      expect(entry!.disableKeys.length).toBeGreaterThan(0);
+      expect(entry!.description.trim().length).toBeGreaterThan(0);
+    }
+  });
+});

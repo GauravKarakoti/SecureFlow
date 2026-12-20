@@ -87,10 +87,10 @@ vi.mock("@/ai/flows/developer-receives-ai-security-explanations", () => ({
 }));
 
 import prisma from "@/lib/prisma";
-import { executeWebhookJob } from "@/lib/queue/worker";
+import { executeWebhookJob } from "@/lib/queue/webhook-processor";
 import { SCM_PULL_REQUEST_EVENT } from "@/lib/queue/webhook-scan-job";
 
-describe("worker executeWebhookJob SCM integration (#2931)", () => {
+describe("webhook-processor executeWebhookJob SCM integration (#2931)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockWebhookEvents.clear();

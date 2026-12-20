@@ -1,5 +1,23 @@
 # secureflow-cli
 
+## 4.1.1
+
+### Patch Changes
+
+- Updates
+
+## 4.1.0
+
+### Minor Changes
+
+- e3fa439: Track active user session metadata (`createdAt`, `lastSeenAt`, approximate `userAgent`, masked `/24` or `/48` `ipPrefix`), enforce immediate session revocation checks on subsequent requests in `src/auth.ts`, and add active session management UI + `/api/settings/sessions` endpoints with Revoke and Sign out everywhere actions (#2729).
+- bb82009: Add per-organization Enterprise SSO support for SAML 2.0 and OIDC (such as Okta and Microsoft Entra ID), including IdP group-to-dashboard role mapping, signature and audience validation with audit logging for both sign-ins and rejections, admin configuration and connection testing in dashboard settings, and GitHub OAuth fallback preservation (#2834).
+- b513d81: Record one-way hashed security events for rejected GitHub webhook signatures without storing payload content, rate limit event writes to prevent DB flooding, trigger configurable threshold probing alerts, and display rejection counts and events on `/admin/security` (#2730).
+
+### Patch Changes
+
+- e2f9d81: feat(landing): link the Homebrew tap, the VS Code extension (Open VSX) and the extensions releases page from the landing page navbar (#2948)
+
 ## 4.0.0
 
 ### Major Changes

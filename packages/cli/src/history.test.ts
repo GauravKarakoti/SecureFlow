@@ -173,6 +173,10 @@ describe("scanGitHistory with real git repository", () => {
     expect(report).toContain("src/secrets.ts");
     expect(report).toContain("aws-access-key-id");
     expect(report).toContain("Rotate");
+    expect(report).toContain("Rotate and revoke the exposed secret(s) FIRST");
+    expect(report).toContain("git filter-repo --invert-paths --path 'src/secrets.ts' --force");
+    expect(report).toContain("bfg --delete-files 'secrets.ts' repo.git");
+    expect(report).toContain("does NOT undo exposure");
     expect(report).not.toContain(fakeAwsKey);
     expect(report).not.toContain(fakeGhToken);
   });
