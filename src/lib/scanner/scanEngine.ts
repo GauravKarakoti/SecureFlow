@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -128,6 +129,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolvePresignedUrlRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1062,10 +1064,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1231,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {
@@ -1839,6 +1841,32 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = fef;
     } else {
       allFindings.push(fef);
+    }
+  }
+
+  // Ensure deterministic pre-signed storage URL & SAS rules are present (#2995)
+  const presignedOptions = resolvePresignedUrlRuleOptions(repositoryGateConfig);
+  const presignedFindings = runPresignedUrlSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: presignedOptions.enabled,
+    disabledRules: presignedOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const puf of presignedFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === puf.fileLocation && f.lineStart === puf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === puf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === puf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        puf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = puf;
+    } else {
+      allFindings.push(puf);
     }
   }
 

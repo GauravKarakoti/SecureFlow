@@ -18,6 +18,7 @@ import { SSRF_RULE_IDS } from "./ssrf-rules";
 import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
+import { PRESIGNED_URL_RULE_IDS } from "./presigned-url-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -1561,6 +1562,67 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/rule5-secrets-inherit.safe.yml",
       language: "yaml",
+    },
+  },
+  // ── Pre-Signed Cloud Storage URLs & SAS Tokens (#2995) ──────────────────────
+  {
+    id: PRESIGNED_URL_RULE_IDS.AWS_PRESIGNED_URL,
+    name: "Committed AWS Pre-Signed Storage URL",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Source & Config Files"],
+    description:
+      "Detects committed AWS S3 pre-signed URLs (`X-Amz-Signature` / `AWSAccessKeyId`), adjusting severity based on `X-Amz-Date` + `X-Amz-Expires` and masking signatures.",
+    disableKey: `disabledRules: ["${PRESIGNED_URL_RULE_IDS.AWS_PRESIGNED_URL}"]`,
+    familyFlag: "presignedUrlRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: PRESIGNED_URL_RULE_IDS.GCP_SIGNED_URL,
+    name: "Committed Google Cloud Signed URL",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Source & Config Files"],
+    description:
+      "Detects committed Google Cloud Storage signed URLs (`X-Goog-Signature` or `GoogleAccessId`), parsing expiry and masking cryptographic signatures.",
+    disableKey: `disabledRules: ["${PRESIGNED_URL_RULE_IDS.GCP_SIGNED_URL}"]`,
+    familyFlag: "presignedUrlRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: PRESIGNED_URL_RULE_IDS.AZURE_SAS_TOKEN,
+    name: "Committed Azure Shared Access Signature (SAS)",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Source & Config Files"],
+    description:
+      "Detects Azure SAS tokens (`sig=`, `sv=`, `se=`), avoiding false positives on unrelated `?sig=` query params and calibrating severity by `se=` expiration.",
+    disableKey: `disabledRules: ["${PRESIGNED_URL_RULE_IDS.AZURE_SAS_TOKEN}"]`,
+    familyFlag: "presignedUrlRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.safe.ts",
+      language: "ts",
     },
   },
 ];

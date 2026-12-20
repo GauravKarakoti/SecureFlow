@@ -23,6 +23,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 
 export const FINGERPRINT_FIXTURE_REPO_ID = "fingerprint-stability-fixture";
 export const FIXTURES_DIR = path.resolve(process.cwd(), "src/lib/rules/fixtures");
@@ -254,6 +255,20 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: `src/fixtures/${filename}`,
       content,
       run: (files) => runWeakCryptoRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("presigned-url-")) {
+    return {
+      id: filename,
+      ruleId: "presigned-url-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) =>
+        runPresignedUrlSecurityRules(files, {
+          repositoryId: repoId,
+          now: new Date("2026-12-02T00:00:00Z"),
+        }),
     };
   }
 

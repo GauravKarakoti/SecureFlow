@@ -1402,6 +1402,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── Pre-Signed URL & SAS Rules (`src/lib/rules/presigned-url-rules.ts`) ────
+  {
+    id: "SEC_AWS_PRESIGNED_URL",
+    name: "Committed AWS Pre-Signed Storage URL",
+    family: "presignedUrls",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_AWS_PRESIGNED_URL"]',
+      "rules.presignedUrls: false",
+      "presignedUrlRulesEnabled: false",
+    ],
+    description:
+      "Detects AWS pre-signed URLs (`X-Amz-Signature` / `AWSAccessKeyId`), downgrading expired links to LOW and raising long-lived/non-expiring links to CRITICAL with signature masking.",
+  },
+  {
+    id: "SEC_GCP_SIGNED_URL",
+    name: "Committed Google Cloud Signed URL",
+    family: "presignedUrls",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_GCP_SIGNED_URL"]',
+      "rules.presignedUrls: false",
+      "presignedUrlRulesEnabled: false",
+    ],
+    description:
+      "Detects Google Cloud Storage signed URLs (`X-Goog-Signature` or `GoogleAccessId`), adjusting severity by expiration status and masking signatures.",
+  },
+  {
+    id: "SEC_AZURE_SAS_TOKEN",
+    name: "Committed Azure Shared Access Signature (SAS)",
+    family: "presignedUrls",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_AZURE_SAS_TOKEN"]',
+      "rules.presignedUrls: false",
+      "presignedUrlRulesEnabled: false",
+    ],
+    description:
+      "Detects Azure SAS query strings (`sig=`, `sv=`, `se=`), ignoring unrelated `?sig=` URLs, parsing `se=`/`st=` expiry, and masking SAS signatures.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
