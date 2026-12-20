@@ -22,6 +22,7 @@ import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
+import { runGrpcSecurityRules } from "./grpc-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -254,6 +255,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "webserver-rules.ts",
     run: (files, ctx) =>
       runWebServerConfigRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "grpc-rules",
+    name: "gRPC Transport & Authentication Rules",
+    moduleFile: "grpc-rules.ts",
+    run: (files, ctx) =>
+      runGrpcSecurityRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

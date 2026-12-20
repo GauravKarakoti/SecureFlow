@@ -10,6 +10,11 @@
 import { formatSarifJson } from "./sarif.js";
 import { getExporter, type JunitGroupBy } from "./exporters.js";
 import { maskSecrets } from "./secret-masker.js";
+import { collectSecretFilePaths, formatCliHistoryRewriteGuidance } from "./history-rewrite.js";
+import {
+  collectSecretFilePaths,
+  formatCliHistoryRewriteGuidance,
+} from "./history-rewrite.js";
 import { decodeTextInput } from "./encoding.js";
 import {
   calculateShannonEntropy,
@@ -591,7 +596,7 @@ export function scanFile(
   if (decodedInput.isBinary || decodedInput.text === null || looksBinary(decodedInput.text)) {
     return { path, violations: [], skipped: "binary content" };
   }
-    const decodedText = decodedInput.text;
+  const decodedText = decodedInput.text;
 
   const longLineRes = filterLongLinesForRegex(decodedText, options.maxLineLength);
   const scannableContent = longLineRes.content;
@@ -740,7 +745,7 @@ export function formatScanResults(
         const limitLabel = r.maxLineLength ?? DEFAULT_CLI_MAX_LINE_LENGTH;
         text += `⏭️  [SecureFlow] Skipped ${r.skippedLongLines} long line(s) (>${limitLabel} chars) in ${r.path}\n`;
       }
-      
+
       for (const s of r.suppressedViolations ?? []) {
         const reason = maskSecrets(s.suppression?.reason || "inline suppression");
         const until = s.suppression?.expires ? ` (until ${s.suppression.expires})` : "";
@@ -749,6 +754,10 @@ export function formatScanResults(
       for (const rej of r.rejectedSuppressions ?? []) {
         text += `⚠️  [SecureFlow] Rejected inline suppression in ${r.path}:${rej.line} — ${maskSecrets(rej.reason)}\n`;
       }
+    }
+    const secretPaths = collectSecretFilePaths(results, options?.aiFindings ?? []);
+    if (secretPaths.length > 0) {
+      text += `${formatCliHistoryRewriteGuidance(secretPaths)}\n`;
     }
     return text;
   }

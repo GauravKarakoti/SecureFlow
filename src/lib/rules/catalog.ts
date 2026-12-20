@@ -19,6 +19,7 @@ import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
+import { GRPC_RULE_IDS } from "./grpc-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -1683,6 +1684,82 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/webserver-apache.safe.conf",
       language: "apache",
+    },
+  },
+  // ── gRPC Transport & Authentication Rules (#3000) ───────────────────────────
+  {
+    id: GRPC_RULE_IDS.PLAINTEXT_CHANNEL,
+    name: "Plaintext gRPC Client Channel",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-319",
+    severity: "HIGH",
+    languages: [
+      "Python (grpc / grpcio / grpc.aio)",
+      "Go (google.golang.org/grpc)",
+      "Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc)",
+      "Node.js / TypeScript (@grpc/grpc-js / grpc)",
+    ],
+    description:
+      "Flags unencrypted gRPC channels (`grpc.insecure_channel`, `grpc.aio.insecure_channel`, `grpc.WithInsecure`, `insecure.NewCredentials`, `grpc.Dial` / `grpc.NewClient` missing `WithTransportCredentials`, `ManagedChannelBuilder.usePlaintext()`, `InsecureChannelCredentials.create()`, `credentials.createInsecure()`). Loopback targets (`localhost`, `127.0.0.1`, `::1`, `[::1]`) are lowered to LOW severity by default or skipped via `rules.grpc.loopbackBehavior`.",
+    disableKey: `disabledRules: ["${GRPC_RULE_IDS.PLAINTEXT_CHANNEL}"]`,
+    familyFlag: "grpcRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-go.vulnerable.go",
+      language: "go",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-go.safe.go",
+      language: "go",
+    },
+  },
+  {
+    id: GRPC_RULE_IDS.SERVER_NO_TLS,
+    name: "gRPC Server Configured Without TLS Credentials",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-319",
+    severity: "HIGH",
+    languages: [
+      "Python (grpc / grpcio / grpc.aio)",
+      "Go (google.golang.org/grpc)",
+      "Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc)",
+      "Node.js / TypeScript (@grpc/grpc-js / grpc)",
+    ],
+    description:
+      "Flags gRPC servers binding plaintext listeners (`add_insecure_port`, `grpc.NewServer()` without `grpc.Creds`, `ServerBuilder.forPort` without `useTransportSecurity`/`TlsServerCredentials`, `ServerCredentials.createInsecure()`).",
+    disableKey: `disabledRules: ["${GRPC_RULE_IDS.SERVER_NO_TLS}"]`,
+    familyFlag: "grpcRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-java.vulnerable.java",
+      language: "java",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-java.safe.java",
+      language: "java",
+    },
+  },
+  {
+    id: GRPC_RULE_IDS.NO_AUTH_INTERCEPTOR,
+    name: "gRPC Server Missing Authentication Interceptor",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-306",
+    severity: "MEDIUM",
+    languages: [
+      "Python (grpc / grpcio / grpc.aio)",
+      "Go (google.golang.org/grpc)",
+      "Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc)",
+      "Node.js / TypeScript (@grpc/grpc-js / grpc)",
+    ],
+    description:
+      "Flags gRPC servers constructed without authentication interceptors (`interceptors=[...]` in Python, `UnaryInterceptor`/`ChainUnaryInterceptor` in Go, `.intercept(...)` in Java, or server interceptor / metadata authorization checks in Node.js).",
+    disableKey: `disabledRules: ["${GRPC_RULE_IDS.NO_AUTH_INTERCEPTOR}"]`,
+    familyFlag: "grpcRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-python.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
+      language: "python",
     },
   },
 ];

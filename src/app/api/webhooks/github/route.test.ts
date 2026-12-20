@@ -1767,4 +1767,43 @@ describe("GitHub webhook route", () => {
       expect(addWebhookJob).not.toHaveBeenCalled();
     });
   });
+
+  describe("pull_request edited description secret rescan (#3002)", () => {
+    it("accepts and enqueues pull_request edited events for metadata secret rescanning", async () => {
+      const editedPayload = {
+        action: "edited",
+        installation: { id: 111 },
+        repository: {
+          id: 1,
+          name: "repo",
+          full_name: "acme/repo",
+          owner: { login: "acme" },
+        },
+        pull_request: {
+          id: 555,
+          number: 88,
+          title: "Update docs",
+          body: `Leaked token: ${["ghp_", "9876543210abcdefghijklmnopqrstuvwxyz"].join("")}`,
+          state: "open",
+          head: { sha: "abc123def456" },
+        },
+      };
+
+      const res = await POST(
+        makeRequest(
+          JSON.stringify(editedPayload),
+          { "x-github-delivery": "deliv-pr-edited-1" },
+          "pull_request",
+        ),
+      );
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "pull_request",
+          deliveryId: "deliv-pr-edited-1",
+        }),
+        expect.any(Object),
+      );
+    });
+  });
 });

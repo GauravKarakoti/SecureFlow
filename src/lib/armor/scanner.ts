@@ -45,6 +45,7 @@ import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules"
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
+import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { buildLanguageSecurityHintsSection } from "./language-hints";
@@ -820,6 +821,10 @@ export class ArmorIQScanner {
         {
           ruleName: "webserver-rules",
           run: () => runWebServerConfigRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "grpc-rules",
+          run: () => runGrpcSecurityRules(files, { repositoryId }),
         },
       ],
       { budgetMs: effectiveRuleTimeoutMs },
@@ -1691,6 +1696,12 @@ export {
   FRONTEND_SECURITY_RULE_IDS,
 } from "@/lib/rules/frontend-security-rules";
 export { runWebServerConfigRules, WEBSERVER_RULE_IDS } from "@/lib/rules/webserver-rules";
+export {
+  runGrpcSecurityRules,
+  GRPC_RULE_IDS,
+  isLoopbackTarget,
+  isTargetAllowlisted,
+} from "@/lib/rules/grpc-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

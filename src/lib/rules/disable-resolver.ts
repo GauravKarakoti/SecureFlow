@@ -40,7 +40,8 @@ export type RuleFamilyKey =
   | "sensitiveFile"
   | "dependency"
   | "workflow"
-  | "webserver";
+  | "webserver"
+  | "grpc";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -325,6 +326,18 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER",
     ],
   },
+  grpc: {
+    family: "grpc",
+    canonicalKey: "grpc",
+    keyAliases: ["grpc", "grpcRules"],
+    topLevelFlag: "grpcRulesEnabled",
+    disableAliases: ["grpc", "grpc-rules", "grpcRules"],
+    ruleIds: [
+      "SEC_GRPC_PLAINTEXT_CHANNEL",
+      "SEC_GRPC_SERVER_NO_TLS",
+      "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
 };
 
 export interface RuleConfigWarning {
@@ -349,7 +362,13 @@ export interface RuleDisableFilter {
 }
 
 /** Reserved non-family keys accepted inside the `rules` block. */
-const KNOWN_RULES_RESERVED_KEYS = new Set(["disabled", "disabledRules", "presets", "licenses"]);
+const KNOWN_RULES_RESERVED_KEYS = new Set([
+  "disabled",
+  "disabledRules",
+  "presets",
+  "licenses",
+  "commitEmail",
+]);
 
 /** Non-rule `*Enabled` top-level / `gate` flags allowed in `.secureflow.json`. */
 const KNOWN_NON_RULE_ENABLED_FLAGS = new Set([
@@ -358,6 +377,7 @@ const KNOWN_NON_RULE_ENABLED_FLAGS = new Set([
   "verifyCritical",
   "verifyCriticalFindings",
   "postMergeScan",
+  "commitEmailCheckEnabled",
 ]);
 
 const ALL_KNOWN_RULE_IDS: readonly string[] = Object.values(RULE_FAMILY_SPECS).flatMap(

@@ -2124,6 +2124,142 @@
         }
       ]
     },
+        "grpc-go.vulnerable.go": {
+      "ruleId": "grpc-rules",
+      "source": "src/lib/rules/fixtures/grpc-go.vulnerable.go",
+      "virtualPath": "src/fixtures/grpc-go.vulnerable.go",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_GRPC_PLAINTEXT_CHANNEL"
+          ],
+          "fingerprint": "e42c4f4bfd08c4048dcbc5f99a58937902c82be902b151d65deb7c51cbe7f742",
+          "dynamicFingerprint": "f5d1c2444c8f32aeff5e13df9a1cb3f5b8bc904975323c431a8bf11cb6aea464"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_GRPC_SERVER_NO_TLS"
+          ],
+          "fingerprint": "2e85a7f497253804f1cc7a2244627083b7e922d4476d7880fe77d216b0f08108",
+          "dynamicFingerprint": "8f310f3c5054c37ee202d2a585720802926a77b347ff68418c4bf73be35dd074"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
+          ],
+          "fingerprint": "2e85a7f497253804f1cc7a2244627083b7e922d4476d7880fe77d216b0f08108",
+          "dynamicFingerprint": "8f310f3c5054c37ee202d2a585720802926a77b347ff68418c4bf73be35dd074"
+        }
+      ]
+    },
+    "grpc-java.vulnerable.java": {
+      "ruleId": "grpc-rules",
+      "source": "src/lib/rules/fixtures/grpc-java.vulnerable.java",
+      "virtualPath": "src/fixtures/grpc-java.vulnerable.java",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_GRPC_PLAINTEXT_CHANNEL"
+          ],
+          "fingerprint": "2b91b897be495c44a8de9528b67571b5b37ef3ac6e52d51835e112d2f4f1840c",
+          "dynamicFingerprint": "46758650c2920374244a179f240fe619d095fd9cd444f0c59ab149ade97687e2"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 14,
+          "matchedSignatures": [
+            "SEC_GRPC_SERVER_NO_TLS"
+          ],
+          "fingerprint": "0516336a672d85646cf1b9642b6ea2d6aa6065ee0501da8494c9b26cea3f66ad",
+          "dynamicFingerprint": "651c00aab94aa0bbefd895c030cdae287bec56fded40ee3c06c1d7146d01d3f1"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 14,
+          "matchedSignatures": [
+            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
+          ],
+          "fingerprint": "0516336a672d85646cf1b9642b6ea2d6aa6065ee0501da8494c9b26cea3f66ad",
+          "dynamicFingerprint": "651c00aab94aa0bbefd895c030cdae287bec56fded40ee3c06c1d7146d01d3f1"
+        }
+      ]
+    },
+    "grpc-node.vulnerable.ts": {
+      "ruleId": "grpc-rules",
+      "source": "src/lib/rules/fixtures/grpc-node.vulnerable.ts",
+      "virtualPath": "src/fixtures/grpc-node.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_GRPC_PLAINTEXT_CHANNEL"
+          ],
+          "fingerprint": "1782c9b6d85b3ca0dccf1869c9db85783fbbe3c67398dd8c0f4125d70928390e",
+          "dynamicFingerprint": "686ff4b7e5c6fcff9bbee4951f7c60f42761a28921b1df726e9d801adc21cc98"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
+          ],
+          "fingerprint": "4874f74d91f8399f1f5c7459389f39d4812c69605bd9e15a0086d7c2233b1ffc",
+          "dynamicFingerprint": "5b6a997acac3ada7520d8510321f8f4c945f2367995d224fbac22fb6bd09a830"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_GRPC_SERVER_NO_TLS"
+          ],
+          "fingerprint": "9839c7c18860ffd0359489e7d6f5a3d9c6d973bea4fdad6a29e1add5690cc350",
+          "dynamicFingerprint": "8eb2090908855185b314bef03f159b8781dcc67dffa849397886f9b348517f93"
+        }
+      ]
+    },
+    "grpc-python.vulnerable.py": {
+      "ruleId": "grpc-rules",
+      "source": "src/lib/rules/fixtures/grpc-python.vulnerable.py",
+      "virtualPath": "src/fixtures/grpc-python.vulnerable.py",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_GRPC_PLAINTEXT_CHANNEL"
+          ],
+          "fingerprint": "b27f8dfe80f9e6b32f92db1c081ecc87bdba3b41449b9246c4017bfbb1422fda",
+          "dynamicFingerprint": "ab3ac1d1b8c03c48bab98f65300ba31d2b47cdd2658f5c8b710a1138163a7d8a"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_GRPC_NO_AUTH_INTERCEPTOR"
+          ],
+          "fingerprint": "4210fb15d30d9d267b51205a7780921cff411a3b85c11f9245f22189fd276b42",
+          "dynamicFingerprint": "0c790f76e749e85b3a6633ac579e2b538a50887eaf4a52af3473727692ae7b1a"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 11,
+          "matchedSignatures": [
+            "SEC_GRPC_SERVER_NO_TLS"
+          ],
+          "fingerprint": "d4764a0bf3f53d3a49d9f3573de4639978ce7a0b12a2423190f9fd74300510a0",
+          "dynamicFingerprint": "f0113dcd14d16cf0d7e4851b95ecd9e87b067a43d56e54d4f5612ce89e738610"
+        }
+      ]
+    },
     "webserver-apache.vulnerable.conf": {
       "ruleId": "webserver-rules",
       "source": "src/lib/rules/fixtures/webserver-apache.vulnerable.conf",
