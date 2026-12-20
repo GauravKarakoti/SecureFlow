@@ -52,6 +52,11 @@ import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
 import ActiveSessionsCard from "@/components/settings/active-sessions-card";
 import PrivacyCard from "@/components/settings/privacy-card";
 import type { ActiveSessionView } from "@/lib/auth/sessions";
+import DismissalApprovalPolicyCard from "@/components/settings/dismissal-approval-policy-card";
+import type {
+  ApproverCandidateDto,
+  DismissalApprovalPolicyDto,
+} from "@/lib/triage/approval-workflow";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useTranslations } from "@/components/i18n-provider";
 import { useTimezone } from "@/components/timezone-provider";
@@ -145,6 +150,8 @@ export default function SettingsClient({
   canEditSettings = true,
   canManageTokens = true,
   initialSessions = [],
+  initialDismissalPolicy = null,
+  initialApproverCandidates = [],
 }: {
   initialChatWebhookStatus?: ChatWebhookStatus;
   initialWebhookUrl: string | null;
@@ -165,6 +172,8 @@ export default function SettingsClient({
   canManageTokens?: boolean;
   initialSsoConfig?: OrganizationSsoConfigView | null;
   initialSessions?: ActiveSessionView[];
+  initialDismissalPolicy?: DismissalApprovalPolicyDto | null;
+  initialApproverCandidates?: ApproverCandidateDto[];
 }) {
   // --- In-app notification preferences state (#1979) ---
   const t = useTranslations("settings");
@@ -1808,6 +1817,13 @@ export default function SettingsClient({
 
       {/* Enterprise SSO (SAML 2.0 / OIDC) (#2834) */}
       <SsoConfigCard initialConfig={initialSsoConfig} canEdit={canEditSettings} />
+
+      {/* Dismissal Approval Policy (#3004) */}
+      <DismissalApprovalPolicyCard
+        initialPolicy={initialDismissalPolicy}
+        initialCandidates={initialApproverCandidates}
+        canEdit={canEditSettings}
+      />
 
       {/* Personal API Tokens (#1867) */}
       <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />

@@ -56,6 +56,7 @@ const STATUS_BADGE: Record<TriageStatus, string> = {
   RESOLVED: "bg-green-500/10 text-green-400 border-green-500/20",
   FALSE_POSITIVE: "bg-yellow-500/10 text-yellow-400 border-yellow-500/20",
   IGNORED: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20",
+  PENDING_APPROVAL: "bg-amber-500/15 text-amber-300 border-amber-500/40",
 };
 
 interface FindingActionsProps {
@@ -120,8 +121,10 @@ export default function FindingActions({
 
         toast({
           variant: "success",
-          title: "Finding updated",
-          description: "Triage status and severity were successfully saved.",
+          title: data?.pendingApproval ? "Sent for dismissal approval" : "Finding updated",
+          description: data?.pendingApproval
+            ? "Dismissal requires approval and stays blocking until an approver signs off."
+            : "Triage status and severity were successfully saved.",
         });
 
         router.refresh();

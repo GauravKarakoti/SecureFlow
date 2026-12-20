@@ -5,6 +5,8 @@ import { getUserFindingFilters, getUserFindings } from "@/lib/actions/findings";
 import { fromSearchParams } from "@/lib/findings/query";
 import { buildSbomReport } from "@/lib/sbom/findings-report";
 import { getSavedViews } from "@/lib/actions/saved-views";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
+import { listDismissalApprovalRequests } from "@/lib/triage/approval-workflow";
 
 export const dynamic = "force-dynamic";
 
@@ -34,11 +36,16 @@ export default async function FindingsPage({
 
   const params = await searchParams;
   const query = fromSearchParams(params);
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
 
-  const [result, filterOptions, savedViews] = await Promise.all([
+  const [result, filterOptions, savedViews, dismissalApprovals] = await Promise.all([
     getUserFindings(query),
     getUserFindingFilters(),
     getSavedViews(),
+    listDismissalApprovalRequests(
+      { id: session.user.id, ...effectiveUser },
+      { state: "PENDING" },
+    ).catch(() => ({ requests: [], policy: { enabled: false } })),
   ]);
 
   // Dependency findings from the SBOM worker are stored as VULNERABILITY rows with a
@@ -62,6 +69,8 @@ export default async function FindingsPage({
       sbomReport={sbomReport}
       savedViews={savedViews}
       userId={session.user.id}
+      initialDismissalApprovals={dismissalApprovals.requests}
+      dismissalApprovalPolicyEnabled={dismissalApprovals.policy.enabled}
     />
   );
 }

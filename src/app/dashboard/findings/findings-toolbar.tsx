@@ -60,6 +60,7 @@ const STATUS_LABELS: Record<string, string> = {
   RESOLVED: "Resolved",
   FALSE_POSITIVE: "False positive (legacy)",
   IGNORED: "Ignored (legacy)",
+  PENDING_APPROVAL: "Pending approval",
 };
 
 export interface FindingsToolbarProps {

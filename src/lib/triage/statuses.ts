@@ -33,6 +33,7 @@ export const TRIAGE_STATUSES = [
   "FALSE_POSITIVE",
   "IGNORED",
   "DISMISSED",
+  "PENDING_APPROVAL",
 ] as const;
 
 export const DISMISSAL_REASONS = ["FALSE_POSITIVE", "ACCEPTED_RISK", "WONT_FIX"] as const;
