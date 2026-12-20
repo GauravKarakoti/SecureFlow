@@ -7,6 +7,11 @@ import {
   type BlastRadiusAssessment,
   type CorrelatedIncidentFinding,
 } from "./blast-radius";
+import {
+  correlateCrossRepoIncidents,
+  type CrossRepoCorrelationResult,
+  type IncidentIndicatorFinding,
+} from "./cross-repo-correlator";
 
 export const INCIDENT_LATENCY_SLA_MS = 200;
 
@@ -318,4 +323,15 @@ export function assessIncidentBlastRadius(
   findings: readonly CorrelatedIncidentFinding[],
 ): BlastRadiusAssessment {
   return classifyIncidentBlastRadius(findings);
+}
+
+/**
+ * Correlates organization-wide incident findings by shared indicators and
+ * evaluates automatic SEV1 cross-repo escalation triggers.
+ */
+export function correlateOrganizationIncidentBlastRadius(
+  findings: readonly IncidentIndicatorFinding[],
+  options?: { multiRepoUpgradeThreshold?: number; prodTierUpgradeThreshold?: number },
+): CrossRepoCorrelationResult {
+  return correlateCrossRepoIncidents(findings, options);
 }
