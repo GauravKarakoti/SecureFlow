@@ -1,8 +1,16 @@
 import crypto from "node:crypto";
 import defaultPrisma from "@/lib/prisma";
 import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
+import {
+  normalizeBitbucketPrEvent,
+  normalizeGitLabPrEvent,
+  type NormalizedScmPrEvent,
+  type ScmProvider,
+} from "@/lib/webhooks/scm-pr-normalizer";
 import { evaluateScanJobCoalescing } from "./job-coalescer";
 export { evaluateScanJobCoalescing } from "./job-coalescer";
+
+export const SCM_PULL_REQUEST_EVENT = "scm_pull_request" as const;
 
 export const DEFAULT_SCAN_JOB_MAX_ATTEMPTS = 3;
 export const DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -17,6 +25,7 @@ export interface WebhookCommitTarget {
   headSha: string | null;
   commitKey: string | null;
   isRerun: boolean;
+  provider?: "github" | ScmProvider;
 }
 
 export interface ScanJobRecord {
@@ -172,10 +181,75 @@ const PR_SCAN_ACTIONS = new Set([
   "converted_to_draft",
 ]);
 
+function extractNormalizedScmTarget(
+  event: string,
+  payload: Record<string, any>,
+): NormalizedScmPrEvent | null {
+  if (event === SCM_PULL_REQUEST_EVENT) {
+    const normalized = payload.normalized as Partial<NormalizedScmPrEvent> | undefined;
+    if (
+      normalized &&
+      (normalized.provider === "bitbucket" || normalized.provider === "gitlab") &&
+      typeof normalized.repositorySlug === "string" &&
+      typeof normalized.prNumber === "number" &&
+      typeof normalized.headSha === "string" &&
+      typeof normalized.action === "string"
+    ) {
+      return normalized as NormalizedScmPrEvent;
+    }
+    const provider = payload.provider;
+    const rawEvent = typeof payload.rawEvent === "string" ? payload.rawEvent : "";
+    if (provider === "bitbucket") {
+      return normalizeBitbucketPrEvent(rawEvent || "pullrequest:created", payload);
+    }
+    if (provider === "gitlab") {
+      return normalizeGitLabPrEvent(payload);
+    }
+    return null;
+  }
+
+  if (
+    event === "pullrequest:created" ||
+    event === "pullrequest:updated" ||
+    event === "pullrequest:fulfilled" ||
+    event === "pullrequest:rejected"
+  ) {
+    return normalizeBitbucketPrEvent(event, payload);
+  }
+
+  if (event === "Merge Request Hook") {
+    return normalizeGitLabPrEvent(payload);
+  }
+
+  return null;
+}
+
 export function extractWebhookCommitTarget(
   event?: string | null,
   payload?: Record<string, any> | null,
 ): WebhookCommitTarget {
+  if (event && payload) {
+    const scmNormalized = extractNormalizedScmTarget(event, payload);
+    if (scmNormalized) {
+      const commitKey =
+        scmNormalized.action === "closed"
+          ? null
+          : buildWebhookCommitKey(
+              `${scmNormalized.provider}:${scmNormalized.repositorySlug}`,
+              scmNormalized.prNumber,
+              scmNormalized.headSha,
+            );
+      return {
+        repositoryFullName: scmNormalized.repositorySlug,
+        prNumber: scmNormalized.prNumber,
+        headSha: scmNormalized.headSha,
+        commitKey,
+        isRerun: false,
+        provider: scmNormalized.provider,
+      };
+    }
+  }
+
   const repoFullName =
     typeof payload?.repository?.full_name === "string" ? payload.repository.full_name : null;
 
@@ -280,7 +354,11 @@ export async function enqueueWebhookScanJob(
     target.headSha &&
     !target.isRerun
   ) {
-    await recordLatestPullRequestHead(target.repositoryFullName, target.prNumber, target.headSha);
+    const headTrackingRepo =
+      target.provider && target.provider !== "github"
+        ? `${target.provider}:${target.repositoryFullName}`
+        : target.repositoryFullName;
+    await recordLatestPullRequestHead(headTrackingRepo, target.prNumber, target.headSha);
   }
 
   if (target.commitKey) {

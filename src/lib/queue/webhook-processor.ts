@@ -200,6 +200,7 @@ import {
   getInstallationTokenBudgetStatus,
   recordInstallationTokenUsage,
 } from "@/lib/limits/token-budget";
+import { SCM_PULL_REQUEST_EVENT, executeScmWebhookJob } from "@/lib/webhooks/scm-worker";
 
 // Sanitize user-controlled strings before logging to prevent log injection
 // (CWE-117). The implementation moved to src/lib/logger.ts so every module gets
@@ -3043,6 +3044,7 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
       "check_run",
       "check_suite",
       "baseline_scan",
+      SCM_PULL_REQUEST_EVENT,
     ].includes(event || "")
   ) {
     log.info(`Event not tracked: ${sanitize(event)}`);
@@ -3110,8 +3112,56 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
   let executionFailed = false;
   let resolvedDbRepoId: string | undefined;
   let resolvedDbPrId: string | undefined;
+  let resolvedVulnerabilitiesFound: number | undefined;
+
+  async function markWebhookEventProcessed(dbRepoId?: string, dbPrId?: string): Promise<void> {
+    if (!deliveryId) return;
+    const processedAt = new Date();
+    if (typeof (prisma.webhookEvent as any).upsert === "function") {
+      await (prisma.webhookEvent as any).upsert({
+        where: { deliveryId },
+        create: {
+          deliveryId,
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
+          processedAt,
+        },
+        update: {
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
+          processedAt,
+        },
+      });
+    } else {
+      await prisma.webhookEvent.create({
+        data: {
+          deliveryId,
+          repositoryId: dbRepoId,
+          pullRequestId: dbPrId,
+          processedAt,
+        },
+      });
+    }
+    log.info(`[Worker] Successfully processed and cached webhook ${deliveryId}`);
+  }
 
   try {
+    if (event === SCM_PULL_REQUEST_EVENT) {
+      const scmResult = await executeScmWebhookJob({
+        payload: payload as Record<string, unknown>,
+        deliveryId: deliveryId ?? undefined,
+        correlationId,
+        log,
+        db: prisma as any,
+        redisClient: redis as any,
+        scanPullRequest: (...args) => scanner.scanPullRequest(...args),
+      });
+      resolvedDbRepoId = scmResult.dbRepoId;
+      resolvedVulnerabilitiesFound = scmResult.vulnerabilitiesFound;
+      await markWebhookEventProcessed(scmResult.dbRepoId, undefined);
+      return;
+    }
+
     // Destructure validated payload properties for processing
     const { action, pull_request, repository, installation } = payload as any;
 
@@ -4012,35 +4062,7 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
     resolvedDbPrId = dbPrId;
 
     // 4. LOCK: Mark the webhook as processed now that everything succeeded
-    if (deliveryId) {
-      const processedAt = new Date();
-      if (typeof (prisma.webhookEvent as any).upsert === "function") {
-        await (prisma.webhookEvent as any).upsert({
-          where: { deliveryId },
-          create: {
-            deliveryId,
-            repositoryId: dbRepoId,
-            pullRequestId: dbPrId,
-            processedAt,
-          },
-          update: {
-            repositoryId: dbRepoId,
-            pullRequestId: dbPrId,
-            processedAt,
-          },
-        });
-      } else {
-        await prisma.webhookEvent.create({
-          data: {
-            deliveryId,
-            repositoryId: dbRepoId,
-            pullRequestId: dbPrId,
-            processedAt,
-          },
-        });
-      }
-      log.info(`[Worker] Successfully processed and cached webhook ${deliveryId}`);
-    }
+    await markWebhookEventProcessed(dbRepoId, dbPrId);
   } catch (err) {
     executionFailed = true;
     if (scanJobId && claimToken && typeof (prisma as any)?.scanJob?.updateMany === "function") {
@@ -4091,6 +4113,9 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
         db: prisma as any,
         repositoryId: resolvedDbRepoId ?? null,
         pullRequestId: resolvedDbPrId ?? null,
+        ...(typeof resolvedVulnerabilitiesFound === "number"
+          ? { vulnerabilitiesFound: resolvedVulnerabilitiesFound }
+          : {}),
       });
     }
   }
