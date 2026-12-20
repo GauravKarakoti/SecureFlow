@@ -1,38 +1,46 @@
--- Composite dashboard filter & time-range indexes for Finding and AuditLog (#2495)
--- Uses IF NOT EXISTS so the migration applies idempotently on existing databases.
+-- CreateTable
+CREATE TABLE "RepositoryGroup" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "color" TEXT DEFAULT '#6366f1',
+    "userId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
 
--- Finding: per-scan / pull-request findings filtered by type and date
-CREATE INDEX IF NOT EXISTS "Finding_scanResultId_type_createdAt_idx"
-  ON "Finding"("scanResultId", "type", "createdAt" DESC);
+    CONSTRAINT "RepositoryGroup_pkey" PRIMARY KEY ("id")
+);
 
--- Finding: dashboard findings & analytics filtered by type + severity + date window
-CREATE INDEX IF NOT EXISTS "Finding_type_severity_createdAt_idx"
-  ON "Finding"("type", "severity", "createdAt" DESC);
+-- CreateTable
+CREATE TABLE "RepositoryGroupMember" (
+    "id" TEXT NOT NULL,
+    "groupId" TEXT NOT NULL,
+    "repositoryId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
--- Finding: tabbed views (tag = 'BASELINE' | 'POST_MERGE') filtered by severity + date
-CREATE INDEX IF NOT EXISTS "Finding_tag_severity_createdAt_idx"
-  ON "Finding"("tag", "severity", "createdAt" DESC);
+    CONSTRAINT "RepositoryGroupMember_pkey" PRIMARY KEY ("id")
+);
 
--- Finding: source-filtered findings (PR | BASELINE | POST_MERGE) by severity + date
-CREATE INDEX IF NOT EXISTS "Finding_source_severity_createdAt_idx"
-  ON "Finding"("source", "severity", "createdAt" DESC);
+-- CreateIndex
+CREATE INDEX "RepositoryGroup_userId_idx" ON "RepositoryGroup"("userId");
 
--- Finding: file-path scoped findings with newest-first tiebreaker
-CREATE INDEX IF NOT EXISTS "Finding_fileLocation_createdAt_idx"
-  ON "Finding"("fileLocation", "createdAt" DESC);
+-- CreateIndex
+CREATE UNIQUE INDEX "RepositoryGroup_userId_name_key" ON "RepositoryGroup"("userId", "name");
 
--- AuditLog: global/admin chronological keyset export & listing (timestamp DESC, id DESC)
-CREATE INDEX IF NOT EXISTS "AuditLog_timestamp_id_idx"
-  ON "AuditLog"("timestamp" DESC, "id" DESC);
+-- CreateIndex
+CREATE INDEX "RepositoryGroupMember_groupId_idx" ON "RepositoryGroupMember"("groupId");
 
--- AuditLog: time-ordered queries filtered by decision
-CREATE INDEX IF NOT EXISTS "AuditLog_decision_timestamp_idx"
-  ON "AuditLog"("decision", "timestamp" DESC);
+-- CreateIndex
+CREATE INDEX "RepositoryGroupMember_repositoryId_idx" ON "RepositoryGroupMember"("repositoryId");
 
--- AuditLog: time-ordered queries filtered by actor
-CREATE INDEX IF NOT EXISTS "AuditLog_actor_timestamp_idx"
-  ON "AuditLog"("actor", "timestamp" DESC);
+-- CreateIndex
+CREATE UNIQUE INDEX "RepositoryGroupMember_groupId_repositoryId_key" ON "RepositoryGroupMember"("groupId", "repositoryId");
 
--- AuditLog: user-scoped dashboard queries combining action + decision + date range
-CREATE INDEX IF NOT EXISTS "AuditLog_userId_action_decision_timestamp_idx"
-  ON "AuditLog"("userId", "action", "decision", "timestamp" DESC);
+-- AddForeignKey
+ALTER TABLE "RepositoryGroup" ADD CONSTRAINT "RepositoryGroup_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "RepositoryGroupMember" ADD CONSTRAINT "RepositoryGroupMember_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "RepositoryGroup"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "RepositoryGroupMember" ADD CONSTRAINT "RepositoryGroupMember_repositoryId_fkey" FOREIGN KEY ("repositoryId") REFERENCES "Repository"("id") ON DELETE CASCADE ON UPDATE CASCADE;

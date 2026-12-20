@@ -18,6 +18,11 @@ import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { invalidateCachedUserFilters } from "@/lib/audit/user-filter-cache";
 import { SUPPRESSED_STATUSES } from "@/lib/triage/statuses";
 import { CLEAR_ROTATION_FIELDS } from "@/lib/findings/secret-rotation";
+import {
+  reconcileReappearingFindings,
+  type FindingReappearanceReconciliation,
+  type ReappearableFindingLike,
+} from "@/lib/findings/rotation-urgency";
 import { extractDiffFileMetadata, type FileRename } from "@/lib/armor/diff";
 
 export interface AutoResolveCandidate {
@@ -606,4 +611,15 @@ export async function autoResolveFixedFindings(
     renamedResolvedCount,
     deletedResolvedCount,
   };
+}
+
+/**
+ * Filters auto-resolve candidates so findings whose fingerprint reappeared in
+ * the latest scan are blocked from premature auto-resolution.
+ */
+export function filterStaleAutoResolveCandidates<T extends ReappearableFindingLike>(
+  candidates: readonly T[],
+  currentScanFingerprints: ReadonlySet<string> | readonly string[],
+): FindingReappearanceReconciliation<T> {
+  return reconcileReappearingFindings(candidates, currentScanFingerprints);
 }

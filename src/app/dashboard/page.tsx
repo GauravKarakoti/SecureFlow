@@ -14,10 +14,15 @@ import {
 } from "@/lib/analytics/scan-history";
 import { DEFAULT_ANALYTICS_RANGE } from "@/lib/analytics/range";
 import { serializePullRequestDto } from "@/lib/serialization/bigint";
+import { listRepositoryGroupsWithStats } from "@/lib/repositories/groups";
 
 export const dynamic = "force-dynamic";
 
-export default async function OverviewPage() {
+interface OverviewPageProps {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default async function OverviewPage({ searchParams }: OverviewPageProps = {}) {
   const { session, githubAccessToken } = await getSessionWithGitHubToken();
 
   if (!session?.user?.id) {
@@ -50,6 +55,24 @@ export default async function OverviewPage() {
     }
   }
 
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const rawGroupParam = resolvedSearchParams.group;
+  const requestedGroupId = typeof rawGroupParam === "string" ? rawGroupParam.trim() : "";
+
+  const groupsPayload = await listRepositoryGroupsWithStats(userId).catch(() => ({
+    groups: [],
+    availableRepositories: [],
+  }));
+  const activeGroup = requestedGroupId
+    ? (groupsPayload.groups.find((group) => group.id === requestedGroupId) ?? null)
+    : null;
+  const activeGroupRepoIds = activeGroup ? activeGroup.repositoryIds : null;
+  const activeGroupRepoFullNames = activeGroup
+    ? new Set(activeGroup.members.map((member) => member.fullName))
+    : null;
+  const scopedRepoWhere =
+    activeGroupRepoIds !== null ? { userId, id: { in: activeGroupRepoIds } } : { userId };
+
   // Dismissed (FALSE_POSITIVE / IGNORED) findings must not count toward the
   // finding tiles or the severity distribution. Exclude them by fingerprint.
   //
@@ -64,21 +87,21 @@ export default async function OverviewPage() {
   const countFindings = (where: Record<string, unknown>) =>
     countDistinctFindings(
       prisma,
-      { scanResult: { pullRequest: { repository: { userId } } }, ...where },
+      { scanResult: { pullRequest: { repository: scopedRepoWhere } }, ...where },
       suppressedFingerprints,
     );
 
-  // 1. Fetch High-level Stats (Filtered by user's repositories)
+  // 1. Fetch High-level Stats (Filtered by user's repositories or active group)
   const totalScans = await prisma.scanResult.count({
-    where: { pullRequest: { repository: { userId } } },
+    where: { pullRequest: { repository: scopedRepoWhere } },
   });
 
   const blockedPRs = await prisma.pullRequest.count({
-    where: { status: "BLOCKED", repository: { userId } },
+    where: { status: "BLOCKED", repository: scopedRepoWhere },
   });
 
   const approvedPRs = await prisma.pullRequest.count({
-    where: { status: "PASS", repository: { userId } },
+    where: { status: "PASS", repository: scopedRepoWhere },
   });
 
   // `Finding.type` and `Finding.severity` are Prisma enums (#633), so the
@@ -89,7 +112,7 @@ export default async function OverviewPage() {
 
   // 2. Fetch Recent Pull Requests
   const recentPRsRaw = await prisma.pullRequest.findMany({
-    where: { repository: { userId } },
+    where: { repository: scopedRepoWhere },
     take: 5,
     orderBy: { createdAt: "desc" },
     include: { repository: true },
@@ -111,7 +134,7 @@ export default async function OverviewPage() {
   const recentScans = await prisma.scanResult.findMany({
     where: {
       createdAt: { gte: sevenDaysAgo },
-      pullRequest: { repository: { userId } },
+      pullRequest: { repository: scopedRepoWhere },
     },
     select: { createdAt: true },
   });
@@ -126,11 +149,17 @@ export default async function OverviewPage() {
   // 6. Fetch PRs merged with open CRITICAL findings for the dashboard report/filter (#2605)
   const [repositories, severityTrend, rawMergedCriticalLogs] = await Promise.all([
     prisma.repository.findMany({
-      where: { userId, isActive: true },
+      where: { ...scopedRepoWhere, isActive: true },
       select: { id: true, fullName: true },
       orderBy: { fullName: "asc" },
     }),
-    fetchSeverityTrend(userId, DEFAULT_ANALYTICS_RANGE, undefined, suppressedFingerprints),
+    fetchSeverityTrend(
+      userId,
+      DEFAULT_ANALYTICS_RANGE,
+      undefined,
+      suppressedFingerprints,
+      activeGroupRepoIds ?? undefined,
+    ),
     typeof prisma.auditLog?.findMany === "function"
       ? prisma.auditLog.findMany({
           where: { userId, action: "MERGED_WITH_CRITICAL_FINDINGS" },
@@ -146,7 +175,7 @@ export default async function OverviewPage() {
       : Promise.resolve([]),
   ]);
 
-  const mergedCriticalReports = (rawMergedCriticalLogs ?? []).map((entry: any) => {
+  const allMergedCriticalReports = (rawMergedCriticalLogs ?? []).map((entry: any) => {
     const meta = (entry.metadata as Record<string, unknown>) || {};
     return {
       id: String(entry.id),
@@ -167,6 +196,11 @@ export default async function OverviewPage() {
             : String(entry.timestamp),
     };
   });
+  const mergedCriticalReports = activeGroupRepoFullNames
+    ? allMergedCriticalReports.filter((report: { repositoryFullName: string }) =>
+        activeGroupRepoFullNames.has(report.repositoryFullName),
+      )
+    : allMergedCriticalReports;
 
   const mergedCriticalByPrId = new Map<string, (typeof mergedCriticalReports)[number]>(
     mergedCriticalReports
@@ -204,7 +238,9 @@ export default async function OverviewPage() {
       chartData={chartData}
       severityTrend={severityTrend}
       repositories={repositories}
-      repoCount={repoCount}
+      groups={groupsPayload.groups}
+      selectedGroupId={activeGroup?.id ?? null}
+      repoCount={activeGroupRepoIds !== null ? activeGroupRepoIds.length : repoCount}
       needsGitHubAppInstall={needsGitHubAppInstall}
       githubAppUrl={process.env.GITHUB_APP_URL || "/setup"}
       onboardingStatus={onboardingStatus}

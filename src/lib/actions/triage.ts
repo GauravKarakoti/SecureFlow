@@ -23,6 +23,12 @@ import { can } from "@/lib/auth/permissions";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
+import {
+  cancelPendingDismissalRequests,
+  createOrUpdatePendingDismissalRequest,
+  getDismissalApprovalPolicy,
+  requiresDismissalApproval,
+} from "@/lib/triage/approval-workflow";
 
 export type TriageStatus = SharedTriageStatus;
 export type { DismissalReason };
@@ -47,6 +53,9 @@ export interface SetFindingStatusResult {
   warning?: string;
   updatedCount?: number;
   skippedCount?: number;
+  pendingApproval?: boolean;
+  pendingApprovalCount?: number;
+  approvalRequestId?: string;
 }
 
 export interface FindingTriageTarget {
@@ -129,6 +138,67 @@ export async function setFindingStatus(
   });
   if (!repo) {
     return { ok: false, error: "Repository not found" };
+  }
+
+  if (isDismissing) {
+    const approvalPolicy = await getDismissalApprovalPolicy();
+    if (approvalPolicy.enabled) {
+      const latestFinding =
+        typeof (prisma as any)?.finding?.findFirst === "function"
+          ? await prisma.finding.findFirst({
+              where: {
+                fingerprint,
+                scanResult: { pullRequest: { repositoryId } },
+              },
+              orderBy: { createdAt: "desc" },
+              select: { id: true, severity: true },
+            })
+          : null;
+
+      if (latestFinding && requiresDismissalApproval(approvalPolicy, latestFinding.severity)) {
+        const request = await createOrUpdatePendingDismissalRequest({
+          repositoryId,
+          repoFullName: repo.fullName,
+          fingerprint,
+          findingId: latestFinding.id,
+          findingSeverity: latestFinding.severity,
+          requestedStatus: status as "DISMISSED" | "FALSE_POSITIVE" | "IGNORED",
+          dismissalReason,
+          requestNote: note,
+          expiresAt,
+          requestedById: userId,
+        });
+
+        invalidateCachedUserFilters(userId);
+        revalidatePath("/dashboard/findings");
+        revalidatePath("/dashboard");
+
+        let warning = `Dismissal of ${latestFinding.severity} finding submitted for approval. It remains blocking until approved.`;
+        try {
+          const result = await reconcileTriageVerdicts(repositoryId, [fingerprint]);
+          if (result.pending > 0) {
+            warning = `Dismissal of ${latestFinding.severity} finding is pending approval and still blocks the gate.`;
+          }
+        } catch {
+          // Non-fatal
+        }
+
+        return {
+          ok: true,
+          pendingApproval: true,
+          pendingApprovalCount: 1,
+          approvalRequestId: request.id,
+          warning,
+        };
+      }
+    }
+  } else {
+    await cancelPendingDismissalRequests({
+      repositoryId,
+      fingerprint,
+      actorUserId: userId,
+      nextStatus: status,
+    });
   }
 
   await prisma.findingTriage.upsert({
@@ -353,71 +423,153 @@ export async function setFindingStatuses(
     permittedRepos.map((repo: { id: string; fullName: string }) => [repo.id, repo.fullName]),
   );
 
-  await prisma.$transaction(async (tx: TriageTransactionClient) => {
-    for (const item of accessibleItems) {
-      await tx.findingTriage.upsert({
+  let approvalItems: FindingTriageTarget[] = [];
+  let directItems: FindingTriageTarget[] = accessibleItems;
+  const severityByKey = new Map<string, { id: string; severity: string }>();
+
+  if (isDismissing) {
+    const approvalPolicy = await getDismissalApprovalPolicy();
+    if (approvalPolicy.enabled && typeof (prisma as any)?.finding?.findMany === "function") {
+      const findingRows = await prisma.finding.findMany({
         where: {
-          repositoryId_fingerprint: {
-            repositoryId: item.repositoryId,
-            fingerprint: item.fingerprint,
+          fingerprint: { in: accessibleItems.map((item) => item.fingerprint) },
+          scanResult: {
+            pullRequest: {
+              repositoryId: { in: [...accessibleRepoIds] },
+            },
           },
         },
-        update: {
-          status,
-          note,
-          resolvedById: userId,
-          expiresAt,
-          dismissalReason,
-          dismissedAt,
-          dismissedById,
-          ...rotationFieldsForStatus(status),
-        },
-        create: {
-          repositoryId: item.repositoryId,
-          fingerprint: item.fingerprint,
-          status,
-          note,
-          resolvedById: userId,
-          expiresAt,
-          dismissalReason,
-          dismissedAt,
-          dismissedById,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          fingerprint: true,
+          severity: true,
+          scanResult: {
+            select: {
+              pullRequest: {
+                select: { repositoryId: true },
+              },
+            },
+          },
         },
       });
 
-      await tx.auditLog.create({
-        data: sanitizeAuditLogInput({
-          userId,
-          action: "Finding Triage",
-          resource: `${repoName.get(item.repositoryId)}:${item.fingerprint.slice(0, 12)}`,
-          decision: status,
-          metadata: {
+      for (const row of findingRows ?? []) {
+        const repoId = row?.scanResult?.pullRequest?.repositoryId;
+        if (!repoId || !row.fingerprint) continue;
+        const key = `${repoId}:${row.fingerprint}`;
+        if (!severityByKey.has(key)) {
+          severityByKey.set(key, { id: row.id, severity: String(row.severity) });
+        }
+      }
+
+      const nextApproval: FindingTriageTarget[] = [];
+      const nextDirect: FindingTriageTarget[] = [];
+      for (const item of accessibleItems) {
+        const meta = severityByKey.get(`${item.repositoryId}:${item.fingerprint}`);
+        if (meta && requiresDismissalApproval(approvalPolicy, meta.severity)) {
+          nextApproval.push(item);
+        } else {
+          nextDirect.push(item);
+        }
+      }
+      approvalItems = nextApproval;
+      directItems = nextDirect;
+    }
+  } else {
+    for (const item of accessibleItems) {
+      await cancelPendingDismissalRequests({
+        repositoryId: item.repositoryId,
+        fingerprint: item.fingerprint,
+        actorUserId: userId,
+        nextStatus: status,
+      });
+    }
+  }
+
+  for (const item of approvalItems) {
+    const meta = severityByKey.get(`${item.repositoryId}:${item.fingerprint}`)!;
+    await createOrUpdatePendingDismissalRequest({
+      repositoryId: item.repositoryId,
+      repoFullName: repoName.get(item.repositoryId),
+      fingerprint: item.fingerprint,
+      findingId: meta.id,
+      findingSeverity: meta.severity,
+      requestedStatus: status as "DISMISSED" | "FALSE_POSITIVE" | "IGNORED",
+      dismissalReason,
+      requestNote: note,
+      expiresAt,
+      requestedById: userId,
+    });
+  }
+
+  if (directItems.length > 0) {
+    await prisma.$transaction(async (tx: TriageTransactionClient) => {
+      for (const item of directItems) {
+        await tx.findingTriage.upsert({
+          where: {
+            repositoryId_fingerprint: {
+              repositoryId: item.repositoryId,
+              fingerprint: item.fingerprint,
+            },
+          },
+          update: {
+            status,
+            note,
+            resolvedById: userId,
+            expiresAt,
+            dismissalReason,
+            dismissedAt,
+            dismissedById,
+            ...rotationFieldsForStatus(status),
+          },
+          create: {
             repositoryId: item.repositoryId,
             fingerprint: item.fingerprint,
             status,
-            dismissalReason,
-            hasNote: note !== null,
             note,
-            dismissedAt: dismissedAt?.toISOString() ?? null,
-            expiresAt: expiresAt?.toISOString() ?? null,
-            bulk: true,
-            affectedCount: accessibleItems.length,
-            skippedCount,
+            resolvedById: userId,
+            expiresAt,
+            dismissalReason,
+            dismissedAt,
+            dismissedById,
           },
-        }),
-      });
-    }
-  });
+        });
+
+        await tx.auditLog.create({
+          data: sanitizeAuditLogInput({
+            userId,
+            action: "Finding Triage",
+            resource: `${repoName.get(item.repositoryId)}:${item.fingerprint.slice(0, 12)}`,
+            decision: status,
+            metadata: {
+              repositoryId: item.repositoryId,
+              fingerprint: item.fingerprint,
+              status,
+              dismissalReason,
+              hasNote: note !== null,
+              note,
+              dismissedAt: dismissedAt?.toISOString() ?? null,
+              expiresAt: expiresAt?.toISOString() ?? null,
+              bulk: true,
+              affectedCount: directItems.length,
+              skippedCount,
+            },
+          }),
+        });
+      }
+    });
+  }
 
   invalidateCachedUserFilters(userId);
   revalidatePath("/dashboard/findings");
   revalidatePath("/dashboard");
 
-  if (status === "DISMISSED") {
+  if (status === "DISMISSED" && directItems.length > 0) {
     const repoMap = new Map<string, string>(
       (repos as any[]).map((r: any) => [String(r.id), String(r.fullName)]),
     );
-    for (const item of accessibleItems) {
+    for (const item of directItems) {
       const repoFullName = repoMap.get(item.repositoryId) || "unknown";
       try {
         await dispatchOutboundWebhooksForUser(userId, "finding.dismissed", () =>
@@ -436,16 +588,17 @@ export async function setFindingStatuses(
   }
 
   if (
-    status === "RESOLVED" ||
-    status === "DISMISSED" ||
-    status === "FALSE_POSITIVE" ||
-    status === "IGNORED"
+    directItems.length > 0 &&
+    (status === "RESOLVED" ||
+      status === "DISMISSED" ||
+      status === "FALSE_POSITIVE" ||
+      status === "IGNORED")
   ) {
     const repoMap = new Map<string, string>(
       (repos as any[]).map((r: any) => [String(r.id), String(r.fullName)]),
     );
     const fpsByRepo = new Map<string, string[]>();
-    for (const item of accessibleItems) {
+    for (const item of directItems) {
       const list = fpsByRepo.get(item.repositoryId) ?? [];
       list.push(String(item.fingerprint));
       fpsByRepo.set(item.repositoryId, list);
@@ -464,6 +617,9 @@ export async function setFindingStatuses(
   }
 
   let warning: string | undefined;
+  if (approvalItems.length > 0) {
+    warning = `${approvalItems.length} finding dismissal(s) require approval and stay blocking until approved.`;
+  }
   if (skippedCount > 0) {
     warning = `Updated ${accessibleItems.length} finding(s). Skipped ${skippedCount} finding(s) in repositories you cannot access.`;
   }
@@ -490,6 +646,9 @@ export async function setFindingStatuses(
     ok: true,
     updatedCount: accessibleItems.length,
     skippedCount,
+    ...(approvalItems.length > 0
+      ? { pendingApproval: true, pendingApprovalCount: approvalItems.length }
+      : {}),
     ...(warning ? { warning } : {}),
   };
 }

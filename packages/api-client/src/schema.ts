@@ -470,6 +470,91 @@ export interface paths {
       };
     };
   };
+  "/api/repositories/groups": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": Record<string, unknown>;
+          };
+        };
+        "401": {
+        };
+      };
+    };
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            name: string;
+            description?: string;
+            color?: string;
+            repositoryIds?: Array<string>;
+          };
+        };
+      };
+      responses: {
+        "201": {
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
+  "/api/repositories/groups/{id}": {
+    "patch": {
+      parameters: {
+        path: {
+          "id": string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": {
+            name?: string;
+            description?: string;
+            color?: string;
+            repositoryIds?: Array<string>;
+            addRepositoryIds?: Array<string>;
+            removeRepositoryIds?: Array<string>;
+          };
+        };
+      };
+      responses: {
+        "200": {
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "404": {
+        };
+      };
+    };
+    "delete": {
+      parameters: {
+        path: {
+          "id": string;
+        };
+      };
+      responses: {
+        "200": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "404": {
+        };
+      };
+    };
+  };
   "/api/repositories/sync": {
     "post": {
       requestBody?: {
@@ -1613,6 +1698,35 @@ export interface paths {
       };
     };
   };
+  "/api/analytics/secrets": {
+    "get": {
+      parameters: {
+        query?: {
+          "repositoryId"?: string;
+          "provider"?: string;
+          "secretType"?: string;
+          "format"?: "json" | "csv";
+          "days"?: 7 | 30 | 90;
+          "from"?: string;
+          "to"?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": Record<string, unknown>;
+            "text/csv": string;
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "404": {
+        };
+      };
+    };
+  };
   "/api/policies/effectiveness": {
     "get": {
       parameters: {
@@ -1917,6 +2031,108 @@ export interface paths {
       };
     };
   };
+  "/api/settings/dismissal-policy": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+    "put": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            enabled?: boolean;
+            requiredSeverities?: Array<"CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO">;
+            approverRoles?: Array<"OWNER" | "ADMIN" | "TRIAGER">;
+            approverUserIds?: Array<string>;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
+  "/api/dismissals/approvals": {
+    "get": {
+      parameters: {
+        query?: {
+          "state"?: "PENDING" | "APPROVED" | "REJECTED" | "ALL";
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
+  "/api/dismissals/approvals/{id}/review": {
+    "post": {
+      parameters: {
+        path: {
+          "id": string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": {
+            decision: "APPROVE" | "REJECT";
+            comment?: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "404": {
+        };
+        "409": {
+        };
+      };
+    };
+  };
 }
 
 export interface components {
@@ -2004,6 +2220,10 @@ export interface operations {
   "listFindings": paths["/api/findings"]["get"];
   "enqueueScan": paths["/api/findings"]["post"];
   "explainFindingStream": paths["/api/findings/{id}/explain-stream"]["get"];
+  "listRepositoryGroups": paths["/api/repositories/groups"]["get"];
+  "createRepositoryGroup": paths["/api/repositories/groups"]["post"];
+  "updateRepositoryGroup": paths["/api/repositories/groups/{id}"]["patch"];
+  "deleteRepositoryGroup": paths["/api/repositories/groups/{id}"]["delete"];
   "syncRepositories": paths["/api/repositories/sync"]["post"];
   "getLeaderboard": paths["/api/leaderboard"]["get"];
   "exportAdminAuditLogs": paths["/api/admin/export"]["get"];
@@ -2053,6 +2273,7 @@ export interface operations {
   "testPolicy": paths["/api/policies/test"]["post"];
   "previewPolicyImpact": paths["/api/policies/preview-impact"]["post"];
   "getRuleDismissalAnalytics": paths["/api/analytics/rules"]["get"];
+  "getSecretInventoryAnalytics": paths["/api/analytics/secrets"]["get"];
   "getPolicyEffectiveness": paths["/api/policies/effectiveness"]["get"];
   "exportPolicyEffectivenessCSV": paths["/api/policies/effectiveness/export"]["get"];
   "getStatusBadge": paths["/api/badge/{owner}/{repo}"]["get"];
@@ -2067,4 +2288,8 @@ export interface operations {
   "setLocalePreference": paths["/api/preferences/locale"]["post"];
   "getSetupCheck": paths["/api/setup/check"]["get"];
   "runSetupCheck": paths["/api/setup/check"]["post"];
+  "getDismissalApprovalPolicy": paths["/api/settings/dismissal-policy"]["get"];
+  "updateDismissalApprovalPolicy": paths["/api/settings/dismissal-policy"]["put"];
+  "listDismissalApprovalRequests": paths["/api/dismissals/approvals"]["get"];
+  "reviewDismissalApprovalRequest": paths["/api/dismissals/approvals/{id}/review"]["post"];
 }

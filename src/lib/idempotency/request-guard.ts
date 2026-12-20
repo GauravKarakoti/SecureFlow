@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+  classifyIdempotencyOutcome,
+  type IdempotencyClassificationResult,
+} from "./replay-classifier";
 
 export type IdempotencyState = "IN_PROGRESS" | "COMPLETED" | "FAILED";
 
@@ -126,5 +130,15 @@ export class IdempotencyRequestGuard<T = unknown> {
       ...rec,
       state: "FAILED",
     });
+  }
+
+  acquireClassified(args: {
+    route: string;
+    actorId: string;
+    idempotencyKey: string;
+    payload: unknown;
+    leaseMs?: number;
+  }): IdempotencyClassificationResult<T> {
+    return classifyIdempotencyOutcome(this.acquire(args));
   }
 }

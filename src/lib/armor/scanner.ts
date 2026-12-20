@@ -44,6 +44,13 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runMonitoringAdminKeyRules } from "@/lib/rules/monitoring-key-rules";
+import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
+import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
+import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
+import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
+import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { buildLanguageSecurityHintsSection } from "./language-hints";
@@ -680,7 +687,7 @@ export class ArmorIQScanner {
         const sevLabel = policy.severity ? ` (Effective Severity: ${policy.severity})` : "";
         policyInstructions += `- Rule ${index + 1} [${label}]${sevLabel}: ${policy.description}\n`;
       });
-        } else {
+    } else {
       policyInstructions += `\n\nCRITICAL: DO NOT focus on or flag general vulnerabilities like SQL injection, XSS, or logic flaws. ONLY FOCUS ON THE DEFAULT SECRET-RELATED ISSUES ABOVE.`;
     }
 
@@ -716,6 +723,26 @@ export class ArmorIQScanner {
         addSkippedFile(sn.filename, sn.reason);
       }
       logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
+    }
+
+    // Source maps are frequently single-line JSON and live in build directories, so
+    // inspect raw `files` prior to long-line filtering (#2996).
+    const sourceMapInspection = inspectSourceMaps(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    for (const sm of sourceMapInspection.skippedMaps) {
+      addSkippedFile(sm.filename, sm.notice);
+      logger.warn(`[Scanner] ${sm.notice}`);
+    }
+    
+    const logInspection = inspectLogFiles(safeFiles, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    for (const sl of logInspection.skippedLogs) {
+      addSkippedFile(sl.filename, sl.notice);
+      logger.warn(`[Scanner] ${sl.notice}`);
     }
 
     const guardedRuleSuite = await runDeterministicRulesWithGuard(
@@ -816,6 +843,42 @@ export class ArmorIQScanner {
           ruleName: "frontend-rules",
           run: () => runFrontendSecurityRules(files, { repositoryId }),
         },
+        {
+          ruleName: "monitoring-key-rules",
+          run: () =>
+            runMonitoringAdminKeyRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "presigned-url-rules",
+          run: () =>
+            runPresignedUrlSecurityRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "ide-config-rules",
+          run: () =>
+            inspectIdeConfigs(files, { repositoryId, customPlaceholders: combinedPlaceholders })
+              .findings,
+        },
+        {
+          ruleName: "log-file-rules",
+          run: () =>
+            inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
+              .findings,
+        },
+        {
+          ruleName: "webserver-rules",
+          run: () => runWebServerConfigRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "grpc-rules",
+          run: () => runGrpcSecurityRules(files, { repositoryId }),
+        },
       ],
       { budgetMs: effectiveRuleTimeoutMs },
     );
@@ -853,6 +916,8 @@ export class ArmorIQScanner {
       ...deterministicFindings,
       ...guardedRuleSuite.findings,
       ...notebookInspection.findings,
+      ...sourceMapInspection.findings,
+      ...logInspection.findings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -1685,6 +1750,39 @@ export {
   mergeFrontendSecurityWithFindings,
   FRONTEND_SECURITY_RULE_IDS,
 } from "@/lib/rules/frontend-security-rules";
+export { runWebServerConfigRules, WEBSERVER_RULE_IDS } from "@/lib/rules/webserver-rules";
+export {
+  runGrpcSecurityRules,
+  GRPC_RULE_IDS,
+  isLoopbackTarget,
+  isTargetAllowlisted,
+} from "@/lib/rules/grpc-rules";
+export {
+  inspectLogFiles,
+  runLogFileSecurityRules,
+  isLogOrDebugFile,
+  LOG_FILE_RULE_IDS,
+} from "@/lib/rules/log-file-rules";
+export {
+  inspectIdeConfigs,
+  runIdeConfigSecurityRules,
+  classifyIdeConfigFile,
+  IDE_CONFIG_RULE_IDS,
+} from "@/lib/rules/ide-config-rules";
+export {
+  inspectSourceMaps,
+  runSourceMapSecurityRules,
+  isSourceMapFile,
+  SOURCEMAP_RULE_IDS,
+} from "@/lib/rules/sourcemap-rules";
+export {
+  runPresignedUrlSecurityRules,
+  PRESIGNED_URL_RULE_IDS,
+} from "@/lib/rules/presigned-url-rules";
+export {
+  runMonitoringAdminKeyRules,
+  MONITORING_KEY_RULE_IDS,
+} from "@/lib/rules/monitoring-key-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

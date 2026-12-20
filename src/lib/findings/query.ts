@@ -55,6 +55,7 @@ import {
   type CursorPaginationPlan,
   type CursorPayload,
 } from "./cursor-filter";
+import { getSecretTypeDefinition, isValidSecretType } from "@/lib/analytics/secret-catalog";
 
 /**
  * Triage states a finding can be filtered by, and the ones that hide it from
@@ -125,6 +126,9 @@ export interface FindingsQuery {
   source?: string | null;
   pathPrefix?: string | null;
   path?: string | null;
+  groupId?: string | null;
+  groupRepositoryIds?: readonly string[] | null;
+  secretType?: string | null;
 }
 
 export type AssigneeFilter = "me" | "unassigned" | null;
@@ -161,6 +165,9 @@ export interface NormalizedFindingsQuery {
   tag: string | null;
   source: string | null;
   pathPrefix: string | null;
+  groupId?: string | null;
+  groupRepositoryIds?: string[];
+  secretType?: string | null;
 }
 
 /** Longest search string worth sending to Postgres as an ILIKE pattern. */
@@ -478,13 +485,20 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
   if (query.limit !== undefined) {
     result.limit = query.limit !== null ? clampCursorLimit(query.limit, DEFAULT_PAGE_SIZE) : null;
   }
+  if (typeof query.groupId === "string" && query.groupId.trim()) {
+    result.groupId = query.groupId.trim();
+  }
+  if (Array.isArray(query.groupRepositoryIds)) {
+    result.groupRepositoryIds = query.groupRepositoryIds.map((id) => String(id));
+  }
+  if (typeof query.secretType === "string" && isValidSecretType(query.secretType)) {
+    result.secretType = query.secretType.trim().toLowerCase();
+  }
 
   return result;
 }
 
-export function planFindingsCursorPagination(
-  query: FindingsQuery = {},
-): CursorPaginationPlan {
+export function planFindingsCursorPagination(query: FindingsQuery = {}): CursorPaginationPlan {
   return buildCursorPaginationPlan(normalizeFindingsQuery(query));
 }
 
@@ -695,13 +709,24 @@ export function buildFindingsWhere(
   const asksForExpiring = Boolean(query.expiring);
   const includeDismissed = options.includeDismissed ?? (asksForDismissed || asksForExpiring);
 
+  const scopedRepositoryFilter: Record<string, unknown> = { userId };
+  if (Array.isArray(query.groupRepositoryIds)) {
+    const allowedSet = new Set(query.groupRepositoryIds);
+    if (query.repositoryId) {
+      scopedRepositoryFilter.id = allowedSet.has(query.repositoryId)
+        ? query.repositoryId
+        : "__none__";
+    } else {
+      scopedRepositoryFilter.id = { in: [...allowedSet] };
+    }
+  } else if (query.repositoryId) {
+    scopedRepositoryFilter.id = query.repositoryId;
+  }
+
   const where: Record<string, unknown> = {
     scanResult: {
       pullRequest: {
-        repository: {
-          userId,
-          ...(query.repositoryId ? { id: query.repositoryId } : {}),
-        },
+        repository: scopedRepositoryFilter,
       },
     },
     ...(options.includeSuperseded
@@ -830,6 +855,22 @@ export function buildFindingsWhere(
     andClauses.push(categoryClause);
   }
 
+  if (query.secretType) {
+    const secretDef = getSecretTypeDefinition(query.secretType);
+    if (secretDef) {
+      where.type = "SECRET";
+      const matchOr: Record<string, unknown>[] = [];
+      for (const term of secretDef.matchTerms) {
+        matchOr.push({ explanation: { contains: term, mode: "insensitive" } });
+        matchOr.push({ tag: { contains: term, mode: "insensitive" } });
+        matchOr.push({ complianceTags: { has: term } });
+      }
+      if (matchOr.length > 0) {
+        andClauses.push({ OR: matchOr });
+      }
+    }
+  }
+
   if (query.pathPrefix) {
     const prefix = query.pathPrefix.trim();
     if (prefix === "(root)" || prefix === "root" || prefix === "/") {
@@ -901,7 +942,9 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
     query.tab !== null ||
     query.tag !== null ||
     query.source !== null ||
-    query.pathPrefix !== null
+    query.pathPrefix !== null ||
+    Boolean(query.groupId) ||
+    Boolean(query.secretType)
   );
 }
 
@@ -926,6 +969,8 @@ export function toSearchParams(query: NormalizedFindingsQuery): string {
   if (query.tag) params.set("tag", query.tag);
   if (query.source) params.set("source", query.source);
   if (query.pathPrefix) params.set("path", query.pathPrefix);
+  if (query.groupId) params.set("group", query.groupId);
+  if (query.secretType) params.set("secretType", query.secretType);
   for (const severity of query.severity) params.append("severity", severity);
   for (const confidence of query.confidence) params.append("confidence", confidence);
   for (const type of query.type) params.append("type", type);
@@ -974,6 +1019,10 @@ export function fromSearchParams(
     tag: single(params.tag),
     source: single(params.source),
     pathPrefix: single(params.path) ?? single(params.pathPrefix),
+    ...(single(params.group) || single(params.groupId)
+      ? { groupId: (single(params.group) ?? single(params.groupId))! }
+      : {}),
+    ...(single(params.secretType) ? { secretType: single(params.secretType) } : {}),
   });
 }
 
@@ -992,8 +1041,4 @@ export {
   decodeFilterBoundCursor,
   encodeFilterBoundCursor,
 };
-export type {
-  CursorDecodeResult,
-  CursorPaginationPlan,
-  CursorPayload,
-};
+export type { CursorDecodeResult, CursorPaginationPlan, CursorPayload };

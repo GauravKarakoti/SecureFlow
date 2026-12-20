@@ -342,11 +342,22 @@ export async function fetchSeverityTrend(
   days: number = DEFAULT_DAYS,
   repositoryId?: string,
   excludedFingerprints?: readonly string[],
+  repositoryIds?: readonly string[],
 ): Promise<SeverityTrendPoint[]> {
   const dateRange = generateDateRange(days);
   const dateIndex = buildDateIndex(dateRange);
 
   if (dateRange.length === 0) return [];
+
+  if (repositoryIds && repositoryIds.length === 0) {
+    return dateRange.map((isoDate) => ({
+      date: formatDateLabel(isoDate),
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+    }));
+  }
 
   const { startDate, endDate } = utcRangeBounds(dateRange);
   const normalizedRepoId = repositoryId && repositoryId !== "all" ? repositoryId.trim() : "";
@@ -362,7 +373,11 @@ export async function fetchSeverityTrend(
         : {}),
       scanResult: {
         pullRequest: {
-          ...(normalizedRepoId ? { repositoryId: normalizedRepoId } : {}),
+          ...(normalizedRepoId
+            ? { repositoryId: normalizedRepoId }
+            : repositoryIds && repositoryIds.length > 0
+              ? { repositoryId: { in: [...repositoryIds] } }
+              : {}),
           repository: {
             userId,
           },

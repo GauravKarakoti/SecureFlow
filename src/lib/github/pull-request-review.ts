@@ -11,6 +11,11 @@
 
 import { loadBaseCodeOwners, type CodeOwnersClient } from "./codeowners";
 import { routeSecurityReviewers, type ReviewerRoutingResult } from "./reviewer-router";
+import {
+  prepareCheckRunAndReviewerPlan,
+  type CheckRunAndReviewerPlan,
+  type PrepareCheckRunAndReviewerInput,
+} from "./pr-review-dispatcher";
 import { parseSeverity } from "@/lib/severity";
 
 export const SECUREFLOW_REVIEW_MARKER = "<!-- secureflow-review-marker -->";
@@ -351,4 +356,14 @@ export async function resolveSecurityReviewersForReview(
     fallbackReviewers: params.fallbackReviewers,
     maxReviewers: params.maxReviewers,
   });
+}
+
+/**
+ * Prepares severity-budgeted Check Run annotation batches and deduplicated
+ * CODEOWNERS security reviewers for a pull request scan.
+ */
+export function preparePullRequestSecurityDispatch(
+  input: PrepareCheckRunAndReviewerInput,
+): CheckRunAndReviewerPlan {
+  return prepareCheckRunAndReviewerPlan(input);
 }

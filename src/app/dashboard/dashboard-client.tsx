@@ -20,6 +20,9 @@ import {
   GitBranch,
   ArrowRight,
   ShieldCheck,
+  FolderGit2,
+  TrendingUp,
+  TrendingDown,
 } from "lucide-react";
 import { AreaChart, Area, ResponsiveContainer } from "recharts";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +36,7 @@ import { calculateHeistRiskScore, calculateVaultIntegrity } from "@/lib/reports/
 import { useTranslations } from "@/components/i18n-provider";
 import { useScanStatusStream } from "@/hooks/use-scan-status-stream";
 import type { ScanStatusEvent } from "@/lib/scan-status-events";
+import type { RepositoryGroupSummary } from "@/lib/repositories/groups";
 import SeverityTrendChart, {
   type TrendRepositoryOption,
 } from "@/components/dashboard/severity-trend-chart";
@@ -57,6 +61,8 @@ interface DashboardClientProps {
   distribution: { critical: number; high: number; medium: number; low: number };
   severityTrend?: SeverityTrendPoint[];
   repositories?: TrendRepositoryOption[];
+  groups?: RepositoryGroupSummary[];
+  selectedGroupId?: string | null;
   repoCount?: number;
   needsGitHubAppInstall?: boolean;
   githubAppUrl?: string;
@@ -71,6 +77,8 @@ export default function DashboardClient({
   distribution,
   severityTrend = [],
   repositories = [],
+  groups = [],
+  selectedGroupId = null,
   repoCount = 0,
   needsGitHubAppInstall = false,
   githubAppUrl = "/setup",
@@ -300,6 +308,130 @@ export default function DashboardClient({
         </div>
       )}
 
+      {/* Repository Group Filter (#3005) */}
+      {groups.length > 0 &&
+        (() => {
+          const activeGroup = selectedGroupId
+            ? (groups.find((group) => group.id === selectedGroupId) ?? null)
+            : null;
+          return (
+            <div
+              data-testid="dashboard-group-filter"
+              className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-xl border border-foreground/10 bg-card/50 px-4 py-3"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-muted-foreground">
+                  <FolderGit2 className="w-4 h-4 text-primary" aria-hidden="true" />
+                  <span>Repository Group</span>
+                </div>
+                <select
+                  aria-label="Filter dashboard by repository group"
+                  data-testid="dashboard-group-select"
+                  value={selectedGroupId ?? ""}
+                  onChange={(event) => {
+                    const nextGroupId = event.target.value;
+                    router.push(
+                      nextGroupId
+                        ? `/dashboard?group=${encodeURIComponent(nextGroupId)}`
+                        : "/dashboard",
+                    );
+                  }}
+                  className="h-9 rounded-lg border border-foreground/15 bg-background px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                >
+                  <option value="">All Repositories ({groups.length} groups)</option>
+                  {groups.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name} ({group.repositoryCount} repos · {group.openFindings} open)
+                    </option>
+                  ))}
+                </select>
+                {activeGroup && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-testid="dashboard-group-clear"
+                    onClick={() => router.push("/dashboard")}
+                    className="h-8 px-2.5 text-xs font-mono text-muted-foreground hover:text-foreground"
+                  >
+                    Clear filter
+                  </Button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                {activeGroup ? (
+                  <>
+                    <Badge
+                      variant="outline"
+                      data-testid="dashboard-group-open-badge"
+                      className="font-mono border-primary/30 text-primary bg-primary/10"
+                    >
+                      {activeGroup.openFindings} open findings
+                    </Badge>
+                    {activeGroup.severityCounts.critical > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="font-mono border-red-500/30 text-red-400 bg-red-500/10"
+                      >
+                        {activeGroup.severityCounts.critical} CRITICAL
+                      </Badge>
+                    )}
+                    {activeGroup.severityCounts.high > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="font-mono border-orange-500/30 text-orange-400 bg-orange-500/10"
+                      >
+                        {activeGroup.severityCounts.high} HIGH
+                      </Badge>
+                    )}
+                    <Badge
+                      variant="outline"
+                      data-testid="dashboard-group-trend-badge"
+                      className={`font-mono ${
+                        activeGroup.trendDirection === "up"
+                          ? "border-red-500/30 text-red-400 bg-red-500/10"
+                          : activeGroup.trendDirection === "down"
+                            ? "border-emerald-500/30 text-emerald-400 bg-emerald-500/10"
+                            : "border-foreground/15 text-muted-foreground"
+                      }`}
+                    >
+                      {activeGroup.trendDirection === "up" ? (
+                        <TrendingUp className="w-3 h-3 me-1" aria-hidden="true" />
+                      ) : activeGroup.trendDirection === "down" ? (
+                        <TrendingDown className="w-3 h-3 me-1" aria-hidden="true" />
+                      ) : null}
+                      30d trend:{" "}
+                      {activeGroup.trendDelta > 0
+                        ? `+${activeGroup.trendDelta}`
+                        : activeGroup.trendDelta}
+                      {activeGroup.trendPercent !== null
+                        ? ` (${activeGroup.trendPercent > 0 ? `+${activeGroup.trendPercent}` : activeGroup.trendPercent}%)`
+                        : ""}
+                    </Badge>
+                    <Link
+                      href={`/dashboard/findings?group=${encodeURIComponent(activeGroup.id)}`}
+                      data-testid="dashboard-group-findings-link"
+                      className="font-mono text-primary hover:underline inline-flex items-center gap-1"
+                    >
+                      View findings
+                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                    </Link>
+                  </>
+                ) : (
+                  <Link
+                    href="/dashboard/repositories#groups"
+                    className="font-mono text-muted-foreground hover:text-primary transition-colors inline-flex items-center gap-1"
+                  >
+                    Manage repository groups
+                    <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                  </Link>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard
@@ -524,7 +656,11 @@ export default function DashboardClient({
       </div>
 
       {/* Findings Severity Trend with Repository Filter (#2503) */}
-      <SeverityTrendChart initialData={severityTrend} repositories={repositories} />
+      <SeverityTrendChart
+        key={selectedGroupId ?? "all"}
+        initialData={severityTrend}
+        repositories={repositories}
+      />
 
       {/* Recent PRs Table */}
       <Card className="glass-card">
