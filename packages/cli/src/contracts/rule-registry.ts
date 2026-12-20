@@ -1447,6 +1447,179 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     ],
     description: "Low-severity notice when committed `.map` files exist without `sourcesContent`.",
   },
+  {
+  // ── IDE Config Secret Rules (`src/lib/rules/ide-config-rules.ts`) ───────────
+  {
+    id: "SEC_IDE_CONFIG_SECRET",
+    name: "Hardcoded Credential in IDE Launch or Run Configuration",
+    family: "ideConfig",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: [
+      "VS Code JSONC (.vscode/launch.json, .vscode/settings.json)",
+      "JetBrains XML (.idea)",
+    ],
+    disableKeys: [
+      'disabledRules: ["SEC_IDE_CONFIG_SECRET"]',
+      "rules.ideConfig: false",
+      "ideConfigRulesEnabled: false",
+    ],
+    description:
+      "Detects secrets in `env`, `envFile`, and launch/VM argument values across `.vscode/launch.json`, `.vscode/settings.json`, and `.idea` XML run configurations while ignoring plain `.env` file path references.",
+  },
+  // ── Log & Debug Output Rules (`src/lib/rules/log-file-rules.ts`) ──────────
+  {
+    id: "SEC_LOG_SECRET_EXPOSURE",
+    name: "Secret or Sensitive Header Exposed in Committed Log File",
+    family: "logFiles",
+    cwe: "CWE-532",
+    defaultSeverity: "HIGH",
+    languages: ["logs (npm-debug.log, yarn-error.log, *.log)"],
+    disableKeys: [
+      'disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]',
+      "rules.logFiles: false",
+      "logFileRulesEnabled: false",
+    ],
+    description:
+      "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (with head/tail size-cap sampling) for secrets, Authorization headers, session cookies, and database connection strings, recommending `.gitignore` entries.",
+  },
+  // ── Web Server Config Rules (`src/lib/rules/webserver-rules.ts`) ──────────
+  {
+    id: "SEC_WEBSERVER_DIR_LISTING",
+    name: "Web Server Directory Listing Enabled",
+    family: "webserver",
+    cwe: "CWE-548",
+    defaultSeverity: "MEDIUM",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Flags `autoindex on;` in nginx configs and `Options +Indexes` / `All` in Apache configs.",
+  },
+  {
+    id: "SEC_WEBSERVER_VERSION_DISCLOSURE",
+    name: "Web Server Version Disclosure Enabled",
+    family: "webserver",
+    cwe: "CWE-200",
+    defaultSeverity: "MEDIUM",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Flags `server_tokens on;` / missing `server_tokens off;` in nginx and non-`Prod` `ServerTokens` or enabled `ServerSignature` in Apache.",
+  },
+  {
+    id: "SEC_WEBSERVER_OUTDATED_TLS",
+    name: "Web Server Outdated TLS Protocol Enabled",
+    family: "webserver",
+    cwe: "CWE-326",
+    defaultSeverity: "HIGH",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Detects SSLv2, SSLv3, TLSv1, or TLSv1.1 enabled in nginx `ssl_protocols` or Apache `SSLProtocol`.",
+  },
+  {
+    id: "SEC_WEBSERVER_WEAK_CIPHERS",
+    name: "Web Server Weak TLS Cipher Suite Configured",
+    family: "webserver",
+    cwe: "CWE-327",
+    defaultSeverity: "HIGH",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_WEAK_CIPHERS"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Flags weak or deprecated ciphers (RC4, 3DES, MD5, NULL, EXPORT, ADH) in `ssl_ciphers` / `SSLCipherSuite`.",
+  },
+  {
+    id: "SEC_WEBSERVER_MISSING_HEADERS",
+    name: "Web Server Missing Security Response Headers",
+    family: "webserver",
+    cwe: "CWE-693",
+    defaultSeverity: "MEDIUM",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_MISSING_HEADERS"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Detects server/virtualhost blocks missing `X-Content-Type-Options`, `X-Frame-Options`, or `Strict-Transport-Security`.",
+  },
+  {
+    id: "SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER",
+    name: "Proxy Forwarding Client IP Headers Without Trusted-Proxy Limit",
+    family: "webserver",
+    cwe: "CWE-348",
+    defaultSeverity: "HIGH",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Detects nginx `proxy_set_header` / `real_ip_header` without `set_real_ip_from` CIDR restrictions and Apache `RemoteIPHeader` / forwarded `RequestHeader` without `RemoteIPTrustedProxy`.",
+  },
+  // ── gRPC Transport & Authentication Rules (`src/lib/rules/grpc-rules.ts`) ────
+  {
+    id: "SEC_GRPC_PLAINTEXT_CHANNEL",
+    name: "Plaintext gRPC Client Channel",
+    family: "grpc",
+    cwe: "CWE-319",
+    defaultSeverity: "HIGH",
+    languages: ["python", "go", "java", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]',
+      "rules.grpc: false",
+      "grpcRulesEnabled: false",
+    ],
+    description:
+      "Detects plaintext gRPC channels (`grpc.insecure_channel`, `grpc.WithInsecure`, `insecure.NewCredentials`, `.usePlaintext()`, `credentials.createInsecure()`). Loopback targets are lowered to LOW or skipped via `rules.grpc.loopbackBehavior`.",
+  },
+  {
+    id: "SEC_GRPC_SERVER_NO_TLS",
+    name: "gRPC Server Missing TLS Credentials",
+    family: "grpc",
+    cwe: "CWE-319",
+    defaultSeverity: "HIGH",
+    languages: ["python", "go", "java", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]',
+      "rules.grpc: false",
+      "grpcRulesEnabled: false",
+    ],
+    description:
+      "Detects gRPC servers accepting unencrypted connections (`add_insecure_port`, `grpc.NewServer()` without `grpc.Creds`, `ServerBuilder` without `useTransportSecurity`, `ServerCredentials.createInsecure`).",
+  },
+  {
+    id: "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    name: "gRPC Server Missing Authentication Interceptor",
+    family: "grpc",
+    cwe: "CWE-306",
+    defaultSeverity: "MEDIUM",
+    languages: ["python", "go", "java", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]',
+      "rules.grpc: false",
+      "grpcRulesEnabled: false",
+    ],
+    description:
+      "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
