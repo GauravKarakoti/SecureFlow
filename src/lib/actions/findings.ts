@@ -35,6 +35,7 @@ import { decryptFinding } from "@/lib/security/finding-encryption";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { getRotationState, type RotationState } from "@/lib/findings/secret-rotation";
 import { OWASP_CATEGORY_IDS, resolveFindingCategories, resolveOwaspCategory } from "@/lib/owasp";
+import { resolveGroupRepositoryScope } from "@/lib/repositories/groups";
 
 /**
  * Server actions for the Security Findings dashboard (#561).
@@ -156,6 +157,7 @@ export interface FindingFilterOptions {
   types: string[];
   repositories: Array<{ id: string; fullName: string }>;
   categories?: string[];
+  groups?: Array<{ id: string; name: string; repositoryCount: number }>;
 }
 
 /** Types counted by each stat tile. Unchanged from the previous inline query. */
@@ -189,7 +191,17 @@ export async function getUserFindings(
   query: FindingsQuery = {},
 ): Promise<UserFindingsResult & { stats: FindingsStats }> {
   const userId = await requireUser();
-  const normalized = normalizeFindingsQuery(query);
+  const baseNormalized = normalizeFindingsQuery(query);
+  const groupScope = baseNormalized.groupId
+    ? await resolveGroupRepositoryScope(userId, baseNormalized.groupId)
+    : null;
+  const normalized =
+    baseNormalized.groupId && !baseNormalized.groupRepositoryIds
+      ? {
+          ...baseNormalized,
+          groupRepositoryIds: groupScope ? groupScope.repositoryIds : [],
+        }
+      : baseNormalized;
 
   const triage = await getUserTriage(userId);
   const { byKey } = triage;
@@ -459,7 +471,7 @@ export async function getUserFindingFilters(): Promise<FindingFilterOptions> {
     scanResult: { pullRequest: { repository: { userId } } },
   };
 
-  const [severityRows, typeRows, repositories, categoryRows] = await Promise.all([
+  const [severityRows, typeRows, repositories, categoryRows, groupRows] = await Promise.all([
     prisma.finding.findMany({
       where: ownedByUser,
       distinct: ["severity"],
@@ -484,6 +496,17 @@ export async function getUserFindingFilters(): Promise<FindingFilterOptions> {
       distinct: ["cwe", "owaspCategory"],
       select: { cwe: true, owaspCategory: true },
     }),
+    typeof (prisma as any)?.repositoryGroup?.findMany === "function"
+      ? (prisma as any).repositoryGroup.findMany({
+          where: { userId },
+          select: {
+            id: true,
+            name: true,
+            _count: { select: { members: true } },
+          },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
   ]);
 
   const safeSeverityRows = Array.isArray(severityRows) ? severityRows : [];
@@ -510,6 +533,11 @@ export async function getUserFindingFilters(): Promise<FindingFilterOptions> {
     repositories: safeRepositories.map((repo: { id: string; fullName: string }) => ({
       id: repo.id,
       fullName: repo.fullName,
+    })),
+    groups: (Array.isArray(groupRows) ? groupRows : []).map((g: any) => ({
+      id: g.id,
+      name: g.name,
+      repositoryCount: typeof g._count?.members === "number" ? g._count.members : 0,
     })),
     categories: [
       ...OWASP_CATEGORY_IDS.filter((id) => owaspSet.has(id)),

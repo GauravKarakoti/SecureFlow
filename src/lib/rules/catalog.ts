@@ -19,6 +19,8 @@ import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
+import { WEBSERVER_RULE_IDS } from "./webserver-rules";
+import { GRPC_RULE_IDS } from "./grpc-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -1586,6 +1588,203 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "text",
       inlineCode:
         "[2026-12-20T10:00:00Z] INFO Healthcheck passed\nAuthorization: Bearer [REDACTED]",
+    }
+  },
+  // ── Nginx & Apache Web Server Config Rules (#2999) ──────────────────────────
+  {
+    id: WEBSERVER_RULE_IDS.DIR_LISTING,
+    name: "Web Server Directory Listing Enabled",
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-548",
+    severity: "MEDIUM",
+    languages: ["Nginx", "Apache (.conf, .htaccess)"],
+    description:
+      "Detects directory listing enabled via `autoindex on;` (nginx) or `Options +Indexes` / `All` (Apache) in configs and included files.",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.DIR_LISTING}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.vulnerable.conf",
+      language: "nginx",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.safe.conf",
+      language: "nginx",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.VERSION_DISCLOSURE,
+    name: "Web Server Version Disclosure",
+    category: "Error Handling & Debug Exposure",
+    cwe: "CWE-200",
+    severity: "MEDIUM",
+    languages: ["Nginx", "Apache (.conf, .htaccess)"],
+    description:
+      "Flags `server_tokens on;` or missing `server_tokens off;` in nginx and non-`Prod` `ServerTokens` / active `ServerSignature` in Apache.",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.VERSION_DISCLOSURE}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.vulnerable.conf",
+      language: "apache",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.safe.conf",
+      language: "apache",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.OUTDATED_TLS,
+    name: "Web Server Outdated TLS Protocol",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-326",
+    severity: "HIGH",
+    languages: ["Nginx", "Apache (.conf)"],
+    description:
+      "Detects SSLv2, SSLv3, TLSv1, or TLSv1.1 enabled in `ssl_protocols` (nginx) or `SSLProtocol` (Apache).",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.OUTDATED_TLS}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.vulnerable.conf",
+      language: "nginx",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.safe.conf",
+      language: "nginx",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.WEAK_CIPHERS,
+    name: "Web Server Weak TLS Cipher List",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-327",
+    severity: "HIGH",
+    languages: ["Nginx", "Apache (.conf)"],
+    description:
+      "Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_ciphers` (nginx) or `SSLCipherSuite` (Apache).",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.WEAK_CIPHERS}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.vulnerable.conf",
+      language: "apache",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.safe.conf",
+      language: "apache",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.MISSING_HEADERS,
+    name: "Web Server Missing Security Response Headers",
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-693",
+    severity: "MEDIUM",
+    languages: ["Nginx", "Apache (.conf, .htaccess)"],
+    description:
+      "Flags nginx `server` and Apache `<VirtualHost>` configs missing `X-Content-Type-Options`, `X-Frame-Options`, or `Strict-Transport-Security`.",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.MISSING_HEADERS}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.vulnerable.conf",
+      language: "nginx",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.safe.conf",
+      language: "nginx",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.UNTRUSTED_PROXY_IP_HEADER,
+    name: "Proxy Forwarding Client IP Headers Without Trusted-Proxy Limit",
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-348",
+    severity: "HIGH",
+    languages: ["Nginx", "Apache (.conf)"],
+    description:
+      "Flags client IP forwarding (`proxy_set_header X-Forwarded-For` / `real_ip_header` without `set_real_ip_from` CIDR restriction in nginx; `RemoteIPHeader` / forwarded `RequestHeader` without `RemoteIPTrustedProxy` in Apache).",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.UNTRUSTED_PROXY_IP_HEADER}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.vulnerable.conf",
+      language: "apache",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.safe.conf",
+      language: "apache",
+    },
+  },
+  // ── gRPC Transport & Authentication Rules (#3000) ───────────────────────────
+  {
+    id: GRPC_RULE_IDS.PLAINTEXT_CHANNEL,
+    name: "Plaintext gRPC Client Channel",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-319",
+    severity: "HIGH",
+    languages: [
+      "Python (grpc / grpcio / grpc.aio)",
+      "Go (google.golang.org/grpc)",
+      "Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc)",
+      "Node.js / TypeScript (@grpc/grpc-js / grpc)",
+    ],
+    description:
+      "Flags unencrypted gRPC channels (`grpc.insecure_channel`, `grpc.aio.insecure_channel`, `grpc.WithInsecure`, `insecure.NewCredentials`, `grpc.Dial` / `grpc.NewClient` missing `WithTransportCredentials`, `ManagedChannelBuilder.usePlaintext()`, `InsecureChannelCredentials.create()`, `credentials.createInsecure()`). Loopback targets (`localhost`, `127.0.0.1`, `::1`, `[::1]`) are lowered to LOW severity by default or skipped via `rules.grpc.loopbackBehavior`.",
+    disableKey: `disabledRules: ["${GRPC_RULE_IDS.PLAINTEXT_CHANNEL}"]`,
+    familyFlag: "grpcRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-go.vulnerable.go",
+      language: "go",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-go.safe.go",
+      language: "go",
+    },
+  },
+  {
+    id: GRPC_RULE_IDS.SERVER_NO_TLS,
+    name: "gRPC Server Configured Without TLS Credentials",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-319",
+    severity: "HIGH",
+    languages: [
+      "Python (grpc / grpcio / grpc.aio)",
+      "Go (google.golang.org/grpc)",
+      "Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc)",
+      "Node.js / TypeScript (@grpc/grpc-js / grpc)",
+    ],
+    description:
+      "Flags gRPC servers binding plaintext listeners (`add_insecure_port`, `grpc.NewServer()` without `grpc.Creds`, `ServerBuilder.forPort` without `useTransportSecurity`/`TlsServerCredentials`, `ServerCredentials.createInsecure()`).",
+    disableKey: `disabledRules: ["${GRPC_RULE_IDS.SERVER_NO_TLS}"]`,
+    familyFlag: "grpcRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-java.vulnerable.java",
+      language: "java",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-java.safe.java",
+      language: "java",
+    },
+  },
+  {
+    id: GRPC_RULE_IDS.NO_AUTH_INTERCEPTOR,
+    name: "gRPC Server Missing Authentication Interceptor",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-306",
+    severity: "MEDIUM",
+    languages: [
+      "Python (grpc / grpcio / grpc.aio)",
+      "Go (google.golang.org/grpc)",
+      "Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc)",
+      "Node.js / TypeScript (@grpc/grpc-js / grpc)",
+    ],
+    description:
+      "Flags gRPC servers constructed without authentication interceptors (`interceptors=[...]` in Python, `UnaryInterceptor`/`ChainUnaryInterceptor` in Go, `.intercept(...)` in Java, or server interceptor / metadata authorization checks in Node.js).",
+    disableKey: `disabledRules: ["${GRPC_RULE_IDS.NO_AUTH_INTERCEPTOR}"]`,
+    familyFlag: "grpcRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-python.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
+      language: "python",
     },
   },
 ];

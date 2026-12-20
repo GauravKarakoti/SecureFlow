@@ -24,6 +24,8 @@ import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
+import { runWebServerConfigRules } from "./webserver-rules";
+import { runGrpcSecurityRules } from "./grpc-rules";
 
 const ADVERSARIAL_PAYLOADS: string[] = [
   // Repeated zeros inside Uint8Array (triggers unfixed weak-crypto-rules nested quantifier)
@@ -155,6 +157,16 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "log-file-rules",
       filenames: ["npm-debug.log", "yarn-error.log", "logs/app.log"],
       run: (files) => runLogFileSecurityRules(files),
+    },
+    {
+      name: "webserver-rules",
+      filenames: ["deploy/nginx/nginx.conf", "deploy/apache/httpd.conf"],
+      run: (files) => runWebServerConfigRules(files),
+    },
+    {
+      name: "grpc-rules",
+      filenames: ["src/client.ts", "client.py", "client.go", "Client.java"],
+      run: (files) => runGrpcSecurityRules(files),
     },
     {
       name: "dependency-cve-rules",
