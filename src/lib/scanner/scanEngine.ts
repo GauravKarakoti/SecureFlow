@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -128,6 +129,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveIdeConfigRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1062,10 +1064,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1231,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {
@@ -1839,6 +1841,35 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = fef;
     } else {
       allFindings.push(fef);
+    }
+  }
+
+  // Ensure deterministic IDE launch & settings secret scanning is present (#2997)
+  const ideConfigOptions = resolveIdeConfigRuleOptions(repositoryGateConfig);
+  const ideInspection = inspectIdeConfigs(fileChanges, {
+    repositoryId,
+    enabled: ideConfigOptions.enabled,
+    disabledRules: ideConfigOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const malformedFile of ideInspection.malformedFiles) {
+    logger.warn(`[ScanEngine] Skipped malformed IDE configuration file: ${malformedFile}`);
+  }
+  for (const icf of ideInspection.findings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === icf.fileLocation && f.lineStart === icf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === icf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === icf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        icf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = icf;
+    } else {
+      allFindings.push(icf);
     }
   }
 

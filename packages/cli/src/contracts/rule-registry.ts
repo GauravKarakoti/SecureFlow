@@ -1402,6 +1402,25 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── IDE Config Secret Rules (`src/lib/rules/ide-config-rules.ts`) ───────────
+  {
+    id: "SEC_IDE_CONFIG_SECRET",
+    name: "Hardcoded Credential in IDE Launch or Run Configuration",
+    family: "ideConfig",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: [
+      "VS Code JSONC (.vscode/launch.json, .vscode/settings.json)",
+      "JetBrains XML (.idea)",
+    ],
+    disableKeys: [
+      'disabledRules: ["SEC_IDE_CONFIG_SECRET"]',
+      "rules.ideConfig: false",
+      "ideConfigRulesEnabled: false",
+    ],
+    description:
+      "Detects secrets in `env`, `envFile`, and launch/VM argument values across `.vscode/launch.json`, `.vscode/settings.json`, and `.idea` XML run configurations while ignoring plain `.env` file path references.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

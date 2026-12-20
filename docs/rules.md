@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **75** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **76** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (8 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (9 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
@@ -106,6 +106,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`WORKFLOW_UNPINNED_ACTION`](#workflowunpinnedaction)                                | CWE-829  | MEDIUM   | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`                                                    |
 | [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                       |
 | [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                        |
+| [`SEC_IDE_CONFIG_SECRET`](#secideconfigsecret)                                       | CWE-798  | HIGH     | VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)         | `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (or `ideConfigRulesEnabled: false`)                   |
 
 ## Injection & Web Sinks
 
@@ -1548,6 +1549,43 @@ Flags newly added private key files (.pem, .key, id_rsa), .env files, keystores,
 
 ```text
 +++ b/.env.example
+```
+
+### SEC_IDE_CONFIG_SECRET
+
+**Hardcoded Credential in IDE Launch or Run Configuration**
+
+Detects hardcoded secrets inside `env`, `envFile`, and argument values of `.vscode/launch.json` (with JSONC comment support), `.vscode/settings.json`, and `.idea` run configuration XML files, reporting the configuration name.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)
+- **Disable:** `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (family flag: `ideConfigRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/ide-config-rules.test.ts`](../src/lib/rules/ide-config-rules.test.ts)):
+
+```json
+{
+  "configurations": [
+    {
+      "name": "Launch API",
+      "env": { "API_SIGNING_SECRET": "Bearer prod-session-secret-token-9f8e7d6c" }
+    }
+  ]
+}
+```
+
+**Safe example** ([`src/lib/rules/ide-config-rules.test.ts`](../src/lib/rules/ide-config-rules.test.ts)):
+
+```json
+{
+  "configurations": [
+    {
+      "name": "Launch API",
+      "envFile": "${workspaceFolder}/.env.local"
+    }
+  ]
+}
 ```
 
 ## Error Handling & Debug Exposure
