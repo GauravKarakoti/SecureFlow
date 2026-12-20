@@ -35,7 +35,7 @@ import { DEFAULT_SECRET_VARS } from "./secret-config";
  * and log lines rather than over a diff.
  */
 const TOKEN_PREFIXES =
-  /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9\-_]{16,}|glcbt-[A-Za-z0-9\-_]{16,}|gldt-[A-Za-z0-9\-_]{16,}|sk-(?:proj-|ant-api\d*-)?[A-Za-z0-9\-_]{16,}|xox[baprse]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}|npm_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|(?:hvs\.[A-Za-z0-9_-]{20,}|s\.[A-Za-z0-9_-]{20,}))\b/g;
+  /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9\-_]{16,}|glcbt-[A-Za-z0-9\-_]{16,}|gldt-[A-Za-z0-9\-_]{16,}|sk-(?:proj-|ant-api\d*-)?[A-Za-z0-9\-_]{16,}|xox[baprse]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}|npm_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|ATATT[A-Za-z0-9_-]{24,}|pat[A-Za-z0-9]{14}\.[a-f0-9]{32,64}|pat-(?:na\d|eu\d|ap\d)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|00D[A-Za-z0-9]{12,15}![A-Za-z0-9._]{24,}|shp(?:at|ca|pa|ss)_[a-f0-9]{32,}|ntn_[A-Za-z0-9]{32,}|secret_[A-Za-z0-9]{36,}|(?:hvs\.[A-Za-z0-9_-]{20,}|s\.[A-Za-z0-9_-]{20,}))\b/g;
 
 /**
  * Matches PEM private key blocks (complete or leading header).
@@ -77,7 +77,7 @@ export function scrubCredentials(text: string, options?: { configuredSecrets?: s
 
   // `Authorization: Bearer <token>` or `Bearer <token>` as it appears in an HTTP client's error.
   sanitized = sanitized.replace(
-    /\b(Bearer|Basic|Token)\s+[A-Za-z0-9\-._~+/]{8,}=*/gi,
+    /\b(Bearer|Basic|Token|SSWS)\s+[A-Za-z0-9\-._~+/]{8,}=*/gi,
     "$1 [REDACTED_TOKEN]",
   );
 

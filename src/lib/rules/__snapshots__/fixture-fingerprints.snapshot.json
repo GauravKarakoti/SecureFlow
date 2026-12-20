@@ -1854,6 +1854,94 @@
         }
       ]
     },
+    "saas-tokens.vulnerable.env": {
+      "ruleId": "saas-token-rules",
+      "source": "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      "virtualPath": ".env.production",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_SAAS_ATLASSIAN_TOKEN"
+          ],
+          "fingerprint": "233ee0b1deb09569fc6428c0127acf68142105e3a3627f7903e84c75221887db",
+          "dynamicFingerprint": "51ba5f7b1db943e7b1463b7783281bedb843da15206b79602f8bb709d284d405"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_SAAS_AIRTABLE_PAT"
+          ],
+          "fingerprint": "4b2705ae184cc46fc115b007af146e2c82147505d20fd4dc241ab5734bbd254a",
+          "dynamicFingerprint": "0073e25c1de44cb6cda7d9d5642c61e22356e3146513bc2a541c408a46eed831"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_SAAS_HUBSPOT_TOKEN"
+          ],
+          "fingerprint": "e4df476703ba906811612531b299b290bfa401d3ca4a56212d6fd2dc7f02acfa",
+          "dynamicFingerprint": "5a3d1c55cd81d8f1761d5385b61959a6430d368a88ab15c00e607c37995e204f"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_SAAS_SALESFORCE_SECRET"
+          ],
+          "fingerprint": "ae24e0e24dacf89a0720d80ceb8188d0948f507652d4908e35df617db5e76f4c",
+          "dynamicFingerprint": "c3ca4269a058e8e37eb51738dab314db0f61c11e5da354da920a876662e0c3f7"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_SAAS_AUTH0_SECRET"
+          ],
+          "fingerprint": "d4fc41c42c0ab38cd47fc67f9b914c07c1ecec854a93df8f7528a37406aa43e9",
+          "dynamicFingerprint": "dbd055fe61eb9629214573f85958c64fe48ccc80a5d87785dc4241040f33aeb1"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_SAAS_OKTA_TOKEN"
+          ],
+          "fingerprint": "4cf7f91269f070da5417d5683c58b483d74f5b148c127b47e14a977aa45c7353",
+          "dynamicFingerprint": "58f67516d3613890d9574ba535d15fe7d3a982d8a8992693de233c9de937b82a"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_SAAS_ZENDESK_TOKEN"
+          ],
+          "fingerprint": "8c6f615df24b0a84ed9c2a51bd9cb0ea919781621024eeb236fa5c2c289061af",
+          "dynamicFingerprint": "83b579430d4cc723ddba5b64bfce8c5800296f3697fe4515fd0e4c14c4840717"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_SAAS_SHOPIFY_TOKEN"
+          ],
+          "fingerprint": "22745b4439117656ee3b1d007aae033bb7d4e011b73948392c8f1136dcd4d41e",
+          "dynamicFingerprint": "765c648e01630fa599ebb1cb42395fdd63afb43efc90fef74560341ab2d9afdf"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_SAAS_NOTION_TOKEN"
+          ],
+          "fingerprint": "e11ac5c91d29e9ec37d577ce8b404aabba419115239584eb590258340fb144fe",
+          "dynamicFingerprint": "1faf8efb15a782f27c97c3a9fd6cd85078d0ba7c25facf1949cf75d79bd5907e"
+        }
+      ]
+    },
     "ssrf-javascript.vulnerable.ts": {
       "ruleId": "ssrf-rules",
       "source": "src/lib/rules/fixtures/ssrf-javascript.vulnerable.ts",

@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -120,6 +121,7 @@ import {
   resolveSensitiveFileRuleOptions,
   resolveDependencyRuleOptions,
   resolveWorkflowRuleOptions,
+  resolveSaasTokenRuleOptions,
   resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
   resolvePiiRuleOptions,
@@ -1062,10 +1064,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1231,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {
@@ -1418,6 +1420,34 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = dcf;
     } else {
       allFindings.push(dcf);
+    }
+  }
+
+  // Ensure deterministic business SaaS API token rules run (#2989)
+  const saasTokenOptions = resolveSaasTokenRuleOptions(repositoryGateConfig);
+  const saasTokenFindings = await runGuardedRule("saas-token-rules", () =>
+    runSaasTokenRules(safeRuleFiles, {
+      repositoryId,
+      enabled: saasTokenOptions.enabled,
+      disabledRules: saasTokenOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  for (const stf of saasTokenFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === stf.fileLocation && f.lineStart === stf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === stf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === stf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        stf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = stf;
+    } else {
+      allFindings.push(stf);
     }
   }
 

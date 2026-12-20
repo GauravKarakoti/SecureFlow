@@ -18,6 +18,7 @@ import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
+import { runSaasTokenRules } from "./saas-token-rules";
 import { runSensitiveFileRules } from "./sensitive-file-rules";
 import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
@@ -254,6 +255,17 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: `src/fixtures/${filename}`,
       content,
       run: (files) => runWeakCryptoRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("saas-tokens.")) {
+    return {
+      id: filename,
+      ruleId: "saas-token-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: ".env.production",
+      content,
+      run: (files) => runSaasTokenRules(files, { repositoryId: repoId }),
     };
   }
 

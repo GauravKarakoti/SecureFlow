@@ -39,7 +39,8 @@ export type RuleFamilyKey =
   | "outbound"
   | "sensitiveFile"
   | "dependency"
-  | "workflow";
+  | "workflow"
+  | "saasTokens";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -299,6 +300,24 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_UNPINNED_ACTION",
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
+    ],
+  },
+  saasTokens: {
+    family: "saasTokens",
+    canonicalKey: "saasTokens",
+    keyAliases: ["saasTokens", "saasToken", "saasTokenRules"],
+    topLevelFlag: "saasTokenRulesEnabled",
+    disableAliases: ["saas-tokens", "saas-token", "saasTokens", "saasToken", "saasTokenRules"],
+    ruleIds: [
+      "SEC_SAAS_ATLASSIAN_TOKEN",
+      "SEC_SAAS_AIRTABLE_PAT",
+      "SEC_SAAS_HUBSPOT_TOKEN",
+      "SEC_SAAS_SALESFORCE_SECRET",
+      "SEC_SAAS_AUTH0_SECRET",
+      "SEC_SAAS_OKTA_TOKEN",
+      "SEC_SAAS_ZENDESK_TOKEN",
+      "SEC_SAAS_SHOPIFY_TOKEN",
+      "SEC_SAAS_NOTION_TOKEN",
     ],
   },
 };

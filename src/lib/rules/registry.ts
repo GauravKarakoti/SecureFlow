@@ -16,6 +16,7 @@ import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
+import { runSaasTokenRules } from "./saas-token-rules";
 import { runSensitiveFileRules } from "./sensitive-file-rules";
 import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
@@ -199,6 +200,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "redos-rules.ts",
     run: (files, ctx) =>
       runRedosSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "saas-token-rules",
+    name: "Business SaaS API Token Rules",
+    moduleFile: "saas-token-rules.ts",
+    run: (files, ctx) =>
+      runSaasTokenRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

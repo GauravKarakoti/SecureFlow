@@ -1402,6 +1402,142 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── Business SaaS API Token Rules (`src/lib/rules/saas-token-rules.ts`) ─────
+  {
+    id: "SEC_SAAS_ATLASSIAN_TOKEN",
+    name: "Atlassian API token",
+    family: "saasTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_SAAS_ATLASSIAN_TOKEN"]',
+      "rules.saasTokens: false",
+      "rules.saasTokenRules: false",
+    ],
+    description:
+      "Flags leaked Atlassian (`ATATT...`, `ATLASSIAN_API_TOKEN`, `JIRA_API_TOKEN`, `CONFLUENCE_API_TOKEN`) credentials with revocation guidance.",
+  },
+  {
+    id: "SEC_SAAS_AIRTABLE_PAT",
+    name: "Airtable personal access token",
+    family: "saasTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SAAS_AIRTABLE_PAT"]',
+      "rules.saasTokens: false",
+      "rules.saasTokenRules: false",
+    ],
+    description:
+      "Flags Airtable Personal Access Tokens (`pat...`) and key-context assignments with revocation link.",
+  },
+  {
+    id: "SEC_SAAS_HUBSPOT_TOKEN",
+    name: "HubSpot private app token",
+    family: "saasTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SAAS_HUBSPOT_TOKEN"]',
+      "rules.saasTokens: false",
+      "rules.saasTokenRules: false",
+    ],
+    description:
+      "Flags HubSpot private app tokens (`pat-na1-...`, `pat-eu1-...`) and key-context secrets with revocation link.",
+  },
+  {
+    id: "SEC_SAAS_SALESFORCE_SECRET",
+    name: "Salesforce session token or client secret",
+    family: "saasTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SAAS_SALESFORCE_SECRET"]',
+      "rules.saasTokens: false",
+      "rules.saasTokenRules: false",
+    ],
+    description:
+      "Flags Salesforce session IDs (`00D...!A...`), Connected App client secrets, and security tokens with revocation link.",
+  },
+  {
+    id: "SEC_SAAS_AUTH0_SECRET",
+    name: "Auth0 client secret",
+    family: "saasTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SAAS_AUTH0_SECRET"]',
+      "rules.saasTokens: false",
+      "rules.saasTokenRules: false",
+    ],
+    description:
+      "Flags Auth0 M2M / Application client secrets while ignoring public client IDs and domains.",
+  },
+  {
+    id: "SEC_SAAS_OKTA_TOKEN",
+    name: "Okta API token",
+    family: "saasTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "shell"],
+    disableKeys: [
+      'disabledRules: ["SEC_SAAS_OKTA_TOKEN"]',
+      "rules.saasTokens: false",
+      "rules.saasTokenRules: false",
+    ],
+    description:
+      "Flags Okta SSWS API tokens (`SSWS ...`, `00...` in Okta context, `OKTA_API_TOKEN`) with revocation link.",
+  },
+  {
+    id: "SEC_SAAS_ZENDESK_TOKEN",
+    name: "Zendesk API or OAuth token",
+    family: "saasTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "shell"],
+    disableKeys: [
+      'disabledRules: ["SEC_SAAS_ZENDESK_TOKEN"]',
+      "rules.saasTokens: false",
+      "rules.saasTokenRules: false",
+    ],
+    description:
+      "Flags Zendesk `<email>/token:<secret>` credentials and token environment assignments with revocation link.",
+  },
+  {
+    id: "SEC_SAAS_SHOPIFY_TOKEN",
+    name: "Shopify access token or shared secret",
+    family: "saasTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SAAS_SHOPIFY_TOKEN"]',
+      "rules.saasTokens: false",
+      "rules.saasTokenRules: false",
+    ],
+    description:
+      "Flags Shopify access tokens and shared secrets (`shpat_`, `shpca_`, `shppa_`, `shpss_`, `X-Shopify-Access-Token`).",
+  },
+  {
+    id: "SEC_SAAS_NOTION_TOKEN",
+    name: "Notion integration token",
+    family: "saasTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SAAS_NOTION_TOKEN"]',
+      "rules.saasTokens: false",
+      "rules.saasTokenRules: false",
+    ],
+    description:
+      "Flags Notion internal integration tokens (`ntn_...`, `secret_...`) and Notion token variables with revocation link.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
