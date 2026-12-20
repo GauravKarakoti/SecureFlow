@@ -71,6 +71,7 @@ model User {
   sessions      Session[]
 
   repositories      Repository[]
+  repositoryGroups  RepositoryGroup[]
   policyToggles     UserPolicyToggle[]
   policyVersions    PolicyVersion[]
   roles             UserRole[]
@@ -215,12 +216,41 @@ model Repository {
   createdAt                  DateTime                    @default(now())
   scanJobs                   ScanJob[]
   storedScanInputs           StoredScanInput[]
+  groupMemberships RepositoryGroupMember[]
 
   @@index([userId])
   @@index([userId, isActive])
   @@index([fullName])
   @@index([owner])
   @@index([createdAt(sort: Desc)])
+}
+
+model RepositoryGroup {
+  id          String                  @id @default(cuid())
+  name        String
+  description String?
+  color       String?                 @default("#6366f1")
+  userId      String
+  user        User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  members     RepositoryGroupMember[]
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model RepositoryGroupMember {
+  id           String          @id @default(cuid())
+  groupId      String
+  repositoryId String
+  group        RepositoryGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  repository   Repository      @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt    DateTime        @default(now())
+
+  @@unique([groupId, repositoryId])
+  @@index([groupId])
+  @@index([repositoryId])
 }
 
 model PolicyTemplate {
