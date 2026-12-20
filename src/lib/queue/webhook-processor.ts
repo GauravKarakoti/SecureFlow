@@ -44,6 +44,12 @@ import {
 import { isGitHubApiRateLimitError } from "@/lib/github/throttling";
 import { acquireLock, releaseLock, startLockHeartbeat, ScanLeaseLostError } from "./lock";
 import { scanner } from "@/lib/armor/scanner";
+import {
+  extractCommitMessagesFromPayload,
+  fetchPullRequestCommitMessages,
+  isPrMetadataLocation,
+  scanPullRequestMetadataAndCommits,
+} from "@/lib/armor/pr-metadata-scanner";
 import { buildInlineSuppressionAuditMetadata } from "@/lib/armor/inline-suppression";
 import { processScanJob } from "@/lib/scanner/scanEngine";
 import { formatLongLineSkipNotice, type LongLineSummary } from "@/lib/scanner/long-line-guard";
@@ -74,7 +80,15 @@ import {
   resolveCommentOnClean,
   resolveStatusLabelsConfig,
   resolvePullRequestReviewConfig,
+  resolveCommitEmailConfig,
 } from "@/lib/scanner/gate-config";
+import {
+  COMMIT_EMAIL_PRIVACY_RULE_ID,
+  fetchPullRequestCommitIdentities,
+  inspectCommitEmails,
+  isPrivateRepository,
+  type CommitEmailFinding,
+} from "@/lib/github/commit-email-privacy";
 import {
   syncPullRequestReview,
   shouldRequestChangesForScan,
@@ -1080,6 +1094,16 @@ export async function runPullRequestScan({
     }
 
     const commentOnClean = resolveCommentOnClean(gateConfig);
+    const commitEmailConfig = resolveCommitEmailConfig(
+      gateConfig,
+      dbRepo as {
+        commitEmailCheckEnabled?: boolean | null;
+        commitEmailAllowedDomains?: string[] | null;
+      } | null,
+    );
+    const repoIsPrivate = isPrivateRepository(
+      repository as { private?: boolean | null; visibility?: string | null },
+    );
 
     const isDraft = pullRequest?.draft === true;
     const authorLogin = pullRequest?.user?.login;
@@ -1364,14 +1388,61 @@ export async function runPullRequestScan({
       );
     }
 
-    const fileChanges = pullRequestFilesResult.files
+   const fileChanges = pullRequestFilesResult.files
       .filter((file: any) => file.patch && file.status !== "removed")
       .map((file: any) => ({
         filename: file.filename,
         patch: file.patch,
       }));
 
-    if (fileChanges.length === 0) {
+    // #3001: Commit email privacy check (opt-in per repo/config, private repos skipped by default)
+    let commitEmailFindings: CommitEmailFinding[] = [];
+    if (commitEmailConfig.enabled && (!repoIsPrivate || commitEmailConfig.includePrivateRepos)) {
+      try {
+        const prCommits = await fetchPullRequestCommitIdentities(octokit as any, {
+          owner: repository.owner.login,
+          repo: repository.name,
+          pullNumber: pullRequest.number,
+        });
+        const inspection = inspectCommitEmails(prCommits, {
+          enabled: commitEmailConfig.enabled,
+          isPrivateRepo: repoIsPrivate,
+          includePrivateRepos: commitEmailConfig.includePrivateRepos,
+          allowedDomains: commitEmailConfig.allowedDomains,
+          severity: commitEmailConfig.severity,
+          repositoryId: dbRepo?.id ?? "",
+        });
+        commitEmailFindings = inspection.findings;
+      } catch (commitEmailErr: any) {
+        log.warn(
+          `[Worker] Failed inspecting commit emails for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)}:`,
+          { error: commitEmailErr?.message },
+        );
+      }
+    }
+
+    // #3002: Scan PR title, PR description body, and commit messages for leaked secrets
+    const payloadCommits = extractCommitMessagesFromPayload(payload);
+    const apiCommits =
+      repository?.owner?.login && repository?.name && typeof pullRequest?.number === "number"
+        ? await fetchPullRequestCommitMessages(octokit, {
+            owner: repository.owner.login,
+            repo: repository.name,
+            pullNumber: pullRequest.number,
+          })
+        : [];
+    const prMetadataFindings = scanPullRequestMetadataAndCommits({
+      title: typeof pullRequest?.title === "string" ? pullRequest.title : null,
+      body: typeof pullRequest?.body === "string" ? pullRequest.body : null,
+      commits: [...apiCommits, ...payloadCommits],
+      repositoryId: dbRepo?.id ?? String(repository?.id ?? "default-repo"),
+    });
+
+    if (
+      fileChanges.length === 0 &&
+      commitEmailFindings.length === 0 &&
+      prMetadataFindings.length === 0
+    ) {
       const zeroReason = getZeroScanReason(pullRequestFilesResult.files);
       const combinedNotice = [coverageNotice].filter(Boolean).join("\n\n") || undefined;
 
@@ -1591,31 +1662,47 @@ export async function runPullRequestScan({
     const scanExecuteStartedAt = Date.now();
     await assertLatestHead();
 
-    const scanResult = await withSpan(
-      "scan.execute",
-      async (span) => {
-        span.setAttribute("secureflow.correlation_id", correlationId);
-        span.setAttribute("secureflow.repository_id", repository.full_name);
-        span.setAttribute("secureflow.pr_number", pullRequest.number);
-        if (pullRequest.head?.sha) span.setAttribute("secureflow.head_sha", pullRequest.head.sha);
-        span.setAttribute("secureflow.files_scanned", fileChanges.length);
+    const scanResult =
+      fileChanges.length === 0
+        ? ({
+            findings: [],
+            scannedFiles: 0,
+            analyzedFilesCount: 0,
+            excludedFiles: [],
+            skippedFiles: [],
+            yamlConfigErrors: [],
+            reusedFromCache: false,
+          } as any)
+        : await withSpan(
+            "scan.execute",
+            async (span) => {
+              span.setAttribute("secureflow.correlation_id", correlationId);
+              span.setAttribute("secureflow.repository_id", repository.full_name);
+              span.setAttribute("secureflow.pr_number", pullRequest.number);
+              if (pullRequest.head?.sha)
+                span.setAttribute("secureflow.head_sha", pullRequest.head.sha);
+              span.setAttribute("secureflow.files_scanned", fileChanges.length);
 
-        const res = await processScanJob(scanJobData, undefined, {
-          assertExecution,
-          report: false,
-          persist: false,
-          enrich: false,
-          deterministicOnly: deterministicOnlyMode,
-        } as any);
+              const res = await processScanJob(scanJobData, undefined, {
+                assertExecution,
+                report: false,
+                persist: false,
+                enrich: false,
+                deterministicOnly: deterministicOnlyMode,
+              } as any);
 
-        span.setAttribute("secureflow.findings_count", res.findings.length);
-        span.setAttribute("secureflow.cache_hit", Boolean(res.reusedFromCache));
-        return res;
-      },
-      { parentContext },
-    );
+              span.setAttribute("secureflow.findings_count", res.findings.length);
+              span.setAttribute("secureflow.cache_hit", Boolean(res.reusedFromCache));
+              return res;
+            },
+            { parentContext },
+          );
     const scanExecuteMs = Math.max(0, Date.now() - scanExecuteStartedAt);
-    const findings = scanResult.findings;
+    const findings = [
+      ...scanResult.findings,
+      ...commitEmailFindings,
+      ...prMetadataFindings,
+    ];
 
     // Attach a stable content fingerprint to every finding so triage decisions
     // can be keyed off it and survive the latest-wins re-scan. When the repo
@@ -1710,7 +1797,32 @@ export async function runPullRequestScan({
           activeFindings,
           AI_EXPLANATION_CONCURRENCY,
           async (finding: any) => {
+            if (isPrMetadataLocation(finding.fileLocation)) {
+              return {
+                ...finding,
+                explanation: maskFindingText(
+                  finding.description || "Detected by deterministic secret scanner.",
+                ),
+                remediation: maskFindingText(
+                  finding.remediation ||
+                    "Revoke and rotate the exposed credential immediately, and remove it from PR metadata.",
+                ),
+                promptInjectionSuspected: false,
+              };
+            }
             await assertLatestHead();
+            if (
+              finding.ruleId === COMMIT_EMAIL_PRIVACY_RULE_ID &&
+              typeof finding.explanation === "string" &&
+              typeof finding.remediation === "string"
+            ) {
+              return {
+                ...finding,
+                explanation: maskFindingText(finding.explanation),
+                remediation: maskFindingText(finding.remediation),
+                promptInjectionSuspected: false,
+              };
+            }
             const aiResponse = await withSpan(
               "llm.request",
               async (span) => {
@@ -3244,6 +3356,69 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
               ? `[Worker] Recorded '${sanitize(action)}' for PR #${sanitize(pull_request.number)} as ${sanitize(prFacts.state)}.`
               : `[Worker] '${sanitize(action)}' for PR #${sanitize(pull_request.number)} refers to a pull request we never scanned; nothing to update.`,
           );
+        }
+
+        // Edited PR title/description triggers a rescan of that text (#3002)
+        if (
+          action === "edited" &&
+          pull_request?.state !== "closed" &&
+          !isMergedPayload(pull_request)
+        ) {
+          const payloadCommits = extractCommitMessagesFromPayload(payload);
+          const editedFindings = scanPullRequestMetadataAndCommits({
+            title: typeof pull_request?.title === "string" ? pull_request.title : null,
+            body: typeof pull_request?.body === "string" ? pull_request.body : null,
+            commits: payloadCommits,
+          });
+
+          let hasPriorMetadataFinding = false;
+          if (
+            editedFindings.length === 0 &&
+            pull_request?.id &&
+            typeof (prisma as any)?.pullRequest?.findFirst === "function"
+          ) {
+            try {
+              const existingPr = await (prisma as any).pullRequest.findFirst({
+                where: { githubId: BigInt(pull_request.id) },
+                select: {
+                  scans: {
+                    orderBy: { createdAt: "desc" },
+                    take: 1,
+                    select: {
+                      findings: { select: { fileLocation: true } },
+                    },
+                  },
+                },
+              });
+              const latestFindings = existingPr?.scans?.[0]?.findings ?? [];
+              hasPriorMetadataFinding = latestFindings.some((f: { fileLocation?: string }) =>
+                isPrMetadataLocation(f.fileLocation),
+              );
+            } catch {
+              hasPriorMetadataFinding = false;
+            }
+          }
+
+          if (editedFindings.length > 0 || hasPriorMetadataFinding) {
+            assertPullRequestContext(payload as any);
+            const resultIds = await runPullRequestScan({
+              job,
+              payload,
+              pullRequest: pull_request,
+              repository,
+              installation,
+              event,
+              action,
+              deliveryId: deliveryId ?? undefined,
+              correlationId,
+              log,
+              isRerun: true,
+              checkRunId: job.data?.checkRunId,
+              parentContext,
+            });
+            if (resultIds.dbRepoId) dbRepoId = resultIds.dbRepoId;
+            if (resultIds.dbPrId) dbPrId = resultIds.dbPrId;
+          }
         }
       } else {
         assertPullRequestContext(payload as any);

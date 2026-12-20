@@ -17,6 +17,7 @@ import {
 } from "./secret-masker.js";
 import { findSecretLogging, shouldScanFile, type Severity } from "./scanner.js";
 import { scanContentWithCustomRule, type CompiledCustomRule } from "./custom-rules.js";
+import { formatCliHistoryRewriteGuidance } from "./history-rewrite.js";
 
 export const DEFAULT_MAX_COMMITS = 500;
 const COMMIT_BATCH_SIZE = 25;
@@ -473,6 +474,8 @@ export function formatHistoryReport(
     lines.push(
       `❌ SecureFlow history scan found ${result.findings.length} secret(s) across ${result.commitsScanned} commit(s). Rotate all exposed credentials immediately.`,
     );
+    const leakedFiles = [...new Set(result.findings.map((f) => f.file))];
+    lines.push(formatCliHistoryRewriteGuidance(leakedFiles));
   } else {
     lines.push(`✅ SecureFlow history scan passed (${result.commitsScanned} commit(s) scanned).`);
   }

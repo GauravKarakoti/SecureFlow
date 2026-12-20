@@ -435,6 +435,16 @@ export interface GateConfig {
   workflowRulesEnabled?: boolean;
   /** Toggle deterministic monitoring/analytics admin key rules (#2994). Default true. */
   monitoringKeyRulesEnabled?: boolean;
+  /** Toggle deterministic pre-signed storage URL & SAS token rules (#2995). Default true. */
+  presignedUrlRulesEnabled?: boolean;
+  /** Toggle deterministic source map (.map sourcesContent) scanning (#2996). Default true. */
+  sourceMapRulesEnabled?: boolean;
+  /** Toggle deterministic IDE launch & settings config secret scanning (#2997). Default true. */
+  ideConfigRulesEnabled?: boolean;
+  /** Toggle deterministic committed log & debug output secret scanning (#2998). Default true. */
+  logFileRulesEnabled?: boolean;
+  /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
+  webserverRulesEnabled?: boolean;
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
   ruleConfigWarnings?: RuleConfigWarning[];
   /** Toggle deterministic Jupyter Notebook (.ipynb) secret rules (#2833). Default true. */
@@ -459,6 +469,14 @@ export interface GateConfig {
   submoduleAllowedHosts?: string[];
   /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
   ansibleServerlessRulesEnabled?: boolean;
+  /** Toggle deterministic gRPC transport & auth rules (#3000). Default true. */
+  grpcRulesEnabled?: boolean;
+  /** Allowlisted gRPC target host/port patterns (#3000). */
+  grpcAllowedTargets?: string[];
+  /** Controls loopback gRPC address behavior: `"downgrade"` (default, LOW severity) or `"skip"` (#3000). */
+  grpcLoopbackBehavior?: "downgrade" | "skip";
+  /** Skip test files during gRPC rule inspection (#3000). Default false. */
+  grpcAllowTestFiles?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -484,6 +502,15 @@ export interface GateConfig {
           warnings?: string;
           clean?: string;
         };
+      };
+  commitEmailCheckEnabled?: boolean;
+  commitEmail?:
+    | boolean
+    | {
+        enabled?: boolean;
+        allowedDomains?: string[];
+        severity?: string;
+        includePrivateRepos?: boolean;
       };
   presets?: string[] | Record<string, boolean>;
 }
@@ -632,6 +659,54 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  presignedUrls?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  sourceMaps?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  ideConfig?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  logFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  webserver?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  grpc?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowedTargets?: string[];
+        allowlist?: string[];
+        loopbackBehavior?: "downgrade" | "skip";
+        skipLoopback?: boolean;
+        allowLoopback?: boolean;
+        allowTestFiles?: boolean;
+      };
   [ruleName: string]: unknown;
 }
 
@@ -776,6 +851,54 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  presignedUrls?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  sourceMaps?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  ideConfig?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  logFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  webserver?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  grpc?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowedTargets?: string[];
+        allowlist?: string[];
+        loopbackBehavior?: "downgrade" | "skip";
+        skipLoopback?: boolean;
+        allowLoopback?: boolean;
+        allowTestFiles?: boolean;
+      };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
   override?: BreakglassOverrideConfig;
@@ -807,6 +930,16 @@ export interface SecureFlowConfig {
           warnings?: string;
           clean?: string;
         };
+      };
+  commitEmailCheckEnabled?: boolean;
+  commitEmail?:
+    | boolean
+    | {
+        enabled?: boolean;
+        allowedDomains?: string[];
+        allowDomains?: string[];
+        severity?: string;
+        includePrivateRepos?: boolean;
       };
   contextLines?: number;
   dedupProximityLines?: number;
@@ -1622,6 +1755,12 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
   const monitoringKeyRulesEnabled = ruleDisable.familyEnabled.monitoringKeys;
+  const presignedUrlRulesEnabled = ruleDisable.familyEnabled.presignedUrls;
+  const sourceMapRulesEnabled = ruleDisable.familyEnabled.sourceMaps;
+  const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
+  const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
+  const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
+  const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
   let jwtMaxExpirySeconds: number | undefined = undefined;
   const rawJwt = ruleDisable.rawFamilyValues.jwt;
@@ -1849,6 +1988,38 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  // #3000: rules.grpc configuration
+  const grpcAllowedTargetsSet = new Set<string>();
+  const collectGrpcTargets = (arr: unknown) => {
+    if (Array.isArray(arr)) {
+      for (const item of arr) {
+        if (typeof item === "string" && item.trim()) {
+          grpcAllowedTargetsSet.add(item.trim());
+        }
+      }
+    }
+  };
+  let grpcLoopbackBehavior: "downgrade" | "skip" | undefined = undefined;
+  let grpcAllowTestFiles: boolean | undefined = undefined;
+  const rawGrpc = ruleDisable.rawFamilyValues.grpc;
+  if (rawGrpc && typeof rawGrpc === "object" && !Array.isArray(rawGrpc)) {
+    const grpcObj = rawGrpc as Record<string, unknown>;
+    collectGrpcTargets(grpcObj.allowedTargets);
+    collectGrpcTargets(grpcObj.allowlist);
+    if (grpcObj.loopbackBehavior === "skip" || grpcObj.loopbackBehavior === "downgrade") {
+      grpcLoopbackBehavior = grpcObj.loopbackBehavior;
+    } else if (grpcObj.skipLoopback === true || grpcObj.allowLoopback === true) {
+      grpcLoopbackBehavior = "skip";
+    }
+    if (typeof grpcObj.allowTestFiles === "boolean") {
+      grpcAllowTestFiles = grpcObj.allowTestFiles;
+    }
+  }
+  collectGrpcTargets((root as Record<string, unknown>).grpcAllowedTargets);
+  collectGrpcTargets(gateObj.grpcAllowedTargets);
+  const grpcAllowedTargets =
+    grpcAllowedTargetsSet.size > 0 ? Array.from(grpcAllowedTargetsSet) : undefined;
+
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -2073,6 +2244,59 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     };
   }
 
+  // #3001: parse commit email privacy check configuration (opt-in, off by default)
+  const rawCommitEmailCheckEnabled =
+    root.commitEmailCheckEnabled ?? gateObj.commitEmailCheckEnabled;
+  let commitEmailCheckEnabled: boolean | undefined = undefined;
+  if (rawCommitEmailCheckEnabled !== undefined) {
+    if (typeof rawCommitEmailCheckEnabled === "boolean") {
+      commitEmailCheckEnabled = rawCommitEmailCheckEnabled;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown commitEmailCheckEnabled value '${String(rawCommitEmailCheckEnabled)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawCommitEmail =
+    root.commitEmail ??
+    gateObj.commitEmail ??
+    (rawRulesObj as Record<string, unknown> | undefined)?.commitEmail;
+  let commitEmail: GateConfig["commitEmail"] = undefined;
+  if (typeof rawCommitEmail === "boolean") {
+    commitEmail = rawCommitEmail;
+  } else if (
+    rawCommitEmail &&
+    typeof rawCommitEmail === "object" &&
+    !Array.isArray(rawCommitEmail)
+  ) {
+    const ceObj = rawCommitEmail as Record<string, unknown>;
+    const rawDomains = Array.isArray(ceObj.allowedDomains)
+      ? ceObj.allowedDomains
+      : Array.isArray(ceObj.allowDomains)
+        ? ceObj.allowDomains
+        : undefined;
+    const allowedDomains = rawDomains
+      ? Array.from(
+          new Set(
+            rawDomains
+              .filter((d): d is string => typeof d === "string")
+              .map((d) => d.trim().replace(/^@+/, "").replace(/\.+$/, "").toLowerCase())
+              .filter((d) => d.includes(".")),
+          ),
+        )
+      : undefined;
+
+    commitEmail = {
+      ...(typeof ceObj.enabled === "boolean" ? { enabled: ceObj.enabled } : {}),
+      ...(allowedDomains && allowedDomains.length > 0 ? { allowedDomains } : {}),
+      ...(typeof ceObj.severity === "string" ? { severity: ceObj.severity } : {}),
+      ...(typeof ceObj.includePrivateRepos === "boolean"
+        ? { includePrivateRepos: ceObj.includePrivateRepos }
+        : {}),
+    };
+  }
+
   // #2166: parse framework policy presets (array of IDs or { [presetId]: boolean })
   const rawPresets = root.presets ?? gateObj.presets ?? rawRulesObj?.presets;
   let presets: GateConfig["presets"] = undefined;
@@ -2165,6 +2389,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
     ...(monitoringKeyRulesEnabled !== undefined ? { monitoringKeyRulesEnabled } : {}),
+    ...(presignedUrlRulesEnabled !== undefined ? { presignedUrlRulesEnabled } : {}),
+    ...(sourceMapRulesEnabled !== undefined ? { sourceMapRulesEnabled } : {}),
+    ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
+    ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
+    ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
     ...(apiCollectionHarRulesEnabled !== undefined ? { apiCollectionHarRulesEnabled } : {}),
@@ -2177,6 +2406,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(submoduleRulesEnabled !== undefined ? { submoduleRulesEnabled } : {}),
     ...(submoduleAllowedHosts && submoduleAllowedHosts.length > 0 ? { submoduleAllowedHosts } : {}),
     ...(ansibleServerlessRulesEnabled !== undefined ? { ansibleServerlessRulesEnabled } : {}),
+    ...(grpcRulesEnabled !== undefined ? { grpcRulesEnabled } : {}),
+    ...(grpcAllowedTargets && grpcAllowedTargets.length > 0 ? { grpcAllowedTargets } : {}),
+    ...(grpcLoopbackBehavior !== undefined ? { grpcLoopbackBehavior } : {}),
+    ...(grpcAllowTestFiles !== undefined ? { grpcAllowTestFiles } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -2185,6 +2418,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
     ...(statusLabelsEnabled !== undefined ? { statusLabelsEnabled } : {}),
     ...(statusLabels !== undefined ? { statusLabels } : {}),
+    ...(commitEmailCheckEnabled !== undefined ? { commitEmailCheckEnabled } : {}),
+    ...(commitEmail !== undefined ? { commitEmail } : {}),
     ...(override !== undefined ? { override } : {}),
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
@@ -2548,6 +2783,87 @@ export function resolveMonitoringKeyRuleOptions(config?: GateConfig | null): {
 }
 
 /**
+ * Resolves options for deterministic pre-signed URL & SAS token rules (#2995).
+ */
+export function resolvePresignedUrlRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "presignedUrls",
+  );
+}
+
+/**
+ * Resolves options for deterministic source map inspection rules (#2996).
+ */
+export function resolveSourceMapRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "sourceMaps",
+  );
+}
+
+/**
+ * Resolves options for deterministic IDE launch/settings secret rules (#2997).
+ */
+export function resolveIdeConfigRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "ideConfig");
+}
+
+/**
+ * Resolves options for deterministic committed log file secret rules (#2998).
+ */
+export function resolveLogFileRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "logFiles");
+}
+
+/**
+ * Resolves options for deterministic Nginx & Apache web server rules (#2999).
+ */
+export function resolveWebServerRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "webserver",
+  );
+}
+
+/**
+ * Resolves options for deterministic gRPC security rules (#3000).
+ */
+export function resolveGrpcRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  allowedTargets: string[];
+  loopbackBehavior: "downgrade" | "skip";
+  allowTestFiles: boolean;
+} {
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "grpc",
+  );
+  return {
+    ...base,
+    allowedTargets: config?.grpcAllowedTargets ? [...config.grpcAllowedTargets] : [],
+    loopbackBehavior: config?.grpcLoopbackBehavior ?? "downgrade",
+    allowTestFiles: config?.grpcAllowTestFiles ?? false,
+  };
+}
+
+/**
  * Resolves options for deterministic Jupyter Notebook (.ipynb) secret rules (#2833).
  */
 export function resolveNotebookRuleOptions(config?: GateConfig | null): {
@@ -2838,6 +3154,75 @@ export function resolveStatusLabelsConfig(
   return {
     enabled,
     ...(labels ? { labels } : {}),
+  };
+}
+
+export interface ResolvedCommitEmailConfig {
+  enabled: boolean;
+  allowedDomains: string[];
+  includePrivateRepos: boolean;
+  severity?: string;
+}
+
+/**
+ * Resolves commit email privacy check configuration (#3001).
+ * Opt-in by default (`enabled: false`). Private repositories are skipped by default (`includePrivateRepos: false`).
+ * Domain allowlists from `.secureflow.json` and repository settings are merged and normalized.
+ */
+export function resolveCommitEmailConfig(
+  config?: Pick<GateConfig, "commitEmailCheckEnabled" | "commitEmail"> | null,
+  repoOverride?: {
+    commitEmailCheckEnabled?: boolean | null;
+    commitEmailAllowedDomains?: readonly string[] | null;
+  } | null,
+): ResolvedCommitEmailConfig {
+  const rawCommitEmail = config?.commitEmail;
+  let configEnabled: boolean | undefined = config?.commitEmailCheckEnabled;
+  if (typeof rawCommitEmail === "boolean") {
+    configEnabled = rawCommitEmail;
+  } else if (
+    rawCommitEmail &&
+    typeof rawCommitEmail === "object" &&
+    typeof rawCommitEmail.enabled === "boolean"
+  ) {
+    configEnabled = rawCommitEmail.enabled;
+  }
+
+  const enabled =
+    configEnabled !== undefined ? configEnabled : Boolean(repoOverride?.commitEmailCheckEnabled);
+
+  const domainsSet = new Set<string>();
+  const addDomains = (items?: readonly string[] | null) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      if (typeof item !== "string") continue;
+      for (const part of item.split(/[\s,;]+/)) {
+        const cleaned = part.trim().replace(/^@+/, "").replace(/\.+$/, "").toLowerCase();
+        if (cleaned && cleaned.includes(".")) {
+          domainsSet.add(cleaned);
+        }
+      }
+    }
+  };
+
+  addDomains(repoOverride?.commitEmailAllowedDomains);
+  if (rawCommitEmail && typeof rawCommitEmail === "object") {
+    addDomains(rawCommitEmail.allowedDomains);
+  }
+
+  const includePrivateRepos =
+    rawCommitEmail && typeof rawCommitEmail === "object"
+      ? Boolean(rawCommitEmail.includePrivateRepos)
+      : false;
+
+  const severity =
+    rawCommitEmail && typeof rawCommitEmail === "object" ? rawCommitEmail.severity : undefined;
+
+  return {
+    enabled,
+    allowedDomains: Array.from(domainsSet),
+    includePrivateRepos,
+    ...(severity !== undefined ? { severity } : {}),
   };
 }
 

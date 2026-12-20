@@ -30,9 +30,13 @@ import { ConnectRepositoryWizard } from "@/components/repositories/connect-repos
 import { TimeAgo } from "@/components/time-ago";
 import { HEALTH_SCORE_FORMULA_DOCS } from "@/lib/repositories/health-score";
 import type { RepositoryHealthItem, RepositoriesOverviewData } from "@/lib/repositories/types";
+import type { RepositoryGroupsPayload } from "@/lib/repositories/groups";
+import { RepositoryGroupsPanel } from "@/components/repositories/repository-groups-panel";
 
 interface RepositoriesClientProps {
   initialData: RepositoriesOverviewData;
+  initialGroupsData?: RepositoryGroupsPayload | null;
+  canManageGroups?: boolean;
 }
 
 type SortField =
@@ -40,7 +44,11 @@ type SortField =
 
 type TierFilter = "ALL" | "EXCELLENT" | "GOOD" | "NEEDS_ATTENTION" | "AT_RISK" | "UNRANKED";
 
-export default function RepositoriesClient({ initialData }: RepositoriesClientProps) {
+export default function RepositoriesClient({
+  initialData,
+  initialGroupsData = null,
+  canManageGroups = false,
+}: RepositoriesClientProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [tierFilter, setTierFilter] = useState<TierFilter>("ALL");
   const [sortField, setSortField] = useState<SortField>("score-desc");
@@ -330,6 +338,12 @@ export default function RepositoriesClient({ initialData }: RepositoriesClientPr
           </CardHeader>
         </Card>
       </div>
+
+      {/* ─── Repository Groups (#3005) ──────────────────────────────────── */}
+      <RepositoryGroupsPanel
+        initialGroupsData={initialGroupsData}
+        canManageGroups={canManageGroups}
+      />
 
       {/* ─── Search, Filter, & Sort Controls ─────────────────────────────── */}
       <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">

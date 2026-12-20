@@ -28,6 +28,7 @@ import FindingAudioPlayer from "@/components/findings/finding-audio-player";
 import StreamingExplanation from "@/components/streaming-explanation";
 import CodeContextViewer from "@/components/findings/code-context-viewer";
 import RemediationGuidanceCard from "@/components/findings/remediation-guidance-card";
+import SecretHistoryRewriteCard from "@/components/findings/secret-history-rewrite-card";
 import ShareFindingButton from "@/components/findings/share-finding-button";
 import CopyFindingSummaryButton from "@/components/findings/copy-finding-summary-button";
 import FindingActions from "./finding-actions";
@@ -497,6 +498,11 @@ export default async function FindingDetailPage({
               {/* Right Column: Suggested Fix / Remediation Guidance with Copy Button */}
               <div className="space-y-6">
                 <RemediationGuidanceCard remediation={safeRemediation} />
+
+                <SecretHistoryRewriteCard
+                  findingType={finding.type}
+                  fileLocation={finding.fileLocation}
+                />
 
                 {/* AI Security Explanation */}
                 <StreamingExplanation
