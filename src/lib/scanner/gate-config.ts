@@ -457,6 +457,14 @@ export interface GateConfig {
   submoduleAllowedHosts?: string[];
   /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
   ansibleServerlessRulesEnabled?: boolean;
+  /** Toggle deterministic gRPC transport & auth rules (#3000). Default true. */
+  grpcRulesEnabled?: boolean;
+  /** Allowlisted gRPC target host/port patterns (#3000). */
+  grpcAllowedTargets?: string[];
+  /** Controls loopback gRPC address behavior: `"downgrade"` (default, LOW severity) or `"skip"` (#3000). */
+  grpcLoopbackBehavior?: "downgrade" | "skip";
+  /** Skip test files during gRPC rule inspection (#3000). Default false. */
+  grpcAllowTestFiles?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -632,6 +640,19 @@ export interface RulesConfig {
         prefixes?: string[];
         additionalPrefixes?: string[];
       };
+  grpc?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowedTargets?: string[];
+        allowlist?: string[];
+        loopbackBehavior?: "downgrade" | "skip";
+        skipLoopback?: boolean;
+        allowLoopback?: boolean;
+        allowTestFiles?: boolean;
+      };
   [ruleName: string]: unknown;
 }
 
@@ -768,6 +789,19 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  grpc?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowedTargets?: string[];
+        allowlist?: string[];
+        loopbackBehavior?: "downgrade" | "skip";
+        skipLoopback?: boolean;
+        allowLoopback?: boolean;
+        allowTestFiles?: boolean;
       };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
@@ -1624,6 +1658,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
   let jwtMaxExpirySeconds: number | undefined = undefined;
   const rawJwt = ruleDisable.rawFamilyValues.jwt;
@@ -1850,6 +1885,38 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ansibleServerlessRulesEnabled = asObj.enabled;
     }
   }
+
+  // #3000: rules.grpc configuration
+  const grpcAllowedTargetsSet = new Set<string>();
+  const collectGrpcTargets = (arr: unknown) => {
+    if (Array.isArray(arr)) {
+      for (const item of arr) {
+        if (typeof item === "string" && item.trim()) {
+          grpcAllowedTargetsSet.add(item.trim());
+        }
+      }
+    }
+  };
+  let grpcLoopbackBehavior: "downgrade" | "skip" | undefined = undefined;
+  let grpcAllowTestFiles: boolean | undefined = undefined;
+  const rawGrpc = ruleDisable.rawFamilyValues.grpc;
+  if (rawGrpc && typeof rawGrpc === "object" && !Array.isArray(rawGrpc)) {
+    const grpcObj = rawGrpc as Record<string, unknown>;
+    collectGrpcTargets(grpcObj.allowedTargets);
+    collectGrpcTargets(grpcObj.allowlist);
+    if (grpcObj.loopbackBehavior === "skip" || grpcObj.loopbackBehavior === "downgrade") {
+      grpcLoopbackBehavior = grpcObj.loopbackBehavior;
+    } else if (grpcObj.skipLoopback === true || grpcObj.allowLoopback === true) {
+      grpcLoopbackBehavior = "skip";
+    }
+    if (typeof grpcObj.allowTestFiles === "boolean") {
+      grpcAllowTestFiles = grpcObj.allowTestFiles;
+    }
+  }
+  collectGrpcTargets((root as Record<string, unknown>).grpcAllowedTargets);
+  collectGrpcTargets(gateObj.grpcAllowedTargets);
+  const grpcAllowedTargets =
+    grpcAllowedTargetsSet.size > 0 ? Array.from(grpcAllowedTargetsSet) : undefined;
 
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
@@ -2231,6 +2298,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(submoduleRulesEnabled !== undefined ? { submoduleRulesEnabled } : {}),
     ...(submoduleAllowedHosts && submoduleAllowedHosts.length > 0 ? { submoduleAllowedHosts } : {}),
     ...(ansibleServerlessRulesEnabled !== undefined ? { ansibleServerlessRulesEnabled } : {}),
+    ...(grpcRulesEnabled !== undefined ? { grpcRulesEnabled } : {}),
+    ...(grpcAllowedTargets && grpcAllowedTargets.length > 0 ? { grpcAllowedTargets } : {}),
+    ...(grpcLoopbackBehavior !== undefined ? { grpcLoopbackBehavior } : {}),
+    ...(grpcAllowTestFiles !== undefined ? { grpcAllowTestFiles } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -2588,6 +2659,28 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic gRPC security rules (#3000).
+ */
+export function resolveGrpcRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  allowedTargets: string[];
+  loopbackBehavior: "downgrade" | "skip";
+  allowTestFiles: boolean;
+} {
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "grpc",
+  );
+  return {
+    ...base,
+    allowedTargets: config?.grpcAllowedTargets ? [...config.grpcAllowedTargets] : [],
+    loopbackBehavior: config?.grpcLoopbackBehavior ?? "downgrade",
+    allowTestFiles: config?.grpcAllowTestFiles ?? false,
+  };
 }
 
 /**
