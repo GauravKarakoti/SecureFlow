@@ -2,6 +2,7 @@ import {
   detectPromptHardeningSignals,
   escapePromptDelimiters,
 } from "./prompt-injection-hardening";
+import { stripBidiControls } from "./canary-boundary-sanitizer";
 
 export { detectPromptHardeningSignals, escapePromptDelimiters };
 
@@ -91,7 +92,8 @@ export function sanitizeDiffPromptInput(input: string): PromptSanitizationResult
     };
   }
 
-  const lines = input.split("\n");
+  const { cleaned: bidiCleaned } = stripBidiControls(input);
+  const lines = bidiCleaned.split("\n");
   const detections: InjectionDetection[] = [];
   const categories = new Set<InjectionCategory>();
   let maxSeverity = 0;

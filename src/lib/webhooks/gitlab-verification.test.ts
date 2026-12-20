@@ -6,6 +6,7 @@ import { describe, it, expect } from "vitest";
 import {
   parseGitLabToken,
   parseGitLabEvent,
+  parseGitLabEventUuid,
   verifyGitLabToken,
   isTrackedGitLabEvent,
   safeGitLabEventLabel,
@@ -45,6 +46,17 @@ describe("gitlab-verification", () => {
 
     it("returns null for empty string", () => {
       expect(parseGitLabEvent("")).toBeNull();
+    });
+  });
+
+  describe("parseGitLabEventUuid", () => {
+    it("normalizes uppercase and whitespace on event UUID", () => {
+      expect(parseGitLabEventUuid("  ABC-123-DEF  ")).toBe("abc-123-def");
+    });
+
+    it("returns null for missing or blank UUID", () => {
+      expect(parseGitLabEventUuid(null)).toBeNull();
+      expect(parseGitLabEventUuid("   ")).toBeNull();
     });
   });
 

@@ -37,6 +37,7 @@ import {
   Folder,
   Layers,
   ArrowRight,
+  KeyRound,
 } from "lucide-react";
 import {
   AreaChart,
@@ -58,6 +59,8 @@ import { useTranslations } from "@/components/i18n-provider";
 import { formatScanDuration, formatTokenCount } from "@/lib/scans/telemetry";
 import type { RuleDismissalAnalyticsResponse } from "@/lib/analytics/rule-dismissal";
 import { RuleDismissalTable } from "@/components/analytics/rule-dismissal-table";
+import type { SecretInventoryAnalyticsResponse } from "@/lib/analytics/secret-inventory";
+import { SecretInventoryPanel } from "@/components/analytics/secret-inventory-panel";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -135,6 +138,7 @@ interface AnalyticsClientProps {
   summary: AnalyticsSummary;
   hotspots?: RepoHotspotGroup[];
   ruleDismissals?: RuleDismissalAnalyticsResponse | null;
+  secretInventory?: SecretInventoryAnalyticsResponse | null;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -183,8 +187,11 @@ export default function AnalyticsClient({
   summary,
   hotspots = [],
   ruleDismissals = null,
+  secretInventory = null,
 }: AnalyticsClientProps) {
-  const [activeTab, setActiveTab] = useState<"overview" | "hotspots" | "rules">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "hotspots" | "rules" | "secrets">(
+    "overview",
+  );
   const [selectedHotspotRepoId, setSelectedHotspotRepoId] = useState<string>(() => {
     return hotspots[0]?.repositoryId || repoSummaries[0]?.repositoryId || "";
   });
@@ -366,10 +373,10 @@ export default function AnalyticsClient({
         </div>
       </div>
 
-      {/* Tabs: Overview & Trends vs Hotspots vs Rule Dismissal Rates */}
+      {/* Tabs: Overview & Trends vs Hotspots vs Rule Dismissal Rates vs Secret Inventory */}
       <Tabs
         value={activeTab}
-        onValueChange={(val) => setActiveTab(val as "overview" | "hotspots" | "rules")}
+        onValueChange={(val) => setActiveTab(val as "overview" | "hotspots" | "rules" | "secrets")}
         className="w-full space-y-6"
       >
         <TabsList className="bg-white/5 border border-white/10 p-1">
@@ -397,6 +404,15 @@ export default function AnalyticsClient({
           >
             <Filter className="w-4 h-4" />
             <span>Rule Dismissals</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="secrets"
+            onClick={() => setActiveTab("secrets")}
+            data-testid="secret-inventory-tab-trigger"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex items-center gap-2"
+          >
+            <KeyRound className="w-4 h-4" />
+            <span>Secret Inventory</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1361,6 +1377,10 @@ export default function AnalyticsClient({
 
         <TabsContent value="rules" className="space-y-6 mt-0">
           <RuleDismissalTable initialData={ruleDismissals} defaultDays={rangeDays} />
+        </TabsContent>
+
+        <TabsContent value="secrets" className="space-y-6 mt-0">
+          <SecretInventoryPanel initialData={secretInventory} defaultDays={rangeDays} />
         </TabsContent>
       </Tabs>
     </div>

@@ -18,6 +18,11 @@
  */
 
 import { webhookDLQ, addWebhookJob } from "./webhookQueue";
+import {
+  classifyDlqPoisonPill,
+  type DlqPoisonPillClassification,
+  type DlqPoisonPillInput,
+} from "./tenant-coalescer-quarantine";
 import { extractWebhookPayload, requeueOptionsFor, describeDlqJob, type DlqJobLike } from "./dlq";
 import { createLogger } from "@/lib/logger";
 
@@ -86,6 +91,16 @@ export function isRetryDue(nextRetryAt: string | null | undefined): boolean {
   // Fail toward retry, matching the null/undefined semantics.
   if (Number.isNaN(at)) return true;
   return at <= Date.now();
+}
+
+/**
+ * Evaluates whether a DLQ job should be quarantined as a poison pill or
+ * remain eligible for scheduled retry.
+ */
+export function evaluateDlqQuarantine(
+  input: DlqPoisonPillInput,
+): DlqPoisonPillClassification {
+  return classifyDlqPoisonPill(input);
 }
 
 // ---------------------------------------------------------------------------

@@ -399,7 +399,7 @@ export function normalizeSnippetForFingerprint(snippet: string | null | undefine
  * format, or snippet normalization change intentionally, and record a
  * migration note in `docs/fingerprint-migrations.md` (#2917).
  */
-export const FINGERPRINT_ALGORITHM_VERSION = "1.0.0";
+export const FINGERPRINT_ALGORITHM_VERSION = "1.0.1";
 
 /**
  * Compute a stable fingerprint for a finding.

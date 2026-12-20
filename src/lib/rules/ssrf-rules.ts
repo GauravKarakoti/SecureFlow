@@ -226,10 +226,11 @@ function isImportLine(line: string): boolean {
   );
 }
 
-/** Check if argument is a safe constant literal or safe origin template */
 function isConstantOrSafeOrigin(arg: string, stackLang: FrameworkStackLanguage): boolean {
   const trimmed = arg.trim();
   if (!trimmed) return false;
+
+  const isPython = stackLang === "python";
 
   // Simple string literal: "https://api.github.com/...", etc.
   if (
@@ -251,20 +252,6 @@ function isConstantOrSafeOrigin(arg: string, stackLang: FrameworkStackLanguage):
       return true;
     }
   }
-  
-  if (stackLang === "js" && trimmed.startsWith("`") && trimmed.endsWith("`")) {
-    if (
-      /^`https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*`$/.test(
-        trimmed,
-      )
-    ) {
-      return true;
-    }
-    // Also relative constant path: `/api/v1/${endpoint}`
-    if (/^\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {
-      return true;
-    }
-  }
 
   // Safe Python f-string starting with fixed scheme and hostname: f"https://api.github.com/{path}"
   if (
@@ -274,19 +261,6 @@ function isConstantOrSafeOrigin(arg: string, stackLang: FrameworkStackLanguage):
   ) {
     const inner = trimmed.slice(2, -1).replace(/\{[^}]+\}/g, "x");
     if (/^https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {
-      return true;
-    }
-    if (/^\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {
-      return true;
-    }
-  }
-  
-  if (stackLang === "python" && (trimmed.startsWith('f"') || trimmed.startsWith("f'"))) {
-    if (
-      /^f["']https?:\/\/[a-zA-Z0-9_\-\.]+(?::\d+)?\/[a-zA-Z0-9_\-\/\.]*(?:\{[^}]+\}[a-zA-Z0-9_\-\/\.]*)*["']$/.test(
-        trimmed,
-      )
-    ) {
       return true;
     }
     if (/^\/[a-zA-Z0-9_\-\/\.]*$/.test(inner)) {

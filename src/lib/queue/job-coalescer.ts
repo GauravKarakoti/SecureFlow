@@ -1,4 +1,9 @@
 export type CoalesceDecision = "ENQUEUE" | "COALESCE_EXISTING" | "SUPERSEDE_PRIOR";
+import {
+  coalesceTenantScanQueue,
+  type TenantCoalescedQueuePlan,
+  type TenantQueuedScanJob,
+} from "./tenant-coalescer-quarantine";
 
 export interface CoalesceJobCandidate {
   id: string;
@@ -104,4 +109,14 @@ export function evaluateScanJobCoalescing(
     maxActivePerPr,
     reason: "Enqueuing within per-PR concurrency budget",
   };
+}
+
+/**
+ * Coalesces superseded commits per PR and interleaves surviving scan jobs
+ * across tenants in round-robin fair-share order.
+ */
+export function coalesceAndFairOrderTenantJobs<T extends TenantQueuedScanJob>(
+  jobs: readonly T[],
+): TenantCoalescedQueuePlan<T> {
+  return coalesceTenantScanQueue(jobs);
 }

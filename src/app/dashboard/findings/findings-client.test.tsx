@@ -172,11 +172,16 @@ describe("FindingsClient Component (#633)", () => {
 
   it("links Export CSV to the server export with the current filters, minus paging", () => {
     // The export must cover the filtered total, not the page in the browser.
-    currentParams = new URLSearchParams("severity=CRITICAL&q=token&page=3&pageSize=100");
+    currentParams = new URLSearchParams(
+      "severity=CRITICAL&q=token&sort=severity&page=3&pageSize=100",
+    );
     try {
       render(<FindingsClient {...defaultProps} total={340} />);
       const link = screen.getByRole("link", { name: /Export CSV/ });
-      expect(link).toHaveAttribute("href", "/api/findings/export?severity=CRITICAL&q=token");
+      expect(link).toHaveAttribute(
+        "href",
+        "/api/findings/export?severity=CRITICAL&q=token&sort=severity",
+      );
       expect(link).toHaveAttribute("download");
     } finally {
       currentParams = new URLSearchParams();

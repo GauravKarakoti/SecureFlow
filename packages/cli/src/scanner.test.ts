@@ -298,6 +298,21 @@ describe("formatScanResults", () => {
     expect(output).toContain("src/debug.ts");
     expect(output).toContain("environment variable");
   });
+
+  it("includes tailored secret history rewrite guidance in CLI text output (#3003)", () => {
+    const result = scanFile("src/config/secrets.ts", "console.log(process.env.API_SECRET);");
+    const output = formatScanResults([result], "text");
+
+    expect(output).toContain("Rotate and revoke the exposed secret(s) FIRST");
+    expect(output).toContain(
+      "git filter-repo --invert-paths --path 'src/config/secrets.ts' --force",
+    );
+    expect(output).toContain("bfg --delete-files 'secrets.ts' repo.git");
+    expect(output).toContain("does NOT undo exposure");
+    expect(output.indexOf("Rotate and revoke the exposed secret(s) FIRST")).toBeLessThan(
+      output.indexOf("git filter-repo"),
+    );
+  });
 });
 
 describe("parseFailOnArg", () => {
