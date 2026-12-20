@@ -18,6 +18,7 @@ import { OPEN_REDIRECT_RULE_IDS } from "@/lib/rules/open-redirect-rules";
 import { OUTBOUND_RULE_IDS } from "@/lib/rules/outbound-rules";
 import { PATH_TRAVERSAL_RULE_IDS } from "@/lib/rules/path-traversal-rules";
 import { PATTERN_RULE_IDS } from "@/lib/rules/pattern-rules";
+import { PAYMENT_GATEWAY_RULE_IDS } from "@/lib/rules/payment-gateway-rules";
 import { PROTOTYPE_POLLUTION_RULE_IDS } from "@/lib/rules/prototype-pollution-rules";
 import { REDOS_RULE_IDS } from "@/lib/rules/redos-rules";
 import { SENSITIVE_FILE_RULE_IDS } from "@/lib/rules/sensitive-file-rules";
@@ -51,6 +52,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
       ...Object.values(OUTBOUND_RULE_IDS),
       ...Object.values(PATH_TRAVERSAL_RULE_IDS),
       ...Object.values(PATTERN_RULE_IDS),
+      ...Object.values(PAYMENT_GATEWAY_RULE_IDS),
       ...Object.values(PROTOTYPE_POLLUTION_RULE_IDS),
       ...Object.values(REDOS_RULE_IDS),
       ...Object.values(SENSITIVE_FILE_RULE_IDS),

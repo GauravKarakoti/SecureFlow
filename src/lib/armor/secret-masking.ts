@@ -165,6 +165,19 @@ const RULES: readonly MaskRule[] = [
   { id: "sendgrid", pattern: /SG\.[A-Za-z0-9\-_]{16,}\.[A-Za-z0-9\-_]{16,}/g },
   { id: "npm-token", pattern: /npm_[A-Za-z0-9]{36}/g },
   { id: "twilio", pattern: /(?:AC|SK)[a-f0-9]{32}/g },
+  { id: "square-oauth-secret", pattern: /(?:sandbox-)?sq0cs[bp]-[A-Za-z0-9_-]{20,}/g },
+  { id: "square-access-token", pattern: /\bEAAA[A-Za-z0-9_-]{40,}\b/g },
+  { id: "cashfree-secret-key", pattern: /\bcfsk_ma_(?:prod|test)_[A-Za-z0-9_-]{16,}\b/g },
+  { id: "adyen-api-key", pattern: /\bAQE[A-Za-z0-9+/=_-]{40,}\b/g },
+  {
+    id: "plaid-access-token",
+    pattern:
+      /\baccess-(?:production|sandbox|development)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+  },
+  {
+    id: "paypal-access-token",
+    pattern: /\baccess_token\$(?:production|sandbox)\$[A-Za-z0-9_$-]{16,}\b/g,
+  },
   { id: "databricks-pat", pattern: /dapi[a-f0-9]{32}(?:-\d+)?/gi },
   { id: "planetscale-token", pattern: /pscale_(?:tkn|pw|oauth)_[A-Za-z0-9_=-]{16,}/g },
   { id: "supabase-secret-key", pattern: /sb_secret_[A-Za-z0-9_-]{20,}/g },
@@ -257,6 +270,11 @@ const RULES: readonly MaskRule[] = [
   {
     id: "auth-header-basic",
     pattern: /((?:Authorization|Proxy-Authorization)\s*:\s*Basic\s+)([a-zA-Z0-9+/=]{16,})/gi,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "gateway-secret-header",
+    pattern: /((?:X-API-Key|x-client-secret)\s*:\s*)(?!\[REDACTED)([^\s"'\r\n;,]{10,})/gi,
     replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
   },
 

@@ -479,6 +479,8 @@ export interface GateConfig {
   submoduleAllowedHosts?: string[];
   /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
   ansibleServerlessRulesEnabled?: boolean;
+  /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
+  paymentGatewayRulesEnabled?: boolean;
   /** Toggle deterministic data platform & analytics credential rules (#2991). Default true. */
   dataPlatformRulesEnabled?: boolean;
   /** Toggle deterministic gRPC transport & auth rules (#3000). Default true. */
@@ -663,6 +665,13 @@ export interface RulesConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   dataPlatforms?:
     | boolean
@@ -876,6 +885,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   dataPlatforms?:
     | boolean
@@ -1855,6 +1871,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
   const dataPlatformRulesEnabled = ruleDisable.familyEnabled.dataPlatforms;
   const registryTokenRulesEnabled = ruleDisable.familyEnabled.registryTokens;
   const aiPlatformKeyRulesEnabled = ruleDisable.familyEnabled.aiPlatformKeys;
@@ -2495,6 +2512,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
     ...(dataPlatformRulesEnabled !== undefined ? { dataPlatformRulesEnabled } : {}),
     ...(registryTokenRulesEnabled !== undefined ? { registryTokenRulesEnabled } : {}),
     ...(aiPlatformKeyRulesEnabled !== undefined ? { aiPlatformKeyRulesEnabled } : {}),
@@ -2877,6 +2895,19 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic payment gateway secret rules (#2990).
+ */
+export function resolvePaymentGatewayRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "paymentGateways",
+  );
 }
 
 /**

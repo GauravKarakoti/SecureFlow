@@ -15,6 +15,7 @@ import { runOpenRedirectRules } from "./open-redirect-rules";
 import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
+import { runPaymentGatewayRules } from "./payment-gateway-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
 import { runSensitiveFileRules } from "./sensitive-file-rules";
@@ -200,6 +201,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "pattern-rules.ts",
     run: (files, ctx) =>
       runPatternSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "payment-gateway-rules",
+    name: "Payment Gateway Live & Sandbox Key Rules",
+    moduleFile: "payment-gateway-rules.ts",
+    run: (files, ctx) =>
+      runPaymentGatewayRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

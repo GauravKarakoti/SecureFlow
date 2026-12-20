@@ -1402,6 +1402,112 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── Payment Gateway Credential Rules (`src/lib/rules/payment-gateway-rules.ts`) ──
+  {
+    id: "SEC_PAY_RAZORPAY_SECRET",
+    name: "Razorpay live or sandbox key secret",
+    family: "paymentGateways",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["env", "typescript", "javascript", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_PAY_RAZORPAY_SECRET"]',
+      "rules.paymentGateways: false",
+      "rules.paymentGatewayRules: false",
+    ],
+    description:
+      "Detects leaked Razorpay key secrets (CRITICAL for live, LOW for test/sandbox) while exempting public `rzp_*` Key IDs alone.",
+  },
+  {
+    id: "SEC_PAY_PAYTM_SECRET",
+    name: "Paytm live or staging merchant key",
+    family: "paymentGateways",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["env", "typescript", "javascript", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_PAY_PAYTM_SECRET"]',
+      "rules.paymentGateways: false",
+      "rules.paymentGatewayRules: false",
+    ],
+    description:
+      "Detects leaked Paytm merchant secret keys (CRITICAL for live, LOW for staging/sandbox) while exempting public `PAYTM_MID`.",
+  },
+  {
+    id: "SEC_PAY_PAYPAL_SECRET",
+    name: "PayPal live or sandbox client secret",
+    family: "paymentGateways",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["env", "typescript", "javascript", "python", "shell"],
+    disableKeys: [
+      'disabledRules: ["SEC_PAY_PAYPAL_SECRET"]',
+      "rules.paymentGateways: false",
+      "rules.paymentGatewayRules: false",
+    ],
+    description:
+      "Detects PayPal client secrets and `access_token$` tokens (CRITICAL for production, LOW for sandbox) while exempting `PAYPAL_CLIENT_ID`.",
+  },
+  {
+    id: "SEC_PAY_PLAID_SECRET",
+    name: "Plaid API secret or access token",
+    family: "paymentGateways",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_PAY_PLAID_SECRET"]',
+      "rules.paymentGateways: false",
+      "rules.paymentGatewayRules: false",
+    ],
+    description:
+      "Detects Plaid `secret` and `access-production-`/`access-sandbox-` tokens (CRITICAL for live, LOW for sandbox) while exempting `PLAID_CLIENT_ID` and `link-*`.",
+  },
+  {
+    id: "SEC_PAY_SQUARE_SECRET",
+    name: "Square access token or OAuth secret",
+    family: "paymentGateways",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_PAY_SQUARE_SECRET"]',
+      "rules.paymentGateways: false",
+      "rules.paymentGatewayRules: false",
+    ],
+    description:
+      "Detects Square `sq0csp-`/`EAAA...` live credentials (CRITICAL) and `sandbox-sq0csb-`/sandbox tokens (LOW) while exempting public `sq0idp-` Application IDs.",
+  },
+  {
+    id: "SEC_PAY_ADYEN_SECRET",
+    name: "Adyen live or test API / HMAC key",
+    family: "paymentGateways",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_PAY_ADYEN_SECRET"]',
+      "rules.paymentGateways: false",
+      "rules.paymentGatewayRules: false",
+    ],
+    description:
+      "Detects Adyen `AQE...` API keys, HMAC keys, and credentials (CRITICAL for live, LOW for test/sandbox) while exempting public `ADYEN_CLIENT_KEY`.",
+  },
+  {
+    id: "SEC_PAY_CASHFREE_SECRET",
+    name: "Cashfree live or sandbox client secret",
+    family: "paymentGateways",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["env", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_PAY_CASHFREE_SECRET"]',
+      "rules.paymentGateways: false",
+      "rules.paymentGatewayRules: false",
+    ],
+    description:
+      "Detects Cashfree `cfsk_ma_prod_` / `cfsk_ma_test_` client secrets (CRITICAL for live, LOW for sandbox) while exempting `CASHFREE_APP_ID`.",
+  },
   // ── Data Platform & Analytics Credential Rules (`src/lib/rules/data-platform-rules.ts`) ──
   {
     id: "SEC_DATA_DATABRICKS_TOKEN",

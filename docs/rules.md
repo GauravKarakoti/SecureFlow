@@ -55,6 +55,13 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CRYPTO_WEAK_RSA_KEY`](#seccryptoweakrsakey)                                    | CWE-326  | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_CRYPTO_WEAK_RSA_KEY"]` (or `weakCryptoRulesEnabled: false`)                |
 | [`SEC_DEFAULT_CREDENTIAL_PAIR`](#secdefaultcredentialpair)                           | CWE-798  | HIGH     | Docker Compose, YAML, JSON, Environment Configs, SQL Seeds                          | `disabledRules: ["SEC_DEFAULT_CREDENTIAL_PAIR"]` (or `defaultCredentialRulesEnabled: false`)     |
 | [`SEC_WEAK_DEFAULT_PASSWORD`](#secweakdefaultpassword)                               | CWE-798  | HIGH     | Docker Compose, YAML, JSON, CI Workflows, SQL Seeds                                 | `disabledRules: ["SEC_WEAK_DEFAULT_PASSWORD"]` (or `defaultCredentialRulesEnabled: false`)       |
+| [`SEC_PAY_RAZORPAY_SECRET`](#secpayrazorpaysecret)                                   | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_RAZORPAY_SECRET"]` (or `paymentGatewayRulesEnabled: false`)            |
+| [`SEC_PAY_PAYTM_SECRET`](#secpaypaytmsecret)                                         | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_PAYTM_SECRET"]` (or `paymentGatewayRulesEnabled: false`)               |
+| [`SEC_PAY_PAYPAL_SECRET`](#secpaypaypalsecret)                                       | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_PAY_PAYPAL_SECRET"]` (or `paymentGatewayRulesEnabled: false`)              |
+| [`SEC_PAY_PLAID_SECRET`](#secpayplaidsecret)                                         | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_PLAID_SECRET"]` (or `paymentGatewayRulesEnabled: false`)               |
+| [`SEC_PAY_SQUARE_SECRET`](#secpaysquaresecret)                                       | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_SQUARE_SECRET"]` (or `paymentGatewayRulesEnabled: false`)              |
+| [`SEC_PAY_ADYEN_SECRET`](#secpayadyensecret)                                         | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_ADYEN_SECRET"]` (or `paymentGatewayRulesEnabled: false`)               |
+| [`SEC_PAY_CASHFREE_SECRET`](#secpaycashfreesecret)                                   | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_CASHFREE_SECRET"]` (or `paymentGatewayRulesEnabled: false`)            |
 | [`SEC_DATA_DATABRICKS_TOKEN`](#secdatadatabrickstoken)                               | CWE-798  | HIGH     | Environment Config, Python, JavaScript, TypeScript, YAML                            | `disabledRules: ["SEC_DATA_DATABRICKS_TOKEN"]` (or `dataPlatformRulesEnabled: false`)            |
 | [`SEC_DATA_SNOWFLAKE_CREDENTIALS`](#secdatasnowflakecredentials)                     | CWE-798  | HIGH     | Environment Config, Python, Java, JavaScript, TypeScript                            | `disabledRules: ["SEC_DATA_SNOWFLAKE_CREDENTIALS"]` (or `dataPlatformRulesEnabled: false`)       |
 | [`SEC_DATA_ELASTICSEARCH_KEY`](#secdataelasticsearchkey)                             | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_DATA_ELASTICSEARCH_KEY"]` (or `dataPlatformRulesEnabled: false`)           |
@@ -3023,6 +3030,391 @@ DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=
 SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
 NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
 SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_PAY_RAZORPAY_SECRET
+
+**Razorpay Key Secret**
+
+Detects Razorpay live secrets (CRITICAL) and test/sandbox secrets (LOW) while ignoring public Key IDs (`rzp_live_*`, `rzp_test_*`).
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_RAZORPAY_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_PAYTM_SECRET
+
+**Paytm Merchant Secret Key**
+
+Detects Paytm live merchant keys (CRITICAL) and staging/sandbox keys (LOW) while ignoring public merchant IDs (`PAYTM_MID`).
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_PAYTM_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_PAYPAL_SECRET
+
+**PayPal Client Secret**
+
+Detects PayPal live client secrets and `access_token$production$` tokens (CRITICAL) and sandbox secrets (LOW) while ignoring public client IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Shell
+- **Disable:** `disabledRules: ["SEC_PAY_PAYPAL_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_PLAID_SECRET
+
+**Plaid API Secret or Access Token**
+
+Detects Plaid production secrets/tokens (CRITICAL) and sandbox secrets/tokens (LOW) while ignoring `PLAID_CLIENT_ID` and public `link-*` tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_PLAID_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_SQUARE_SECRET
+
+**Square Access Token or OAuth Secret**
+
+Detects Square production credentials (`sq0csp-`, `EAAA...`, `CRITICAL`) and sandbox credentials (`sandbox-sq0csb-`, `LOW`) while ignoring public Application IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_SQUARE_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_ADYEN_SECRET
+
+**Adyen API or HMAC Key**
+
+Detects Adyen live API/HMAC keys (`AQE...`, `CRITICAL`) and test/sandbox keys (`LOW`) while ignoring public browser `ADYEN_CLIENT_KEY` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_ADYEN_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_CASHFREE_SECRET
+
+**Cashfree Client Secret Key**
+
+Detects Cashfree production client secrets (`cfsk_ma_prod_...`, `CRITICAL`) and test/sandbox secrets (`cfsk_ma_test_...`, `LOW`) while ignoring `CASHFREE_APP_ID`.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_CASHFREE_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
 ```
 
 ### SEC_SENSITIVE_FILE_NAME

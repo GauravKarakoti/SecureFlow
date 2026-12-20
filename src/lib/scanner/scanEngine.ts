@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
@@ -130,6 +131,7 @@ import {
   resolveSensitiveFileRuleOptions,
   resolveDependencyRuleOptions,
   resolveWorkflowRuleOptions,
+  resolvePaymentGatewayRuleOptions,
   resolveDataPlatformRuleOptions,
   resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
@@ -1450,8 +1452,40 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = dcf;
     } else {
       allFindings.push(dcf);
-    }
+      }
   }
+
+  const mergeGuardedFindings = (incoming: typeof allFindings) => {
+    for (const candidate of incoming) {
+      const existingIndex = allFindings.findIndex(
+        (f) =>
+          (f.fileLocation === candidate.fileLocation && f.lineStart === candidate.lineStart) ||
+          (f.dynamicFingerprint && f.dynamicFingerprint === candidate.dynamicFingerprint) ||
+          (f.fingerprint && f.fingerprint === candidate.fingerprint),
+      );
+      if (existingIndex >= 0) {
+        const existing = allFindings[existingIndex];
+        const isDeterministic = existing.matchedSignatures?.some((s) =>
+          candidate.matchedSignatures?.includes(s),
+        );
+        if (!isDeterministic) allFindings[existingIndex] = candidate;
+      } else {
+        allFindings.push(candidate);
+      }
+    }
+  };
+
+  // Ensure deterministic payment gateway credential rules run (#2990)
+  const paymentGatewayOptions = resolvePaymentGatewayRuleOptions(repositoryGateConfig);
+  const paymentGatewayFindings = await runGuardedRule("payment-gateway-rules", () =>
+    runPaymentGatewayRules(safeRuleFiles, {
+      repositoryId,
+      enabled: paymentGatewayOptions.enabled,
+      disabledRules: paymentGatewayOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(paymentGatewayFindings);
 
   // Ensure deterministic data platform & analytics credential rules run (#2991)
   const dataPlatformOptions = resolveDataPlatformRuleOptions(repositoryGateConfig);
@@ -1463,23 +1497,7 @@ export async function processScanJob(
       customPlaceholders,
     }),
   );
-  for (const dpf of dataPlatformFindings) {
-    const existingIndex = allFindings.findIndex(
-      (f) =>
-        (f.fileLocation === dpf.fileLocation && f.lineStart === dpf.lineStart) ||
-        (f.dynamicFingerprint && f.dynamicFingerprint === dpf.dynamicFingerprint) ||
-        (f.fingerprint && f.fingerprint === dpf.fingerprint),
-    );
-    if (existingIndex >= 0) {
-      const existing = allFindings[existingIndex];
-      const isDeterministic = existing.matchedSignatures?.some((s) =>
-        dpf.matchedSignatures?.includes(s),
-      );
-      if (!isDeterministic) allFindings[existingIndex] = dpf;
-    } else {
-      allFindings.push(dpf);
-    }
-  }
+  mergeGuardedFindings(dataPlatformFindings);
 
   // Ensure enabled framework policy preset rules run deterministically (#2166)
   const presetFindings = await runGuardedRule("preset-rules", () =>

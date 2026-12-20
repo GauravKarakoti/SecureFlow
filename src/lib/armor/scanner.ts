@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
@@ -855,6 +856,14 @@ export class ArmorIQScanner {
         {
           ruleName: "frontend-rules",
           run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "payment-gateway-rules",
+          run: () =>
+            runPaymentGatewayRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
         },
         {
           ruleName: "data-platform-rules",
@@ -1841,6 +1850,10 @@ export {
   isSupabaseAnonJwt,
   isSupabaseServiceRoleJwt,
 } from "@/lib/rules/data-platform-rules";
+export {
+  runPaymentGatewayRules,
+  PAYMENT_GATEWAY_RULE_IDS,
+} from "@/lib/rules/payment-gateway-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,
