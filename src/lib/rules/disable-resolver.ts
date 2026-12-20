@@ -39,7 +39,8 @@ export type RuleFamilyKey =
   | "outbound"
   | "sensitiveFile"
   | "dependency"
-  | "workflow";
+  | "workflow"
+  | "monitoringKeys";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -299,6 +300,29 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_UNPINNED_ACTION",
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
+    ],
+  },
+  monitoringKeys: {
+    family: "monitoringKeys",
+    canonicalKey: "monitoringKeys",
+    keyAliases: [
+      "monitoringKeys",
+      "monitoringKey",
+      "analyticsKeys",
+      "monitoring",
+      "monitoringKeyRules",
+    ],
+    topLevelFlag: "monitoringKeyRulesEnabled",
+    disableAliases: ["monitoringKeys", "monitoring-keys", "monitoringKeyRules", "analyticsKeys"],
+    ruleIds: [
+      "SEC_MONITORING_NEW_RELIC_USER_KEY",
+      "SEC_MONITORING_SENTRY_AUTH_TOKEN",
+      "SEC_MONITORING_HONEYCOMB_API_KEY",
+      "SEC_MONITORING_MAPBOX_SECRET_TOKEN",
+      "SEC_MONITORING_ALGOLIA_ADMIN_KEY",
+      "SEC_MONITORING_MIXPANEL_SERVICE_SECRET",
+      "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY",
+      "SEC_MONITORING_POSTHOG_PERSONAL_KEY",
     ],
   },
 };

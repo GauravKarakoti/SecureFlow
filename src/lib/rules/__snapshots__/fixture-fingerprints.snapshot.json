@@ -2123,6 +2123,58 @@
           "dynamicFingerprint": "7a3741636b7c07f36b45cb894d429a582f3b46a8e3024463e54e95c1c4d11309"
         }
       ]
+    },
+    "monitoring-keys.vulnerable.ts": {
+      "ruleId": "monitoring-key-rules",
+      "source": "src/lib/rules/fixtures/monitoring-keys.vulnerable.ts",
+      "virtualPath": "src/fixtures/monitoring-keys.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_MONITORING_SENTRY_AUTH_TOKEN"
+          ],
+          "fingerprint": "d45472007dd257e51324bc1830bb540bf5885a0f2ec260d9466d8a31f9520de7",
+          "dynamicFingerprint": "1650e7c9d3cc3629be70efd92186b53e110f8d4d6f6e2fd0ce4004486c6a5546"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_MONITORING_HONEYCOMB_API_KEY"
+          ],
+          "fingerprint": "0dcaac72ed52fc6803e567b505a8d64e705c4d9817ba4f20abff641be0e5c63b",
+          "dynamicFingerprint": "b62f5bdef35fb47faf96f3f43293577b058b9db174c66827e747be3dad762a5c"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_MONITORING_ALGOLIA_ADMIN_KEY"
+          ],
+          "fingerprint": "60500e5547132f30f0212fb647d63f2a8fdf38517610b6527c9d172cd428e80b",
+          "dynamicFingerprint": "011b3dda1b6530ff7241898d12370ce22027e6a64dc000be02d99e97038a3058"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_MONITORING_MIXPANEL_SERVICE_SECRET"
+          ],
+          "fingerprint": "7982e2a7901e8b3a301e80a63ce2d96a2bd15de1271be42368ba38143a677dfc",
+          "dynamicFingerprint": "be9571c745e0161e339ebd5ab7f3913d7bf127916472a54dc11a80798051ef52"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY"
+          ],
+          "fingerprint": "765ae79992c7ceee5ce5af6adad9ddadf8b58a735ea9eb9a699dfa995fd17568",
+          "dynamicFingerprint": "3890f154f770af39d1e29a011c486ca265a3d4184540f262eba9ac6dd99df735"
+        }
+      ]
     }
   }
 }
