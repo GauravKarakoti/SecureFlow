@@ -374,6 +374,12 @@ export interface GateConfig {
   contextLines?: number;
   /** Maximum line length before lines are skipped for regex rules (#2920). */
   maxLineLength?: number;
+  /** Maximum total rendered diff size in chars across the PR before excess files are skipped (#2508). */
+  maxDiffSize?: number;
+  /** Maximum per-chunk diff size in chars (#2508). */
+  chunkSize?: number;
+  /** Maximum per-chunk token budget (#2508). */
+  maxChunkTokens?: number;
   ruleTimeoutMs?: number;
   dedupProximityLines?: number;
   suggestions?:
@@ -793,6 +799,12 @@ export interface SecureFlowConfig {
         };
       };
   contextLines?: number;
+  maxLineLength?: number;
+  maxDiffSize?: number;
+  maxDiffChars?: number;
+  chunkSize?: number;
+  maxChunkChars?: number;
+  maxChunkTokens?: number;
   dedupProximityLines?: number;
   scanner?: {
     timeoutBudget?: number;
@@ -803,6 +815,12 @@ export interface SecureFlowConfig {
     verifyCriticalFindings?: boolean;
     maxVerificationCalls?: number;
     contextLines?: number;
+    maxLineLength?: number;
+    maxDiffSize?: number;
+    maxDiffChars?: number;
+    chunkSize?: number;
+    maxChunkChars?: number;
+    maxChunkTokens?: number;
     ruleTimeoutMs?: number;
     dedupProximityLines?: number;
     mergeProximityLines?: number;
@@ -1465,6 +1483,41 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       );
     }
   }
+
+  const parsePositiveConfigInt = (rawVal: unknown, fieldName: string): number | undefined => {
+    if (rawVal === undefined || rawVal === null) return undefined;
+    const num = typeof rawVal === "number" ? rawVal : Number(String(rawVal).trim());
+    if (Number.isInteger(num) && num > 0) {
+      return num;
+    }
+    console.warn(
+      `[GateConfig] Invalid ${fieldName} value '${String(rawVal)}' (expected positive integer); ignoring.`,
+    );
+    return undefined;
+  };
+
+  const maxDiffSize = parsePositiveConfigInt(
+    root.maxDiffSize ??
+      root.maxDiffChars ??
+      rawScannerObj?.maxDiffSize ??
+      rawScannerObj?.maxDiffChars ??
+      gateObj.maxDiffSize ??
+      gateObj.maxDiffChars,
+    "maxDiffSize",
+  );
+  const chunkSize = parsePositiveConfigInt(
+    root.chunkSize ??
+      root.maxChunkChars ??
+      rawScannerObj?.chunkSize ??
+      rawScannerObj?.maxChunkChars ??
+      gateObj.chunkSize ??
+      gateObj.maxChunkChars,
+    "chunkSize",
+  );
+  const maxChunkTokens = parsePositiveConfigInt(
+    root.maxChunkTokens ?? rawScannerObj?.maxChunkTokens ?? gateObj.maxChunkTokens,
+    "maxChunkTokens",
+  );
   let contextLines: number | undefined = undefined;
   if (rawContextLines !== undefined && rawContextLines !== null) {
     const num =
@@ -1508,7 +1561,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       );
     }
   }
-  
+
   const rawDedupObj =
     root.dedup && typeof root.dedup === "object" && !Array.isArray(root.dedup)
       ? (root.dedup as Record<string, unknown>)
@@ -1643,7 +1696,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       notebookRulesEnabled = nbObj.enabled;
     }
   }
-  
+
   // #2836: rules.apiCollectionHar / apiCollectionHarRules configuration
   let apiCollectionHarRulesEnabled: boolean | undefined = undefined;
   const rawApiCollectionHar =
@@ -1667,7 +1720,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       apiCollectionHarRulesEnabled = achObj.enabled;
     }
   }
-  
+
   // #2837: rules.pii / piiRules configuration
   let piiRulesEnabled: boolean | undefined = undefined;
   let piiSeverity: Severity | undefined = undefined;
@@ -1700,7 +1753,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     const parsedSev = parseSeverity(rawPiiSeverity.trim());
     if (parsedSev) piiSeverity = parsedSev;
   }
-  
+
   // #2838: rules.graphql / graphqlRules configuration
   let graphqlRulesEnabled: boolean | undefined = undefined;
   const rawGraphql =
@@ -1720,7 +1773,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       graphqlRulesEnabled = gqlObj.enabled;
     }
   }
-  
+
   // #2839: rules.ciPipelines / ciPipelineRules configuration
   let ciPipelineRulesEnabled: boolean | undefined = undefined;
   const rawCiPipelines =
@@ -1744,7 +1797,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ciPipelineRulesEnabled = ciObj.enabled;
     }
   }
-  
+
   // #2840: rules.clientEnv / clientEnvPrefixes configuration
   let clientEnvRulesEnabled: boolean | undefined = undefined;
   const clientEnvPrefixesSet = new Set<string>();
@@ -1790,8 +1843,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectClientPrefixes(gateObj.clientEnvPrefixes);
   collectClientPrefixes((rawRulesObj as Record<string, unknown>)?.clientEnvPrefixes);
   const clientEnvPrefixes =
-    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined
-  
+    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined;
+
   // #2846: rules.submodules / rules.submodule configuration
   let submoduleRulesEnabled: boolean | undefined = undefined;
   const submoduleAllowedHostsSet = new Set<string>();
@@ -1814,7 +1867,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const submoduleAllowedHosts =
     submoduleAllowedHostsSet.size > 0 ? Array.from(submoduleAllowedHostsSet) : undefined;
-  
+
   // #2848: rules.ansible / rules.serverless / rules.ansibleServerless configuration
   let ansibleServerlessRulesEnabled: boolean | undefined = undefined;
   const rawAnsibleServerless =
@@ -1849,7 +1902,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   collectAllowPatterns((root as Record<string, unknown>).unicodeAllowPatterns);
   collectAllowPatterns(gateObj.unicodeAllowPatterns);
-    const unicodeAllowPatterns =
+  const unicodeAllowPatterns =
     unicodeAllowPatternsSet.size > 0 ? Array.from(unicodeAllowPatternsSet) : undefined;
 
   const disabledRules =
@@ -2122,6 +2175,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(maxVerificationCalls !== undefined ? { maxVerificationCalls } : {}),
     ...(contextLines !== undefined ? { contextLines } : {}),
     ...(maxLineLength !== undefined ? { maxLineLength } : {}),
+    ...(maxDiffSize !== undefined ? { maxDiffSize } : {}),
+    ...(chunkSize !== undefined ? { chunkSize } : {}),
+    ...(maxChunkTokens !== undefined ? { maxChunkTokens } : {}),
     ...(ruleTimeoutMs !== undefined ? { ruleTimeoutMs } : {}),
     ...(dedupProximityLines !== undefined ? { dedupProximityLines } : {}),
     ...(suggestions !== undefined ? { suggestions } : {}),

@@ -834,6 +834,9 @@ export async function processScanJob(
               repositoryGateConfig.requestTimeoutSeconds !== undefined ||
               repositoryGateConfig.contextLines !== undefined ||
               repositoryGateConfig.maxLineLength !== undefined ||
+              repositoryGateConfig.maxDiffSize !== undefined ||
+              repositoryGateConfig.chunkSize !== undefined ||
+              repositoryGateConfig.maxChunkTokens !== undefined ||
               repositoryGateConfig.ruleTimeoutMs !== undefined ||
               repositoryGateConfig.dedupProximityLines !== undefined;
 
@@ -844,6 +847,15 @@ export async function processScanJob(
               contextLines: repositoryGateConfig.contextLines,
               ...(repositoryGateConfig.maxLineLength !== undefined
                 ? { maxLineLength: configuredMaxLineLength }
+                : {}),
+              ...(repositoryGateConfig.maxDiffSize !== undefined
+                ? { maxDiffChars: repositoryGateConfig.maxDiffSize }
+                : {}),
+              ...(repositoryGateConfig.chunkSize !== undefined
+                ? { maxChunkChars: repositoryGateConfig.chunkSize }
+                : {}),
+              ...(repositoryGateConfig.maxChunkTokens !== undefined
+                ? { maxChunkTokens: repositoryGateConfig.maxChunkTokens }
                 : {}),
               ...(repositoryGateConfig.ruleTimeoutMs !== undefined
                 ? { ruleTimeoutMs: repositoryGateConfig.ruleTimeoutMs }
@@ -1062,10 +1074,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1241,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {

@@ -149,11 +149,13 @@ import {
   markScanModelUnavailable,
   getUnavailableScanModels,
   resetUnavailableScanModels,
+  DEFAULT_DIFF_MAX_CHARS,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
   DEFAULT_SCAN_CHUNK_CONCURRENCY,
   MAX_SCAN_CHUNK_CONCURRENCY,
+  resolveDiffMaxChars,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
   resolveDiffChunkMaxTokens,
@@ -184,11 +186,13 @@ export {
   markScanModelUnavailable,
   getUnavailableScanModels,
   resetUnavailableScanModels,
+  DEFAULT_DIFF_MAX_CHARS,
   DEFAULT_DIFF_FILE_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_CHARS,
   DEFAULT_DIFF_CHUNK_MAX_TOKENS,
   DEFAULT_SCAN_CHUNK_CONCURRENCY,
   MAX_SCAN_CHUNK_CONCURRENCY,
+  resolveDiffMaxChars,
   resolveDiffFileMaxChars,
   resolveDiffChunkMaxChars,
   resolveDiffChunkMaxTokens,
@@ -600,6 +604,8 @@ export class ArmorIQScanner {
       deterministicOnly?: boolean;
       maxChunkChars?: number;
       maxChunkTokens?: number;
+      maxDiffChars?: number;
+      maxDiffSize?: number;
       concurrency?: number;
       model?: string;
       fallbackModels?: readonly string[];
@@ -640,8 +646,12 @@ export class ArmorIQScanner {
     const analyzedFiles: string[] = [];
     const detectedFileMap = new Map<string, { language: string; framework?: string }>();
     const ABSOLUTE_MAX_FILE_SIZE = resolveDiffFileMaxChars();
-    const MAX_COMBINED_LENGTH = timeoutOptions?.maxChunkChars ?? resolveDiffChunkMaxChars();
-    const MAX_CHUNK_TOKENS = timeoutOptions?.maxChunkTokens ?? resolveDiffChunkMaxTokens();
+    const MAX_TOTAL_DIFF_CHARS = resolveDiffMaxChars(
+      timeoutOptions?.maxDiffChars ?? timeoutOptions?.maxDiffSize,
+    );
+    const MAX_COMBINED_LENGTH = resolveDiffChunkMaxChars(timeoutOptions?.maxChunkChars);
+    const MAX_CHUNK_TOKENS = resolveDiffChunkMaxTokens(timeoutOptions?.maxChunkTokens);
+    let cumulativeDiffChars = 0;
     const chunkConcurrency = resolveScanChunkConcurrency(timeoutOptions?.concurrency);
     const rateLimitBudget = timeoutOptions?.rateLimitBudget ?? sharedLlmRateLimitBudget;
     const deadlineAt = scanStartedAt + effectiveTotalScanMs;
@@ -680,7 +690,7 @@ export class ArmorIQScanner {
         const sevLabel = policy.severity ? ` (Effective Severity: ${policy.severity})` : "";
         policyInstructions += `- Rule ${index + 1} [${label}]${sevLabel}: ${policy.description}\n`;
       });
-        } else {
+    } else {
       policyInstructions += `\n\nCRITICAL: DO NOT focus on or flag general vulnerabilities like SQL injection, XSS, or logic flaws. ONLY FOCUS ON THE DEFAULT SECRET-RELATED ISSUES ABOVE.`;
     }
 
@@ -923,6 +933,19 @@ export class ArmorIQScanner {
         skippedFiles.push({ filename: file.filename, reason: "oversized" });
         continue;
       }
+
+      if (
+        addedLines.length > MAX_TOTAL_DIFF_CHARS ||
+        (cumulativeDiffChars > 0 && cumulativeDiffChars + addedLines.length > MAX_TOTAL_DIFF_CHARS)
+      ) {
+        console.warn(
+          `Skipping ${file.filename}: PR diff exceeds max diff limit of ${MAX_TOTAL_DIFF_CHARS} characters.`,
+        );
+        addSkippedFile(file.filename, "max_diff_exceeded");
+        continue;
+      }
+
+      cumulativeDiffChars += addedLines.length;
 
       let fileContext = "";
       const lowerFile = file.filename.toLowerCase();
