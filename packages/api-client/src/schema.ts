@@ -470,6 +470,91 @@ export interface paths {
       };
     };
   };
+  "/api/repositories/groups": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": Record<string, unknown>;
+          };
+        };
+        "401": {
+        };
+      };
+    };
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            name: string;
+            description?: string;
+            color?: string;
+            repositoryIds?: Array<string>;
+          };
+        };
+      };
+      responses: {
+        "201": {
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
+  "/api/repositories/groups/{id}": {
+    "patch": {
+      parameters: {
+        path: {
+          "id": string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": {
+            name?: string;
+            description?: string;
+            color?: string;
+            repositoryIds?: Array<string>;
+            addRepositoryIds?: Array<string>;
+            removeRepositoryIds?: Array<string>;
+          };
+        };
+      };
+      responses: {
+        "200": {
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "404": {
+        };
+      };
+    };
+    "delete": {
+      parameters: {
+        path: {
+          "id": string;
+        };
+      };
+      responses: {
+        "200": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "404": {
+        };
+      };
+    };
+  };
   "/api/repositories/sync": {
     "post": {
       requestBody?: {
@@ -2033,6 +2118,10 @@ export interface operations {
   "listFindings": paths["/api/findings"]["get"];
   "enqueueScan": paths["/api/findings"]["post"];
   "explainFindingStream": paths["/api/findings/{id}/explain-stream"]["get"];
+  "listRepositoryGroups": paths["/api/repositories/groups"]["get"];
+  "createRepositoryGroup": paths["/api/repositories/groups"]["post"];
+  "updateRepositoryGroup": paths["/api/repositories/groups/{id}"]["patch"];
+  "deleteRepositoryGroup": paths["/api/repositories/groups/{id}"]["delete"];
   "syncRepositories": paths["/api/repositories/sync"]["post"];
   "getLeaderboard": paths["/api/leaderboard"]["get"];
   "exportAdminAuditLogs": paths["/api/admin/export"]["get"];
