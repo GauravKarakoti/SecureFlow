@@ -2121,10 +2121,43 @@
           ],
           "fingerprint": "cc5e0eecbd27e72bd3338b1cf36d0b494a5cc49ce0a94581c7f8e16ddd3304e0",
           "dynamicFingerprint": "7a3741636b7c07f36b45cb894d429a582f3b46a8e3024463e54e95c1c4d11309"
+              ]
+    },
+    "presigned-url-cloud.vulnerable.ts": {
+      "ruleId": "presigned-url-rules",
+      "source": "src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts",
+      "virtualPath": "src/fixtures/presigned-url-cloud.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_AWS_PRESIGNED_URL"
+          ],
+          "fingerprint": "f7136c017a54c53a27c2ee5569ccfb2224cf966bcbb2bd2a32c23490b98147cd",
+          "dynamicFingerprint": "a2d363ec945a37dc7eb88dfa4ed03a496fb247b2521f40d1feefb430552c8b23"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_GCP_SIGNED_URL"
+          ],
+          "fingerprint": "10e2f3d25ae5f6feed7b722d244436d616eeb03ef30f9c2519d30b4e70644b36",
+          "dynamicFingerprint": "f0cf0ddb591256b3c37e9d6b03890e53ea928d6ead0903d6e0b0d169027caf34"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_AZURE_SAS_TOKEN"
+          ],
+          "fingerprint": "8b9e23768f60c4b30689077d8257d5eb4e7f63379973b75c33ec34d8edc05346",
+          "dynamicFingerprint": "628d48806f62de9c9159b5de764176aac33fe7a9b060c87fe2e5a2d42f95a0f4"
         }
       ]
     },
-        "grpc-go.vulnerable.go": {
+    "grpc-go.vulnerable.go": {
       "ruleId": "grpc-rules",
       "source": "src/lib/rules/fixtures/grpc-go.vulnerable.go",
       "virtualPath": "src/fixtures/grpc-go.vulnerable.go",

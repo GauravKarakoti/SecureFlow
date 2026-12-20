@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
@@ -133,6 +134,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolvePresignedUrlRuleOptions,
   resolveSourceMapRuleOptions,
   resolveIdeConfigRuleOptions,
   resolveLogFileRuleOptions,
@@ -1899,34 +1901,6 @@ export async function processScanJob(
     }
   }
 
-  // Ensure deterministic IDE launch & settings secret scanning is present (#2997)
-  const ideConfigOptions = resolveIdeConfigRuleOptions(repositoryGateConfig);
-  const ideInspection = inspectIdeConfigs(fileChanges, {
-    repositoryId,
-    enabled: ideConfigOptions.enabled,
-    disabledRules: ideConfigOptions.disabledRules,
-    customPlaceholders,
-  });
-  for (const malformedFile of ideInspection.malformedFiles) {
-    logger.warn(`[ScanEngine] Skipped malformed IDE configuration file: ${malformedFile}`);
-  }
-  for (const icf of ideInspection.findings) {
-    const existingIndex = allFindings.findIndex(
-      (f) =>
-        (f.fileLocation === icf.fileLocation && f.lineStart === icf.lineStart) ||
-        (f.dynamicFingerprint && f.dynamicFingerprint === icf.dynamicFingerprint) ||
-        (f.fingerprint && f.fingerprint === icf.fingerprint),
-    );
-    if (existingIndex >= 0) {
-      const existing = allFindings[existingIndex];
-      const isDeterministic = existing.matchedSignatures?.some((s) =>
-        icf.matchedSignatures?.includes(s),
-      );
-      if (!isDeterministic) allFindings[existingIndex] = icf;
-    } else {
-      allFindings.push(icf);
-    }
-  }
   const mergeDeterministicFindings = (incoming: typeof allFindings) => {
     for (const candidate of incoming) {
       const existingIndex = allFindings.findIndex(
@@ -1946,6 +1920,29 @@ export async function processScanJob(
       }
     }
   };
+
+  // Ensure deterministic pre-signed storage URL & SAS rules are present (#2995)
+  const presignedOptions = resolvePresignedUrlRuleOptions(repositoryGateConfig);
+  const presignedFindings = runPresignedUrlSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: presignedOptions.enabled,
+    disabledRules: presignedOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(presignedFindings);
+
+  // Ensure deterministic IDE launch & settings secret scanning is present (#2997)
+  const ideConfigOptions = resolveIdeConfigRuleOptions(repositoryGateConfig);
+  const ideInspection = inspectIdeConfigs(fileChanges, {
+    repositoryId,
+    enabled: ideConfigOptions.enabled,
+    disabledRules: ideConfigOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const malformedFile of ideInspection.malformedFiles) {
+    logger.warn(`[ScanEngine] Skipped malformed IDE configuration file: ${malformedFile}`);
+  }
+  mergeDeterministicFindings(ideInspection.findings);
 
   // Ensure deterministic web server config rules (nginx/Apache) are present (#2999)
   const webServerOptions = resolveWebServerRuleOptions(repositoryGateConfig);

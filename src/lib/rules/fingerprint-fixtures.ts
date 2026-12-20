@@ -23,6 +23,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 
@@ -256,6 +257,20 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: `src/fixtures/${filename}`,
       content,
       run: (files) => runWeakCryptoRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("presigned-url-")) {
+    return {
+      id: filename,
+      ruleId: "presigned-url-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) =>
+        runPresignedUrlSecurityRules(files, {
+          repositoryId: repoId,
+          now: new Date("2026-12-02T00:00:00Z"),
+        }),
     };
   }
   if (filename.startsWith("webserver-")) {

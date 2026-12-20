@@ -40,6 +40,7 @@ export type RuleFamilyKey =
   | "sensitiveFile"
   | "dependency"
   | "workflow"
+  | "presignedUrls"
   | "sourceMaps"
   | "ideConfig"
   | "logFiles"
@@ -305,6 +306,20 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
     ],
+  },
+  presignedUrls: {
+    family: "presignedUrls",
+    canonicalKey: "presignedUrls",
+    keyAliases: ["presignedUrls", "presignedUrl", "sasTokens", "signedUrls", "presignedUrlRules"],
+    topLevelFlag: "presignedUrlRulesEnabled",
+    disableAliases: [
+      "presignedUrls",
+      "presigned-urls",
+      "presignedUrlRules",
+      "signedUrls",
+      "sasTokens",
+    ],
+    ruleIds: ["SEC_AWS_PRESIGNED_URL", "SEC_GCP_SIGNED_URL", "SEC_AZURE_SAS_TOKEN"],
   },
   sourceMaps: {
     family: "sourceMaps",

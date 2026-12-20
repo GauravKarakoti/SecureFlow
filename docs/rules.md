@@ -188,6 +188,9 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`WORKFLOW_UNPINNED_ACTION`](#workflowunpinnedaction)                                | CWE-829  | MEDIUM   | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`                                                    |
 | [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                       |
 | [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                        |
+| [`SEC_AWS_PRESIGNED_URL`](#secawspresignedurl)                                       | CWE-798  | HIGH     | All Source & Config Files                                                           | `disabledRules: ["SEC_AWS_PRESIGNED_URL"]` (or `presignedUrlRulesEnabled: false`)                |
+| [`SEC_GCP_SIGNED_URL`](#secgcpsignedurl)                                             | CWE-798  | HIGH     | All Source & Config Files                                                           | `disabledRules: ["SEC_GCP_SIGNED_URL"]` (or `presignedUrlRulesEnabled: false`)                   |
+| [`SEC_AZURE_SAS_TOKEN`](#secazuresastoken)                                           | CWE-798  | HIGH     | All Source & Config Files                                                           | `disabledRules: ["SEC_AZURE_SAS_TOKEN"]` (or `presignedUrlRulesEnabled: false`)                  |
 | [`SEC_IDE_CONFIG_SECRET`](#secideconfigsecret)                                       | CWE-798  | HIGH     | VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)         | `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (or `ideConfigRulesEnabled: false`)                   |
 | [`SEC_LOG_SECRET_EXPOSURE`](#seclogsecretexposure)                                   | CWE-532  | HIGH     | Log & Debug Output (*.log, npm-debug.log, yarn-error.log)                           | `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (or `logFileRulesEnabled: false`)                   |
 
@@ -1803,6 +1806,129 @@ Flags newly added private key files (.pem, .key, id_rsa), .env files, keystores,
 
 ```text
 +++ b/.env.example
+```
+
+### SEC_AWS_PRESIGNED_URL
+
+**Committed AWS Pre-Signed Storage URL**
+
+Detects committed AWS S3 pre-signed URLs (`X-Amz-Signature` / `AWSAccessKeyId`), adjusting severity based on `X-Amz-Date` + `X-Amz-Expires` and masking signatures.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_AWS_PRESIGNED_URL"]` (family flag: `presignedUrlRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts`](../src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts)):
+
+```ts
+// Positive fixtures for AWS, GCP, and Azure pre-signed URLs & SAS tokens (#2995)
+
+export const AWS_LONG_LIVED_URL =
+  "https://my-bucket.s3.us-east-1.amazonaws.com/backups/db.sql?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLERUN000000/20261201/us-east-1/s3/aws4_request&X-Amz-Date=20261201T000000Z&X-Amz-Expires=2592000&X-Amz-SignedHeaders=host&X-Amz-Signature=9f8e7d6c5b4a39281726354433221100fedcba9876543210";
+
+export const GCP_NON_EXPIRING_OR_LONG_URL =
+  "https://storage.googleapis.com/private-assets/keys.tar.gz?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=svc@proj.iam.gserviceaccount.com/20261201/auto/storage/goog4_request&X-Goog-Date=20261201T000000Z&X-Goog-Expires=1209600&X-Goog-SignedHeaders=host&X-Goog-Signature=4a5b6c7d8e9f00112233445566778899aabbccddeeff00112233";
+
+export const AZURE_SAS_URL =
+  "https://contoso.blob.core.windows.net/exports/users.csv?sv=2022-11-02&ss=b&srt=co&sp=rwdlac&se=2030-01-01T00:00:00Z&st=2026-12-01T00:00:00Z&spr=https&sig=AzUrEsAsSiGnAtUrE987654321AbCdEfGhIjKlMnOpQr%3D";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/presigned-url-cloud.safe.ts`](../src/lib/rules/fixtures/presigned-url-cloud.safe.ts)):
+
+```ts
+// Negative fixtures: ordinary URLs with unrelated `sig` query params and placeholder URLs (#2995)
+
+export const WEBHOOK_CALLBACK_URL =
+  "https://example.com/webhooks/verify?event=invoice.paid&sig=deadbeefcafebabe12345678&ts=1735000000";
+
+export const CDN_ASSET_URL =
+  "https://cdn.example.org/images/logo.png?version=2026&sig=99aabbccddeeff001122";
+
+export const PLACEHOLDER_AWS_URL =
+  "https://bucket.s3.amazonaws.com/file.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=YOUR_SIGNATURE_PLACEHOLDER";
+```
+
+### SEC_GCP_SIGNED_URL
+
+**Committed Google Cloud Signed URL**
+
+Detects committed Google Cloud Storage signed URLs (`X-Goog-Signature` or `GoogleAccessId`), parsing expiry and masking cryptographic signatures.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_GCP_SIGNED_URL"]` (family flag: `presignedUrlRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts`](../src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts)):
+
+```ts
+// Positive fixtures for AWS, GCP, and Azure pre-signed URLs & SAS tokens (#2995)
+
+export const AWS_LONG_LIVED_URL =
+  "https://my-bucket.s3.us-east-1.amazonaws.com/backups/db.sql?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLERUN000000/20261201/us-east-1/s3/aws4_request&X-Amz-Date=20261201T000000Z&X-Amz-Expires=2592000&X-Amz-SignedHeaders=host&X-Amz-Signature=9f8e7d6c5b4a39281726354433221100fedcba9876543210";
+
+export const GCP_NON_EXPIRING_OR_LONG_URL =
+  "https://storage.googleapis.com/private-assets/keys.tar.gz?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=svc@proj.iam.gserviceaccount.com/20261201/auto/storage/goog4_request&X-Goog-Date=20261201T000000Z&X-Goog-Expires=1209600&X-Goog-SignedHeaders=host&X-Goog-Signature=4a5b6c7d8e9f00112233445566778899aabbccddeeff00112233";
+
+export const AZURE_SAS_URL =
+  "https://contoso.blob.core.windows.net/exports/users.csv?sv=2022-11-02&ss=b&srt=co&sp=rwdlac&se=2030-01-01T00:00:00Z&st=2026-12-01T00:00:00Z&spr=https&sig=AzUrEsAsSiGnAtUrE987654321AbCdEfGhIjKlMnOpQr%3D";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/presigned-url-cloud.safe.ts`](../src/lib/rules/fixtures/presigned-url-cloud.safe.ts)):
+
+```ts
+// Negative fixtures: ordinary URLs with unrelated `sig` query params and placeholder URLs (#2995)
+
+export const WEBHOOK_CALLBACK_URL =
+  "https://example.com/webhooks/verify?event=invoice.paid&sig=deadbeefcafebabe12345678&ts=1735000000";
+
+export const CDN_ASSET_URL =
+  "https://cdn.example.org/images/logo.png?version=2026&sig=99aabbccddeeff001122";
+
+export const PLACEHOLDER_AWS_URL =
+  "https://bucket.s3.amazonaws.com/file.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=YOUR_SIGNATURE_PLACEHOLDER";
+```
+
+### SEC_AZURE_SAS_TOKEN
+
+**Committed Azure Shared Access Signature (SAS)**
+
+Detects Azure SAS tokens (`sig=`, `sv=`, `se=`), avoiding false positives on unrelated `?sig=` query params and calibrating severity by `se=` expiration.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_AZURE_SAS_TOKEN"]` (family flag: `presignedUrlRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts`](../src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts)):
+
+```ts
+// Positive fixtures for AWS, GCP, and Azure pre-signed URLs & SAS tokens (#2995)
+
+export const AWS_LONG_LIVED_URL =
+  "https://my-bucket.s3.us-east-1.amazonaws.com/backups/db.sql?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLERUN000000/20261201/us-east-1/s3/aws4_request&X-Amz-Date=20261201T000000Z&X-Amz-Expires=2592000&X-Amz-SignedHeaders=host&X-Amz-Signature=9f8e7d6c5b4a39281726354433221100fedcba9876543210";
+
+export const GCP_NON_EXPIRING_OR_LONG_URL =
+  "https://storage.googleapis.com/private-assets/keys.tar.gz?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=svc@proj.iam.gserviceaccount.com/20261201/auto/storage/goog4_request&X-Goog-Date=20261201T000000Z&X-Goog-Expires=1209600&X-Goog-SignedHeaders=host&X-Goog-Signature=4a5b6c7d8e9f00112233445566778899aabbccddeeff00112233";
+
+export const AZURE_SAS_URL =
+  "https://contoso.blob.core.windows.net/exports/users.csv?sv=2022-11-02&ss=b&srt=co&sp=rwdlac&se=2030-01-01T00:00:00Z&st=2026-12-01T00:00:00Z&spr=https&sig=AzUrEsAsSiGnAtUrE987654321AbCdEfGhIjKlMnOpQr%3D";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/presigned-url-cloud.safe.ts`](../src/lib/rules/fixtures/presigned-url-cloud.safe.ts)):
+
+```ts
+// Negative fixtures: ordinary URLs with unrelated `sig` query params and placeholder URLs (#2995)
+
+export const WEBHOOK_CALLBACK_URL =
+  "https://example.com/webhooks/verify?event=invoice.paid&sig=deadbeefcafebabe12345678&ts=1735000000";
+
+export const CDN_ASSET_URL =
+  "https://cdn.example.org/images/logo.png?version=2026&sig=99aabbccddeeff001122";
+
+export const PLACEHOLDER_AWS_URL =
+  "https://bucket.s3.amazonaws.com/file.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=YOUR_SIGNATURE_PLACEHOLDER";
 ```
 
 ### SEC_SOURCEMAP_SOURCES_CONTENT_SECRET
