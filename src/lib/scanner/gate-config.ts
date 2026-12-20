@@ -433,6 +433,8 @@ export interface GateConfig {
   sensitiveFileRulesEnabled?: boolean;
   dependencyRulesEnabled?: boolean;
   workflowRulesEnabled?: boolean;
+  /** Toggle deterministic monitoring/analytics admin key rules (#2994). Default true. */
+  monitoringKeyRulesEnabled?: boolean;
   /** Toggle deterministic pre-signed storage URL & SAS token rules (#2995). Default true. */
   presignedUrlRulesEnabled?: boolean;
   /** Toggle deterministic source map (.map sourcesContent) scanning (#2996). Default true. */
@@ -650,6 +652,13 @@ export interface RulesConfig {
         prefixes?: string[];
         additionalPrefixes?: string[];
       };
+  monitoringKeys?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   presignedUrls?:
     | boolean
     | {
@@ -834,6 +843,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  monitoringKeys?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   presignedUrls?:
     | boolean
@@ -1738,6 +1754,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const monitoringKeyRulesEnabled = ruleDisable.familyEnabled.monitoringKeys;
   const presignedUrlRulesEnabled = ruleDisable.familyEnabled.presignedUrls;
   const sourceMapRulesEnabled = ruleDisable.familyEnabled.sourceMaps;
   const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
@@ -2371,6 +2388,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(monitoringKeyRulesEnabled !== undefined ? { monitoringKeyRulesEnabled } : {}),
     ...(presignedUrlRulesEnabled !== undefined ? { presignedUrlRulesEnabled } : {}),
     ...(sourceMapRulesEnabled !== undefined ? { sourceMapRulesEnabled } : {}),
     ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
@@ -2749,6 +2767,19 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic monitoring/analytics admin key rules (#2994).
+ */
+export function resolveMonitoringKeyRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "monitoringKeys",
+  );
 }
 
 /**

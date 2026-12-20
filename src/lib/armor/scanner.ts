@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runMonitoringAdminKeyRules } from "@/lib/rules/monitoring-key-rules";
 import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
@@ -841,6 +842,14 @@ export class ArmorIQScanner {
         {
           ruleName: "frontend-rules",
           run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "monitoring-key-rules",
+          run: () =>
+            runMonitoringAdminKeyRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
         },
         {
           ruleName: "presigned-url-rules",
@@ -1770,6 +1779,10 @@ export {
   runPresignedUrlSecurityRules,
   PRESIGNED_URL_RULE_IDS,
 } from "@/lib/rules/presigned-url-rules";
+export {
+  runMonitoringAdminKeyRules,
+  MONITORING_KEY_RULE_IDS,
+} from "@/lib/rules/monitoring-key-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

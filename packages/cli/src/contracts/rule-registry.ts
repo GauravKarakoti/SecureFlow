@@ -1402,6 +1402,118 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── Monitoring, Search & Analytics Admin Keys (`src/lib/rules/monitoring-key-rules.ts`) ──
+  {
+    id: "SEC_MONITORING_NEW_RELIC_USER_KEY",
+    name: "New Relic User API Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_NEW_RELIC_USER_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects privileged New Relic user keys (`NRAK-*`), ignoring public browser license keys (`NRJS-*`).",
+  },
+  {
+    id: "SEC_MONITORING_SENTRY_AUTH_TOKEN",
+    name: "Sentry Auth Token Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_SENTRY_AUTH_TOKEN"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects Sentry org/user auth tokens (`sntrys_`, `sntryu_`, `SENTRY_AUTH_TOKEN`), ignoring public Sentry DSNs.",
+  },
+  {
+    id: "SEC_MONITORING_HONEYCOMB_API_KEY",
+    name: "Honeycomb API Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_HONEYCOMB_API_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects Honeycomb API/admin keys (`hcaik_`, `hcmik_`, `HONEYCOMB_API_KEY`, `x-honeycomb-team`).",
+  },
+  {
+    id: "SEC_MONITORING_MAPBOX_SECRET_TOKEN",
+    name: "Mapbox Secret Access Token Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_MAPBOX_SECRET_TOKEN"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects privileged Mapbox `sk.*` secret tokens while ignoring public browser `pk.*` tokens.",
+  },
+  {
+    id: "SEC_MONITORING_ALGOLIA_ADMIN_KEY",
+    name: "Algolia Admin API Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_ALGOLIA_ADMIN_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description: "Detects Algolia admin API keys while ignoring public search-only keys.",
+  },
+  {
+    id: "SEC_MONITORING_MIXPANEL_SERVICE_SECRET",
+    name: "Mixpanel Service Account Secret Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_MIXPANEL_SERVICE_SECRET"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects Mixpanel service account and API secrets while ignoring public project tokens.",
+  },
+  {
+    id: "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY",
+    name: "LaunchDarkly Server SDK Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_LAUNCHDARKLY_SDK_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects LaunchDarkly `sdk-*` server SDK keys while ignoring `mob-*` mobile/client IDs.",
+  },
+  {
+    id: "SEC_MONITORING_POSTHOG_PERSONAL_KEY",
+    name: "PostHog Personal API Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_POSTHOG_PERSONAL_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects PostHog `phx_*` personal API keys while ignoring `phc_*` public event capture keys.",
+  },
   // ── Pre-Signed URL & SAS Rules (`src/lib/rules/presigned-url-rules.ts`) ────
   {
     id: "SEC_AWS_PRESIGNED_URL",

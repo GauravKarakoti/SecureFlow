@@ -18,6 +18,7 @@ import { SSRF_RULE_IDS } from "./ssrf-rules";
 import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
+import { MONITORING_KEY_RULE_IDS } from "./monitoring-key-rules";
 import { PRESIGNED_URL_RULE_IDS } from "./presigned-url-rules";
 import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
 import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
@@ -1569,6 +1570,67 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
+  // ── Monitoring, Search & Analytics Admin Keys (#2994) ───────────────────────
+  ...[
+    {
+      id: MONITORING_KEY_RULE_IDS.NEW_RELIC_USER_KEY,
+      name: "New Relic User API Key Exposed",
+      desc: "Detects privileged New Relic user keys (`NRAK-*`) while ignoring public `NRJS-*` browser license keys.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.SENTRY_AUTH_TOKEN,
+      name: "Sentry Auth Token Exposed",
+      desc: "Detects Sentry org/user auth tokens (`sntrys_`, `sntryu_`, `SENTRY_AUTH_TOKEN`) while ignoring public Sentry DSNs.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.HONEYCOMB_API_KEY,
+      name: "Honeycomb API Key Exposed",
+      desc: "Detects Honeycomb API/admin keys (`hcaik_`, `hcmik_`, `HONEYCOMB_API_KEY`, `x-honeycomb-team`).",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.MAPBOX_SECRET_TOKEN,
+      name: "Mapbox Secret Access Token Exposed",
+      desc: "Detects privileged Mapbox `sk.*` tokens while ignoring public browser `pk.*` tokens.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.ALGOLIA_ADMIN_KEY,
+      name: "Algolia Admin API Key Exposed",
+      desc: "Detects Algolia admin API keys while ignoring public search-only keys.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.MIXPANEL_SERVICE_SECRET,
+      name: "Mixpanel Service Account Secret Exposed",
+      desc: "Detects Mixpanel service account and API secrets while ignoring public project tokens.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.LAUNCHDARKLY_SDK_KEY,
+      name: "LaunchDarkly Server SDK Key Exposed",
+      desc: "Detects LaunchDarkly `sdk-*` server SDK keys while ignoring `mob-*` mobile/client IDs.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.POSTHOG_PERSONAL_KEY,
+      name: "PostHog Personal API Key Exposed",
+      desc: "Detects PostHog `phx_*` personal API keys while ignoring public `phc_*` project ingestion keys.",
+    },
+  ].map((item) => ({
+    id: item.id,
+    name: item.name,
+    category: "Cryptography & Secrets" as const,
+    cwe: "CWE-798",
+    severity: "CRITICAL" as const,
+    languages: ["All Source & Config Files"],
+    description: item.desc,
+    disableKey: `disabledRules: ["${item.id}"]`,
+    familyFlag: "monitoringKeyRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/monitoring-keys.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/monitoring-keys.safe.ts",
+      language: "ts",
+    },
+  })),
   // ── Pre-Signed Cloud Storage URLs & SAS Tokens (#2995) ──────────────────────
   {
     id: PRESIGNED_URL_RULE_IDS.AWS_PRESIGNED_URL,
