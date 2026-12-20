@@ -1,0 +1,13 @@
+{
+  "name": "jetbrains-plugin",
+  "version": "1.0.0",
+  "description": "Run the **SecureFlow CLI** directly from **IntelliJ IDEA**, **PyCharm**, **WebStorm**, and other JetBrains IDEs on save or on demand.",
+  "keywords": [],
+  "author": "",
+  "private": true,
+  "scripts": {
+    "build": "./gradlew buildPlugin --no-daemon",
+    "sign": "export CERTIFICATE_CHAIN=\"$(base64 -w0 .secureflow-signing/chain.crt)\" && export PRIVATE_KEY=\"$(base64 -w0 .secureflow-signing/private.pem)\" && : \"${PRIVATE_KEY_PASSWORD:?PRIVATE_KEY_PASSWORD must be set in the environment}\" && ./gradlew signPlugin --no-daemon",
+    "publish": ": \"${JETBRAINS_MARKETPLACE_TOKEN:?JETBRAINS_MARKETPLACE_TOKEN must be set in the environment}\" && ./gradlew publishPlugin --no-daemon"
+  }
+}

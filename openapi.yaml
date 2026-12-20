@@ -3464,6 +3464,79 @@ paths:
         "404":
           description: Repository not found or not owned by user
 
+  /api/analytics/secrets:
+    get:
+      summary: Retrieve secret inventory analytics by credential type and provider
+      description: |
+        Aggregates secret findings by canonical credential type and provider across
+        repositories and time windows, including period-over-period trends, most affected
+        repositories, value-free drill-down findings, and CSV export. Never returns
+        secret values.
+      operationId: getSecretInventoryAnalytics
+      tags:
+        - Policies
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: repositoryId
+          schema:
+            type: string
+          description: Optional repository ID owned by the current user (or "all")
+        - in: query
+          name: provider
+          schema:
+            type: string
+          description: Optional provider filter (e.g. AWS, GitHub, Stripe) or "all"
+        - in: query
+          name: secretType
+          schema:
+            type: string
+          description: Optional canonical secret type filter
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+          description: Response format (JSON analytics payload or sanitized CSV export)
+        - in: query
+          name: days
+          schema:
+            type: integer
+            enum: [7, 30, 90]
+            default: 30
+          description: Rolling evaluation window in days when from/to are not specified
+        - in: query
+          name: from
+          schema:
+            type: string
+            format: date
+          description: Inclusive UTC start date (YYYY-MM-DD)
+        - in: query
+          name: to
+          schema:
+            type: string
+            format: date
+          description: Inclusive UTC end date (YYYY-MM-DD)
+      responses:
+        "200":
+          description: Secret inventory metrics or sanitized CSV export
+          content:
+            application/json:
+              schema:
+                type: object
+            text/csv:
+              schema:
+                type: string
+        "400":
+          description: Invalid filter parameters
+        "401":
+          description: Unauthorized
+        "404":
+          description: Repository not found or not owned by user
+
   /api/policies/effectiveness:
     get:
       summary: Retrieve policy effectiveness metrics

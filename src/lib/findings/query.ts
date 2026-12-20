@@ -55,6 +55,7 @@ import {
   type CursorPaginationPlan,
   type CursorPayload,
 } from "./cursor-filter";
+import { getSecretTypeDefinition, isValidSecretType } from "@/lib/analytics/secret-catalog";
 
 /**
  * Triage states a finding can be filtered by, and the ones that hide it from
@@ -127,6 +128,7 @@ export interface FindingsQuery {
   path?: string | null;
   groupId?: string | null;
   groupRepositoryIds?: readonly string[] | null;
+  secretType?: string | null;
 }
 
 export type AssigneeFilter = "me" | "unassigned" | null;
@@ -165,6 +167,7 @@ export interface NormalizedFindingsQuery {
   pathPrefix: string | null;
   groupId?: string | null;
   groupRepositoryIds?: string[];
+  secretType?: string | null;
 }
 
 /** Longest search string worth sending to Postgres as an ILIKE pattern. */
@@ -487,6 +490,9 @@ export function normalizeFindingsQuery(query: FindingsQuery = {}): NormalizedFin
   }
   if (Array.isArray(query.groupRepositoryIds)) {
     result.groupRepositoryIds = query.groupRepositoryIds.map((id) => String(id));
+  }
+  if (typeof query.secretType === "string" && isValidSecretType(query.secretType)) {
+    result.secretType = query.secretType.trim().toLowerCase();
   }
 
   return result;
@@ -849,6 +855,22 @@ export function buildFindingsWhere(
     andClauses.push(categoryClause);
   }
 
+  if (query.secretType) {
+    const secretDef = getSecretTypeDefinition(query.secretType);
+    if (secretDef) {
+      where.type = "SECRET";
+      const matchOr: Record<string, unknown>[] = [];
+      for (const term of secretDef.matchTerms) {
+        matchOr.push({ explanation: { contains: term, mode: "insensitive" } });
+        matchOr.push({ tag: { contains: term, mode: "insensitive" } });
+        matchOr.push({ complianceTags: { has: term } });
+      }
+      if (matchOr.length > 0) {
+        andClauses.push({ OR: matchOr });
+      }
+    }
+  }
+
   if (query.pathPrefix) {
     const prefix = query.pathPrefix.trim();
     if (prefix === "(root)" || prefix === "root" || prefix === "/") {
@@ -921,7 +943,8 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
     query.tag !== null ||
     query.source !== null ||
     query.pathPrefix !== null ||
-    Boolean(query.groupId)
+    Boolean(query.groupId) ||
+    Boolean(query.secretType)
   );
 }
 
@@ -947,6 +970,7 @@ export function toSearchParams(query: NormalizedFindingsQuery): string {
   if (query.source) params.set("source", query.source);
   if (query.pathPrefix) params.set("path", query.pathPrefix);
   if (query.groupId) params.set("group", query.groupId);
+  if (query.secretType) params.set("secretType", query.secretType);
   for (const severity of query.severity) params.append("severity", severity);
   for (const confidence of query.confidence) params.append("confidence", confidence);
   for (const type of query.type) params.append("type", type);
@@ -998,6 +1022,7 @@ export function fromSearchParams(
     ...(single(params.group) || single(params.groupId)
       ? { groupId: (single(params.group) ?? single(params.groupId))! }
       : {}),
+    ...(single(params.secretType) ? { secretType: single(params.secretType) } : {}),
   });
 }
 
