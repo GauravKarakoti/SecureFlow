@@ -2,6 +2,11 @@
  * Concurrent-session cap & device-fingerprint anomaly revocation guard (#2815).
  */
 
+import {
+  planSessionAnomalyAction,
+  type SessionActionPlan,
+} from "./gdpr-session-verifier";
+
 export interface SessionFingerprint {
   userAgent: string;
   ipAddress: string;
@@ -86,4 +91,19 @@ export function enforceConcurrentSessionCap<T extends ActiveSessionRecord>(
     retained: sorted.slice(0, cap),
     evicted: sorted.slice(cap),
   };
+}
+
+/**
+ * Evaluates session fingerprint drift and impossible-travel velocity to emit
+ * deterministic ALLOW, STEP_UP_AUTH, or REVOKE_SESSION actions.
+ */
+export function evaluateSessionActionPlan(input: {
+  sessionId: string;
+  baseline: SessionFingerprint;
+  current: SessionFingerprint;
+  travelSpeedKmh?: number;
+  revokeThreshold?: number;
+  stepUpThreshold?: number;
+}): SessionActionPlan {
+  return planSessionAnomalyAction(input);
 }
