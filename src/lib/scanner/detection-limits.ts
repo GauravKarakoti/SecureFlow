@@ -103,6 +103,7 @@ export function getScanModelChain(
   return [...healthy, ...degraded];
 }
 
+export const DEFAULT_DIFF_MAX_CHARS = 250_000;
 export const DEFAULT_DIFF_FILE_MAX_CHARS = 50_000;
 export const DEFAULT_DIFF_CHUNK_MAX_CHARS = 32_000;
 export const DEFAULT_DIFF_CHUNK_MAX_TOKENS = 8_000;
@@ -117,21 +118,28 @@ function parsePositiveInt(raw: string | number | undefined, fallback: number): n
   return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
-export function resolveDiffFileMaxChars(configured?: string): number {
+export function resolveDiffMaxChars(configured?: string | number): number {
+  return parsePositiveInt(
+    configured ?? process.env.DIFF_MAX_CHARS ?? process.env.MAX_DIFF_SIZE,
+    DEFAULT_DIFF_MAX_CHARS,
+  );
+}
+
+export function resolveDiffFileMaxChars(configured?: string | number): number {
   return parsePositiveInt(
     configured ?? process.env.DIFF_FILE_MAX_CHARS,
     DEFAULT_DIFF_FILE_MAX_CHARS,
   );
 }
 
-export function resolveDiffChunkMaxChars(configured?: string): number {
+export function resolveDiffChunkMaxChars(configured?: string | number): number {
   return parsePositiveInt(
     configured ?? process.env.DIFF_CHUNK_MAX_CHARS,
     DEFAULT_DIFF_CHUNK_MAX_CHARS,
   );
 }
 
-export function resolveDiffChunkMaxTokens(configured?: string): number {
+export function resolveDiffChunkMaxTokens(configured?: string | number): number {
   return parsePositiveInt(
     configured ?? process.env.DIFF_CHUNK_MAX_TOKENS,
     DEFAULT_DIFF_CHUNK_MAX_TOKENS,

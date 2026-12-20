@@ -6,6 +6,7 @@ import {
   validateRuleRegistry,
 } from "@/lib/rules/registry";
 import { CORS_COOKIE_RULE_IDS } from "@/lib/rules/cors-cookie-rules";
+import { DATA_PLATFORM_RULE_IDS } from "@/lib/rules/data-platform-rules";
 import { DEFAULT_CREDENTIAL_RULE_IDS } from "@/lib/rules/default-credential-rules";
 import { DEPENDENCY_RULE_IDS } from "@/lib/rules/dependency-rules";
 import { ERROR_STACK_DEBUG_RULE_IDS } from "@/lib/rules/error-stack-debug-rules";
@@ -39,6 +40,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
   it("registers every deterministic rule exported by server rule modules and CLI rule modules", () => {
     const allExportedIds = new Set<string>([
       ...Object.values(CORS_COOKIE_RULE_IDS),
+      ...Object.values(DATA_PLATFORM_RULE_IDS),
       ...Object.values(DEFAULT_CREDENTIAL_RULE_IDS),
       ...Object.values(DEPENDENCY_RULE_IDS),
       ...Object.values(ERROR_STACK_DEBUG_RULE_IDS),

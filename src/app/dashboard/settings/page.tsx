@@ -21,6 +21,10 @@ import { getIncidentAlertChannels } from "@/lib/actions/incident-alert-channels"
 import { getNotificationPreferences } from "@/lib/actions/notifications";
 import { getSsoConfigAction } from "@/lib/actions/sso";
 import { listUserSessions } from "@/lib/auth/sessions";
+import {
+  getDismissalApprovalPolicy,
+  listEligibleApproverCandidates,
+} from "@/lib/triage/approval-workflow";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +58,8 @@ export default async function SettingsPage() {
     initialSsoConfig,
     initialIncidentAlertChannels,
     initialSessions,
+    initialDismissalPolicy,
+    initialApproverCandidates,
   ] = await Promise.all([
     getChatWebhookStatus(),
     getSlackWebhook(),
@@ -70,6 +76,8 @@ export default async function SettingsPage() {
     getSsoConfigAction(),
     getIncidentAlertChannels(),
     listUserSessions(session.user.id, { currentSessionId }),
+    getDismissalApprovalPolicy(),
+    listEligibleApproverCandidates({ id: session.user.id, ...effectiveUser }),
   ]);
 
   const accountName = getExpectedAccountConfirmationName({
@@ -101,6 +109,8 @@ export default async function SettingsPage() {
       initialSsoConfig={initialSsoConfig}
       initialIncidentAlertChannels={initialIncidentAlertChannels}
       initialSessions={initialSessions}
+      initialDismissalPolicy={initialDismissalPolicy}
+      initialApproverCandidates={initialApproverCandidates}
     />
   );
 }

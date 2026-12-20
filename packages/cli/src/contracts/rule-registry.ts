@@ -1508,6 +1508,624 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Detects Cashfree `cfsk_ma_prod_` / `cfsk_ma_test_` client secrets (CRITICAL for live, LOW for sandbox) while exempting `CASHFREE_APP_ID`.",
   },
+  // ── Data Platform & Analytics Credential Rules (`src/lib/rules/data-platform-rules.ts`) ──
+  {
+    id: "SEC_DATA_DATABRICKS_TOKEN",
+    name: "Databricks personal access token",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "python", "typescript", "javascript", "yaml", "config"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_DATABRICKS_TOKEN"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags Databricks Personal Access Tokens (`dapi...`, `DATABRICKS_TOKEN`, `.databrickscfg` `token`).",
+  },
+  {
+    id: "SEC_DATA_SNOWFLAKE_CREDENTIALS",
+    name: "Snowflake connection string password",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "python", "java", "typescript", "javascript", "yaml", "config"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_SNOWFLAKE_CREDENTIALS"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags Snowflake connection URIs, JDBC URLs, ODBC connection strings, and env vars carrying embedded passwords.",
+  },
+  {
+    id: "SEC_DATA_ELASTICSEARCH_KEY",
+    name: "Elasticsearch API key or cluster password",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "yaml", "shell"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_ELASTICSEARCH_KEY"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags Elasticsearch `Authorization: ApiKey` headers, Base64 API keys, and Elastic cluster credential variables.",
+  },
+  {
+    id: "SEC_DATA_KAFKA_SASL_CREDENTIALS",
+    name: "Kafka SASL username/password pair",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["properties", "env", "yaml", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_KAFKA_SASL_CREDENTIALS"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags hardcoded Kafka `sasl.jaas.config` and paired SASL username/password credentials.",
+  },
+  {
+    id: "SEC_DATA_MONGODB_ATLAS_KEY",
+    name: "MongoDB Atlas programmatic API key",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "shell", "terraform", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_MONGODB_ATLAS_KEY"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags MongoDB Atlas private programmatic API keys while ignoring public keys alone.",
+  },
+  {
+    id: "SEC_DATA_PLANETSCALE_TOKEN",
+    name: "PlanetScale service token or branch password",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_PLANETSCALE_TOKEN"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags PlanetScale service tokens (`pscale_tkn_`), branch passwords (`pscale_pw_`), OAuth tokens, and `.psdb.cloud` URIs with passwords.",
+  },
+  {
+    id: "SEC_DATA_SUPABASE_SERVICE_ROLE_JWT",
+    name: "Supabase service role JWT or secret key",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_SUPABASE_SERVICE_ROLE_JWT"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags Supabase `service_role` JWTs and `sb_secret_` keys that bypass Row Level Security while ignoring public `anon` keys.",
+  },
+  // ── Package & Container Registry Tokens (`src/lib/rules/registry-token-rules.ts`) ──
+  {
+    id: "SEC_REGISTRY_PYPI_TOKEN",
+    name: "PyPI Upload Token Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", ".pypirc"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_PYPI_TOKEN"]', "rules.registryTokens: false"],
+    description:
+      "Detects PyPI upload tokens (`pypi-*`, `.pypirc` passwords) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_RUBYGEMS_KEY",
+    name: "RubyGems API Key Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", ".gem/credentials"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_RUBYGEMS_KEY"]', "rules.registryTokens: false"],
+    description:
+      "Detects RubyGems API keys (`rubygems_*`, `.gem/credentials`) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_NUGET_KEY",
+    name: "NuGet Publish API Key Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", "NuGet.config"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_NUGET_KEY"]', "rules.registryTokens: false"],
+    description:
+      "Detects NuGet API keys (`oy2*`, `NuGet.config` `ClearTextPassword`, `NUGET_API_KEY`) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_CRATES_IO_TOKEN",
+    name: "crates.io Publish Token Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", ".cargo/credentials.toml"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_CRATES_IO_TOKEN"]', "rules.registryTokens: false"],
+    description:
+      "Detects crates.io tokens (`cio*`, `CARGO_REGISTRY_TOKEN`, `.cargo/credentials`) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_DOCKER_HUB_TOKEN",
+    name: "Docker Hub Personal Access Token Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", ".docker/config.json"],
+    disableKeys: [
+      'disabledRules: ["SEC_REGISTRY_DOCKER_HUB_TOKEN"]',
+      "rules.registryTokens: false",
+    ],
+    description:
+      "Detects Docker Hub PATs (`dckr_pat_*`, `DOCKER_HUB_TOKEN`, `.docker/config.json`) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_PACKAGIST_TOKEN",
+    name: "Packagist Publish Token Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", "Composer Configs"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_PACKAGIST_TOKEN"]', "rules.registryTokens: false"],
+    description:
+      "Detects Packagist tokens (`PACKAGIST_TOKEN`, `PACKAGIST_API_TOKEN`, `composer config` / `packagist.org` bearer) flagged as supply-chain risk.",
+  },
+  // ── AI Platform API Key Rules (`src/lib/rules/ai-platform-key-rules.ts`) ────
+  {
+    id: "SEC_AI_HUGGINGFACE_TOKEN",
+    name: "Hugging Face User Access Token Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_HUGGINGFACE_TOKEN"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Hugging Face user access tokens (`hf_*` and `HF_TOKEN`/`HUGGINGFACEHUB_API_TOKEN`) with spend risk notes.",
+  },
+  {
+    id: "SEC_AI_COHERE_KEY",
+    name: "Cohere API Key Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_COHERE_KEY"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Cohere API keys (`COHERE_API_KEY`, `CO_API_KEY`, `cohere.Client`) with billing/spend risk remediation.",
+  },
+  {
+    id: "SEC_AI_REPLICATE_TOKEN",
+    name: "Replicate API Token Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_REPLICATE_TOKEN"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Replicate API tokens (`r8_*` and `REPLICATE_API_TOKEN`) with GPU spend risk warnings.",
+  },
+  {
+    id: "SEC_AI_MISTRAL_KEY",
+    name: "Mistral API Key Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_MISTRAL_KEY"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Mistral API keys (`MISTRAL_API_KEY`, `Mistral(api_key=...)`) with spend risk remediation.",
+  },
+  {
+    id: "SEC_AI_PERPLEXITY_KEY",
+    name: "Perplexity API Key Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_PERPLEXITY_KEY"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects Perplexity API keys (`pplx-*` and `PERPLEXITY_API_KEY`) with spend risk remediation.",
+  },
+  {
+    id: "SEC_AI_ELEVENLABS_KEY",
+    name: "ElevenLabs API Key Exposed",
+    family: "aiPlatformKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["Python", "Jupyter Notebooks", "TypeScript", "JavaScript", "Configs"],
+    disableKeys: ['disabledRules: ["SEC_AI_ELEVENLABS_KEY"]', "rules.aiPlatformKeys: false"],
+    description:
+      "Detects ElevenLabs API keys (`ELEVENLABS_API_KEY`, `xi-api-key`, `ElevenLabs`, `sk_*` with context).",
+  },
+  // ── Monitoring, Search & Analytics Admin Keys (`src/lib/rules/monitoring-key-rules.ts`) ──
+  {
+    id: "SEC_MONITORING_NEW_RELIC_USER_KEY",
+    name: "New Relic User API Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_NEW_RELIC_USER_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects privileged New Relic user keys (`NRAK-*`), ignoring public browser license keys (`NRJS-*`).",
+  },
+  {
+    id: "SEC_MONITORING_SENTRY_AUTH_TOKEN",
+    name: "Sentry Auth Token Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_SENTRY_AUTH_TOKEN"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects Sentry org/user auth tokens (`sntrys_`, `sntryu_`, `SENTRY_AUTH_TOKEN`), ignoring public Sentry DSNs.",
+  },
+  {
+    id: "SEC_MONITORING_HONEYCOMB_API_KEY",
+    name: "Honeycomb API Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_HONEYCOMB_API_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects Honeycomb API/admin keys (`hcaik_`, `hcmik_`, `HONEYCOMB_API_KEY`, `x-honeycomb-team`).",
+  },
+  {
+    id: "SEC_MONITORING_MAPBOX_SECRET_TOKEN",
+    name: "Mapbox Secret Access Token Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_MAPBOX_SECRET_TOKEN"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects privileged Mapbox `sk.*` secret tokens while ignoring public browser `pk.*` tokens.",
+  },
+  {
+    id: "SEC_MONITORING_ALGOLIA_ADMIN_KEY",
+    name: "Algolia Admin API Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_ALGOLIA_ADMIN_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description: "Detects Algolia admin API keys while ignoring public search-only keys.",
+  },
+  {
+    id: "SEC_MONITORING_MIXPANEL_SERVICE_SECRET",
+    name: "Mixpanel Service Account Secret Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_MIXPANEL_SERVICE_SECRET"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects Mixpanel service account and API secrets while ignoring public project tokens.",
+  },
+  {
+    id: "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY",
+    name: "LaunchDarkly Server SDK Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_LAUNCHDARKLY_SDK_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects LaunchDarkly `sdk-*` server SDK keys while ignoring `mob-*` mobile/client IDs.",
+  },
+  {
+    id: "SEC_MONITORING_POSTHOG_PERSONAL_KEY",
+    name: "PostHog Personal API Key Exposed",
+    family: "monitoringKeys",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_MONITORING_POSTHOG_PERSONAL_KEY"]',
+      "rules.monitoringKeys: false",
+    ],
+    description:
+      "Detects PostHog `phx_*` personal API keys while ignoring `phc_*` public event capture keys.",
+  },
+  // ── Pre-Signed URL & SAS Rules (`src/lib/rules/presigned-url-rules.ts`) ────
+  {
+    id: "SEC_AWS_PRESIGNED_URL",
+    name: "Committed AWS Pre-Signed Storage URL",
+    family: "presignedUrls",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_AWS_PRESIGNED_URL"]',
+      "rules.presignedUrls: false",
+      "presignedUrlRulesEnabled: false",
+    ],
+    description:
+      "Detects AWS pre-signed URLs (`X-Amz-Signature` / `AWSAccessKeyId`), downgrading expired links to LOW and raising long-lived/non-expiring links to CRITICAL with signature masking.",
+  },
+  {
+    id: "SEC_GCP_SIGNED_URL",
+    name: "Committed Google Cloud Signed URL",
+    family: "presignedUrls",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_GCP_SIGNED_URL"]',
+      "rules.presignedUrls: false",
+      "presignedUrlRulesEnabled: false",
+    ],
+    description:
+      "Detects Google Cloud Storage signed URLs (`X-Goog-Signature` or `GoogleAccessId`), adjusting severity by expiration status and masking signatures.",
+  },
+  {
+    id: "SEC_AZURE_SAS_TOKEN",
+    name: "Committed Azure Shared Access Signature (SAS)",
+    family: "presignedUrls",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["All Source & Config Files"],
+    disableKeys: [
+      'disabledRules: ["SEC_AZURE_SAS_TOKEN"]',
+      "rules.presignedUrls: false",
+      "presignedUrlRulesEnabled: false",
+    ],
+    description:
+      "Detects Azure SAS query strings (`sig=`, `sv=`, `se=`), ignoring unrelated `?sig=` URLs, parsing `se=`/`st=` expiry, and masking SAS signatures.",
+  },
+  // ── Source Map Rules (`src/lib/rules/sourcemap-rules.ts`) ──────────────────
+  {
+    id: "SEC_SOURCEMAP_SOURCES_CONTENT_SECRET",
+    name: "Secret Embedded in Source Map sourcesContent",
+    family: "sourceMaps",
+    cwe: "CWE-312",
+    defaultSeverity: "HIGH",
+    languages: ["Source Maps (*.map)"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_SECRET"]',
+      "rules.sourceMaps: false",
+      "sourceMapRulesEnabled: false",
+    ],
+    description:
+      "Scans embedded `sourcesContent` inside `.map` build files and flags secrets with the original source filename.",
+  },
+  {
+    id: "SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE",
+    name: "Source Code Embedded in Committed Source Map",
+    family: "sourceMaps",
+    cwe: "CWE-540",
+    defaultSeverity: "LOW",
+    languages: ["Source Maps (*.map)"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE"]',
+      "rules.sourceMaps: false",
+      "sourceMapRulesEnabled: false",
+    ],
+    description:
+      "Low-severity notice when committed `.map` files embed unminified `sourcesContent` in build output.",
+  },
+  {
+    id: "SEC_SOURCEMAP_NO_SOURCES_CONTENT",
+    name: "Committed Source Map Without sourcesContent",
+    family: "sourceMaps",
+    cwe: "CWE-540",
+    defaultSeverity: "LOW",
+    languages: ["Source Maps (*.map)"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]',
+      "rules.sourceMaps: false",
+      "sourceMapRulesEnabled: false",
+    ],
+    description: "Low-severity notice when committed `.map` files exist without `sourcesContent`.",
+  },
+  // ── IDE Config Secret Rules (`src/lib/rules/ide-config-rules.ts`) ───────────
+  {
+    id: "SEC_IDE_CONFIG_SECRET",
+    name: "Hardcoded Credential in IDE Launch or Run Configuration",
+    family: "ideConfig",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: [
+      "VS Code JSONC (.vscode/launch.json, .vscode/settings.json)",
+      "JetBrains XML (.idea)",
+    ],
+    disableKeys: [
+      'disabledRules: ["SEC_IDE_CONFIG_SECRET"]',
+      "rules.ideConfig: false",
+      "ideConfigRulesEnabled: false",
+    ],
+    description:
+      "Detects secrets in `env`, `envFile`, and launch/VM argument values across `.vscode/launch.json`, `.vscode/settings.json`, and `.idea` XML run configurations while ignoring plain `.env` file path references.",
+  },
+  // ── Log & Debug Output Rules (`src/lib/rules/log-file-rules.ts`) ──────────
+  {
+    id: "SEC_LOG_SECRET_EXPOSURE",
+    name: "Secret or Sensitive Header Exposed in Committed Log File",
+    family: "logFiles",
+    cwe: "CWE-532",
+    defaultSeverity: "HIGH",
+    languages: ["logs (npm-debug.log, yarn-error.log, *.log)"],
+    disableKeys: [
+      'disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]',
+      "rules.logFiles: false",
+      "logFileRulesEnabled: false",
+    ],
+    description:
+      "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (with head/tail size-cap sampling) for secrets, Authorization headers, session cookies, and database connection strings, recommending `.gitignore` entries.",
+  },
+  // ── Web Server Config Rules (`src/lib/rules/webserver-rules.ts`) ──────────
+  {
+    id: "SEC_WEBSERVER_DIR_LISTING",
+    name: "Web Server Directory Listing Enabled",
+    family: "webserver",
+    cwe: "CWE-548",
+    defaultSeverity: "MEDIUM",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Flags `autoindex on;` in nginx configs and `Options +Indexes` / `All` in Apache configs.",
+  },
+  {
+    id: "SEC_WEBSERVER_VERSION_DISCLOSURE",
+    name: "Web Server Version Disclosure Enabled",
+    family: "webserver",
+    cwe: "CWE-200",
+    defaultSeverity: "MEDIUM",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Flags `server_tokens on;` / missing `server_tokens off;` in nginx and non-`Prod` `ServerTokens` or enabled `ServerSignature` in Apache.",
+  },
+  {
+    id: "SEC_WEBSERVER_OUTDATED_TLS",
+    name: "Web Server Outdated TLS Protocol Enabled",
+    family: "webserver",
+    cwe: "CWE-326",
+    defaultSeverity: "HIGH",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Detects SSLv2, SSLv3, TLSv1, or TLSv1.1 enabled in nginx `ssl_protocols` or Apache `SSLProtocol`.",
+  },
+  {
+    id: "SEC_WEBSERVER_WEAK_CIPHERS",
+    name: "Web Server Weak TLS Cipher Suite Configured",
+    family: "webserver",
+    cwe: "CWE-327",
+    defaultSeverity: "HIGH",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_WEAK_CIPHERS"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Flags weak or deprecated ciphers (RC4, 3DES, MD5, NULL, EXPORT, ADH) in `ssl_ciphers` / `SSLCipherSuite`.",
+  },
+  {
+    id: "SEC_WEBSERVER_MISSING_HEADERS",
+    name: "Web Server Missing Security Response Headers",
+    family: "webserver",
+    cwe: "CWE-693",
+    defaultSeverity: "MEDIUM",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_MISSING_HEADERS"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Detects server/virtualhost blocks missing `X-Content-Type-Options`, `X-Frame-Options`, or `Strict-Transport-Security`.",
+  },
+  {
+    id: "SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER",
+    name: "Proxy Forwarding Client IP Headers Without Trusted-Proxy Limit",
+    family: "webserver",
+    cwe: "CWE-348",
+    defaultSeverity: "HIGH",
+    languages: ["nginx", "apache"],
+    disableKeys: [
+      'disabledRules: ["SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"]',
+      "rules.webserver: false",
+      "webserverRulesEnabled: false",
+    ],
+    description:
+      "Detects nginx `proxy_set_header` / `real_ip_header` without `set_real_ip_from` CIDR restrictions and Apache `RemoteIPHeader` / forwarded `RequestHeader` without `RemoteIPTrustedProxy`.",
+  },
+  // ── gRPC Transport & Authentication Rules (`src/lib/rules/grpc-rules.ts`) ────
+  {
+    id: "SEC_GRPC_PLAINTEXT_CHANNEL",
+    name: "Plaintext gRPC Client Channel",
+    family: "grpc",
+    cwe: "CWE-319",
+    defaultSeverity: "HIGH",
+    languages: ["python", "go", "java", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]',
+      "rules.grpc: false",
+      "grpcRulesEnabled: false",
+    ],
+    description:
+      "Detects plaintext gRPC channels (`grpc.insecure_channel`, `grpc.WithInsecure`, `insecure.NewCredentials`, `.usePlaintext()`, `credentials.createInsecure()`). Loopback targets are lowered to LOW or skipped via `rules.grpc.loopbackBehavior`.",
+  },
+  {
+    id: "SEC_GRPC_SERVER_NO_TLS",
+    name: "gRPC Server Missing TLS Credentials",
+    family: "grpc",
+    cwe: "CWE-319",
+    defaultSeverity: "HIGH",
+    languages: ["python", "go", "java", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]',
+      "rules.grpc: false",
+      "grpcRulesEnabled: false",
+    ],
+    description:
+      "Detects gRPC servers accepting unencrypted connections (`add_insecure_port`, `grpc.NewServer()` without `grpc.Creds`, `ServerBuilder` without `useTransportSecurity`, `ServerCredentials.createInsecure`).",
+  },
+  {
+    id: "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    name: "gRPC Server Missing Authentication Interceptor",
+    family: "grpc",
+    cwe: "CWE-306",
+    defaultSeverity: "MEDIUM",
+    languages: ["python", "go", "java", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]',
+      "rules.grpc: false",
+      "grpcRulesEnabled: false",
+    ],
+    description:
+      "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

@@ -28,6 +28,7 @@ import { can, assertCan } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { DEFAULT_SKIP_LABEL } from "@/lib/scanner/gate-config";
 import { normalizePrCommentFormat, type PrCommentFormat } from "@/lib/github/scan-report";
+import { normalizeAllowedDomains } from "@/lib/github/commit-email-privacy";
 import {
   resolveEffectiveSettings,
   type EffectiveResolvedSettings,
@@ -371,6 +372,8 @@ export interface RepoBadgeSetting {
   commentOnClean?: boolean | null;
   statusLabelsEnabled?: boolean;
   requestChangesOnCritical?: boolean;
+  commitEmailCheckEnabled?: boolean;
+  commitEmailAllowedDomains?: string[];
   effectiveSettings?: EffectiveResolvedSettings;
 }
 
@@ -401,6 +404,8 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
         commentOnClean: true,
         statusLabelsEnabled: true,
         requestChangesOnCritical: true,
+        commitEmailCheckEnabled: true,
+        commitEmailAllowedDomains: true,
         pullRequests: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -439,6 +444,8 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       commentOnClean?: boolean | null;
       statusLabelsEnabled?: boolean;
       requestChangesOnCritical?: boolean;
+      commitEmailCheckEnabled?: boolean;
+      commitEmailAllowedDomains?: string[];
       pullRequests: Array<{
         status: string;
         scanResults?: Array<{ gateConfig?: any }>;
@@ -480,6 +487,10 @@ export async function getUserRepositoriesWithBadgeStatus(): Promise<RepoBadgeSet
       commentOnClean: effectiveCommentOnClean,
       statusLabelsEnabled: repo.statusLabelsEnabled ?? false,
       requestChangesOnCritical: repo.requestChangesOnCritical ?? false,
+      commitEmailCheckEnabled: repo.commitEmailCheckEnabled ?? false,
+      commitEmailAllowedDomains: Array.isArray(repo.commitEmailAllowedDomains)
+        ? repo.commitEmailAllowedDomains
+        : [],
       effectiveSettings,
     };
   });
@@ -866,6 +877,82 @@ export async function updateRepositoryStatusLabels(
   return { success: true, statusLabelsEnabled: nextValue };
 }
 
+/**
+ * Enable or disable per-repository commit email privacy check (#3001) and optionally
+ * update allowlisted company email domains. Off by default; private repos skipped by default.
+ */
+export async function updateRepositoryCommitEmailSettings(
+  repositoryId: string,
+  settings: { enabled?: boolean; allowedDomains?: string[] },
+): Promise<{
+  success: boolean;
+  commitEmailCheckEnabled?: boolean;
+  commitEmailAllowedDomains?: string[];
+  error?: string;
+}> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    throw new Error("Unauthorized");
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  assertCan(effectiveUser, null, "settings:edit");
+
+  const repo = await prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+    select: {
+      id: true,
+      fullName: true,
+      commitEmailCheckEnabled: true,
+      commitEmailAllowedDomains: true,
+    },
+  });
+
+  if (!repo) {
+    return { success: false, error: "Repository not found or unauthorized" };
+  }
+
+  const nextEnabled =
+    typeof settings.enabled === "boolean"
+      ? settings.enabled
+      : (repo.commitEmailCheckEnabled ?? false);
+  const nextDomains =
+    settings.allowedDomains !== undefined
+      ? normalizeAllowedDomains(settings.allowedDomains)
+      : (repo.commitEmailAllowedDomains ?? []);
+
+  await prisma.repository.update({
+    where: { id: repositoryId },
+    data: {
+      commitEmailCheckEnabled: nextEnabled,
+      commitEmailAllowedDomains: nextDomains,
+    },
+  });
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "REPOSITORY_COMMIT_EMAIL_PRIVACY_UPDATE",
+        resource: `repository:${repo.fullName}`,
+        metadata: {
+          repositoryId,
+          commitEmailCheckEnabled: nextEnabled,
+          allowedDomainsCount: nextDomains.length,
+        },
+      }),
+    });
+  } catch (err) {
+    console.warn("[Settings] Audit log recording failed for commit email settings update:", err);
+  }
+
+  revalidatePath("/dashboard/settings");
+  return {
+    success: true,
+    commitEmailCheckEnabled: nextEnabled,
+    commitEmailAllowedDomains: nextDomains,
+  };
+}
 
 export async function getWeeklyDigestPreference(): Promise<boolean> {
   const session = await auth();

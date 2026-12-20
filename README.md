@@ -699,6 +699,7 @@ npx secureflow validate
 To get IDE autocomplete and typo checking when editing `.secureflow.json`, include `"$schema": "https://secure-flow-six.vercel.app/schema.json"` or configure VS Code `json.schemas` — see [Editor Autocomplete & Schema Validation](./docs/gate-configuration.md#editor-autocomplete--schema-validation).
 
 # Initialize hooks and config in a target repo (non-interactive)
+
 ```bash
 npx secureflow --init --husky
 
@@ -722,6 +723,7 @@ npm audit signatures
 ```
 
 See **[CLI Package Provenance & Verification](./docs/cli-provenance.md)** for raw Rekor/SLSA inspection commands and release policy details.
+
 > **Maintainers:** See the [CLI Publishing & Release Guide](./docs/cli-publishing.md) for npm, standalone binary, checksum, and Homebrew tap release workflows.
 
 ### 2. Threat Intelligence MCP Server (Cursor / Claude Desktop / Windsurf)
@@ -1091,6 +1093,7 @@ For more in-depth details about the architecture, developer API, and security pr
 - **[Webhook Load Testing](./docs/load-testing.md)**: Performance benchmarks and k6 load testing suite for webhook ingestion throughput and response latency.
 - **[Status Badge](./docs/status-badge.md)**: Embed a live SVG badge in your README showing the latest scan status.
 - **[VS Code Extension & Publishing](./docs/vscode-extension.md)**: Run SecureFlow scans on save or on demand inside VS Code with Problems diagnostics, hover fixes, and Marketplace publishing steps.
+- **[JetBrains Plugin & Publishing](./docs/jetbrains-plugin.md)**: Run SecureFlow scans on save or on demand inside IntelliJ IDEA, PyCharm, and WebStorm with editor annotations, a grouped findings tool window, and Marketplace publishing steps.
 - **[Browser Extension & Publishing](./docs/browser-extension.md)**: Build, configure, and publish the Chrome & Firefox extension that shows PR verdicts and top findings directly on connected GitHub pull requests.
 
 ---

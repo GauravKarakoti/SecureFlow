@@ -11,6 +11,11 @@ import {
   TOKEN_PREFIX_DISPLAY_LENGTH,
 } from "./api-token-types";
 import { findMissingScopes } from "./scope-attenuation";
+import {
+  validateDelegatedGrant,
+  type DelegatedGrantInput,
+  type DelegatedGrantValidationResult,
+} from "./delegation-validator";
 
 export { API_TOKEN_SCOPES, type ApiTokenScope, TOKEN_PREFIX, TOKEN_PREFIX_DISPLAY_LENGTH };
 
@@ -265,4 +270,14 @@ export async function authenticateUserOrToken(
     error: "UNAUTHORIZED",
     message: "Unauthorized",
   };
+}
+
+/**
+ * Validates and attenuates scopes, role permissions, and expiration for a
+ * delegated child API token against its parent grant.
+ */
+export function issueAttenuatedDelegatedTokenScopes(
+  input: DelegatedGrantInput,
+): DelegatedGrantValidationResult {
+  return validateDelegatedGrant(input);
 }

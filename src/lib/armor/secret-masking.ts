@@ -64,7 +64,7 @@ const RULES: readonly MaskRule[] = [
   {
     id: "db-uri-password",
     pattern:
-      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|ftp|ssh|smtp|clickhouse|cassandra):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
+      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|ftp|ssh|smtp|clickhouse|cassandra|snowflake):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
     replace: (_m, prefix, _pwd, at) => `${prefix}${REDACTION_PLACEHOLDER}${at}`,
   },
   {
@@ -120,7 +120,30 @@ const RULES: readonly MaskRule[] = [
   { id: "gitlab-pipeline-token", pattern: /glcbt-[a-zA-Z0-9\-_]{20,}/g },
   { id: "gitlab-deploy-token", pattern: /gldt-[a-zA-Z0-9\-_]{20,}/g },
   { id: "hashicorp-vault-token", pattern: /(?:hvs\.[a-zA-Z0-9_-]{24,}|s\.[a-zA-Z0-9_-]{24,})/g },
-  { id: "huggingface-token", pattern: /hf_[a-zA-Z0-9]{34,}/g },
+  { id: "huggingface-token", pattern: /hf_[a-zA-Z0-9]{24,}/g },
+  { id: "replicate-token", pattern: /\br8_[A-Za-z0-9]{20,}\b/g },
+  { id: "perplexity-api-key", pattern: /\bpplx-[A-Za-z0-9]{20,}\b/g },
+  {
+    id: "elevenlabs-api-key",
+    pattern:
+      /(?:((?:ELEVENLABS_API_KEY|ELEVEN_API_KEY|xi-api-key)["']?\s*[:=]\s*["']?)([A-Za-z0-9_-]{20,})(["']?)|\b(sk_[a-f0-9]{40,})\b)/gi,
+    replace: (match, prefix?: string, val?: string, suffix?: string, bareSk?: string) =>
+      bareSk ? REDACTION_PLACEHOLDER : `${prefix ?? ""}${REDACTION_PLACEHOLDER}${suffix ?? ""}`,
+  },
+  {
+    id: "cohere-api-key",
+    pattern:
+      /((?:COHERE_API_KEY|CO_API_KEY|cohereApiKey)["']?\s*[:=]\s*["']?|cohere\.(?:Client|ClientV2)\(\s*(?:api_key\s*=\s*)?["'])([A-Za-z0-9_-]{20,})(["']?)/gi,
+    replace: (_m, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim()) ? _m : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "mistral-api-key",
+    pattern:
+      /((?:MISTRAL_API_KEY|mistralApiKey)["']?\s*[:=]\s*["']?|Mistral(?:Client)?\(\s*(?:api_key\s*=\s*)?["'])([A-Za-z0-9_-]{20,})(["']?)/gi,
+    replace: (_m, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim()) ? _m : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   {
     id: "discord-bot-token",
     pattern:
@@ -155,6 +178,64 @@ const RULES: readonly MaskRule[] = [
     id: "paypal-access-token",
     pattern: /\baccess_token\$(?:production|sandbox)\$[A-Za-z0-9_$-]{16,}\b/g,
   },
+  { id: "databricks-pat", pattern: /dapi[a-f0-9]{32}(?:-\d+)?/gi },
+  { id: "planetscale-token", pattern: /pscale_(?:tkn|pw|oauth)_[A-Za-z0-9_=-]{16,}/g },
+  { id: "supabase-secret-key", pattern: /sb_secret_[A-Za-z0-9_-]{20,}/g },
+  // ── Package & Container Registry Publish Tokens (#2992) ──────────────────
+  { id: "pypi-token", pattern: /\bpypi-[A-Za-z0-9_-]{24,}\b/g },
+  { id: "rubygems-api-key", pattern: /\brubygems_[a-f0-9]{32,}\b/g },
+  { id: "nuget-api-key", pattern: /\boy2[a-z0-9]{38,}\b/g },
+  { id: "crates-io-token", pattern: /\bcio[A-Za-z0-9]{24,}\b/g },
+  { id: "docker-hub-pat", pattern: /\bdckr_pat_[A-Za-z0-9_-]{20,}\b/g },
+  {
+    id: "registry-config-credential",
+    pattern:
+      /((?::rubygems_api_key:|ClearTextPassword["']?\s+value\s*=|PACKAGIST_(?:API_)?TOKEN|CARGO_REGISTRY_TOKEN|CRATES_IO_TOKEN|DOCKER_HUB_TOKEN|DOCKERHUB_TOKEN|NUGET_API_KEY|RUBYGEMS_API_KEY|PYPI_API_TOKEN)["']?\s*[:=]?\s*["']?)([A-Za-z0-9_.+/=-]{16,})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  // ── Monitoring, Search & Analytics Admin Keys (#2994) ────────────────────
+  { id: "new-relic-user-key", pattern: /\bNRAK-[A-Z0-9]{20,}\b/g },
+  { id: "sentry-auth-token", pattern: /\bsntry[su]_[A-Za-z0-9=_-]{20,}/g },
+  {
+    id: "sentry-legacy-auth-token",
+    pattern: /(SENTRY_AUTH_TOKEN\s*[:=]\s*["']?)([a-f0-9]{48,})(["']?)/gi,
+    replace: (_m, prefix: string, _tok: string, suffix: string) =>
+      `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  { id: "honeycomb-api-key", pattern: /\bhc[am]ik_[A-Za-z0-9]{16,}\b/g },
+  {
+    id: "honeycomb-contextual-key",
+    pattern:
+      /((?:HONEYCOMB_(?:API|ADMIN)_KEY|x-honeycomb-team)\s*[:=]\s*["']?)([A-Za-z0-9_-]{20,})(["']?)/gi,
+    replace: (_m, prefix: string, _tok: string, suffix: string) =>
+      `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "mapbox-secret-token",
+    pattern: /\bsk\.eyJ1[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+  },
+  {
+    id: "algolia-admin-key",
+    pattern:
+      /((?:ALGOLIA_ADMIN(?:_API)?_KEY|algoliaAdmin(?:Api)?Key)\s*[:=]\s*["']?)([A-Za-z0-9]{20,})(["']?)/gi,
+    replace: (_m, prefix: string, _tok: string, suffix: string) =>
+      `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "mixpanel-service-secret",
+    pattern:
+      /((?:MIXPANEL_SERVICE_ACCOUNT_SECRET|MIXPANEL_API_SECRET|mixpanelServiceAccountSecret|mixpanelApiSecret)\s*[:=]\s*["']?)([A-Za-z0-9._-]{16,})(["']?)/gi,
+    replace: (_m, prefix: string, _tok: string, suffix: string) =>
+      `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "launchdarkly-sdk-key",
+    pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+  },
+  { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
   { id: "jwt", pattern: /eyJ[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]+/g },
   { id: "jwt-header-only", pattern: /eyJhbGciOi[a-zA-Z0-9-_]{20,}/g },
 
@@ -162,6 +243,28 @@ const RULES: readonly MaskRule[] = [
   {
     id: "auth-header-bearer",
     pattern: /((?:Authorization|Proxy-Authorization)\s*:\s*Bearer\s+)([a-zA-Z0-9\-_.+/=]{20,})/gi,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "auth-header-apikey",
+    pattern: /((?:Authorization|Proxy-Authorization)\s*:\s*ApiKey\s+)([a-zA-Z0-9\-_.+/=]{16,})/gi,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "elasticsearch-apikey-header",
+    pattern: /\b(ApiKey\s+)([A-Za-z0-9+/=_-]{24,})/g,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "mongodb-atlas-curl-key-u-first",
+    pattern:
+      /((?:^|\s)-u\s+["']?[^:\s"']+:)(?!\[REDACTED)([^@\s"']+)(["']?[^\r\n]*cloud\.mongodb\.com\/api\/atlas)/gi,
+    replace: (_m, prefix, _pwd, suffix) => `${prefix}${REDACTION_PLACEHOLDER}${suffix}`,
+  },
+  {
+    id: "mongodb-atlas-curl-key-url-first",
+    pattern:
+      /(\bcloud\.mongodb\.com\/api\/atlas[^\r\n]*?\s-u\s+["']?[^:\s"']+:)(?!\[REDACTED)([^@\s"']+)/gi,
     replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
   },
   {
