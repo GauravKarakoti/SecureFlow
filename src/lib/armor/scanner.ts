@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
@@ -856,6 +857,14 @@ export class ArmorIQScanner {
         {
           ruleName: "frontend-rules",
           run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "saas-token-rules",
+          run: () =>
+            runSaasTokenRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
         },
         {
           ruleName: "payment-gateway-rules",
@@ -1854,6 +1863,11 @@ export {
   runPaymentGatewayRules,
   PAYMENT_GATEWAY_RULE_IDS,
 } from "@/lib/rules/payment-gateway-rules";
+export {
+  runSaasTokenRules,
+  SAAS_TOKEN_RULE_IDS,
+  SAAS_PROVIDER_REVOCATION_URLS,
+} from "@/lib/rules/saas-token-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

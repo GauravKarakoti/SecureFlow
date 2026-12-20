@@ -21,6 +21,7 @@ import { PATTERN_RULE_IDS } from "@/lib/rules/pattern-rules";
 import { PAYMENT_GATEWAY_RULE_IDS } from "@/lib/rules/payment-gateway-rules";
 import { PROTOTYPE_POLLUTION_RULE_IDS } from "@/lib/rules/prototype-pollution-rules";
 import { REDOS_RULE_IDS } from "@/lib/rules/redos-rules";
+import { SAAS_TOKEN_RULE_IDS } from "@/lib/rules/saas-token-rules";
 import { SENSITIVE_FILE_RULE_IDS } from "@/lib/rules/sensitive-file-rules";
 import { SSRF_RULE_IDS } from "@/lib/rules/ssrf-rules";
 import { UNICODE_RULE_IDS } from "@/lib/rules/unicode-rules";
@@ -55,6 +56,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
       ...Object.values(PAYMENT_GATEWAY_RULE_IDS),
       ...Object.values(PROTOTYPE_POLLUTION_RULE_IDS),
       ...Object.values(REDOS_RULE_IDS),
+      ...Object.values(SAAS_TOKEN_RULE_IDS),
       ...Object.values(SENSITIVE_FILE_RULE_IDS),
       ...Object.values(SSRF_RULE_IDS),
       ...Object.values(UNICODE_RULE_IDS),

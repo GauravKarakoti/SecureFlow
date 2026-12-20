@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
@@ -131,6 +132,7 @@ import {
   resolveSensitiveFileRuleOptions,
   resolveDependencyRuleOptions,
   resolveWorkflowRuleOptions,
+  resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
   resolveDataPlatformRuleOptions,
   resolveNotebookRuleOptions,
@@ -1455,6 +1457,34 @@ export async function processScanJob(
       }
   }
 
+  // Ensure deterministic business SaaS API token rules run (#2989)
+  const saasTokenOptions = resolveSaasTokenRuleOptions(repositoryGateConfig);
+  const saasTokenFindings = await runGuardedRule("saas-token-rules", () =>
+    runSaasTokenRules(safeRuleFiles, {
+      repositoryId,
+      enabled: saasTokenOptions.enabled,
+      disabledRules: saasTokenOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  for (const stf of saasTokenFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === stf.fileLocation && f.lineStart === stf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === stf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === stf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        stf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = stf;
+    } else {
+      allFindings.push(stf);
+    }
+  }
+  
   const mergeGuardedFindings = (incoming: typeof allFindings) => {
     for (const candidate of incoming) {
       const existingIndex = allFindings.findIndex(

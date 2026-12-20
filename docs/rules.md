@@ -55,6 +55,15 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CRYPTO_WEAK_RSA_KEY`](#seccryptoweakrsakey)                                    | CWE-326  | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_CRYPTO_WEAK_RSA_KEY"]` (or `weakCryptoRulesEnabled: false`)                |
 | [`SEC_DEFAULT_CREDENTIAL_PAIR`](#secdefaultcredentialpair)                           | CWE-798  | HIGH     | Docker Compose, YAML, JSON, Environment Configs, SQL Seeds                          | `disabledRules: ["SEC_DEFAULT_CREDENTIAL_PAIR"]` (or `defaultCredentialRulesEnabled: false`)     |
 | [`SEC_WEAK_DEFAULT_PASSWORD`](#secweakdefaultpassword)                               | CWE-798  | HIGH     | Docker Compose, YAML, JSON, CI Workflows, SQL Seeds                                 | `disabledRules: ["SEC_WEAK_DEFAULT_PASSWORD"]` (or `defaultCredentialRulesEnabled: false`)       |
+| [`SEC_SAAS_ATLASSIAN_TOKEN`](#secsaasatlassiantoken)                                 | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, YAML                            | `disabledRules: ["SEC_SAAS_ATLASSIAN_TOKEN"]` (or `saasTokenRulesEnabled: false`)                |
+| [`SEC_SAAS_AIRTABLE_PAT`](#secsaasairtablepat)                                       | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_AIRTABLE_PAT"]` (or `saasTokenRulesEnabled: false`)                   |
+| [`SEC_SAAS_HUBSPOT_TOKEN`](#secsaashubspottoken)                                     | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_HUBSPOT_TOKEN"]` (or `saasTokenRulesEnabled: false`)                  |
+| [`SEC_SAAS_SALESFORCE_SECRET`](#secsaassalesforcesecret)                             | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_SALESFORCE_SECRET"]` (or `saasTokenRulesEnabled: false`)              |
+| [`SEC_SAAS_AUTH0_SECRET`](#secsaasauth0secret)                                       | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_AUTH0_SECRET"]` (or `saasTokenRulesEnabled: false`)                   |
+| [`SEC_SAAS_OKTA_TOKEN`](#secsaasoktatoken)                                           | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_SAAS_OKTA_TOKEN"]` (or `saasTokenRulesEnabled: false`)                     |
+| [`SEC_SAAS_ZENDESK_TOKEN`](#secsaaszendesktoken)                                     | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_SAAS_ZENDESK_TOKEN"]` (or `saasTokenRulesEnabled: false`)                  |
+| [`SEC_SAAS_SHOPIFY_TOKEN`](#secsaasshopifytoken)                                     | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_SHOPIFY_TOKEN"]` (or `saasTokenRulesEnabled: false`)                  |
+| [`SEC_SAAS_NOTION_TOKEN`](#secsaasnotiontoken)                                       | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_NOTION_TOKEN"]` (or `saasTokenRulesEnabled: false`)                   |
 | [`SEC_PAY_RAZORPAY_SECRET`](#secpayrazorpaysecret)                                   | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_RAZORPAY_SECRET"]` (or `paymentGatewayRulesEnabled: false`)            |
 | [`SEC_PAY_PAYTM_SECRET`](#secpaypaytmsecret)                                         | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_PAYTM_SECRET"]` (or `paymentGatewayRulesEnabled: false`)               |
 | [`SEC_PAY_PAYPAL_SECRET`](#secpaypaypalsecret)                                       | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_PAY_PAYPAL_SECRET"]` (or `paymentGatewayRulesEnabled: false`)              |
@@ -3415,6 +3424,447 @@ ADYEN_API_KEY=${ADYEN_API_KEY}
 CASHFREE_APP_ID=CF123456789PUBLICAPPID
 CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
 CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_SAAS_ATLASSIAN_TOKEN
+
+**Atlassian API Token**
+
+Detects Atlassian API tokens (`ATATT...`, `ATLASSIAN_API_TOKEN`, `JIRA_API_TOKEN`) and links directly to Atlassian token revocation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, YAML
+- **Disable:** `disabledRules: ["SEC_SAAS_ATLASSIAN_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_AIRTABLE_PAT
+
+**Airtable Personal Access Token**
+
+Detects Airtable personal access tokens (`pat...`) and key-context secrets with Airtable revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_AIRTABLE_PAT"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_HUBSPOT_TOKEN
+
+**HubSpot Private App Token**
+
+Detects HubSpot private app tokens (`pat-na1-...`) and key-context assignments with HubSpot revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_HUBSPOT_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_SALESFORCE_SECRET
+
+**Salesforce Session Token or Client Secret**
+
+Detects Salesforce session tokens (`00D...!A...`) and Connected App client secrets with revocation guidance.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_SALESFORCE_SECRET"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_AUTH0_SECRET
+
+**Auth0 Client Secret**
+
+Detects Auth0 Application client secrets (`AUTH0_CLIENT_SECRET`, Auth0 `clientSecret`) while exempting public client IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_AUTH0_SECRET"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_OKTA_TOKEN
+
+**Okta API Token**
+
+Detects Okta `SSWS` API tokens and `OKTA_API_TOKEN` credentials with direct Okta revocation instructions.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Shell
+- **Disable:** `disabledRules: ["SEC_SAAS_OKTA_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_ZENDESK_TOKEN
+
+**Zendesk API or OAuth Token**
+
+Detects Zendesk `&lt;email&gt;/token:&lt;secret&gt;` Basic auth and API/OAuth token assignments with revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Shell
+- **Disable:** `disabledRules: ["SEC_SAAS_ZENDESK_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_SHOPIFY_TOKEN
+
+**Shopify Access Token or Shared Secret**
+
+Detects Shopify Admin/Custom/Private App tokens and shared secrets (`shpat_`, `shpca_`, `shppa_`, `shpss_`) with revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_SHOPIFY_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_NOTION_TOKEN
+
+**Notion Integration Token**
+
+Detects Notion integration tokens (`ntn_...`, `secret_...`, `NOTION_TOKEN`) with Notion integrations revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_NOTION_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
 ```
 
 ### SEC_SENSITIVE_FILE_NAME

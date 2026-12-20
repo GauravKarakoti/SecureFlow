@@ -20,6 +20,7 @@ import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
+import { runSaasTokenRules } from "./saas-token-rules";
 import { runSensitiveFileRules } from "./sensitive-file-rules";
 import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
@@ -224,6 +225,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "deterministic-precheck",
       filenames: ["src/secrets.ts"],
       run: (files) => runDeterministicPrecheck(files),
+    },
+    {
+      name: "saas-token-rules",
+      filenames: [".env.production", "src/integrations/crm.ts"],
+      run: (files) => runSaasTokenRules(files),
     },
     {
       name: "payment-gateway-rules",

@@ -15,6 +15,7 @@ import { PATTERN_RULES, PATTERN_RULE_IDS } from "./pattern-rules";
 import { PAYMENT_GATEWAY_RULE_IDS } from "./payment-gateway-rules";
 import { PROTOTYPE_POLLUTION_RULE_IDS } from "./prototype-pollution-rules";
 import { REDOS_RULE_IDS } from "./redos-rules";
+import { SAAS_TOKEN_RULE_IDS } from "./saas-token-rules";
 import { SENSITIVE_FILE_RULE_IDS } from "./sensitive-file-rules";
 import { SSRF_RULE_IDS } from "./ssrf-rules";
 import { UNICODE_RULE_IDS } from "./unicode-rules";
@@ -563,6 +564,186 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       fixturePath: "src/lib/rules/default-credential-rules.test.ts",
       language: "ts",
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
+    },
+  },
+    {
+    id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
+    name: "Atlassian API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "YAML"],
+    description:
+      "Detects Atlassian API tokens (`ATATT...`, `ATLASSIAN_API_TOKEN`, `JIRA_API_TOKEN`) and links directly to Atlassian token revocation.",
+    disableKey: `disabledRules: ["${SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN}"]`,
+    familyFlag: "saasTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SAAS_TOKEN_RULE_IDS.AIRTABLE_PAT,
+    name: "Airtable Personal Access Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Airtable personal access tokens (`pat...`) and key-context secrets with Airtable revocation link.",
+    disableKey: `disabledRules: ["${SAAS_TOKEN_RULE_IDS.AIRTABLE_PAT}"]`,
+    familyFlag: "saasTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SAAS_TOKEN_RULE_IDS.HUBSPOT_TOKEN,
+    name: "HubSpot Private App Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects HubSpot private app tokens (`pat-na1-...`) and key-context assignments with HubSpot revocation link.",
+    disableKey: `disabledRules: ["${SAAS_TOKEN_RULE_IDS.HUBSPOT_TOKEN}"]`,
+    familyFlag: "saasTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SAAS_TOKEN_RULE_IDS.SALESFORCE_SECRET,
+    name: "Salesforce Session Token or Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Salesforce session tokens (`00D...!A...`) and Connected App client secrets with revocation guidance.",
+    disableKey: `disabledRules: ["${SAAS_TOKEN_RULE_IDS.SALESFORCE_SECRET}"]`,
+    familyFlag: "saasTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SAAS_TOKEN_RULE_IDS.AUTH0_SECRET,
+    name: "Auth0 Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Auth0 Application client secrets (`AUTH0_CLIENT_SECRET`, Auth0 `clientSecret`) while exempting public client IDs.",
+    disableKey: `disabledRules: ["${SAAS_TOKEN_RULE_IDS.AUTH0_SECRET}"]`,
+    familyFlag: "saasTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SAAS_TOKEN_RULE_IDS.OKTA_TOKEN,
+    name: "Okta API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Shell"],
+    description:
+      "Detects Okta `SSWS` API tokens and `OKTA_API_TOKEN` credentials with direct Okta revocation instructions.",
+    disableKey: `disabledRules: ["${SAAS_TOKEN_RULE_IDS.OKTA_TOKEN}"]`,
+    familyFlag: "saasTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SAAS_TOKEN_RULE_IDS.ZENDESK_TOKEN,
+    name: "Zendesk API or OAuth Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Shell"],
+    description:
+      "Detects Zendesk `<email>/token:<secret>` Basic auth and API/OAuth token assignments with revocation link.",
+    disableKey: `disabledRules: ["${SAAS_TOKEN_RULE_IDS.ZENDESK_TOKEN}"]`,
+    familyFlag: "saasTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SAAS_TOKEN_RULE_IDS.SHOPIFY_TOKEN,
+    name: "Shopify Access Token or Shared Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Shopify Admin/Custom/Private App tokens and shared secrets (`shpat_`, `shpca_`, `shppa_`, `shpss_`) with revocation link.",
+    disableKey: `disabledRules: ["${SAAS_TOKEN_RULE_IDS.SHOPIFY_TOKEN}"]`,
+    familyFlag: "saasTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SAAS_TOKEN_RULE_IDS.NOTION_TOKEN,
+    name: "Notion Integration Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Notion integration tokens (`ntn_...`, `secret_...`, `NOTION_TOKEN`) with Notion integrations revocation link.",
+    disableKey: `disabledRules: ["${SAAS_TOKEN_RULE_IDS.NOTION_TOKEN}"]`,
+    familyFlag: "saasTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
     },
   },
   {

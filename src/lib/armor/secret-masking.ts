@@ -165,6 +165,21 @@ const RULES: readonly MaskRule[] = [
   { id: "sendgrid", pattern: /SG\.[A-Za-z0-9\-_]{16,}\.[A-Za-z0-9\-_]{16,}/g },
   { id: "npm-token", pattern: /npm_[A-Za-z0-9]{36}/g },
   { id: "twilio", pattern: /(?:AC|SK)[a-f0-9]{32}/g },
+  { id: "atlassian-api-token", pattern: /\bATATT[A-Za-z0-9_-]{24,}\b/g },
+  { id: "airtable-pat", pattern: /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{32,64}\b/gi },
+  {
+    id: "hubspot-private-app-token",
+    pattern:
+      /\bpat-(?:na\d|eu\d|ap\d)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+  },
+  { id: "salesforce-session-id", pattern: /\b00D[A-Za-z0-9]{12,15}![A-Za-z0-9._]{24,}\b/g },
+  { id: "shopify-token", pattern: /\bshp(?:at|ca|pa|ss)_[a-f0-9]{32,}\b/gi },
+  { id: "notion-token", pattern: /\b(?:ntn_[A-Za-z0-9]{32,}|secret_[A-Za-z0-9]{36,})\b/g },
+  {
+    id: "zendesk-email-token",
+    pattern: /(\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,128}\/token:)([A-Za-z0-9]{20,})/g,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
   { id: "square-oauth-secret", pattern: /(?:sandbox-)?sq0cs[bp]-[A-Za-z0-9_-]{20,}/g },
   { id: "square-access-token", pattern: /\bEAAA[A-Za-z0-9_-]{40,}\b/g },
   { id: "cashfree-secret-key", pattern: /\bcfsk_ma_(?:prod|test)_[A-Za-z0-9_-]{16,}\b/g },
@@ -270,6 +285,16 @@ const RULES: readonly MaskRule[] = [
   {
     id: "auth-header-basic",
     pattern: /((?:Authorization|Proxy-Authorization)\s*:\s*Basic\s+)([a-zA-Z0-9+/=]{16,})/gi,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "auth-header-okta-ssws",
+    pattern: /(\b(?:Authorization\s*:\s*)?SSWS\s+)([A-Za-z0-9_-]{24,})/gi,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "shopify-access-token-header",
+    pattern: /(\bX-Shopify-Access-Token\s*:\s*)(?!\[REDACTED)([^\s"'\r\n;,]{12,})/gi,
     replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
   },
   {
