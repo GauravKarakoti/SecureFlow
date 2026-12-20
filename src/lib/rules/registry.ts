@@ -3,6 +3,7 @@ import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { FRAMEWORK_PRESET_IDS, runPresetSecurityRules } from "@/lib/policies/presets";
 import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
+import { runDataPlatformRules } from "./data-platform-rules";
 import { runDefaultCredentialRules } from "./default-credential-rules";
 import { runDependencySecurityRules } from "./dependency-rules";
 import { runErrorStackDebugRules } from "./error-stack-debug-rules";
@@ -91,6 +92,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "cors-cookie-rules.ts",
     run: (files, ctx) =>
       runCorsCookieSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "data-platform-rules",
+    name: "Data Platform & Analytics Credential Rules",
+    moduleFile: "data-platform-rules.ts",
+    run: (files, ctx) =>
+      runDataPlatformRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

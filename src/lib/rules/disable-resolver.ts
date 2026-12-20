@@ -40,6 +40,7 @@ export type RuleFamilyKey =
   | "sensitiveFile"
   | "dependency"
   | "workflow"
+  | "dataPlatforms"
   | "registryTokens"
   | "aiPlatformKeys"
   | "monitoringKeys"
@@ -308,6 +309,28 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_UNPINNED_ACTION",
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
+    ],
+  },
+  dataPlatforms: {
+    family: "dataPlatforms",
+    canonicalKey: "dataPlatforms",
+    keyAliases: ["dataPlatforms", "dataPlatform", "dataPlatformRules"],
+    topLevelFlag: "dataPlatformRulesEnabled",
+    disableAliases: [
+      "data-platforms",
+      "data-platform",
+      "dataPlatforms",
+      "dataPlatform",
+      "dataPlatformRules",
+    ],
+    ruleIds: [
+      "SEC_DATA_DATABRICKS_TOKEN",
+      "SEC_DATA_SNOWFLAKE_CREDENTIALS",
+      "SEC_DATA_ELASTICSEARCH_KEY",
+      "SEC_DATA_KAFKA_SASL_CREDENTIALS",
+      "SEC_DATA_MONGODB_ATLAS_KEY",
+      "SEC_DATA_PLANETSCALE_TOKEN",
+      "SEC_DATA_SUPABASE_SERVICE_ROLE_JWT",
     ],
   },
   registryTokens: {

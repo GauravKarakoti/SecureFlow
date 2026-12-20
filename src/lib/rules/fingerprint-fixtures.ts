@@ -5,6 +5,7 @@ import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { FRAMEWORK_PRESET_IDS, runPresetSecurityRules } from "@/lib/policies/presets";
 import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
+import { runDataPlatformRules } from "./data-platform-rules";
 import { runDefaultCredentialRules } from "./default-credential-rules";
 import { runDependencySecurityRules } from "./dependency-rules";
 import { runErrorStackDebugRules } from "./error-stack-debug-rules";
@@ -326,6 +327,17 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: `src/fixtures/${filename}`,
       content,
       run: (files) => runGrpcSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("data-platforms.")) {
+    return {
+      id: filename,
+      ruleId: "data-platform-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: ".env.production",
+      content,
+      run: (files) => runDataPlatformRules(files, { repositoryId: repoId }),
     };
   }
 

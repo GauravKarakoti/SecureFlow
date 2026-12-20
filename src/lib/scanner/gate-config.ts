@@ -479,6 +479,8 @@ export interface GateConfig {
   submoduleAllowedHosts?: string[];
   /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
   ansibleServerlessRulesEnabled?: boolean;
+  /** Toggle deterministic data platform & analytics credential rules (#2991). Default true. */
+  dataPlatformRulesEnabled?: boolean;
   /** Toggle deterministic gRPC transport & auth rules (#3000). Default true. */
   grpcRulesEnabled?: boolean;
   /** Allowlisted gRPC target host/port patterns (#3000). */
@@ -661,6 +663,13 @@ export interface RulesConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  dataPlatforms?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   registryTokens?:
     | boolean
@@ -867,6 +876,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  dataPlatforms?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   registryTokens?:
     | boolean
@@ -1839,6 +1855,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const dataPlatformRulesEnabled = ruleDisable.familyEnabled.dataPlatforms;
   const registryTokenRulesEnabled = ruleDisable.familyEnabled.registryTokens;
   const aiPlatformKeyRulesEnabled = ruleDisable.familyEnabled.aiPlatformKeys;
   const monitoringKeyRulesEnabled = ruleDisable.familyEnabled.monitoringKeys;
@@ -2478,6 +2495,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(dataPlatformRulesEnabled !== undefined ? { dataPlatformRulesEnabled } : {}),
     ...(registryTokenRulesEnabled !== undefined ? { registryTokenRulesEnabled } : {}),
     ...(aiPlatformKeyRulesEnabled !== undefined ? { aiPlatformKeyRulesEnabled } : {}),
     ...(monitoringKeyRulesEnabled !== undefined ? { monitoringKeyRulesEnabled } : {}),
@@ -2859,6 +2877,19 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic data platform & analytics credential rules (#2991).
+ */
+export function resolveDataPlatformRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "dataPlatforms",
+  );
 }
 
 /**

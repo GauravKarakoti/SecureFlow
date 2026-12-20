@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
 import { runMonitoringAdminKeyRules } from "@/lib/rules/monitoring-key-rules";
@@ -854,6 +855,14 @@ export class ArmorIQScanner {
         {
           ruleName: "frontend-rules",
           run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "data-platform-rules",
+          run: () =>
+            runDataPlatformRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
         },
         {
           ruleName: "registry-token-rules",
@@ -1826,6 +1835,12 @@ export {
   runMonitoringAdminKeyRules,
   MONITORING_KEY_RULE_IDS,
 } from "@/lib/rules/monitoring-key-rules";
+export {
+  runDataPlatformRules,
+  DATA_PLATFORM_RULE_IDS,
+  isSupabaseAnonJwt,
+  isSupabaseServiceRoleJwt,
+} from "@/lib/rules/data-platform-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

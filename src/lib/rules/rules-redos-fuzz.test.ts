@@ -4,6 +4,7 @@ import type { FileChange } from "@/lib/armor/scanner";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { detectSecretsInPatch } from "@/lib/armor/secret-detector";
 import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
+import { runDataPlatformRules } from "./data-platform-rules";
 import { runDefaultCredentialRules } from "./default-credential-rules";
 import { extractChangedManifestDependencies } from "./dependency-cve-rules";
 import { runDependencySecurityRules } from "./dependency-rules";
@@ -222,6 +223,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "deterministic-precheck",
       filenames: ["src/secrets.ts"],
       run: (files) => runDeterministicPrecheck(files),
+    },
+    {
+      name: "data-platform-rules",
+      filenames: [".env.production", "src/db.ts", "config/kafka.properties"],
+      run: (files) => runDataPlatformRules(files),
     },
   ];
 
