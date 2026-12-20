@@ -202,10 +202,11 @@ function isImportLine(line: string): boolean {
   );
 }
 
-/** Check if argument is a safe constant literal or safe path template */
 function isConstantOrSafeLiteral(arg: string, stackLang: FrameworkStackLanguage): boolean {
   const trimmed = arg.trim();
   if (!trimmed) return false;
+
+  const isPython = stackLang === "python";
 
   // Simple string literal: "/home", 'https://trusted.corp.com', etc.
   if (
@@ -228,7 +229,7 @@ function isConstantOrSafeLiteral(arg: string, stackLang: FrameworkStackLanguage)
       return true;
     }
   }
-  
+
   if (stackLang === "js" && trimmed.startsWith("`")) {
     if (/^`\/[a-zA-Z0-9_\-\/]+(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/]*)*`$/.test(trimmed)) {
       return true;
@@ -246,7 +247,7 @@ function isConstantOrSafeLiteral(arg: string, stackLang: FrameworkStackLanguage)
       return true;
     }
   }
-  
+
   if (stackLang === "python" && (trimmed.startsWith('f"') || trimmed.startsWith("f'"))) {
     if (/^f["']\/[a-zA-Z0-9_\-\/]+(?:\{[^}]+\}[a-zA-Z0-9_\-\/]*)*["']$/.test(trimmed)) {
       return true;

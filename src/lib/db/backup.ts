@@ -6,6 +6,11 @@ import { Client } from "pg";
 import { scrubCredentials } from "@/lib/redaction";
 import { resolveConnectionString } from "@/lib/db/pool-config";
 import { logger as appLogger } from "@/lib/logger";
+import {
+  verifyBackupManifestIntegrity,
+  type BackupManifest,
+  type BackupManifestVerificationResult,
+} from "@/lib/db/backup-pool-guard";
 
 const execFileAsync = promisify(execFile);
 
@@ -555,4 +560,15 @@ export async function verifyDatabaseBackup(
     }
     await maintenanceClient.end().catch(() => {});
   }
+}
+
+/**
+ * Verifies backup manifest SHA-256 chunk checksums and schema compatibility
+ * before invoking a database restore.
+ */
+export function verifyRestoreManifestPrecheck(
+  manifest: BackupManifest,
+  options?: { expectedSchemaVersion?: string },
+): BackupManifestVerificationResult {
+  return verifyBackupManifestIntegrity(manifest, options);
 }

@@ -516,13 +516,15 @@ Content-Type: application/json
 
 **Responses**:
 
-- `200 OK { "status": "queued" }` — Merge Request Hook enqueued for security scanning
-- `200 OK { "status": "received" }` — Push or Pipeline Hook acknowledged
-- `200 OK { "status": "ignored" }` — Untracked event safely acknowledged
-- `400 Bad Request` — Missing `X-Gitlab-Event` header or malformed JSON
+- `200 OK { "status": "queued" }` — Normalized Merge Request Hook deduplicated, persisted as a `ScanJob`, and enqueued for background processing
+- `200 OK { "status": "duplicate" }` — Replay of an already-seen delivery (`X-Gitlab-Event-UUID` or payload hash) safely skipped
+- `200 OK { "status": "received" }` — Push, Pipeline, or MR closure/merge event acknowledged
+- `200 OK { "status": "ignored" }` — Untracked event or non-scannable MR action safely acknowledged
+- `400 Bad Request` — Missing `X-Gitlab-Event` header, malformed JSON, or incomplete Merge Request metadata
 - `401 Unauthorized` — Missing or invalid `X-Gitlab-Token`
 - `413 Payload Too Large` — Payload exceeds byte limit
 - `500 Internal Server Error` — `GITLAB_WEBHOOK_TOKEN` not configured
+- `503 Service Unavailable` — Queue and DLQ dispatch failed; safe for sender retry
 
 #### `POST /api/webhooks/bitbucket`
 
@@ -545,13 +547,15 @@ Content-Type: application/json
 
 **Responses**:
 
-- `200 OK { "status": "queued" }` — Pull request event enqueued for scan
+- `200 OK { "status": "queued" }` — Normalized Pull Request event deduplicated (`X-Request-UUID`), persisted as a `ScanJob`, and enqueued for background processing
+- `200 OK { "status": "duplicate" }` — Replay of an already-seen delivery (`X-Request-UUID` or payload hash) safely skipped
 - `200 OK { "status": "received" }` — Push or closure event acknowledged
 - `200 OK { "status": "ignored" }` — Untracked event acknowledged
-- `400 Bad Request` — Missing `X-Event-Key` or malformed JSON
+- `400 Bad Request` — Missing `X-Event-Key`, malformed JSON, or incomplete Pull Request metadata
 - `401 Unauthorized` — Missing or invalid HMAC signature
 - `413 Payload Too Large` — Payload exceeds byte limit
 - `500 Internal Server Error` — `BITBUCKET_WEBHOOK_SECRET` not configured
+- `503 Service Unavailable` — Queue and DLQ dispatch failed; safe for sender retry
 
 ---
 

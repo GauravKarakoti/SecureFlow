@@ -19,13 +19,21 @@ import { readBoundedRequestBody } from "@/lib/request-body";
 import { resolveMaxWebhookBodyBytes } from "@/lib/security/webhookGuard";
 import { normalizeGitLabPrEvent } from "@/lib/webhooks/scm-pr-normalizer";
 import {
+  dispatchScmPrWebhook,
+  resolveScmDeliveryId,
+  safeRecordScmDelivery,
+} from "@/lib/webhooks/scm-webhook-dispatch";
+import { WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import {
   parseGitLabToken,
   parseGitLabEvent,
+  parseGitLabEventUuid,
   verifyGitLabToken,
   isTrackedGitLabEvent,
   safeGitLabEventLabel,
   GITLAB_TOKEN_HEADER,
   GITLAB_EVENT_HEADER,
+  GITLAB_EVENT_UUID_HEADER,
   GITLAB_MAX_PAYLOAD_BYTES,
 } from "@/lib/webhooks/gitlab-verification";
 
@@ -90,16 +98,27 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
 
   const safeEvent = safeGitLabEventLabel(event);
   const isTracked = isTrackedGitLabEvent(event);
+  const eventUuid = parseGitLabEventUuid(req.headers.get(GITLAB_EVENT_UUID_HEADER));
+  const projectSlug =
+    String((payload.project as Record<string, unknown>)?.path_with_namespace ?? "").trim() || null;
 
   logger.info("GitLab webhook received", {
     event: safeEvent,
     tracked: isTracked,
+    uuid: eventUuid ?? "unknown",
     projectId: String(
       payload.project_id ?? (payload.project as Record<string, unknown>)?.id ?? "unknown",
     ),
   });
 
   if (!isTracked) {
+    await safeRecordScmDelivery({
+      deliveryId: resolveScmDeliveryId("gitlab", safeEvent, eventUuid, body),
+      eventType: safeEvent,
+      repository: projectSlug,
+      outcome: "ignored",
+      reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_EVENT,
+    });
     return NextResponse.json(
       { status: "ignored", message: `Event '${safeEvent}' is not tracked` },
       { status: 200 },
@@ -109,18 +128,101 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
   // 7. Route tracked events
   switch (event) {
     case "Merge Request Hook": {
-      const action = String((payload.object_attributes as Record<string, unknown>)?.action ?? "");
+      const action = String((payload.object_attributes as Record<string, unknown>)?.action ?? "")
+        .trim()
+        .toLowerCase();
+
+      if (action === "close" || action === "closed" || action === "merge" || action === "merged") {
+        const deliveryId = resolveScmDeliveryId("gitlab", event, eventUuid, body);
+        logger.info("GitLab MR closed/merged event", {
+          action,
+          repositorySlug: projectSlug ?? undefined,
+        });
+        await safeRecordScmDelivery({
+          deliveryId,
+          eventType: event,
+          action,
+          repository: projectSlug,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.METADATA_ONLY,
+        });
+        return NextResponse.json(
+          {
+            status: "received",
+            message: "Merge request closure event acknowledged",
+            deliveryId,
+          },
+          { status: 200 },
+        );
+      }
+
+      if (
+        action &&
+        action !== "open" &&
+        action !== "opened" &&
+        action !== "update" &&
+        action !== "synchronize" &&
+        action !== "reopen" &&
+        action !== "reopened"
+      ) {
+        const deliveryId = resolveScmDeliveryId("gitlab", event, eventUuid, body);
+        logger.info("GitLab MR action not scanned", {
+          action: "untracked",
+          repositorySlug: projectSlug ?? undefined,
+        });
+        await safeRecordScmDelivery({
+          deliveryId,
+          eventType: event,
+          action: "untracked",
+          repository: projectSlug,
+          outcome: "ignored",
+          reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
+        });
+        return NextResponse.json(
+          {
+            status: "ignored",
+            message: "Merge request action is not scanned",
+            deliveryId,
+          },
+          { status: 200 },
+        );
+      }
+
       const normalized = normalizeGitLabPrEvent(payload);
+      if (!normalized) {
+        const deliveryId = resolveScmDeliveryId("gitlab", event, eventUuid, body);
+        await safeRecordScmDelivery({
+          deliveryId,
+          eventType: event,
+          action: action || null,
+          repository: projectSlug,
+          outcome: "rejected",
+          reasonCode: WEBHOOK_REASON_CODES.INVALID_PAYLOAD,
+          error:
+            "Invalid GitLab merge request payload: missing project, merge request IID, or head commit SHA.",
+        });
+        throw new AppError(
+          "Invalid GitLab merge request payload: missing project, merge request IID, or head commit SHA.",
+          400,
+        );
+      }
+
       logger.info("GitLab MR event", {
         action,
-        repositorySlug: normalized?.repositorySlug,
-        prNumber: normalized?.prNumber,
-        headSha: normalized?.headSha,
+        repositorySlug: normalized.repositorySlug,
+        prNumber: normalized.prNumber,
+        headSha: normalized.headSha,
       });
-      return NextResponse.json(
-        { status: "queued", message: "Merge request event accepted for processing" },
-        { status: 200 },
-      );
+      return dispatchScmPrWebhook({
+        provider: "gitlab",
+        rawEvent: event,
+        normalized,
+        rawPayload: payload,
+        rawBody: body,
+        explicitDeliveryUuid: eventUuid,
+        queuedMessage: "Merge request event accepted for processing",
+        logger,
+      });
     }
     case "Push Hook": {
       const ref = payload.ref as string | undefined;

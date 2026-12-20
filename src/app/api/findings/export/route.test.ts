@@ -375,4 +375,38 @@ describe("GET /api/findings/export", () => {
     expect(csv).toContain(",'@IMPORTXML('https://evil.test'),");
     expect(csv).toContain(",'-1+1,");
   });
+
+  it("masks secret literals in exported codeSnippet and remediation the same way as the UI", async () => {
+    const rawGithubPat = ["ghp", "1234567890abcdefghijklmnopqrstuvwxyz"].join("_");
+    const rawApiSecret = "ProdSecret9988776655AaBbCcDdEeFf";
+
+    serve([
+      finding(1, {
+        title: `Leaked token ${rawGithubPat}`,
+        codeSnippet: `+export const GH_TOKEN = "${rawGithubPat}";`,
+        remediation: `Rotate exposed credential (SECRET_KEY=${rawApiSecret}) immediately.`,
+      }),
+      finding(2, {
+        codeSnippet: '=HYPERLINK("https://evil.test")',
+      }),
+      finding(3, {
+        codeSnippet: "@user.secret_call()",
+      }),
+      finding(4, {
+        codeSnippet: "- removed line",
+      }),
+    ]);
+
+    const res = await GET(request("?severity=HIGH&sort=oldest"));
+    const csv = withoutBom(await collectCsvStream(res.body!));
+
+    expect(csv).not.toContain(rawGithubPat);
+    expect(csv).not.toContain(rawApiSecret);
+    expect(csv).toContain("[REDACTED_BY_THE_PROFESSOR]");
+    // Code snippets starting with +, =, @, - must still be formula-escaped after masking
+    expect(csv).toContain("'+export const GH_TOKEN = ");
+    expect(csv).toContain("'=HYPERLINK(");
+    expect(csv).toContain("'@user.secret_call()");
+    expect(csv).toContain("'- removed line");
+  });
 });

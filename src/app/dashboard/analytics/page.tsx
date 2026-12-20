@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getAnalyticsPayload } from "@/lib/analytics/scan-history";
 import { parseAnalyticsRange } from "@/lib/analytics/range";
 import { fetchRuleDismissalAnalytics } from "@/lib/analytics/rule-dismissal";
+import { fetchSecretInventoryAnalytics } from "@/lib/analytics/secret-inventory";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +37,15 @@ export default async function AnalyticsPage({
   const fromParam = Array.isArray(params.from) ? params.from[0] : params.from;
   const toParam = Array.isArray(params.to) ? params.to[0] : params.to;
 
-  const [payload, ruleDismissals] = await Promise.all([
+  const [payload, ruleDismissals, secretInventory] = await Promise.all([
     getAnalyticsPayload(userId, rangeDays),
     fetchRuleDismissalAnalytics(userId, {
+      days: rangeDays,
+      repositoryId: rawRepo,
+      from: fromParam,
+      to: toParam,
+    }),
+    fetchSecretInventoryAnalytics(userId, {
       days: rangeDays,
       repositoryId: rawRepo,
       from: fromParam,
@@ -57,6 +64,7 @@ export default async function AnalyticsPage({
       summary={payload.summary}
       hotspots={payload.hotspots}
       ruleDismissals={ruleDismissals}
+      secretInventory={secretInventory}
     />
   );
 }
