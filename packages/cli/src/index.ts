@@ -110,7 +110,9 @@ import { runWatchMode } from "./watch.js";
 import { handleExplainCommand } from "./explain.js";
 import { handleRemediateCommand } from "./remediate.js";
 import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
+import { collectSecretFilePaths, formatCliHistoryRewriteGuidance } from "./history-rewrite.js";
 import { handleCompletionCommand } from "./completion.js";
+import { handleRulesCommand } from "./rules.js";
 import { writeGithubStepSummary } from "./lib/github-summary.js";
 
 const cliOutput = createCliOutput();
@@ -192,6 +194,7 @@ Usage:
   secureflow doctor [options]
   secureflow mcp [options]
   secureflow sbom <file> [options]
+  secureflow rules list [--json]
   secureflow explain <rule-id> [options]
   secureflow explain --list
   secureflow explain --web3 [options]
@@ -208,6 +211,7 @@ Commands:
   doctor                 Diagnose environment variables, DB/Redis connectivity, migrations, LLM keys, and GitHub App setup
   mcp                    Start the SecureFlow Threat Intelligence Model Context Protocol (MCP) server over stdio
   sbom <file>            Scan software bill of materials (manifests: package.json, requirements.txt, etc.)
+  rules list [--json]    List deterministic rules with CWE, severity, languages, and disable keys (#2908)
   explain <rule-id>      Show description, severity, fix examples, and docs for a rule (#2142)
   explain --list         List all available built-in rule IDs and severities (#2142)
   explain --web3         Generate AI security analysis and remediation for Web3 / Smart Contract findings
@@ -379,6 +383,16 @@ async function runAiScanIfAvailable(
 }
 
 async function main(): Promise<number> {
+  if (process.argv[2] === "rules") {
+    const result = handleRulesCommand(process.argv.slice(2));
+    if (result.exitCode !== 0) {
+      console.error(result.output);
+    } else {
+      console.log(result.output);
+    }
+    return result.exitCode;
+  }
+
   const firstArg = process.argv[2];
   if (firstArg === "--version" || firstArg === "-V") {
     console.log(resolveCliVersion());
@@ -1466,7 +1480,7 @@ Description:
     : shouldFailScan(violationCount, allAiFindings, activeThreshold);
   const blockingAi = blockingAiFindings(allAiFindings, activeThreshold);
 
-    if (format === "text") {
+  if (format === "text") {
     const counts = allLocalViolations.some((v) => v.custom)
       ? countFindingsBySeverity(normalizedViolations, allAiFindings)
       : countFindingsBySeverity(violationCount, allAiFindings);
@@ -1497,13 +1511,18 @@ Description:
     if (totalRejected > 0) {
       console.warn(`⚠️  ${totalRejected} inline suppression comment(s) rejected or expired.`);
     }
+
+    const secretPaths = collectSecretFilePaths(filteredResults, filteredAiFindings);
+    if (secretPaths.length > 0) {
+      cliOutput.warn(formatCliHistoryRewriteGuidance(secretPaths));
+    }
   }
 
   writeGithubStepSummary(filteredResults, filteredAiFindings, {
     failed: shouldFail,
     dryRun: DRY_RUN,
   });
-  
+
   if (voiceEnabled && !cliOutput.isQuiet) {
     const summaryText = generateVoiceSummaryText(violationCount, allAiFindings, !shouldFail);
     await playVoiceDebrief(summaryText, {

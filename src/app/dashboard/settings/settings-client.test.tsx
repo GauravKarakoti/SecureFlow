@@ -430,6 +430,7 @@ describe("SettingsClient component (#1333)", () => {
     });
 
     const skipLabelToggle = screen.getByLabelText("Skip labeled pull requests for acme/skip-repo");
+    await waitFor(() => expect(skipLabelToggle).not.toBeDisabled());
     fireEvent.click(skipLabelToggle);
 
     await waitFor(() => {

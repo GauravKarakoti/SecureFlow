@@ -67,10 +67,10 @@ jobs:
 
       - name: Verify SARIF 2.1.0 Schema Compliance & Limits
         run: npm run verify:sarif
-        
+
       - name: Enforce Safe Rule Regexes (ReDoS Linter)
         run: npm run lint:regex
-        
+
       - name: Verify Node.js Version Consistency
         run: npm run verify:node-versions
 
@@ -95,7 +95,7 @@ jobs:
       # Enforces production dependency license allowlist and exception policy (#2913).
       - name: Check Production Dependency Licenses
         run: npm run check:licenses
-        
+
       # Fails when docs/rules.md is out of date with the deterministic rule catalog (#2916).
       - name: Verify Generated Rules Documentation
         run: npm run verify:rules-docs
@@ -190,7 +190,7 @@ jobs:
       - name: Test CLI with Coverage
         run: npm run test:coverage
         working-directory: packages/cli
-        
+
       - name: Capture CLI coverage summary output
         id: cli-coverage-output
         if: always()
@@ -237,6 +237,41 @@ jobs:
 
       - name: Verify VS Code extension bundle exists
         run: test -f vscode-extension/dist/extension.js
+
+  jetbrains-plugin:
+    name: JetBrains Plugin Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "8.14"
+
+      - name: Test, verify, and build JetBrains plugin
+        working-directory: jetbrains-plugin
+        run: gradle test verifyPluginConfiguration buildPlugin --no-daemon
+
+      - name: Verify JetBrains plugin ZIP archive exists
+        run: ls -la jetbrains-plugin/build/distributions/secureflow-jetbrains-*.zip
+
+      - name: Upload JetBrains plugin distribution
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jetbrains-plugin-dist
+          path: jetbrains-plugin/build/distributions/secureflow-jetbrains-*.zip
+          retention-days: 14
 
   test:
     name: Unit Tests
@@ -582,7 +617,7 @@ jobs:
 
       - name: Create Release Pull Request or Publish
         id: changesets
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           publish: npx changeset publish
         env:

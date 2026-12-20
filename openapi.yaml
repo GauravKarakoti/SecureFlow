@@ -1206,6 +1206,145 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/repositories/groups:
+    get:
+      summary: List repository groups with aggregated risk totals and trends
+      description: |
+        Lists repository groups owned by the current user along with group-level open finding
+        totals, severity breakdowns, and period-over-period trends computed from member
+        repositories.
+      operationId: listRepositoryGroups
+      tags:
+        - Repositories
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: Repository groups and available repositories
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          description: Unauthorized
+    post:
+      summary: Create a repository group
+      description: |
+        Creates a named repository group with optional member repositories and records an
+        audit log entry. Requires admin or owner permissions.
+      operationId: createRepositoryGroup
+      tags:
+        - Repositories
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                color:
+                  type: string
+                repositoryIds:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "201":
+          description: Created repository group
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+
+  /api/repositories/groups/{id}:
+    patch:
+      summary: Update repository group metadata or memberships
+      description: |
+        Updates a repository group's name, description, color, or assigned repositories and
+        records changes in the audit log. Requires admin or owner permissions.
+      operationId: updateRepositoryGroup
+      tags:
+        - Repositories
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                color:
+                  type: string
+                repositoryIds:
+                  type: array
+                  items:
+                    type: string
+                addRepositoryIds:
+                  type: array
+                  items:
+                    type: string
+                removeRepositoryIds:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Updated repository group
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "404":
+          description: Group not found
+    delete:
+      summary: Delete a repository group
+      description: |
+        Deletes a repository group and records the deletion in the audit log. Requires admin
+        or owner permissions.
+      operationId: deleteRepositoryGroup
+      tags:
+        - Repositories
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted repository group
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "404":
+          description: Group not found
+
   /api/repositories/sync:
     post:
       summary: Sync GitHub repositories
@@ -3351,6 +3490,79 @@ paths:
         "404":
           description: Repository not found or not owned by user
 
+  /api/analytics/secrets:
+    get:
+      summary: Retrieve secret inventory analytics by credential type and provider
+      description: |
+        Aggregates secret findings by canonical credential type and provider across
+        repositories and time windows, including period-over-period trends, most affected
+        repositories, value-free drill-down findings, and CSV export. Never returns
+        secret values.
+      operationId: getSecretInventoryAnalytics
+      tags:
+        - Policies
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: repositoryId
+          schema:
+            type: string
+          description: Optional repository ID owned by the current user (or "all")
+        - in: query
+          name: provider
+          schema:
+            type: string
+          description: Optional provider filter (e.g. AWS, GitHub, Stripe) or "all"
+        - in: query
+          name: secretType
+          schema:
+            type: string
+          description: Optional canonical secret type filter
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+          description: Response format (JSON analytics payload or sanitized CSV export)
+        - in: query
+          name: days
+          schema:
+            type: integer
+            enum: [7, 30, 90]
+            default: 30
+          description: Rolling evaluation window in days when from/to are not specified
+        - in: query
+          name: from
+          schema:
+            type: string
+            format: date
+          description: Inclusive UTC start date (YYYY-MM-DD)
+        - in: query
+          name: to
+          schema:
+            type: string
+            format: date
+          description: Inclusive UTC end date (YYYY-MM-DD)
+      responses:
+        "200":
+          description: Secret inventory metrics or sanitized CSV export
+          content:
+            application/json:
+              schema:
+                type: object
+            text/csv:
+              schema:
+                type: string
+        "400":
+          description: Invalid filter parameters
+        "401":
+          description: Unauthorized
+        "404":
+          description: Repository not found or not owned by user
+
   /api/policies/effectiveness:
     get:
       summary: Retrieve policy effectiveness metrics
@@ -3841,6 +4053,154 @@ paths:
           description: Too many requests
         "500":
           description: Setup diagnostics check failed unexpectedly
+
+  /api/settings/dismissal-policy:
+    get:
+      summary: Get dismissal approval policy
+      description: Returns the current dismissal approval policy configuration and eligible designated approver candidates.
+      operationId: getDismissalApprovalPolicy
+      tags:
+        - Policies
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: Dismissal approval policy and approver candidates retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+    put:
+      summary: Update dismissal approval policy
+      description: Updates the dismissal approval policy controlling whether high-severity dismissals enter PENDING_APPROVAL and who may approve or reject them. Requires admin permissions.
+      operationId: updateDismissalApprovalPolicy
+      tags:
+        - Policies
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+                requiredSeverities:
+                  type: array
+                  items:
+                    type: string
+                    enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO]
+                approverRoles:
+                  type: array
+                  items:
+                    type: string
+                    enum: [OWNER, ADMIN, TRIAGER]
+                approverUserIds:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Policy updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid policy payload
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+
+  /api/dismissals/approvals:
+    get:
+      summary: List finding dismissal approval requests
+      description: Lists pending or reviewed finding dismissal approval requests visible to the signed-in user.
+      operationId: listDismissalApprovalRequests
+      tags:
+        - Findings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: query
+          name: state
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED, ALL]
+            default: PENDING
+          description: Filter dismissal approval requests by review state
+      responses:
+        "200":
+          description: Dismissal approval requests retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+
+  /api/dismissals/approvals/{id}/review:
+    post:
+      summary: Approve or reject a finding dismissal request
+      description: Allows a designated approver (other than the original requester) to approve or reject a pending finding dismissal request with an optional comment.
+      operationId: reviewDismissalApprovalRequest
+      tags:
+        - Findings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Unique identifier of the dismissal approval request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - decision
+              properties:
+                decision:
+                  type: string
+                  enum: [APPROVE, REJECT]
+                comment:
+                  type: string
+                  nullable: true
+      responses:
+        "200":
+          description: Dismissal approval request reviewed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid review decision payload
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden (self-approval or non-approver)
+        "404":
+          description: Request not found
+        "409":
+          description: Request already reviewed
 
 tags:
   - name: SBOM

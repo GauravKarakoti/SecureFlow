@@ -23,6 +23,7 @@ import {
   updatePrCommentFormat,
   updateTimezonePreference,
   updateRepositoryRequestChangesOnCritical,
+  updateRepositoryCommitEmailSettings,
 } from "@/lib/actions/settings";
 import { FRAMEWORK_PRESETS } from "@/lib/policies/presets";
 import {
@@ -49,13 +50,22 @@ import {
 import WebhookConfigCard from "@/components/settings/webhook-config-card";
 import ApiTokensCard from "@/components/settings/api-tokens-card";
 import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
+import ActiveSessionsCard from "@/components/settings/active-sessions-card";
 import PrivacyCard from "@/components/settings/privacy-card";
+import type { ActiveSessionView } from "@/lib/auth/sessions";
+import DismissalApprovalPolicyCard from "@/components/settings/dismissal-approval-policy-card";
+import type {
+  ApproverCandidateDto,
+  DismissalApprovalPolicyDto,
+} from "@/lib/triage/approval-workflow";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useTranslations } from "@/components/i18n-provider";
 import { useTimezone } from "@/components/timezone-provider";
 import { TimeAgo } from "@/components/time-ago";
 import { AUTO_TIMEZONE, COMMON_TIMEZONES, normalizePreferredTimezone } from "@/lib/timezone";
 import ChatAlertChannelsCard from "@/components/settings/chat-alert-channels-card";
+import SsoConfigCard from "@/components/settings/sso-config-card";
+import type { OrganizationSsoConfigView } from "@/lib/auth/sso";
 import IncidentAlertChannelsCard from "@/components/settings/incident-alert-channels-card";
 import type {
   OutboundWebhookView,
@@ -126,6 +136,7 @@ export default function SettingsClient({
   initialApiTokens = [],
   initialOutboundWebhooks = [],
   initialChatAlertChannels = [],
+  initialSsoConfig = null,
   initialIncidentAlertChannels = [],
   initialWeeklyDigestEnabled = true,
   initialPrCommentFormat = "detailed",
@@ -139,6 +150,9 @@ export default function SettingsClient({
   canManageWebhooks = true,
   canEditSettings = true,
   canManageTokens = true,
+  initialSessions = [],
+  initialDismissalPolicy = null,
+  initialApproverCandidates = [],
 }: {
   initialChatWebhookStatus?: ChatWebhookStatus;
   initialWebhookUrl: string | null;
@@ -157,6 +171,10 @@ export default function SettingsClient({
   canManageWebhooks?: boolean;
   canEditSettings?: boolean;
   canManageTokens?: boolean;
+  initialSsoConfig?: OrganizationSsoConfigView | null;
+  initialSessions?: ActiveSessionView[];
+  initialDismissalPolicy?: DismissalApprovalPolicyDto | null;
+  initialApproverCandidates?: ApproverCandidateDto[];
 }) {
   // --- In-app notification preferences state (#1979) ---
   const t = useTranslations("settings");
@@ -217,6 +235,12 @@ export default function SettingsClient({
   const [repositories, setRepositories] = useState<RepoBadgeSetting[]>(initialRepositories);
   const [skipLabelInputs, setSkipLabelInputs] = useState<Record<string, string>>(() =>
     Object.fromEntries(initialRepositories.map((r) => [r.id, r.skipLabel ?? "skip-secureflow"])),
+  );
+  const [commitEmailDomainInputs, setCommitEmailDomainInputs] = useState<Record<string, string>>(
+    () =>
+      Object.fromEntries(
+        initialRepositories.map((r) => [r.id, (r.commitEmailAllowedDomains ?? []).join(", ")]),
+      ),
   );
   const [isBadgePending, startBadgeTransition] = useTransition();
   const appOrigin = useSyncExternalStore(subscribeToOrigin, getBrowserOrigin, getServerOrigin);
@@ -687,6 +711,75 @@ export default function SettingsClient({
           prev.map((r) => (r.id === repoId ? { ...r, statusLabelsEnabled: previousValue } : r)),
         );
         toast.error(e instanceof Error ? e.message : "Failed to update PR status labels setting.");
+      }
+    });
+  };
+
+  const handleCommitEmailToggle = (repoId: string, checked: boolean) => {
+    const repo = repositories.find((r) => r.id === repoId);
+    const previousValue = repo?.commitEmailCheckEnabled ?? false;
+
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? { ...r, commitEmailCheckEnabled: checked } : r)),
+    );
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryCommitEmailSettings(repoId, { enabled: checked });
+        if (res.success) {
+          toast.success(
+            checked
+              ? "Commit email privacy check enabled for public PRs."
+              : "Commit email privacy check disabled.",
+          );
+        } else {
+          setRepositories((prev) =>
+            prev.map((r) =>
+              r.id === repoId ? { ...r, commitEmailCheckEnabled: previousValue } : r,
+            ),
+          );
+          toast.error(res.error || "Failed to update commit email privacy setting.");
+        }
+      } catch (e: unknown) {
+        setRepositories((prev) =>
+          prev.map((r) => (r.id === repoId ? { ...r, commitEmailCheckEnabled: previousValue } : r)),
+        );
+        toast.error(
+          e instanceof Error ? e.message : "Failed to update commit email privacy setting.",
+        );
+      }
+    });
+  };
+
+  const handleCommitEmailDomainsSave = (repoId: string) => {
+    const rawText = commitEmailDomainInputs[repoId] ?? "";
+    const parsedDomains = rawText
+      .split(/[\s,;]+/)
+      .map((d) => d.trim())
+      .filter(Boolean);
+
+    startBadgeTransition(async () => {
+      try {
+        const res = await updateRepositoryCommitEmailSettings(repoId, {
+          allowedDomains: parsedDomains,
+        });
+        if (res.success) {
+          const normalized = res.commitEmailAllowedDomains ?? [];
+          setRepositories((prev) =>
+            prev.map((r) =>
+              r.id === repoId ? { ...r, commitEmailAllowedDomains: normalized } : r,
+            ),
+          );
+          setCommitEmailDomainInputs((prev) => ({
+            ...prev,
+            [repoId]: normalized.join(", "),
+          }));
+          toast.success("Commit email allowlisted domains saved.");
+        } else {
+          toast.error(res.error || "Failed to save allowlisted email domains.");
+        }
+      } catch (e: unknown) {
+        toast.error(e instanceof Error ? e.message : "Failed to save allowlisted email domains.");
       }
     });
   };
@@ -1366,6 +1459,53 @@ export default function SettingsClient({
                     />
                   </div>
 
+                  {/* Commit Email Privacy Check (#3001) */}
+                  <div className="flex flex-col gap-2 border-t border-border/40 pt-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-medium">Commit Email Privacy Check</p>
+                        <p className="text-xs text-muted-foreground">
+                          {repo.commitEmailCheckEnabled
+                            ? "Enabled — flags non-noreply personal author/committer emails on public PRs (private repos skipped)"
+                            : "Disabled by default — opt in to warn contributors before personal commit emails merge into public history"}
+                        </p>
+                      </div>
+                      <Switch
+                        checked={repo.commitEmailCheckEnabled ?? false}
+                        onCheckedChange={(checked) => handleCommitEmailToggle(repo.id, checked)}
+                        disabled={isBadgePending}
+                        data-testid={`commit-email-privacy-toggle-${repo.id}`}
+                        aria-label={`Toggle commit email privacy check for ${repo.fullName}`}
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                      <Input
+                        value={commitEmailDomainInputs[repo.id] ?? ""}
+                        onChange={(e) =>
+                          setCommitEmailDomainInputs((prev) => ({
+                            ...prev,
+                            [repo.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Allowed domains (e.g. acme.com, corp.example.org)"
+                        disabled={isBadgePending}
+                        className="h-8 text-xs"
+                        data-testid={`commit-email-domains-input-${repo.id}`}
+                        aria-label={`Allowlisted email domains for ${repo.fullName}`}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleCommitEmailDomainsSave(repo.id)}
+                        disabled={isBadgePending}
+                        data-testid={`commit-email-domains-save-${repo.id}`}
+                      >
+                        Save Domains
+                      </Button>
+                    </div>
+                  </div>
+
                   {/* Scheduled Baseline Security Scan (#2011) */}
                   <div className="flex flex-col gap-3 border-t border-border/40 pt-3">
                     <div className="flex items-center justify-between">
@@ -1798,8 +1938,21 @@ export default function SettingsClient({
         </CardContent>
       </Card>
 
+      {/* Enterprise SSO (SAML 2.0 / OIDC) (#2834) */}
+      <SsoConfigCard initialConfig={initialSsoConfig} canEdit={canEditSettings} />
+
+      {/* Dismissal Approval Policy (#3004) */}
+      <DismissalApprovalPolicyCard
+        initialPolicy={initialDismissalPolicy}
+        initialCandidates={initialApproverCandidates}
+        canEdit={canEditSettings}
+      />
+
       {/* Personal API Tokens (#1867) */}
       <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />
+
+      {/* Active Sessions & Device Sign-Out (#2729) */}
+      <ActiveSessionsCard initialSessions={initialSessions} />
 
       {/* Privacy & Self-Service Account Export / Deletion (#2409) */}
       <PrivacyCard accountName={accountName} />

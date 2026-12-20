@@ -291,6 +291,38 @@ secureflow remediate <finding-id> --apply   # explicit opt-in: git apply after r
 
 The patch is rejected unless it touches one existing file inside the working directory, stays within 5 hunks and 60 changed lines, avoids sensitive paths (`.env`, `.git`, keys, `node_modules`) and adds nothing that looks like a secret. `--apply` runs `git apply --check` first and never executes generated code. Review the diff before applying it.
 
+### Deterministic Rule Registry (`secureflow rules list`)
+
+List every registered deterministic rule with its canonical rule ID, CWE mapping (explicit `"none"` when unmapped), default severity, supported languages/frameworks, and `.secureflow.json` disable keys—generated directly from the canonical rule registry (`#2908`):
+
+```bash
+# Print a human-readable table of all deterministic rules
+secureflow rules list
+
+# Emit machine-readable JSON for tooling, CI policies, or docs checks
+secureflow rules list --json
+
+# Filter by severity, rule family, or language/framework
+secureflow rules list --severity critical --language python
+secureflow rules list --family ssrf --json
+```
+
+#### `--json` Schema (`schemaVersion: "1.0"`)
+
+| Field                     | Type       | Description                                                                  |
+| :------------------------ | :--------- | :--------------------------------------------------------------------------- |
+| `schemaVersion`           | `"1.0"`    | Stable schema version for `rules list --json`                                |
+| `totalRules`              | `number`   | Number of rules returned                                                     |
+| `configExamples`          | `object`   | Example `.secureflow.json` snippets (`disableRuleById`, `disableRuleFamily`) |
+| `rules[].id`              | `string`   | Canonical rule ID (usable in `rules.disabledRules`)                          |
+| `rules[].name`            | `string`   | Short rule title                                                             |
+| `rules[].family`          | `string`   | Rule family identifier (`patterns`, `ssrf`, `iac`, `workflow`, `qnx`, etc.)  |
+| `rules[].cwe`             | `string`   | Mapped CWE identifier (`CWE-<id>`) or `"none"` when no CWE applies           |
+| `rules[].defaultSeverity` | `string`   | Default severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`)               |
+| `rules[].languages`       | `string[]` | Supported languages, frameworks, or config targets                           |
+| `rules[].disableKeys`     | `string[]` | Supported `.secureflow.json` keys and `disabledRules` entries                |
+| `rules[].description`     | `string`   | Concise explanation of what the rule detects                                 |
+
 ### 🧠 Web3 Security Explanations (`secureflow explain --web3`)
 
 Audit smart contracts (Solidity, Soroban/Rust, Circom, Leo) with domain-specific AI analysis and remediation patterns:

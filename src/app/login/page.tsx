@@ -1,10 +1,11 @@
 import { Button } from "@/components/ui/button";
-import { GitBranch, Shield } from "lucide-react";
+import { Building2, GitBranch, Shield } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { getTranslations } from "@/lib/i18n/server";
+import { getPublicSsoAvailability } from "@/lib/auth/sso";
 import { handleGithubSignIn } from "./actions";
 
 export default async function LoginPage({
@@ -13,7 +14,11 @@ export default async function LoginPage({
   searchParams: Promise<{ callbackUrl?: string; reason?: string }>;
 }) {
   // Await the searchParams to extract the callbackUrl and optional sign-out reason
-  const [{ callbackUrl, reason }, t] = await Promise.all([searchParams, getTranslations("login")]);
+  const [{ callbackUrl, reason }, t, sso] = await Promise.all([
+    searchParams,
+    getTranslations("login"),
+    getPublicSsoAvailability("default"),
+  ]);
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center relative overflow-hidden px-4">
@@ -47,18 +52,49 @@ export default async function LoginPage({
           </div>
         )}
 
-        {/* Server Action Form to trigger Auth.js SignIn */}
-        <form className="w-full" action={handleGithubSignIn}>
-          <input type="hidden" name="callbackUrl" value={callbackUrl || ""} />
-          <Button
-            type="submit"
-            size="lg"
-            className="w-full bg-primary text-primary-foreground hover:bg-primary/90 glow-primary font-semibold h-12 text-md"
-          >
-            <GitBranch className="w-5 h-5 mr-2" />
-            {t("continueWithGithub")}
-          </Button>
-        </form>
+        {sso.enabled && (
+          <div className="w-full mb-4 space-y-3">
+            <Button
+              asChild
+              size="lg"
+              className="w-full bg-primary text-primary-foreground hover:bg-primary/90 glow-primary font-semibold h-12 text-md"
+            >
+              <a
+                href={`/api/auth/sso/login?callbackUrl=${encodeURIComponent(callbackUrl || "/dashboard")}`}
+              >
+                <Building2 className="w-5 h-5 mr-2" />
+                Continue with {sso.displayName} (SSO)
+              </a>
+            </Button>
+            {sso.allowGithubFallback && (
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-white/10" />
+                <span className="mx-3 text-xs uppercase text-muted-foreground">or fallback</span>
+                <div className="flex-grow border-t border-white/10" />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Server Action Form to trigger Auth.js SignIn (always available unless SSO explicitly disables fallback) */}
+        {(!sso.enabled || sso.allowGithubFallback) && (
+          <form className="w-full" action={handleGithubSignIn}>
+            <input type="hidden" name="callbackUrl" value={callbackUrl || ""} />
+            <Button
+              type="submit"
+              size="lg"
+              variant={sso.enabled ? "outline" : "default"}
+              className={
+                sso.enabled
+                  ? "w-full font-semibold h-12 text-md"
+                  : "w-full bg-primary text-primary-foreground hover:bg-primary/90 glow-primary font-semibold h-12 text-md"
+              }
+            >
+              <GitBranch className="w-5 h-5 mr-2" />
+              {t("continueWithGithub")}
+            </Button>
+          </form>
+        )}
 
         <div className="mt-8 pt-6 border-t border-white/10 w-full flex flex-col items-center gap-4">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">

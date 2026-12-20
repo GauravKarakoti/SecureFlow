@@ -150,10 +150,49 @@ export function createThrottleConfig(configOptions: ThrottlePluginConfigOptions 
   };
 }
 
+type ThrottledOctokitClass = typeof Octokit;
+
+let cachedThrottledOctokit: ThrottledOctokitClass | undefined;
+
 /**
- * An Octokit class with the throttling plugin attached.
+ * Lazily returns an Octokit class with `@octokit/plugin-throttling` attached.
+ *
+ * Avoids throwing `TypeError: Octokit.plugin is not a function` at module import time
+ * when unit tests provide partial `octokit` mocks.
  */
-export const ThrottledOctokit = Octokit.plugin(throttling);
+export function getThrottledOctokit(): ThrottledOctokitClass {
+  if (!cachedThrottledOctokit) {
+    cachedThrottledOctokit =
+      typeof Octokit?.plugin === "function"
+        ? (Octokit.plugin(throttling) as unknown as ThrottledOctokitClass)
+        : Octokit;
+  }
+  return cachedThrottledOctokit;
+}
+
+/**
+ * An Octokit class with the throttling plugin attached lazily on first use.
+ */
+export const ThrottledOctokit: ThrottledOctokitClass = new Proxy(
+  function ThrottledOctokitProxy() {} as unknown as ThrottledOctokitClass,
+  {
+    construct(_target, args, newTarget) {
+      const Impl = getThrottledOctokit() as any;
+      return Reflect.construct(Impl, args, newTarget === ThrottledOctokit ? Impl : newTarget);
+    },
+    get(_target, prop) {
+      const Impl = getThrottledOctokit() as any;
+      const value = Reflect.get(Impl, prop, Impl);
+      return typeof value === "function" ? value.bind(Impl) : value;
+    },
+    has(_target, prop) {
+      return prop in getThrottledOctokit();
+    },
+    getPrototypeOf() {
+      return Reflect.getPrototypeOf(getThrottledOctokit());
+    },
+  },
+);
 
 /**
  * Custom error indicating a job failed due to GitHub API rate limiting
