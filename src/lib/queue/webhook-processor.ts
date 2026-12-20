@@ -74,7 +74,15 @@ import {
   resolveCommentOnClean,
   resolveStatusLabelsConfig,
   resolvePullRequestReviewConfig,
+  resolveCommitEmailConfig,
 } from "@/lib/scanner/gate-config";
+import {
+  COMMIT_EMAIL_PRIVACY_RULE_ID,
+  fetchPullRequestCommitIdentities,
+  inspectCommitEmails,
+  isPrivateRepository,
+  type CommitEmailFinding,
+} from "@/lib/github/commit-email-privacy";
 import {
   syncPullRequestReview,
   shouldRequestChangesForScan,
@@ -1080,6 +1088,16 @@ export async function runPullRequestScan({
     }
 
     const commentOnClean = resolveCommentOnClean(gateConfig);
+    const commitEmailConfig = resolveCommitEmailConfig(
+      gateConfig,
+      dbRepo as {
+        commitEmailCheckEnabled?: boolean | null;
+        commitEmailAllowedDomains?: string[] | null;
+      } | null,
+    );
+    const repoIsPrivate = isPrivateRepository(
+      repository as { private?: boolean | null; visibility?: string | null },
+    );
 
     const isDraft = pullRequest?.draft === true;
     const authorLogin = pullRequest?.user?.login;
@@ -1371,7 +1389,33 @@ export async function runPullRequestScan({
         patch: file.patch,
       }));
 
-    if (fileChanges.length === 0) {
+    // #3001: Commit email privacy check (opt-in per repo/config, private repos skipped by default)
+    let commitEmailFindings: CommitEmailFinding[] = [];
+    if (commitEmailConfig.enabled && (!repoIsPrivate || commitEmailConfig.includePrivateRepos)) {
+      try {
+        const prCommits = await fetchPullRequestCommitIdentities(octokit as any, {
+          owner: repository.owner.login,
+          repo: repository.name,
+          pullNumber: pullRequest.number,
+        });
+        const inspection = inspectCommitEmails(prCommits, {
+          enabled: commitEmailConfig.enabled,
+          isPrivateRepo: repoIsPrivate,
+          includePrivateRepos: commitEmailConfig.includePrivateRepos,
+          allowedDomains: commitEmailConfig.allowedDomains,
+          severity: commitEmailConfig.severity,
+          repositoryId: dbRepo?.id ?? "",
+        });
+        commitEmailFindings = inspection.findings;
+      } catch (commitEmailErr: any) {
+        log.warn(
+          `[Worker] Failed inspecting commit emails for ${sanitize(repository.full_name)}#${sanitize(pullRequest.number)}:`,
+          { error: commitEmailErr?.message },
+        );
+      }
+    }
+
+    if (fileChanges.length === 0 && commitEmailFindings.length === 0) {
       const zeroReason = getZeroScanReason(pullRequestFilesResult.files);
       const combinedNotice = [coverageNotice].filter(Boolean).join("\n\n") || undefined;
 
@@ -1591,31 +1635,41 @@ export async function runPullRequestScan({
     const scanExecuteStartedAt = Date.now();
     await assertLatestHead();
 
-    const scanResult = await withSpan(
-      "scan.execute",
-      async (span) => {
-        span.setAttribute("secureflow.correlation_id", correlationId);
-        span.setAttribute("secureflow.repository_id", repository.full_name);
-        span.setAttribute("secureflow.pr_number", pullRequest.number);
-        if (pullRequest.head?.sha) span.setAttribute("secureflow.head_sha", pullRequest.head.sha);
-        span.setAttribute("secureflow.files_scanned", fileChanges.length);
+    const scanResult =
+      fileChanges.length === 0
+        ? ({
+            findings: [],
+            scannedFiles: 0,
+            reusedFromCache: false,
+            excludedFiles: [],
+            yamlConfigErrors: [],
+          } as any)
+        : await withSpan(
+            "scan.execute",
+            async (span) => {
+              span.setAttribute("secureflow.correlation_id", correlationId);
+              span.setAttribute("secureflow.repository_id", repository.full_name);
+              span.setAttribute("secureflow.pr_number", pullRequest.number);
+              if (pullRequest.head?.sha)
+                span.setAttribute("secureflow.head_sha", pullRequest.head.sha);
+              span.setAttribute("secureflow.files_scanned", fileChanges.length);
 
-        const res = await processScanJob(scanJobData, undefined, {
-          assertExecution,
-          report: false,
-          persist: false,
-          enrich: false,
-          deterministicOnly: deterministicOnlyMode,
-        } as any);
+              const res = await processScanJob(scanJobData, undefined, {
+                assertExecution,
+                report: false,
+                persist: false,
+                enrich: false,
+                deterministicOnly: deterministicOnlyMode,
+              } as any);
 
-        span.setAttribute("secureflow.findings_count", res.findings.length);
-        span.setAttribute("secureflow.cache_hit", Boolean(res.reusedFromCache));
-        return res;
-      },
-      { parentContext },
-    );
+              span.setAttribute("secureflow.findings_count", res.findings.length);
+              span.setAttribute("secureflow.cache_hit", Boolean(res.reusedFromCache));
+              return res;
+            },
+            { parentContext },
+          );
     const scanExecuteMs = Math.max(0, Date.now() - scanExecuteStartedAt);
-    const findings = scanResult.findings;
+    const findings = [...scanResult.findings, ...commitEmailFindings];
 
     // Attach a stable content fingerprint to every finding so triage decisions
     // can be keyed off it and survive the latest-wins re-scan. When the repo
@@ -1711,6 +1765,18 @@ export async function runPullRequestScan({
           AI_EXPLANATION_CONCURRENCY,
           async (finding: any) => {
             await assertLatestHead();
+            if (
+              finding.ruleId === COMMIT_EMAIL_PRIVACY_RULE_ID &&
+              typeof finding.explanation === "string" &&
+              typeof finding.remediation === "string"
+            ) {
+              return {
+                ...finding,
+                explanation: maskFindingText(finding.explanation),
+                remediation: maskFindingText(finding.remediation),
+                promptInjectionSuspected: false,
+              };
+            }
             const aiResponse = await withSpan(
               "llm.request",
               async (span) => {
