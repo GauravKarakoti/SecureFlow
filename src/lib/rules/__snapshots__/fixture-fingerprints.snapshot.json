@@ -4,6 +4,67 @@
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
   "fixtures": {
+    "ai-platform-keys.vulnerable.py": {
+      "ruleId": "ai-platform-key-rules",
+      "source": "src/lib/rules/fixtures/ai-platform-keys.vulnerable.py",
+      "virtualPath": "src/fixtures/ai-platform-keys.vulnerable.py",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_AI_HUGGINGFACE_TOKEN"
+          ],
+          "fingerprint": "117e992521ac86f53ee477f1edb9099a9d3c7dab0d464375881d492fb8d23e26",
+          "dynamicFingerprint": "33a6fc1c9b378f0525797f27efa6ec0751f02fef8047dde7ac916fbc6bfd1d79"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_AI_COHERE_KEY"
+          ],
+          "fingerprint": "7072abe942ea9deecdd5eadc15e41bbbd129e90395746984028e007134f29800",
+          "dynamicFingerprint": "adf83644d0b4bcd8246de396339475890961ed6605ebde794094941c20426afc"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_AI_REPLICATE_TOKEN"
+          ],
+          "fingerprint": "3b9e35d69b16d7aa33b144b1cb2266e7d2bba14bab6909c48270a74023e21893",
+          "dynamicFingerprint": "ccd79bef74b4c8b67b2f103b5d02eb8243004680a7a8f849dc0e33ce84e009e5"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_AI_MISTRAL_KEY"
+          ],
+          "fingerprint": "daebd5ca8f96edd471ed491756a7fc4ad5bfc278d10bd1e6838384369bb1d493",
+          "dynamicFingerprint": "f2c6a0f5d6b63969ad722bd84ffe0faa255febc7e67e974c4b955fc54aa9d81e"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_AI_PERPLEXITY_KEY"
+          ],
+          "fingerprint": "17c661162fba02da554fbb4166a6d13b27d5e2a40737e48a84a29593cabe6098",
+          "dynamicFingerprint": "b2046b6f34916969f54edd2890cf61a8d89b6757ca8471a40c829be071821d9b"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_AI_ELEVENLABS_KEY"
+          ],
+          "fingerprint": "44097221c4ded12764322f3de41adaff27efad4c484eaea42b9f0db47c5b8cdd",
+          "dynamicFingerprint": "fcc5d491723bc9946f14e773bfec2a0c2bf5567718bdbcb827c5ee0ed89dd85e"
+        }
+      ]
+    },
     "cloud-providers.vulnerable.env": {
       "ruleId": "cloud-provider-rules",
       "source": "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
@@ -442,76 +503,6 @@
         }
       ]
     },
-    "data-platforms.vulnerable.env": {
-      "ruleId": "data-platform-rules",
-      "source": "src/lib/rules/fixtures/data-platforms.vulnerable.env",
-      "virtualPath": ".env.production",
-      "findings": [
-        {
-          "type": "Secret",
-          "lineStart": 1,
-          "matchedSignatures": [
-            "SEC_DATA_DATABRICKS_TOKEN"
-          ],
-          "fingerprint": "6e9c4a6e37a4e278493c8ad3388efcf93a6429c458e4fe9c53e4a934791dbfcd",
-          "dynamicFingerprint": "a8145a527d0c5de62f055000e1741a5234254554693f754eeee6b4fb0f53ad0b"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 2,
-          "matchedSignatures": [
-            "SEC_DATA_SNOWFLAKE_CREDENTIALS"
-          ],
-          "fingerprint": "c2ec26b8caa9f298e070b7c0718eeb99fa0c022df91bbb32110d826d63beec77",
-          "dynamicFingerprint": "d9c64b49943565355f0480db7708009a5ddf59cb3f6d38919d8ba518da68c3ea"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 3,
-          "matchedSignatures": [
-            "SEC_DATA_ELASTICSEARCH_KEY"
-          ],
-          "fingerprint": "c314f37655497a7f48057796a3671b397f71f0db7f1f0b161840eae1de0acb53",
-          "dynamicFingerprint": "c628b4d5ed4f6e3b4afa0cc8c17c2d434bbe10fd5579408099d15834d082db61"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 5,
-          "matchedSignatures": [
-            "SEC_DATA_KAFKA_SASL_CREDENTIALS"
-          ],
-          "fingerprint": "bab6f7b6b12b03dd5e7715856d94c7cc98f93731ae6e94003643f65cc1301d2a",
-          "dynamicFingerprint": "5c1b7d979f93dce7fe66a4a077bada9e5490ecfa1b970d80a82eb5b59c08a0ac"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 7,
-          "matchedSignatures": [
-            "SEC_DATA_MONGODB_ATLAS_KEY"
-          ],
-          "fingerprint": "64ee027ce4348a85ed6d31909fa16c900bc7f93f64fc07efe953e43018f3cb9b",
-          "dynamicFingerprint": "d7a6e4e994e4c3103acece4208903a7cede906995f6aa41d08dbe69e8d9f2e84"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 8,
-          "matchedSignatures": [
-            "SEC_DATA_PLANETSCALE_TOKEN"
-          ],
-          "fingerprint": "9730aaeb2ad26a8392bfa40d889464f3ef43655798fa67145772042731a6f6a6",
-          "dynamicFingerprint": "fca63bb71f7c79f49b2fa1bc1fc192931283aad82aba7bb7eee6becccfce5973"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 9,
-          "matchedSignatures": [
-            "SEC_DATA_SUPABASE_SERVICE_ROLE_JWT"
-          ],
-          "fingerprint": "68eeb8816cadabab11aa45a4088f00ebd5264ecd499d4e583fd179bcc572fde7",
-          "dynamicFingerprint": "ba5ac17b4667a33715fcba3891364b68405d9aa8bc52bb7b19a56ba58564192b"
-        }
-      ]
-    },
     "cors-cookie-go.vulnerable.go": {
       "ruleId": "cors-cookie-rules",
       "source": "src/lib/rules/fixtures/cors-cookie-go.vulnerable.go",
@@ -667,6 +658,76 @@
           ],
           "fingerprint": "8ada092972e75a45f3e80fc06b47f760df67d90f3f2282cae8f8eb7a00d34d14",
           "dynamicFingerprint": "5c0d3880615e5c5cf2d0ad915aa602ee13ffd67041f1cb077097f0a410924f07"
+        }
+      ]
+    },
+    "data-platforms.vulnerable.env": {
+      "ruleId": "data-platform-rules",
+      "source": "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      "virtualPath": ".env.production",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_DATA_DATABRICKS_TOKEN"
+          ],
+          "fingerprint": "6e9c4a6e37a4e278493c8ad3388efcf93a6429c458e4fe9c53e4a934791dbfcd",
+          "dynamicFingerprint": "a8145a527d0c5de62f055000e1741a5234254554693f754eeee6b4fb0f53ad0b"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_DATA_SNOWFLAKE_CREDENTIALS"
+          ],
+          "fingerprint": "c2ec26b8caa9f298e070b7c0718eeb99fa0c022df91bbb32110d826d63beec77",
+          "dynamicFingerprint": "d9c64b49943565355f0480db7708009a5ddf59cb3f6d38919d8ba518da68c3ea"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_DATA_ELASTICSEARCH_KEY"
+          ],
+          "fingerprint": "c314f37655497a7f48057796a3671b397f71f0db7f1f0b161840eae1de0acb53",
+          "dynamicFingerprint": "c628b4d5ed4f6e3b4afa0cc8c17c2d434bbe10fd5579408099d15834d082db61"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_DATA_KAFKA_SASL_CREDENTIALS"
+          ],
+          "fingerprint": "bab6f7b6b12b03dd5e7715856d94c7cc98f93731ae6e94003643f65cc1301d2a",
+          "dynamicFingerprint": "5c1b7d979f93dce7fe66a4a077bada9e5490ecfa1b970d80a82eb5b59c08a0ac"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_DATA_MONGODB_ATLAS_KEY"
+          ],
+          "fingerprint": "64ee027ce4348a85ed6d31909fa16c900bc7f93f64fc07efe953e43018f3cb9b",
+          "dynamicFingerprint": "d7a6e4e994e4c3103acece4208903a7cede906995f6aa41d08dbe69e8d9f2e84"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_DATA_PLANETSCALE_TOKEN"
+          ],
+          "fingerprint": "9730aaeb2ad26a8392bfa40d889464f3ef43655798fa67145772042731a6f6a6",
+          "dynamicFingerprint": "fca63bb71f7c79f49b2fa1bc1fc192931283aad82aba7bb7eee6becccfce5973"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_DATA_SUPABASE_SERVICE_ROLE_JWT"
+          ],
+          "fingerprint": "68eeb8816cadabab11aa45a4088f00ebd5264ecd499d4e583fd179bcc572fde7",
+          "dynamicFingerprint": "ba5ac17b4667a33715fcba3891364b68405d9aa8bc52bb7b19a56ba58564192b"
         }
       ]
     },
@@ -2158,7 +2219,7 @@
         }
       ]
     },
-        "pattern-yaml-load.vulnerable.py": {
+    "pattern-yaml-load.vulnerable.py": {
       "ruleId": "pattern-rules",
       "source": "src/lib/rules/fixtures/pattern-yaml-load.vulnerable.py",
       "virtualPath": "src/fixtures/pattern-yaml-load.vulnerable.py",
@@ -3086,67 +3147,6 @@
           ],
           "fingerprint": "cc5e0eecbd27e72bd3338b1cf36d0b494a5cc49ce0a94581c7f8e16ddd3304e0",
           "dynamicFingerprint": "7a3741636b7c07f36b45cb894d429a582f3b46a8e3024463e54e95c1c4d11309"
-        }
-      ]
-    },
-    "ai-platform-keys.vulnerable.py": {
-      "ruleId": "ai-platform-key-rules",
-      "source": "src/lib/rules/fixtures/ai-platform-keys.vulnerable.py",
-      "virtualPath": "src/fixtures/ai-platform-keys.vulnerable.py",
-      "findings": [
-        {
-          "type": "Secret",
-          "lineStart": 3,
-          "matchedSignatures": [
-            "SEC_AI_HUGGINGFACE_TOKEN"
-          ],
-          "fingerprint": "117e992521ac86f53ee477f1edb9099a9d3c7dab0d464375881d492fb8d23e26",
-          "dynamicFingerprint": "33a6fc1c9b378f0525797f27efa6ec0751f02fef8047dde7ac916fbc6bfd1d79"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 4,
-          "matchedSignatures": [
-            "SEC_AI_COHERE_KEY"
-          ],
-          "fingerprint": "7072abe942ea9deecdd5eadc15e41bbbd129e90395746984028e007134f29800",
-          "dynamicFingerprint": "adf83644d0b4bcd8246de396339475890961ed6605ebde794094941c20426afc"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 5,
-          "matchedSignatures": [
-            "SEC_AI_REPLICATE_TOKEN"
-          ],
-          "fingerprint": "3b9e35d69b16d7aa33b144b1cb2266e7d2bba14bab6909c48270a74023e21893",
-          "dynamicFingerprint": "ccd79bef74b4c8b67b2f103b5d02eb8243004680a7a8f849dc0e33ce84e009e5"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 6,
-          "matchedSignatures": [
-            "SEC_AI_MISTRAL_KEY"
-          ],
-          "fingerprint": "daebd5ca8f96edd471ed491756a7fc4ad5bfc278d10bd1e6838384369bb1d493",
-          "dynamicFingerprint": "f2c6a0f5d6b63969ad722bd84ffe0faa255febc7e67e974c4b955fc54aa9d81e"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 7,
-          "matchedSignatures": [
-            "SEC_AI_PERPLEXITY_KEY"
-          ],
-          "fingerprint": "17c661162fba02da554fbb4166a6d13b27d5e2a40737e48a84a29593cabe6098",
-          "dynamicFingerprint": "b2046b6f34916969f54edd2890cf61a8d89b6757ca8471a40c829be071821d9b"
-        },
-        {
-          "type": "Secret",
-          "lineStart": 8,
-          "matchedSignatures": [
-            "SEC_AI_ELEVENLABS_KEY"
-          ],
-          "fingerprint": "44097221c4ded12764322f3de41adaff27efad4c484eaea42b9f0db47c5b8cdd",
-          "dynamicFingerprint": "fcc5d491723bc9946f14e773bfec2a0c2bf5567718bdbcb827c5ee0ed89dd85e"
         }
       ]
     },

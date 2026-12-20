@@ -1,5 +1,11 @@
 # @secureflow/api-client
 
+## 1.7.0
+
+### Minor Changes
+
+- d5b8663: feat(armor): add prompt-injection canary token, randomized boundary wrapper, and Bidi control sanitizer
+
 ## 1.6.1
 
 ### Patch Changes

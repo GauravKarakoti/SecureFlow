@@ -747,6 +747,7 @@ export interface paths {
         header?: {
           "X-Gitlab-Token": string;
           "X-Gitlab-Event": string;
+          "X-Gitlab-Event-UUID"?: string;
         };
       };
       requestBody?: {
@@ -758,8 +759,12 @@ export interface paths {
         "200": {
           content: {
             "application/json": {
-              status?: "queued" | "received" | "ignored";
+              status?: "queued" | "received" | "ignored" | "duplicate";
               message?: string;
+              deliveryId?: string;
+              correlationId?: string;
+              scanJobId?: string;
+              deduplicated?: boolean;
             };
           };
         };
@@ -776,6 +781,8 @@ export interface paths {
         "413": {
         };
         "500": {
+        };
+        "503": {
         };
       };
     };
@@ -798,8 +805,12 @@ export interface paths {
         "200": {
           content: {
             "application/json": {
-              status?: "queued" | "received" | "ignored";
+              status?: "queued" | "received" | "ignored" | "duplicate";
               message?: string;
+              deliveryId?: string;
+              correlationId?: string;
+              scanJobId?: string;
+              deduplicated?: boolean;
             };
           };
         };
@@ -816,6 +827,8 @@ export interface paths {
         "413": {
         };
         "500": {
+        };
+        "503": {
         };
       };
     };

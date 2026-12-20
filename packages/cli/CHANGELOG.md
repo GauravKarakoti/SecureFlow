@@ -1,5 +1,19 @@
 # secureflow-cli
 
+## 4.2.0
+
+### Minor Changes
+
+- 0f88367: feat(auth): add hierarchical RBAC permission attenuator and time-boxed delegation validator
+- a72f7ef: feat(db): add backup-manifest SHA-256 checksum verifier and pool saturation headroom guard
+- 38c987b: feat(findings): add secret-rotation urgency scorer and auto-resolve reappearance reconciler
+- d738528: feat(github): add severity-prioritized check-run annotation budgeter and CODEOWNERS security-reviewer router
+- b98fbf8: feat(idempotency): add canonical request-fingerprint replay and conflict classifier
+- 38a1344: feat(incident): add cross-repo blast-radius correlator and automatic SEV1 severity-upgrade trigger
+- d2bcc72: feat(integrations): add per-provider chat-alert circuit-breaker and pre-flight payload validator
+- e972f58: feat(privacy): add GDPR export-manifest completeness checker and session-anomaly auto-revoker
+- a112c08: feat(queue): add fair-share tenant scan coalescer and DLQ poison-pill quarantine classifier
+
 ## 4.1.1
 
 ### Patch Changes
