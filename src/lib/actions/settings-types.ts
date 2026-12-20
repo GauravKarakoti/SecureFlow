@@ -30,6 +30,8 @@ export interface RepoBadgeSetting {
   commentOnClean?: boolean | null;
   statusLabelsEnabled?: boolean;
   requestChangesOnCritical?: boolean;
+  commitEmailCheckEnabled?: boolean;
+  commitEmailAllowedDomains?: string[];
   effectiveSettings?: EffectiveResolvedSettings;
 }
 

@@ -325,7 +325,13 @@ export interface RuleDisableFilter {
 }
 
 /** Reserved non-family keys accepted inside the `rules` block. */
-const KNOWN_RULES_RESERVED_KEYS = new Set(["disabled", "disabledRules", "presets", "licenses"]);
+const KNOWN_RULES_RESERVED_KEYS = new Set([
+  "disabled",
+  "disabledRules",
+  "presets",
+  "licenses",
+  "commitEmail",
+]);
 
 /** Non-rule `*Enabled` top-level / `gate` flags allowed in `.secureflow.json`. */
 const KNOWN_NON_RULE_ENABLED_FLAGS = new Set([
@@ -334,6 +340,7 @@ const KNOWN_NON_RULE_ENABLED_FLAGS = new Set([
   "verifyCritical",
   "verifyCriticalFindings",
   "postMergeScan",
+  "commitEmailCheckEnabled",
 ]);
 
 const ALL_KNOWN_RULE_IDS: readonly string[] = Object.values(RULE_FAMILY_SPECS).flatMap(

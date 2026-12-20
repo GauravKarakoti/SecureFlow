@@ -483,6 +483,15 @@ export interface GateConfig {
           clean?: string;
         };
       };
+  commitEmailCheckEnabled?: boolean;
+  commitEmail?:
+    | boolean
+    | {
+        enabled?: boolean;
+        allowedDomains?: string[];
+        severity?: string;
+        includePrivateRepos?: boolean;
+      };
   presets?: string[] | Record<string, boolean>;
 }
 
@@ -791,6 +800,16 @@ export interface SecureFlowConfig {
           warnings?: string;
           clean?: string;
         };
+      };
+  commitEmailCheckEnabled?: boolean;
+  commitEmail?:
+    | boolean
+    | {
+        enabled?: boolean;
+        allowedDomains?: string[];
+        allowDomains?: string[];
+        severity?: string;
+        includePrivateRepos?: boolean;
       };
   contextLines?: number;
   dedupProximityLines?: number;
@@ -1508,7 +1527,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       );
     }
   }
-  
+
   const rawDedupObj =
     root.dedup && typeof root.dedup === "object" && !Array.isArray(root.dedup)
       ? (root.dedup as Record<string, unknown>)
@@ -1643,7 +1662,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       notebookRulesEnabled = nbObj.enabled;
     }
   }
-  
+
   // #2836: rules.apiCollectionHar / apiCollectionHarRules configuration
   let apiCollectionHarRulesEnabled: boolean | undefined = undefined;
   const rawApiCollectionHar =
@@ -1667,7 +1686,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       apiCollectionHarRulesEnabled = achObj.enabled;
     }
   }
-  
+
   // #2837: rules.pii / piiRules configuration
   let piiRulesEnabled: boolean | undefined = undefined;
   let piiSeverity: Severity | undefined = undefined;
@@ -1700,7 +1719,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     const parsedSev = parseSeverity(rawPiiSeverity.trim());
     if (parsedSev) piiSeverity = parsedSev;
   }
-  
+
   // #2838: rules.graphql / graphqlRules configuration
   let graphqlRulesEnabled: boolean | undefined = undefined;
   const rawGraphql =
@@ -1720,7 +1739,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       graphqlRulesEnabled = gqlObj.enabled;
     }
   }
-  
+
   // #2839: rules.ciPipelines / ciPipelineRules configuration
   let ciPipelineRulesEnabled: boolean | undefined = undefined;
   const rawCiPipelines =
@@ -1744,7 +1763,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ciPipelineRulesEnabled = ciObj.enabled;
     }
   }
-  
+
   // #2840: rules.clientEnv / clientEnvPrefixes configuration
   let clientEnvRulesEnabled: boolean | undefined = undefined;
   const clientEnvPrefixesSet = new Set<string>();
@@ -1790,8 +1809,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectClientPrefixes(gateObj.clientEnvPrefixes);
   collectClientPrefixes((rawRulesObj as Record<string, unknown>)?.clientEnvPrefixes);
   const clientEnvPrefixes =
-    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined
-  
+    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined;
+
   // #2846: rules.submodules / rules.submodule configuration
   let submoduleRulesEnabled: boolean | undefined = undefined;
   const submoduleAllowedHostsSet = new Set<string>();
@@ -1814,7 +1833,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const submoduleAllowedHosts =
     submoduleAllowedHostsSet.size > 0 ? Array.from(submoduleAllowedHostsSet) : undefined;
-  
+
   // #2848: rules.ansible / rules.serverless / rules.ansibleServerless configuration
   let ansibleServerlessRulesEnabled: boolean | undefined = undefined;
   const rawAnsibleServerless =
@@ -1849,7 +1868,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   collectAllowPatterns((root as Record<string, unknown>).unicodeAllowPatterns);
   collectAllowPatterns(gateObj.unicodeAllowPatterns);
-    const unicodeAllowPatterns =
+  const unicodeAllowPatterns =
     unicodeAllowPatternsSet.size > 0 ? Array.from(unicodeAllowPatternsSet) : undefined;
 
   const disabledRules =
@@ -2056,6 +2075,59 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     };
   }
 
+  // #3001: parse commit email privacy check configuration (opt-in, off by default)
+  const rawCommitEmailCheckEnabled =
+    root.commitEmailCheckEnabled ?? gateObj.commitEmailCheckEnabled;
+  let commitEmailCheckEnabled: boolean | undefined = undefined;
+  if (rawCommitEmailCheckEnabled !== undefined) {
+    if (typeof rawCommitEmailCheckEnabled === "boolean") {
+      commitEmailCheckEnabled = rawCommitEmailCheckEnabled;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown commitEmailCheckEnabled value '${String(rawCommitEmailCheckEnabled)}' (expected boolean); ignoring.`,
+      );
+    }
+  }
+
+  const rawCommitEmail =
+    root.commitEmail ??
+    gateObj.commitEmail ??
+    (rawRulesObj as Record<string, unknown> | undefined)?.commitEmail;
+  let commitEmail: GateConfig["commitEmail"] = undefined;
+  if (typeof rawCommitEmail === "boolean") {
+    commitEmail = rawCommitEmail;
+  } else if (
+    rawCommitEmail &&
+    typeof rawCommitEmail === "object" &&
+    !Array.isArray(rawCommitEmail)
+  ) {
+    const ceObj = rawCommitEmail as Record<string, unknown>;
+    const rawDomains = Array.isArray(ceObj.allowedDomains)
+      ? ceObj.allowedDomains
+      : Array.isArray(ceObj.allowDomains)
+        ? ceObj.allowDomains
+        : undefined;
+    const allowedDomains = rawDomains
+      ? Array.from(
+          new Set(
+            rawDomains
+              .filter((d): d is string => typeof d === "string")
+              .map((d) => d.trim().replace(/^@+/, "").replace(/\.+$/, "").toLowerCase())
+              .filter((d) => d.includes(".")),
+          ),
+        )
+      : undefined;
+
+    commitEmail = {
+      ...(typeof ceObj.enabled === "boolean" ? { enabled: ceObj.enabled } : {}),
+      ...(allowedDomains && allowedDomains.length > 0 ? { allowedDomains } : {}),
+      ...(typeof ceObj.severity === "string" ? { severity: ceObj.severity } : {}),
+      ...(typeof ceObj.includePrivateRepos === "boolean"
+        ? { includePrivateRepos: ceObj.includePrivateRepos }
+        : {}),
+    };
+  }
+
   // #2166: parse framework policy presets (array of IDs or { [presetId]: boolean })
   const rawPresets = root.presets ?? gateObj.presets ?? rawRulesObj?.presets;
   let presets: GateConfig["presets"] = undefined;
@@ -2167,6 +2239,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(pullRequestReview !== undefined ? { pullRequestReview } : {}),
     ...(statusLabelsEnabled !== undefined ? { statusLabelsEnabled } : {}),
     ...(statusLabels !== undefined ? { statusLabels } : {}),
+    ...(commitEmailCheckEnabled !== undefined ? { commitEmailCheckEnabled } : {}),
+    ...(commitEmail !== undefined ? { commitEmail } : {}),
     ...(override !== undefined ? { override } : {}),
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
@@ -2807,6 +2881,75 @@ export function resolveStatusLabelsConfig(
   return {
     enabled,
     ...(labels ? { labels } : {}),
+  };
+}
+
+export interface ResolvedCommitEmailConfig {
+  enabled: boolean;
+  allowedDomains: string[];
+  includePrivateRepos: boolean;
+  severity?: string;
+}
+
+/**
+ * Resolves commit email privacy check configuration (#3001).
+ * Opt-in by default (`enabled: false`). Private repositories are skipped by default (`includePrivateRepos: false`).
+ * Domain allowlists from `.secureflow.json` and repository settings are merged and normalized.
+ */
+export function resolveCommitEmailConfig(
+  config?: Pick<GateConfig, "commitEmailCheckEnabled" | "commitEmail"> | null,
+  repoOverride?: {
+    commitEmailCheckEnabled?: boolean | null;
+    commitEmailAllowedDomains?: readonly string[] | null;
+  } | null,
+): ResolvedCommitEmailConfig {
+  const rawCommitEmail = config?.commitEmail;
+  let configEnabled: boolean | undefined = config?.commitEmailCheckEnabled;
+  if (typeof rawCommitEmail === "boolean") {
+    configEnabled = rawCommitEmail;
+  } else if (
+    rawCommitEmail &&
+    typeof rawCommitEmail === "object" &&
+    typeof rawCommitEmail.enabled === "boolean"
+  ) {
+    configEnabled = rawCommitEmail.enabled;
+  }
+
+  const enabled =
+    configEnabled !== undefined ? configEnabled : Boolean(repoOverride?.commitEmailCheckEnabled);
+
+  const domainsSet = new Set<string>();
+  const addDomains = (items?: readonly string[] | null) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      if (typeof item !== "string") continue;
+      for (const part of item.split(/[\s,;]+/)) {
+        const cleaned = part.trim().replace(/^@+/, "").replace(/\.+$/, "").toLowerCase();
+        if (cleaned && cleaned.includes(".")) {
+          domainsSet.add(cleaned);
+        }
+      }
+    }
+  };
+
+  addDomains(repoOverride?.commitEmailAllowedDomains);
+  if (rawCommitEmail && typeof rawCommitEmail === "object") {
+    addDomains(rawCommitEmail.allowedDomains);
+  }
+
+  const includePrivateRepos =
+    rawCommitEmail && typeof rawCommitEmail === "object"
+      ? Boolean(rawCommitEmail.includePrivateRepos)
+      : false;
+
+  const severity =
+    rawCommitEmail && typeof rawCommitEmail === "object" ? rawCommitEmail.severity : undefined;
+
+  return {
+    enabled,
+    allowedDomains: Array.from(domainsSet),
+    includePrivateRepos,
+    ...(severity !== undefined ? { severity } : {}),
   };
 }
 
