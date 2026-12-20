@@ -1,5 +1,6 @@
 import type { Severity } from "@/lib/severity";
 import { CORS_COOKIE_RULE_IDS } from "./cors-cookie-rules";
+import { DATA_PLATFORM_RULE_IDS } from "./data-platform-rules";
 import { DEFAULT_CREDENTIAL_RULE_IDS } from "./default-credential-rules";
 import { DEPENDENCY_RULES, DEPENDENCY_RULE_IDS } from "./dependency-rules";
 import { ERROR_STACK_DEBUG_RULE_IDS } from "./error-stack-debug-rules";
@@ -11,6 +12,7 @@ import { OPEN_REDIRECT_RULE_IDS } from "./open-redirect-rules";
 import { OUTBOUND_RULE_IDS } from "./outbound-rules";
 import { PATH_TRAVERSAL_RULE_IDS } from "./path-traversal-rules";
 import { PATTERN_RULES, PATTERN_RULE_IDS } from "./pattern-rules";
+import { PAYMENT_GATEWAY_RULE_IDS } from "./payment-gateway-rules";
 import { PROTOTYPE_POLLUTION_RULE_IDS } from "./prototype-pollution-rules";
 import { REDOS_RULE_IDS } from "./redos-rules";
 import { SAAS_TOKEN_RULE_IDS } from "./saas-token-rules";
@@ -19,6 +21,15 @@ import { SSRF_RULE_IDS } from "./ssrf-rules";
 import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
+import { REGISTRY_TOKEN_RULE_IDS } from "./registry-token-rules";
+import { AI_PLATFORM_KEY_RULE_IDS } from "./ai-platform-key-rules";
+import { MONITORING_KEY_RULE_IDS } from "./monitoring-key-rules";
+import { PRESIGNED_URL_RULE_IDS } from "./presigned-url-rules";
+import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
+import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
+import { LOG_FILE_RULE_IDS } from "./log-file-rules";
+import { WEBSERVER_RULE_IDS } from "./webserver-rules";
+import { GRPC_RULE_IDS } from "./grpc-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -555,7 +566,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
     },
   },
-  {
+    {
     id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
     name: "Atlassian API Token",
     category: "Cryptography & Secrets",
@@ -732,6 +743,293 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     },
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/saas-tokens.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.RAZORPAY_SECRET,
+    name: "Razorpay Key Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Razorpay live secrets (CRITICAL) and test/sandbox secrets (LOW) while ignoring public Key IDs (`rzp_live_*`, `rzp_test_*`).",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.RAZORPAY_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.DATABRICKS_TOKEN,
+    name: "Databricks Personal Access Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "Python", "JavaScript", "TypeScript", "YAML"],
+    description:
+      "Detects Databricks personal access tokens (`dapi...`, `DATABRICKS_TOKEN`, `.databrickscfg` `token`) that grant workspace access.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.DATABRICKS_TOKEN}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.PAYTM_SECRET,
+    name: "Paytm Merchant Secret Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Paytm live merchant keys (CRITICAL) and staging/sandbox keys (LOW) while ignoring public merchant IDs (`PAYTM_MID`).",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.PAYTM_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.SNOWFLAKE_CREDENTIALS,
+    name: "Snowflake Connection String Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "Python", "Java", "JavaScript", "TypeScript"],
+    description:
+      "Flags Snowflake connection URIs, JDBC/ODBC connection strings, and password variables containing embedded warehouse credentials.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.SNOWFLAKE_CREDENTIALS}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.PAYPAL_SECRET,
+    name: "PayPal Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Shell"],
+    description:
+      "Detects PayPal live client secrets and `access_token$production$` tokens (CRITICAL) and sandbox secrets (LOW) while ignoring public client IDs.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.PAYPAL_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.ELASTICSEARCH_KEY,
+    name: "Elasticsearch API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Shell"],
+    description:
+      "Flags Elasticsearch `Authorization: ApiKey` headers, Base64 API keys, and Elastic cluster credential assignments.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.ELASTICSEARCH_KEY}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.PLAID_SECRET,
+    name: "Plaid API Secret or Access Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Plaid production secrets/tokens (CRITICAL) and sandbox secrets/tokens (LOW) while ignoring `PLAID_CLIENT_ID` and public `link-*` tokens.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.PLAID_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.KAFKA_SASL_CREDENTIALS,
+    name: "Kafka SASL Username/Password Pair",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: [
+      "Java Properties",
+      "Environment Config",
+      "YAML",
+      "JavaScript",
+      "TypeScript",
+      "Python",
+    ],
+    description:
+      "Flags hardcoded Kafka `sasl.jaas.config` credentials and paired SASL username/password configurations.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.KAFKA_SASL_CREDENTIALS}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.SQUARE_SECRET,
+    name: "Square Access Token or OAuth Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Square production credentials (`sq0csp-`, `EAAA...`, `CRITICAL`) and sandbox credentials (`sandbox-sq0csb-`, `LOW`) while ignoring public Application IDs.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.SQUARE_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.MONGODB_ATLAS_KEY,
+    name: "MongoDB Atlas Programmatic API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "Shell", "Terraform", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects MongoDB Atlas private programmatic API keys while ignoring public keys alone.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.MONGODB_ATLAS_KEY}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.ADYEN_SECRET,
+    name: "Adyen API or HMAC Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Adyen live API/HMAC keys (`AQE...`, `CRITICAL`) and test/sandbox keys (`LOW`) while ignoring public browser `ADYEN_CLIENT_KEY` values.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.ADYEN_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.PLANETSCALE_TOKEN,
+    name: "PlanetScale Token or Branch Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "YAML"],
+    description:
+      "Detects PlanetScale service tokens (`pscale_tkn_`), branch passwords (`pscale_pw_`), OAuth tokens, and `.psdb.cloud` connection strings with passwords.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.PLANETSCALE_TOKEN}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.CASHFREE_SECRET,
+    name: "Cashfree Client Secret Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Cashfree production client secrets (`cfsk_ma_prod_...`, `CRITICAL`) and test/sandbox secrets (`cfsk_ma_test_...`, `LOW`) while ignoring `CASHFREE_APP_ID`.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.CASHFREE_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.SUPABASE_SERVICE_ROLE_JWT,
+    name: "Supabase Service Role JWT",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "YAML"],
+    description:
+      "Flags Supabase `service_role` JWTs and `sb_secret_` keys that bypass Row Level Security while ignoring public `anon` keys.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.SUPABASE_SERVICE_ROLE_JWT}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
       language: "dotenv",
     },
   },
@@ -1726,7 +2024,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-  {
+    {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -1742,6 +2040,550 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/rule5-secrets-inherit.safe.yml",
       language: "yaml",
+    },
+  },
+  // ── Package & Container Registry Publish Tokens (#2992) ─────────────────────
+  ...[
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.PYPI_TOKEN,
+      name: "PyPI Upload Token Exposed",
+      desc: "Detects PyPI upload tokens (`pypi-*`, `.pypirc` passwords) tagged as supply-chain risk.",
+      langs: ["All Source Files", ".pypirc"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.RUBYGEMS_KEY,
+      name: "RubyGems API Key Exposed",
+      desc: "Detects RubyGems API keys (`rubygems_*`, `.gem/credentials`) tagged as supply-chain risk.",
+      langs: ["All Source Files", ".gem/credentials"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.NUGET_KEY,
+      name: "NuGet Publish API Key Exposed",
+      desc: "Detects NuGet API keys (`oy2*`, `NuGet.config` `ClearTextPassword`, `NUGET_API_KEY`) tagged as supply-chain risk.",
+      langs: ["All Source Files", "NuGet.config"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.CRATES_IO_TOKEN,
+      name: "crates.io Publish Token Exposed",
+      desc: "Detects crates.io tokens (`cio*`, `CARGO_REGISTRY_TOKEN`, `.cargo/credentials`) tagged as supply-chain risk.",
+      langs: ["All Source Files", ".cargo/credentials.toml"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.DOCKER_HUB_TOKEN,
+      name: "Docker Hub Personal Access Token Exposed",
+      desc: "Detects Docker Hub PATs (`dckr_pat_*`, `DOCKER_HUB_TOKEN`, `.docker/config.json`) tagged as supply-chain risk.",
+      langs: ["All Source Files", ".docker/config.json"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.PACKAGIST_TOKEN,
+      name: "Packagist Publish Token Exposed",
+      desc: "Detects Packagist tokens (`PACKAGIST_TOKEN`, `PACKAGIST_API_TOKEN`, `composer` / `packagist.org`) tagged as supply-chain risk.",
+      langs: ["All Source Files", "Composer Configs"],
+    },
+  ].map((item) => ({
+    id: item.id,
+    name: item.name,
+    category: "Supply Chain & Dependencies" as const,
+    cwe: "CWE-798",
+    severity: "CRITICAL" as const,
+    languages: item.langs,
+    description: item.desc,
+    disableKey: `disabledRules: ["${item.id}"]`,
+    familyFlag: "registryTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/registry-tokens.vulnerable.env",
+      language: "bash",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/registry-tokens.safe.env",
+      language: "bash",
+    },
+  })),
+  // ── AI Platform API Key & Token Rules (#2993) ───────────────────────────────
+  ...[
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.HUGGINGFACE_TOKEN,
+      name: "Hugging Face User Access Token Exposed",
+      desc: "Detects hardcoded Hugging Face tokens (`hf_*`, `HF_TOKEN`, `HUGGINGFACEHUB_API_TOKEN`) with spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.COHERE_KEY,
+      name: "Cohere API Key Exposed",
+      desc: "Detects hardcoded Cohere API keys (`COHERE_API_KEY`, `CO_API_KEY`, `cohere.Client`) with spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.REPLICATE_TOKEN,
+      name: "Replicate API Token Exposed",
+      desc: "Detects hardcoded Replicate API tokens (`r8_*`, `REPLICATE_API_TOKEN`) with GPU spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.MISTRAL_KEY,
+      name: "Mistral API Key Exposed",
+      desc: "Detects hardcoded Mistral AI API keys (`MISTRAL_API_KEY`, `Mistral(api_key=...)`) with spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.PERPLEXITY_KEY,
+      name: "Perplexity API Key Exposed",
+      desc: "Detects hardcoded Perplexity API keys (`pplx-*`, `PERPLEXITY_API_KEY`) with spend risk remediation.",
+    },
+    {
+      id: AI_PLATFORM_KEY_RULE_IDS.ELEVENLABS_KEY,
+      name: "ElevenLabs API Key Exposed",
+      desc: "Detects hardcoded ElevenLabs API keys (`ELEVENLABS_API_KEY`, `xi-api-key`, `ElevenLabs`, contextual `sk_*`) with spend risk remediation.",
+    },
+  ].map((item) => ({
+    id: item.id,
+    name: item.name,
+    category: "Cryptography & Secrets" as const,
+    cwe: "CWE-798",
+    severity: "CRITICAL" as const,
+    languages: ["Python", "Jupyter Notebooks (.ipynb)", "TypeScript", "JavaScript", "Configs"],
+    description: item.desc,
+    disableKey: `disabledRules: ["${item.id}"]`,
+    familyFlag: "aiPlatformKeyRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/ai-platform-keys.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/ai-platform-keys.safe.py",
+      language: "python",
+    },
+  })),
+  // ── Monitoring, Search & Analytics Admin Keys (#2994) ───────────────────────
+  ...[
+    {
+      id: MONITORING_KEY_RULE_IDS.NEW_RELIC_USER_KEY,
+      name: "New Relic User API Key Exposed",
+      desc: "Detects privileged New Relic user keys (`NRAK-*`) while ignoring public `NRJS-*` browser license keys.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.SENTRY_AUTH_TOKEN,
+      name: "Sentry Auth Token Exposed",
+      desc: "Detects Sentry org/user auth tokens (`sntrys_`, `sntryu_`, `SENTRY_AUTH_TOKEN`) while ignoring public Sentry DSNs.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.HONEYCOMB_API_KEY,
+      name: "Honeycomb API Key Exposed",
+      desc: "Detects Honeycomb API/admin keys (`hcaik_`, `hcmik_`, `HONEYCOMB_API_KEY`, `x-honeycomb-team`).",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.MAPBOX_SECRET_TOKEN,
+      name: "Mapbox Secret Access Token Exposed",
+      desc: "Detects privileged Mapbox `sk.*` tokens while ignoring public browser `pk.*` tokens.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.ALGOLIA_ADMIN_KEY,
+      name: "Algolia Admin API Key Exposed",
+      desc: "Detects Algolia admin API keys while ignoring public search-only keys.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.MIXPANEL_SERVICE_SECRET,
+      name: "Mixpanel Service Account Secret Exposed",
+      desc: "Detects Mixpanel service account and API secrets while ignoring public project tokens.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.LAUNCHDARKLY_SDK_KEY,
+      name: "LaunchDarkly Server SDK Key Exposed",
+      desc: "Detects LaunchDarkly `sdk-*` server SDK keys while ignoring `mob-*` mobile/client IDs.",
+    },
+    {
+      id: MONITORING_KEY_RULE_IDS.POSTHOG_PERSONAL_KEY,
+      name: "PostHog Personal API Key Exposed",
+      desc: "Detects PostHog `phx_*` personal API keys while ignoring public `phc_*` project ingestion keys.",
+    },
+  ].map((item) => ({
+    id: item.id,
+    name: item.name,
+    category: "Cryptography & Secrets" as const,
+    cwe: "CWE-798",
+    severity: "CRITICAL" as const,
+    languages: ["All Source & Config Files"],
+    description: item.desc,
+    disableKey: `disabledRules: ["${item.id}"]`,
+    familyFlag: "monitoringKeyRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/monitoring-keys.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/monitoring-keys.safe.ts",
+      language: "ts",
+    },
+  })),
+  // ── Pre-Signed Cloud Storage URLs & SAS Tokens (#2995) ──────────────────────
+  {
+    id: PRESIGNED_URL_RULE_IDS.AWS_PRESIGNED_URL,
+    name: "Committed AWS Pre-Signed Storage URL",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Source & Config Files"],
+    description:
+      "Detects committed AWS S3 pre-signed URLs (`X-Amz-Signature` / `AWSAccessKeyId`), adjusting severity based on `X-Amz-Date` + `X-Amz-Expires` and masking signatures.",
+    disableKey: `disabledRules: ["${PRESIGNED_URL_RULE_IDS.AWS_PRESIGNED_URL}"]`,
+    familyFlag: "presignedUrlRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: PRESIGNED_URL_RULE_IDS.GCP_SIGNED_URL,
+    name: "Committed Google Cloud Signed URL",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Source & Config Files"],
+    description:
+      "Detects committed Google Cloud Storage signed URLs (`X-Goog-Signature` or `GoogleAccessId`), parsing expiry and masking cryptographic signatures.",
+    disableKey: `disabledRules: ["${PRESIGNED_URL_RULE_IDS.GCP_SIGNED_URL}"]`,
+    familyFlag: "presignedUrlRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.safe.ts",
+      language: "ts",
+    },
+  },
+  {
+    id: PRESIGNED_URL_RULE_IDS.AZURE_SAS_TOKEN,
+    name: "Committed Azure Shared Access Signature (SAS)",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Source & Config Files"],
+    description:
+      "Detects Azure SAS tokens (`sig=`, `sv=`, `se=`), avoiding false positives on unrelated `?sig=` query params and calibrating severity by `se=` expiration.",
+    disableKey: `disabledRules: ["${PRESIGNED_URL_RULE_IDS.AZURE_SAS_TOKEN}"]`,
+    familyFlag: "presignedUrlRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts",
+      language: "ts",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/presigned-url-cloud.safe.ts",
+      language: "ts",
+    },
+  },
+  // ── Source Map Inspection Rules (#2996) ─────────────────────────────────────
+  {
+    id: SOURCEMAP_RULE_IDS.SOURCES_CONTENT_SECRET,
+    name: "Secret Embedded in Source Map sourcesContent",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "HIGH",
+    languages: ["Source Maps (*.map)"],
+    description:
+      "Detects secrets embedded inside `sourcesContent` of committed `.map` files in build output and reports the original source file path.",
+    disableKey: `disabledRules: ["${SOURCEMAP_RULE_IDS.SOURCES_CONTENT_SECRET}"]`,
+    familyFlag: "sourceMapRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode:
+        '{\n  "version": 3,\n  "sources": ["src/config/payments.ts"],\n  "sourcesContent": ["export const SECRET = \'Bearer prod-token-abc1234567890\';"]\n}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode: '{\n  "version": 3,\n  "sources": ["src/index.ts"],\n  "mappings": "AAAA"\n}',
+    },
+  },
+  {
+    id: SOURCEMAP_RULE_IDS.SOURCES_CONTENT_DISCLOSURE,
+    name: "Source Code Embedded in Committed Source Map",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-540",
+    severity: "LOW",
+    languages: ["Source Maps (*.map)"],
+    description:
+      "Low-severity notice when committed `.map` build files embed `sourcesContent` containing original source code and comments.",
+    disableKey: `disabledRules: ["${SOURCEMAP_RULE_IDS.SOURCES_CONTENT_DISCLOSURE}"]`,
+    familyFlag: "sourceMapRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode:
+        '{\n  "version": 3,\n  "sources": ["src/index.ts"],\n  "sourcesContent": ["export const ok = true;"]\n}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode: '{\n  "version": 3,\n  "sources": ["src/index.ts"],\n  "mappings": "AAAA"\n}',
+    },
+  },
+  {
+    id: SOURCEMAP_RULE_IDS.NO_SOURCES_CONTENT,
+    name: "Committed Source Map Without sourcesContent",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-540",
+    severity: "LOW",
+    languages: ["Source Maps (*.map)"],
+    description: "Low-severity notice when committed `.map` files exist without `sourcesContent`.",
+    disableKey: `disabledRules: ["${SOURCEMAP_RULE_IDS.NO_SOURCES_CONTENT}"]`,
+    familyFlag: "sourceMapRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode: '{\n  "version": 3,\n  "sources": ["src/index.ts"],\n  "mappings": "AAAA"\n}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "text",
+      inlineCode: "# Exclude build source maps from Git\n*.map\ndist/\n",
+    },
+  },
+  // ── IDE Launch & Run Configurations (#2997) ─────────────────────────────────
+  {
+    id: IDE_CONFIG_RULE_IDS.IDE_CONFIG_SECRET,
+    name: "Hardcoded Credential in IDE Launch or Run Configuration",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["VS Code (.vscode/launch.json, .vscode/settings.json)", "JetBrains (.idea XML)"],
+    description:
+      "Detects hardcoded secrets inside `env`, `envFile`, and argument values of `.vscode/launch.json` (with JSONC comment support), `.vscode/settings.json`, and `.idea` run configuration XML files, reporting the configuration name.",
+    disableKey: `disabledRules: ["${IDE_CONFIG_RULE_IDS.IDE_CONFIG_SECRET}"]`,
+    familyFlag: "ideConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/ide-config-rules.test.ts",
+      language: "json",
+      inlineCode:
+        '{\n  "configurations": [{\n    "name": "Launch API",\n    "env": { "API_SIGNING_SECRET": "Bearer prod-session-secret-token-9f8e7d6c" }\n  }]\n}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/ide-config-rules.test.ts",
+      language: "json",
+      inlineCode:
+        '{\n  "configurations": [{\n    "name": "Launch API",\n    "envFile": "${workspaceFolder}/.env.local"\n  }]\n}',
+    },
+  },
+  // ── Committed Log & Debug Output Files (#2998) ──────────────────────────────
+  {
+    id: LOG_FILE_RULE_IDS.LOG_SECRET_EXPOSURE,
+    name: "Secret, Header, Cookie, or Connection String Exposed in Committed Log",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-532",
+    severity: "HIGH",
+    languages: ["Log & Debug Output (*.log, npm-debug.log, yarn-error.log)"],
+    description:
+      "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (sampling oversized logs with a skipped notice) for tokens, Authorization headers, cookies, and database connection strings, recommending `.gitignore` exclusions.",
+    disableKey: `disabledRules: ["${LOG_FILE_RULE_IDS.LOG_SECRET_EXPOSURE}"]`,
+    familyFlag: "logFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/log-file-rules.test.ts",
+      language: "text",
+      inlineCode: "Authorization: Bearer super_secret_prod_bearer_token_987654321",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/log-file-rules.test.ts",
+      language: "text",
+      inlineCode:
+        "[2026-12-20T10:00:00Z] INFO Healthcheck passed\nAuthorization: Bearer [REDACTED]",
+    },
+  },
+  // ── Nginx & Apache Web Server Config Rules (#2999) ──────────────────────────
+  {
+    id: WEBSERVER_RULE_IDS.DIR_LISTING,
+    name: "Web Server Directory Listing Enabled",
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-548",
+    severity: "MEDIUM",
+    languages: ["Nginx", "Apache (.conf, .htaccess)"],
+    description:
+      "Detects directory listing enabled via `autoindex on;` (nginx) or `Options +Indexes` / `All` (Apache) in configs and included files.",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.DIR_LISTING}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.vulnerable.conf",
+      language: "nginx",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.safe.conf",
+      language: "nginx",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.VERSION_DISCLOSURE,
+    name: "Web Server Version Disclosure",
+    category: "Error Handling & Debug Exposure",
+    cwe: "CWE-200",
+    severity: "MEDIUM",
+    languages: ["Nginx", "Apache (.conf, .htaccess)"],
+    description:
+      "Flags `server_tokens on;` or missing `server_tokens off;` in nginx and non-`Prod` `ServerTokens` / active `ServerSignature` in Apache.",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.VERSION_DISCLOSURE}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.vulnerable.conf",
+      language: "apache",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.safe.conf",
+      language: "apache",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.OUTDATED_TLS,
+    name: "Web Server Outdated TLS Protocol",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-326",
+    severity: "HIGH",
+    languages: ["Nginx", "Apache (.conf)"],
+    description:
+      "Detects SSLv2, SSLv3, TLSv1, or TLSv1.1 enabled in `ssl_protocols` (nginx) or `SSLProtocol` (Apache).",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.OUTDATED_TLS}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.vulnerable.conf",
+      language: "nginx",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.safe.conf",
+      language: "nginx",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.WEAK_CIPHERS,
+    name: "Web Server Weak TLS Cipher List",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-327",
+    severity: "HIGH",
+    languages: ["Nginx", "Apache (.conf)"],
+    description:
+      "Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_ciphers` (nginx) or `SSLCipherSuite` (Apache).",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.WEAK_CIPHERS}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.vulnerable.conf",
+      language: "apache",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.safe.conf",
+      language: "apache",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.MISSING_HEADERS,
+    name: "Web Server Missing Security Response Headers",
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-693",
+    severity: "MEDIUM",
+    languages: ["Nginx", "Apache (.conf, .htaccess)"],
+    description:
+      "Flags nginx `server` and Apache `<VirtualHost>` configs missing `X-Content-Type-Options`, `X-Frame-Options`, or `Strict-Transport-Security`.",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.MISSING_HEADERS}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.vulnerable.conf",
+      language: "nginx",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-nginx.safe.conf",
+      language: "nginx",
+    },
+  },
+  {
+    id: WEBSERVER_RULE_IDS.UNTRUSTED_PROXY_IP_HEADER,
+    name: "Proxy Forwarding Client IP Headers Without Trusted-Proxy Limit",
+    category: "Infrastructure-as-Code (IaC)",
+    cwe: "CWE-348",
+    severity: "HIGH",
+    languages: ["Nginx", "Apache (.conf)"],
+    description:
+      "Flags client IP forwarding (`proxy_set_header X-Forwarded-For` / `real_ip_header` without `set_real_ip_from` CIDR restriction in nginx; `RemoteIPHeader` / forwarded `RequestHeader` without `RemoteIPTrustedProxy` in Apache).",
+    disableKey: `disabledRules: ["${WEBSERVER_RULE_IDS.UNTRUSTED_PROXY_IP_HEADER}"]`,
+    familyFlag: "webserverRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.vulnerable.conf",
+      language: "apache",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/webserver-apache.safe.conf",
+      language: "apache",
+    },
+  },
+  // ── gRPC Transport & Authentication Rules (#3000) ───────────────────────────
+  {
+    id: GRPC_RULE_IDS.PLAINTEXT_CHANNEL,
+    name: "Plaintext gRPC Client Channel",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-319",
+    severity: "HIGH",
+    languages: [
+      "Python (grpc / grpcio / grpc.aio)",
+      "Go (google.golang.org/grpc)",
+      "Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc)",
+      "Node.js / TypeScript (@grpc/grpc-js / grpc)",
+    ],
+    description:
+      "Flags unencrypted gRPC channels (`grpc.insecure_channel`, `grpc.aio.insecure_channel`, `grpc.WithInsecure`, `insecure.NewCredentials`, `grpc.Dial` / `grpc.NewClient` missing `WithTransportCredentials`, `ManagedChannelBuilder.usePlaintext()`, `InsecureChannelCredentials.create()`, `credentials.createInsecure()`). Loopback targets (`localhost`, `127.0.0.1`, `::1`, `[::1]`) are lowered to LOW severity by default or skipped via `rules.grpc.loopbackBehavior`.",
+    disableKey: `disabledRules: ["${GRPC_RULE_IDS.PLAINTEXT_CHANNEL}"]`,
+    familyFlag: "grpcRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-go.vulnerable.go",
+      language: "go",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-go.safe.go",
+      language: "go",
+    },
+  },
+  {
+    id: GRPC_RULE_IDS.SERVER_NO_TLS,
+    name: "gRPC Server Configured Without TLS Credentials",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-319",
+    severity: "HIGH",
+    languages: [
+      "Python (grpc / grpcio / grpc.aio)",
+      "Go (google.golang.org/grpc)",
+      "Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc)",
+      "Node.js / TypeScript (@grpc/grpc-js / grpc)",
+    ],
+    description:
+      "Flags gRPC servers binding plaintext listeners (`add_insecure_port`, `grpc.NewServer()` without `grpc.Creds`, `ServerBuilder.forPort` without `useTransportSecurity`/`TlsServerCredentials`, `ServerCredentials.createInsecure()`).",
+    disableKey: `disabledRules: ["${GRPC_RULE_IDS.SERVER_NO_TLS}"]`,
+    familyFlag: "grpcRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-java.vulnerable.java",
+      language: "java",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-java.safe.java",
+      language: "java",
+    },
+  },
+  {
+    id: GRPC_RULE_IDS.NO_AUTH_INTERCEPTOR,
+    name: "gRPC Server Missing Authentication Interceptor",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-306",
+    severity: "MEDIUM",
+    languages: [
+      "Python (grpc / grpcio / grpc.aio)",
+      "Go (google.golang.org/grpc)",
+      "Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc)",
+      "Node.js / TypeScript (@grpc/grpc-js / grpc)",
+    ],
+    description:
+      "Flags gRPC servers constructed without authentication interceptors (`interceptors=[...]` in Python, `UnaryInterceptor`/`ChainUnaryInterceptor` in Go, `.intercept(...)` in Java, or server interceptor / metadata authorization checks in Node.js).",
+    disableKey: `disabledRules: ["${GRPC_RULE_IDS.NO_AUTH_INTERCEPTOR}"]`,
+    familyFlag: "grpcRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-python.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
+      language: "python",
     },
   },
 ];

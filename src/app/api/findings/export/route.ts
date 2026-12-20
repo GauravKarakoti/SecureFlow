@@ -21,6 +21,7 @@ import { withErrorHandler, AppError } from "@/lib/middleware/error-handler";
 import { streamCsv } from "@/lib/utils/csv-stream";
 import { streamJson } from "@/lib/utils/json-stream";
 import { exportResponse } from "@/lib/utils/export-response";
+import { maskFindingText } from "@/lib/armor/secret-masking";
 import { decryptFinding } from "@/lib/security/finding-encryption";
 import {
   buildFindingsWhere,
@@ -45,6 +46,7 @@ export const FINDINGS_EXPORT_COLUMNS = [
   "file",
   "line",
   "cwe",
+  "codeSnippet",
   "remediation",
   "type",
   "lineStart",
@@ -181,13 +183,14 @@ export function toFindingsExportRow(
 
   return {
     id: finding.id,
-    title: rawTitle,
+    title: rawTitle ? maskFindingText(rawTitle) : "",
     severity: finding.severity,
     status: (triage?.status as FindingStatus | undefined) ?? "OPEN",
     file: finding.fileLocation,
     line: finding.lineStart ?? "",
     cwe: finding.cwe ?? "",
-    remediation: finding.remediation ?? "",
+    codeSnippet: finding.codeSnippet ? maskFindingText(finding.codeSnippet) : "",
+    remediation: finding.remediation ? maskFindingText(finding.remediation) : "",
     type: finding.type,
     lineStart: finding.lineStart ?? "",
     lineEnd: finding.lineEnd ?? "",

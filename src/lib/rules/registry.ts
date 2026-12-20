@@ -3,6 +3,7 @@ import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { FRAMEWORK_PRESET_IDS, runPresetSecurityRules } from "@/lib/policies/presets";
 import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
+import { runDataPlatformRules } from "./data-platform-rules";
 import { runDefaultCredentialRules } from "./default-credential-rules";
 import { runDependencySecurityRules } from "./dependency-rules";
 import { runErrorStackDebugRules } from "./error-stack-debug-rules";
@@ -14,6 +15,7 @@ import { runOpenRedirectRules } from "./open-redirect-rules";
 import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
+import { runPaymentGatewayRules } from "./payment-gateway-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
 import { runSaasTokenRules } from "./saas-token-rules";
@@ -22,6 +24,15 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runRegistryTokenRules } from "./registry-token-rules";
+import { runAiPlatformKeyRules } from "./ai-platform-key-rules";
+import { runMonitoringAdminKeyRules } from "./monitoring-key-rules";
+import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
+import { runSourceMapSecurityRules } from "./sourcemap-rules";
+import { runIdeConfigSecurityRules } from "./ide-config-rules";
+import { runLogFileSecurityRules } from "./log-file-rules";
+import { runWebServerConfigRules } from "./webserver-rules";
+import { runGrpcSecurityRules } from "./grpc-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -83,6 +94,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "cors-cookie-rules.ts",
     run: (files, ctx) =>
       runCorsCookieSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "data-platform-rules",
+    name: "Data Platform & Analytics Credential Rules",
+    moduleFile: "data-platform-rules.ts",
+    run: (files, ctx) =>
+      runDataPlatformRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
@@ -186,6 +206,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
       }),
   },
   {
+    id: "payment-gateway-rules",
+    name: "Payment Gateway Live & Sandbox Key Rules",
+    moduleFile: "payment-gateway-rules.ts",
+    run: (files, ctx) =>
+      runPaymentGatewayRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
     id: "prototype-pollution-rules",
     name: "Prototype Pollution Rules",
     moduleFile: "prototype-pollution-rules.ts",
@@ -254,6 +283,87 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "workflow-rules.ts",
     run: (files, ctx) =>
       runWorkflowSecurityRules([...files], {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "registry-token-rules",
+    name: "Package & Container Registry Token Rules",
+    moduleFile: "registry-token-rules.ts",
+    run: (files, ctx) =>
+      runRegistryTokenRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "ai-platform-key-rules",
+    name: "AI Platform API Key & Token Rules",
+    moduleFile: "ai-platform-key-rules.ts",
+    run: (files, ctx) =>
+      runAiPlatformKeyRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "monitoring-key-rules",
+    name: "Monitoring, Search & Analytics Admin Key Rules",
+    moduleFile: "monitoring-key-rules.ts",
+    run: (files, ctx) =>
+      runMonitoringAdminKeyRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "presigned-url-rules",
+    name: "Pre-Signed Storage URL & SAS Rules",
+    moduleFile: "presigned-url-rules.ts",
+    run: (files, ctx) =>
+      runPresignedUrlSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "sourcemap-rules",
+    name: "Source Map Inspection Rules",
+    moduleFile: "sourcemap-rules.ts",
+    run: (files, ctx) =>
+      runSourceMapSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "ide-config-rules",
+    name: "IDE Launch & Workspace Config Rules",
+    moduleFile: "ide-config-rules.ts",
+    run: (files, ctx) =>
+      runIdeConfigSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "log-file-rules",
+    name: "Committed Log & Debug Output Rules",
+    moduleFile: "log-file-rules.ts",
+    run: (files, ctx) =>
+      runLogFileSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "webserver-rules",
+    name: "Nginx & Apache Web Server Config Rules",
+    moduleFile: "webserver-rules.ts",
+    run: (files, ctx) =>
+      runWebServerConfigRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "grpc-rules",
+    name: "gRPC Transport & Authentication Rules",
+    moduleFile: "grpc-rules.ts",
+    run: (files, ctx) =>
+      runGrpcSecurityRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

@@ -21,6 +21,12 @@ import { readBoundedRequestBytes } from "@/lib/request-body";
 import { resolveMaxWebhookBodyBytes } from "@/lib/security/webhookGuard";
 import { normalizeBitbucketPrEvent } from "@/lib/webhooks/scm-pr-normalizer";
 import {
+  dispatchScmPrWebhook,
+  resolveScmDeliveryId,
+  safeRecordScmDelivery,
+} from "@/lib/webhooks/scm-webhook-dispatch";
+import { WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
+import {
   parseBitbucketSignature,
   parseBitbucketRequestUuid,
   parseBitbucketEventKey,
@@ -111,6 +117,13 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
   });
 
   if (!isTracked) {
+    await safeRecordScmDelivery({
+      deliveryId: resolveScmDeliveryId("bitbucket", safeEvent, requestUuid, rawBytes),
+      eventType: safeEvent,
+      repository: String((payload.repository as Record<string, unknown>)?.full_name ?? "unknown"),
+      outcome: "ignored",
+      reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_EVENT,
+    });
     return NextResponse.json(
       { status: "ignored", message: `Event '${safeEvent}' is not tracked` },
       { status: 200 },
@@ -123,16 +136,41 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     case "pullrequest:updated": {
       const pr = payload.pullrequest as Record<string, unknown> | undefined;
       const normalized = normalizeBitbucketPrEvent(eventKey, payload);
+      if (!normalized) {
+        const deliveryId = resolveScmDeliveryId("bitbucket", eventKey, requestUuid, rawBytes);
+        await safeRecordScmDelivery({
+          deliveryId,
+          eventType: eventKey,
+          repository: String(
+            (payload.repository as Record<string, unknown>)?.full_name ?? "unknown",
+          ),
+          outcome: "rejected",
+          reasonCode: WEBHOOK_REASON_CODES.INVALID_PAYLOAD,
+          error:
+            "Invalid Bitbucket pull request payload: missing repository, pull request ID, or head commit SHA.",
+        });
+        throw new AppError(
+          "Invalid Bitbucket pull request payload: missing repository, pull request ID, or head commit SHA.",
+          400,
+        );
+      }
+
       logger.info("Bitbucket PR event", {
         event: eventKey,
         prId: String(pr?.id ?? ""),
-        repositorySlug: normalized?.repositorySlug,
-        headSha: normalized?.headSha,
+        repositorySlug: normalized.repositorySlug,
+        headSha: normalized.headSha,
       });
-      return NextResponse.json(
-        { status: "queued", message: "Pull request event accepted for processing" },
-        { status: 200 },
-      );
+      return dispatchScmPrWebhook({
+        provider: "bitbucket",
+        rawEvent: eventKey,
+        normalized,
+        rawPayload: payload,
+        rawBody: rawBytes,
+        explicitDeliveryUuid: requestUuid,
+        queuedMessage: "Pull request event accepted for processing",
+        logger,
+      });
     }
     case "repo:push":
     case "repo:refs_changed": {

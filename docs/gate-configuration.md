@@ -258,7 +258,8 @@ Use `rules.disabledRules` as the **canonical** way to silence specific determini
 }
 ```
 
-- **Canonical form (`rules.disabledRules`)**: Accepts canonical rule IDs (such as `SEC_SSRF`, `IAC_DOCKERFILE_USER_ROOT`, `SEC_JWT_EXCESSIVE_EXPIRY`) or rule family names (`ssrf`, `iac`, `corsCookie`, `weakCrypto`, `pathTraversal`, `redos`, `jwt`, `patterns`, `unicode`, `openRedirect`, `defaultCredentials`, `errorStackDebug`, `licenses`, `obfuscation`, `outbound`, `sensitiveFile`, `dependency`, `dependencyCve`, `workflow`).
+- **Canonical form (`rules.disabledRules`)**: Accepts canonical rule IDs (such as `SEC_SSRF`, `IAC_DOCKERFILE_USER_ROOT`, `SEC_JWT_EXCESSIVE_EXPIRY`, `SEC_GRPC_PLAINTEXT_CHANNEL`) or rule family names (`ssrf`, `iac`, `corsCookie`, `weakCrypto`, `pathTraversal`, `redos`, `jwt`, `patterns`, `unicode`, `openRedirect`, `defaultCredentials`, `errorStackDebug`, `licenses`, `obfuscation`, `outbound`, `sensitiveFile`, `dependency`, `dependencyCve`, `workflow`, `grpc`).
+- **gRPC Loopback & Allowlist (`rules.grpc`)**: Loopback addresses (`localhost`, `127.0.0.1`, `[::1]`) default to `LOW` severity (`"downgrade"`). Configure `rules.grpc: { loopbackBehavior: "skip", allowedTargets: ["mock-grpc:50051"], allowTestFiles: true }` to skip local or test-only gRPC targets.
 - **Deprecated legacy forms**: Older shapes — `rules.<family>: false`, top-level `<family>RulesEnabled: false`, and `rules.<family>.enabled: false` — remain supported for backward compatibility, but are **deprecated** in favor of `rules.disabledRules`.
 - **Unknown ID & typo warnings**: Unrecognized rule IDs or misspelled rule keys (for example `SEC_SSRFF` or `rules.ssfr: false`) are reported as visible warnings in the PR comment and Check Run notice instead of silently leaving a rule enabled.
 

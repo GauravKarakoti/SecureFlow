@@ -6,6 +6,7 @@ import {
   validateRuleRegistry,
 } from "@/lib/rules/registry";
 import { CORS_COOKIE_RULE_IDS } from "@/lib/rules/cors-cookie-rules";
+import { DATA_PLATFORM_RULE_IDS } from "@/lib/rules/data-platform-rules";
 import { DEFAULT_CREDENTIAL_RULE_IDS } from "@/lib/rules/default-credential-rules";
 import { DEPENDENCY_RULE_IDS } from "@/lib/rules/dependency-rules";
 import { ERROR_STACK_DEBUG_RULE_IDS } from "@/lib/rules/error-stack-debug-rules";
@@ -17,6 +18,7 @@ import { OPEN_REDIRECT_RULE_IDS } from "@/lib/rules/open-redirect-rules";
 import { OUTBOUND_RULE_IDS } from "@/lib/rules/outbound-rules";
 import { PATH_TRAVERSAL_RULE_IDS } from "@/lib/rules/path-traversal-rules";
 import { PATTERN_RULE_IDS } from "@/lib/rules/pattern-rules";
+import { PAYMENT_GATEWAY_RULE_IDS } from "@/lib/rules/payment-gateway-rules";
 import { PROTOTYPE_POLLUTION_RULE_IDS } from "@/lib/rules/prototype-pollution-rules";
 import { REDOS_RULE_IDS } from "@/lib/rules/redos-rules";
 import { SAAS_TOKEN_RULE_IDS } from "@/lib/rules/saas-token-rules";
@@ -39,6 +41,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
   it("registers every deterministic rule exported by server rule modules and CLI rule modules", () => {
     const allExportedIds = new Set<string>([
       ...Object.values(CORS_COOKIE_RULE_IDS),
+      ...Object.values(DATA_PLATFORM_RULE_IDS),
       ...Object.values(DEFAULT_CREDENTIAL_RULE_IDS),
       ...Object.values(DEPENDENCY_RULE_IDS),
       ...Object.values(ERROR_STACK_DEBUG_RULE_IDS),
@@ -50,6 +53,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
       ...Object.values(OUTBOUND_RULE_IDS),
       ...Object.values(PATH_TRAVERSAL_RULE_IDS),
       ...Object.values(PATTERN_RULE_IDS),
+      ...Object.values(PAYMENT_GATEWAY_RULE_IDS),
       ...Object.values(PROTOTYPE_POLLUTION_RULE_IDS),
       ...Object.values(REDOS_RULE_IDS),
       ...Object.values(SAAS_TOKEN_RULE_IDS),

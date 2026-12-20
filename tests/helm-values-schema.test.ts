@@ -149,4 +149,11 @@ describe("Helm values.schema.json validation (#1984)", () => {
     expect(workflow).toContain("invalid-values.yaml");
     expect(workflow).toContain("additional properties");
   });
+
+  it("configures app liveness, readiness, and startup probes on /api/health (#2496)", () => {
+    const values = yaml.parse(fs.readFileSync(valuesPath, "utf8"));
+    expect(values.app.livenessProbe.httpGet.path).toBe("/api/health");
+    expect(values.app.readinessProbe.httpGet.path).toBe("/api/health");
+    expect(values.app.startupProbe.httpGet.path).toBe("/api/health");
+  });
 });

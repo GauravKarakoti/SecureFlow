@@ -60,7 +60,7 @@ tests:
           path: spec.template.spec.containers[0].readinessProbe
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.path
-          value: /api/ready
+          value: /api/health
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.port
           value: 9002

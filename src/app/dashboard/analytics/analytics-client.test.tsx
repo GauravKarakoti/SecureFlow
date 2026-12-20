@@ -308,4 +308,12 @@ describe("AnalyticsClient", () => {
       expect(telemetrySection.textContent).toContain("1,100");
     });
   });
+
+  describe("Secret Inventory Tab (#3006)", () => {
+    it("switches to Secret Inventory tab when clicked", () => {
+      render(<AnalyticsClient {...mockProps} />);
+      fireEvent.click(screen.getByTestId("secret-inventory-tab-trigger"));
+      expect(screen.getByTestId("secret-inventory-section")).toBeTruthy();
+    });
+  });
 });

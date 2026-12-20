@@ -23,6 +23,11 @@ import { maskSecretValue, sanitizeAuditLogInput } from "@/lib/audit/minimization
 import { invalidateCachedUserFilters } from "@/lib/audit/user-filter-cache";
 import { scrubCredentials } from "@/lib/redaction";
 import { normalizeFindingTypeEnum } from "@/lib/finding-taxonomy";
+import {
+  scoreSecretRotationUrgency,
+  type SecretRotationUrgencyInput,
+  type SecretRotationUrgencyScore,
+} from "./rotation-urgency";
 
 export const MIN_ROTATION_NOTE_LENGTH = 5;
 export const MAX_ROTATION_NOTE_LENGTH = 500;
@@ -168,4 +173,16 @@ export async function reopenReintroducedSecrets(
   }
 
   return { reopenedCount: reopenedFingerprints.length, reopenedFingerprints };
+}
+
+/**
+ * Ranks unrotated secret findings by urgency score descending, keeping
+ * already-rotated secrets at the bottom.
+ */
+export function prioritizeSecretRotations(
+  inputs: readonly SecretRotationUrgencyInput[],
+): SecretRotationUrgencyScore[] {
+  return inputs
+    .map(scoreSecretRotationUrgency)
+    .sort((a, b) => b.urgencyScore - a.urgencyScore || a.id.localeCompare(b.id));
 }
