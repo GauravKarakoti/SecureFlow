@@ -23,6 +23,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runSourceMapSecurityRules } from "./sourcemap-rules";
 import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
@@ -153,6 +154,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "error-stack-debug-rules",
       filenames: ["src/errors.ts", "errors.py"],
       run: (files) => runErrorStackDebugRules(files),
+    },
+    {
+      name: "sourcemap-rules",
+      filenames: ["dist/app.js.map"],
+      run: (files) => runSourceMapSecurityRules(files),
     },
     {
       name: "ide-config-rules",

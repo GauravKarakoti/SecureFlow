@@ -18,6 +18,7 @@ import { SSRF_RULE_IDS } from "./ssrf-rules";
 import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
+import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
 import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
@@ -1566,6 +1567,74 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       fixturePath: "src/lib/rules/fixtures/rule5-secrets-inherit.safe.yml",
       language: "yaml",
     },
+  },
+  // ── Source Map Inspection Rules (#2996) ─────────────────────────────────────
+  {
+    id: SOURCEMAP_RULE_IDS.SOURCES_CONTENT_SECRET,
+    name: "Secret Embedded in Source Map sourcesContent",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "HIGH",
+    languages: ["Source Maps (*.map)"],
+    description:
+      "Detects secrets embedded inside `sourcesContent` of committed `.map` files in build output and reports the original source file path.",
+    disableKey: `disabledRules: ["${SOURCEMAP_RULE_IDS.SOURCES_CONTENT_SECRET}"]`,
+    familyFlag: "sourceMapRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode:
+        '{\n  "version": 3,\n  "sources": ["src/config/payments.ts"],\n  "sourcesContent": ["export const SECRET = \'Bearer prod-token-abc1234567890\';"]\n}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode: '{\n  "version": 3,\n  "sources": ["src/index.ts"],\n  "mappings": "AAAA"\n}',
+    },
+  },
+  {
+    id: SOURCEMAP_RULE_IDS.SOURCES_CONTENT_DISCLOSURE,
+    name: "Source Code Embedded in Committed Source Map",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-540",
+    severity: "LOW",
+    languages: ["Source Maps (*.map)"],
+    description:
+      "Low-severity notice when committed `.map` build files embed `sourcesContent` containing original source code and comments.",
+    disableKey: `disabledRules: ["${SOURCEMAP_RULE_IDS.SOURCES_CONTENT_DISCLOSURE}"]`,
+    familyFlag: "sourceMapRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode:
+        '{\n  "version": 3,\n  "sources": ["src/index.ts"],\n  "sourcesContent": ["export const ok = true;"]\n}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode: '{\n  "version": 3,\n  "sources": ["src/index.ts"],\n  "mappings": "AAAA"\n}',
+    },
+  },
+  {
+    id: SOURCEMAP_RULE_IDS.NO_SOURCES_CONTENT,
+    name: "Committed Source Map Without sourcesContent",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-540",
+    severity: "LOW",
+    languages: ["Source Maps (*.map)"],
+    description: "Low-severity notice when committed `.map` files exist without `sourcesContent`.",
+    disableKey: `disabledRules: ["${SOURCEMAP_RULE_IDS.NO_SOURCES_CONTENT}"]`,
+    familyFlag: "sourceMapRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "json",
+      inlineCode: '{\n  "version": 3,\n  "sources": ["src/index.ts"],\n  "mappings": "AAAA"\n}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/sourcemap-rules.test.ts",
+      language: "text",
+      inlineCode: "# Exclude build source maps from Git\n*.map\ndist/\n",
+    }
   },
   // ── IDE Launch & Run Configurations (#2997) ─────────────────────────────────
   {

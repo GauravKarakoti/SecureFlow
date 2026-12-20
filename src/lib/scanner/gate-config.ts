@@ -433,6 +433,8 @@ export interface GateConfig {
   sensitiveFileRulesEnabled?: boolean;
   dependencyRulesEnabled?: boolean;
   workflowRulesEnabled?: boolean;
+  /** Toggle deterministic source map (.map sourcesContent) scanning (#2996). Default true. */
+  sourceMapRulesEnabled?: boolean;
   /** Toggle deterministic IDE launch & settings config secret scanning (#2997). Default true. */
   ideConfigRulesEnabled?: boolean;
   /** Toggle deterministic committed log & debug output secret scanning (#2998). Default true. */
@@ -646,6 +648,13 @@ export interface RulesConfig {
         prefixes?: string[];
         additionalPrefixes?: string[];
       };
+  sourceMaps?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   ideConfig?:
     | boolean
     | {
@@ -816,6 +825,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  sourceMaps?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   ideConfig?:
     | boolean
@@ -1706,6 +1722,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const sourceMapRulesEnabled = ruleDisable.familyEnabled.sourceMaps;
   const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
   const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
@@ -2337,6 +2354,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(sourceMapRulesEnabled !== undefined ? { sourceMapRulesEnabled } : {}),
     ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
     ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
@@ -2713,6 +2731,19 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic source map inspection rules (#2996).
+ */
+export function resolveSourceMapRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "sourceMaps",
+  );
 }
 
 /**

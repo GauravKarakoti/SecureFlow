@@ -1402,6 +1402,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── Source Map Rules (`src/lib/rules/sourcemap-rules.ts`) ──────────────────
+  {
+    id: "SEC_SOURCEMAP_SOURCES_CONTENT_SECRET",
+    name: "Secret Embedded in Source Map sourcesContent",
+    family: "sourceMaps",
+    cwe: "CWE-312",
+    defaultSeverity: "HIGH",
+    languages: ["Source Maps (*.map)"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_SECRET"]',
+      "rules.sourceMaps: false",
+      "sourceMapRulesEnabled: false",
+    ],
+    description:
+      "Scans embedded `sourcesContent` inside `.map` build files and flags secrets with the original source filename.",
+  },
+  {
+    id: "SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE",
+    name: "Source Code Embedded in Committed Source Map",
+    family: "sourceMaps",
+    cwe: "CWE-540",
+    defaultSeverity: "LOW",
+    languages: ["Source Maps (*.map)"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE"]',
+      "rules.sourceMaps: false",
+      "sourceMapRulesEnabled: false",
+    ],
+    description:
+      "Low-severity notice when committed `.map` files embed unminified `sourcesContent` in build output.",
+  },
+  {
+    id: "SEC_SOURCEMAP_NO_SOURCES_CONTENT",
+    name: "Committed Source Map Without sourcesContent",
+    family: "sourceMaps",
+    cwe: "CWE-540",
+    defaultSeverity: "LOW",
+    languages: ["Source Maps (*.map)"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]',
+      "rules.sourceMaps: false",
+      "sourceMapRulesEnabled: false",
+    ],
+    description: "Low-severity notice when committed `.map` files exist without `sourcesContent`.",
+  },
+  {
   // ── IDE Config Secret Rules (`src/lib/rules/ide-config-rules.ts`) ───────────
   {
     id: "SEC_IDE_CONFIG_SECRET",

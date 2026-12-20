@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
@@ -722,6 +723,17 @@ export class ArmorIQScanner {
       logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
     }
 
+    // Source maps are frequently single-line JSON and live in build directories, so
+    // inspect raw `files` prior to long-line filtering (#2996).
+    const sourceMapInspection = inspectSourceMaps(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    for (const sm of sourceMapInspection.skippedMaps) {
+      addSkippedFile(sm.filename, sm.notice);
+      logger.warn(`[Scanner] ${sm.notice}`);
+    }
+    
     const logInspection = inspectLogFiles(safeFiles, {
       repositoryId,
       customPlaceholders: combinedPlaceholders,
@@ -886,6 +898,7 @@ export class ArmorIQScanner {
       ...deterministicFindings,
       ...guardedRuleSuite.findings,
       ...notebookInspection.findings,
+      ...sourceMapInspection.findings,
       ...logInspection.findings,
     ];
 
@@ -1738,6 +1751,12 @@ export {
   classifyIdeConfigFile,
   IDE_CONFIG_RULE_IDS,
 } from "@/lib/rules/ide-config-rules";
+export {
+  inspectSourceMaps,
+  runSourceMapSecurityRules,
+  isSourceMapFile,
+  SOURCEMAP_RULE_IDS,
+} from "@/lib/rules/sourcemap-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

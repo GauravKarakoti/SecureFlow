@@ -40,6 +40,7 @@ export type RuleFamilyKey =
   | "sensitiveFile"
   | "dependency"
   | "workflow"
+  | "sourceMaps"
   | "ideConfig"
   | "logFiles"
   | "webserver"
@@ -304,6 +305,18 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
     ],
+  },
+  sourceMaps: {
+    family: "sourceMaps",
+    canonicalKey: "sourceMaps",
+    keyAliases: ["sourceMaps", "sourceMap", "sourcemap", "sourcemaps", "sourceMapRules"],
+    topLevelFlag: "sourceMapRulesEnabled",
+    disableAliases: ["sourceMaps", "source-maps", "sourcemap", "sourcemaps", "sourceMapRules"],
+    ruleIds: [
+      "SEC_SOURCEMAP_SOURCES_CONTENT_SECRET",
+      "SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE",
+      "SEC_SOURCEMAP_NO_SOURCES_CONTENT",
+    ]
   },
   ideConfig: {
     family: "ideConfig",
