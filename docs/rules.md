@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **75** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **81** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (8 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (14 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
@@ -106,6 +106,12 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`WORKFLOW_UNPINNED_ACTION`](#workflowunpinnedaction)                                | CWE-829  | MEDIUM   | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`                                                    |
 | [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                       |
 | [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                        |
+| [`SEC_AI_HUGGINGFACE_TOKEN`](#secaihuggingfacetoken)                                 | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_HUGGINGFACE_TOKEN"]` (or `aiPlatformKeyRulesEnabled: false`)            |
+| [`SEC_AI_COHERE_KEY`](#secaicoherekey)                                               | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_COHERE_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)                   |
+| [`SEC_AI_REPLICATE_TOKEN`](#secaireplicatetoken)                                     | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_REPLICATE_TOKEN"]` (or `aiPlatformKeyRulesEnabled: false`)              |
+| [`SEC_AI_MISTRAL_KEY`](#secaimistralkey)                                             | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_MISTRAL_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)                  |
+| [`SEC_AI_PERPLEXITY_KEY`](#secaiperplexitykey)                                       | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_PERPLEXITY_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)               |
+| [`SEC_AI_ELEVENLABS_KEY`](#secaielevenlabskey)                                       | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_ELEVENLABS_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)               |
 
 ## Injection & Web Sinks
 
@@ -1548,6 +1554,294 @@ Flags newly added private key files (.pem, .key, id_rsa), .env files, keystores,
 
 ```text
 +++ b/.env.example
+```
+
+### SEC_AI_HUGGINGFACE_TOKEN
+
+**Hugging Face User Access Token Exposed**
+
+Detects hardcoded Hugging Face tokens (`hf_*`, `HF_TOKEN`, `HUGGINGFACEHUB_API_TOKEN`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_HUGGINGFACE_TOKEN"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_COHERE_KEY
+
+**Cohere API Key Exposed**
+
+Detects hardcoded Cohere API keys (`COHERE_API_KEY`, `CO_API_KEY`, `cohere.Client`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_COHERE_KEY"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_REPLICATE_TOKEN
+
+**Replicate API Token Exposed**
+
+Detects hardcoded Replicate API tokens (`r8_*`, `REPLICATE_API_TOKEN`) with GPU spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_REPLICATE_TOKEN"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_MISTRAL_KEY
+
+**Mistral API Key Exposed**
+
+Detects hardcoded Mistral AI API keys (`MISTRAL_API_KEY`, `Mistral(api_key=...)`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_MISTRAL_KEY"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_PERPLEXITY_KEY
+
+**Perplexity API Key Exposed**
+
+Detects hardcoded Perplexity API keys (`pplx-*`, `PERPLEXITY_API_KEY`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_PERPLEXITY_KEY"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_ELEVENLABS_KEY
+
+**ElevenLabs API Key Exposed**
+
+Detects hardcoded ElevenLabs API keys (`ELEVENLABS_API_KEY`, `xi-api-key`, `ElevenLabs`, contextual `sk_*`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_ELEVENLABS_KEY"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
 ```
 
 ## Error Handling & Debug Exposure

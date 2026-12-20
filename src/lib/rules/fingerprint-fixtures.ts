@@ -23,6 +23,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runAiPlatformKeyRules } from "./ai-platform-key-rules";
 
 export const FINGERPRINT_FIXTURE_REPO_ID = "fingerprint-stability-fixture";
 export const FIXTURES_DIR = path.resolve(process.cwd(), "src/lib/rules/fixtures");
@@ -254,6 +255,16 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: `src/fixtures/${filename}`,
       content,
       run: (files) => runWeakCryptoRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("ai-platform-")) {
+    return {
+      id: filename,
+      ruleId: "ai-platform-key-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/fixtures/${filename}`,
+      content,
+      run: (files) => runAiPlatformKeyRules(files, { repositoryId: repoId }),
     };
   }
 

@@ -2123,6 +2123,67 @@
           "dynamicFingerprint": "7a3741636b7c07f36b45cb894d429a582f3b46a8e3024463e54e95c1c4d11309"
         }
       ]
+    },
+    "ai-platform-keys.vulnerable.py": {
+      "ruleId": "ai-platform-key-rules",
+      "source": "src/lib/rules/fixtures/ai-platform-keys.vulnerable.py",
+      "virtualPath": "src/fixtures/ai-platform-keys.vulnerable.py",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_AI_HUGGINGFACE_TOKEN"
+          ],
+          "fingerprint": "117e992521ac86f53ee477f1edb9099a9d3c7dab0d464375881d492fb8d23e26",
+          "dynamicFingerprint": "33a6fc1c9b378f0525797f27efa6ec0751f02fef8047dde7ac916fbc6bfd1d79"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_AI_COHERE_KEY"
+          ],
+          "fingerprint": "7072abe942ea9deecdd5eadc15e41bbbd129e90395746984028e007134f29800",
+          "dynamicFingerprint": "adf83644d0b4bcd8246de396339475890961ed6605ebde794094941c20426afc"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_AI_REPLICATE_TOKEN"
+          ],
+          "fingerprint": "3b9e35d69b16d7aa33b144b1cb2266e7d2bba14bab6909c48270a74023e21893",
+          "dynamicFingerprint": "ccd79bef74b4c8b67b2f103b5d02eb8243004680a7a8f849dc0e33ce84e009e5"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_AI_MISTRAL_KEY"
+          ],
+          "fingerprint": "daebd5ca8f96edd471ed491756a7fc4ad5bfc278d10bd1e6838384369bb1d493",
+          "dynamicFingerprint": "f2c6a0f5d6b63969ad722bd84ffe0faa255febc7e67e974c4b955fc54aa9d81e"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_AI_PERPLEXITY_KEY"
+          ],
+          "fingerprint": "17c661162fba02da554fbb4166a6d13b27d5e2a40737e48a84a29593cabe6098",
+          "dynamicFingerprint": "b2046b6f34916969f54edd2890cf61a8d89b6757ca8471a40c829be071821d9b"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_AI_ELEVENLABS_KEY"
+          ],
+          "fingerprint": "44097221c4ded12764322f3de41adaff27efad4c484eaea42b9f0db47c5b8cdd",
+          "dynamicFingerprint": "fcc5d491723bc9946f14e773bfec2a0c2bf5567718bdbcb827c5ee0ed89dd85e"
+        }
+      ]
     }
   }
 }
