@@ -44,6 +44,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { buildLanguageSecurityHintsSection } from "./language-hints";
@@ -680,7 +681,7 @@ export class ArmorIQScanner {
         const sevLabel = policy.severity ? ` (Effective Severity: ${policy.severity})` : "";
         policyInstructions += `- Rule ${index + 1} [${label}]${sevLabel}: ${policy.description}\n`;
       });
-        } else {
+    } else {
       policyInstructions += `\n\nCRITICAL: DO NOT focus on or flag general vulnerabilities like SQL injection, XSS, or logic flaws. ONLY FOCUS ON THE DEFAULT SECRET-RELATED ISSUES ABOVE.`;
     }
 
@@ -815,6 +816,14 @@ export class ArmorIQScanner {
         {
           ruleName: "frontend-rules",
           run: () => runFrontendSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "payment-gateway-rules",
+          run: () =>
+            runPaymentGatewayRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
         },
       ],
       { budgetMs: effectiveRuleTimeoutMs },
@@ -1685,6 +1694,10 @@ export {
   mergeFrontendSecurityWithFindings,
   FRONTEND_SECURITY_RULE_IDS,
 } from "@/lib/rules/frontend-security-rules";
+export {
+  runPaymentGatewayRules,
+  PAYMENT_GATEWAY_RULE_IDS,
+} from "@/lib/rules/payment-gateway-rules";
 export {
   buildLanguageSecurityHintsSection,
   selectLanguageSecurityHints,

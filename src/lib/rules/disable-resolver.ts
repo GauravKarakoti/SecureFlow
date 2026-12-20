@@ -39,7 +39,8 @@ export type RuleFamilyKey =
   | "outbound"
   | "sensitiveFile"
   | "dependency"
-  | "workflow";
+  | "workflow"
+  | "paymentGateways";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -299,6 +300,28 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_UNPINNED_ACTION",
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
+    ],
+  },
+  paymentGateways: {
+    family: "paymentGateways",
+    canonicalKey: "paymentGateways",
+    keyAliases: ["paymentGateways", "paymentGateway", "paymentGatewayRules"],
+    topLevelFlag: "paymentGatewayRulesEnabled",
+    disableAliases: [
+      "payment-gateways",
+      "payment-gateway",
+      "paymentGateways",
+      "paymentGateway",
+      "paymentGatewayRules",
+    ],
+    ruleIds: [
+      "SEC_PAY_RAZORPAY_SECRET",
+      "SEC_PAY_PAYTM_SECRET",
+      "SEC_PAY_PAYPAL_SECRET",
+      "SEC_PAY_PLAID_SECRET",
+      "SEC_PAY_SQUARE_SECRET",
+      "SEC_PAY_ADYEN_SECRET",
+      "SEC_PAY_CASHFREE_SECRET",
     ],
   },
 };

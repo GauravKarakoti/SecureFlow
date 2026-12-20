@@ -11,6 +11,7 @@ import { OPEN_REDIRECT_RULE_IDS } from "./open-redirect-rules";
 import { OUTBOUND_RULE_IDS } from "./outbound-rules";
 import { PATH_TRAVERSAL_RULE_IDS } from "./path-traversal-rules";
 import { PATTERN_RULES, PATTERN_RULE_IDS } from "./pattern-rules";
+import { PAYMENT_GATEWAY_RULE_IDS } from "./payment-gateway-rules";
 import { PROTOTYPE_POLLUTION_RULE_IDS } from "./prototype-pollution-rules";
 import { REDOS_RULE_IDS } from "./redos-rules";
 import { SENSITIVE_FILE_RULE_IDS } from "./sensitive-file-rules";
@@ -552,6 +553,146 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       fixturePath: "src/lib/rules/default-credential-rules.test.ts",
       language: "ts",
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.RAZORPAY_SECRET,
+    name: "Razorpay Key Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Razorpay live secrets (CRITICAL) and test/sandbox secrets (LOW) while ignoring public Key IDs (`rzp_live_*`, `rzp_test_*`).",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.RAZORPAY_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.PAYTM_SECRET,
+    name: "Paytm Merchant Secret Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Paytm live merchant keys (CRITICAL) and staging/sandbox keys (LOW) while ignoring public merchant IDs (`PAYTM_MID`).",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.PAYTM_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.PAYPAL_SECRET,
+    name: "PayPal Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Shell"],
+    description:
+      "Detects PayPal live client secrets and `access_token$production$` tokens (CRITICAL) and sandbox secrets (LOW) while ignoring public client IDs.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.PAYPAL_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.PLAID_SECRET,
+    name: "Plaid API Secret or Access Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Plaid production secrets/tokens (CRITICAL) and sandbox secrets/tokens (LOW) while ignoring `PLAID_CLIENT_ID` and public `link-*` tokens.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.PLAID_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.SQUARE_SECRET,
+    name: "Square Access Token or OAuth Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Square production credentials (`sq0csp-`, `EAAA...`, `CRITICAL`) and sandbox credentials (`sandbox-sq0csb-`, `LOW`) while ignoring public Application IDs.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.SQUARE_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.ADYEN_SECRET,
+    name: "Adyen API or HMAC Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Adyen live API/HMAC keys (`AQE...`, `CRITICAL`) and test/sandbox keys (`LOW`) while ignoring public browser `ADYEN_CLIENT_KEY` values.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.ADYEN_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: PAYMENT_GATEWAY_RULE_IDS.CASHFREE_SECRET,
+    name: "Cashfree Client Secret Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects Cashfree production client secrets (`cfsk_ma_prod_...`, `CRITICAL`) and test/sandbox secrets (`cfsk_ma_test_...`, `LOW`) while ignoring `CASHFREE_APP_ID`.",
+    disableKey: `disabledRules: ["${PAYMENT_GATEWAY_RULE_IDS.CASHFREE_SECRET}"]`,
+    familyFlag: "paymentGatewayRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/payment-gateways.safe.env",
+      language: "dotenv",
     },
   },
   {

@@ -16,6 +16,7 @@ import { runOpenRedirectRules } from "./open-redirect-rules";
 import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
+import { runPaymentGatewayRules } from "./payment-gateway-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
 import { runSensitiveFileRules } from "./sensitive-file-rules";
@@ -254,6 +255,17 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: `src/fixtures/${filename}`,
       content,
       run: (files) => runWeakCryptoRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("payment-gateways.")) {
+    return {
+      id: filename,
+      ruleId: "payment-gateway-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: ".env.production",
+      content,
+      run: (files) => runPaymentGatewayRules(files, { repositoryId: repoId }),
     };
   }
 

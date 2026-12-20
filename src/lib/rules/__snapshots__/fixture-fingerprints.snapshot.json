@@ -1602,6 +1602,139 @@
         }
       ]
     },
+    "payment-gateways.vulnerable.env": {
+      "ruleId": "payment-gateway-rules",
+      "source": "src/lib/rules/fixtures/payment-gateways.vulnerable.env",
+      "virtualPath": ".env.production",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_PAY_RAZORPAY_SECRET"
+          ],
+          "fingerprint": "41f2d27d764a26a0b31d05243bc7f9c99808410367873ff65ab8b7e36796073f",
+          "dynamicFingerprint": "9545727132ca1b2a28b85672f7ac1870ef3f19b7ad2fcc5fbc1f2b947e2aa072"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_PAY_RAZORPAY_SECRET"
+          ],
+          "fingerprint": "26843a2dc5b0010762a7ea54a6d5efcf1aa10e1952ff52fc8a501819e4f55e43",
+          "dynamicFingerprint": "ef377462f05745f734fe54020613f7d04dc1f7577da3b3371373b7ac7e7637e4"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_PAY_PAYTM_SECRET"
+          ],
+          "fingerprint": "dd368ff0648da055022ed14506408dafb9de60011b5bbb442a8b96b45e61599a",
+          "dynamicFingerprint": "bd5763990f59e44440cc170ae3e680db673cf18661246d5692cee43dc152e804"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_PAY_PAYTM_SECRET"
+          ],
+          "fingerprint": "a8e9aa4c4ffc8f1579efeb9e867c777646a61ff4e4162f70b3d745c05d24e087",
+          "dynamicFingerprint": "b4455352b92c1e267fc9391afa05b6a7fe64ae9086072f170e5f44f3cbaac827"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_PAY_PAYPAL_SECRET"
+          ],
+          "fingerprint": "1ca721a4fa779000f02d349a2f4fc9ca4d56ffc427f1a7d9f5ec81f85507c200",
+          "dynamicFingerprint": "c33c6d68d255db2447ae78929714926cba6812e59305846320c6f59e7a06d926"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_PAY_PAYPAL_SECRET"
+          ],
+          "fingerprint": "9280577d5ff8b1b207d1fa79e2623fba5cae8ed9d04f210f1234985c9cc3de61",
+          "dynamicFingerprint": "e9a4f4e2d143ef9554d1e125cf082e91ca934958532f9562d1ac13e1789a2eb7"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_PAY_PLAID_SECRET"
+          ],
+          "fingerprint": "04ef4af6fe7bbd225f9280ff5a71a5255fe14ac66cf1d2b114814300fb398949",
+          "dynamicFingerprint": "de209af77a27c44f3add256f9df47bea875acef5c942ede7d6a83437dc7770d1"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_PAY_PLAID_SECRET"
+          ],
+          "fingerprint": "55e16fa316fb4a056fb8d003609909d26768d5b1662128b2514353b454c564cc",
+          "dynamicFingerprint": "858b2ab50168818e70d25e882e58346b87bfb03fbf5c237b13249cf3c4428e9a"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_PAY_SQUARE_SECRET"
+          ],
+          "fingerprint": "92f18114a3d5917dcb284ff47146a04091eefa3f3499fa1d1441fa505977af72",
+          "dynamicFingerprint": "c9505c95d7633af8c2f1d0917e19b5463b672a67202a1b2b3c7b924fe5f33d91"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_PAY_SQUARE_SECRET"
+          ],
+          "fingerprint": "06f605df9c818a57327f9a611d5233c9ee9ab03eadab5727d2bfc0911a9379d4",
+          "dynamicFingerprint": "f1cd0267528376ac772cabac18ea3e7464b6774f8f452db0c5efc2f33fa86f55"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 11,
+          "matchedSignatures": [
+            "SEC_PAY_ADYEN_SECRET"
+          ],
+          "fingerprint": "34963c574278b71b68aef4fa7c7cb6b30d987db0c6d2925e99f7374e15b245a5",
+          "dynamicFingerprint": "033ccafdfd8510cf39937719ac689acfc95517d1ef18c2a2713b433ec1670cbc"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 12,
+          "matchedSignatures": [
+            "SEC_PAY_ADYEN_SECRET"
+          ],
+          "fingerprint": "2428efc93de6c8fba2cf70befe514caaf15e25649511c15efba901e5f0cb3e68",
+          "dynamicFingerprint": "426e80148a41dbad44f6beb5e773f65a8e4ba66e8ee0444d230dc6cbf019049e"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 13,
+          "matchedSignatures": [
+            "SEC_PAY_CASHFREE_SECRET"
+          ],
+          "fingerprint": "97d5751c19fa579528766f41c31d20613b34cef057550900d6b7cc82a77beb9f",
+          "dynamicFingerprint": "622b641c8ec392ab088a790392b13407cfc4052fbc5c6ec55680c23b61aa0131"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 14,
+          "matchedSignatures": [
+            "SEC_PAY_CASHFREE_SECRET"
+          ],
+          "fingerprint": "3bf64e28f7286fe482f71a53fc644e3526193b1d151e37b418fb84dbc26dbf00",
+          "dynamicFingerprint": "e25d8dea0cbe8dda8d87a71b8f24f4bc93b79ef84273abc174418b180b1e6f50"
+        }
+      ]
+    },
     "redos-js.vulnerable.ts": {
       "ruleId": "redos-rules",
       "source": "src/lib/rules/fixtures/redos-js.vulnerable.ts",
