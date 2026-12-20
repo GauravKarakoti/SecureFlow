@@ -33,6 +33,12 @@ import { resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveFindingCategories } from "@/lib/owasp";
+import {
+  cancelPendingDismissalRequests,
+  createOrUpdatePendingDismissalRequest,
+  getDismissalApprovalPolicy,
+  requiresDismissalApproval,
+} from "@/lib/triage/approval-workflow";
 
 export const dynamic = "force-dynamic";
 
@@ -215,7 +221,17 @@ const patchHandler = withErrorHandler(async function PATCH(
     select: {
       id: true,
       fingerprint: true,
-      scanResult: { select: { pullRequest: { select: { repositoryId: true } } } },
+      severity: true,
+      scanResult: {
+        select: {
+          pullRequest: {
+            select: {
+              repositoryId: true,
+              repository: { select: { fullName: true } },
+            },
+          },
+        },
+      },
     },
   });
   if (!existing) {
@@ -231,9 +247,11 @@ const patchHandler = withErrorHandler(async function PATCH(
     });
   }
 
-  // Apply triage status via the FindingTriage upsert pattern
+  // Apply triage status via the FindingTriage upsert pattern (or send to pending approval if policy requires)
+  let pendingApprovalRequestId: string | null = null;
   if (triageStatus !== undefined) {
     const repositoryId = existing.scanResult.pullRequest.repositoryId;
+    const repoFullName = existing.scanResult.pullRequest.repository?.fullName;
     const isDismissing = triageStatus === "FALSE_POSITIVE" || triageStatus === "IGNORED";
     const requiredAction = isDismissing ? "findings:dismiss" : "findings:restore";
     const session = await auth();
@@ -243,34 +261,65 @@ const patchHandler = withErrorHandler(async function PATCH(
     }
     const fingerprint = existing.fingerprint;
     const cleanNote = note?.trim() ? note.trim() : null;
-    await prisma.findingTriage.upsert({
-      where: { repositoryId_fingerprint: { repositoryId, fingerprint } },
-      update: {
-        status: triageStatus as TriageStatus,
-        note: cleanNote,
-        resolvedById: userId,
-        ...rotationFieldsForStatus(triageStatus),
-      },
-      create: {
+    const effectiveSeverity = String(severity ?? existing.severity ?? "MEDIUM");
+
+    let routedToApproval = false;
+    if (isDismissing) {
+      const approvalPolicy = await getDismissalApprovalPolicy();
+      if (approvalPolicy.enabled && requiresDismissalApproval(approvalPolicy, effectiveSeverity)) {
+        const reqRecord = await createOrUpdatePendingDismissalRequest({
+          repositoryId,
+          repoFullName,
+          fingerprint,
+          findingId: existing.id,
+          findingSeverity: effectiveSeverity,
+          requestedStatus: triageStatus as "FALSE_POSITIVE" | "IGNORED",
+          dismissalReason: triageStatus === "FALSE_POSITIVE" ? "FALSE_POSITIVE" : null,
+          requestNote: cleanNote,
+          requestedById: userId,
+        });
+        pendingApprovalRequestId = reqRecord?.id ?? null;
+        routedToApproval = true;
+      }
+    } else {
+      await cancelPendingDismissalRequests({
         repositoryId,
         fingerprint,
-        status: triageStatus as TriageStatus,
-        note: cleanNote,
-        resolvedById: userId,
-      },
-    });
+        actorUserId: userId,
+        nextStatus: triageStatus,
+      });
+    }
 
-    if (
-      triageStatus === "RESOLVED" ||
-      triageStatus === "FALSE_POSITIVE" ||
-      triageStatus === "IGNORED"
-    ) {
-      await resolveIncidentAlerts({
-        userId,
-        repositoryId,
-        fingerprints: [fingerprint],
-        note: `Finding marked ${triageStatus} in SecureFlow.`,
-      }).catch(() => {});
+    if (!routedToApproval) {
+      await prisma.findingTriage.upsert({
+        where: { repositoryId_fingerprint: { repositoryId, fingerprint } },
+        update: {
+          status: triageStatus as TriageStatus,
+          note: cleanNote,
+          resolvedById: userId,
+          ...rotationFieldsForStatus(triageStatus),
+        },
+        create: {
+          repositoryId,
+          fingerprint,
+          status: triageStatus as TriageStatus,
+          note: cleanNote,
+          resolvedById: userId,
+        },
+      });
+
+      if (
+        triageStatus === "RESOLVED" ||
+        triageStatus === "FALSE_POSITIVE" ||
+        triageStatus === "IGNORED"
+      ) {
+        await resolveIncidentAlerts({
+          userId,
+          repositoryId,
+          fingerprints: [fingerprint],
+          note: `Finding marked ${triageStatus} in SecureFlow.`,
+        }).catch(() => {});
+      }
     }
   }
 
@@ -279,13 +328,23 @@ const patchHandler = withErrorHandler(async function PATCH(
       userId,
       action: "finding.patch",
       resource: `finding:${id}`,
-      decision: "ALLOW",
-      metadata: { triageStatus, severity, note },
+      decision: pendingApprovalRequestId ? "PENDING_APPROVAL" : "ALLOW",
+      metadata: {
+        triageStatus: pendingApprovalRequestId ? "PENDING_APPROVAL" : triageStatus,
+        severity,
+        note,
+        ...(pendingApprovalRequestId ? { approvalRequestId: pendingApprovalRequestId } : {}),
+      },
     },
   });
 
   const updated = await findOwnedFinding(id, userId);
-  return NextResponse.json(updated, { status: 200 });
+  return NextResponse.json(
+    pendingApprovalRequestId
+      ? { ...updated, pendingApproval: true, approvalRequestId: pendingApprovalRequestId }
+      : updated,
+    { status: 200 },
+  );
 });
 
 // ─── DELETE ───────────────────────────────────────────────────────────────────

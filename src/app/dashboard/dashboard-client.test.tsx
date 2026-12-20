@@ -38,10 +38,31 @@ vi.mock("recharts", () => ({
   Legend: () => <div data-testid="chart-legend" />,
 }));
 
+const mockPush = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: mockPush,
+    replace: vi.fn(),
+    refresh: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+}));
+
 // Mock next/link
 vi.mock("next/link", () => ({
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => (
-    <a href={href}>{children}</a>
+  default: ({
+    href,
+    children,
+    ...props
+  }: {
+    href: string;
+    children: React.ReactNode;
+    [key: string]: unknown;
+  }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
   ),
 }));
 
@@ -481,6 +502,86 @@ describe("DashboardClient component (#1446)", () => {
         "href",
         "/dashboard/audit?mergedCritical=1",
       );
+    });
+  });
+
+  describe("Repository Group Filter (#3005)", () => {
+    const sampleGroups = [
+      {
+        id: "grp-payments",
+        name: "Payments Team",
+        description: "Checkout and ledger services",
+        color: "#6366f1",
+        repositoryCount: 2,
+        openFindings: 7,
+        severityCounts: {
+          critical: 2,
+          high: 3,
+          medium: 1,
+          low: 1,
+          info: 0,
+        },
+        blockedPRs: 1,
+        approvedPRs: 4,
+        currentPeriodFindings: 5,
+        previousPeriodFindings: 4,
+        trendDelta: 1,
+        trendPercent: 25,
+        trendDirection: "up" as const,
+        repositoryIds: ["repo-1", "repo-2"],
+        members: [
+          {
+            repositoryId: "repo-1",
+            fullName: "acme/checkout",
+            openFindings: 4,
+            severityCounts: { critical: 1, high: 2, medium: 1, low: 0, info: 0 },
+            blockedPRs: 1,
+            approvedPRs: 2,
+            currentPeriodFindings: 3,
+            previousPeriodFindings: 2,
+          },
+          {
+            repositoryId: "repo-2",
+            fullName: "acme/ledger",
+            openFindings: 3,
+            severityCounts: { critical: 1, high: 1, medium: 0, low: 1, info: 0 },
+            blockedPRs: 0,
+            approvedPRs: 2,
+            currentPeriodFindings: 2,
+            previousPeriodFindings: 2,
+          },
+        ],
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-10T00:00:00.000Z",
+      },
+    ];
+
+    it("renders the repository group selector and navigates when a group is chosen", () => {
+      render(<DashboardClient {...defaultProps} groups={sampleGroups} />);
+
+      const select = screen.getByTestId("dashboard-group-select");
+      expect(select).toBeInTheDocument();
+      fireEvent.change(select, { target: { value: "grp-payments" } });
+
+      expect(mockPush).toHaveBeenCalledWith("/dashboard?group=grp-payments");
+    });
+
+    it("renders active group totals, 30d trend badge, and findings link when selected", () => {
+      render(
+        <DashboardClient {...defaultProps} groups={sampleGroups} selectedGroupId="grp-payments" />,
+      );
+
+      expect(screen.getByTestId("dashboard-group-open-badge")).toHaveTextContent("7 open findings");
+      expect(screen.getByTestId("dashboard-group-trend-badge")).toHaveTextContent(
+        "30d trend: +1 (+25%)",
+      );
+      expect(screen.getByTestId("dashboard-group-findings-link")).toHaveAttribute(
+        "href",
+        "/dashboard/findings?group=grp-payments",
+      );
+
+      fireEvent.click(screen.getByTestId("dashboard-group-clear"));
+      expect(mockPush).toHaveBeenCalledWith("/dashboard");
     });
   });
 });
