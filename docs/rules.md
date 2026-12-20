@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **75** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **81** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,12 +19,12 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (8 rules)
-- [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (10 rules)
+- [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
 - [Obfuscation, Outbound & Unicode](#obfuscation-outbound-unicode) (9 rules)
-- [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (18 rules)
+- [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (21 rules)
 - [GitHub Actions Workflows](#github-actions-workflows) (5 rules)
 
 ## Summary Table
@@ -106,6 +106,12 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`WORKFLOW_UNPINNED_ACTION`](#workflowunpinnedaction)                                | CWE-829  | MEDIUM   | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`                                                    |
 | [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                       |
 | [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                        |
+| [`SEC_WEBSERVER_DIR_LISTING`](#secwebserverdirlisting)                               | CWE-548  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                    | `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (or `webserverRulesEnabled: false`)               |
+| [`SEC_WEBSERVER_VERSION_DISCLOSURE`](#secwebserverversiondisclosure)                 | CWE-200  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                    | `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (or `webserverRulesEnabled: false`)        |
+| [`SEC_WEBSERVER_OUTDATED_TLS`](#secwebserveroutdatedtls)                             | CWE-326  | HIGH     | Nginx, Apache (.conf)                                                               | `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (or `webserverRulesEnabled: false`)              |
+| [`SEC_WEBSERVER_WEAK_CIPHERS`](#secwebserverweakciphers)                             | CWE-327  | HIGH     | Nginx, Apache (.conf)                                                               | `disabledRules: ["SEC_WEBSERVER_WEAK_CIPHERS"]` (or `webserverRulesEnabled: false`)              |
+| [`SEC_WEBSERVER_MISSING_HEADERS`](#secwebservermissingheaders)                       | CWE-693  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                    | `disabledRules: ["SEC_WEBSERVER_MISSING_HEADERS"]` (or `webserverRulesEnabled: false`)           |
+| [`SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER`](#secwebserveruntrustedproxyipheader)     | CWE-348  | HIGH     | Nginx, Apache (.conf)                                                               | `disabledRules: ["SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"]` (or `webserverRulesEnabled: false`) |
 
 ## Injection & Web Sinks
 
@@ -1550,6 +1556,133 @@ Flags newly added private key files (.pem, .key, id_rsa), .env files, keystores,
 +++ b/.env.example
 ```
 
+### SEC_WEBSERVER_OUTDATED_TLS
+
+**Web Server Outdated TLS Protocol**
+
+Detects SSLv2, SSLv3, TLSv1, or TLSv1.1 enabled in `ssl_protocols` (nginx) or `SSLProtocol` (Apache).
+
+- **CWE:** `CWE-326`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_WEAK_CIPHERS
+
+**Web Server Weak TLS Cipher List**
+
+Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_ciphers` (nginx) or `SSLCipherSuite` (Apache).
+
+- **CWE:** `CWE-327`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_WEAK_CIPHERS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
 ## Error Handling & Debug Exposure
 
 ### SEC_ERROR_STACK_EXPOSURE
@@ -1832,6 +1965,69 @@ def get_data():
 @app.route("/api/process", methods=["POST"])
 def process_data():
 ... (truncated; see src/lib/rules/fixtures/error-exposure-flask.safe.py)
+```
+
+### SEC_WEBSERVER_VERSION_DISCLOSURE
+
+**Web Server Version Disclosure**
+
+Flags `server_tokens on;` or missing `server_tokens off;` in nginx and non-`Prod` `ServerTokens` / active `ServerSignature` in Apache.
+
+- **CWE:** `CWE-200`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
 ## Dangerous Language Patterns
@@ -3307,6 +3503,197 @@ services:
     privileged: false
     cap_add:
       - NET_BIND_SERVICE
+```
+
+### SEC_WEBSERVER_DIR_LISTING
+
+**Web Server Directory Listing Enabled**
+
+Detects directory listing enabled via `autoindex on;` (nginx) or `Options +Indexes` / `All` (Apache) in configs and included files.
+
+- **CWE:** `CWE-548`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_MISSING_HEADERS
+
+**Web Server Missing Security Response Headers**
+
+Flags nginx `server` and Apache `&lt;VirtualHost&gt;` configs missing `X-Content-Type-Options`, `X-Frame-Options`, or `Strict-Transport-Security`.
+
+- **CWE:** `CWE-693`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_MISSING_HEADERS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER
+
+**Proxy Forwarding Client IP Headers Without Trusted-Proxy Limit**
+
+Flags client IP forwarding (`proxy_set_header X-Forwarded-For` / `real_ip_header` without `set_real_ip_from` CIDR restriction in nginx; `RemoteIPHeader` / forwarded `RequestHeader` without `RemoteIPTrustedProxy` in Apache).
+
+- **CWE:** `CWE-348`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
 ## GitHub Actions Workflows

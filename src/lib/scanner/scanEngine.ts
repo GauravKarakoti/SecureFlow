@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -128,6 +129,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveWebServerRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1062,10 +1064,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1231,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {
@@ -1839,6 +1841,31 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = fef;
     } else {
       allFindings.push(fef);
+    }
+  }
+
+  // Ensure deterministic web server config rules (nginx/Apache) are present (#2999)
+  const webServerOptions = resolveWebServerRuleOptions(repositoryGateConfig);
+  const webServerFindings = runWebServerConfigRules(fileChanges, {
+    repositoryId,
+    enabled: webServerOptions.enabled,
+    disabledRules: webServerOptions.disabledRules,
+  });
+  for (const wsf of webServerFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === wsf.fileLocation && f.lineStart === wsf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === wsf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === wsf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        wsf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = wsf;
+    } else {
+      allFindings.push(wsf);
     }
   }
 

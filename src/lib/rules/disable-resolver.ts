@@ -39,7 +39,8 @@ export type RuleFamilyKey =
   | "outbound"
   | "sensitiveFile"
   | "dependency"
-  | "workflow";
+  | "workflow"
+  | "webserver";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -299,6 +300,29 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_UNPINNED_ACTION",
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
+    ],
+  },
+  webserver: {
+    family: "webserver",
+    canonicalKey: "webserver",
+    keyAliases: ["webserver", "webServer", "webserverRules", "webServerRules", "nginx", "apache"],
+    topLevelFlag: "webserverRulesEnabled",
+    disableAliases: [
+      "webserver",
+      "web-server",
+      "webServer",
+      "webserver-rules",
+      "webserverRules",
+      "nginx",
+      "apache",
+    ],
+    ruleIds: [
+      "SEC_WEBSERVER_DIR_LISTING",
+      "SEC_WEBSERVER_VERSION_DISCLOSURE",
+      "SEC_WEBSERVER_OUTDATED_TLS",
+      "SEC_WEBSERVER_WEAK_CIPHERS",
+      "SEC_WEBSERVER_MISSING_HEADERS",
+      "SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER",
     ],
   },
 };
