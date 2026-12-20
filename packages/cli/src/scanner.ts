@@ -11,10 +11,6 @@ import { formatSarifJson } from "./sarif.js";
 import { getExporter, type JunitGroupBy } from "./exporters.js";
 import { maskSecrets } from "./secret-masker.js";
 import { collectSecretFilePaths, formatCliHistoryRewriteGuidance } from "./history-rewrite.js";
-import {
-  collectSecretFilePaths,
-  formatCliHistoryRewriteGuidance,
-} from "./history-rewrite.js";
 import { decodeTextInput } from "./encoding.js";
 import {
   calculateShannonEntropy,

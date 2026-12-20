@@ -1,5 +1,11 @@
 # @secureflow/api-client
 
+## 1.6.1
+
+### Patch Changes
+
+- Updates
+
 ## 1.6.0
 
 ### Minor Changes
