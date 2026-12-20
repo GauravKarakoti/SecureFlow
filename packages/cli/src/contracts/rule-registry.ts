@@ -1402,6 +1402,112 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── Data Platform & Analytics Credential Rules (`src/lib/rules/data-platform-rules.ts`) ──
+  {
+    id: "SEC_DATA_DATABRICKS_TOKEN",
+    name: "Databricks personal access token",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "python", "typescript", "javascript", "yaml", "config"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_DATABRICKS_TOKEN"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags Databricks Personal Access Tokens (`dapi...`, `DATABRICKS_TOKEN`, `.databrickscfg` `token`).",
+  },
+  {
+    id: "SEC_DATA_SNOWFLAKE_CREDENTIALS",
+    name: "Snowflake connection string password",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "python", "java", "typescript", "javascript", "yaml", "config"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_SNOWFLAKE_CREDENTIALS"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags Snowflake connection URIs, JDBC URLs, ODBC connection strings, and env vars carrying embedded passwords.",
+  },
+  {
+    id: "SEC_DATA_ELASTICSEARCH_KEY",
+    name: "Elasticsearch API key or cluster password",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "yaml", "shell"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_ELASTICSEARCH_KEY"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags Elasticsearch `Authorization: ApiKey` headers, Base64 API keys, and Elastic cluster credential variables.",
+  },
+  {
+    id: "SEC_DATA_KAFKA_SASL_CREDENTIALS",
+    name: "Kafka SASL username/password pair",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["properties", "env", "yaml", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_KAFKA_SASL_CREDENTIALS"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags hardcoded Kafka `sasl.jaas.config` and paired SASL username/password credentials.",
+  },
+  {
+    id: "SEC_DATA_MONGODB_ATLAS_KEY",
+    name: "MongoDB Atlas programmatic API key",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "shell", "terraform", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_MONGODB_ATLAS_KEY"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags MongoDB Atlas private programmatic API keys while ignoring public keys alone.",
+  },
+  {
+    id: "SEC_DATA_PLANETSCALE_TOKEN",
+    name: "PlanetScale service token or branch password",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_PLANETSCALE_TOKEN"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags PlanetScale service tokens (`pscale_tkn_`), branch passwords (`pscale_pw_`), OAuth tokens, and `.psdb.cloud` URIs with passwords.",
+  },
+  {
+    id: "SEC_DATA_SUPABASE_SERVICE_ROLE_JWT",
+    name: "Supabase service role JWT or secret key",
+    family: "dataPlatforms",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["env", "typescript", "javascript", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_DATA_SUPABASE_SERVICE_ROLE_JWT"]',
+      "rules.dataPlatforms: false",
+      "rules.dataPlatformRules: false",
+    ],
+    description:
+      "Flags Supabase `service_role` JWTs and `sb_secret_` keys that bypass Row Level Security while ignoring public `anon` keys.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

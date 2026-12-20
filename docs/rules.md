@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **75** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **82** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (8 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (15 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
@@ -55,6 +55,13 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CRYPTO_WEAK_RSA_KEY`](#seccryptoweakrsakey)                                    | CWE-326  | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_CRYPTO_WEAK_RSA_KEY"]` (or `weakCryptoRulesEnabled: false`)                |
 | [`SEC_DEFAULT_CREDENTIAL_PAIR`](#secdefaultcredentialpair)                           | CWE-798  | HIGH     | Docker Compose, YAML, JSON, Environment Configs, SQL Seeds                          | `disabledRules: ["SEC_DEFAULT_CREDENTIAL_PAIR"]` (or `defaultCredentialRulesEnabled: false`)     |
 | [`SEC_WEAK_DEFAULT_PASSWORD`](#secweakdefaultpassword)                               | CWE-798  | HIGH     | Docker Compose, YAML, JSON, CI Workflows, SQL Seeds                                 | `disabledRules: ["SEC_WEAK_DEFAULT_PASSWORD"]` (or `defaultCredentialRulesEnabled: false`)       |
+| [`SEC_DATA_DATABRICKS_TOKEN`](#secdatadatabrickstoken)                               | CWE-798  | HIGH     | Environment Config, Python, JavaScript, TypeScript, YAML                            | `disabledRules: ["SEC_DATA_DATABRICKS_TOKEN"]` (or `dataPlatformRulesEnabled: false`)            |
+| [`SEC_DATA_SNOWFLAKE_CREDENTIALS`](#secdatasnowflakecredentials)                     | CWE-798  | HIGH     | Environment Config, Python, Java, JavaScript, TypeScript                            | `disabledRules: ["SEC_DATA_SNOWFLAKE_CREDENTIALS"]` (or `dataPlatformRulesEnabled: false`)       |
+| [`SEC_DATA_ELASTICSEARCH_KEY`](#secdataelasticsearchkey)                             | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_DATA_ELASTICSEARCH_KEY"]` (or `dataPlatformRulesEnabled: false`)           |
+| [`SEC_DATA_KAFKA_SASL_CREDENTIALS`](#secdatakafkasaslcredentials)                    | CWE-798  | HIGH     | Java Properties, Environment Config, YAML, JavaScript, TypeScript, Python           | `disabledRules: ["SEC_DATA_KAFKA_SASL_CREDENTIALS"]` (or `dataPlatformRulesEnabled: false`)      |
+| [`SEC_DATA_MONGODB_ATLAS_KEY`](#secdatamongodbatlaskey)                              | CWE-798  | HIGH     | Environment Config, Shell, Terraform, JavaScript, TypeScript, Python                | `disabledRules: ["SEC_DATA_MONGODB_ATLAS_KEY"]` (or `dataPlatformRulesEnabled: false`)           |
+| [`SEC_DATA_PLANETSCALE_TOKEN`](#secdataplanetscaletoken)                             | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, YAML                            | `disabledRules: ["SEC_DATA_PLANETSCALE_TOKEN"]` (or `dataPlatformRulesEnabled: false`)           |
+| [`SEC_DATA_SUPABASE_SERVICE_ROLE_JWT`](#secdatasupabaseservicerolejwt)               | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, YAML                            | `disabledRules: ["SEC_DATA_SUPABASE_SERVICE_ROLE_JWT"]` (or `dataPlatformRulesEnabled: false`)   |
 | [`SEC_SENSITIVE_FILE_NAME`](#secsensitivefilename)                                   | CWE-200  | HIGH     | All Repositories                                                                    | `disabledRules: ["SEC_SENSITIVE_FILE_NAME"]`                                                     |
 | [`SEC_ERROR_STACK_EXPOSURE`](#secerrorstackexposure)                                 | CWE-209  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                           | `disabledRules: ["SEC_ERROR_STACK_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)          |
 | [`SEC_ERROR_EXCEPTION_EXPOSURE`](#secerrorexceptionexposure)                         | CWE-209  | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                           | `disabledRules: ["SEC_ERROR_EXCEPTION_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)      |
@@ -1525,6 +1532,328 @@ Detects weak hardcoded credential literals (e.g. changeme, password123, secret) 
 
 ```ts
 const adminPassword = process.env.ADMIN_PASSWORD;
+```
+
+### SEC_DATA_DATABRICKS_TOKEN
+
+**Databricks Personal Access Token**
+
+Detects Databricks personal access tokens (`dapi...`, `DATABRICKS_TOKEN`, `.databrickscfg` `token`) that grant workspace access.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, Python, JavaScript, TypeScript, YAML
+- **Disable:** `disabledRules: ["SEC_DATA_DATABRICKS_TOKEN"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_SNOWFLAKE_CREDENTIALS
+
+**Snowflake Connection String Password**
+
+Flags Snowflake connection URIs, JDBC/ODBC connection strings, and password variables containing embedded warehouse credentials.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, Python, Java, JavaScript, TypeScript
+- **Disable:** `disabledRules: ["SEC_DATA_SNOWFLAKE_CREDENTIALS"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_ELASTICSEARCH_KEY
+
+**Elasticsearch API Key**
+
+Flags Elasticsearch `Authorization: ApiKey` headers, Base64 API keys, and Elastic cluster credential assignments.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Shell
+- **Disable:** `disabledRules: ["SEC_DATA_ELASTICSEARCH_KEY"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_KAFKA_SASL_CREDENTIALS
+
+**Kafka SASL Username/Password Pair**
+
+Flags hardcoded Kafka `sasl.jaas.config` credentials and paired SASL username/password configurations.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Java Properties, Environment Config, YAML, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_DATA_KAFKA_SASL_CREDENTIALS"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_MONGODB_ATLAS_KEY
+
+**MongoDB Atlas Programmatic API Key**
+
+Detects MongoDB Atlas private programmatic API keys while ignoring public keys alone.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, Shell, Terraform, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_DATA_MONGODB_ATLAS_KEY"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_PLANETSCALE_TOKEN
+
+**PlanetScale Token or Branch Password**
+
+Detects PlanetScale service tokens (`pscale_tkn_`), branch passwords (`pscale_pw_`), OAuth tokens, and `.psdb.cloud` connection strings with passwords.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, YAML
+- **Disable:** `disabledRules: ["SEC_DATA_PLANETSCALE_TOKEN"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_SUPABASE_SERVICE_ROLE_JWT
+
+**Supabase Service Role JWT**
+
+Flags Supabase `service_role` JWTs and `sb_secret_` keys that bypass Row Level Security while ignoring public `anon` keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, YAML
+- **Disable:** `disabledRules: ["SEC_DATA_SUPABASE_SERVICE_ROLE_JWT"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
 ```
 
 ### SEC_SENSITIVE_FILE_NAME

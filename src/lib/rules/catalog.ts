@@ -1,5 +1,6 @@
 import type { Severity } from "@/lib/severity";
 import { CORS_COOKIE_RULE_IDS } from "./cors-cookie-rules";
+import { DATA_PLATFORM_RULE_IDS } from "./data-platform-rules";
 import { DEFAULT_CREDENTIAL_RULE_IDS } from "./default-credential-rules";
 import { DEPENDENCY_RULES, DEPENDENCY_RULE_IDS } from "./dependency-rules";
 import { ERROR_STACK_DEBUG_RULE_IDS } from "./error-stack-debug-rules";
@@ -552,6 +553,153 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       fixturePath: "src/lib/rules/default-credential-rules.test.ts",
       language: "ts",
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.DATABRICKS_TOKEN,
+    name: "Databricks Personal Access Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "Python", "JavaScript", "TypeScript", "YAML"],
+    description:
+      "Detects Databricks personal access tokens (`dapi...`, `DATABRICKS_TOKEN`, `.databrickscfg` `token`) that grant workspace access.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.DATABRICKS_TOKEN}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.SNOWFLAKE_CREDENTIALS,
+    name: "Snowflake Connection String Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "Python", "Java", "JavaScript", "TypeScript"],
+    description:
+      "Flags Snowflake connection URIs, JDBC/ODBC connection strings, and password variables containing embedded warehouse credentials.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.SNOWFLAKE_CREDENTIALS}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.ELASTICSEARCH_KEY,
+    name: "Elasticsearch API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "Shell"],
+    description:
+      "Flags Elasticsearch `Authorization: ApiKey` headers, Base64 API keys, and Elastic cluster credential assignments.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.ELASTICSEARCH_KEY}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.KAFKA_SASL_CREDENTIALS,
+    name: "Kafka SASL Username/Password Pair",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: [
+      "Java Properties",
+      "Environment Config",
+      "YAML",
+      "JavaScript",
+      "TypeScript",
+      "Python",
+    ],
+    description:
+      "Flags hardcoded Kafka `sasl.jaas.config` credentials and paired SASL username/password configurations.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.KAFKA_SASL_CREDENTIALS}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.MONGODB_ATLAS_KEY,
+    name: "MongoDB Atlas Programmatic API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "Shell", "Terraform", "JavaScript", "TypeScript", "Python"],
+    description:
+      "Detects MongoDB Atlas private programmatic API keys while ignoring public keys alone.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.MONGODB_ATLAS_KEY}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.PLANETSCALE_TOKEN,
+    name: "PlanetScale Token or Branch Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "YAML"],
+    description:
+      "Detects PlanetScale service tokens (`pscale_tkn_`), branch passwords (`pscale_pw_`), OAuth tokens, and `.psdb.cloud` connection strings with passwords.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.PLANETSCALE_TOKEN}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DATA_PLATFORM_RULE_IDS.SUPABASE_SERVICE_ROLE_JWT,
+    name: "Supabase Service Role JWT",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Environment Config", "JavaScript", "TypeScript", "Python", "YAML"],
+    description:
+      "Flags Supabase `service_role` JWTs and `sb_secret_` keys that bypass Row Level Security while ignoring public `anon` keys.",
+    disableKey: `disabledRules: ["${DATA_PLATFORM_RULE_IDS.SUPABASE_SERVICE_ROLE_JWT}"]`,
+    familyFlag: "dataPlatformRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/data-platforms.safe.env",
+      language: "dotenv",
     },
   },
   {

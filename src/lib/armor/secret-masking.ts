@@ -64,7 +64,7 @@ const RULES: readonly MaskRule[] = [
   {
     id: "db-uri-password",
     pattern:
-      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|ftp|ssh|smtp|clickhouse|cassandra):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
+      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|ftp|ssh|smtp|clickhouse|cassandra|snowflake):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
     replace: (_m, prefix, _pwd, at) => `${prefix}${REDACTION_PLACEHOLDER}${at}`,
   },
   {
@@ -142,6 +142,9 @@ const RULES: readonly MaskRule[] = [
   { id: "sendgrid", pattern: /SG\.[A-Za-z0-9\-_]{16,}\.[A-Za-z0-9\-_]{16,}/g },
   { id: "npm-token", pattern: /npm_[A-Za-z0-9]{36}/g },
   { id: "twilio", pattern: /(?:AC|SK)[a-f0-9]{32}/g },
+  { id: "databricks-pat", pattern: /dapi[a-f0-9]{32}(?:-\d+)?/gi },
+  { id: "planetscale-token", pattern: /pscale_(?:tkn|pw|oauth)_[A-Za-z0-9_=-]{16,}/g },
+  { id: "supabase-secret-key", pattern: /sb_secret_[A-Za-z0-9_-]{20,}/g },
   { id: "jwt", pattern: /eyJ[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]+/g },
   { id: "jwt-header-only", pattern: /eyJhbGciOi[a-zA-Z0-9-_]{20,}/g },
 
@@ -149,6 +152,28 @@ const RULES: readonly MaskRule[] = [
   {
     id: "auth-header-bearer",
     pattern: /((?:Authorization|Proxy-Authorization)\s*:\s*Bearer\s+)([a-zA-Z0-9\-_.+/=]{20,})/gi,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "auth-header-apikey",
+    pattern: /((?:Authorization|Proxy-Authorization)\s*:\s*ApiKey\s+)([a-zA-Z0-9\-_.+/=]{16,})/gi,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "elasticsearch-apikey-header",
+    pattern: /\b(ApiKey\s+)([A-Za-z0-9+/=_-]{24,})/g,
+    replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "mongodb-atlas-curl-key-u-first",
+    pattern:
+      /((?:^|\s)-u\s+["']?[^:\s"']+:)(?!\[REDACTED)([^@\s"']+)(["']?[^\r\n]*cloud\.mongodb\.com\/api\/atlas)/gi,
+    replace: (_m, prefix, _pwd, suffix) => `${prefix}${REDACTION_PLACEHOLDER}${suffix}`,
+  },
+  {
+    id: "mongodb-atlas-curl-key-url-first",
+    pattern:
+      /(\bcloud\.mongodb\.com\/api\/atlas[^\r\n]*?\s-u\s+["']?[^:\s"']+:)(?!\[REDACTED)([^@\s"']+)/gi,
     replace: (_m, prefix) => `${prefix}${REDACTION_PLACEHOLDER}`,
   },
   {

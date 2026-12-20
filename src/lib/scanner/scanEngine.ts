@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -120,6 +121,7 @@ import {
   resolveSensitiveFileRuleOptions,
   resolveDependencyRuleOptions,
   resolveWorkflowRuleOptions,
+  resolveDataPlatformRuleOptions,
   resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
   resolvePiiRuleOptions,
@@ -1062,10 +1064,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1231,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {
@@ -1418,6 +1420,34 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = dcf;
     } else {
       allFindings.push(dcf);
+    }
+  }
+
+  // Ensure deterministic data platform & analytics credential rules run (#2991)
+  const dataPlatformOptions = resolveDataPlatformRuleOptions(repositoryGateConfig);
+  const dataPlatformFindings = await runGuardedRule("data-platform-rules", () =>
+    runDataPlatformRules(safeRuleFiles, {
+      repositoryId,
+      enabled: dataPlatformOptions.enabled,
+      disabledRules: dataPlatformOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  for (const dpf of dataPlatformFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === dpf.fileLocation && f.lineStart === dpf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === dpf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === dpf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        dpf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = dpf;
+    } else {
+      allFindings.push(dpf);
     }
   }
 

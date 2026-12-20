@@ -457,6 +457,8 @@ export interface GateConfig {
   submoduleAllowedHosts?: string[];
   /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
   ansibleServerlessRulesEnabled?: boolean;
+  /** Toggle deterministic data platform & analytics credential rules (#2991). Default true. */
+  dataPlatformRulesEnabled?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -623,6 +625,13 @@ export interface RulesConfig {
         prefixes?: string[];
         additionalPrefixes?: string[];
       };
+  dataPlatforms?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   [ruleName: string]: unknown;
 }
 
@@ -759,6 +768,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  dataPlatforms?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
@@ -1508,7 +1524,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       );
     }
   }
-  
+
   const rawDedupObj =
     root.dedup && typeof root.dedup === "object" && !Array.isArray(root.dedup)
       ? (root.dedup as Record<string, unknown>)
@@ -1605,6 +1621,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const dataPlatformRulesEnabled = ruleDisable.familyEnabled.dataPlatforms;
 
   let jwtMaxExpirySeconds: number | undefined = undefined;
   const rawJwt = ruleDisable.rawFamilyValues.jwt;
@@ -1643,7 +1660,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       notebookRulesEnabled = nbObj.enabled;
     }
   }
-  
+
   // #2836: rules.apiCollectionHar / apiCollectionHarRules configuration
   let apiCollectionHarRulesEnabled: boolean | undefined = undefined;
   const rawApiCollectionHar =
@@ -1667,7 +1684,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       apiCollectionHarRulesEnabled = achObj.enabled;
     }
   }
-  
+
   // #2837: rules.pii / piiRules configuration
   let piiRulesEnabled: boolean | undefined = undefined;
   let piiSeverity: Severity | undefined = undefined;
@@ -1700,7 +1717,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     const parsedSev = parseSeverity(rawPiiSeverity.trim());
     if (parsedSev) piiSeverity = parsedSev;
   }
-  
+
   // #2838: rules.graphql / graphqlRules configuration
   let graphqlRulesEnabled: boolean | undefined = undefined;
   const rawGraphql =
@@ -1720,7 +1737,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       graphqlRulesEnabled = gqlObj.enabled;
     }
   }
-  
+
   // #2839: rules.ciPipelines / ciPipelineRules configuration
   let ciPipelineRulesEnabled: boolean | undefined = undefined;
   const rawCiPipelines =
@@ -1744,7 +1761,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ciPipelineRulesEnabled = ciObj.enabled;
     }
   }
-  
+
   // #2840: rules.clientEnv / clientEnvPrefixes configuration
   let clientEnvRulesEnabled: boolean | undefined = undefined;
   const clientEnvPrefixesSet = new Set<string>();
@@ -1790,8 +1807,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectClientPrefixes(gateObj.clientEnvPrefixes);
   collectClientPrefixes((rawRulesObj as Record<string, unknown>)?.clientEnvPrefixes);
   const clientEnvPrefixes =
-    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined
-  
+    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined;
+
   // #2846: rules.submodules / rules.submodule configuration
   let submoduleRulesEnabled: boolean | undefined = undefined;
   const submoduleAllowedHostsSet = new Set<string>();
@@ -1814,7 +1831,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const submoduleAllowedHosts =
     submoduleAllowedHostsSet.size > 0 ? Array.from(submoduleAllowedHostsSet) : undefined;
-  
+
   // #2848: rules.ansible / rules.serverless / rules.ansibleServerless configuration
   let ansibleServerlessRulesEnabled: boolean | undefined = undefined;
   const rawAnsibleServerless =
@@ -1849,7 +1866,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   collectAllowPatterns((root as Record<string, unknown>).unicodeAllowPatterns);
   collectAllowPatterns(gateObj.unicodeAllowPatterns);
-    const unicodeAllowPatterns =
+  const unicodeAllowPatterns =
     unicodeAllowPatternsSet.size > 0 ? Array.from(unicodeAllowPatternsSet) : undefined;
 
   const disabledRules =
@@ -2147,6 +2164,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(dataPlatformRulesEnabled !== undefined ? { dataPlatformRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
     ...(apiCollectionHarRulesEnabled !== undefined ? { apiCollectionHarRulesEnabled } : {}),
@@ -2514,6 +2532,19 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic data platform & analytics credential rules (#2991).
+ */
+export function resolveDataPlatformRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "dataPlatforms",
+  );
 }
 
 /**

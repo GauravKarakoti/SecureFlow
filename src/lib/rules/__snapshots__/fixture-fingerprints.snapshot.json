@@ -363,6 +363,76 @@
         }
       ]
     },
+    "data-platforms.vulnerable.env": {
+      "ruleId": "data-platform-rules",
+      "source": "src/lib/rules/fixtures/data-platforms.vulnerable.env",
+      "virtualPath": ".env.production",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_DATA_DATABRICKS_TOKEN"
+          ],
+          "fingerprint": "6e9c4a6e37a4e278493c8ad3388efcf93a6429c458e4fe9c53e4a934791dbfcd",
+          "dynamicFingerprint": "a8145a527d0c5de62f055000e1741a5234254554693f754eeee6b4fb0f53ad0b"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_DATA_SNOWFLAKE_CREDENTIALS"
+          ],
+          "fingerprint": "c2ec26b8caa9f298e070b7c0718eeb99fa0c022df91bbb32110d826d63beec77",
+          "dynamicFingerprint": "d9c64b49943565355f0480db7708009a5ddf59cb3f6d38919d8ba518da68c3ea"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_DATA_ELASTICSEARCH_KEY"
+          ],
+          "fingerprint": "c314f37655497a7f48057796a3671b397f71f0db7f1f0b161840eae1de0acb53",
+          "dynamicFingerprint": "c628b4d5ed4f6e3b4afa0cc8c17c2d434bbe10fd5579408099d15834d082db61"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_DATA_KAFKA_SASL_CREDENTIALS"
+          ],
+          "fingerprint": "bab6f7b6b12b03dd5e7715856d94c7cc98f93731ae6e94003643f65cc1301d2a",
+          "dynamicFingerprint": "5c1b7d979f93dce7fe66a4a077bada9e5490ecfa1b970d80a82eb5b59c08a0ac"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_DATA_MONGODB_ATLAS_KEY"
+          ],
+          "fingerprint": "64ee027ce4348a85ed6d31909fa16c900bc7f93f64fc07efe953e43018f3cb9b",
+          "dynamicFingerprint": "d7a6e4e994e4c3103acece4208903a7cede906995f6aa41d08dbe69e8d9f2e84"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_DATA_PLANETSCALE_TOKEN"
+          ],
+          "fingerprint": "9730aaeb2ad26a8392bfa40d889464f3ef43655798fa67145772042731a6f6a6",
+          "dynamicFingerprint": "fca63bb71f7c79f49b2fa1bc1fc192931283aad82aba7bb7eee6becccfce5973"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_DATA_SUPABASE_SERVICE_ROLE_JWT"
+          ],
+          "fingerprint": "68eeb8816cadabab11aa45a4088f00ebd5264ecd499d4e583fd179bcc572fde7",
+          "dynamicFingerprint": "ba5ac17b4667a33715fcba3891364b68405d9aa8bc52bb7b19a56ba58564192b"
+        }
+      ]
+    },
     "dockerfile-curl-pipe-sh.vulnerable.Dockerfile": {
       "ruleId": "iac-rules",
       "source": "src/lib/rules/fixtures/dockerfile-curl-pipe-sh.vulnerable.Dockerfile",
