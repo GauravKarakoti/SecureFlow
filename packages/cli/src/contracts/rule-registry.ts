@@ -1402,6 +1402,76 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── Package & Container Registry Tokens (`src/lib/rules/registry-token-rules.ts`) ──
+  {
+    id: "SEC_REGISTRY_PYPI_TOKEN",
+    name: "PyPI Upload Token Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", ".pypirc"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_PYPI_TOKEN"]', "rules.registryTokens: false"],
+    description:
+      "Detects PyPI upload tokens (`pypi-*`, `.pypirc` passwords) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_RUBYGEMS_KEY",
+    name: "RubyGems API Key Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", ".gem/credentials"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_RUBYGEMS_KEY"]', "rules.registryTokens: false"],
+    description:
+      "Detects RubyGems API keys (`rubygems_*`, `.gem/credentials`) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_NUGET_KEY",
+    name: "NuGet Publish API Key Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", "NuGet.config"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_NUGET_KEY"]', "rules.registryTokens: false"],
+    description:
+      "Detects NuGet API keys (`oy2*`, `NuGet.config` `ClearTextPassword`, `NUGET_API_KEY`) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_CRATES_IO_TOKEN",
+    name: "crates.io Publish Token Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", ".cargo/credentials.toml"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_CRATES_IO_TOKEN"]', "rules.registryTokens: false"],
+    description:
+      "Detects crates.io tokens (`cio*`, `CARGO_REGISTRY_TOKEN`, `.cargo/credentials`) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_DOCKER_HUB_TOKEN",
+    name: "Docker Hub Personal Access Token Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", ".docker/config.json"],
+    disableKeys: [
+      'disabledRules: ["SEC_REGISTRY_DOCKER_HUB_TOKEN"]',
+      "rules.registryTokens: false",
+    ],
+    description:
+      "Detects Docker Hub PATs (`dckr_pat_*`, `DOCKER_HUB_TOKEN`, `.docker/config.json`) flagged as supply-chain risk.",
+  },
+  {
+    id: "SEC_REGISTRY_PACKAGIST_TOKEN",
+    name: "Packagist Publish Token Exposed",
+    family: "registryTokens",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["All Source Files", "Composer Configs"],
+    disableKeys: ['disabledRules: ["SEC_REGISTRY_PACKAGIST_TOKEN"]', "rules.registryTokens: false"],
+    description:
+      "Detects Packagist tokens (`PACKAGIST_TOKEN`, `PACKAGIST_API_TOKEN`, `composer config` / `packagist.org` bearer) flagged as supply-chain risk.",
+  },
   // ── AI Platform API Key Rules (`src/lib/rules/ai-platform-key-rules.ts`) ────
   {
     id: "SEC_AI_HUGGINGFACE_TOKEN",

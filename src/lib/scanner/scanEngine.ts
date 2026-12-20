@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
 import { runMonitoringAdminKeyRules } from "@/lib/rules/monitoring-key-rules";
 import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
@@ -136,6 +137,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveRegistryTokenRuleOptions,
   resolveAiPlatformKeyRuleOptions,
   resolveMonitoringKeyRuleOptions,
   resolvePresignedUrlRuleOptions,
@@ -2000,6 +2002,32 @@ export async function processScanJob(
     allowTestFiles: grpcOptions.allowTestFiles,
   });
   mergeDeterministicFindings(grpcFindings);
+
+  // Ensure deterministic registry publish token rules are present (#2992)
+  const registryTokenOptions = resolveRegistryTokenRuleOptions(repositoryGateConfig);
+  const registryTokenFindings = runRegistryTokenRules(fileChanges, {
+    repositoryId,
+    enabled: registryTokenOptions.enabled,
+    disabledRules: registryTokenOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const rtf of registryTokenFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === rtf.fileLocation && f.lineStart === rtf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === rtf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === rtf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        rtf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = rtf;
+    } else {
+      allFindings.push(rtf);
+    }
+  }
 
   onProgress({
     phase: "enriching",

@@ -18,6 +18,7 @@ import { SSRF_RULE_IDS } from "./ssrf-rules";
 import { UNICODE_RULE_IDS } from "./unicode-rules";
 import { WEAK_CRYPTO_RULE_IDS } from "./weak-crypto-rules";
 import { RULE_IDS as WORKFLOW_RULE_IDS, WORKFLOW_RULES } from "./workflow-rules";
+import { REGISTRY_TOKEN_RULE_IDS } from "./registry-token-rules";
 import { AI_PLATFORM_KEY_RULE_IDS } from "./ai-platform-key-rules";
 import { MONITORING_KEY_RULE_IDS } from "./monitoring-key-rules";
 import { PRESIGNED_URL_RULE_IDS } from "./presigned-url-rules";
@@ -1571,6 +1572,63 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
+  // ── Package & Container Registry Publish Tokens (#2992) ─────────────────────
+  ...[
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.PYPI_TOKEN,
+      name: "PyPI Upload Token Exposed",
+      desc: "Detects PyPI upload tokens (`pypi-*`, `.pypirc` passwords) tagged as supply-chain risk.",
+      langs: ["All Source Files", ".pypirc"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.RUBYGEMS_KEY,
+      name: "RubyGems API Key Exposed",
+      desc: "Detects RubyGems API keys (`rubygems_*`, `.gem/credentials`) tagged as supply-chain risk.",
+      langs: ["All Source Files", ".gem/credentials"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.NUGET_KEY,
+      name: "NuGet Publish API Key Exposed",
+      desc: "Detects NuGet API keys (`oy2*`, `NuGet.config` `ClearTextPassword`, `NUGET_API_KEY`) tagged as supply-chain risk.",
+      langs: ["All Source Files", "NuGet.config"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.CRATES_IO_TOKEN,
+      name: "crates.io Publish Token Exposed",
+      desc: "Detects crates.io tokens (`cio*`, `CARGO_REGISTRY_TOKEN`, `.cargo/credentials`) tagged as supply-chain risk.",
+      langs: ["All Source Files", ".cargo/credentials.toml"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.DOCKER_HUB_TOKEN,
+      name: "Docker Hub Personal Access Token Exposed",
+      desc: "Detects Docker Hub PATs (`dckr_pat_*`, `DOCKER_HUB_TOKEN`, `.docker/config.json`) tagged as supply-chain risk.",
+      langs: ["All Source Files", ".docker/config.json"],
+    },
+    {
+      id: REGISTRY_TOKEN_RULE_IDS.PACKAGIST_TOKEN,
+      name: "Packagist Publish Token Exposed",
+      desc: "Detects Packagist tokens (`PACKAGIST_TOKEN`, `PACKAGIST_API_TOKEN`, `composer` / `packagist.org`) tagged as supply-chain risk.",
+      langs: ["All Source Files", "Composer Configs"],
+    },
+  ].map((item) => ({
+    id: item.id,
+    name: item.name,
+    category: "Supply Chain & Dependencies" as const,
+    cwe: "CWE-798",
+    severity: "CRITICAL" as const,
+    languages: item.langs,
+    description: item.desc,
+    disableKey: `disabledRules: ["${item.id}"]`,
+    familyFlag: "registryTokenRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/registry-tokens.vulnerable.env",
+      language: "bash",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/registry-tokens.safe.env",
+      language: "bash",
+    },
+  })),
   // ── AI Platform API Key & Token Rules (#2993) ───────────────────────────────
   ...[
     {

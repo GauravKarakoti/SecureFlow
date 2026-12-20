@@ -165,6 +165,21 @@ const RULES: readonly MaskRule[] = [
   { id: "sendgrid", pattern: /SG\.[A-Za-z0-9\-_]{16,}\.[A-Za-z0-9\-_]{16,}/g },
   { id: "npm-token", pattern: /npm_[A-Za-z0-9]{36}/g },
   { id: "twilio", pattern: /(?:AC|SK)[a-f0-9]{32}/g },
+  // ── Package & Container Registry Publish Tokens (#2992) ──────────────────
+  { id: "pypi-token", pattern: /\bpypi-[A-Za-z0-9_-]{24,}\b/g },
+  { id: "rubygems-api-key", pattern: /\brubygems_[a-f0-9]{32,}\b/g },
+  { id: "nuget-api-key", pattern: /\boy2[a-z0-9]{38,}\b/g },
+  { id: "crates-io-token", pattern: /\bcio[A-Za-z0-9]{24,}\b/g },
+  { id: "docker-hub-pat", pattern: /\bdckr_pat_[A-Za-z0-9_-]{20,}\b/g },
+  {
+    id: "registry-config-credential",
+    pattern:
+      /((?::rubygems_api_key:|ClearTextPassword["']?\s+value\s*=|PACKAGIST_(?:API_)?TOKEN|CARGO_REGISTRY_TOKEN|CRATES_IO_TOKEN|DOCKER_HUB_TOKEN|DOCKERHUB_TOKEN|NUGET_API_KEY|RUBYGEMS_API_KEY|PYPI_API_TOKEN)["']?\s*[:=]?\s*["']?)([A-Za-z0-9_.+/=-]{16,})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   // ── Monitoring, Search & Analytics Admin Keys (#2994) ────────────────────
   { id: "new-relic-user-key", pattern: /\bNRAK-[A-Z0-9]{20,}\b/g },
   { id: "sentry-auth-token", pattern: /\bsntry[su]_[A-Za-z0-9=_-]{20,}/g },

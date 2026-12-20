@@ -439,6 +439,8 @@ export interface GateConfig {
   sensitiveFileRulesEnabled?: boolean;
   dependencyRulesEnabled?: boolean;
   workflowRulesEnabled?: boolean;
+  /** Toggle deterministic package/container registry publish token rules (#2992). Default true. */
+  registryTokenRulesEnabled?: boolean;
   /** Toggle deterministic AI platform API key rules (#2993). Default true. */
   aiPlatformKeyRulesEnabled?: boolean;
   /** Toggle deterministic monitoring/analytics admin key rules (#2994). Default true. */
@@ -660,6 +662,13 @@ export interface RulesConfig {
         prefixes?: string[];
         additionalPrefixes?: string[];
       };
+  registryTokens?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   aiPlatformKeys?:
     | boolean
     | {
@@ -858,6 +867,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  registryTokens?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   aiPlatformKeys?:
     | boolean
@@ -1823,6 +1839,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const registryTokenRulesEnabled = ruleDisable.familyEnabled.registryTokens;
   const aiPlatformKeyRulesEnabled = ruleDisable.familyEnabled.aiPlatformKeys;
   const monitoringKeyRulesEnabled = ruleDisable.familyEnabled.monitoringKeys;
   const presignedUrlRulesEnabled = ruleDisable.familyEnabled.presignedUrls;
@@ -2461,6 +2478,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sensitiveFileRulesEnabled !== undefined ? { sensitiveFileRulesEnabled } : {}),
     ...(dependencyRulesEnabled !== undefined ? { dependencyRulesEnabled } : {}),
     ...(workflowRulesEnabled !== undefined ? { workflowRulesEnabled } : {}),
+    ...(registryTokenRulesEnabled !== undefined ? { registryTokenRulesEnabled } : {}),
     ...(aiPlatformKeyRulesEnabled !== undefined ? { aiPlatformKeyRulesEnabled } : {}),
     ...(monitoringKeyRulesEnabled !== undefined ? { monitoringKeyRulesEnabled } : {}),
     ...(presignedUrlRulesEnabled !== undefined ? { presignedUrlRulesEnabled } : {}),
@@ -2841,6 +2859,19 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic registry publish token rules (#2992).
+ */
+export function resolveRegistryTokenRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "registryTokens",
+  );
 }
 
 /**
