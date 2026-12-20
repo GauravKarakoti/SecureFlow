@@ -3,6 +3,10 @@
  * and per-section SHA-256 manifest (#2791).
  */
 import crypto from "node:crypto";
+import {
+  verifyPrivacyExportCompleteness,
+  type ExportCompletenessResult,
+} from "./gdpr-session-verifier";
 
 export interface ExportSectionDigest {
   section: string;
@@ -93,4 +97,15 @@ export function createPrivacyExportStream(
       controller.enqueue(next);
     },
   });
+}
+
+/**
+ * Verifies that a GDPR privacy export manifest covers all required data
+ * domains with valid SHA-256 digests prior to download release.
+ */
+export function verifyGdprExportManifest(
+  manifest: PrivacyExportManifest,
+  requiredDomains?: readonly string[],
+): ExportCompletenessResult {
+  return verifyPrivacyExportCompleteness(manifest, requiredDomains);
 }
