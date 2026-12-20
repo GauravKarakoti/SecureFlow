@@ -1,0 +1,78 @@
+<idea-plugin>
+    <id>dev.secureflow.jetbrains</id>
+    <name>SecureFlow</name>
+    <vendor email="support@secureflow.cv" url="https://github.com/GauravKarakoti/SecureFlow">SecureFlow</vendor>
+
+    <description><![CDATA[
+        <p>Run the <b>SecureFlow CLI</b> directly from IntelliJ IDEA, PyCharm, WebStorm, and other JetBrains IDEs on save or on demand.</p>
+        <ul>
+            <li><b>Editor Annotations</b>: Surfaces security findings on exact source lines with severity levels, explanations, and remediation guidance.</li>
+            <li><b>Grouped Tool Window</b>: Lists findings grouped by file with severity badges, remediation details, and click-to-navigate support.</li>
+            <li><b>Policy &amp; Ignore Support</b>: Respects <code>.secureflow.json</code> (disabled rules &amp; ignore paths) and <code>.secureflowignore</code>.</li>
+            <li><b>Missing CLI Guidance</b>: Prompts clear installation commands (<code>npm install -g secureflow-cli</code> or Homebrew) if the CLI binary is unavailable.</li>
+        </ul>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationConfigurable
+            parentId="tools"
+            instance="dev.secureflow.jetbrains.settings.SecureFlowConfigurable"
+            id="dev.secureflow.jetbrains.settings"
+            displayName="SecureFlow"/>
+
+        <notificationGroup
+            id="SecureFlow"
+            displayType="BALLOON"
+            isLogByDefault="true"/>
+
+        <localInspection
+            shortName="SecureFlowFinding"
+            displayName="SecureFlow Security Findings"
+            groupName="SecureFlow"
+            enabledByDefault="true"
+            level="WARNING"
+            implementationClass="dev.secureflow.jetbrains.annotator.SecureFlowInspection"/>
+
+        <toolWindow
+            id="SecureFlow"
+            anchor="bottom"
+            icon="AllIcons.General.InspectionsEye"
+            factoryClass="dev.secureflow.jetbrains.toolwindow.SecureFlowToolWindowFactory"/>
+    </extensions>
+
+    <applicationListeners>
+        <listener
+            class="dev.secureflow.jetbrains.listener.SecureFlowSaveListener"
+            topic="com.intellij.openapi.fileEditor.FileDocumentManagerListener"/>
+    </applicationListeners>
+
+    <actions>
+        <group id="SecureFlow.ActionGroup" text="SecureFlow" description="SecureFlow Security Scanner actions" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+
+            <action
+                id="SecureFlow.ScanCurrentFile"
+                class="dev.secureflow.jetbrains.actions.ScanCurrentFileAction"
+                text="Scan Current File"
+                description="Run SecureFlow CLI on the active editor file"
+                icon="AllIcons.Actions.Execute"/>
+
+            <action
+                id="SecureFlow.ScanProject"
+                class="dev.secureflow.jetbrains.actions.ScanProjectAction"
+                text="Scan Project"
+                description="Run SecureFlow CLI across the current project"
+                icon="AllIcons.Actions.Find"/>
+
+            <action
+                id="SecureFlow.ClearFindings"
+                class="dev.secureflow.jetbrains.actions.ClearFindingsAction"
+                text="Clear Findings"
+                description="Clear SecureFlow editor annotations and tool window findings"
+                icon="AllIcons.Actions.GC"/>
+        </group>
+    </actions>
+</idea-plugin>

@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **83** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **100** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -18,13 +18,13 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 ## Categories
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
-- [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (16 rules)
-- [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
+- [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (26 rules)
+- [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
-- [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
+- [Supply Chain & Dependencies](#supply-chain-dependencies) (11 rules)
 - [Obfuscation, Outbound & Unicode](#obfuscation-outbound-unicode) (9 rules)
-- [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (18 rules)
+- [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (21 rules)
 - [GitHub Actions Workflows](#github-actions-workflows) (5 rules)
 
 ## Summary Table
@@ -63,6 +63,29 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CLOUD_LINODE_TOKEN`](#seccloudlinodetoken)                                     | CWE-798  | HIGH     | Environment Config, Shell, JavaScript, TypeScript, Python                           | `disabledRules: ["SEC_CLOUD_LINODE_TOKEN"]` (or `cloudProviderRulesEnabled: false`)              |
 | [`SEC_CLOUD_VULTR_TOKEN`](#seccloudvultrtoken)                                       | CWE-798  | HIGH     | Environment Config, Shell, JavaScript, TypeScript, Python                           | `disabledRules: ["SEC_CLOUD_VULTR_TOKEN"]` (or `cloudProviderRulesEnabled: false`)               |
 | [`SEC_CLOUD_SCALEWAY_TOKEN`](#seccloudscalewaytoken)                                 | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Terraform                       | `disabledRules: ["SEC_CLOUD_SCALEWAY_TOKEN"]` (or `cloudProviderRulesEnabled: false`)            |
+| [`SEC_SAAS_ATLASSIAN_TOKEN`](#secsaasatlassiantoken)                                 | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, YAML                            | `disabledRules: ["SEC_SAAS_ATLASSIAN_TOKEN"]` (or `saasTokenRulesEnabled: false`)                |
+| [`SEC_SAAS_AIRTABLE_PAT`](#secsaasairtablepat)                                       | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_AIRTABLE_PAT"]` (or `saasTokenRulesEnabled: false`)                   |
+| [`SEC_SAAS_HUBSPOT_TOKEN`](#secsaashubspottoken)                                     | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_HUBSPOT_TOKEN"]` (or `saasTokenRulesEnabled: false`)                  |
+| [`SEC_SAAS_SALESFORCE_SECRET`](#secsaassalesforcesecret)                             | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_SALESFORCE_SECRET"]` (or `saasTokenRulesEnabled: false`)              |
+| [`SEC_SAAS_AUTH0_SECRET`](#secsaasauth0secret)                                       | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_AUTH0_SECRET"]` (or `saasTokenRulesEnabled: false`)                   |
+| [`SEC_SAAS_OKTA_TOKEN`](#secsaasoktatoken)                                           | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_SAAS_OKTA_TOKEN"]` (or `saasTokenRulesEnabled: false`)                     |
+| [`SEC_SAAS_ZENDESK_TOKEN`](#secsaaszendesktoken)                                     | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_SAAS_ZENDESK_TOKEN"]` (or `saasTokenRulesEnabled: false`)                  |
+| [`SEC_SAAS_SHOPIFY_TOKEN`](#secsaasshopifytoken)                                     | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_SHOPIFY_TOKEN"]` (or `saasTokenRulesEnabled: false`)                  |
+| [`SEC_SAAS_NOTION_TOKEN`](#secsaasnotiontoken)                                       | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_SAAS_NOTION_TOKEN"]` (or `saasTokenRulesEnabled: false`)                   |
+| [`SEC_PAY_RAZORPAY_SECRET`](#secpayrazorpaysecret)                                   | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_RAZORPAY_SECRET"]` (or `paymentGatewayRulesEnabled: false`)            |
+| [`SEC_PAY_PAYTM_SECRET`](#secpaypaytmsecret)                                         | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_PAYTM_SECRET"]` (or `paymentGatewayRulesEnabled: false`)               |
+| [`SEC_PAY_PAYPAL_SECRET`](#secpaypaypalsecret)                                       | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_PAY_PAYPAL_SECRET"]` (or `paymentGatewayRulesEnabled: false`)              |
+| [`SEC_PAY_PLAID_SECRET`](#secpayplaidsecret)                                         | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_PLAID_SECRET"]` (or `paymentGatewayRulesEnabled: false`)               |
+| [`SEC_PAY_SQUARE_SECRET`](#secpaysquaresecret)                                       | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_SQUARE_SECRET"]` (or `paymentGatewayRulesEnabled: false`)              |
+| [`SEC_PAY_ADYEN_SECRET`](#secpayadyensecret)                                         | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_ADYEN_SECRET"]` (or `paymentGatewayRulesEnabled: false`)               |
+| [`SEC_PAY_CASHFREE_SECRET`](#secpaycashfreesecret)                                   | CWE-798  | CRITICAL | Environment Config, JavaScript, TypeScript, Python                                  | `disabledRules: ["SEC_PAY_CASHFREE_SECRET"]` (or `paymentGatewayRulesEnabled: false`)            |
+| [`SEC_DATA_DATABRICKS_TOKEN`](#secdatadatabrickstoken)                               | CWE-798  | HIGH     | Environment Config, Python, JavaScript, TypeScript, YAML                            | `disabledRules: ["SEC_DATA_DATABRICKS_TOKEN"]` (or `dataPlatformRulesEnabled: false`)            |
+| [`SEC_DATA_SNOWFLAKE_CREDENTIALS`](#secdatasnowflakecredentials)                     | CWE-798  | HIGH     | Environment Config, Python, Java, JavaScript, TypeScript                            | `disabledRules: ["SEC_DATA_SNOWFLAKE_CREDENTIALS"]` (or `dataPlatformRulesEnabled: false`)       |
+| [`SEC_DATA_ELASTICSEARCH_KEY`](#secdataelasticsearchkey)                             | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Shell                           | `disabledRules: ["SEC_DATA_ELASTICSEARCH_KEY"]` (or `dataPlatformRulesEnabled: false`)           |
+| [`SEC_DATA_KAFKA_SASL_CREDENTIALS`](#secdatakafkasaslcredentials)                    | CWE-798  | HIGH     | Java Properties, Environment Config, YAML, JavaScript, TypeScript, Python           | `disabledRules: ["SEC_DATA_KAFKA_SASL_CREDENTIALS"]` (or `dataPlatformRulesEnabled: false`)      |
+| [`SEC_DATA_MONGODB_ATLAS_KEY`](#secdatamongodbatlaskey)                              | CWE-798  | HIGH     | Environment Config, Shell, Terraform, JavaScript, TypeScript, Python                | `disabledRules: ["SEC_DATA_MONGODB_ATLAS_KEY"]` (or `dataPlatformRulesEnabled: false`)           |
+| [`SEC_DATA_PLANETSCALE_TOKEN`](#secdataplanetscaletoken)                             | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, YAML                            | `disabledRules: ["SEC_DATA_PLANETSCALE_TOKEN"]` (or `dataPlatformRulesEnabled: false`)           |
+| [`SEC_DATA_SUPABASE_SERVICE_ROLE_JWT`](#secdatasupabaseservicerolejwt)               | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, YAML                            | `disabledRules: ["SEC_DATA_SUPABASE_SERVICE_ROLE_JWT"]` (or `dataPlatformRulesEnabled: false`)   |
 | [`SEC_SENSITIVE_FILE_NAME`](#secsensitivefilename)                                   | CWE-200  | HIGH     | All Repositories                                                                    | `disabledRules: ["SEC_SENSITIVE_FILE_NAME"]`                                                     |
 | [`SEC_ERROR_STACK_EXPOSURE`](#secerrorstackexposure)                                 | CWE-209  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                           | `disabledRules: ["SEC_ERROR_STACK_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)          |
 | [`SEC_ERROR_EXCEPTION_EXPOSURE`](#secerrorexceptionexposure)                         | CWE-209  | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                           | `disabledRules: ["SEC_ERROR_EXCEPTION_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)      |
@@ -114,6 +137,18 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`WORKFLOW_UNPINNED_ACTION`](#workflowunpinnedaction)                                | CWE-829  | MEDIUM   | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_UNPINNED_ACTION"]`                                                    |
 | [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                       |
 | [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                        |
+| [`SEC_REGISTRY_PYPI_TOKEN`](#secregistrypypitoken)                                   | CWE-798  | CRITICAL | All Source Files, .pypirc                                                           | `disabledRules: ["SEC_REGISTRY_PYPI_TOKEN"]` (or `registryTokenRulesEnabled: false`)             |
+| [`SEC_REGISTRY_RUBYGEMS_KEY`](#secregistryrubygemskey)                               | CWE-798  | CRITICAL | All Source Files, .gem/credentials                                                  | `disabledRules: ["SEC_REGISTRY_RUBYGEMS_KEY"]` (or `registryTokenRulesEnabled: false`)           |
+| [`SEC_REGISTRY_NUGET_KEY`](#secregistrynugetkey)                                     | CWE-798  | CRITICAL | All Source Files, NuGet.config                                                      | `disabledRules: ["SEC_REGISTRY_NUGET_KEY"]` (or `registryTokenRulesEnabled: false`)              |
+| [`SEC_REGISTRY_CRATES_IO_TOKEN`](#secregistrycratesiotoken)                          | CWE-798  | CRITICAL | All Source Files, .cargo/credentials.toml                                           | `disabledRules: ["SEC_REGISTRY_CRATES_IO_TOKEN"]` (or `registryTokenRulesEnabled: false`)        |
+| [`SEC_REGISTRY_DOCKER_HUB_TOKEN`](#secregistrydockerhubtoken)                        | CWE-798  | CRITICAL | All Source Files, .docker/config.json                                               | `disabledRules: ["SEC_REGISTRY_DOCKER_HUB_TOKEN"]` (or `registryTokenRulesEnabled: false`)       |
+| [`SEC_REGISTRY_PACKAGIST_TOKEN`](#secregistrypackagisttoken)                         | CWE-798  | CRITICAL | All Source Files, Composer Configs                                                  | `disabledRules: ["SEC_REGISTRY_PACKAGIST_TOKEN"]` (or `registryTokenRulesEnabled: false`)        |
+| [`SEC_AI_HUGGINGFACE_TOKEN`](#secaihuggingfacetoken)                                 | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_HUGGINGFACE_TOKEN"]` (or `aiPlatformKeyRulesEnabled: false`)            |
+| [`SEC_AI_COHERE_KEY`](#secaicoherekey)                                               | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_COHERE_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)                   |
+| [`SEC_AI_REPLICATE_TOKEN`](#secaireplicatetoken)                                     | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_REPLICATE_TOKEN"]` (or `aiPlatformKeyRulesEnabled: false`)              |
+| [`SEC_AI_MISTRAL_KEY`](#secaimistralkey)                                             | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_MISTRAL_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)                  |
+| [`SEC_AI_PERPLEXITY_KEY`](#secaiperplexitykey)                                       | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_PERPLEXITY_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)               |
+| [`SEC_AI_ELEVENLABS_KEY`](#secaielevenlabskey)                                       | CWE-798  | CRITICAL | Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs                 | `disabledRules: ["SEC_AI_ELEVENLABS_KEY"]` (or `aiPlatformKeyRulesEnabled: false`)               |
 
 ## Injection & Web Sinks
 
@@ -1122,6 +1157,177 @@ export function signWithExplicitExpClaim(userId: string) {
 ... (truncated; see src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts)
 ```
 
+### SEC_GRPC_PLAINTEXT_CHANNEL
+
+**Plaintext gRPC Client Channel**
+
+Flags unencrypted gRPC channels (`grpc.insecure_channel`, `grpc.aio.insecure_channel`, `grpc.WithInsecure`, `insecure.NewCredentials`, `grpc.Dial` / `grpc.NewClient` missing `WithTransportCredentials`, `ManagedChannelBuilder.usePlaintext()`, `InsecureChannelCredentials.create()`, `credentials.createInsecure()`). Loopback targets (`localhost`, `127.0.0.1`, `::1`, `[::1]`) are lowered to LOW severity by default or skipped via `rules.grpc.loopbackBehavior`.
+
+- **CWE:** `CWE-319`
+- **Severity:** `HIGH`
+- **Languages:** Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)
+- **Disable:** `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (family flag: `grpcRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/grpc-go.vulnerable.go`](../src/lib/rules/fixtures/grpc-go.vulnerable.go)):
+
+```go
+package grpcservice
+
+import "google.golang.org/grpc"
+
+func dialOrders() (*grpc.ClientConn, error) {
+	return grpc.Dial("orders.internal:50051", grpc.WithInsecure())
+}
+
+func newOrdersServer() *grpc.Server {
+	return grpc.NewServer()
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/grpc-go.safe.go`](../src/lib/rules/fixtures/grpc-go.safe.go)):
+
+```go
+package grpcservice
+
+import (
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+)
+
+func dialOrders(certFile string) (*grpc.ClientConn, error) {
+	creds, err := credentials.NewClientTLSFromFile(certFile, "")
+	if err != nil {
+		return nil, err
+	}
+	return grpc.NewClient("orders.internal:443", grpc.WithTransportCredentials(creds))
+}
+
+func newOrdersServer(certFile string, keyFile string, authInterceptor grpc.UnaryServerInterceptor) (*grpc.Server, error) {
+	creds, err := credentials.NewServerTLSFromFile(certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	return grpc.NewServer(
+		grpc.Creds(creds),
+		grpc.UnaryInterceptor(authInterceptor),
+	), nil
+... (truncated; see src/lib/rules/fixtures/grpc-go.safe.go)
+```
+
+### SEC_GRPC_SERVER_NO_TLS
+
+**gRPC Server Configured Without TLS Credentials**
+
+Flags gRPC servers binding plaintext listeners (`add_insecure_port`, `grpc.NewServer()` without `grpc.Creds`, `ServerBuilder.forPort` without `useTransportSecurity`/`TlsServerCredentials`, `ServerCredentials.createInsecure()`).
+
+- **CWE:** `CWE-319`
+- **Severity:** `HIGH`
+- **Languages:** Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)
+- **Disable:** `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (family flag: `grpcRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/grpc-java.vulnerable.java`](../src/lib/rules/fixtures/grpc-java.vulnerable.java)):
+
+```java
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.Server;
+import io.grpc.ServerBuilder;
+
+public class BillingGrpcConfig {
+  public ManagedChannel createChannel() {
+    return ManagedChannelBuilder.forAddress("billing.internal", 50051)
+        .usePlaintext()
+        .build();
+  }
+
+  public Server createServer() {
+    return ServerBuilder.forPort(9090)
+        .build();
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/grpc-java.safe.java`](../src/lib/rules/fixtures/grpc-java.safe.java)):
+
+```java
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.Server;
+import io.grpc.ServerBuilder;
+import io.grpc.ServerInterceptor;
+import java.io.File;
+
+public class BillingGrpcConfig {
+  public ManagedChannel createChannel() {
+    return ManagedChannelBuilder.forAddress("billing.internal", 443)
+        .useTransportSecurity()
+        .build();
+  }
+
+  public Server createServer(File certChain, File privateKey, ServerInterceptor authInterceptor) {
+    return ServerBuilder.forPort(443)
+        .useTransportSecurity(certChain, privateKey)
+        .intercept(authInterceptor)
+        .build();
+  }
+}
+```
+
+### SEC_GRPC_NO_AUTH_INTERCEPTOR
+
+**gRPC Server Missing Authentication Interceptor**
+
+Flags gRPC servers constructed without authentication interceptors (`interceptors=[...]` in Python, `UnaryInterceptor`/`ChainUnaryInterceptor` in Go, `.intercept(...)` in Java, or server interceptor / metadata authorization checks in Node.js).
+
+- **CWE:** `CWE-306`
+- **Severity:** `MEDIUM`
+- **Languages:** Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)
+- **Disable:** `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (family flag: `grpcRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/grpc-python.vulnerable.py`](../src/lib/rules/fixtures/grpc-python.vulnerable.py)):
+
+```python
+import grpc
+from concurrent import futures
+
+
+def create_client():
+    return grpc.insecure_channel("payments.internal:50051")
+
+
+def serve():
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
+    server.add_insecure_port("[::]:50051")
+    return server
+```
+
+**Safe example** ([`src/lib/rules/fixtures/grpc-python.safe.py`](../src/lib/rules/fixtures/grpc-python.safe.py)):
+
+```python
+import grpc
+from concurrent import futures
+
+
+class AuthInterceptor(grpc.ServerInterceptor):
+    def intercept_service(self, continuation, handler_call_details):
+        return continuation(handler_call_details)
+
+
+def create_client(ca_pem: bytes):
+    creds = grpc.ssl_channel_credentials(root_certificates=ca_pem)
+    return grpc.secure_channel("payments.internal:443", creds)
+
+
+def serve(private_key_pem: bytes, cert_chain_pem: bytes):
+    server_creds = grpc.ssl_server_credentials([(private_key_pem, cert_chain_pem)])
+    server = grpc.server(
+        futures.ThreadPoolExecutor(max_workers=4),
+        interceptors=[AuthInterceptor()],
+    )
+    server.add_secure_port("[::]:443", server_creds)
+    return server
+```
+
 ## Cryptography & Secrets
 
 ### SEC_CRYPTO_WEAK_HASH
@@ -1535,6 +1741,2165 @@ Detects weak hardcoded credential literals (e.g. changeme, password123, secret) 
 const adminPassword = process.env.ADMIN_PASSWORD;
 ```
 
+### SEC_SENSITIVE_FILE_NAME
+
+**Committed Sensitive File Name or Key Material**
+
+Flags newly added private key files (.pem, .key, id_rsa), .env files, keystores, and database dumps committed outside example variants.
+
+- **CWE:** `CWE-200`
+- **Severity:** `HIGH`
+- **Languages:** All Repositories
+- **Disable:** `disabledRules: ["SEC_SENSITIVE_FILE_NAME"]`
+
+**Vulnerable example** ([`src/lib/rules/sensitive-file-rules.test.ts`](../src/lib/rules/sensitive-file-rules.test.ts)):
+
+```text
++++ b/.env.production
+```
+
+**Safe example** ([`src/lib/rules/sensitive-file-rules.test.ts`](../src/lib/rules/sensitive-file-rules.test.ts)):
+
+```text
++++ b/.env.example
+```
+
+### SEC_AI_HUGGINGFACE_TOKEN
+
+**Hugging Face User Access Token Exposed**
+
+Detects hardcoded Hugging Face tokens (`hf_*`, `HF_TOKEN`, `HUGGINGFACEHUB_API_TOKEN`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_HUGGINGFACE_TOKEN"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_COHERE_KEY
+
+**Cohere API Key Exposed**
+
+Detects hardcoded Cohere API keys (`COHERE_API_KEY`, `CO_API_KEY`, `cohere.Client`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_COHERE_KEY"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_REPLICATE_TOKEN
+
+**Replicate API Token Exposed**
+
+Detects hardcoded Replicate API tokens (`r8_*`, `REPLICATE_API_TOKEN`) with GPU spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_REPLICATE_TOKEN"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_MISTRAL_KEY
+
+**Mistral API Key Exposed**
+
+Detects hardcoded Mistral AI API keys (`MISTRAL_API_KEY`, `Mistral(api_key=...)`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_MISTRAL_KEY"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_PERPLEXITY_KEY
+
+**Perplexity API Key Exposed**
+
+Detects hardcoded Perplexity API keys (`pplx-*`, `PERPLEXITY_API_KEY`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_PERPLEXITY_KEY"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_AI_ELEVENLABS_KEY
+
+**ElevenLabs API Key Exposed**
+
+Detects hardcoded ElevenLabs API keys (`ELEVENLABS_API_KEY`, `xi-api-key`, `ElevenLabs`, contextual `sk_*`) with spend risk remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Jupyter Notebooks (.ipynb), TypeScript, JavaScript, Configs
+- **Disable:** `disabledRules: ["SEC_AI_ELEVENLABS_KEY"]` (family flag: `aiPlatformKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ai-platform-keys.vulnerable.py`](../src/lib/rules/fixtures/ai-platform-keys.vulnerable.py)):
+
+```python
+# Positive fixture: AI platform keys committed in a Python script (#2993)
+
+HUGGINGFACEHUB_API_TOKEN = "hf_demo_env_value_for_static_fixture_99887766"
+COHERE_API_KEY = "cohere_demo_key_value_998877665544332211"
+REPLICATE_API_TOKEN = "r8_demo_replicate_key_998877665544332211"
+MISTRAL_API_KEY = "mistral_demo_api_key_998877665544332211"
+PERPLEXITY_API_KEY = "pplx_demo_api_key_998877665544332211"
+ELEVENLABS_API_KEY = "eleven_demo_api_key_998877665544332211"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ai-platform-keys.safe.py`](../src/lib/rules/fixtures/ai-platform-keys.safe.py)):
+
+```python
+# Negative fixture: environment variable lookups and placeholders only (#2993)
+import os
+
+HUGGINGFACEHUB_API_TOKEN = os.environ["HUGGINGFACEHUB_API_TOKEN"]
+COHERE_API_KEY = os.getenv("COHERE_API_KEY")
+REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+MISTRAL_API_KEY = "YOUR_MISTRAL_API_KEY"
+PERPLEXITY_API_KEY = "${PERPLEXITY_API_KEY}"
+ELEVENLABS_API_KEY = "placeholder_elevenlabs_key"
+
+# Env var names documented without literal values:
+SUPPORTED_ENV_VARS = [
+    "HF_TOKEN",
+    "COHERE_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "MISTRAL_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "ELEVENLABS_API_KEY",
+]
+```
+
+### SEC_MONITORING_NEW_RELIC_USER_KEY
+
+**New Relic User API Key Exposed**
+
+Detects privileged New Relic user keys (`NRAK-*`) while ignoring public `NRJS-*` browser license keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_NEW_RELIC_USER_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_SENTRY_AUTH_TOKEN
+
+**Sentry Auth Token Exposed**
+
+Detects Sentry org/user auth tokens (`sntrys_`, `sntryu_`, `SENTRY_AUTH_TOKEN`) while ignoring public Sentry DSNs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_SENTRY_AUTH_TOKEN"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_HONEYCOMB_API_KEY
+
+**Honeycomb API Key Exposed**
+
+Detects Honeycomb API/admin keys (`hcaik_`, `hcmik_`, `HONEYCOMB_API_KEY`, `x-honeycomb-team`).
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_HONEYCOMB_API_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_MAPBOX_SECRET_TOKEN
+
+**Mapbox Secret Access Token Exposed**
+
+Detects privileged Mapbox `sk.*` tokens while ignoring public browser `pk.*` tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_MAPBOX_SECRET_TOKEN"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_ALGOLIA_ADMIN_KEY
+
+**Algolia Admin API Key Exposed**
+
+Detects Algolia admin API keys while ignoring public search-only keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_ALGOLIA_ADMIN_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_MIXPANEL_SERVICE_SECRET
+
+**Mixpanel Service Account Secret Exposed**
+
+Detects Mixpanel service account and API secrets while ignoring public project tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_MIXPANEL_SERVICE_SECRET"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_LAUNCHDARKLY_SDK_KEY
+
+**LaunchDarkly Server SDK Key Exposed**
+
+Detects LaunchDarkly `sdk-*` server SDK keys while ignoring `mob-*` mobile/client IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_LAUNCHDARKLY_SDK_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_MONITORING_POSTHOG_PERSONAL_KEY
+
+**PostHog Personal API Key Exposed**
+
+Detects PostHog `phx_*` personal API keys while ignoring public `phc_*` project ingestion keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_MONITORING_POSTHOG_PERSONAL_KEY"]` (family flag: `monitoringKeyRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/monitoring-keys.vulnerable.ts`](../src/lib/rules/fixtures/monitoring-keys.vulnerable.ts)):
+
+```ts
+// Positive fixtures for privileged monitoring, search, and analytics keys (#2994)
+
+export const MONITORING_SERVER_SECRETS = {
+  SENTRY_AUTH_TOKEN: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  HONEYCOMB_API_KEY: "hc_server_99887766554433221100aabbccdd",
+  ALGOLIA_ADMIN_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  MIXPANEL_SERVICE_ACCOUNT_SECRET: "mp_svc_secret_value_9988776655443322",
+  LAUNCHDARKLY_SDK_KEY: "sdk-11111111-2222-3333-4444-555555555555",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/monitoring-keys.safe.ts`](../src/lib/rules/fixtures/monitoring-keys.safe.ts)):
+
+```ts
+// Negative fixtures: public client/browser keys for monitoring, search, and analytics (#2994)
+
+export const MONITORING_CLIENT_CONFIG = {
+  NEW_RELIC_BROWSER_KEY: "NRJS-a1b2c3d4e5f60718293",
+  NEXT_PUBLIC_SENTRY_DSN: "https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o12345.ingest.sentry.io/67890",
+  HONEYCOMB_DATASET: "web-frontend-traces",
+  NEXT_PUBLIC_MAPBOX_TOKEN: "pk.eyJ1IjoiZGVtb3VzZXIiLCJhIjoiY2wxMjM0NTY3In0.publicClientToken",
+  NEXT_PUBLIC_ALGOLIA_SEARCH_KEY: "8f7e6d5c4b3a291807f6e5d4c3b2a190",
+  MIXPANEL_PROJECT_TOKEN: "1234567890abcdef1234567890abcdef",
+  LAUNCHDARKLY_MOBILE_KEY: "mob-11111111-2222-3333-4444-555555555555",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_PublicIngestKey1234567890abcdef",
+};
+```
+
+### SEC_AWS_PRESIGNED_URL
+
+**Committed AWS Pre-Signed Storage URL**
+
+Detects committed AWS S3 pre-signed URLs (`X-Amz-Signature` / `AWSAccessKeyId`), adjusting severity based on `X-Amz-Date` + `X-Amz-Expires` and masking signatures.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_AWS_PRESIGNED_URL"]` (family flag: `presignedUrlRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts`](../src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts)):
+
+```ts
+// Positive fixtures for AWS, GCP, and Azure pre-signed URLs & SAS tokens (#2995)
+
+export const AWS_LONG_LIVED_URL =
+  "https://my-bucket.s3.us-east-1.amazonaws.com/backups/db.sql?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLERUN000000/20261201/us-east-1/s3/aws4_request&X-Amz-Date=20261201T000000Z&X-Amz-Expires=2592000&X-Amz-SignedHeaders=host&X-Amz-Signature=9f8e7d6c5b4a39281726354433221100fedcba9876543210";
+
+export const GCP_NON_EXPIRING_OR_LONG_URL =
+  "https://storage.googleapis.com/private-assets/keys.tar.gz?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=svc@proj.iam.gserviceaccount.com/20261201/auto/storage/goog4_request&X-Goog-Date=20261201T000000Z&X-Goog-Expires=1209600&X-Goog-SignedHeaders=host&X-Goog-Signature=4a5b6c7d8e9f00112233445566778899aabbccddeeff00112233";
+
+export const AZURE_SAS_URL =
+  "https://contoso.blob.core.windows.net/exports/users.csv?sv=2022-11-02&ss=b&srt=co&sp=rwdlac&se=2030-01-01T00:00:00Z&st=2026-12-01T00:00:00Z&spr=https&sig=AzUrEsAsSiGnAtUrE987654321AbCdEfGhIjKlMnOpQr%3D";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/presigned-url-cloud.safe.ts`](../src/lib/rules/fixtures/presigned-url-cloud.safe.ts)):
+
+```ts
+// Negative fixtures: ordinary URLs with unrelated `sig` query params and placeholder URLs (#2995)
+
+export const WEBHOOK_CALLBACK_URL =
+  "https://example.com/webhooks/verify?event=invoice.paid&sig=deadbeefcafebabe12345678&ts=1735000000";
+
+export const CDN_ASSET_URL =
+  "https://cdn.example.org/images/logo.png?version=2026&sig=99aabbccddeeff001122";
+
+export const PLACEHOLDER_AWS_URL =
+  "https://bucket.s3.amazonaws.com/file.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=YOUR_SIGNATURE_PLACEHOLDER";
+```
+
+### SEC_GCP_SIGNED_URL
+
+**Committed Google Cloud Signed URL**
+
+Detects committed Google Cloud Storage signed URLs (`X-Goog-Signature` or `GoogleAccessId`), parsing expiry and masking cryptographic signatures.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_GCP_SIGNED_URL"]` (family flag: `presignedUrlRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts`](../src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts)):
+
+```ts
+// Positive fixtures for AWS, GCP, and Azure pre-signed URLs & SAS tokens (#2995)
+
+export const AWS_LONG_LIVED_URL =
+  "https://my-bucket.s3.us-east-1.amazonaws.com/backups/db.sql?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLERUN000000/20261201/us-east-1/s3/aws4_request&X-Amz-Date=20261201T000000Z&X-Amz-Expires=2592000&X-Amz-SignedHeaders=host&X-Amz-Signature=9f8e7d6c5b4a39281726354433221100fedcba9876543210";
+
+export const GCP_NON_EXPIRING_OR_LONG_URL =
+  "https://storage.googleapis.com/private-assets/keys.tar.gz?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=svc@proj.iam.gserviceaccount.com/20261201/auto/storage/goog4_request&X-Goog-Date=20261201T000000Z&X-Goog-Expires=1209600&X-Goog-SignedHeaders=host&X-Goog-Signature=4a5b6c7d8e9f00112233445566778899aabbccddeeff00112233";
+
+export const AZURE_SAS_URL =
+  "https://contoso.blob.core.windows.net/exports/users.csv?sv=2022-11-02&ss=b&srt=co&sp=rwdlac&se=2030-01-01T00:00:00Z&st=2026-12-01T00:00:00Z&spr=https&sig=AzUrEsAsSiGnAtUrE987654321AbCdEfGhIjKlMnOpQr%3D";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/presigned-url-cloud.safe.ts`](../src/lib/rules/fixtures/presigned-url-cloud.safe.ts)):
+
+```ts
+// Negative fixtures: ordinary URLs with unrelated `sig` query params and placeholder URLs (#2995)
+
+export const WEBHOOK_CALLBACK_URL =
+  "https://example.com/webhooks/verify?event=invoice.paid&sig=deadbeefcafebabe12345678&ts=1735000000";
+
+export const CDN_ASSET_URL =
+  "https://cdn.example.org/images/logo.png?version=2026&sig=99aabbccddeeff001122";
+
+export const PLACEHOLDER_AWS_URL =
+  "https://bucket.s3.amazonaws.com/file.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=YOUR_SIGNATURE_PLACEHOLDER";
+```
+
+### SEC_AZURE_SAS_TOKEN
+
+**Committed Azure Shared Access Signature (SAS)**
+
+Detects Azure SAS tokens (`sig=`, `sv=`, `se=`), avoiding false positives on unrelated `?sig=` query params and calibrating severity by `se=` expiration.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Source & Config Files
+- **Disable:** `disabledRules: ["SEC_AZURE_SAS_TOKEN"]` (family flag: `presignedUrlRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts`](../src/lib/rules/fixtures/presigned-url-cloud.vulnerable.ts)):
+
+```ts
+// Positive fixtures for AWS, GCP, and Azure pre-signed URLs & SAS tokens (#2995)
+
+export const AWS_LONG_LIVED_URL =
+  "https://my-bucket.s3.us-east-1.amazonaws.com/backups/db.sql?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLERUN000000/20261201/us-east-1/s3/aws4_request&X-Amz-Date=20261201T000000Z&X-Amz-Expires=2592000&X-Amz-SignedHeaders=host&X-Amz-Signature=9f8e7d6c5b4a39281726354433221100fedcba9876543210";
+
+export const GCP_NON_EXPIRING_OR_LONG_URL =
+  "https://storage.googleapis.com/private-assets/keys.tar.gz?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=svc@proj.iam.gserviceaccount.com/20261201/auto/storage/goog4_request&X-Goog-Date=20261201T000000Z&X-Goog-Expires=1209600&X-Goog-SignedHeaders=host&X-Goog-Signature=4a5b6c7d8e9f00112233445566778899aabbccddeeff00112233";
+
+export const AZURE_SAS_URL =
+  "https://contoso.blob.core.windows.net/exports/users.csv?sv=2022-11-02&ss=b&srt=co&sp=rwdlac&se=2030-01-01T00:00:00Z&st=2026-12-01T00:00:00Z&spr=https&sig=AzUrEsAsSiGnAtUrE987654321AbCdEfGhIjKlMnOpQr%3D";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/presigned-url-cloud.safe.ts`](../src/lib/rules/fixtures/presigned-url-cloud.safe.ts)):
+
+```ts
+// Negative fixtures: ordinary URLs with unrelated `sig` query params and placeholder URLs (#2995)
+
+export const WEBHOOK_CALLBACK_URL =
+  "https://example.com/webhooks/verify?event=invoice.paid&sig=deadbeefcafebabe12345678&ts=1735000000";
+
+export const CDN_ASSET_URL =
+  "https://cdn.example.org/images/logo.png?version=2026&sig=99aabbccddeeff001122";
+
+export const PLACEHOLDER_AWS_URL =
+  "https://bucket.s3.amazonaws.com/file.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=YOUR_SIGNATURE_PLACEHOLDER";
+```
+
+### SEC_SOURCEMAP_SOURCES_CONTENT_SECRET
+
+**Secret Embedded in Source Map sourcesContent**
+
+Detects secrets embedded inside `sourcesContent` of committed `.map` files in build output and reports the original source file path.
+
+- **CWE:** `CWE-312`
+- **Severity:** `HIGH`
+- **Languages:** Source Maps (*.map)
+- **Disable:** `disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_SECRET"]` (family flag: `sourceMapRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/config/payments.ts"],
+  "sourcesContent": ["export const SECRET = 'Bearer prod-token-abc1234567890';"]
+}
+```
+
+**Safe example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/index.ts"],
+  "mappings": "AAAA"
+}
+```
+
+### SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE
+
+**Source Code Embedded in Committed Source Map**
+
+Low-severity notice when committed `.map` build files embed `sourcesContent` containing original source code and comments.
+
+- **CWE:** `CWE-540`
+- **Severity:** `LOW`
+- **Languages:** Source Maps (*.map)
+- **Disable:** `disabledRules: ["SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE"]` (family flag: `sourceMapRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/index.ts"],
+  "sourcesContent": ["export const ok = true;"]
+}
+```
+
+**Safe example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/index.ts"],
+  "mappings": "AAAA"
+}
+```
+
+### SEC_SOURCEMAP_NO_SOURCES_CONTENT
+
+**Committed Source Map Without sourcesContent**
+
+Low-severity notice when committed `.map` files exist without `sourcesContent`.
+
+- **CWE:** `CWE-540`
+- **Severity:** `LOW`
+- **Languages:** Source Maps (*.map)
+- **Disable:** `disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]` (family flag: `sourceMapRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```json
+{
+  "version": 3,
+  "sources": ["src/index.ts"],
+  "mappings": "AAAA"
+}
+```
+
+**Safe example** ([`src/lib/rules/sourcemap-rules.test.ts`](../src/lib/rules/sourcemap-rules.test.ts)):
+
+```text
+# Exclude build source maps from Git
+*.map
+dist/
+```
+
+### SEC_IDE_CONFIG_SECRET
+
+**Hardcoded Credential in IDE Launch or Run Configuration**
+
+Detects hardcoded secrets inside `env`, `envFile`, and argument values of `.vscode/launch.json` (with JSONC comment support), `.vscode/settings.json`, and `.idea` run configuration XML files, reporting the configuration name.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)
+- **Disable:** `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (family flag: `ideConfigRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/ide-config-rules.test.ts`](../src/lib/rules/ide-config-rules.test.ts)):
+
+```json
+{
+  "configurations": [
+    {
+      "name": "Launch API",
+      "env": { "API_SIGNING_SECRET": "Bearer prod-session-secret-token-9f8e7d6c" }
+    }
+  ]
+}
+```
+
+**Safe example** ([`src/lib/rules/ide-config-rules.test.ts`](../src/lib/rules/ide-config-rules.test.ts)):
+
+```json
+{
+  "configurations": [
+    {
+      "name": "Launch API",
+      "envFile": "${workspaceFolder}/.env.local"
+    }
+  ]
+}
+```
+
+### SEC_LOG_SECRET_EXPOSURE
+
+**Secret, Header, Cookie, or Connection String Exposed in Committed Log**
+
+Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (sampling oversized logs with a skipped notice) for tokens, Authorization headers, cookies, and database connection strings, recommending `.gitignore` exclusions.
+
+- **CWE:** `CWE-532`
+- **Severity:** `HIGH`
+- **Languages:** Log & Debug Output (*.log, npm-debug.log, yarn-error.log)
+- **Disable:** `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (family flag: `logFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/log-file-rules.test.ts`](../src/lib/rules/log-file-rules.test.ts)):
+
+```text
+Authorization: Bearer super_secret_prod_bearer_token_987654321
+```
+
+**Safe example** ([`src/lib/rules/log-file-rules.test.ts`](../src/lib/rules/log-file-rules.test.ts)):
+
+```text
+[2026-12-20T10:00:00Z] INFO Healthcheck passed
+Authorization: Bearer [REDACTED]
+```
+
+### SEC_WEBSERVER_OUTDATED_TLS
+
+**Web Server Outdated TLS Protocol**
+
+Detects SSLv2, SSLv3, TLSv1, or TLSv1.1 enabled in `ssl_protocols` (nginx) or `SSLProtocol` (Apache).
+
+- **CWE:** `CWE-326`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_DATA_DATABRICKS_TOKEN
+
+**Databricks Personal Access Token**
+
+Detects Databricks personal access tokens (`dapi...`, `DATABRICKS_TOKEN`, `.databrickscfg` `token`) that grant workspace access.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, Python, JavaScript, TypeScript, YAML
+- **Disable:** `disabledRules: ["SEC_DATA_DATABRICKS_TOKEN"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_SNOWFLAKE_CREDENTIALS
+
+**Snowflake Connection String Password**
+
+Flags Snowflake connection URIs, JDBC/ODBC connection strings, and password variables containing embedded warehouse credentials.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, Python, Java, JavaScript, TypeScript
+- **Disable:** `disabledRules: ["SEC_DATA_SNOWFLAKE_CREDENTIALS"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_ELASTICSEARCH_KEY
+
+**Elasticsearch API Key**
+
+Flags Elasticsearch `Authorization: ApiKey` headers, Base64 API keys, and Elastic cluster credential assignments.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Shell
+- **Disable:** `disabledRules: ["SEC_DATA_ELASTICSEARCH_KEY"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_KAFKA_SASL_CREDENTIALS
+
+**Kafka SASL Username/Password Pair**
+
+Flags hardcoded Kafka `sasl.jaas.config` credentials and paired SASL username/password configurations.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Java Properties, Environment Config, YAML, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_DATA_KAFKA_SASL_CREDENTIALS"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_MONGODB_ATLAS_KEY
+
+**MongoDB Atlas Programmatic API Key**
+
+Detects MongoDB Atlas private programmatic API keys while ignoring public keys alone.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, Shell, Terraform, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_DATA_MONGODB_ATLAS_KEY"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_PLANETSCALE_TOKEN
+
+**PlanetScale Token or Branch Password**
+
+Detects PlanetScale service tokens (`pscale_tkn_`), branch passwords (`pscale_pw_`), OAuth tokens, and `.psdb.cloud` connection strings with passwords.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, YAML
+- **Disable:** `disabledRules: ["SEC_DATA_PLANETSCALE_TOKEN"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_DATA_SUPABASE_SERVICE_ROLE_JWT
+
+**Supabase Service Role JWT**
+
+Flags Supabase `service_role` JWTs and `sb_secret_` keys that bypass Row Level Security while ignoring public `anon` keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, YAML
+- **Disable:** `disabledRules: ["SEC_DATA_SUPABASE_SERVICE_ROLE_JWT"]` (family flag: `dataPlatformRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/data-platforms.vulnerable.env`](../src/lib/rules/fixtures/data-platforms.vulnerable.env)):
+
+```dotenv
+DATABRICKS_TOKEN=dbx_workspace_token_prod_99887766aabb
+SNOWFLAKE_URL=snowflake://etl_svc:SnowflakeProdPass9988!@acme-org.snowflakecomputing.com/analytics
+ELASTICSEARCH_API_KEY=elastic_prod_bulk_read_key_9988776655
+KAFKA_SASL_USERNAME=svc-orders-producer
+KAFKA_SASL_PASSWORD=KafkaSaslBrokerPass998877!
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=atlas-priv-99887766-5544-3322-1100-aabbccddeeff
+PLANETSCALE_SERVICE_TOKEN=pscale_prod_token_secret_9988776655
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwfQ.DemoServiceRoleSignature99887766
+```
+
+**Safe example** ([`src/lib/rules/fixtures/data-platforms.safe.env`](../src/lib/rules/fixtures/data-platforms.safe.env)):
+
+```dotenv
+DATABRICKS_HOST=https://adb-1234567890.1.azuredatabricks.net
+DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+SNOWFLAKE_URL=snowflake://etl_svc@acme-org.snowflakecomputing.com/analytics?authenticator=externalbrowser
+SNOWFLAKE_PASSWORD=${SNOWFLAKE_PASSWORD}
+ELASTICSEARCH_URL=https://search.internal.example:9200
+ELASTICSEARCH_API_KEY=placeholder_elastic_api_key
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=OAUTHBEARER
+KAFKA_SASL_USERNAME=svc-orders-producer
+MONGODB_ATLAS_PUBLIC_KEY=abcd1234
+MONGODB_ATLAS_PRIVATE_KEY=your_atlas_private_key_here
+PLANETSCALE_ORG=acme-analytics
+DATABASE_URL=mysql://${DB_USER}:${DB_PASS}@aws.connect.psdb.cloud/app?sslaccept=strict
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRlbW8iLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMH0.DemoAnonPublicSignature99887766
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_public_key_1234567890
+```
+
+### SEC_PAY_RAZORPAY_SECRET
+
+**Razorpay Key Secret**
+
+Detects Razorpay live secrets (CRITICAL) and test/sandbox secrets (LOW) while ignoring public Key IDs (`rzp_live_*`, `rzp_test_*`).
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_RAZORPAY_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_PAYTM_SECRET
+
+**Paytm Merchant Secret Key**
+
+Detects Paytm live merchant keys (CRITICAL) and staging/sandbox keys (LOW) while ignoring public merchant IDs (`PAYTM_MID`).
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_PAYTM_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_PAYPAL_SECRET
+
+**PayPal Client Secret**
+
+Detects PayPal live client secrets and `access_token$production$` tokens (CRITICAL) and sandbox secrets (LOW) while ignoring public client IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Shell
+- **Disable:** `disabledRules: ["SEC_PAY_PAYPAL_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_PLAID_SECRET
+
+**Plaid API Secret or Access Token**
+
+Detects Plaid production secrets/tokens (CRITICAL) and sandbox secrets/tokens (LOW) while ignoring `PLAID_CLIENT_ID` and public `link-*` tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_PLAID_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_SQUARE_SECRET
+
+**Square Access Token or OAuth Secret**
+
+Detects Square production credentials (`sq0csp-`, `EAAA...`, `CRITICAL`) and sandbox credentials (`sandbox-sq0csb-`, `LOW`) while ignoring public Application IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_SQUARE_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_ADYEN_SECRET
+
+**Adyen API or HMAC Key**
+
+Detects Adyen live API/HMAC keys (`AQE...`, `CRITICAL`) and test/sandbox keys (`LOW`) while ignoring public browser `ADYEN_CLIENT_KEY` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_ADYEN_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_PAY_CASHFREE_SECRET
+
+**Cashfree Client Secret Key**
+
+Detects Cashfree production client secrets (`cfsk_ma_prod_...`, `CRITICAL`) and test/sandbox secrets (`cfsk_ma_test_...`, `LOW`) while ignoring `CASHFREE_APP_ID`.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_PAY_CASHFREE_SECRET"]` (family flag: `paymentGatewayRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/payment-gateways.vulnerable.env`](../src/lib/rules/fixtures/payment-gateways.vulnerable.env)):
+
+```dotenv
+RAZORPAY_KEY_SECRET=rzp_prod_secret_9988776655aabb
+RAZORPAY_TEST_SECRET=rzp_sandbox_secret_9988776655aabb
+PAYTM_MERCHANT_KEY=paytm_live_merchant_secret_9988776655
+PAYTM_SANDBOX_KEY=paytm_staging_secret_9988776655
+PAYPAL_LIVE_SECRET=paypal_prod_client_secret_9988776655
+PAYPAL_SANDBOX_SECRET=paypal_sandbox_secret_9988776655
+PLAID_PRODUCTION_SECRET=plaid_live_api_secret_9988776655
+PLAID_SANDBOX_SECRET=plaid_sandbox_api_secret_9988776655
+SQUARE_PRODUCTION_TOKEN=sq_live_access_token_9988776655
+SQUARE_SANDBOX_ACCESS_TOKEN=sq_sandbox_access_token_9988776655
+ADYEN_LIVE_API_KEY=adyen_prod_api_key_9988776655
+ADYEN_SANDBOX_API_KEY=adyen_sandbox_api_key_9988776655
+CASHFREE_LIVE_SECRET=cf_live_client_secret_9988776655
+CASHFREE_SANDBOX_SECRET=cf_sandbox_client_secret_9988776655
+```
+
+**Safe example** ([`src/lib/rules/fixtures/payment-gateways.safe.env`](../src/lib/rules/fixtures/payment-gateways.safe.env)):
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_live_AbCdEf12345678
+RAZORPAY_TEST_KEY_ID=rzp_test_AbCdEf12345678
+RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
+PAYTM_MID=MERCHANT_ID_123456
+PAYTM_WEBSITE=WEBSTAGING
+PAYTM_MERCHANT_KEY=your_paytm_key_placeholder
+PAYPAL_CLIENT_ID=AV_PublicClientId_Example_123456
+PAYPAL_CLIENT_SECRET=placeholder_paypal_secret
+PLAID_CLIENT_ID=5f8d9c0b1a2b3c4d5e6f7a8b
+PLAID_LINK_TOKEN=link-sandbox-11111111-2222-3333-4444-555555555555
+PLAID_SECRET=${PLAID_SECRET}
+SQUARE_APPLICATION_ID=sq0idp-PublicAppId1234567890
+SQUARE_SANDBOX_APP_ID=sandbox-sq0idb-PublicSandboxAppId123
+SQUARE_LOCATION_ID=L0CATION123456
+SQUARE_ACCESS_TOKEN=<SQUARE_ACCESS_TOKEN>
+ADYEN_CLIENT_KEY=pub_v2_8116000000000000000000000000
+ADYEN_API_KEY=${ADYEN_API_KEY}
+CASHFREE_APP_ID=CF123456789PUBLICAPPID
+CASHFREE_PAYMENT_SESSION_ID=session_public_demo_9988776655
+CASHFREE_SECRET_KEY=placeholder_cashfree_secret
+```
+
+### SEC_SAAS_ATLASSIAN_TOKEN
+
+**Atlassian API Token**
+
+Detects Atlassian API tokens (`ATATT...`, `ATLASSIAN_API_TOKEN`, `JIRA_API_TOKEN`) and links directly to Atlassian token revocation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, YAML
+- **Disable:** `disabledRules: ["SEC_SAAS_ATLASSIAN_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_AIRTABLE_PAT
+
+**Airtable Personal Access Token**
+
+Detects Airtable personal access tokens (`pat...`) and key-context secrets with Airtable revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_AIRTABLE_PAT"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_HUBSPOT_TOKEN
+
+**HubSpot Private App Token**
+
+Detects HubSpot private app tokens (`pat-na1-...`) and key-context assignments with HubSpot revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_HUBSPOT_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_SALESFORCE_SECRET
+
+**Salesforce Session Token or Client Secret**
+
+Detects Salesforce session tokens (`00D...!A...`) and Connected App client secrets with revocation guidance.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_SALESFORCE_SECRET"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_AUTH0_SECRET
+
+**Auth0 Client Secret**
+
+Detects Auth0 Application client secrets (`AUTH0_CLIENT_SECRET`, Auth0 `clientSecret`) while exempting public client IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_AUTH0_SECRET"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_OKTA_TOKEN
+
+**Okta API Token**
+
+Detects Okta `SSWS` API tokens and `OKTA_API_TOKEN` credentials with direct Okta revocation instructions.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Shell
+- **Disable:** `disabledRules: ["SEC_SAAS_OKTA_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_ZENDESK_TOKEN
+
+**Zendesk API or OAuth Token**
+
+Detects Zendesk `&lt;email&gt;/token:&lt;secret&gt;` Basic auth and API/OAuth token assignments with revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Shell
+- **Disable:** `disabledRules: ["SEC_SAAS_ZENDESK_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_SHOPIFY_TOKEN
+
+**Shopify Access Token or Shared Secret**
+
+Detects Shopify Admin/Custom/Private App tokens and shared secrets (`shpat_`, `shpca_`, `shppa_`, `shpss_`) with revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_SHOPIFY_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SAAS_NOTION_TOKEN
+
+**Notion Integration Token**
+
+Detects Notion integration tokens (`ntn_...`, `secret_...`, `NOTION_TOKEN`) with Notion integrations revocation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_SAAS_NOTION_TOKEN"]` (family flag: `saasTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/saas-tokens.vulnerable.env`](../src/lib/rules/fixtures/saas-tokens.vulnerable.env)):
+
+```dotenv
+ATLASSIAN_API_TOKEN=atlassian_prod_token_9988776655aabb
+AIRTABLE_PAT=airtable_pat_prod_9988776655aabb
+HUBSPOT_PRIVATE_APP_TOKEN=hubspot_private_app_prod_9988776655
+SALESFORCE_CLIENT_SECRET=salesforce_oauth_secret_9988776655
+AUTH0_CLIENT_SECRET=auth0_m2m_client_secret_9988776655aabb
+OKTA_API_TOKEN=okta_ssws_api_token_prod_9988776655aabb
+ZENDESK_API_TOKEN=zendesk_support_api_token_9988776655aabb
+SHOPIFY_ACCESS_TOKEN=shopify_admin_api_token_9988776655aabb
+NOTION_INTEGRATION_TOKEN=notion_internal_secret_9988776655aabb
+```
+
+**Safe example** ([`src/lib/rules/fixtures/saas-tokens.safe.env`](../src/lib/rules/fixtures/saas-tokens.safe.env)):
+
+```dotenv
+ATLASSIAN_EMAIL=ci-bot@example.com
+ATLASSIAN_API_TOKEN=YOUR_TOKEN
+AIRTABLE_BASE_ID=app1234567890abcd
+AIRTABLE_PAT=${AIRTABLE_PAT}
+HUBSPOT_PORTAL_ID=12345678
+HUBSPOT_PRIVATE_APP_TOKEN=placeholder_hubspot_token
+SALESFORCE_CLIENT_ID=3MVG9publicClientId1234567890
+SALESFORCE_CLIENT_SECRET=${SALESFORCE_CLIENT_SECRET}
+AUTH0_DOMAIN=example.us.auth0.com
+AUTH0_CLIENT_ID=publicAuth0ClientId123456
+AUTH0_CLIENT_SECRET=YOUR_AUTH0_SECRET
+OKTA_ISSUER=https://example.okta.com/oauth2/default
+OKTA_API_TOKEN=<OKTA_API_TOKEN>
+ZENDESK_SUBDOMAIN=example-support
+ZENDESK_API_TOKEN=YOUR_TOKEN
+SHOPIFY_SHOP_DOMAIN=example-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=test_token_placeholder_1234
+NOTION_DATABASE_ID=11111111222233334444555566667777
+NOTION_INTEGRATION_TOKEN=placeholder_notion_token_value
+```
+
+### SEC_SENSITIVE_FILE_NAME
+
+**Web Server Weak TLS Cipher List**
+
+Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_ciphers` (nginx) or `SSLCipherSuite` (Apache).
+
+- **CWE:** `CWE-327`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_WEAK_CIPHERS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
 ### SEC_CLOUD_ALIBABA_ACCESS_KEY
 
 **Alibaba Cloud AccessKey Pair**
@@ -1904,26 +4269,42 @@ SCW_SECRET_KEY=${SCW_SECRET_KEY}
 ```
 
 ### SEC_SENSITIVE_FILE_NAME
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
 
-**Committed Sensitive File Name or Key Material**
-
-Flags newly added private key files (.pem, .key, id_rsa), .env files, keystores, and database dumps committed outside example variants.
-
-- **CWE:** `CWE-200`
-- **Severity:** `HIGH`
-- **Languages:** All Repositories
-- **Disable:** `disabledRules: ["SEC_SENSITIVE_FILE_NAME"]`
-
-**Vulnerable example** ([`src/lib/rules/sensitive-file-rules.test.ts`](../src/lib/rules/sensitive-file-rules.test.ts)):
-
-```text
-+++ b/.env.production
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
-**Safe example** ([`src/lib/rules/sensitive-file-rules.test.ts`](../src/lib/rules/sensitive-file-rules.test.ts)):
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
 
-```text
-+++ b/.env.example
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
 ## Error Handling & Debug Exposure
@@ -2208,6 +4589,69 @@ def get_data():
 @app.route("/api/process", methods=["POST"])
 def process_data():
 ... (truncated; see src/lib/rules/fixtures/error-exposure-flask.safe.py)
+```
+
+### SEC_WEBSERVER_VERSION_DISCLOSURE
+
+**Web Server Version Disclosure**
+
+Flags `server_tokens on;` or missing `server_tokens off;` in nginx and non-`Prod` `ServerTokens` / active `ServerSignature` in Apache.
+
+- **CWE:** `CWE-200`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
 ## Dangerous Language Patterns
@@ -2663,6 +5107,216 @@ Reports newly added dependencies whose SPDX license could not be resolved offlin
     "cross-env": "^7.0.3"
   }
 }
+```
+
+### SEC_REGISTRY_PYPI_TOKEN
+
+**PyPI Upload Token Exposed**
+
+Detects PyPI upload tokens (`pypi-*`, `.pypirc` passwords) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, .pypirc
+- **Disable:** `disabledRules: ["SEC_REGISTRY_PYPI_TOKEN"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_RUBYGEMS_KEY
+
+**RubyGems API Key Exposed**
+
+Detects RubyGems API keys (`rubygems_*`, `.gem/credentials`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, .gem/credentials
+- **Disable:** `disabledRules: ["SEC_REGISTRY_RUBYGEMS_KEY"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_NUGET_KEY
+
+**NuGet Publish API Key Exposed**
+
+Detects NuGet API keys (`oy2*`, `NuGet.config` `ClearTextPassword`, `NUGET_API_KEY`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, NuGet.config
+- **Disable:** `disabledRules: ["SEC_REGISTRY_NUGET_KEY"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_CRATES_IO_TOKEN
+
+**crates.io Publish Token Exposed**
+
+Detects crates.io tokens (`cio*`, `CARGO_REGISTRY_TOKEN`, `.cargo/credentials`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, .cargo/credentials.toml
+- **Disable:** `disabledRules: ["SEC_REGISTRY_CRATES_IO_TOKEN"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_DOCKER_HUB_TOKEN
+
+**Docker Hub Personal Access Token Exposed**
+
+Detects Docker Hub PATs (`dckr_pat_*`, `DOCKER_HUB_TOKEN`, `.docker/config.json`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, .docker/config.json
+- **Disable:** `disabledRules: ["SEC_REGISTRY_DOCKER_HUB_TOKEN"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_REGISTRY_PACKAGIST_TOKEN
+
+**Packagist Publish Token Exposed**
+
+Detects Packagist tokens (`PACKAGIST_TOKEN`, `PACKAGIST_API_TOKEN`, `composer` / `packagist.org`) tagged as supply-chain risk.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Source Files, Composer Configs
+- **Disable:** `disabledRules: ["SEC_REGISTRY_PACKAGIST_TOKEN"]` (family flag: `registryTokenRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/registry-tokens.vulnerable.env`](../src/lib/rules/fixtures/registry-tokens.vulnerable.env)):
+
+```bash
+# Positive fixture covering all 6 package/container registries (#2992)
+PYPI_API_TOKEN=pypi_demo_publish_value_998877665544
+RUBYGEMS_API_KEY=rg_demo_publish_value_998877665544
+NUGET_API_KEY=nuget_demo_publish_value_998877665544
+CARGO_REGISTRY_TOKEN=crates_demo_publish_value_998877665544
+DOCKER_HUB_TOKEN=docker_demo_publish_value_998877665544
+PACKAGIST_TOKEN=packagist_demo_publish_value_998877665544
+```
+
+**Safe example** ([`src/lib/rules/fixtures/registry-tokens.safe.env`](../src/lib/rules/fixtures/registry-tokens.safe.env)):
+
+```bash
+# Negative fixture: placeholders and environment references for all 6 registries (#2992)
+PYPI_API_TOKEN=YOUR_PYPI_TOKEN_PLACEHOLDER
+RUBYGEMS_API_KEY=rubygems_placeholder_key_00000000000000000000000000000000
+NUGET_API_KEY=$(NUGET_API_KEY)
+CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
+DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
+PACKAGIST_TOKEN=example_packagist_token_value
 ```
 
 ## Obfuscation, Outbound & Unicode
@@ -3683,6 +6337,197 @@ services:
     privileged: false
     cap_add:
       - NET_BIND_SERVICE
+```
+
+### SEC_WEBSERVER_DIR_LISTING
+
+**Web Server Directory Listing Enabled**
+
+Detects directory listing enabled via `autoindex on;` (nginx) or `Options +Indexes` / `All` (Apache) in configs and included files.
+
+- **CWE:** `CWE-548`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_MISSING_HEADERS
+
+**Web Server Missing Security Response Headers**
+
+Flags nginx `server` and Apache `&lt;VirtualHost&gt;` configs missing `X-Content-Type-Options`, `X-Frame-Options`, or `Strict-Transport-Security`.
+
+- **CWE:** `CWE-693`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_MISSING_HEADERS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER
+
+**Proxy Forwarding Client IP Headers Without Trusted-Proxy Limit**
+
+Flags client IP forwarding (`proxy_set_header X-Forwarded-For` / `real_ip_header` without `set_real_ip_from` CIDR restriction in nginx; `RemoteIPHeader` / forwarded `RequestHeader` without `RemoteIPTrustedProxy` in Apache).
+
+- **CWE:** `CWE-348`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
 ## GitHub Actions Workflows

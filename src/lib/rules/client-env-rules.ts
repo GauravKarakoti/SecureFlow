@@ -17,6 +17,7 @@ import { isPlaceholder, maskSecretValue, SECRET_FAMILIES } from "@/lib/armor/sec
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
+import { isSupabaseAnonJwt } from "./data-platform-rules";
 
 export const CLIENT_ENV_RULE_IDS = {
   CLIENT_EXPOSED_SECRET_ENV: "SEC_CLIENT_EXPOSED_SECRET_ENV",
@@ -274,6 +275,9 @@ function shouldFlagCandidate(
 
     const strongSecretName = matchesStrongSecretPattern(unquoted);
     if (strongSecretName) {
+      if (strongSecretName === "JWT" && isSupabaseAnonJwt(unquoted)) {
+        return { flagged: false, reason: "" };
+      }
       return {
         flagged: true,
         reason: `value matches a sensitive secret pattern (${strongSecretName})`,

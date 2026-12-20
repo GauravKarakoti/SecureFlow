@@ -222,6 +222,20 @@ describe("renderScanReportSummary", () => {
     expect(body).toContain("Detected **1** potential issues");
     expect(body).toContain("**SECRET** in ``src/we`ird.ts``");
     expect(body).toContain("Move it to an environment variable.");
+    expect(body).toContain("History Rewrite Guidance (Rotate First)");
+    expect(body).toContain("git filter-repo --invert-paths");
+    expect(body).toContain("bfg --delete-files");
+    expect(body).toContain("does NOT undo exposure");
+  });
+
+  it("omits history rewrite section for non-secret findings", () => {
+    const body = renderScanReportSummary({
+      findings: [finding({ type: "VULNERABILITY", fileLocation: "src/db.ts" })],
+      totalFindings: 1,
+      inlineCount: 0,
+    });
+
+    expect(body).not.toContain("History Rewrite Guidance");
   });
 
   it("includes finding permalink link when finding id is provided", () => {
@@ -811,7 +825,7 @@ describe("PR comment size budget, safe margin, and severity-prioritized truncati
       "**Model analysis:** Untrusted query parameter flows directly to res.redirect().",
     );
   });
-  
+
   it("links PR comment footers to severity-levels docs and documents all severities & conclusions (#2642)", () => {
     const clean = renderCleanScanComment({ analyzedFilesCount: 3 });
     expect(clean).toContain(`📖 [Severity levels & PR blocking guide](${SEVERITY_GUIDE_URL})`);

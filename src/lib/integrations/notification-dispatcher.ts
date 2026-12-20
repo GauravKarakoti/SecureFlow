@@ -18,6 +18,10 @@ import { getGitHubWebUrl } from "@/lib/github/app-auth";
 import { sendSlackAlert, type SlackMessage } from "./slack";
 import { sendTeamsAlert, buildTeamsAlert, type TeamsFindingSummary } from "./teams";
 import { logger } from "@/lib/logger";
+import {
+  defaultProviderCircuitBreaker,
+  validateProviderPayload,
+} from "./provider-circuit-breaker";
 
 export const NOTIFICATION_DEDUPE_TTL_SECONDS = 86_400; // 24 hours
 export const NOTIFICATION_DEDUPE_PREFIX = "notification:scan:blocked:";
@@ -188,15 +192,33 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
 
   // 1. Post to Slack if configured
   if (slackWebhookUrl && slackWebhookUrl.trim()) {
-    try {
-      const slackMsg = buildBlockedSlackAlert(
-        params.repositoryFullName,
-        params.prNumber,
-        params.findings,
-      );
-      slackSent = await sendSlackAlert(slackWebhookUrl.trim(), slackMsg);
-    } catch (err) {
-      log.error("[NotificationDispatch] Slack dispatch error", { error: err });
+    const slackCircuit = defaultProviderCircuitBreaker.canAttempt("slack");
+    if (!slackCircuit.allowed) {
+      log.warn("[NotificationDispatch] Slack circuit open; skipping dispatch", {
+        retryAfterMs: slackCircuit.retryAfterMs,
+      });
+    } else {
+      try {
+        const slackMsg = buildBlockedSlackAlert(
+          params.repositoryFullName,
+          params.prNumber,
+          params.findings,
+        );
+        const validation = validateProviderPayload("slack", slackMsg);
+        if (!validation.valid) {
+          log.warn("[NotificationDispatch] Invalid Slack payload", { errors: validation.errors });
+        } else {
+          slackSent = await sendSlackAlert(slackWebhookUrl.trim(), slackMsg);
+          if (slackSent) {
+            defaultProviderCircuitBreaker.recordSuccess("slack");
+          } else {
+            defaultProviderCircuitBreaker.recordFailure("slack");
+          }
+        }
+      } catch (err) {
+        defaultProviderCircuitBreaker.recordFailure("slack");
+        log.error("[NotificationDispatch] Slack dispatch error", { error: err });
+      }
     }
 
     // Audit log attempt
@@ -227,15 +249,33 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
 
   // 2. Post to Microsoft Teams if configured
   if (teamsWebhookUrl && teamsWebhookUrl.trim()) {
-    try {
-      const teamsCard = buildTeamsAlert({
-        repositoryFullName: params.repositoryFullName,
-        prNumber: params.prNumber,
-        findings: params.findings as TeamsFindingSummary[],
+    const teamsCircuit = defaultProviderCircuitBreaker.canAttempt("teams");
+    if (!teamsCircuit.allowed) {
+      log.warn("[NotificationDispatch] Teams circuit open; skipping dispatch", {
+        retryAfterMs: teamsCircuit.retryAfterMs,
       });
-      teamsSent = await sendTeamsAlert(teamsWebhookUrl.trim(), teamsCard);
-    } catch (err) {
-      log.error("[NotificationDispatch] Teams dispatch error", { error: err });
+    } else {
+      try {
+        const teamsCard = buildTeamsAlert({
+          repositoryFullName: params.repositoryFullName,
+          prNumber: params.prNumber,
+          findings: params.findings as TeamsFindingSummary[],
+        });
+        const validation = validateProviderPayload("teams", teamsCard);
+        if (!validation.valid) {
+          log.warn("[NotificationDispatch] Invalid Teams payload", { errors: validation.errors });
+        } else {
+          teamsSent = await sendTeamsAlert(teamsWebhookUrl.trim(), teamsCard);
+          if (teamsSent) {
+            defaultProviderCircuitBreaker.recordSuccess("teams");
+          } else {
+            defaultProviderCircuitBreaker.recordFailure("teams");
+          }
+        }
+      } catch (err) {
+        defaultProviderCircuitBreaker.recordFailure("teams");
+        log.error("[NotificationDispatch] Teams dispatch error", { error: err });
+      }
     }
 
     // Audit log attempt

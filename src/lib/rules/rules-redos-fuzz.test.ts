@@ -5,6 +5,7 @@ import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { detectSecretsInPatch } from "@/lib/armor/secret-detector";
 import { runCloudProviderRules } from "./cloud-provider-rules";
 import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
+import { runDataPlatformRules } from "./data-platform-rules";
 import { runDefaultCredentialRules } from "./default-credential-rules";
 import { extractChangedManifestDependencies } from "./dependency-cve-rules";
 import { runDependencySecurityRules } from "./dependency-rules";
@@ -17,13 +18,24 @@ import { runOpenRedirectRules } from "./open-redirect-rules";
 import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
+import { runPaymentGatewayRules } from "./payment-gateway-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
+import { runSaasTokenRules } from "./saas-token-rules";
 import { runSensitiveFileRules } from "./sensitive-file-rules";
 import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runRegistryTokenRules } from "./registry-token-rules";
+import { runAiPlatformKeyRules } from "./ai-platform-key-rules";
+import { runMonitoringAdminKeyRules } from "./monitoring-key-rules";
+import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
+import { runSourceMapSecurityRules } from "./sourcemap-rules";
+import { runIdeConfigSecurityRules } from "./ide-config-rules";
+import { runLogFileSecurityRules } from "./log-file-rules";
+import { runWebServerConfigRules } from "./webserver-rules";
+import { runGrpcSecurityRules } from "./grpc-rules";
 
 const ADVERSARIAL_PAYLOADS: string[] = [
   // Repeated zeros inside Uint8Array (triggers unfixed weak-crypto-rules nested quantifier)
@@ -152,6 +164,55 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       run: (files) => runErrorStackDebugRules(files),
     },
     {
+      name: "registry-token-rules",
+      filenames: [".pypirc", ".gem/credentials", "NuGet.config", "scripts/publish.ts"],
+      run: (files) => runRegistryTokenRules(files),
+    },
+    {
+      name: "ai-platform-key-rules",
+      filenames: ["scripts/infer.py", "src/ai.ts"],
+      run: (files) => runAiPlatformKeyRules(files),
+    },
+    {
+      name: "monitoring-key-rules",
+      filenames: ["src/telemetry.ts", "config/analytics.ts"],
+      run: (files) => runMonitoringAdminKeyRules(files),
+    },
+    {
+      name: "presigned-url-rules",
+      filenames: ["src/storage.ts", "config/urls.json"],
+      run: (files) => runPresignedUrlSecurityRules(files),
+    },
+    {
+      name: "sourcemap-rules",
+      filenames: ["dist/app.js.map"],
+      run: (files) => runSourceMapSecurityRules(files),
+    },
+    {
+      name: "ide-config-rules",
+      filenames: [
+        ".vscode/launch.json",
+        ".vscode/settings.json",
+        ".idea/runConfigurations/Api.xml",
+      ],
+      run: (files) => runIdeConfigSecurityRules(files),
+    },
+    {
+      name: "log-file-rules",
+      filenames: ["npm-debug.log", "yarn-error.log", "logs/app.log"],
+      run: (files) => runLogFileSecurityRules(files),
+    },
+    {
+      name: "webserver-rules",
+      filenames: ["deploy/nginx/nginx.conf", "deploy/apache/httpd.conf"],
+      run: (files) => runWebServerConfigRules(files),
+    },
+    {
+      name: "grpc-rules",
+      filenames: ["src/client.ts", "client.py", "client.go", "Client.java"],
+      run: (files) => runGrpcSecurityRules(files),
+    },
+    {
       name: "dependency-cve-rules",
       filenames: ["go.mod", "requirements.txt", "package.json"],
       run: (files) => extractChangedManifestDependencies(files),
@@ -170,6 +231,21 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "cloud-provider-rules",
       filenames: [".env.production", "infra/cloud.ts", ".oci/config"],
       run: (files) => runCloudProviderRules(files),
+    },
+    {
+      name: "saas-token-rules",
+      filenames: [".env.production", "src/integrations/crm.ts"],
+      run: (files) => runSaasTokenRules(files),
+    },
+    {
+      name: "payment-gateway-rules",
+      filenames: [".env.production", "src/payments/checkout.ts"],
+      run: (files) => runPaymentGatewayRules(files),
+    },
+    {
+      name: "data-platform-rules",
+      filenames: [".env.production", "src/db.ts", "config/kafka.properties"],
+      run: (files) => runDataPlatformRules(files),
     },
   ];
 
