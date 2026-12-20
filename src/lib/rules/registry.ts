@@ -22,6 +22,11 @@ import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
 import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
+import { runSourceMapSecurityRules } from "./sourcemap-rules";
+import { runIdeConfigSecurityRules } from "./ide-config-rules";
+import { runLogFileSecurityRules } from "./log-file-rules";
+import { runWebServerConfigRules } from "./webserver-rules";
+import { runGrpcSecurityRules } from "./grpc-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -254,6 +259,51 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "presigned-url-rules.ts",
     run: (files, ctx) =>
       runPresignedUrlSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "sourcemap-rules",
+    name: "Source Map Inspection Rules",
+    moduleFile: "sourcemap-rules.ts",
+    run: (files, ctx) =>
+      runSourceMapSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "ide-config-rules",
+    name: "IDE Launch & Workspace Config Rules",
+    moduleFile: "ide-config-rules.ts",
+    run: (files, ctx) =>
+      runIdeConfigSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "log-file-rules",
+    name: "Committed Log & Debug Output Rules",
+    moduleFile: "log-file-rules.ts",
+    run: (files, ctx) =>
+      runLogFileSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "webserver-rules",
+    name: "Nginx & Apache Web Server Config Rules",
+    moduleFile: "webserver-rules.ts",
+    run: (files, ctx) =>
+      runWebServerConfigRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "grpc-rules",
+    name: "gRPC Transport & Authentication Rules",
+    moduleFile: "grpc-rules.ts",
+    run: (files, ctx) =>
+      runGrpcSecurityRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

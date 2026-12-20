@@ -97,6 +97,11 @@ import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules"
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
+import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
+import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
+import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
+import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -130,6 +135,11 @@ import {
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
   resolvePresignedUrlRuleOptions,
+  resolveSourceMapRuleOptions,
+  resolveIdeConfigRuleOptions,
+  resolveLogFileRuleOptions,
+  resolveWebServerRuleOptions,
+  resolveGrpcRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1622,6 +1632,53 @@ export async function processScanJob(
     }
   }
 
+  const mergeDeterministicFindings = (incoming: typeof allFindings) => {
+    for (const candidate of incoming) {
+      const existingIndex = allFindings.findIndex(
+        (f) =>
+          (f.fileLocation === candidate.fileLocation && f.lineStart === candidate.lineStart) ||
+          (f.dynamicFingerprint && f.dynamicFingerprint === candidate.dynamicFingerprint) ||
+          (f.fingerprint && f.fingerprint === candidate.fingerprint),
+      );
+      if (existingIndex >= 0) {
+        const existing = allFindings[existingIndex];
+        const isDeterministic = existing.matchedSignatures?.some((s) =>
+          candidate.matchedSignatures?.includes(s),
+        );
+        if (!isDeterministic) allFindings[existingIndex] = candidate;
+      } else {
+        allFindings.push(candidate);
+      }
+    }
+  };
+
+  // Ensure deterministic source map (sourcesContent) inspection is present (#2996)
+  const sourceMapOptions = resolveSourceMapRuleOptions(repositoryGateConfig);
+  const sourceMapInspection = inspectSourceMaps(fileChanges, {
+    repositoryId,
+    enabled: sourceMapOptions.enabled,
+    disabledRules: sourceMapOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const sm of sourceMapInspection.skippedMaps) {
+    allSkippedFiles.push({ filename: sm.filename, reason: sm.notice });
+    logger.warn(`[ScanEngine] ${sm.notice}`);
+  }
+  mergeDeterministicFindings(sourceMapInspection.findings);
+
+  // Ensure deterministic committed log & debug output secret scanning is present (#2998)
+  const logFileOptions = resolveLogFileRuleOptions(repositoryGateConfig);
+  const logInspection = inspectLogFiles(fileChanges, {
+    repositoryId,
+    enabled: logFileOptions.enabled,
+    disabledRules: logFileOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const sl of logInspection.skippedLogs) {
+    logger.warn(`[ScanEngine] ${sl.notice}`);
+  }
+  mergeDeterministicFindings(logInspection.findings);
+
   // Ensure deterministic Postman & HAR credential rules are present (#2836)
   const apiArtifactOptions = resolveApiCollectionHarRuleOptions(repositoryGateConfig);
   const apiArtifactFindings = runApiCollectionHarRules(fileChanges, {
@@ -1844,6 +1901,26 @@ export async function processScanJob(
     }
   }
 
+  const mergeDeterministicFindings = (incoming: typeof allFindings) => {
+    for (const candidate of incoming) {
+      const existingIndex = allFindings.findIndex(
+        (f) =>
+          (f.fileLocation === candidate.fileLocation && f.lineStart === candidate.lineStart) ||
+          (f.dynamicFingerprint && f.dynamicFingerprint === candidate.dynamicFingerprint) ||
+          (f.fingerprint && f.fingerprint === candidate.fingerprint),
+      );
+      if (existingIndex >= 0) {
+        const existing = allFindings[existingIndex];
+        const isDeterministic = existing.matchedSignatures?.some((s) =>
+          candidate.matchedSignatures?.includes(s),
+        );
+        if (!isDeterministic) allFindings[existingIndex] = candidate;
+      } else {
+        allFindings.push(candidate);
+      }
+    }
+  };
+
   // Ensure deterministic pre-signed storage URL & SAS rules are present (#2995)
   const presignedOptions = resolvePresignedUrlRuleOptions(repositoryGateConfig);
   const presignedFindings = runPresignedUrlSecurityRules(fileChanges, {
@@ -1852,23 +1929,41 @@ export async function processScanJob(
     disabledRules: presignedOptions.disabledRules,
     customPlaceholders,
   });
-  for (const puf of presignedFindings) {
-    const existingIndex = allFindings.findIndex(
-      (f) =>
-        (f.fileLocation === puf.fileLocation && f.lineStart === puf.lineStart) ||
-        (f.dynamicFingerprint && f.dynamicFingerprint === puf.dynamicFingerprint) ||
-        (f.fingerprint && f.fingerprint === puf.fingerprint),
-    );
-    if (existingIndex >= 0) {
-      const existing = allFindings[existingIndex];
-      const isDeterministic = existing.matchedSignatures?.some((s) =>
-        puf.matchedSignatures?.includes(s),
-      );
-      if (!isDeterministic) allFindings[existingIndex] = puf;
-    } else {
-      allFindings.push(puf);
-    }
+  mergeDeterministicFindings(presignedFindings);
+
+  // Ensure deterministic IDE launch & settings secret scanning is present (#2997)
+  const ideConfigOptions = resolveIdeConfigRuleOptions(repositoryGateConfig);
+  const ideInspection = inspectIdeConfigs(fileChanges, {
+    repositoryId,
+    enabled: ideConfigOptions.enabled,
+    disabledRules: ideConfigOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const malformedFile of ideInspection.malformedFiles) {
+    logger.warn(`[ScanEngine] Skipped malformed IDE configuration file: ${malformedFile}`);
   }
+  mergeDeterministicFindings(ideInspection.findings);
+
+  // Ensure deterministic web server config rules (nginx/Apache) are present (#2999)
+  const webServerOptions = resolveWebServerRuleOptions(repositoryGateConfig);
+  const webServerFindings = runWebServerConfigRules(fileChanges, {
+    repositoryId,
+    enabled: webServerOptions.enabled,
+    disabledRules: webServerOptions.disabledRules,
+  });
+  mergeDeterministicFindings(webServerFindings);
+
+  // Ensure deterministic gRPC transport & authentication rules are present (#3000)
+  const grpcOptions = resolveGrpcRuleOptions(repositoryGateConfig);
+  const grpcFindings = runGrpcSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: grpcOptions.enabled,
+    disabledRules: grpcOptions.disabledRules,
+    allowedTargets: grpcOptions.allowedTargets,
+    loopbackBehavior: grpcOptions.loopbackBehavior,
+    allowTestFiles: grpcOptions.allowTestFiles,
+  });
+  mergeDeterministicFindings(grpcFindings);
 
   onProgress({
     phase: "enriching",

@@ -110,6 +110,7 @@ import { runWatchMode } from "./watch.js";
 import { handleExplainCommand } from "./explain.js";
 import { handleRemediateCommand } from "./remediate.js";
 import { scanGitHistory, formatHistoryReport, DEFAULT_MAX_COMMITS } from "./history.js";
+import { collectSecretFilePaths, formatCliHistoryRewriteGuidance } from "./history-rewrite.js";
 import { handleCompletionCommand } from "./completion.js";
 import { handleRulesCommand } from "./rules.js";
 import { writeGithubStepSummary } from "./lib/github-summary.js";
@@ -1479,7 +1480,7 @@ Description:
     : shouldFailScan(violationCount, allAiFindings, activeThreshold);
   const blockingAi = blockingAiFindings(allAiFindings, activeThreshold);
 
-    if (format === "text") {
+  if (format === "text") {
     const counts = allLocalViolations.some((v) => v.custom)
       ? countFindingsBySeverity(normalizedViolations, allAiFindings)
       : countFindingsBySeverity(violationCount, allAiFindings);
@@ -1510,13 +1511,18 @@ Description:
     if (totalRejected > 0) {
       console.warn(`⚠️  ${totalRejected} inline suppression comment(s) rejected or expired.`);
     }
+
+    const secretPaths = collectSecretFilePaths(filteredResults, filteredAiFindings);
+    if (secretPaths.length > 0) {
+      cliOutput.warn(formatCliHistoryRewriteGuidance(secretPaths));
+    }
   }
 
   writeGithubStepSummary(filteredResults, filteredAiFindings, {
     failed: shouldFail,
     dryRun: DRY_RUN,
   });
-  
+
   if (voiceEnabled && !cliOutput.isQuiet) {
     const summaryText = generateVoiceSummaryText(violationCount, allAiFindings, !shouldFail);
     await playVoiceDebrief(summaryText, {
