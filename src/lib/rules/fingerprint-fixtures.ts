@@ -4,6 +4,7 @@ import { FINGERPRINT_ALGORITHM_VERSION, dynamicFingerprintEngine } from "@/lib/a
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { FRAMEWORK_PRESET_IDS, runPresetSecurityRules } from "@/lib/policies/presets";
+import { runCloudProviderRules } from "./cloud-provider-rules";
 import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
 import { runDefaultCredentialRules } from "./default-credential-rules";
 import { runDependencySecurityRules } from "./dependency-rules";
@@ -254,6 +255,17 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: `src/fixtures/${filename}`,
       content,
       run: (files) => runWeakCryptoRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("cloud-providers.")) {
+    return {
+      id: filename,
+      ruleId: "cloud-provider-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: ".env.production",
+      content,
+      run: (files) => runCloudProviderRules(files, { repositoryId: repoId }),
     };
   }
 

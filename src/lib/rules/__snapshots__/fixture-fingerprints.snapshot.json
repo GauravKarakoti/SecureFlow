@@ -4,6 +4,85 @@
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
   "fixtures": {
+    "cloud-providers.vulnerable.env": {
+      "ruleId": "cloud-provider-rules",
+      "source": "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
+      "virtualPath": ".env.production",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_CLOUD_ALIBABA_ACCESS_KEY"
+          ],
+          "fingerprint": "8f3baa08cd6ed9b252748d3dcdf66d280701842faa4ba30074cda2779375d125",
+          "dynamicFingerprint": "2cd6857d67bae8b1129e13cdccfa9e5f3615324e4e9a8044f9afcbce5cb45b80"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_CLOUD_TENCENT_SECRET"
+          ],
+          "fingerprint": "ace835cf041eda2f1824b9ed5046aaf6a889e76c535df8ea7f2e1f97606614a6",
+          "dynamicFingerprint": "542bce9514205d569e5736cbb1851add5561c7173aa9da1d86b7608006010f69"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_CLOUD_HUAWEI_SECRET"
+          ],
+          "fingerprint": "86d8758874eb1fb54f39fe83ea949a129a7e959202bdbd4cad35635042144342",
+          "dynamicFingerprint": "f0e0bcdde6fc6f228ee96e57a032b7b91e468420edff63503bc47608f5a6923c"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_CLOUD_ORACLE_SIGNING_KEY"
+          ],
+          "fingerprint": "ef22b5fc471e0ba3873248dd989704432080748cb34353f2e9f24959bbbfc036",
+          "dynamicFingerprint": "6d3e32e83f92eddbc0c81e4494cff123565ad9b9d0dd1579ca675f6dd94efa4c"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_CLOUD_IBM_CLOUD_KEY"
+          ],
+          "fingerprint": "971ff34f1566f13f9962c0e3a75998c64deec61e1fb7500f545e94b94632d20a",
+          "dynamicFingerprint": "a7cf9d7259d67462b79863453f4055ac0091fd5b8c65e37a84097f109bf9bdd9"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_CLOUD_LINODE_TOKEN"
+          ],
+          "fingerprint": "5eebd8af8dcfc1128d3e44f863acecca5d618469b1959841a9ad0693bc559ffb",
+          "dynamicFingerprint": "f14ba3b329800c05f839dcedcf282e53eaa9cf174f6b27fc41ba42d51cd49c61"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_CLOUD_VULTR_TOKEN"
+          ],
+          "fingerprint": "74e5f087e1795a0d55f4cd4513aa9f10373016126e952a9c46980e27ed5c185d",
+          "dynamicFingerprint": "9479c65108642b724a0579e8e22362b3d49daa913c7d31a27249134670db7fba"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_CLOUD_SCALEWAY_TOKEN"
+          ],
+          "fingerprint": "fa85ef765e561aa213ef3c4e985999beb2a7ccc13251b126d5ced5025f68d996",
+          "dynamicFingerprint": "b97c453dd9cfbccf3d571c636bd5e7836081438e1b0f2466801c0f6c26b153e2"
+        }
+      ]
+    },
     "compose-docker-socket.vulnerable.yaml": {
       "ruleId": "iac-rules",
       "source": "src/lib/rules/fixtures/compose-docker-socket.vulnerable.yaml",

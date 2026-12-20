@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -120,6 +121,7 @@ import {
   resolveSensitiveFileRuleOptions,
   resolveDependencyRuleOptions,
   resolveWorkflowRuleOptions,
+  resolveCloudProviderRuleOptions,
   resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
   resolvePiiRuleOptions,
@@ -1062,10 +1064,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1231,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {
@@ -1418,6 +1420,35 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = dcf;
     } else {
       allFindings.push(dcf);
+    }
+  }
+
+  // Ensure deterministic extended cloud provider credential rules run (#2988)
+  const cloudProviderOptions = resolveCloudProviderRuleOptions(repositoryGateConfig);
+  const cloudProviderFindings = await runGuardedRule("cloud-provider-rules", () =>
+    runCloudProviderRules(safeRuleFiles, {
+      repositoryId,
+      enabled: cloudProviderOptions.enabled,
+      disabledRules: cloudProviderOptions.disabledRules,
+      customPlaceholders,
+      allowlist: cloudProviderOptions.allowlist,
+    }),
+  );
+  for (const cpf of cloudProviderFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === cpf.fileLocation && f.lineStart === cpf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === cpf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === cpf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        cpf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = cpf;
+    } else {
+      allFindings.push(cpf);
     }
   }
 

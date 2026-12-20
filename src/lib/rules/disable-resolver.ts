@@ -39,7 +39,8 @@ export type RuleFamilyKey =
   | "outbound"
   | "sensitiveFile"
   | "dependency"
-  | "workflow";
+  | "workflow"
+  | "cloudProviders";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -299,6 +300,29 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "WORKFLOW_UNPINNED_ACTION",
       "WORKFLOW_PERMISSIONS_BROAD_OR_MISSING",
       "WORKFLOW_SECRETS_INHERIT_THIRD_PARTY",
+    ],
+  },
+  cloudProviders: {
+    family: "cloudProviders",
+    canonicalKey: "cloudProviders",
+    keyAliases: ["cloudProviders", "cloudProvider", "cloudProviderRules"],
+    topLevelFlag: "cloudProviderRulesEnabled",
+    disableAliases: [
+      "cloud-providers",
+      "cloud-provider",
+      "cloudProviders",
+      "cloudProvider",
+      "cloudProviderRules",
+    ],
+    ruleIds: [
+      "SEC_CLOUD_ALIBABA_ACCESS_KEY",
+      "SEC_CLOUD_TENCENT_SECRET",
+      "SEC_CLOUD_HUAWEI_SECRET",
+      "SEC_CLOUD_ORACLE_SIGNING_KEY",
+      "SEC_CLOUD_IBM_CLOUD_KEY",
+      "SEC_CLOUD_LINODE_TOKEN",
+      "SEC_CLOUD_VULTR_TOKEN",
+      "SEC_CLOUD_SCALEWAY_TOKEN",
     ],
   },
 };

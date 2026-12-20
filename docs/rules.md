@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **75** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **83** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (8 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (16 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
@@ -55,6 +55,14 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CRYPTO_WEAK_RSA_KEY`](#seccryptoweakrsakey)                                    | CWE-326  | HIGH     | JavaScript, TypeScript, Python                                                      | `disabledRules: ["SEC_CRYPTO_WEAK_RSA_KEY"]` (or `weakCryptoRulesEnabled: false`)                |
 | [`SEC_DEFAULT_CREDENTIAL_PAIR`](#secdefaultcredentialpair)                           | CWE-798  | HIGH     | Docker Compose, YAML, JSON, Environment Configs, SQL Seeds                          | `disabledRules: ["SEC_DEFAULT_CREDENTIAL_PAIR"]` (or `defaultCredentialRulesEnabled: false`)     |
 | [`SEC_WEAK_DEFAULT_PASSWORD`](#secweakdefaultpassword)                               | CWE-798  | HIGH     | Docker Compose, YAML, JSON, CI Workflows, SQL Seeds                                 | `disabledRules: ["SEC_WEAK_DEFAULT_PASSWORD"]` (or `defaultCredentialRulesEnabled: false`)       |
+| [`SEC_CLOUD_ALIBABA_ACCESS_KEY`](#seccloudalibabaaccesskey)                          | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Terraform                       | `disabledRules: ["SEC_CLOUD_ALIBABA_ACCESS_KEY"]` (or `cloudProviderRulesEnabled: false`)        |
+| [`SEC_CLOUD_TENCENT_SECRET`](#seccloudtencentsecret)                                 | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Terraform                       | `disabledRules: ["SEC_CLOUD_TENCENT_SECRET"]` (or `cloudProviderRulesEnabled: false`)            |
+| [`SEC_CLOUD_HUAWEI_SECRET`](#seccloudhuaweisecret)                                   | CWE-798  | HIGH     | Environment Config, Python, JavaScript, TypeScript, Terraform                       | `disabledRules: ["SEC_CLOUD_HUAWEI_SECRET"]` (or `cloudProviderRulesEnabled: false`)             |
+| [`SEC_CLOUD_ORACLE_SIGNING_KEY`](#seccloudoraclesigningkey)                          | CWE-798  | HIGH     | Environment Config, OCI Config, Python, Terraform                                   | `disabledRules: ["SEC_CLOUD_ORACLE_SIGNING_KEY"]` (or `cloudProviderRulesEnabled: false`)        |
+| [`SEC_CLOUD_IBM_CLOUD_KEY`](#seccloudibmcloudkey)                                    | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Terraform                       | `disabledRules: ["SEC_CLOUD_IBM_CLOUD_KEY"]` (or `cloudProviderRulesEnabled: false`)             |
+| [`SEC_CLOUD_LINODE_TOKEN`](#seccloudlinodetoken)                                     | CWE-798  | HIGH     | Environment Config, Shell, JavaScript, TypeScript, Python                           | `disabledRules: ["SEC_CLOUD_LINODE_TOKEN"]` (or `cloudProviderRulesEnabled: false`)              |
+| [`SEC_CLOUD_VULTR_TOKEN`](#seccloudvultrtoken)                                       | CWE-798  | HIGH     | Environment Config, Shell, JavaScript, TypeScript, Python                           | `disabledRules: ["SEC_CLOUD_VULTR_TOKEN"]` (or `cloudProviderRulesEnabled: false`)               |
+| [`SEC_CLOUD_SCALEWAY_TOKEN`](#seccloudscalewaytoken)                                 | CWE-798  | HIGH     | Environment Config, JavaScript, TypeScript, Python, Terraform                       | `disabledRules: ["SEC_CLOUD_SCALEWAY_TOKEN"]` (or `cloudProviderRulesEnabled: false`)            |
 | [`SEC_SENSITIVE_FILE_NAME`](#secsensitivefilename)                                   | CWE-200  | HIGH     | All Repositories                                                                    | `disabledRules: ["SEC_SENSITIVE_FILE_NAME"]`                                                     |
 | [`SEC_ERROR_STACK_EXPOSURE`](#secerrorstackexposure)                                 | CWE-209  | HIGH     | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                           | `disabledRules: ["SEC_ERROR_STACK_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)          |
 | [`SEC_ERROR_EXCEPTION_EXPOSURE`](#secerrorexceptionexposure)                         | CWE-209  | MEDIUM   | JavaScript, TypeScript (Express), Python (Flask, FastAPI)                           | `disabledRules: ["SEC_ERROR_EXCEPTION_EXPOSURE"]` (or `errorStackDebugRulesEnabled: false`)      |
@@ -1525,6 +1533,374 @@ Detects weak hardcoded credential literals (e.g. changeme, password123, secret) 
 
 ```ts
 const adminPassword = process.env.ADMIN_PASSWORD;
+```
+
+### SEC_CLOUD_ALIBABA_ACCESS_KEY
+
+**Alibaba Cloud AccessKey Pair**
+
+Detects Alibaba Cloud AccessKey IDs (`LTAI...`) and contextual AccessKey secrets.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Terraform
+- **Disable:** `disabledRules: ["SEC_CLOUD_ALIBABA_ACCESS_KEY"]` (family flag: `cloudProviderRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cloud-providers.vulnerable.env`](../src/lib/rules/fixtures/cloud-providers.vulnerable.env)):
+
+```dotenv
+ALIBABA_CLOUD_ACCESS_KEY_ID=ali_access_key_prod_9988776655
+TENCENTCLOUD_SECRET_ID=tencent_secret_id_prod_9988776655
+HUAWEICLOUD_SDK_AK=HUAWEICLOUDACCESSKEY998877
+OCI_SIGNING_KEY=oci_rsa_signing_key_material_9988776655
+IBMCLOUD_API_KEY=ibm_cloud_iam_apikey_prod_9988776655
+LINODE_TOKEN=linode_pat_prod_secret_9988776655aabbccdd
+VULTR_API_KEY=VULTRPRODAPIKEYVALUE9988776655AABBCC
+SCW_SECRET_KEY=99887766-5544-3322-1100-aabbccddeeff
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cloud-providers.safe.env`](../src/lib/rules/fixtures/cloud-providers.safe.env)):
+
+```dotenv
+ALIBABA_CLOUD_REGION=cn-hangzhou
+ALIBABA_CLOUD_ACCESS_KEY_ID=${ALIBABA_CLOUD_ACCESS_KEY_ID}
+TENCENTCLOUD_REGION=ap-singapore
+TENCENTCLOUD_SECRET_ID=placeholder_tencent_id
+HUAWEI_REGION=cn-north-4
+HUAWEICLOUD_SDK_AK=${HUAWEICLOUD_SDK_AK}
+OCI_TENANCY=ocid1.tenancy.oc1..aaaaaaaapublicdemotenancyid
+OCI_KEY_FILE=~/.oci/oci_api_key.pem
+IBM_CLOUD_REGION=us-south
+IBMCLOUD_API_KEY=your_ibm_api_key_placeholder
+LINODE_REGION=us-east
+LINODE_TOKEN=<LINODE_TOKEN>
+VULTR_REGION=ewr
+VULTR_API_KEY=placeholder_vultr_token
+SCW_DEFAULT_ORGANIZATION_ID=11111111-2222-3333-4444-555555555555
+SCW_ACCESS_KEY=SCWPUBLICKEYID123456
+SCW_SECRET_KEY=${SCW_SECRET_KEY}
+```
+
+### SEC_CLOUD_TENCENT_SECRET
+
+**Tencent Cloud SecretId / SecretKey**
+
+Detects Tencent Cloud SecretId (`AKID...`) and contextual SecretKey credentials.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Terraform
+- **Disable:** `disabledRules: ["SEC_CLOUD_TENCENT_SECRET"]` (family flag: `cloudProviderRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cloud-providers.vulnerable.env`](../src/lib/rules/fixtures/cloud-providers.vulnerable.env)):
+
+```dotenv
+ALIBABA_CLOUD_ACCESS_KEY_ID=ali_access_key_prod_9988776655
+TENCENTCLOUD_SECRET_ID=tencent_secret_id_prod_9988776655
+HUAWEICLOUD_SDK_AK=HUAWEICLOUDACCESSKEY998877
+OCI_SIGNING_KEY=oci_rsa_signing_key_material_9988776655
+IBMCLOUD_API_KEY=ibm_cloud_iam_apikey_prod_9988776655
+LINODE_TOKEN=linode_pat_prod_secret_9988776655aabbccdd
+VULTR_API_KEY=VULTRPRODAPIKEYVALUE9988776655AABBCC
+SCW_SECRET_KEY=99887766-5544-3322-1100-aabbccddeeff
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cloud-providers.safe.env`](../src/lib/rules/fixtures/cloud-providers.safe.env)):
+
+```dotenv
+ALIBABA_CLOUD_REGION=cn-hangzhou
+ALIBABA_CLOUD_ACCESS_KEY_ID=${ALIBABA_CLOUD_ACCESS_KEY_ID}
+TENCENTCLOUD_REGION=ap-singapore
+TENCENTCLOUD_SECRET_ID=placeholder_tencent_id
+HUAWEI_REGION=cn-north-4
+HUAWEICLOUD_SDK_AK=${HUAWEICLOUD_SDK_AK}
+OCI_TENANCY=ocid1.tenancy.oc1..aaaaaaaapublicdemotenancyid
+OCI_KEY_FILE=~/.oci/oci_api_key.pem
+IBM_CLOUD_REGION=us-south
+IBMCLOUD_API_KEY=your_ibm_api_key_placeholder
+LINODE_REGION=us-east
+LINODE_TOKEN=<LINODE_TOKEN>
+VULTR_REGION=ewr
+VULTR_API_KEY=placeholder_vultr_token
+SCW_DEFAULT_ORGANIZATION_ID=11111111-2222-3333-4444-555555555555
+SCW_ACCESS_KEY=SCWPUBLICKEYID123456
+SCW_SECRET_KEY=${SCW_SECRET_KEY}
+```
+
+### SEC_CLOUD_HUAWEI_SECRET
+
+**Huawei Cloud AK/SK**
+
+Detects Huawei Cloud AK/SK credentials using Huawei / OBS SDK and key-name context.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, Python, JavaScript, TypeScript, Terraform
+- **Disable:** `disabledRules: ["SEC_CLOUD_HUAWEI_SECRET"]` (family flag: `cloudProviderRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cloud-providers.vulnerable.env`](../src/lib/rules/fixtures/cloud-providers.vulnerable.env)):
+
+```dotenv
+ALIBABA_CLOUD_ACCESS_KEY_ID=ali_access_key_prod_9988776655
+TENCENTCLOUD_SECRET_ID=tencent_secret_id_prod_9988776655
+HUAWEICLOUD_SDK_AK=HUAWEICLOUDACCESSKEY998877
+OCI_SIGNING_KEY=oci_rsa_signing_key_material_9988776655
+IBMCLOUD_API_KEY=ibm_cloud_iam_apikey_prod_9988776655
+LINODE_TOKEN=linode_pat_prod_secret_9988776655aabbccdd
+VULTR_API_KEY=VULTRPRODAPIKEYVALUE9988776655AABBCC
+SCW_SECRET_KEY=99887766-5544-3322-1100-aabbccddeeff
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cloud-providers.safe.env`](../src/lib/rules/fixtures/cloud-providers.safe.env)):
+
+```dotenv
+ALIBABA_CLOUD_REGION=cn-hangzhou
+ALIBABA_CLOUD_ACCESS_KEY_ID=${ALIBABA_CLOUD_ACCESS_KEY_ID}
+TENCENTCLOUD_REGION=ap-singapore
+TENCENTCLOUD_SECRET_ID=placeholder_tencent_id
+HUAWEI_REGION=cn-north-4
+HUAWEICLOUD_SDK_AK=${HUAWEICLOUD_SDK_AK}
+OCI_TENANCY=ocid1.tenancy.oc1..aaaaaaaapublicdemotenancyid
+OCI_KEY_FILE=~/.oci/oci_api_key.pem
+IBM_CLOUD_REGION=us-south
+IBMCLOUD_API_KEY=your_ibm_api_key_placeholder
+LINODE_REGION=us-east
+LINODE_TOKEN=<LINODE_TOKEN>
+VULTR_REGION=ewr
+VULTR_API_KEY=placeholder_vultr_token
+SCW_DEFAULT_ORGANIZATION_ID=11111111-2222-3333-4444-555555555555
+SCW_ACCESS_KEY=SCWPUBLICKEYID123456
+SCW_SECRET_KEY=${SCW_SECRET_KEY}
+```
+
+### SEC_CLOUD_ORACLE_SIGNING_KEY
+
+**Oracle Cloud (OCI) API Signing Key**
+
+Detects Oracle Cloud inline API signing private keys and passphrases while ignoring public OCIDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, OCI Config, Python, Terraform
+- **Disable:** `disabledRules: ["SEC_CLOUD_ORACLE_SIGNING_KEY"]` (family flag: `cloudProviderRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cloud-providers.vulnerable.env`](../src/lib/rules/fixtures/cloud-providers.vulnerable.env)):
+
+```dotenv
+ALIBABA_CLOUD_ACCESS_KEY_ID=ali_access_key_prod_9988776655
+TENCENTCLOUD_SECRET_ID=tencent_secret_id_prod_9988776655
+HUAWEICLOUD_SDK_AK=HUAWEICLOUDACCESSKEY998877
+OCI_SIGNING_KEY=oci_rsa_signing_key_material_9988776655
+IBMCLOUD_API_KEY=ibm_cloud_iam_apikey_prod_9988776655
+LINODE_TOKEN=linode_pat_prod_secret_9988776655aabbccdd
+VULTR_API_KEY=VULTRPRODAPIKEYVALUE9988776655AABBCC
+SCW_SECRET_KEY=99887766-5544-3322-1100-aabbccddeeff
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cloud-providers.safe.env`](../src/lib/rules/fixtures/cloud-providers.safe.env)):
+
+```dotenv
+ALIBABA_CLOUD_REGION=cn-hangzhou
+ALIBABA_CLOUD_ACCESS_KEY_ID=${ALIBABA_CLOUD_ACCESS_KEY_ID}
+TENCENTCLOUD_REGION=ap-singapore
+TENCENTCLOUD_SECRET_ID=placeholder_tencent_id
+HUAWEI_REGION=cn-north-4
+HUAWEICLOUD_SDK_AK=${HUAWEICLOUD_SDK_AK}
+OCI_TENANCY=ocid1.tenancy.oc1..aaaaaaaapublicdemotenancyid
+OCI_KEY_FILE=~/.oci/oci_api_key.pem
+IBM_CLOUD_REGION=us-south
+IBMCLOUD_API_KEY=your_ibm_api_key_placeholder
+LINODE_REGION=us-east
+LINODE_TOKEN=<LINODE_TOKEN>
+VULTR_REGION=ewr
+VULTR_API_KEY=placeholder_vultr_token
+SCW_DEFAULT_ORGANIZATION_ID=11111111-2222-3333-4444-555555555555
+SCW_ACCESS_KEY=SCWPUBLICKEYID123456
+SCW_SECRET_KEY=${SCW_SECRET_KEY}
+```
+
+### SEC_CLOUD_IBM_CLOUD_KEY
+
+**IBM Cloud API Key**
+
+Detects IBM Cloud IAM API keys via explicit key names and IBM Cloud SDK context.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Terraform
+- **Disable:** `disabledRules: ["SEC_CLOUD_IBM_CLOUD_KEY"]` (family flag: `cloudProviderRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cloud-providers.vulnerable.env`](../src/lib/rules/fixtures/cloud-providers.vulnerable.env)):
+
+```dotenv
+ALIBABA_CLOUD_ACCESS_KEY_ID=ali_access_key_prod_9988776655
+TENCENTCLOUD_SECRET_ID=tencent_secret_id_prod_9988776655
+HUAWEICLOUD_SDK_AK=HUAWEICLOUDACCESSKEY998877
+OCI_SIGNING_KEY=oci_rsa_signing_key_material_9988776655
+IBMCLOUD_API_KEY=ibm_cloud_iam_apikey_prod_9988776655
+LINODE_TOKEN=linode_pat_prod_secret_9988776655aabbccdd
+VULTR_API_KEY=VULTRPRODAPIKEYVALUE9988776655AABBCC
+SCW_SECRET_KEY=99887766-5544-3322-1100-aabbccddeeff
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cloud-providers.safe.env`](../src/lib/rules/fixtures/cloud-providers.safe.env)):
+
+```dotenv
+ALIBABA_CLOUD_REGION=cn-hangzhou
+ALIBABA_CLOUD_ACCESS_KEY_ID=${ALIBABA_CLOUD_ACCESS_KEY_ID}
+TENCENTCLOUD_REGION=ap-singapore
+TENCENTCLOUD_SECRET_ID=placeholder_tencent_id
+HUAWEI_REGION=cn-north-4
+HUAWEICLOUD_SDK_AK=${HUAWEICLOUD_SDK_AK}
+OCI_TENANCY=ocid1.tenancy.oc1..aaaaaaaapublicdemotenancyid
+OCI_KEY_FILE=~/.oci/oci_api_key.pem
+IBM_CLOUD_REGION=us-south
+IBMCLOUD_API_KEY=your_ibm_api_key_placeholder
+LINODE_REGION=us-east
+LINODE_TOKEN=<LINODE_TOKEN>
+VULTR_REGION=ewr
+VULTR_API_KEY=placeholder_vultr_token
+SCW_DEFAULT_ORGANIZATION_ID=11111111-2222-3333-4444-555555555555
+SCW_ACCESS_KEY=SCWPUBLICKEYID123456
+SCW_SECRET_KEY=${SCW_SECRET_KEY}
+```
+
+### SEC_CLOUD_LINODE_TOKEN
+
+**Linode Personal Access Token**
+
+Detects Linode APIv4 personal access tokens with Linode key-name or endpoint context.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, Shell, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_CLOUD_LINODE_TOKEN"]` (family flag: `cloudProviderRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cloud-providers.vulnerable.env`](../src/lib/rules/fixtures/cloud-providers.vulnerable.env)):
+
+```dotenv
+ALIBABA_CLOUD_ACCESS_KEY_ID=ali_access_key_prod_9988776655
+TENCENTCLOUD_SECRET_ID=tencent_secret_id_prod_9988776655
+HUAWEICLOUD_SDK_AK=HUAWEICLOUDACCESSKEY998877
+OCI_SIGNING_KEY=oci_rsa_signing_key_material_9988776655
+IBMCLOUD_API_KEY=ibm_cloud_iam_apikey_prod_9988776655
+LINODE_TOKEN=linode_pat_prod_secret_9988776655aabbccdd
+VULTR_API_KEY=VULTRPRODAPIKEYVALUE9988776655AABBCC
+SCW_SECRET_KEY=99887766-5544-3322-1100-aabbccddeeff
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cloud-providers.safe.env`](../src/lib/rules/fixtures/cloud-providers.safe.env)):
+
+```dotenv
+ALIBABA_CLOUD_REGION=cn-hangzhou
+ALIBABA_CLOUD_ACCESS_KEY_ID=${ALIBABA_CLOUD_ACCESS_KEY_ID}
+TENCENTCLOUD_REGION=ap-singapore
+TENCENTCLOUD_SECRET_ID=placeholder_tencent_id
+HUAWEI_REGION=cn-north-4
+HUAWEICLOUD_SDK_AK=${HUAWEICLOUD_SDK_AK}
+OCI_TENANCY=ocid1.tenancy.oc1..aaaaaaaapublicdemotenancyid
+OCI_KEY_FILE=~/.oci/oci_api_key.pem
+IBM_CLOUD_REGION=us-south
+IBMCLOUD_API_KEY=your_ibm_api_key_placeholder
+LINODE_REGION=us-east
+LINODE_TOKEN=<LINODE_TOKEN>
+VULTR_REGION=ewr
+VULTR_API_KEY=placeholder_vultr_token
+SCW_DEFAULT_ORGANIZATION_ID=11111111-2222-3333-4444-555555555555
+SCW_ACCESS_KEY=SCWPUBLICKEYID123456
+SCW_SECRET_KEY=${SCW_SECRET_KEY}
+```
+
+### SEC_CLOUD_VULTR_TOKEN
+
+**Vultr API Token**
+
+Detects Vultr API keys with Vultr key-name or API endpoint context.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, Shell, JavaScript, TypeScript, Python
+- **Disable:** `disabledRules: ["SEC_CLOUD_VULTR_TOKEN"]` (family flag: `cloudProviderRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cloud-providers.vulnerable.env`](../src/lib/rules/fixtures/cloud-providers.vulnerable.env)):
+
+```dotenv
+ALIBABA_CLOUD_ACCESS_KEY_ID=ali_access_key_prod_9988776655
+TENCENTCLOUD_SECRET_ID=tencent_secret_id_prod_9988776655
+HUAWEICLOUD_SDK_AK=HUAWEICLOUDACCESSKEY998877
+OCI_SIGNING_KEY=oci_rsa_signing_key_material_9988776655
+IBMCLOUD_API_KEY=ibm_cloud_iam_apikey_prod_9988776655
+LINODE_TOKEN=linode_pat_prod_secret_9988776655aabbccdd
+VULTR_API_KEY=VULTRPRODAPIKEYVALUE9988776655AABBCC
+SCW_SECRET_KEY=99887766-5544-3322-1100-aabbccddeeff
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cloud-providers.safe.env`](../src/lib/rules/fixtures/cloud-providers.safe.env)):
+
+```dotenv
+ALIBABA_CLOUD_REGION=cn-hangzhou
+ALIBABA_CLOUD_ACCESS_KEY_ID=${ALIBABA_CLOUD_ACCESS_KEY_ID}
+TENCENTCLOUD_REGION=ap-singapore
+TENCENTCLOUD_SECRET_ID=placeholder_tencent_id
+HUAWEI_REGION=cn-north-4
+HUAWEICLOUD_SDK_AK=${HUAWEICLOUD_SDK_AK}
+OCI_TENANCY=ocid1.tenancy.oc1..aaaaaaaapublicdemotenancyid
+OCI_KEY_FILE=~/.oci/oci_api_key.pem
+IBM_CLOUD_REGION=us-south
+IBMCLOUD_API_KEY=your_ibm_api_key_placeholder
+LINODE_REGION=us-east
+LINODE_TOKEN=<LINODE_TOKEN>
+VULTR_REGION=ewr
+VULTR_API_KEY=placeholder_vultr_token
+SCW_DEFAULT_ORGANIZATION_ID=11111111-2222-3333-4444-555555555555
+SCW_ACCESS_KEY=SCWPUBLICKEYID123456
+SCW_SECRET_KEY=${SCW_SECRET_KEY}
+```
+
+### SEC_CLOUD_SCALEWAY_TOKEN
+
+**Scaleway Secret Key**
+
+Detects Scaleway secret keys (`SCW_SECRET_KEY`, `X-Auth-Token`) while ignoring non-secret UUIDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Environment Config, JavaScript, TypeScript, Python, Terraform
+- **Disable:** `disabledRules: ["SEC_CLOUD_SCALEWAY_TOKEN"]` (family flag: `cloudProviderRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cloud-providers.vulnerable.env`](../src/lib/rules/fixtures/cloud-providers.vulnerable.env)):
+
+```dotenv
+ALIBABA_CLOUD_ACCESS_KEY_ID=ali_access_key_prod_9988776655
+TENCENTCLOUD_SECRET_ID=tencent_secret_id_prod_9988776655
+HUAWEICLOUD_SDK_AK=HUAWEICLOUDACCESSKEY998877
+OCI_SIGNING_KEY=oci_rsa_signing_key_material_9988776655
+IBMCLOUD_API_KEY=ibm_cloud_iam_apikey_prod_9988776655
+LINODE_TOKEN=linode_pat_prod_secret_9988776655aabbccdd
+VULTR_API_KEY=VULTRPRODAPIKEYVALUE9988776655AABBCC
+SCW_SECRET_KEY=99887766-5544-3322-1100-aabbccddeeff
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cloud-providers.safe.env`](../src/lib/rules/fixtures/cloud-providers.safe.env)):
+
+```dotenv
+ALIBABA_CLOUD_REGION=cn-hangzhou
+ALIBABA_CLOUD_ACCESS_KEY_ID=${ALIBABA_CLOUD_ACCESS_KEY_ID}
+TENCENTCLOUD_REGION=ap-singapore
+TENCENTCLOUD_SECRET_ID=placeholder_tencent_id
+HUAWEI_REGION=cn-north-4
+HUAWEICLOUD_SDK_AK=${HUAWEICLOUD_SDK_AK}
+OCI_TENANCY=ocid1.tenancy.oc1..aaaaaaaapublicdemotenancyid
+OCI_KEY_FILE=~/.oci/oci_api_key.pem
+IBM_CLOUD_REGION=us-south
+IBMCLOUD_API_KEY=your_ibm_api_key_placeholder
+LINODE_REGION=us-east
+LINODE_TOKEN=<LINODE_TOKEN>
+VULTR_REGION=ewr
+VULTR_API_KEY=placeholder_vultr_token
+SCW_DEFAULT_ORGANIZATION_ID=11111111-2222-3333-4444-555555555555
+SCW_ACCESS_KEY=SCWPUBLICKEYID123456
+SCW_SECRET_KEY=${SCW_SECRET_KEY}
 ```
 
 ### SEC_SENSITIVE_FILE_NAME

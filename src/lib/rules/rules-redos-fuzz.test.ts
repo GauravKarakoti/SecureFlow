@@ -3,6 +3,7 @@ import fc from "fast-check";
 import type { FileChange } from "@/lib/armor/scanner";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { detectSecretsInPatch } from "@/lib/armor/secret-detector";
+import { runCloudProviderRules } from "./cloud-provider-rules";
 import { runCorsCookieSecurityRules } from "./cors-cookie-rules";
 import { runDefaultCredentialRules } from "./default-credential-rules";
 import { extractChangedManifestDependencies } from "./dependency-cve-rules";
@@ -164,6 +165,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "deterministic-precheck",
       filenames: ["src/secrets.ts"],
       run: (files) => runDeterministicPrecheck(files),
+    },
+    {
+      name: "cloud-provider-rules",
+      filenames: [".env.production", "infra/cloud.ts", ".oci/config"],
+      run: (files) => runCloudProviderRules(files),
     },
   ];
 
