@@ -251,6 +251,9 @@ describe("Docker Compose Self-Hosting Hardening (#2646)", () => {
     expect(rawCompose).toMatch(/APP_MEMORY_LIMIT/);
     expect(rawCompose).toMatch(/unless-stopped/);
 
+    const compose = YAML.parse(rawCompose);
+    expect(compose.services.app.healthcheck.test.join(" ")).toContain("/api/health");
+
     const readme = fs.readFileSync(path.join(rootDir, "README.md"), "utf-8");
     expect(readme).toContain("redis_data");
     expect(readme).toContain("APP_MEMORY_LIMIT");
