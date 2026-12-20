@@ -52,6 +52,7 @@ import FindingsPagination from "./findings-pagination";
 import FindingsToolbar from "./findings-toolbar";
 import FindingAudioPlayer from "@/components/findings/finding-audio-player";
 import { SbomReportCard } from "@/components/findings/sbom-report-card"; // [NEW] Import SBOM Card
+import SecretHistoryRewriteCard from "@/components/findings/secret-history-rewrite-card";
 import DismissalApprovalQueue from "@/components/findings/dismissal-approval-queue";
 import type { DismissalApprovalRequestDto } from "@/lib/triage/approval-workflow";
 import type { TriageStatus, DismissalReason } from "@/lib/actions/triage";
@@ -1499,6 +1500,12 @@ function FindingsClientInner({
                                       "Follow standard security practices to resolve this."}
                                   </div>
                                 </div>
+
+                                <SecretHistoryRewriteCard
+                                  findingType={finding.type}
+                                  fileLocation={finding.fileLocation}
+                                  compact
+                                />
 
                                 {finding.repositoryId && finding.fingerprint && (
                                   <div className="space-y-4">
