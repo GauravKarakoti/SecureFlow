@@ -74,4 +74,9 @@ docs/.vitepress/cache
 .stryker-tmp/
 reports/mutation/
 
+# JetBrains plugin Gradle cache and build output
+.gradle/
+jetbrains-plugin/.gradle/
+jetbrains-plugin/build/
+
 
