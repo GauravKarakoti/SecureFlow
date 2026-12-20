@@ -23,6 +23,7 @@ import { runSsrfSecurityRules } from "./ssrf-rules";
 import { runUnicodeSecurityRules } from "./unicode-rules";
 import { runWeakCryptoRules } from "./weak-crypto-rules";
 import { runWorkflowSecurityRules } from "./workflow-rules";
+import { runGrpcSecurityRules } from "./grpc-rules";
 
 const ADVERSARIAL_PAYLOADS: string[] = [
   // Repeated zeros inside Uint8Array (triggers unfixed weak-crypto-rules nested quantifier)
@@ -149,6 +150,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "error-stack-debug-rules",
       filenames: ["src/errors.ts", "errors.py"],
       run: (files) => runErrorStackDebugRules(files),
+    },
+    {
+      name: "grpc-rules",
+      filenames: ["src/client.ts", "client.py", "client.go", "Client.java"],
+      run: (files) => runGrpcSecurityRules(files),
     },
     {
       name: "dependency-cve-rules",

@@ -1402,6 +1402,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     disableKeys: ["inline: # secureflow-ignore[rule=QNX-SECRET-004]"],
     description: "Flags precomputed `/etc/shadow` crypt hashes committed into QNX IFS buildfiles.",
   },
+  // ── gRPC Transport & Authentication Rules (`src/lib/rules/grpc-rules.ts`) ────
+  {
+    id: "SEC_GRPC_PLAINTEXT_CHANNEL",
+    name: "Plaintext gRPC Client Channel",
+    family: "grpc",
+    cwe: "CWE-319",
+    defaultSeverity: "HIGH",
+    languages: ["python", "go", "java", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]',
+      "rules.grpc: false",
+      "grpcRulesEnabled: false",
+    ],
+    description:
+      "Detects plaintext gRPC channels (`grpc.insecure_channel`, `grpc.WithInsecure`, `insecure.NewCredentials`, `.usePlaintext()`, `credentials.createInsecure()`). Loopback targets are lowered to LOW or skipped via `rules.grpc.loopbackBehavior`.",
+  },
+  {
+    id: "SEC_GRPC_SERVER_NO_TLS",
+    name: "gRPC Server Missing TLS Credentials",
+    family: "grpc",
+    cwe: "CWE-319",
+    defaultSeverity: "HIGH",
+    languages: ["python", "go", "java", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]',
+      "rules.grpc: false",
+      "grpcRulesEnabled: false",
+    ],
+    description:
+      "Detects gRPC servers accepting unencrypted connections (`add_insecure_port`, `grpc.NewServer()` without `grpc.Creds`, `ServerBuilder` without `useTransportSecurity`, `ServerCredentials.createInsecure`).",
+  },
+  {
+    id: "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    name: "gRPC Server Missing Authentication Interceptor",
+    family: "grpc",
+    cwe: "CWE-306",
+    defaultSeverity: "MEDIUM",
+    languages: ["python", "go", "java", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]',
+      "rules.grpc: false",
+      "grpcRulesEnabled: false",
+    ],
+    description:
+      "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

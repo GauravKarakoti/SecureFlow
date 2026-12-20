@@ -457,6 +457,14 @@ export interface GateConfig {
   submoduleAllowedHosts?: string[];
   /** Toggle deterministic Ansible & Serverless security rules (#2848). Default true. */
   ansibleServerlessRulesEnabled?: boolean;
+  /** Toggle deterministic gRPC transport & auth rules (#3000). Default true. */
+  grpcRulesEnabled?: boolean;
+  /** Allowlisted gRPC target host/port patterns (#3000). */
+  grpcAllowedTargets?: string[];
+  /** Controls loopback gRPC address behavior: `"downgrade"` (default, LOW severity) or `"skip"` (#3000). */
+  grpcLoopbackBehavior?: "downgrade" | "skip";
+  /** Skip test files during gRPC rule inspection (#3000). Default false. */
+  grpcAllowTestFiles?: boolean;
   licenses?: LicenseComplianceConfig;
   iacExceptions?: IacExceptionConfig[];
   breakglass?: BreakglassOverrideConfig;
@@ -623,6 +631,19 @@ export interface RulesConfig {
         prefixes?: string[];
         additionalPrefixes?: string[];
       };
+  grpc?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowedTargets?: string[];
+        allowlist?: string[];
+        loopbackBehavior?: "downgrade" | "skip";
+        skipLoopback?: boolean;
+        allowLoopback?: boolean;
+        allowTestFiles?: boolean;
+      };
   [ruleName: string]: unknown;
 }
 
@@ -759,6 +780,19 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         prefixes?: string[];
         additionalPrefixes?: string[];
+      };
+  grpc?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowedTargets?: string[];
+        allowlist?: string[];
+        loopbackBehavior?: "downgrade" | "skip";
+        skipLoopback?: boolean;
+        allowLoopback?: boolean;
+        allowTestFiles?: boolean;
       };
   licenses?: LicenseComplianceConfig;
   breakglass?: BreakglassOverrideConfig;
@@ -1508,7 +1542,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       );
     }
   }
-  
+
   const rawDedupObj =
     root.dedup && typeof root.dedup === "object" && !Array.isArray(root.dedup)
       ? (root.dedup as Record<string, unknown>)
@@ -1605,6 +1639,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sensitiveFileRulesEnabled = ruleDisable.familyEnabled.sensitiveFile;
   const dependencyRulesEnabled = ruleDisable.familyEnabled.dependency;
   const workflowRulesEnabled = ruleDisable.familyEnabled.workflow;
+  const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
   let jwtMaxExpirySeconds: number | undefined = undefined;
   const rawJwt = ruleDisable.rawFamilyValues.jwt;
@@ -1643,7 +1678,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       notebookRulesEnabled = nbObj.enabled;
     }
   }
-  
+
   // #2836: rules.apiCollectionHar / apiCollectionHarRules configuration
   let apiCollectionHarRulesEnabled: boolean | undefined = undefined;
   const rawApiCollectionHar =
@@ -1667,7 +1702,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       apiCollectionHarRulesEnabled = achObj.enabled;
     }
   }
-  
+
   // #2837: rules.pii / piiRules configuration
   let piiRulesEnabled: boolean | undefined = undefined;
   let piiSeverity: Severity | undefined = undefined;
@@ -1700,7 +1735,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     const parsedSev = parseSeverity(rawPiiSeverity.trim());
     if (parsedSev) piiSeverity = parsedSev;
   }
-  
+
   // #2838: rules.graphql / graphqlRules configuration
   let graphqlRulesEnabled: boolean | undefined = undefined;
   const rawGraphql =
@@ -1720,7 +1755,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       graphqlRulesEnabled = gqlObj.enabled;
     }
   }
-  
+
   // #2839: rules.ciPipelines / ciPipelineRules configuration
   let ciPipelineRulesEnabled: boolean | undefined = undefined;
   const rawCiPipelines =
@@ -1744,7 +1779,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ciPipelineRulesEnabled = ciObj.enabled;
     }
   }
-  
+
   // #2840: rules.clientEnv / clientEnvPrefixes configuration
   let clientEnvRulesEnabled: boolean | undefined = undefined;
   const clientEnvPrefixesSet = new Set<string>();
@@ -1790,8 +1825,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   collectClientPrefixes(gateObj.clientEnvPrefixes);
   collectClientPrefixes((rawRulesObj as Record<string, unknown>)?.clientEnvPrefixes);
   const clientEnvPrefixes =
-    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined
-  
+    clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined;
+
   // #2846: rules.submodules / rules.submodule configuration
   let submoduleRulesEnabled: boolean | undefined = undefined;
   const submoduleAllowedHostsSet = new Set<string>();
@@ -1814,7 +1849,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const submoduleAllowedHosts =
     submoduleAllowedHostsSet.size > 0 ? Array.from(submoduleAllowedHostsSet) : undefined;
-  
+
   // #2848: rules.ansible / rules.serverless / rules.ansibleServerless configuration
   let ansibleServerlessRulesEnabled: boolean | undefined = undefined;
   const rawAnsibleServerless =
@@ -1831,6 +1866,38 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ansibleServerlessRulesEnabled = asObj.enabled;
     }
   }
+
+  // #3000: rules.grpc configuration
+  const grpcAllowedTargetsSet = new Set<string>();
+  const collectGrpcTargets = (arr: unknown) => {
+    if (Array.isArray(arr)) {
+      for (const item of arr) {
+        if (typeof item === "string" && item.trim()) {
+          grpcAllowedTargetsSet.add(item.trim());
+        }
+      }
+    }
+  };
+  let grpcLoopbackBehavior: "downgrade" | "skip" | undefined = undefined;
+  let grpcAllowTestFiles: boolean | undefined = undefined;
+  const rawGrpc = ruleDisable.rawFamilyValues.grpc;
+  if (rawGrpc && typeof rawGrpc === "object" && !Array.isArray(rawGrpc)) {
+    const grpcObj = rawGrpc as Record<string, unknown>;
+    collectGrpcTargets(grpcObj.allowedTargets);
+    collectGrpcTargets(grpcObj.allowlist);
+    if (grpcObj.loopbackBehavior === "skip" || grpcObj.loopbackBehavior === "downgrade") {
+      grpcLoopbackBehavior = grpcObj.loopbackBehavior;
+    } else if (grpcObj.skipLoopback === true || grpcObj.allowLoopback === true) {
+      grpcLoopbackBehavior = "skip";
+    }
+    if (typeof grpcObj.allowTestFiles === "boolean") {
+      grpcAllowTestFiles = grpcObj.allowTestFiles;
+    }
+  }
+  collectGrpcTargets((root as Record<string, unknown>).grpcAllowedTargets);
+  collectGrpcTargets(gateObj.grpcAllowedTargets);
+  const grpcAllowedTargets =
+    grpcAllowedTargetsSet.size > 0 ? Array.from(grpcAllowedTargetsSet) : undefined;
 
   const unicodeAllowPatternsSet = new Set<string>();
   const collectAllowPatterns = (arr: unknown) => {
@@ -1849,7 +1916,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   collectAllowPatterns((root as Record<string, unknown>).unicodeAllowPatterns);
   collectAllowPatterns(gateObj.unicodeAllowPatterns);
-    const unicodeAllowPatterns =
+  const unicodeAllowPatterns =
     unicodeAllowPatternsSet.size > 0 ? Array.from(unicodeAllowPatternsSet) : undefined;
 
   const disabledRules =
@@ -2159,6 +2226,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(submoduleRulesEnabled !== undefined ? { submoduleRulesEnabled } : {}),
     ...(submoduleAllowedHosts && submoduleAllowedHosts.length > 0 ? { submoduleAllowedHosts } : {}),
     ...(ansibleServerlessRulesEnabled !== undefined ? { ansibleServerlessRulesEnabled } : {}),
+    ...(grpcRulesEnabled !== undefined ? { grpcRulesEnabled } : {}),
+    ...(grpcAllowedTargets && grpcAllowedTargets.length > 0 ? { grpcAllowedTargets } : {}),
+    ...(grpcLoopbackBehavior !== undefined ? { grpcLoopbackBehavior } : {}),
+    ...(grpcAllowTestFiles !== undefined ? { grpcAllowTestFiles } : {}),
     ...(disabledRules && disabledRules.length > 0 ? { disabledRules } : {}),
     ...(licenses !== undefined ? { licenses } : {}),
     ...(iacExceptions.length > 0 ? { iacExceptions } : {}),
@@ -2514,6 +2585,28 @@ export function resolveWorkflowRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "workflow");
+}
+
+/**
+ * Resolves options for deterministic gRPC security rules (#3000).
+ */
+export function resolveGrpcRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  allowedTargets: string[];
+  loopbackBehavior: "downgrade" | "skip";
+  allowTestFiles: boolean;
+} {
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "grpc",
+  );
+  return {
+    ...base,
+    allowedTargets: config?.grpcAllowedTargets ? [...config.grpcAllowedTargets] : [],
+    loopbackBehavior: config?.grpcLoopbackBehavior ?? "downgrade",
+    allowTestFiles: config?.grpcAllowTestFiles ?? false,
+  };
 }
 
 /**

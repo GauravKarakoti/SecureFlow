@@ -96,6 +96,7 @@ import { runSubmoduleSecurityRules } from "@/lib/rules/submodule-rules";
 import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules";
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
+import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -128,6 +129,7 @@ import {
   resolveClientEnvRuleOptions,
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
+  resolveGrpcRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1062,10 +1064,10 @@ export async function processScanJob(
         budgetMs: outcome.skipped.budgetMs,
       });
     }
-      return outcome.findings;
+    return outcome.findings;
   };
 
-    // Ensure deterministic dependency security checks are present (#2003)
+  // Ensure deterministic dependency security checks are present (#2003)
   const dependencyOptions = resolveDependencyRuleOptions(repositoryGateConfig);
   const dependencyRuleFindings = await runGuardedRule("dependency-rules", () =>
     runDependencySecurityRules(safeRuleFiles, {
@@ -1229,7 +1231,7 @@ export async function processScanJob(
     }
   }
 
-    // Ensure obfuscation detection rules are present (#2090)
+  // Ensure obfuscation detection rules are present (#2090)
   const obfuscationOptions = resolveObfuscationRuleOptions(repositoryGateConfig);
   const obfuscationFindings = await runGuardedRule("obfuscation-rules", () =>
     runObfuscationSecurityRules(safeRuleFiles, {
@@ -1839,6 +1841,34 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = fef;
     } else {
       allFindings.push(fef);
+    }
+  }
+
+  // Ensure deterministic gRPC transport & authentication rules are present (#3000)
+  const grpcOptions = resolveGrpcRuleOptions(repositoryGateConfig);
+  const grpcFindings = runGrpcSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: grpcOptions.enabled,
+    disabledRules: grpcOptions.disabledRules,
+    allowedTargets: grpcOptions.allowedTargets,
+    loopbackBehavior: grpcOptions.loopbackBehavior,
+    allowTestFiles: grpcOptions.allowTestFiles,
+  });
+  for (const grf of grpcFindings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === grf.fileLocation && f.lineStart === grf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === grf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === grf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        grf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = grf;
+    } else {
+      allFindings.push(grf);
     }
   }
 
