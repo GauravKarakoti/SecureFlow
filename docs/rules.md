@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **76** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **87** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -18,14 +18,16 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 ## Categories
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
-- [Authentication, CORS & Cookies](#authentication-cors-cookies) (9 rules)
+- [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
 - [Cryptography & Secrets](#cryptography-secrets) (9 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (4 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (5 rules)
 - [Obfuscation, Outbound & Unicode](#obfuscation-outbound-unicode) (9 rules)
-- [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (18 rules)
+- [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (21 rules)
 - [GitHub Actions Workflows](#github-actions-workflows) (5 rules)
+- [Web Server Configuration](#web-server-configuration) (6 rules)
+- [gRPC Security](#grpc-security) (3 rules)
 
 ## Summary Table
 
@@ -107,6 +109,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`WORKFLOW_PERMISSIONS_BROAD_OR_MISSING`](#workflowpermissionsbroadormissing)        | CWE-250  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_PERMISSIONS_BROAD_OR_MISSING"]`                                       |
 | [`WORKFLOW_SECRETS_INHERIT_THIRD_PARTY`](#workflowsecretsinheritthirdparty)          | CWE-200  | HIGH     | GitHub Actions YAML                                                                 | `disabledRules: ["WORKFLOW_SECRETS_INHERIT_THIRD_PARTY"]`                                        |
 | [`SEC_IDE_CONFIG_SECRET`](#secideconfigsecret)                                       | CWE-798  | HIGH     | VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)         | `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (or `ideConfigRulesEnabled: false`)                   |
+| [`SEC_LOG_SECRET_EXPOSURE`](#seclogsecretexposure)                                   | CWE-532  | HIGH     | Log & Debug Output (*.log, npm-debug.log, yarn-error.log)                           | `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (or `logFileRulesEnabled: false`)                   |
 
 ## Injection & Web Sinks
 
@@ -1115,6 +1118,177 @@ export function signWithExplicitExpClaim(userId: string) {
 ... (truncated; see src/lib/rules/fixtures/jwt-jsonwebtoken.safe.ts)
 ```
 
+### SEC_GRPC_PLAINTEXT_CHANNEL
+
+**Plaintext gRPC Client Channel**
+
+Flags unencrypted gRPC channels (`grpc.insecure_channel`, `grpc.aio.insecure_channel`, `grpc.WithInsecure`, `insecure.NewCredentials`, `grpc.Dial` / `grpc.NewClient` missing `WithTransportCredentials`, `ManagedChannelBuilder.usePlaintext()`, `InsecureChannelCredentials.create()`, `credentials.createInsecure()`). Loopback targets (`localhost`, `127.0.0.1`, `::1`, `[::1]`) are lowered to LOW severity by default or skipped via `rules.grpc.loopbackBehavior`.
+
+- **CWE:** `CWE-319`
+- **Severity:** `HIGH`
+- **Languages:** Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)
+- **Disable:** `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (family flag: `grpcRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/grpc-go.vulnerable.go`](../src/lib/rules/fixtures/grpc-go.vulnerable.go)):
+
+```go
+package grpcservice
+
+import "google.golang.org/grpc"
+
+func dialOrders() (*grpc.ClientConn, error) {
+	return grpc.Dial("orders.internal:50051", grpc.WithInsecure())
+}
+
+func newOrdersServer() *grpc.Server {
+	return grpc.NewServer()
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/grpc-go.safe.go`](../src/lib/rules/fixtures/grpc-go.safe.go)):
+
+```go
+package grpcservice
+
+import (
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+)
+
+func dialOrders(certFile string) (*grpc.ClientConn, error) {
+	creds, err := credentials.NewClientTLSFromFile(certFile, "")
+	if err != nil {
+		return nil, err
+	}
+	return grpc.NewClient("orders.internal:443", grpc.WithTransportCredentials(creds))
+}
+
+func newOrdersServer(certFile string, keyFile string, authInterceptor grpc.UnaryServerInterceptor) (*grpc.Server, error) {
+	creds, err := credentials.NewServerTLSFromFile(certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	return grpc.NewServer(
+		grpc.Creds(creds),
+		grpc.UnaryInterceptor(authInterceptor),
+	), nil
+... (truncated; see src/lib/rules/fixtures/grpc-go.safe.go)
+```
+
+### SEC_GRPC_SERVER_NO_TLS
+
+**gRPC Server Configured Without TLS Credentials**
+
+Flags gRPC servers binding plaintext listeners (`add_insecure_port`, `grpc.NewServer()` without `grpc.Creds`, `ServerBuilder.forPort` without `useTransportSecurity`/`TlsServerCredentials`, `ServerCredentials.createInsecure()`).
+
+- **CWE:** `CWE-319`
+- **Severity:** `HIGH`
+- **Languages:** Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)
+- **Disable:** `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (family flag: `grpcRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/grpc-java.vulnerable.java`](../src/lib/rules/fixtures/grpc-java.vulnerable.java)):
+
+```java
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.Server;
+import io.grpc.ServerBuilder;
+
+public class BillingGrpcConfig {
+  public ManagedChannel createChannel() {
+    return ManagedChannelBuilder.forAddress("billing.internal", 50051)
+        .usePlaintext()
+        .build();
+  }
+
+  public Server createServer() {
+    return ServerBuilder.forPort(9090)
+        .build();
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/grpc-java.safe.java`](../src/lib/rules/fixtures/grpc-java.safe.java)):
+
+```java
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.Server;
+import io.grpc.ServerBuilder;
+import io.grpc.ServerInterceptor;
+import java.io.File;
+
+public class BillingGrpcConfig {
+  public ManagedChannel createChannel() {
+    return ManagedChannelBuilder.forAddress("billing.internal", 443)
+        .useTransportSecurity()
+        .build();
+  }
+
+  public Server createServer(File certChain, File privateKey, ServerInterceptor authInterceptor) {
+    return ServerBuilder.forPort(443)
+        .useTransportSecurity(certChain, privateKey)
+        .intercept(authInterceptor)
+        .build();
+  }
+}
+```
+
+### SEC_GRPC_NO_AUTH_INTERCEPTOR
+
+**gRPC Server Missing Authentication Interceptor**
+
+Flags gRPC servers constructed without authentication interceptors (`interceptors=[...]` in Python, `UnaryInterceptor`/`ChainUnaryInterceptor` in Go, `.intercept(...)` in Java, or server interceptor / metadata authorization checks in Node.js).
+
+- **CWE:** `CWE-306`
+- **Severity:** `MEDIUM`
+- **Languages:** Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)
+- **Disable:** `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (family flag: `grpcRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/grpc-python.vulnerable.py`](../src/lib/rules/fixtures/grpc-python.vulnerable.py)):
+
+```python
+import grpc
+from concurrent import futures
+
+
+def create_client():
+    return grpc.insecure_channel("payments.internal:50051")
+
+
+def serve():
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
+    server.add_insecure_port("[::]:50051")
+    return server
+```
+
+**Safe example** ([`src/lib/rules/fixtures/grpc-python.safe.py`](../src/lib/rules/fixtures/grpc-python.safe.py)):
+
+```python
+import grpc
+from concurrent import futures
+
+
+class AuthInterceptor(grpc.ServerInterceptor):
+    def intercept_service(self, continuation, handler_call_details):
+        return continuation(handler_call_details)
+
+
+def create_client(ca_pem: bytes):
+    creds = grpc.ssl_channel_credentials(root_certificates=ca_pem)
+    return grpc.secure_channel("payments.internal:443", creds)
+
+
+def serve(private_key_pem: bytes, cert_chain_pem: bytes):
+    server_creds = grpc.ssl_server_credentials([(private_key_pem, cert_chain_pem)])
+    server = grpc.server(
+        futures.ThreadPoolExecutor(max_workers=4),
+        interceptors=[AuthInterceptor()],
+    )
+    server.add_secure_port("[::]:443", server_creds)
+    return server
+```
+
 ## Cryptography & Secrets
 
 ### SEC_CRYPTO_WEAK_HASH
@@ -1588,6 +1762,157 @@ Detects hardcoded secrets inside `env`, `envFile`, and argument values of `.vsco
 }
 ```
 
+### SEC_LOG_SECRET_EXPOSURE
+
+**Secret, Header, Cookie, or Connection String Exposed in Committed Log**
+
+Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (sampling oversized logs with a skipped notice) for tokens, Authorization headers, cookies, and database connection strings, recommending `.gitignore` exclusions.
+
+- **CWE:** `CWE-532`
+- **Severity:** `HIGH`
+- **Languages:** Log & Debug Output (*.log, npm-debug.log, yarn-error.log)
+- **Disable:** `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (family flag: `logFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/log-file-rules.test.ts`](../src/lib/rules/log-file-rules.test.ts)):
+
+```text
+Authorization: Bearer super_secret_prod_bearer_token_987654321
+```
+
+**Safe example** ([`src/lib/rules/log-file-rules.test.ts`](../src/lib/rules/log-file-rules.test.ts)):
+
+```text
+[2026-12-20T10:00:00Z] INFO Healthcheck passed
+Authorization: Bearer [REDACTED]
+```
+
+### SEC_WEBSERVER_OUTDATED_TLS
+
+**Web Server Outdated TLS Protocol**
+
+Detects SSLv2, SSLv3, TLSv1, or TLSv1.1 enabled in `ssl_protocols` (nginx) or `SSLProtocol` (Apache).
+
+- **CWE:** `CWE-326`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_WEAK_CIPHERS
+
+**Web Server Weak TLS Cipher List**
+
+Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_ciphers` (nginx) or `SSLCipherSuite` (Apache).
+
+- **CWE:** `CWE-327`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_WEAK_CIPHERS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
 ## Error Handling & Debug Exposure
 
 ### SEC_ERROR_STACK_EXPOSURE
@@ -1870,6 +2195,69 @@ def get_data():
 @app.route("/api/process", methods=["POST"])
 def process_data():
 ... (truncated; see src/lib/rules/fixtures/error-exposure-flask.safe.py)
+```
+
+### SEC_WEBSERVER_VERSION_DISCLOSURE
+
+**Web Server Version Disclosure**
+
+Flags `server_tokens on;` or missing `server_tokens off;` in nginx and non-`Prod` `ServerTokens` / active `ServerSignature` in Apache.
+
+- **CWE:** `CWE-200`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
 ## Dangerous Language Patterns
@@ -3345,6 +3733,197 @@ services:
     privileged: false
     cap_add:
       - NET_BIND_SERVICE
+```
+
+### SEC_WEBSERVER_DIR_LISTING
+
+**Web Server Directory Listing Enabled**
+
+Detects directory listing enabled via `autoindex on;` (nginx) or `Options +Indexes` / `All` (Apache) in configs and included files.
+
+- **CWE:** `CWE-548`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_MISSING_HEADERS
+
+**Web Server Missing Security Response Headers**
+
+Flags nginx `server` and Apache `&lt;VirtualHost&gt;` configs missing `X-Content-Type-Options`, `X-Frame-Options`, or `Strict-Transport-Security`.
+
+- **CWE:** `CWE-693`
+- **Severity:** `MEDIUM`
+- **Languages:** Nginx, Apache (.conf, .htaccess)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_MISSING_HEADERS"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-nginx.vulnerable.conf`](../src/lib/rules/fixtures/webserver-nginx.vulnerable.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens on;
+
+    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers ALL:RC4:3DES:MD5:!aNULL;
+
+    location /downloads {
+        autoindex on;
+    }
+
+    location /api {
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-nginx.safe.conf`](../src/lib/rules/fixtures/webserver-nginx.safe.conf)):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+
+    server_tokens off;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    ssl_prefer_server_ciphers on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location /downloads {
+        autoindex off;
+    }
+
+    location /api {
+        set_real_ip_from 10.0.0.0/8;
+        real_ip_header X-Forwarded-For;
+        real_ip_recursive on;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://127.0.0.1:8080;
+... (truncated; see src/lib/rules/fixtures/webserver-nginx.safe.conf)
+```
+
+### SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER
+
+**Proxy Forwarding Client IP Headers Without Trusted-Proxy Limit**
+
+Flags client IP forwarding (`proxy_set_header X-Forwarded-For` / `real_ip_header` without `set_real_ip_from` CIDR restriction in nginx; `RemoteIPHeader` / forwarded `RequestHeader` without `RemoteIPTrustedProxy` in Apache).
+
+- **CWE:** `CWE-348`
+- **Severity:** `HIGH`
+- **Languages:** Nginx, Apache (.conf)
+- **Disable:** `disabledRules: ["SEC_WEBSERVER_UNTRUSTED_PROXY_IP_HEADER"]` (family flag: `webserverRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/webserver-apache.vulnerable.conf`](../src/lib/rules/fixtures/webserver-apache.vulnerable.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol all -SSLv2 -SSLv3
+    SSLCipherSuite HIGH:RC4:3DES:MD5:!aNULL
+
+    ServerTokens Full
+    ServerSignature On
+
+    <Directory /var/www/html/uploads>
+        Options +Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/webserver-apache.safe.conf`](../src/lib/rules/fixtures/webserver-apache.safe.conf)):
+
+```apache
+<VirtualHost *:443>
+    ServerName app.example.com
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+    SSLHonorCipherOrder on
+
+    ServerTokens Prod
+    ServerSignature Off
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+    <Directory /var/www/html/uploads>
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
+    ProxyPass /api http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
 ## GitHub Actions Workflows

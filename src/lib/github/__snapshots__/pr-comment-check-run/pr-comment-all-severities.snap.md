@@ -18,6 +18,22 @@ Load the key from `process.env.STRIPE_SECRET_KEY` or your secret manager.
 
 </details>
 
+<details>
+<summary><b>🧹 History Rewrite Guidance (Rotate First)</b></summary>
+
+> ⚠️ **Rewriting git history does NOT undo exposure if the commit was already pushed, forked, mirrored, or captured by CI/logs.**
+
+1. **Rotate and revoke the secret first:** Immediately revoke and rotate the exposed credential at the provider before rewriting history. Anyone who pulled, forked, or scraped the commit may still hold the old secret.
+2. **Rewrite git history (git filter-repo or BFG):**
+   - Purge `src/config/stripe.ts` with `git filter-repo`: `git filter-repo --invert-paths --path 'src/config/stripe.ts' --force`
+   - Or purge by file name with `BFG`: `bfg --delete-files 'stripe.ts' repo.git`
+   - Or scrub a specific literal via untracked `replacements.txt`: `git filter-repo --replace-text replacements.txt --force` or `bfg --replace-text replacements.txt repo.git`
+   - Prune local reflogs: `git reflog expire --expire=now --all && git gc --prune=now --aggressive`
+3. **Force-push and coordinate with collaborators:** Run `git push --force-with-lease --all && git push --force-with-lease --tags` and have collaborators re-clone or hard-reset so old commits are not re-pushed.
+4. **Clear caches and re-verify:** Purge CI/CD artifact caches, PR check caches, and mirrors where the old commit may be cached. Contact GitHub Support if commit views remain cached by SHA, then run secureflow history to confirm history is clean.
+
+</details>
+
 ---
 
 #### 🟠 HIGH | **SQL Injection** in `src/db/users.ts`

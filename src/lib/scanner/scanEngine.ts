@@ -97,6 +97,9 @@ import { runAnsibleServerlessRules } from "@/lib/rules/ansible-serverless-rules"
 import { runMobileConfigRules } from "@/lib/rules/mobile-config-rules";
 import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
+import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
+import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -130,6 +133,9 @@ import {
   resolveSubmoduleRuleOptions,
   resolveAnsibleServerlessRuleOptions,
   resolveIdeConfigRuleOptions,
+  resolveLogFileRuleOptions,
+  resolveWebServerRuleOptions,
+  resolveGrpcRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1622,6 +1628,35 @@ export async function processScanJob(
     }
   }
 
+  // Ensure deterministic committed log & debug output secret scanning is present (#2998)
+  const logFileOptions = resolveLogFileRuleOptions(repositoryGateConfig);
+  const logInspection = inspectLogFiles(fileChanges, {
+    repositoryId,
+    enabled: logFileOptions.enabled,
+    disabledRules: logFileOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const sl of logInspection.skippedLogs) {
+    logger.warn(`[ScanEngine] ${sl.notice}`);
+  }
+  for (const lf of logInspection.findings) {
+    const existingIndex = allFindings.findIndex(
+      (f) =>
+        (f.fileLocation === lf.fileLocation && f.lineStart === lf.lineStart) ||
+        (f.dynamicFingerprint && f.dynamicFingerprint === lf.dynamicFingerprint) ||
+        (f.fingerprint && f.fingerprint === lf.fingerprint),
+    );
+    if (existingIndex >= 0) {
+      const existing = allFindings[existingIndex];
+      const isDeterministic = existing.matchedSignatures?.some((s) =>
+        lf.matchedSignatures?.includes(s),
+      );
+      if (!isDeterministic) allFindings[existingIndex] = lf;
+    } else {
+      allFindings.push(lf);
+    }
+  }
+
   // Ensure deterministic Postman & HAR credential rules are present (#2836)
   const apiArtifactOptions = resolveApiCollectionHarRuleOptions(repositoryGateConfig);
   const apiArtifactFindings = runApiCollectionHarRules(fileChanges, {
@@ -1872,6 +1907,46 @@ export async function processScanJob(
       allFindings.push(icf);
     }
   }
+  const mergeDeterministicFindings = (incoming: typeof allFindings) => {
+    for (const candidate of incoming) {
+      const existingIndex = allFindings.findIndex(
+        (f) =>
+          (f.fileLocation === candidate.fileLocation && f.lineStart === candidate.lineStart) ||
+          (f.dynamicFingerprint && f.dynamicFingerprint === candidate.dynamicFingerprint) ||
+          (f.fingerprint && f.fingerprint === candidate.fingerprint),
+      );
+      if (existingIndex >= 0) {
+        const existing = allFindings[existingIndex];
+        const isDeterministic = existing.matchedSignatures?.some((s) =>
+          candidate.matchedSignatures?.includes(s),
+        );
+        if (!isDeterministic) allFindings[existingIndex] = candidate;
+      } else {
+        allFindings.push(candidate);
+      }
+    }
+  };
+
+  // Ensure deterministic web server config rules (nginx/Apache) are present (#2999)
+  const webServerOptions = resolveWebServerRuleOptions(repositoryGateConfig);
+  const webServerFindings = runWebServerConfigRules(fileChanges, {
+    repositoryId,
+    enabled: webServerOptions.enabled,
+    disabledRules: webServerOptions.disabledRules,
+  });
+  mergeDeterministicFindings(webServerFindings);
+
+  // Ensure deterministic gRPC transport & authentication rules are present (#3000)
+  const grpcOptions = resolveGrpcRuleOptions(repositoryGateConfig);
+  const grpcFindings = runGrpcSecurityRules(fileChanges, {
+    repositoryId,
+    enabled: grpcOptions.enabled,
+    disabledRules: grpcOptions.disabledRules,
+    allowedTargets: grpcOptions.allowedTargets,
+    loopbackBehavior: grpcOptions.loopbackBehavior,
+    allowTestFiles: grpcOptions.allowTestFiles,
+  });
+  mergeDeterministicFindings(grpcFindings);
 
   onProgress({
     phase: "enriching",
