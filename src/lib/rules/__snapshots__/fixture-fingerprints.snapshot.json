@@ -158,16 +158,6 @@
           ],
           "fingerprint": "1e94f06da721cc9e9d5af6aed20a33fa258c991d066f4d90a575cc0ea517fbc9",
           "dynamicFingerprint": "a9dd7004fc4841dbd9951bfa1c16a943dbc425c3b912cb6613528ed056f310f0"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 5,
-          "matchedSignatures": [
-            "IAC_DOCKER_SOCKET_MOUNT",
-            "iac-rules-deterministic"
-          ],
-          "fingerprint": "1e94f06da721cc9e9d5af6aed20a33fa258c991d066f4d90a575cc0ea517fbc9",
-          "dynamicFingerprint": "a9dd7004fc4841dbd9951bfa1c16a943dbc425c3b912cb6613528ed056f310f0"
         }
       ]
     },
@@ -181,16 +171,6 @@
           "lineStart": 4,
           "matchedSignatures": [
             "IAC_COMPOSE_PRIVILEGED_CONTAINER",
-            "iac-rules-deterministic"
-          ],
-          "fingerprint": "06b43cb9256264e16929fe632af3fb3ade37091069656380f611b92a8955d9c7",
-          "dynamicFingerprint": "645ca2adb3a6efb32314e793789a037c6e50a6f0a2e48e109d74b5d03d1bc6bc"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 4,
-          "matchedSignatures": [
-            "IAC_K8S_PRIVILEGED_CONTAINER",
             "iac-rules-deterministic"
           ],
           "fingerprint": "06b43cb9256264e16929fe632af3fb3ade37091069656380f611b92a8955d9c7",
@@ -762,16 +742,6 @@
           ],
           "fingerprint": "ec9cbc1338a0c06b53d08e651497659d4919bd18734d8796b309ed7984bcb920",
           "dynamicFingerprint": "033493f8bdf969581b04dc39ba0c3c11d5574fdcec5fe99d153352c3c7fbad7f"
-        },
-        {
-          "type": "Misconfig",
-          "lineStart": 6,
-          "matchedSignatures": [
-            "IAC_DOCKERFILE_USER_ROOT",
-            "iac-rules-deterministic"
-          ],
-          "fingerprint": "ec9cbc1338a0c06b53d08e651497659d4919bd18734d8796b309ed7984bcb920",
-          "dynamicFingerprint": "033493f8bdf969581b04dc39ba0c3c11d5574fdcec5fe99d153352c3c7fbad7f"
         }
       ]
     },
@@ -1251,16 +1221,6 @@
       "source": "src/lib/rules/fixtures/iac-latest-tag.vulnerable.Dockerfile",
       "virtualPath": "Dockerfile",
       "findings": [
-        {
-          "type": "Misconfig",
-          "lineStart": 1,
-          "matchedSignatures": [
-            "IAC_LATEST_IMAGE_TAG",
-            "iac-rules-deterministic"
-          ],
-          "fingerprint": "199d10649713dc44a02dd8dfc90af57ea1044c4a4b37e3f7c91c33011d380b81",
-          "dynamicFingerprint": "9025b0f5d63f1e507f2e0014cefb6a76556fc52c67bf028129bb440c5cfdfc9e"
-        },
         {
           "type": "Misconfig",
           "lineStart": 1,

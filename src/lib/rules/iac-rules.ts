@@ -294,8 +294,10 @@ export function isKubernetesManifest(filename: string, content?: string): boolea
   const isYaml = normalized.endsWith(".yaml") || normalized.endsWith(".yml");
   if (!isYaml) return false;
 
-  // Never treat GitHub Actions workflows as Kubernetes manifests
-  if (normalized.startsWith(".github/workflows/")) return false;
+  // Never treat GitHub Actions workflows or Docker Compose files as Kubernetes manifests
+  if (normalized.startsWith(".github/workflows/") || isDockerComposeFile(filename)) {
+    return false;
+  }
 
   // Common K8s directory patterns or filenames
   const parts = normalized.split("/");
@@ -1800,18 +1802,12 @@ export function scanIacFile(
     rawFindings.push(...checkDockerfileSecretEnvArg(lines, filename));
     rawFindings.push(...checkDockerfileCurlPipeShell(lines, filename));
     rawFindings.push(...checkLatestImageTag(lines, filename, "docker"));
-    rawFindings.push(...checkDockerfileUserRoot(lines, filename));
-    rawFindings.push(...checkLatestImageTag(lines, filename, "docker"));
   }
 
   if (isCompose) {
     rawFindings.push(...checkDockerSocketMount(lines, filename));
     rawFindings.push(...checkContainerHostNamespace(lines, filename));
     rawFindings.push(...checkComposePrivilegedContainer(lines, filename));
-    rawFindings.push(...checkLatestImageTag(lines, filename, "k8s"));
-    rawFindings.push(...checkK8sPrivilegedContainer(lines, filename));
-    rawFindings.push(...checkDockerSocketMount(lines, filename));
-    rawFindings.push(...checkContainerHostNamespace(lines, filename));
     rawFindings.push(...checkLatestImageTag(lines, filename, "k8s"));
   }
 
