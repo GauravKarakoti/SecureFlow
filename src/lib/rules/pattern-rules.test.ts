@@ -193,8 +193,8 @@ describe("Deterministic Pattern Security Rules (#2088)", () => {
     });
 
     it("Rule 6: JavaScript eval() vs JSON.parse()", () => {
-      const vulnContent = readFixture("pattern-eval.vulnerable.js");
-      const safeContent = readFixture("pattern-eval.safe.js");
+      const vulnContent = readFixture("pattern-eval.vulnerable.ts");
+      const safeContent = readFixture("pattern-eval.safe.ts");
 
       const vulnFindings = scanFileWithPatternRules({
         filename: "calc.js",

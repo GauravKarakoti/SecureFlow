@@ -38,6 +38,7 @@ describe("Infrastructure-as-Code (IaC) Security Rules (#2004)", () => {
       expect(isKubernetesManifest("helm/templates/pod.yaml")).toBe(true);
       expect(isKubernetesManifest("k8s-pod.yaml")).toBe(true);
       expect(isKubernetesManifest("pod.k8s.yaml")).toBe(true);
+      expect(isKubernetesManifest("deploy/docker-compose.yml")).toBe(false);
       expect(isKubernetesManifest(".github/workflows/ci.yml")).toBe(false);
       expect(isKubernetesManifest("random.yaml", "apiVersion: v1\nkind: Pod")).toBe(true);
       expect(isKubernetesManifest("random.yaml", "name: test\nversion: 1.0")).toBe(false);
@@ -376,19 +377,29 @@ describe("Infrastructure-as-Code (IaC) Security Rules (#2004)", () => {
       const composeYaml = `
 services:
   runner:
-    image: alpine:3.19
+    image: alpine:latest
+    privileged: true
     network_mode: host
     pid: host
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
 `;
-      const findings = scanIacFile("docker-compose.yml", composeYaml);
-      expect(findings.some((f) => f.description.includes(IAC_RULE_IDS.DOCKER_SOCKET_MOUNT))).toBe(
-        true,
-      );
+      const findings = scanIacFile("deploy/docker-compose.yml", composeYaml);
+      expect(
+        findings.filter((f) => f.description.includes(IAC_RULE_IDS.DOCKER_SOCKET_MOUNT)),
+      ).toHaveLength(1);
       expect(
         findings.filter((f) => f.description.includes(IAC_RULE_IDS.CONTAINER_HOST_NAMESPACE)),
       ).toHaveLength(2);
+      expect(
+        findings.filter((f) => f.description.includes(IAC_RULE_IDS.COMPOSE_PRIVILEGED_CONTAINER)),
+      ).toHaveLength(1);
+      expect(
+        findings.filter((f) => f.description.includes(IAC_RULE_IDS.K8S_PRIVILEGED_CONTAINER)),
+      ).toHaveLength(0);
+      expect(
+        findings.filter((f) => f.description.includes(IAC_RULE_IDS.LATEST_IMAGE_TAG)),
+      ).toHaveLength(1);
     });
 
     it("detects Kubernetes allowPrivilegeEscalation, dangerous capabilities, hostNetwork, and hostPID", () => {
