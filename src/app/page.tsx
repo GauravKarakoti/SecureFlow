@@ -17,6 +17,7 @@ import {
   Blocks,
   Download,
   Code,
+  Puzzle,
 } from "lucide-react";
 import Image from "next/image";
 import { LoginButton } from "@/components/ui/login-button";
@@ -34,7 +35,7 @@ const getCachedLandingStats = unstable_cache(() => getLandingStats(), ["landing-
   tags: ["landing-stats"],
 });
 
-// Published packages and extensions linked from the navbar (#2170, #2948). Labels are
+// Published packages and extensions linked from the navbar (#2170, #2948, #3038). Labels are
 // icon-only below xl (below 2xl for `compact` links, which also hide below sm like the
 // CLI link, so the bar stays on one row), so each link carries its own accessible name.
 const packageLinks = [
@@ -68,6 +69,14 @@ const packageLinks = [
     title: "VS Code extension on Open VSX",
     ariaLabel: "SecureFlow VS Code extension on Open VSX (opens in a new tab)",
     icon: Code,
+    compact: true,
+  },
+  {
+    href: "https://plugins.jetbrains.com/plugin/37532-secureflow",
+    label: "JetBrains",
+    title: "JetBrains plugin on the JetBrains Marketplace",
+    ariaLabel: "SecureFlow JetBrains plugin on the JetBrains Marketplace (opens in a new tab)",
+    icon: Puzzle,
     compact: true,
   },
   {

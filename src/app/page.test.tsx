@@ -136,7 +136,7 @@ describe("LandingPage Component (#632)", () => {
     }
   });
 
-  it("links Homebrew, the VS Code extension and the extensions releases page from the navbar (#2948)", async () => {
+  it("links Homebrew, the VS Code extension, the JetBrains plugin and the extensions releases page from the navbar (#2948, #3038)", async () => {
     vi.spyOn(landingStatsModule, "getLandingStats").mockResolvedValue({
       prsCount: 10,
       secretsCount: 2,
@@ -159,6 +159,11 @@ describe("LandingPage Component (#632)", () => {
         name: /vs code extension on open vsx/i,
         href: "https://open-vsx.org/extension/gauravkarakoti/secureflow-vscode",
         label: "VS Code",
+      },
+      {
+        name: /jetbrains plugin on the jetbrains marketplace/i,
+        href: "https://plugins.jetbrains.com/plugin/37532-secureflow",
+        label: "JetBrains",
       },
       {
         name: /extensions and releases on github/i,
