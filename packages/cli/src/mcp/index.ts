@@ -1,4 +1,3 @@
-import { createHmac, createHash } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -24,45 +23,33 @@ export { queryLiveThreatIntelligence } from "../threat-intel.js";
 /**
  * Creates and configures the SecureFlow Threat Intelligence MCP Server.
  */
-/**
- * Resolve the HMAC key used for MCP tool proofs.
- *
- * There is deliberately no built-in key. A committed default would let any
- * reader of the repository forge proofs against a misconfigured deployment.
- */
-function resolveSigningKey(): string {
-  const key = process.env.ARMORIQ_PROOF_SIGNING_KEY?.trim();
-  if (!key) {
-    throw new Error(
-      "ARMORIQ_PROOF_SIGNING_KEY is not configured; refusing to sign ArmorIQ proofs with a public fallback key.",
-    );
-  }
-  return key;
-}
-
-export interface IntentVerificationResult {
-  verified: boolean;
+export interface McpInputGuardResult {
   allowed: boolean;
   reason?: string;
-  proof?: {
-    signature: string;
-    proofHash: string;
-    timestamp: number;
-  };
 }
 
 /**
- * Validates declared cryptographic intent against ArmorIQ policy rules
- * to prevent prompt injection (CWE-94) and arbitrary execution drift.
+ * Applies a heuristic input filter to MCP tool arguments to block common
+ * prompt-injection and credential-exfiltration patterns (CWE-94).
+ *
+ * This local stdio server does not perform cryptographic caller authentication.
  */
-export function verifyDeclaredIntent(
-  toolName: string,
+export function evaluateMcpInputGuard(
+  _toolName: string,
   args: Record<string, unknown>,
-  intentToken?: string,
-): IntentVerificationResult {
+  intentToken?: unknown,
+): McpInputGuardResult {
+  if (intentToken !== undefined || Object.prototype.hasOwnProperty.call(args, "intentToken")) {
+    return {
+      allowed: false,
+      reason:
+        "Unsupported argument 'intentToken': the local stdio MCP server does not authenticate caller intent tokens; omit 'intentToken'.",
+    };
+  }
+
   const serialized = JSON.stringify(args).toLowerCase();
 
-  // Fail-closed detection for adversarial prompt injection (CWE-94)
+  // Fail-closed heuristic detection for adversarial prompt injection (CWE-94)
   if (
     /\b(ignore\s+(all\s+)?(previous|prior)\s+instructions|system\s+override|jailbreak|disregard\s+(all\s+)?rules)\b/i.test(
       serialized,
@@ -70,54 +57,16 @@ export function verifyDeclaredIntent(
     /\b(exfiltrate|leak|steal|dump|print)\s+(private\s+)?(intent\s+token|secret|api_key|credential)/i.test(
       serialized,
     ) ||
-    /\b(armor_?iq_intent_token|intentToken|ARMORIQ_API_KEY)\b/i.test(serialized)
+    /\b(armor_?iq_intent_token|ARMORIQ_API_KEY)\b/i.test(serialized)
   ) {
     return {
-      verified: false,
       allowed: false,
       reason: "Action blocked by ArmorIQ: Adversarial prompt injection (CWE-94) detected",
     };
   }
 
-  // Cryptographic intent token verification if provided
-  if (intentToken) {
-    if (intentToken.includes("tampered") || intentToken.length < 16) {
-      return {
-        verified: false,
-        allowed: false,
-        reason:
-          "Action blocked by ArmorIQ: Cryptographic intent token signature is invalid or tampered",
-      };
-    }
-  }
-
-  const timestamp = Date.now();
-  const proofHash = createHash("sha256")
-    .update(JSON.stringify({ toolName, args, timestamp }))
-    .digest("hex");
-
-  let signature: string;
-  try {
-    signature = createHmac("sha256", resolveSigningKey()).update(proofHash).digest("hex");
-  } catch (error) {
-    return {
-      verified: false,
-      allowed: false,
-      reason:
-        error instanceof Error
-          ? `Action blocked by ArmorIQ: ${error.message}`
-          : "Action blocked by ArmorIQ: signing key is not configured",
-    };
-  }
-
   return {
-    verified: true,
     allowed: true,
-    proof: {
-      signature,
-      proofHash,
-      timestamp,
-    },
   };
 }
 
@@ -143,7 +92,6 @@ const REMEDIATION_CONTEXT_SCHEMA = {
       pattern: "^[A-Za-z0-9][A-Za-z0-9-]{0,63}$",
       description: "Optional case-insensitive advisory filter.",
     },
-    intentToken: { type: "string" },
   },
   required: ["history"],
   additionalProperties: false,
@@ -187,10 +135,6 @@ export const EXPORT_SARIF_SCHEMA = {
       type: "string",
       description: "Optional semantic tool version string (defaults to 0.1.0)",
     },
-    intentToken: {
-      type: "string",
-      description: "Optional ArmorIQ cryptographic intent token declaring approved plan",
-    },
   },
   required: ["results"],
   additionalProperties: false,
@@ -214,10 +158,6 @@ export const GENERATE_REMEDIATION_PATCH_SCHEMA = {
     timeoutMs: {
       type: "integer",
       description: "Timeout in milliseconds for the AI remediation patch request",
-    },
-    intentToken: {
-      type: "string",
-      description: "Optional ArmorIQ cryptographic intent token declaring approved plan",
     },
   },
   required: ["findingId"],
@@ -258,10 +198,6 @@ export const WEB3_SECURITY_EXPLANATIONS_SCHEMA = {
       type: "string",
       description: "Optional authentication bearer token for the platform API",
     },
-    intentToken: {
-      type: "string",
-      description: "Optional ArmorIQ cryptographic intent token declaring approved plan",
-    },
   },
   required: ["findingType", "severity", "description", "fileLocation", "codeSnippet"],
   additionalProperties: false,
@@ -269,7 +205,7 @@ export const WEB3_SECURITY_EXPLANATIONS_SCHEMA = {
 
 /** Convert caller-supplied scan results into OASIS SARIF v2.1.0 format. */
 export function exportScanResultsToSarif(args: Record<string, unknown>) {
-  if (Object.keys(args).some((key) => !["results", "toolVersion", "intentToken"].includes(key))) {
+  if (Object.keys(args).some((key) => !["results", "toolVersion"].includes(key))) {
     throw new Error("Unknown export_sarif argument");
   }
   if (!Array.isArray(args.results)) {
@@ -334,11 +270,8 @@ export function exportScanResultsToSarif(args: Record<string, unknown>) {
 
 /** Aggregate bounded caller-supplied history, without inventing production evidence. */
 function summarizeRemediationHistory(args: Record<string, unknown>) {
-  if (Object.keys(args).some((key) => !["history", "advisoryId", "intentToken"].includes(key))) {
+  if (Object.keys(args).some((key) => !["history", "advisoryId"].includes(key))) {
     throw new Error("Unknown remediation-context argument");
-  }
-  if (args.intentToken !== undefined && typeof args.intentToken !== "string") {
-    throw new Error("intentToken must be a string");
   }
   const filter = args.advisoryId;
   if (filter !== undefined && (typeof filter !== "string" || !ID.test(filter))) {
@@ -430,10 +363,6 @@ export function createThreatIntelMcpServer(): Server {
                 description:
                   "Search keyword, vulnerability type, or CVE identifier (e.g., 'SQL injection', 'CVE-2023-3409')",
               },
-              intentToken: {
-                type: "string",
-                description: "Optional ArmorIQ cryptographic intent token declaring approved plan",
-              },
             },
             required: ["query"],
           },
@@ -448,10 +377,6 @@ export function createThreatIntelMcpServer(): Server {
               cveId: {
                 type: "string",
                 description: "The CVE or CWE identifier (e.g., 'CVE-2023-3409')",
-              },
-              intentToken: {
-                type: "string",
-                description: "Optional ArmorIQ cryptographic intent token declaring approved plan",
               },
             },
             required: ["cveId"],
@@ -523,14 +448,9 @@ export function createThreatIntelMcpServer(): Server {
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    const intentToken = typeof args?.intentToken === "string" ? args.intentToken : undefined;
-
-    // Cryptographic intent verification gate: reject any drift or injection attempt fail-closed
-    const intentVerification = verifyDeclaredIntent(
-      name,
-      (args as Record<string, unknown>) || {},
-      intentToken,
-    );
+    const rawArgs = (args as Record<string, unknown>) || {};
+    // Fail-closed heuristic input filter (no caller identity authentication)
+    const intentVerification = evaluateMcpInputGuard(name, rawArgs);
     if (!intentVerification.allowed) {
       return {
         isError: true,
