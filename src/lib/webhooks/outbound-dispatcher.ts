@@ -22,6 +22,12 @@ import {
 } from "./outbound-types";
 import { getCircuitBreaker, type CircuitBreakerOptions } from "./circuit-breaker";
 import { enqueueToDlq } from "./dlq";
+import {
+  classifyOutboundDeliveryOutcome,
+  verifyOutboundWebhookSignature,
+  type OutboundDeliveryClassificationInput,
+  type OutboundDeliveryClassificationResult,
+} from "./outbound-backoff-verifier";
 
 export {
   type OutboundEventType,
@@ -466,4 +472,24 @@ export async function dispatchOutboundWebhooksForUser(
       attempts: 1,
     };
   });
+}
+
+/**
+ * Classifies an outbound webhook failure for retry backoff vs. permanent DLQ.
+ */
+export function planOutboundRetryOrDlq(
+  input: OutboundDeliveryClassificationInput,
+): OutboundDeliveryClassificationResult {
+  return classifyOutboundDeliveryOutcome(input);
+}
+
+/**
+ * Constant-time round-trip verifier for `X-SecureFlow-Signature` headers.
+ */
+export function verifyDeliveredWebhookSignature(input: {
+  rawBody: string;
+  signatureHeader: string | null | undefined;
+  secret: string;
+}): boolean {
+  return verifyOutboundWebhookSignature(input);
 }
