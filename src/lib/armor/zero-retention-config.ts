@@ -16,6 +16,10 @@ export interface LLMProviderSecurityConfig {
   enableRegexRedaction: boolean;
   isolateContextHunks: boolean;
 }
+import {
+  validateZeroRetentionPolicyConsistency,
+  type ZeroRetentionPolicyValidationResult,
+} from "../validation/config-consistency-guard";
 
 export const DEFAULT_ENTERPRISE_SECURITY_CONFIG: LLMProviderSecurityConfig = {
   provider: "groq-enterprise",
@@ -123,4 +127,23 @@ export class EgressSecurityAuditor {
   static clearAuditLogs() {
     this.auditLogs = [];
   }
+}
+
+/**
+ * Validates enterprise LLM provider configuration against zero-retention
+ * consistency rules (blocking snippet persistence or raw prompt logging).
+ */
+export function validateEnterpriseRetentionPolicy(
+  config: LLMProviderSecurityConfig & {
+    enableSnippetPersistence?: boolean;
+    enableRawPromptLogging?: boolean;
+  },
+): ZeroRetentionPolicyValidationResult {
+  return validateZeroRetentionPolicyConsistency({
+    zeroDataRetention: config.zeroDataRetention,
+    enableSnippetPersistence: config.enableSnippetPersistence,
+    enableRawPromptLogging: config.enableRawPromptLogging,
+    provider: config.provider,
+    endpointUrl: config.endpointUrl,
+  });
 }
