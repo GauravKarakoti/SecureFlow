@@ -8,6 +8,10 @@
  */
 
 export type SecurityGrade = "A" | "B" | "C" | "D" | "F" | "N/A";
+import {
+  analyzeGradeTrendAndRegressions,
+  type GradeRegressionAnalysis,
+} from "./grade-regression-alerter";
 
 export interface GradeFindingInput {
   severity: string;
@@ -234,4 +238,20 @@ export function calculateSecurityGrade(input: SecurityGradeInput): SecurityGrade
     bySeverity,
     byAge,
   };
+}
+
+/**
+ * Maps weekly numerical scores to letter grades and evaluates posture
+ * trajectory and grade-drop regression alerts.
+ */
+export function evaluateRepositoryGradeTrajectory(
+  weeklyPoints: ReadonlyArray<{ weekLabel: string; score: number | null }>,
+  options?: { steepDropPoints?: number; minVelocityThreshold?: number },
+): GradeRegressionAnalysis {
+  const samples = weeklyPoints.map((pt) => ({
+    weekLabel: pt.weekLabel,
+    score: pt.score,
+    grade: scoreToSecurityGrade(pt.score).grade,
+  }));
+  return analyzeGradeTrendAndRegressions(samples, options);
 }
