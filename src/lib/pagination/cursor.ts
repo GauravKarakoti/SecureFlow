@@ -1,6 +1,11 @@
 /**
  * Opaque cursor pagination utilities for stable keyset-ordered queries (#2371).
  */
+import {
+  signPaginationCursor,
+  verifyPaginationCursor,
+  type CursorVerificationResult,
+} from "../api/cursor-hmac-guard";
 
 export interface DecodedCursor {
   createdAt: Date;
@@ -47,6 +52,28 @@ export function decodeCursor(cursorStr?: string | null): DecodedCursor | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Encodes and signs a keyset pagination cursor with HMAC-SHA256.
+ */
+export function encodeSignedCursor(
+  item: { createdAt?: Date | string; timestamp?: Date | string; id: string },
+  secret: string,
+  options?: { ttlMs?: number; nowMs?: number },
+): string {
+  return signPaginationCursor(item, secret, options);
+}
+
+/**
+ * Verifies an HMAC-SHA256 signed pagination cursor in constant time.
+ */
+export function decodeSignedCursor(
+  cursorStr: string | null | undefined,
+  secret: string,
+  options?: { nowMs?: number },
+): CursorVerificationResult {
+  return verifyPaginationCursor(cursorStr, secret, options);
 }
 
 /**
