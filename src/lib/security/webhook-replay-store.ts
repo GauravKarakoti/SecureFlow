@@ -1,4 +1,8 @@
 import crypto from "node:crypto";
+import {
+  evaluateReplayBucketHealth,
+  type ReplayBucketHealthReport,
+} from "./rotation-replay-guard";
 
 /**
  * Bounded TTL Nonce & Delivery-ID Anti-Replay Store (#2188).
@@ -129,4 +133,17 @@ export function consumeWebhookNonce(
   store: WebhookReplayStore = defaultWebhookReplayStore,
 ): NonceConsumeResult {
   return store.consume(nonceKey, ttlSeconds, now);
+}
+
+/**
+ * Reports anti-replay nonce store utilization and saturation pressure.
+ */
+export function getReplayStoreHealth(
+  store: WebhookReplayStore = defaultWebhookReplayStore,
+  maxEntries: number = DEFAULT_REPLAY_STORE_MAX_ENTRIES,
+): ReplayBucketHealthReport {
+  return evaluateReplayBucketHealth({
+    activeEntries: store.size,
+    maxEntries,
+  });
 }
