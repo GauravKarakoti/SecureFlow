@@ -24,6 +24,11 @@ import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 import {
+  evaluateTriageApprovalQuorum,
+  type TriageApprovalQuorumInput,
+  type TriageApprovalQuorumResult,
+} from "./filter-quorum-guard";
+import {
   cancelPendingDismissalRequests,
   createOrUpdatePendingDismissalRequest,
   getDismissalApprovalPolicy,
@@ -651,4 +656,14 @@ export async function setFindingStatuses(
       : {}),
     ...(warning ? { warning } : {}),
   };
+}
+
+/**
+ * Validates two-person quorum and approver role eligibility for sensitive
+ * CRITICAL/HIGH triage dismissals.
+ */
+export async function checkBulkTriageQuorum(
+  input: TriageApprovalQuorumInput,
+): Promise<TriageApprovalQuorumResult> {
+  return evaluateTriageApprovalQuorum(input);
 }

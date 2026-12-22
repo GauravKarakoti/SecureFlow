@@ -3,6 +3,7 @@
 import prisma from "@/lib/prisma";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import { normalizeBoundedSavedViewFilters } from "./filter-quorum-guard";
 
 export interface SavedViewFilters {
   severity?: string[];
@@ -46,56 +47,7 @@ async function requireUser(): Promise<string> {
 export async function sanitizeViewFilters(
   filters: Record<string, unknown> = {},
 ): Promise<SavedViewFilters> {
-  const sanitized: SavedViewFilters = {};
-
-  if (Array.isArray(filters.severity)) {
-    sanitized.severity = filters.severity.filter(
-      (s): s is string => typeof s === "string" && s.trim() !== "",
-    );
-  }
-  if (Array.isArray(filters.confidence)) {
-    sanitized.confidence = filters.confidence.filter(
-      (c): c is string => typeof c === "string" && c.trim() !== "",
-    );
-  }
-  if (Array.isArray(filters.type)) {
-    sanitized.type = filters.type.filter(
-      (t): t is string => typeof t === "string" && t.trim() !== "",
-    );
-  }
-  if (Array.isArray(filters.status)) {
-    sanitized.status = filters.status.filter(
-      (st): st is string => typeof st === "string" && st.trim() !== "",
-    );
-  }
-  if (Array.isArray(filters.category)) {
-    sanitized.category = filters.category.filter(
-      (c): c is string => typeof c === "string" && c.trim() !== "",
-    );
-  }
-  if (typeof filters.repositoryId === "string" && filters.repositoryId.trim()) {
-    sanitized.repositoryId = filters.repositoryId.trim();
-  }
-  if (typeof filters.search === "string" && filters.search.trim()) {
-    sanitized.search = filters.search.trim().slice(0, 200);
-  }
-  if (typeof filters.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(filters.from.trim())) {
-    sanitized.from = filters.from.trim();
-  }
-  if (typeof filters.to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(filters.to.trim())) {
-    sanitized.to = filters.to.trim();
-  }
-  if (typeof filters.sort === "string" && filters.sort.trim()) {
-    sanitized.sort = filters.sort.trim();
-  }
-  if (typeof filters.expiring === "string" && filters.expiring.trim()) {
-    sanitized.expiring = filters.expiring.trim();
-  }
-  if (typeof filters.assignee === "string" && filters.assignee.trim()) {
-    sanitized.assignee = filters.assignee.trim();
-  }
-
-  return sanitized;
+  return normalizeBoundedSavedViewFilters(filters);
 }
 
 /**
