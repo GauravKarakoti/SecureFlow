@@ -12,6 +12,11 @@ import {
   type DigestFindingInput,
   type PrioritizeDigestResult,
 } from "./digest-prioritizer";
+import {
+  deduplicateAcrossBranchesAndPlanDigest,
+  type DigestBranchFinding,
+  type QuietDayDigestPlan,
+} from "./quiet-day-planner";
 
 export interface GenerateDigestOptions {
   now?: Date;
@@ -382,4 +387,15 @@ export function buildPrioritizedDigestHighlights(
   maxItems = 10,
 ): PrioritizeDigestResult {
   return prioritizeDigestFindings(findings, { maxItems });
+}
+
+/**
+ * Deduplicates findings across branches and determines whether a scheduled
+ * digest should be dispatched or suppressed on zero-delta quiet days.
+ */
+export function planDigestDispatch(
+  findings: readonly DigestBranchFinding[],
+  options?: { maxItems?: number; includeZeroDelta?: boolean },
+): QuietDayDigestPlan {
+  return deduplicateAcrossBranchesAndPlanDigest(findings, options);
 }
