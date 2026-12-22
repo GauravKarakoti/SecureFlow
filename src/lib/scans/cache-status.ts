@@ -5,6 +5,11 @@ export interface ScanCacheStatsSummary {
   cachedFiles?: number;
   scannedFiles?: number;
 }
+import {
+  evaluateScanCacheInvalidation,
+  type ScanCacheInvalidationDecision,
+  type ScanCacheInvalidationInput,
+} from "./cache-invalidation-matrix";
 
 export type ScanCacheStatusLabel = "reused from cache" | "partial hunk cache hit" | "fresh scan";
 
@@ -125,4 +130,14 @@ export function extractScanCacheStatus(
           : null);
 
   return { reusedFromCache, cacheStatus, cacheStats };
+}
+
+/**
+ * Evaluates scan cache validity across rule catalog, config hashes, lockfile
+ * diffs, and cache TTL.
+ */
+export function evaluateCacheValidity(
+  input: ScanCacheInvalidationInput,
+): ScanCacheInvalidationDecision {
+  return evaluateScanCacheInvalidation(input);
 }
