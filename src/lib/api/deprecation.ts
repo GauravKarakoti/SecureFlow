@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { buildStandardDeprecationHeaders } from "./cursor-hmac-guard";
+
 export interface DeprecationOptions {
   /**
    * When deprecation began (date or boolean true).
@@ -137,6 +139,13 @@ export function withDeprecation<Handler extends (...args: any[]) => Promise<Resp
 ): Handler {
   const wrapped = async (...args: Parameters<Handler>): Promise<Response> => {
     const response = await handler(...args);
+    const std = buildStandardDeprecationHeaders({
+      sunset: options.sunset,
+      deprecationDate: options.deprecatedAt ?? true,
+    });
+    if (std.Deprecation && !response.headers.get("Deprecation")) {
+      response.headers.set("Deprecation", std.Deprecation);
+    }
     addDeprecationHeaders(response, options);
     return response;
   };
