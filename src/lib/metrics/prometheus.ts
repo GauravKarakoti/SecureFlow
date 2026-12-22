@@ -1,4 +1,8 @@
 import type { DetailedLandingMetrics } from "./landing-stats";
+import {
+  defaultMetricCardinalityLimiter,
+  type MetricCardinalityLimiter,
+} from "./cardinality-drain-guard";
 
 export const PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
 
@@ -79,4 +83,19 @@ export function formatPrometheusMetrics(metrics: DetailedLandingMetrics): string
   }
 
   return lines.join("\n");
+}
+
+/**
+ * Formats a labeled Prometheus sample using a bounded cardinality limiter so
+ * unexpected label values fall back to `__overflow__`.
+ */
+export function formatBoundedLabeledMetric(
+  metricName: string,
+  labels: Record<string, string>,
+  value: number,
+  limiter: MetricCardinalityLimiter = defaultMetricCardinalityLimiter,
+): string {
+  const resolved = limiter.resolveLabels(metricName, labels);
+  const labelString = limiter.formatLabelSet(resolved.labels);
+  return `${metricName}${labelString} ${value}`;
 }
