@@ -1,5 +1,24 @@
 # secureflow-cli
 
+## 4.3.0
+
+### Minor Changes
+
+- 16c2e03: feat(actions): add saved-view filter sanitizer and bulk triage two-person approval quorum guard
+- d3c4eca: feat(api): add HMAC-SHA256 pagination cursor tamper guard and RFC 8594 deprecation header helper
+- fc70235: feat(config): add zero-retention policy consistency validator and OpenAPI route-coverage drift guard
+- 5eff6a8: feat(digest): add cross-branch digest deduplicator and quiet-day suppression planner
+- 7a14754: feat(observability): add Prometheus label cardinality-cap guard and graceful shutdown drain-readiness probe
+- 2f91fab: feat(repositories): add repository security-grade regression alerter and weekly trend-velocity analyzer
+- cb9b347: feat(rules): add deterministic rule-execution budget tracker and disable-override conflict auditor
+- 8afe2db: feat(scans): add incremental scan-cache invalidation matrix and cross-scan delta classifier
+- d0198b3: feat(security): add multi-provider webhook key-rotation grace window and replay-nonce bucket saturation monitor
+- c292da5: feat(webhooks): add outbound webhook dead-letter backoff planner and round-trip signature verifier
+
+### Patch Changes
+
+- 37d30fa: Clarify the local stdio MCP server input-filtering contract: remove unused HMAC proof generation and the `ARMORIQ_PROOF_SIGNING_KEY` requirement, remove unsupported `intentToken` fields from tool schemas, and explicitly reject `intentToken` arguments with an actionable error.
+
 ## 4.2.0
 
 ### Minor Changes
