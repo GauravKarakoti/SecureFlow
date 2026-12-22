@@ -13,6 +13,12 @@
  */
 
 import {
+  verifyWithRotationWindow,
+  type RotatingWebhookSecret,
+  type RotationVerificationResult,
+} from "./rotation-replay-guard";
+
+import {
   createHmac,
   createSign,
   createVerify,
@@ -904,3 +910,16 @@ export class ProviderVerifierRegistry {
 
 /** Global default provider and verifier registry instance */
 export const defaultProviderRegistry = new ProviderVerifierRegistry();
+
+/**
+ * Verifies a webhook signature against an active primary secret and bounded
+ * secondary rotation secrets, rejecting expired legacy keys.
+ */
+export function verifyWithSecretRotationWindow(input: {
+  verifySecret: (secret: string) => boolean;
+  primarySecret: RotatingWebhookSecret;
+  secondarySecrets?: readonly RotatingWebhookSecret[];
+  nowMs?: number;
+}): RotationVerificationResult {
+  return verifyWithRotationWindow(input);
+}
