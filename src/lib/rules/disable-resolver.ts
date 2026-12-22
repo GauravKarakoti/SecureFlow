@@ -1,3 +1,8 @@
+import {
+  auditRuleDisableConflicts,
+  type RuleOverrideAuditResult,
+} from "./budget-override-auditor";
+
 /**
  * Shared Deterministic Rule Disable Resolver (#2915)
  *
@@ -938,4 +943,16 @@ export function formatRuleConfigWarningsNotice(
     `⚠️ ${warnings.length} unknown rule configuration key(s) or ID(s) detected:`,
     ...warnings.map((w) => `- ${w.message}`),
   ].join("\n");
+}
+
+/**
+ * Audits configured enabled/disabled rule overrides for contradictory flags
+ * and unknown rule IDs.
+ */
+export function auditRuleConfigOverrides(input: {
+  enabledRuleIds?: readonly string[];
+  disabledRuleIds?: readonly string[];
+  knownRuleIds?: ReadonlySet<string> | readonly string[];
+}): RuleOverrideAuditResult {
+  return auditRuleDisableConflicts(input);
 }

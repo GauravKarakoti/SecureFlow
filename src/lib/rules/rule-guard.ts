@@ -1,6 +1,10 @@
 import { Worker } from "node:worker_threads";
 import { logger } from "@/lib/logger";
 import { analyzeRegexForRedos } from "./redos-rules";
+import {
+  evaluateRuleExecutionBudget,
+  type RuleExecutionBudgetReport,
+} from "./budget-override-auditor";
 
 export const DEFAULT_RULE_TIMEOUT_MS = 2_000;
 export const DEFAULT_REGEX_WORKER_TIMEOUT_MS = 100;
@@ -22,6 +26,7 @@ export interface GuardedRuleSuiteResult<T> {
   findings: T[];
   skippedRules: GuardedRuleSkipReport[];
   timings: Record<string, number>;
+  budgetTelemetry?: RuleExecutionBudgetReport;
 }
 
 export interface GuardedRegexResult {
@@ -272,5 +277,12 @@ export async function runDeterministicRulesWithGuard<T>(
     findings.push(...outcome.findings);
   }
 
-  return { findings, skippedRules, timings };
+  return {
+    findings,
+    skippedRules,
+    timings,
+    budgetTelemetry: evaluateRuleExecutionBudget(timings, {
+      hardRuleMs: budgetMs,
+    }),
+  };
 }
