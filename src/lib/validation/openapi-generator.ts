@@ -13,6 +13,10 @@ import {
   policyEffectivenessQuerySchema,
   scansCompareQuerySchema,
 } from "./schemas";
+import {
+  auditOpenApiRouteCoverage,
+  type OpenApiRouteCoverageResult,
+} from "./config-consistency-guard";
 
 export interface JsonSchemaObject {
   type?: string;
@@ -195,4 +199,17 @@ export function detectOpenApiSchemaDrift(
   }
 
   return issues;
+}
+
+/**
+ * Verifies that all registered API routes appear in the generated OpenAPI spec paths.
+ */
+export function checkOpenApiRouteCoverage(
+  registeredRoutes: readonly string[],
+): OpenApiRouteCoverageResult {
+  const spec = buildGeneratedOpenApiSpec();
+  return auditOpenApiRouteCoverage({
+    registeredRoutes,
+    documentedPaths: spec.paths,
+  });
 }
