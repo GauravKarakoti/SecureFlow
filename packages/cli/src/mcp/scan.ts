@@ -46,7 +46,6 @@ export const SCAN_CONTENT_SCHEMA = {
     minEntropy: { type: "number", minimum: 0, maximum: 8, default: 2.8 },
     minTokenLength: { type: "integer", minimum: 8, maximum: 256, default: 16 },
     format: { type: "string", enum: [...FORMATS], default: "json" },
-    intentToken: { type: "string" },
     threatIntelSource: {
       type: "string",
       enum: ["live", "cache", "stale-fallback"],
@@ -65,7 +64,6 @@ export interface ScanContentOptions {
   minEntropy?: number;
   minTokenLength?: number;
   format?: OutputFormat;
-  intentToken?: string;
   threatIntelSource?: ThreatIntelResolutionSource;
 }
 
@@ -75,9 +73,6 @@ export interface ScanContentOptions {
 export function scanSuppliedContent(args: Record<string, unknown>) {
   if (Object.keys(args).some((key) => !Object.hasOwn(SCAN_CONTENT_SCHEMA.properties, key))) {
     throw new Error("Unknown scan-content argument");
-  }
-  if (args.intentToken !== undefined && typeof args.intentToken !== "string") {
-    throw new Error("intentToken must be a string");
   }
 
   const workspaceRoot =

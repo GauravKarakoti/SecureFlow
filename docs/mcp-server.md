@@ -375,25 +375,23 @@ npm run cli:build
 npm run cli:test
 ```
 
-## ArmorIQ Cryptographic Intent Verification
+## ArmorIQ Input Filtering (Local stdio Trust Boundary)
 
-All MCP tool invocations are gated by the `verifyDeclaredIntent` boundary filter before execution to prevent prompt injection and unauthorized actions:
+The MCP server runs exclusively over local `stdio` under the launching user's privileges. It does **not** perform cryptographic caller identity authentication and does **not** accept `intentToken` arguments.
 
-1. **Adversarial Prompt Injection Defense (CWE-94)**:
-   - Evaluates arguments against known adversarial patterns, such as system overrides, jailbreak phrases (`"ignore previous instructions"`, `"system override"`), and attempts to exfiltrate private tokens or credentials (`"exfiltrate secret"`, `"leak intent token"`, `ARMORIQ_API_KEY`).
-   - If detected, execution halts **fail-closed** and returns an error:
-     ```json
-     {
-       "error": "Action blocked by ArmorIQ: Adversarial prompt injection (CWE-94) detected",
-       "code": "ARMORIQ_INTENT_VERIFICATION_FAILED",
-       "enforcement": "FAIL_CLOSED"
-     }
-     ```
+All MCP tool invocations pass through `evaluateMcpInputGuard()`, which applies a fail-closed heuristic regex input filter before execution:
 
-2. **Intent checks and proof signing**:
-   - The existing gate checks argument text with regular expressions, and its token helper checks length/tampering markers. These checks are not cryptographic verification of caller identity or a comprehensive prompt-injection defense.
-   - The current argument filter also matches the literal `intentToken` key. Supplying that optional field in an MCP call therefore fails closed; omit it for ordinary local calls. This extension preserves the existing gate.
-   - The helper computes an HMAC-SHA256 proof using `ARMORIQ_PROOF_SIGNING_KEY`; the MCP handler does not expose that internal proof in tool responses. Missing signing configuration fails closed.
+1. **Adversarial Prompt Injection Filter (CWE-94)**:
+   - Evaluates serialized arguments against known adversarial patterns (e.g., `"ignore previous instructions"`, `"system override"`, `"exfiltrate secret"`, `ARMORIQ_API_KEY`).
+   - If matched, execution halts fail-closed with `code: "ARMORIQ_INTENT_VERIFICATION_FAILED"`.
+
+2. **Unsupported `intentToken` Argument**:
+   - The MCP tool schemas do not expose `intentToken`.
+   - Passing `intentToken` in a tool call fails closed with an explicit error directing the caller to omit it.
+   - Separate signed-intent verification lives under `src/lib/armor/intent-signing.ts` for non-MCP workflows and is not used by this stdio server.
+
+3. **Signing Key Not Required for MCP**:
+   - Because the MCP server does not authenticate caller tokens or emit execution proofs, `ARMORIQ_PROOF_SIGNING_KEY` is not required to run `secureflow mcp`.
 
 ---
 

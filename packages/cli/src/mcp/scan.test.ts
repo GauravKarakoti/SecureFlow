@@ -29,9 +29,9 @@ describe("scanSuppliedContent argument validation", () => {
     );
   });
 
-  it("requires intentToken to be a string when present", () => {
-    expect(() => scanSuppliedContent({ content: "const a = 1;", intentToken: 123 })).toThrow(
-      "intentToken must be a string",
+  it("rejects intentToken as an unknown argument", () => {
+    expect(() => scanSuppliedContent({ content: "const a = 1;", intentToken: "abc" })).toThrow(
+      "Unknown scan-content argument",
     );
   });
 

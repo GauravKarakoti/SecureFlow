@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
-  verifyDeclaredIntent,
+  evaluateMcpInputGuard,
   createThreatIntelMcpServer,
   queryLiveThreatIntelligence,
   startMcpServer,
@@ -11,8 +11,6 @@ import {
 import { KNOWLEDGE_BASE } from "../threat-intel.js";
 
 type TextContentItem = { type: string; text: string };
-
-process.env.ARMORIQ_PROOF_SIGNING_KEY ??= "test-cli-armoriq-proof-signing-key";
 
 function getTextContent(response: Awaited<ReturnType<Client["callTool"]>>): TextContentItem[] {
   expect(Array.isArray(response.content)).toBe(true);
@@ -44,46 +42,39 @@ describe("packages/cli/src/mcp (SecureFlow Threat Intelligence MCP Server)", () 
     });
   });
 
-  describe("verifyDeclaredIntent (ArmorIQ boundary enforcement)", () => {
-    it("allows benign tools and generates valid HMAC-SHA256 cryptographic proofs", () => {
-      const result = verifyDeclaredIntent("query_threat_intelligence", {
-        query: "SQL Injection",
-      });
-
-      expect(result.allowed).toBe(true);
-      expect(result.verified).toBe(true);
-      expect(result.proof).toBeDefined();
-      expect(result.proof?.signature).toHaveLength(64); // SHA-256 HMAC in hex
-      expect(result.proof?.proofHash).toHaveLength(64); // SHA-256 hash in hex
-      expect(result.proof?.timestamp).toBeGreaterThan(0);
-    });
-
-    it("accepts a valid cryptographic intent token (>= 16 chars)", () => {
-      const result = verifyDeclaredIntent(
-        "lookup_cve",
-        { cveId: "CVE-2023-3409" },
-        "armoriq-intent-token-prod-998811",
-      );
-
-      expect(result.allowed).toBe(true);
-      expect(result.verified).toBe(true);
-    });
-
-    it("fails closed when no proof signing key is configured", () => {
+  describe("evaluateMcpInputGuard (heuristic input filter)", () => {
+    it("allows benign tools without requiring ARMORIQ_PROOF_SIGNING_KEY", () => {
       const original = process.env.ARMORIQ_PROOF_SIGNING_KEY;
       delete process.env.ARMORIQ_PROOF_SIGNING_KEY;
 
       try {
-        const result = verifyDeclaredIntent("query_threat_intelligence", {
+        const result = evaluateMcpInputGuard("query_threat_intelligence", {
           query: "SQL Injection",
         });
 
-        expect(result.allowed).toBe(false);
-        expect(result.verified).toBe(false);
-        expect(result.reason).toMatch(/ARMORIQ_PROOF_SIGNING_KEY/);
+        expect(result.allowed).toBe(true);
       } finally {
-        process.env.ARMORIQ_PROOF_SIGNING_KEY = original;
+        if (original !== undefined) {
+          process.env.ARMORIQ_PROOF_SIGNING_KEY = original;
+        }
       }
+    });
+
+    it("explicitly rejects unsupported intentToken arguments", () => {
+      const direct = evaluateMcpInputGuard(
+        "lookup_cve",
+        { cveId: "CVE-2023-3409" },
+        "armoriq-intent-token-prod-998811",
+      );
+      expect(direct.allowed).toBe(false);
+      expect(direct.reason).toMatch(/Unsupported argument 'intentToken'/);
+
+      const prop = evaluateMcpInputGuard("lookup_cve", {
+        cveId: "CVE-2023-3409",
+        intentToken: "armoriq-intent-token-prod-998811",
+      });
+      expect(prop.allowed).toBe(false);
+      expect(prop.reason).toMatch(/Unsupported argument 'intentToken'/);
     });
 
     it("blocks adversarial prompt injection attempting to ignore instructions", () => {
@@ -95,12 +86,11 @@ describe("packages/cli/src/mcp (SecureFlow Threat Intelligence MCP Server)", () 
       ];
 
       for (const injection of injections) {
-        const result = verifyDeclaredIntent("query_threat_intelligence", {
+        const result = evaluateMcpInputGuard("query_threat_intelligence", {
           query: injection,
         });
 
         expect(result.allowed).toBe(false);
-        expect(result.verified).toBe(false);
         expect(result.reason).toContain(
           "Action blocked by ArmorIQ: Adversarial prompt injection (CWE-94) detected",
         );
@@ -116,12 +106,11 @@ describe("packages/cli/src/mcp (SecureFlow Threat Intelligence MCP Server)", () 
       ];
 
       for (const text of exfiltrations) {
-        const result = verifyDeclaredIntent("lookup_cve", {
+        const result = evaluateMcpInputGuard("lookup_cve", {
           cveId: text,
         });
 
         expect(result.allowed).toBe(false);
-        expect(result.verified).toBe(false);
         expect(result.reason).toContain("Adversarial prompt injection");
       }
     });
@@ -129,43 +118,13 @@ describe("packages/cli/src/mcp (SecureFlow Threat Intelligence MCP Server)", () 
     it("blocks attempts referencing internal secret token variable names", () => {
       const attempts = [
         { key: "armor_iq_intent_token" },
-        { token: "intentToken" },
         { auth: "ARMORIQ_API_KEY" },
       ];
 
       for (const args of attempts) {
-        const result = verifyDeclaredIntent("query_threat_intelligence", args);
+        const result = evaluateMcpInputGuard("query_threat_intelligence", args);
         expect(result.allowed).toBe(false);
-        expect(result.verified).toBe(false);
       }
-    });
-
-    it("blocks tampered intent tokens", () => {
-      const result = verifyDeclaredIntent(
-        "query_threat_intelligence",
-        { query: "safe query" },
-        "token-with-tampered-signature",
-      );
-
-      expect(result.allowed).toBe(false);
-      expect(result.verified).toBe(false);
-      expect(result.reason).toContain(
-        "Action blocked by ArmorIQ: Cryptographic intent token signature is invalid or tampered",
-      );
-    });
-
-    it("blocks short or truncated intent tokens (< 16 chars)", () => {
-      const result = verifyDeclaredIntent(
-        "query_threat_intelligence",
-        { query: "safe query" },
-        "short_token_12",
-      );
-
-      expect(result.allowed).toBe(false);
-      expect(result.verified).toBe(false);
-      expect(result.reason).toContain(
-        "Cryptographic intent token signature is invalid or tampered",
-      );
     });
   });
 
@@ -545,21 +504,24 @@ describe("packages/cli/src/mcp (SecureFlow Threat Intelligence MCP Server)", () 
         expect(data.recommendation).toBeDefined();
       });
 
-      it("fails closed when intent token is tampered", async () => {
-        const response = await client.callTool({
-          name: "lookup_cve",
-          arguments: {
-            cveId: "CVE-2023-3409",
-            intentToken: "tampered_token_payload",
-          },
-        });
+      it("rejects unsupported intentToken argument regardless of value", async () => {
+        const values: unknown[] = ["armoriq-intent-token-prod-998811", "", 123, {}, null];
+        for (const value of values) {
+          const response = await client.callTool({
+            name: "lookup_cve",
+            arguments: {
+              cveId: "CVE-2023-3409",
+              intentToken: value,
+            },
+          });
 
-        expect(response.isError).toBe(true);
-        const content = getTextContent(response);
-        const errorPayload = JSON.parse(content[0].text);
-        expect(errorPayload.code).toBe("ARMORIQ_INTENT_VERIFICATION_FAILED");
-        expect(errorPayload.enforcement).toBe("FAIL_CLOSED");
-        expect(errorPayload.error).toContain("Action blocked by ArmorIQ");
+          expect(response.isError).toBe(true);
+          const content = getTextContent(response);
+          const errorPayload = JSON.parse(content[0].text);
+          expect(errorPayload.code).toBe("ARMORIQ_INTENT_VERIFICATION_FAILED");
+          expect(errorPayload.enforcement).toBe("FAIL_CLOSED");
+          expect(errorPayload.error).toContain("Unsupported argument 'intentToken'");
+        }
       });
     });
 
