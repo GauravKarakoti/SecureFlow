@@ -8,6 +8,10 @@ import {
 import { isWorkerShuttingDown } from "@/lib/queue/shutdown";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import {
+  evaluateDrainReadiness,
+  type DrainReadinessStatus,
+} from "@/lib/metrics/cardinality-drain-guard";
 
 export const DEFAULT_SERVER_SHUTDOWN_TIMEOUT_MS = 25_000;
 export const DEFAULT_WEBHOOK_RETRY_AFTER_SECONDS = "30";
@@ -261,4 +265,18 @@ export function setupServerSignalHandlers(options: ServerShutdownOptions = {}): 
     process.removeListener("SIGINT", onSigInt);
     state.signalHandlersRegistered = false;
   };
+}
+
+/**
+ * Returns live readiness state (`READY` 200 vs `DRAINING` 503 with remaining
+ * shutdown grace seconds) for load-balancer health probes.
+ */
+export function getDrainReadinessStatus(nowMs = Date.now()): DrainReadinessStatus {
+  const state = getShutdownState();
+  return evaluateDrainReadiness({
+    shuttingDown: isServerShuttingDown(),
+    startedAtMs: state.startedAt,
+    timeoutMs: resolveServerShutdownTimeoutMs(),
+    nowMs,
+  });
 }
