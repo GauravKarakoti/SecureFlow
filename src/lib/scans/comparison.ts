@@ -1,6 +1,10 @@
 import type { Dependency } from "@/types/sbom";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { diffSbomSnapshots, type SbomDiffResult } from "@/lib/sbom/sbom-diff";
+import {
+  classifyScanComparisonDelta,
+  type CrossScanDeltaReport,
+} from "./cache-invalidation-matrix";
 
 /**
  * Scan Comparison Logic (#1923)
@@ -439,5 +443,20 @@ export function compareScans(
       },
     },
     ...(sbomDiff ? { sbomDiff } : {}),
+  };
+}
+
+/**
+ * Runs `compareScans()` and attaches a deterministic REGRESSED/IMPROVED/UNCHANGED
+ * delta classification report.
+ */
+export function compareScansWithDelta(
+  baseScan: ComparableScanInput,
+  targetScan: ComparableScanInput,
+): ScanComparisonResult & { delta: CrossScanDeltaReport } {
+  const comparison = compareScans(baseScan, targetScan);
+  return {
+    ...comparison,
+    delta: classifyScanComparisonDelta(comparison),
   };
 }
