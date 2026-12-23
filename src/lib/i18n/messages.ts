@@ -3,6 +3,11 @@ import hiMessages from "../../../messages/hi.json";
 import esMessages from "../../../messages/es.json";
 import arMessages from "../../../messages/ar.json";
 import { DEFAULT_LOCALE, normalizeLocale, type Locale } from "./config";
+import {
+  auditAllLocalesAgainstBase,
+  formatSafeMessage,
+  type MultiLocaleParityAuditResult,
+} from "./interpolation-sanitizer";
 
 export type MessageDictionary = typeof enMessages;
 export type TranslationParams = Record<string, string | number>;
@@ -96,10 +101,18 @@ export function getMessageValue(
  * Substitutes `{placeholder}` tokens in a localized message template.
  */
 export function formatMessage(template: string, params?: TranslationParams): string {
-  if (!params) return template;
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, token: string) => {
-    return token in params ? String(params[token]) : match;
-  });
+  return formatSafeMessage(template, params, { escapeHtml: false });
+}
+
+/**
+ * Formats a localized `{placeholder}` template while HTML-escaping interpolated
+ * parameter values to prevent XSS in UI strings.
+ */
+export function formatSafeIcuMessage(
+  template: string,
+  params?: TranslationParams,
+): string {
+  return formatSafeMessage(template, params, { escapeHtml: true });
 }
 
 /**
@@ -331,4 +344,12 @@ export function validateLocaleCatalog(
     allowlistedIdenticalKeys: allowlistedIdenticalKeys.sort(),
     keyOrderMismatches,
   };
+}
+
+/**
+ * Audits all configured locale catalogs against `DEFAULT_LOCALE` for missing
+ * keys, orphan keys, and `{placeholder}` parity mismatches.
+ */
+export function auditAllLocaleCatalogs(): MultiLocaleParityAuditResult {
+  return auditAllLocalesAgainstBase(MESSAGES, DEFAULT_LOCALE);
 }
