@@ -1,5 +1,10 @@
 import net from "node:net";
 import tls from "node:tls";
+import {
+  FailoverMailRouter,
+  type FailoverRouterOptions,
+  type FailoverSendResult,
+} from "./failover-bounce-guard";
 
 export interface EmailPayload {
   to: string;
@@ -374,4 +379,24 @@ export function getMailTransport(): MailTransport {
 
 export function setMailTransport(transport: MailTransport | null): void {
   activeTransport = transport;
+}
+
+export async function sendEmailWithFailoverAndBounceGuard(
+  payload: EmailPayload,
+  options?: Partial<FailoverRouterOptions>
+): Promise<FailoverSendResult> {
+  const primary = options?.primary ?? getMailTransport();
+  const secondary =
+    options?.secondary ??
+    (process.env.BREVO_API_KEY && process.env.SMTP_HOST && !(primary instanceof SmtpMailTransport)
+      ? new SmtpMailTransport()
+      : undefined);
+
+  const router = new FailoverMailRouter({
+    primary,
+    secondary,
+    suppressionGuard: options?.suppressionGuard,
+    autoSuppressHardBounces: options?.autoSuppressHardBounces,
+  });
+  return router.send(payload);
 }
