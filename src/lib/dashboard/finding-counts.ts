@@ -17,6 +17,12 @@
  */
 
 type Where = Record<string, unknown>;
+import {
+  reconcileDashboardFindingCounts,
+  type AuthoritativeFindingRow,
+  type DashboardCountDriftReport,
+  type MaterializedDashboardCounts,
+} from "./counts-reconciler";
 
 export interface FindingCountClient {
   finding: {
@@ -44,4 +50,15 @@ export async function countDistinctFindings(
   ]);
 
   return groups.length + unfingerprinted;
+}
+
+/**
+ * Verifies materialized overview finding-count invariants and reconciles drift
+ * against authoritative finding rows.
+ */
+export function reconcileOverviewFindingCounts(input: {
+  materialized: MaterializedDashboardCounts;
+  authoritativeRows: readonly AuthoritativeFindingRow[];
+}): DashboardCountDriftReport {
+  return reconcileDashboardFindingCounts(input);
 }
