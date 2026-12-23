@@ -20,6 +20,7 @@
 
 /** How long a transmission stays servable. */
 export const DEFAULT_TTL_MS = 10 * 60 * 1000;
+import { WindowedTransmissionTracker } from "../analytics/heist-leaderboard-delta";
 
 /**
  * Entries retained.
@@ -147,4 +148,15 @@ export function getTransmissionCache(): TransmissionCache {
 export function resetTransmissionCache(): void {
   shared?.clear();
   shared = null;
+}
+
+/**
+ * Creates a bounded windowed transmission tracker recording cache hits,
+ * misses, and FIFO evictions.
+ */
+export function createWindowedTransmissionTracker<V = string>(options?: {
+  maxEntries?: number;
+  ttlMs?: number;
+}): WindowedTransmissionTracker<V> {
+  return new WindowedTransmissionTracker<V>(options);
 }

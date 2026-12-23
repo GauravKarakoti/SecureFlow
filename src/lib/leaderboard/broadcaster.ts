@@ -17,6 +17,12 @@
 export type LeaderboardEvent =
   | { type: "update"; contributors: unknown[]; timestamp: number }
   | { type: "error"; message: string };
+import {
+  defaultLeaderboardDeltaCoalescer,
+  type LeaderboardDeltaCoalescer,
+  type LeaderboardDeltaEvaluation,
+  type LeaderboardStandingEntry,
+} from "../analytics/heist-leaderboard-delta";
 
 export type LeaderboardSubscriber = (event: LeaderboardEvent) => void;
 
@@ -179,4 +185,21 @@ export function getLeaderboardBroadcaster(
 export function resetLeaderboardBroadcaster(): void {
   sharedBroadcaster?.reset();
   sharedBroadcaster = null;
+}
+
+/**
+ * Evaluates whether incoming leaderboard standings represent a meaningful
+ * delta outside the tenant cooldown window.
+ */
+export function evaluateLeaderboardDelta(
+  tenantId: string,
+  incoming: readonly LeaderboardStandingEntry[],
+  options?: {
+    cooldownMs?: number;
+    nowMs?: number;
+    coalescer?: LeaderboardDeltaCoalescer;
+  },
+): LeaderboardDeltaEvaluation {
+  const coalescer = options?.coalescer ?? defaultLeaderboardDeltaCoalescer;
+  return coalescer.evaluateDelta(tenantId, incoming, options);
 }
