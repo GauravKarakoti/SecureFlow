@@ -6,6 +6,8 @@
  * strict O(1) LRU promotion and eviction under bounded memory ceilings.
  */
 
+import { SlidingWindowBurstSmoother } from "./sliding-penalty-smoother";
+
 export interface TokenBucketEntry {
   tokens: number;
   lastRefillAt: number;
@@ -172,4 +174,31 @@ export function buildTokenBucketHeaders(decision: TokenBucketDecision): Record<s
     headers["Retry-After"] = String(decision.retryAfterSeconds);
   }
   return headers;
+}
+
+export interface PenalizedTokenBucketDecision extends TokenBucketDecision {
+  penaltyMultiplier: number;
+}
+
+export function consumeWithPenaltySmoother(
+  limiter: TokenBucketRateLimiter,
+  key: string,
+  capacity: number,
+  windowSeconds: number,
+  smoother: SlidingWindowBurstSmoother,
+  now = Date.now(),
+): PenalizedTokenBucketDecision {
+  const decision = limiter.consume(key, capacity, windowSeconds, 1, now);
+  if (decision.allowed) {
+    return {
+      ...decision,
+      penaltyMultiplier: smoother.getPenaltyMultiplier(key, now),
+    };
+  }
+  const penalty = smoother.recordViolation(key, now);
+  return {
+    ...decision,
+    retryAfterSeconds: decision.retryAfterSeconds * penalty.multiplier,
+    penaltyMultiplier: penalty.multiplier,
+  };
 }

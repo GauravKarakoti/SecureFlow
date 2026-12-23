@@ -12,6 +12,10 @@ import {
   AdaptiveTenantBucketController,
   type TenantBucketConfig,
 } from "@/lib/rate-limit/tenant-bucket-controller";
+import {
+  SlidingWindowBurstSmoother,
+  type SmootherDecision,
+} from "@/lib/rate-limit/sliding-penalty-smoother";
 
 export interface RateLimitConfig {
   limit: number;
@@ -268,4 +272,26 @@ export function evaluateLocalSlidingWindow(
     localSlidingLimiters.set(bucketKey, limiter);
   }
   return limiter.consume(key);
+}
+
+const localPenaltySmoothers = new Map<string, SlidingWindowBurstSmoother>();
+
+/**
+ * Evaluates a sub-window smoothed sliding rate limit with progressive per-route penalty multipliers.
+ */
+export function evaluateLocalSlidingWindowWithPenalty(
+  key: string,
+  config: Pick<RateLimitConfig, "limit" | "windowSeconds" | "keyPrefix">,
+  now = Date.now(),
+): SmootherDecision {
+  const bucketKey = `${config.keyPrefix}:${config.limit}:${config.windowSeconds}`;
+  let smoother = localPenaltySmoothers.get(bucketKey);
+  if (!smoother) {
+    smoother = new SlidingWindowBurstSmoother({
+      limit: config.limit,
+      windowMs: config.windowSeconds * 1000,
+    });
+    localPenaltySmoothers.set(bucketKey, smoother);
+  }
+  return smoother.consume(key, 1, now);
 }
