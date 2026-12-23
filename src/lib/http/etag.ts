@@ -1,5 +1,10 @@
 import { createHash } from "crypto";
 import { NextResponse } from "next/server";
+import {
+  evaluateIfMatchPrecondition,
+  normalizeVaryHeader,
+  type IfMatchEvaluationResult,
+} from "./conditional-preconditions";
 
 export const PRIVATE_CACHE_CONTROL = "private, no-cache";
 
@@ -208,6 +213,14 @@ export function conditionalJsonResponse(
 ): NextResponse {
   const etag = generateWeakEtag(options.etagPayload !== undefined ? options.etagPayload : body);
   const ifNoneMatch = req.headers.get("if-none-match");
+  const normalizedVary = normalizeVaryHeader(
+    options.headers instanceof Headers
+      ? options.headers.get("vary")
+      : options.headers && !Array.isArray(options.headers)
+        ? (options.headers as Record<string, string>)["Vary"] ??
+          (options.headers as Record<string, string>)["vary"]
+        : undefined,
+  );
 
   if (matchesIfNoneMatch(ifNoneMatch, etag)) {
     const headers304 = toPlainHeaders(
@@ -215,6 +228,7 @@ export function conditionalJsonResponse(
       {
         ETag: etag,
         "Cache-Control": PRIVATE_CACHE_CONTROL,
+        Vary: normalizedVary,
       },
       true,
     );
@@ -226,6 +240,7 @@ export function conditionalJsonResponse(
     {
       ETag: etag,
       "Cache-Control": PRIVATE_CACHE_CONTROL,
+      Vary: normalizedVary,
     },
     false,
   );
@@ -245,4 +260,15 @@ export function conditionalJsonResponse(
     status: options.status ?? 200,
     headers: headers200,
   });
+}
+
+/**
+ * Evaluates an `If-Match` precondition header against a strong entity tag.
+ */
+export function checkIfMatchPrecondition(input: {
+  ifMatchHeader: string | null | undefined;
+  currentStrongEtag: string;
+  requireHeader?: boolean;
+}): IfMatchEvaluationResult {
+  return evaluateIfMatchPrecondition(input);
 }
