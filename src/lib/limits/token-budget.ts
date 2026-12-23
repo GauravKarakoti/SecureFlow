@@ -4,6 +4,11 @@ import {
   evaluateTenantQuota,
   type TenantQuotaEvaluation,
 } from "./tenant-quota";
+import {
+  planRiskWeightedTokenAllocation,
+  type CandidateDiffFile,
+  type TokenAllocationPlan,
+} from "./token-allocator";
 
 export type BudgetExhaustedAction = "DETERMINISTIC_ONLY" | "PAUSE_SCANS";
 
@@ -409,4 +414,17 @@ export function evaluateInstallationQuotaWithOverride(input: {
     overrideExpiresAtMs: input.overrideExpiresAtMs,
     nowMs: input.nowMs,
   });
+}
+
+/**
+ * Allocates scan diff tokens across files weighted by path security risk
+ * within the tighter of model context limit and remaining tenant quota.
+ */
+export function allocateScanTokenBudget(input: {
+  files: readonly CandidateDiffFile[];
+  modelContextLimit: number;
+  remainingTenantBudget: number;
+  warningRatio?: number;
+}): TokenAllocationPlan {
+  return planRiskWeightedTokenAllocation(input);
 }
