@@ -18,6 +18,8 @@
  */
 
 /** Unique identifier for a tracked connection. */
+import { BackpressureStreamMultiplexer } from "./sequence-backpressure";
+
 export type ConnectionId = string;
 
 export interface TrackedConnection {
@@ -396,4 +398,11 @@ export function createManagedStream<T extends Record<string, unknown>>(
       release();
     },
   });
+}
+
+export function drainMultiplexedWireFrames<T>(
+  multiplexer: BackpressureStreamMultiplexer<T>,
+  subscriberId: string,
+): string[] {
+  return multiplexer.drainWireFrames(subscriberId);
 }

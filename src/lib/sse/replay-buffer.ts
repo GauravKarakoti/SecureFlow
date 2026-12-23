@@ -3,6 +3,11 @@
  * replay buffer and phase progress computation (#2784).
  */
 
+import {
+  resolveSequenceResume,
+  type SequenceResumeResult,
+} from "./sequence-backpressure";
+
 export type ScanProgressPhase =
   | "QUEUED"
   | "PRECHECK"
@@ -96,6 +101,22 @@ export class SseReplayBuffer<T = unknown> {
   get evictedCount(): number {
     return this.evictedTotal;
   }
+
+  snapshot(): { events: BufferedSseEvent<T>[]; latestSeq: number; evictedCount: number } {
+    return {
+      events: [...this.buffer],
+      latestSeq: this.seqCounter,
+      evictedCount: this.evictedTotal,
+    };
+  }
+}
+
+export function replaySinceWithResync<T>(
+  buffer: SseReplayBuffer<T>,
+  lastEventId: string | null | undefined,
+): SequenceResumeResult<T> {
+  const snap = buffer.snapshot();
+  return resolveSequenceResume(snap.events, snap.latestSeq, snap.evictedCount, lastEventId);
 }
 
 const userReplayBuffers = new Map<string, SseReplayBuffer<unknown>>();
