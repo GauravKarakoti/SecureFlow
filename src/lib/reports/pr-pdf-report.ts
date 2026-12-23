@@ -13,6 +13,12 @@
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { parseStoredSeverity, storedSeverityRank, type StoredSeverity } from "@/lib/severity";
 import { PdfDocumentBuilder } from "./pdf-document";
+import {
+  boundExportFindings,
+  escapeReportHtml,
+  guardReportHtmlSize,
+  type GuardedHtmlResult,
+} from "./token-scope-size-guard";
 
 export interface PrReportFindingInput {
   id: string;
@@ -350,4 +356,46 @@ export function buildPrPdfReport(input: PrPdfReportInput): PrPdfReportResult {
     plainText: built.plainText,
     severityCounts,
   };
+}
+
+export interface BoundedPrPdfReportResult extends PrPdfReportResult {
+  truncatedCount: number;
+  totalCount: number;
+}
+
+export function buildBoundedPrPdfReport(
+  input: PrPdfReportInput,
+  options: { maxFindings?: number } = {},
+): BoundedPrPdfReportResult {
+  const bounded = boundExportFindings(input.findings, options.maxFindings ?? 200);
+  const result = buildPrPdfReport({
+    ...input,
+    findings: bounded.findings,
+  });
+  return {
+    ...result,
+    truncatedCount: bounded.truncatedCount,
+    totalCount: bounded.totalCount,
+  };
+}
+
+export function renderBoundedPrHtmlSummary(
+  input: PrPdfReportInput,
+  options: { maxFindings?: number; maxBytes?: number } = {},
+): GuardedHtmlResult {
+  const bounded = boundExportFindings(input.findings, options.maxFindings ?? 200);
+  const title = escapeReportHtml(input.pullRequest.title);
+  const repo = escapeReportHtml(input.pullRequest.repositoryFullName);
+  const rows = bounded.findings
+    .map(
+      (f) =>
+        `<li><strong>[${escapeReportHtml(f.severity)}]</strong> ${escapeReportHtml(f.type)} (${escapeReportHtml(f.fileLocation)})</li>`,
+    )
+    .join("");
+  const truncationNote =
+    bounded.truncatedCount > 0
+      ? `<p>Truncated ${bounded.truncatedCount} lower-priority findings out of ${bounded.totalCount}.</p>`
+      : "";
+  const rawHtml = `<section><h1>PR #${input.pullRequest.prNumber}: ${title}</h1><p>${repo}</p><ul>${rows}</ul>${truncationNote}</section>`;
+  return guardReportHtmlSize(rawHtml, options.maxBytes ?? 256 * 1024);
 }

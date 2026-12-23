@@ -1,4 +1,9 @@
 import crypto from "node:crypto";
+import {
+  enforceTokenResourceBindings,
+  mapTokenFailureReason,
+  type StrictTokenVerificationResult,
+} from "./token-scope-size-guard";
 
 /**
  * HMAC-SHA256 Signed Shareable Security Report Token Generator & Verifier (#2325)
@@ -106,4 +111,28 @@ export function verifyReportToken(
   }
 
   return { valid: true, payload };
+}
+
+export function verifyReportTokenStrict(
+  token: string,
+  secret: string,
+  options: {
+    requiredScope?: ReportTokenScope;
+    requiredReportId?: string;
+    requiredRepositoryId?: string;
+    nowMs?: number;
+  } = {},
+): StrictTokenVerificationResult {
+  const base = verifyReportToken(token, secret, {
+    requiredScope: options.requiredScope,
+    nowMs: options.nowMs,
+  });
+  if (!base.valid || !base.payload) {
+    return { valid: false, reason: mapTokenFailureReason(base.reason) };
+  }
+  return enforceTokenResourceBindings(base.payload, {
+    requiredScope: options.requiredScope,
+    requiredReportId: options.requiredReportId,
+    requiredRepositoryId: options.requiredRepositoryId,
+  });
 }
