@@ -17,6 +17,11 @@
  */
 
 export const OWNER_ROLE = "OWNER";
+import {
+  evaluatePrivilegeMutationGuard,
+  type PrivilegeMutationGuardResult,
+  type PrivilegeMutationInput,
+} from "./privilege-cache-guard";
 export const ADMIN_ROLE = "ADMIN";
 
 export type OrganizationRoleName = "OWNER" | "ADMIN" | "VIEWER";
@@ -103,4 +108,14 @@ export function assertAdminsRemain(remaining: number, message: string): void {
  */
 export function isUniqueConstraintError(err: unknown): boolean {
   return (err as { code?: string } | null)?.code === "P2002";
+}
+
+/**
+ * Enforces last-owner protection and self-escalation rules before role
+ * updates, selectively invalidating tenant audit-filter caches on approval.
+ */
+export function guardTenantPrivilegeMutation(
+  input: PrivilegeMutationInput,
+): PrivilegeMutationGuardResult {
+  return evaluatePrivilegeMutationGuard(input);
 }

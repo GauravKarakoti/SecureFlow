@@ -19,6 +19,10 @@
 
 /** How long a filter list stays servable. */
 export const FILTER_CACHE_TTL_MS = 60_000;
+import {
+  defaultTenantAuditFilterCache,
+  type TenantAuditFilterCache,
+} from "./privilege-cache-guard";
 
 interface CachedFilters {
   actions: string[];
@@ -55,4 +59,16 @@ export function invalidateCachedActions(): void {
 export function __setClockForTests(next: () => number = Date.now): void {
   clock = next;
   cached = null;
+}
+
+/**
+ * Selectively invalidates cached audit-filter actions for a single tenant
+ * without flushing unrelated tenants' cached facets.
+ */
+export function invalidateTenantCachedActions(
+  tenantId: string,
+  cache: TenantAuditFilterCache = defaultTenantAuditFilterCache,
+): string[] {
+  cached = null;
+  return cache.invalidateTenant(tenantId);
 }
