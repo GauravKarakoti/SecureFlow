@@ -2290,6 +2290,185 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags populated entries in committed `secrets.yaml` files while ignoring empty strings and placeholders.",
   },
+  // ── Data Science Credential Rules (`src/lib/rules/data-science-credential-rules.ts`) ──
+  {
+    id: "SEC_DS_KAGGLE_CREDENTIALS",
+    name: "Kaggle API Token or kaggle.json Credentials Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["json (kaggle.json)", "python", "shell", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_KAGGLE_CREDENTIALS"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description: "Detects `kaggle.json` keys and `KAGGLE_KEY` literals with Kaggle rotation links.",
+  },
+  {
+    id: "SEC_DS_WANDB_KEY",
+    name: "Weights & Biases (W&B) API Key Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["python", "shell", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_WANDB_KEY"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description: "Detects `wandb_v1_` tokens, `WANDB_API_KEY`, and `wandb.login(key=...)`.",
+  },
+  {
+    id: "SEC_DS_COMET_KEY",
+    name: "Comet ML API Key Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["python", "ini (.comet.config)", "shell"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_COMET_KEY"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description: "Detects `COMET_API_KEY`, `.comet.config`, and `comet_ml` SDK API keys.",
+  },
+  {
+    id: "SEC_DS_MLFLOW_CREDENTIALS",
+    name: "MLflow Tracking Token or Password Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["python", "shell", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_MLFLOW_CREDENTIALS"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description:
+      "Detects `MLFLOW_TRACKING_TOKEN`, `MLFLOW_TRACKING_PASSWORD`, and URI credentials.",
+  },
+  {
+    id: "SEC_DS_RENVIRON_SECRET",
+    name: "Secret or Token Exposed in .Renviron File",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["r (.Renviron)"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_RENVIRON_SECRET"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description:
+      "Flags populated secrets in committed `.Renviron` files while ignoring empty variables.",
+  },
+  // ── Legacy Service Credential Rules (`src/lib/rules/legacy-credential-rules.ts`) ──
+  {
+    id: "SEC_LEGACY_MAIL_CREDENTIALS",
+    name: "Hardcoded SMTP / Nodemailer Authentication Password",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_MAIL_CREDENTIALS"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded literal SMTP passwords passed to `smtplib.login()` or `nodemailer` transport configs.",
+  },
+  {
+    id: "SEC_LEGACY_LDAP_BIND_PASSWORD",
+    name: "Hardcoded LDAP Bind Password",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_LDAP_BIND_PASSWORD"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects literal LDAP bind passwords in `simple_bind_s()`, `client.bind()`, `ldapsearch -w`, and `LDAP_BIND_PASSWORD`.",
+  },
+  {
+    id: "SEC_LEGACY_FTP_URL_CREDENTIALS",
+    name: "FTP / SFTP URL or Client Login With Embedded Password",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_FTP_URL_CREDENTIALS"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects literal passwords embedded in `ftp://` / `sftp://` URLs and Python `ftplib.login()` calls.",
+  },
+  {
+    id: "SEC_LEGACY_RSYNC_PASSWORD",
+    name: "Hardcoded Rsync Password Setting",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_RSYNC_PASSWORD"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects literal `RSYNC_PASSWORD` assignments, `--password=` arguments, and `rsync://` URL credentials.",
+  },
+  {
+    id: "SEC_LEGACY_CURL_CREDENTIALS",
+    name: "Hardcoded Credentials in curl -u / --user Command",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_CURL_CREDENTIALS"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description: "Detects literal `user:password` credentials passed via `curl -u` or `--user`.",
+  },
+  // ── Shell & Editor History File Rules (`src/lib/rules/history-file-rules.ts`) ──
+  {
+    id: "SEC_HISTORY_FILE_COMMITTED",
+    name: "Committed Shell or Editor History File",
+    family: "historyFiles",
+    cwe: "CWE-532",
+    defaultSeverity: "HIGH",
+    languages: ["history (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    disableKeys: [
+      'disabledRules: ["SEC_HISTORY_FILE_COMMITTED"]',
+      "rules.historyFiles: false",
+      "historyFileRulesEnabled: false",
+    ],
+    description:
+      "Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even without secret matches and recommends `.gitignore` exclusions.",
+  },
+  {
+    id: "SEC_HISTORY_FILE_SECRET",
+    name: "Credential or Token Exposed in Committed History File",
+    family: "historyFiles",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["history (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    disableKeys: [
+      'disabledRules: ["SEC_HISTORY_FILE_SECRET"]',
+      "rules.historyFiles: false",
+      "historyFileRulesEnabled: false",
+    ],
+    description:
+      "Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files line by line for exposed tokens, passwords, Authorization headers, and connection strings.",
+  },
   // ── Web Server Config Rules (`src/lib/rules/webserver-rules.ts`) ──────────
   {
     id: "SEC_WEBSERVER_DIR_LISTING",

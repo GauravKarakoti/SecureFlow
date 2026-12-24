@@ -114,6 +114,7 @@ import { collectSecretFilePaths, formatCliHistoryRewriteGuidance } from "./histo
 import { handleCompletionCommand } from "./completion.js";
 import { handleRulesCommand } from "./rules.js";
 import { writeGithubStepSummary } from "./lib/github-summary.js";
+import { checkForCliUpdate } from "./update-notifier.js";
 
 const cliOutput = createCliOutput();
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -1531,6 +1532,14 @@ Description:
     });
   }
 
+  let pendingUpdateNotice: string | undefined;
+  if (format === "text" && !cliOutput.isQuiet && !DRY_RUN) {
+    const updateCheck = await checkForCliUpdate({
+      currentVersion: resolveCliVersion(),
+    });
+    pendingUpdateNotice = updateCheck.notice;
+  }
+
   if (shouldFail) {
     if (format === "text") {
       const parts: string[] = [];
@@ -1557,6 +1566,9 @@ Description:
         )}. Remove the exposed secrets/env variables, then re-stage.`,
       );
       cliOutput.error("   To bypass this check, run: git commit --no-verify");
+      if (pendingUpdateNotice) {
+        cliOutput.info(pendingUpdateNotice);
+      }
     }
     return 1;
   }
@@ -1576,6 +1588,9 @@ Description:
           ? `changed file(s) since ${sinceRef}`
           : "staged file(s)";
       cliOutput.summary(`✅ SecureFlow scan passed (${filesToScan.length} ${modeLabel}).`);
+    }
+    if (pendingUpdateNotice) {
+      cliOutput.info(pendingUpdateNotice);
     }
   }
   return 0;

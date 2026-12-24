@@ -33,6 +33,9 @@ import { runSourceMapSecurityRules } from "./sourcemap-rules";
 import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
 import { runIotEmbeddedRules } from "./iot-embedded-rules";
+import { runDataScienceCredentialRules } from "./data-science-credential-rules";
+import { runLegacyCredentialRules } from "./legacy-credential-rules";
+import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 
@@ -366,6 +369,33 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "iot-embedded-rules.ts",
     run: (files, ctx) =>
       runIotEmbeddedRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "data-science-credential-rules",
+    name: "Data Science, Experiment Tracking & .Renviron Credential Rules",
+    moduleFile: "data-science-credential-rules.ts",
+    run: (files, ctx) =>
+      runDataScienceCredentialRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "legacy-credential-rules",
+    name: "Legacy Mail, LDAP, FTP, Rsync & Curl Credential Rules",
+    moduleFile: "legacy-credential-rules.ts",
+    run: (files, ctx) =>
+      runLegacyCredentialRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "history-file-rules",
+    name: "Committed Shell & Editor History File Rules",
+    moduleFile: "history-file-rules.ts",
+    run: (files, ctx) =>
+      runHistoryFileSecurityRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
