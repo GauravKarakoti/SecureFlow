@@ -2,6 +2,12 @@
  * Deterministic Incident Blast-Radius Classifier & Escalation Recommender (#2324)
  */
 
+import {
+  evaluateSlaEscalation,
+  type EscalationRoutingDecision,
+  type IncidentSlaPolicy,
+} from "./escalation-router";
+
 export type BlastRadiusTier = "ISOLATED" | "SERVICE_WIDE" | "CROSS_REPO" | "ORG_CRITICAL";
 
 export type IncidentEscalationLevel = "SEV4" | "SEV3" | "SEV2" | "SEV1";
@@ -98,5 +104,32 @@ export function classifyIncidentBlastRadius(
     secretExposureCount,
     productionPathHits,
     recommendedActions,
+  };
+}
+
+export interface BlastRadiusWithRouting extends BlastRadiusAssessment {
+  routing: EscalationRoutingDecision;
+}
+
+export function assessBlastRadiusWithSlaRouting(
+  findings: readonly CorrelatedIncidentFinding[],
+  options: {
+    openedAtMs: number;
+    acknowledged?: boolean;
+    nowMs?: number;
+    policy?: IncidentSlaPolicy;
+  },
+): BlastRadiusWithRouting {
+  const assessment = classifyIncidentBlastRadius(findings);
+  const routing = evaluateSlaEscalation({
+    escalationLevel: assessment.escalationLevel,
+    openedAtMs: options.openedAtMs,
+    acknowledged: options.acknowledged,
+    nowMs: options.nowMs,
+    policy: options.policy,
+  });
+  return {
+    ...assessment,
+    routing,
   };
 }
