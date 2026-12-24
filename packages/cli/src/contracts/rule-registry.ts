@@ -2244,6 +2244,81 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (with head/tail size-cap sampling) for secrets, Authorization headers, session cookies, and database connection strings, recommending `.gitignore` entries.",
   },
+  // ── Legacy Service Credential Rules (`src/lib/rules/legacy-credential-rules.ts`) ──
+  {
+    id: "SEC_LEGACY_MAIL_CREDENTIALS",
+    name: "Hardcoded SMTP / Nodemailer Authentication Password",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_MAIL_CREDENTIALS"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded literal SMTP passwords passed to `smtplib.login()` or `nodemailer` transport configs.",
+  },
+  {
+    id: "SEC_LEGACY_LDAP_BIND_PASSWORD",
+    name: "Hardcoded LDAP Bind Password",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_LDAP_BIND_PASSWORD"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects literal LDAP bind passwords in `simple_bind_s()`, `client.bind()`, `ldapsearch -w`, and `LDAP_BIND_PASSWORD`.",
+  },
+  {
+    id: "SEC_LEGACY_FTP_URL_CREDENTIALS",
+    name: "FTP / SFTP URL or Client Login With Embedded Password",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_FTP_URL_CREDENTIALS"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects literal passwords embedded in `ftp://` / `sftp://` URLs and Python `ftplib.login()` calls.",
+  },
+  {
+    id: "SEC_LEGACY_RSYNC_PASSWORD",
+    name: "Hardcoded Rsync Password Setting",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_RSYNC_PASSWORD"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects literal `RSYNC_PASSWORD` assignments, `--password=` arguments, and `rsync://` URL credentials.",
+  },
+  {
+    id: "SEC_LEGACY_CURL_CREDENTIALS",
+    name: "Hardcoded Credentials in curl -u / --user Command",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_CURL_CREDENTIALS"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description: "Detects literal `user:password` credentials passed via `curl -u` or `--user`.",
+  },
   // ── Shell & Editor History File Rules (`src/lib/rules/history-file-rules.ts`) ──
   {
     id: "SEC_HISTORY_FILE_COMMITTED",

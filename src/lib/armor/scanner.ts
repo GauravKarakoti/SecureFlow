@@ -55,6 +55,7 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
@@ -752,7 +753,7 @@ export class ArmorIQScanner {
       addSkippedFile(sm.filename, sm.notice);
       logger.warn(`[Scanner] ${sm.notice}`);
     }
-    
+
     const logInspection = inspectLogFiles(safeFiles, {
       repositoryId,
       customPlaceholders: combinedPlaceholders,
@@ -935,6 +936,14 @@ export class ArmorIQScanner {
           run: () =>
             inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
               .findings,
+        },
+        {
+          ruleName: "legacy-credential-rules",
+          run: () =>
+            inspectLegacyCredentials(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
         },
         {
           ruleName: "history-file-rules",
@@ -1848,6 +1857,11 @@ export {
   isLogOrDebugFile,
   LOG_FILE_RULE_IDS,
 } from "@/lib/rules/log-file-rules";
+export {
+  inspectLegacyCredentials,
+  runLegacyCredentialRules,
+  LEGACY_CREDENTIAL_RULE_IDS,
+} from "@/lib/rules/legacy-credential-rules";
 export {
   inspectHistoryFiles,
   runHistoryFileSecurityRules,
