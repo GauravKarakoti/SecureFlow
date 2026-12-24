@@ -34,6 +34,7 @@ import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runBrokerSearchRules } from "./broker-search-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -374,6 +375,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "broker-search-rules",
+    name: "Message Broker & Search Engine Credential Rules",
+    moduleFile: "broker-search-rules.ts",
+    run: (files, ctx) =>
+      runBrokerSearchRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

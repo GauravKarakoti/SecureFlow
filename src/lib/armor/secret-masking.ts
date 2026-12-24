@@ -64,7 +64,7 @@ const RULES: readonly MaskRule[] = [
   {
     id: "db-uri-password",
     pattern:
-      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|ftp|ssh|smtp|clickhouse|cassandra|snowflake):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
+      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|nats(?:s|tls)?|ftp|ssh|smtp|clickhouse|cassandra|snowflake):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
     replace: (_m, prefix, _pwd, at) => `${prefix}${REDACTION_PLACEHOLDER}${at}`,
   },
   {
@@ -259,6 +259,35 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── Broker & Search Engine Credentials (#3070) ───────────────────────────
+  { id: "nats-nkey-seed", pattern: /\bS[UAO][A-Z2-7]{52,60}\b/g },
+  {
+    id: "nats-explicit-secret",
+    pattern:
+      /((?:NATS_(?:TOKEN|AUTH_TOKEN|USER_JWT|NKEY_SEED|SEED|PASSWORD|CREDS_CONTENT)|natsToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{12,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "meilisearch-api-key",
+    pattern:
+      /((?:MEILISEARCH|MEILI)_(?:MASTER|ADMIN|PRIVATE|SEARCH(?:_ONLY)?|API)_KEY\s*[:=]\s*["']?)([^\s"'`\r\n#;]{12,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "typesense-api-key",
+    pattern:
+      /((?:TYPESENSE_(?:ADMIN_API|ADMIN|MASTER|BOOTSTRAP|SEARCH(?:_ONLY)?|API)_KEY|X-TYPESENSE-API-KEY)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{12,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   { id: "jwt", pattern: /eyJ[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]+/g },
   { id: "jwt-header-only", pattern: /eyJhbGciOi[a-zA-Z0-9-_]{20,}/g },
 

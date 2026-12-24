@@ -1,5 +1,5 @@
 {
-  "fingerprintVersion": "1.0.1",
+  "fingerprintVersion": "1.0.2",
   "dynamicSignatureVersion": "1.0.0",
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
@@ -62,6 +62,65 @@
           ],
           "fingerprint": "44097221c4ded12764322f3de41adaff27efad4c484eaea42b9f0db47c5b8cdd",
           "dynamicFingerprint": "fcc5d491723bc9946f14e773bfec2a0c2bf5567718bdbcb827c5ee0ed89dd85e"
+        }
+      ]
+    },
+    "broker-amqp.vulnerable.env": {
+      "ruleId": "broker-search-rules",
+      "source": "src/lib/rules/fixtures/broker-amqp.vulnerable.env",
+      "virtualPath": "broker-amqp.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_BROKER_AMQP_CREDENTIALS"
+          ],
+          "fingerprint": "78d9e3369ba8227fdaf82a0fe04250d0b0eb3fb37aa9de408cb4b8d9547ffae8",
+          "dynamicFingerprint": "b4652d83db58caf1d51f39ea2751b22e31d612694cbd4f362d7ca2bc2a52a679"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_BROKER_AMQP_CREDENTIALS"
+          ],
+          "fingerprint": "e6bae593310ab990a0894f059f7e610f567734cd3e756f1088a3a0382f194308",
+          "dynamicFingerprint": "5240946d59863deadcfe51bf541fd5764c974971e0468ef46711ecafcac68761"
+        }
+      ]
+    },
+    "broker-nats.vulnerable.creds": {
+      "ruleId": "broker-search-rules",
+      "source": "src/lib/rules/fixtures/broker-nats.vulnerable.creds",
+      "virtualPath": "broker-nats.vulnerable.creds",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_BROKER_NATS_CREDENTIALS"
+          ],
+          "fingerprint": "c87137c1bb2361e3bea4fbdd8dd24b3dab7a633fd961685b19797e8e319e0a9b",
+          "dynamicFingerprint": "f4fdb2b1e4b78536f9f61cdd1c69334e1942b6d97e0aa9317a8b63893b4d68b6"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_BROKER_NATS_CREDENTIALS"
+          ],
+          "fingerprint": "19b8c1da5820a6e60b1d643d4aab38805528270d7d8bf93c36488ddd7b64d27c",
+          "dynamicFingerprint": "cdefa4b419de5ca2a0f5b71644f135a13af01f2eb315146eed9adfcdb3bc4d49"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_BROKER_NATS_CREDENTIALS"
+          ],
+          "fingerprint": "72ebe322fd01cb949edbf8240e4485e61a18003ed5e0f8ec15caa491aff1db69",
+          "dynamicFingerprint": "68f5831738c0237cfdffdce7c146577b38dcea0852ae36b22b07c2b60f2ebf2f"
         }
       ]
     },
@@ -2760,6 +2819,56 @@
           ],
           "fingerprint": "e11ac5c91d29e9ec37d577ce8b404aabba419115239584eb590258340fb144fe",
           "dynamicFingerprint": "1faf8efb15a782f27c97c3a9fd6cd85078d0ba7c25facf1949cf75d79bd5907e"
+        }
+      ]
+    },
+    "search-meilisearch.vulnerable.ts": {
+      "ruleId": "broker-search-rules",
+      "source": "src/lib/rules/fixtures/search-meilisearch.vulnerable.ts",
+      "virtualPath": "search-meilisearch.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_SEARCH_MEILISEARCH_KEY"
+          ],
+          "fingerprint": "81f51e85ee9480590a8aef64f44adc32a0954e8dea3dd52775c144c62f2e259c",
+          "dynamicFingerprint": "7a3ef9287eb13adde2b0f07ed1b20afa5aa0cea3ae4b0d621db6c60857c177cd"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_SEARCH_MEILISEARCH_KEY"
+          ],
+          "fingerprint": "1b8f9fb0177f5b9809ae291236a43a78f9fcbb71a7f5a1adf334d64d7d632439",
+          "dynamicFingerprint": "1e35c041d7dc698e5bb8a6ec919d39a04b8fe6256e6be4bda51fcb69a39b16f3"
+        }
+      ]
+    },
+    "search-typesense.vulnerable.ts": {
+      "ruleId": "broker-search-rules",
+      "source": "src/lib/rules/fixtures/search-typesense.vulnerable.ts",
+      "virtualPath": "search-typesense.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_SEARCH_TYPESENSE_KEY"
+          ],
+          "fingerprint": "ab5631f6f215254d142707985e16cce4260d8db4c5da13827ce3d2013ba9e1b7",
+          "dynamicFingerprint": "1602b8c433a88555b1bcb01b31e6cfa57c1e09c9802832999d3379e83326c887"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "SEC_SEARCH_TYPESENSE_KEY"
+          ],
+          "fingerprint": "56c45df955461d07e3c233a920b593f0b220b3a4ae1d89695eea657321f64aad",
+          "dynamicFingerprint": "dba724b3a2f546bb3f608df68f14173f72dbf739ebbb6219a3319e35a355ea91"
         }
       ]
     },
