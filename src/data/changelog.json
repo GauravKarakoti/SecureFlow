@@ -1,0 +1,91 @@
+[
+  {
+    "id": "v4.3.0-quorum-and-rules",
+    "version": "4.3.0",
+    "date": "2026-12-20",
+    "title": "Two-Person Triage Approval, Grade Regression Alerts & Rule Execution Guard",
+    "summary": "Added two-person approval quorum for sensitive finding dismissals, repository security-grade regression alerts, and per-rule execution budgets with conflict auditing.",
+    "category": "feature",
+    "highlights": [
+      "Optional approval workflow requiring designated reviewers before high/critical dismissals unlock the PR gate.",
+      "Repository security-grade regression alerts and weekly trend velocity tracking.",
+      "Per-rule timeout guard and disable-override conflict detection in .secureflow.json."
+    ],
+    "docsUrl": "https://secureflow-docs.netlify.app/repository-security-grade",
+    "docsLabel": "Repository Security Grade Docs"
+  },
+  {
+    "id": "v4.2.0-rbac-secret-rotation-codeowners",
+    "version": "4.2.0",
+    "date": "2026-12-12",
+    "title": "Secret Rotation Urgency, CODEOWNERS Routing & Hierarchical RBAC",
+    "summary": "Added secret-rotation urgency scoring with history rewrite commands, CODEOWNERS security-reviewer routing on PRs, and hierarchical RBAC permission attenuation.",
+    "category": "security",
+    "highlights": [
+      "Leaked secret findings include step-by-step rotation guidance and safe git history cleanup commands.",
+      "Automatic CODEOWNERS routing assigns domain reviewers to pull request security findings.",
+      "Chat alert circuit-breaker protection and pre-flight webhook payload validation."
+    ],
+    "docsUrl": "https://secureflow-docs.netlify.app/codeowners-ownership",
+    "docsLabel": "CODEOWNERS Routing Guide"
+  },
+  {
+    "id": "v4.1.0-sso-and-active-sessions",
+    "version": "4.1.0",
+    "date": "2026-12-01",
+    "title": "Enterprise SAML 2.0 / OIDC SSO & Active Session Controls",
+    "summary": "Organizations can configure SAML 2.0 or OIDC single sign-on with group-to-role mapping, while users can inspect and revoke active dashboard sessions from Settings.",
+    "category": "feature",
+    "highlights": [
+      "Per-organization Okta, Microsoft Entra ID, and generic SAML/OIDC SSO with GitHub OAuth fallback.",
+      "Device session tracking with individual session revocation and Sign out everywhere.",
+      "Rejected webhook signature flood tracking and probing alerts in the Admin Security view."
+    ],
+    "docsUrl": "https://secureflow-docs.netlify.app/permissions",
+    "docsLabel": "Authentication & RBAC Docs"
+  },
+  {
+    "id": "v4.0.0-inline-suppressions-java-go-sarif",
+    "version": "4.0.0",
+    "date": "2026-11-18",
+    "title": "Inline Suppressions, Java & Go Framework Rules & OASIS SARIF 2.1.0",
+    "summary": "Support reason-required inline secureflow-ignore comments, deterministic SSRF/Open Redirect/CORS rules for Spring and Go stacks, and strict SARIF 2.1.0 uploads.",
+    "category": "rule",
+    "highlights": [
+      "Inline comments (`secureflow-ignore RULE_ID reason=\"...\" until=YYYY-MM-DD`) work across JS/TS and Python with expiry checks.",
+      "Framework-aware rules expanded beyond Express/Flask/Django/FastAPI to Java Spring and Go HTTP stacks.",
+      "Schema-validated OASIS SARIF 2.1.0 export with priority truncation and CWE descriptor metadata."
+    ],
+    "docsUrl": "https://secureflow-docs.netlify.app/framework-rules-reference",
+    "docsLabel": "Framework Rules Reference"
+  },
+  {
+    "id": "v3.33.0-submodule-graphql-ci-detectors",
+    "version": "3.33.0",
+    "date": "2026-11-04",
+    "title": "Submodule Security, CI Pipeline & GraphQL Configuration Rules",
+    "summary": "Expanded deterministic scanning to catch untrusted .gitmodules changes, insecure CI/CD pipelines, client-exposed env secrets, and unguarded GraphQL servers.",
+    "category": "rule",
+    "highlights": [
+      "Inspects added/modified git submodules and gitlinks for embedded credentials and untrusted hosts.",
+      "Detects plaintext tokens and unsafe curl-pipe-shell steps in Jenkinsfile, CircleCI, Azure Pipelines, and Travis CI.",
+      "Flags production GraphQL introspection without environment guards or query depth limits."
+    ],
+    "docsUrl": "https://secureflow-docs.netlify.app/rules",
+    "docsLabel": "Deterministic Rules Reference"
+  },
+  {
+    "id": "v3.32.0-gate-config-and-large-diff",
+    "version": "3.32.0",
+    "date": "2026-10-20",
+    "title": "Configurable Diff Chunking & Unified Gate Policies",
+    "summary": "Added configurable maxDiffSize and chunkSize limits with skipped-file PR notices alongside unified .secureflow.json rule disable parsing and typo warnings.",
+    "category": "improvement",
+    "highlights": [
+      "Large pull request diffs split cleanly across token-bounded chunks with duplicate finding merging.",
+      "Unified rule disable resolver warns in PR comments if a rule ID or key in .secureflow.json is mistyped."
+    ],
+    "docsUrl": "https://secureflow-docs.netlify.app/gate-configuration",
+    "docsLabel": "Gate Configuration Guide"
+  }
+]

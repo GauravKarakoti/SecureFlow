@@ -305,3 +305,14 @@ export const privacyAccountDeleteBodySchema = z
       .max(200),
   })
   .strict();
+
+export const changelogMarkReadBodySchema = z
+  .object({
+    version: z
+      .string()
+      .trim()
+      .min(1, "version cannot be empty")
+      .max(64, "version exceeds maximum length of 64")
+      .optional(),
+  })
+  .strict();
