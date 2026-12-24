@@ -47,6 +47,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runUserDumpRules } from "@/lib/rules/user-dump-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
@@ -751,7 +752,7 @@ export class ArmorIQScanner {
       addSkippedFile(sm.filename, sm.notice);
       logger.warn(`[Scanner] ${sm.notice}`);
     }
-    
+
     const logInspection = inspectLogFiles(safeFiles, {
       repositoryId,
       customPlaceholders: combinedPlaceholders,
@@ -882,6 +883,10 @@ export class ArmorIQScanner {
               repositoryId,
               customPlaceholders: combinedPlaceholders,
             }),
+        },
+        {
+          ruleName: "user-dump-rules",
+          run: () => runUserDumpRules(files, { repositoryId }),
         },
         {
           ruleName: "data-platform-rules",
@@ -1872,6 +1877,7 @@ export {
   runPaymentGatewayRules,
   PAYMENT_GATEWAY_RULE_IDS,
 } from "@/lib/rules/payment-gateway-rules";
+export { runUserDumpRules, USER_DUMP_RULE_IDS } from "@/lib/rules/user-dump-rules";
 export {
   runSaasTokenRules,
   SAAS_TOKEN_RULE_IDS,

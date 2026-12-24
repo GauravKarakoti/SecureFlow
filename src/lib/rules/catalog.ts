@@ -31,6 +31,7 @@ import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { USER_DUMP_RULE_IDS } from "./user-dump-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -567,7 +568,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
     },
   },
-    {
+  {
     id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
     name: "Atlassian API Token",
     category: "Cryptography & Secrets",
@@ -2182,7 +2183,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    {
+  {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -2742,6 +2743,47 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
       language: "python",
+    },
+  },
+  // ── SQL & CSV User Dump Password Hash Rules (#3064) ──────────────────────
+  {
+    id: USER_DUMP_RULE_IDS.SQL_PASSWORD_HASHES,
+    name: "SQL User Table INSERT Dump Containing Password Hashes",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "HIGH",
+    languages: ["SQL", "Text Dumps (.sql, .txt, .dat, any extension)"],
+    description:
+      "Detects SQL `INSERT` statements for user-like tables (`users`, `accounts`, `auth_user`) or `(email, password_hash)` columns containing bcrypt, argon2, scrypt, or PBKDF2 hashes regardless of filename. Reports counts and masked samples without exposing raw hashes or emails, lowering seed dumps with dummy emails to `LOW`.",
+    disableKey: `disabledRules: ["${USER_DUMP_RULE_IDS.SQL_PASSWORD_HASHES}"]`,
+    familyFlag: "userDumpRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/user-dump-sql.vulnerable.txt",
+      language: "sql",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/user-dump-sql.safe.txt",
+      language: "sql",
+    },
+  },
+  {
+    id: USER_DUMP_RULE_IDS.CSV_PASSWORD_HASHES,
+    name: "CSV User Export Containing Password Hashes",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "HIGH",
+    languages: ["CSV / TSV (.csv, .tsv, .txt, any extension)"],
+    description:
+      "Detects CSV headers with user/email and password hash columns accompanied by bcrypt, argon2, scrypt, or PBKDF2 rows regardless of filename. Reports counts and masked samples without exposing raw emails or hashes, lowering dummy-email seed files to `LOW`.",
+    disableKey: `disabledRules: ["${USER_DUMP_RULE_IDS.CSV_PASSWORD_HASHES}"]`,
+    familyFlag: "userDumpRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/user-dump-csv.vulnerable.csv",
+      language: "csv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/user-dump-csv.safe.csv",
+      language: "csv",
     },
   },
 ];

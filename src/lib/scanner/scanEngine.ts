@@ -99,6 +99,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runUserDumpRules } from "@/lib/rules/user-dump-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
@@ -136,6 +137,7 @@ import {
   resolveCloudProviderRuleOptions,
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
+  resolveUserDumpRuleOptions,
   resolveDataPlatformRuleOptions,
   resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
@@ -1456,7 +1458,7 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = dcf;
     } else {
       allFindings.push(dcf);
-      }
+    }
   }
 
   // Ensure deterministic business SaaS API token rules run (#2989)
@@ -1486,7 +1488,7 @@ export async function processScanJob(
       allFindings.push(stf);
     }
   }
-  
+
   const mergeGuardedFindings = (incoming: typeof allFindings) => {
     for (const candidate of incoming) {
       const existingIndex = allFindings.findIndex(
@@ -1518,6 +1520,17 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(paymentGatewayFindings);
+
+  // Ensure deterministic SQL & CSV user dump password hash rules run (#3064)
+  const userDumpOptions = resolveUserDumpRuleOptions(repositoryGateConfig);
+  const userDumpFindings = await runGuardedRule("user-dump-rules", () =>
+    runUserDumpRules(safeRuleFiles, {
+      repositoryId,
+      enabled: userDumpOptions.enabled,
+      disabledRules: userDumpOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(userDumpFindings);
 
   // Ensure deterministic data platform & analytics credential rules run (#2991)
   const dataPlatformOptions = resolveDataPlatformRuleOptions(repositoryGateConfig);
@@ -2024,7 +2037,7 @@ export async function processScanJob(
       );
       if (!isDeterministic) allFindings[existingIndex] = fef;
     } else {
-        allFindings.push(fef);
+      allFindings.push(fef);
     }
   }
 

@@ -2381,6 +2381,37 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
   },
+  // ── User Dump Password Hash Rules (`src/lib/rules/user-dump-rules.ts`) ─────
+  {
+    id: "SEC_DUMP_SQL_PASSWORD_HASHES",
+    name: "SQL User Table INSERT Dump Containing Password Hashes",
+    family: "userDumps",
+    cwe: "CWE-312",
+    defaultSeverity: "HIGH",
+    languages: ["sql", "text"],
+    disableKeys: [
+      'disabledRules: ["SEC_DUMP_SQL_PASSWORD_HASHES"]',
+      "rules.userDumps: false",
+      "userDumpRulesEnabled: false",
+    ],
+    description:
+      "Detects SQL INSERT dumps containing user emails and bcrypt/argon2/scrypt/PBKDF2 password hashes regardless of filename, reporting counts and masked samples without exposing raw values.",
+  },
+  {
+    id: "SEC_DUMP_CSV_PASSWORD_HASHES",
+    name: "CSV User Export Containing Password Hashes",
+    family: "userDumps",
+    cwe: "CWE-312",
+    defaultSeverity: "HIGH",
+    languages: ["csv", "text"],
+    disableKeys: [
+      'disabledRules: ["SEC_DUMP_CSV_PASSWORD_HASHES"]',
+      "rules.userDumps: false",
+      "userDumpRulesEnabled: false",
+    ],
+    description:
+      "Detects CSV headers with email and password_hash columns alongside hashed rows regardless of filename, reporting counts and masked samples without exposing raw values.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

@@ -1,5 +1,5 @@
 {
-  "fingerprintVersion": "1.0.1",
+  "fingerprintVersion": "1.0.2",
   "dynamicSignatureVersion": "1.0.0",
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
@@ -2994,6 +2994,38 @@
           ],
           "fingerprint": "fedaf52eb5330ba2296b4c04098d96f346849f2dddf3a75f5fddb4cd81c8ee2d",
           "dynamicFingerprint": "f9840085a2df27d880f8418dce00c748cdc1b576096ab3d56440d02e19a772bb"
+        }
+      ]
+    },
+    "user-dump-csv.vulnerable.csv": {
+      "ruleId": "user-dump-rules",
+      "source": "src/lib/rules/fixtures/user-dump-csv.vulnerable.csv",
+      "virtualPath": "user-dump-csv.vulnerable.csv",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_DUMP_CSV_PASSWORD_HASHES"
+          ],
+          "fingerprint": "0bed7ef5e8fbec6e02c29d22036c5ec90418e420270c44e1c0681c06d86c24a9",
+          "dynamicFingerprint": "a1daa02d63b5c32c51639997b65752012f1f4a472f7c4972f2df5ddd53231300"
+        }
+      ]
+    },
+    "user-dump-sql.vulnerable.txt": {
+      "ruleId": "user-dump-rules",
+      "source": "src/lib/rules/fixtures/user-dump-sql.vulnerable.txt",
+      "virtualPath": "user-dump-sql.vulnerable.txt",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_DUMP_SQL_PASSWORD_HASHES"
+          ],
+          "fingerprint": "a53d53d03cb4b87991fc704520073dadffb9e5d654494471529cd7d9e755c8f8",
+          "dynamicFingerprint": "93a1ec0310bf2645ca851e43115a49c5dd61870028a9999a9442a8dcfae9670e"
         }
       ]
     },
