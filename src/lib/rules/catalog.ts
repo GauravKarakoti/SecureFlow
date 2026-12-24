@@ -29,6 +29,7 @@ import { PRESIGNED_URL_RULE_IDS } from "./presigned-url-rules";
 import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
 import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
+import { IOT_EMBEDDED_RULE_IDS } from "./iot-embedded-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
 
@@ -567,7 +568,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
     },
   },
-    {
+  {
     id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
     name: "Atlassian API Token",
     category: "Cryptography & Secrets",
@@ -2182,7 +2183,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    {
+  {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -2545,6 +2546,141 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "text",
       inlineCode:
         "[2026-12-20T10:00:00Z] INFO Healthcheck passed\nAuthorization: Bearer [REDACTED]",
+    },
+  },
+  // ── Embedded, Arduino/ESP32, MQTT & Home Assistant Credentials (#3073) ─────
+  {
+    id: IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS,
+    name: "Hardcoded WiFi SSID or Password in Embedded Sketch / Config",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "YAML (ESPHome)", "Python (MicroPython)"],
+    description:
+      "Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 constants, `#define` macros, `WiFi.begin(...)` calls, and ESPHome configs while ignoring placeholders and `!secret` tags.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: 'const char* WIFI_PASS = "FactoryWifiSecret2026!";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: '#include "arduino_secrets.h"\nWiFi.begin(SECRET_SSID, SECRET_PASS);',
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS,
+    name: "Hardcoded MQTT Broker Password, URL Credentials, or Device Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "Python", "YAML"],
+    description:
+      "Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants/calls, and hardcoded IoT device tokens (Blynk, Adafruit AIO, ThingsBoard).",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode:
+        'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: "#define MQTT_PASSWORD SECRET_MQTT_PASS",
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML,
+    name: "Committed Home Assistant / ESPHome secrets.yaml Credentials",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["YAML (secrets.yaml / secrets.yml)"],
+    description:
+      "Flags populated credential entries in committed `secrets.yaml` files while ignoring empty strings and placeholders, recommending `!secret` references and `.gitignore` exclusions.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: 'wifi_password: "HomeNetworkSecret99!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: "wifi:\n  password: !secret wifi_password",
+    },
+  },
+  // ── Embedded, Arduino/ESP32, MQTT & Home Assistant Credentials (#3073) ─────
+  {
+    id: IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS,
+    name: "Hardcoded WiFi SSID or Password in Embedded Sketch / Config",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "YAML (ESPHome)", "Python (MicroPython)"],
+    description:
+      "Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 constants, `#define` macros, `WiFi.begin(...)` calls, and ESPHome configs while ignoring placeholders and `!secret` tags.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: 'const char* WIFI_PASS = "FactoryWifiSecret2026!";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: '#include "arduino_secrets.h"\nWiFi.begin(SECRET_SSID, SECRET_PASS);',
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS,
+    name: "Hardcoded MQTT Broker Password, URL Credentials, or Device Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "Python", "YAML"],
+    description:
+      "Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants/calls, and hardcoded IoT device tokens (Blynk, Adafruit AIO, ThingsBoard).",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: 'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: '#define MQTT_PASSWORD SECRET_MQTT_PASS',
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML,
+    name: "Committed Home Assistant / ESPHome secrets.yaml Credentials",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["YAML (secrets.yaml / secrets.yml)"],
+    description:
+      "Flags populated credential entries in committed `secrets.yaml` files while ignoring empty strings and placeholders, recommending `!secret` references and `.gitignore` exclusions.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: 'wifi_password: "HomeNetworkSecret99!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: "wifi:\n  password: !secret wifi_password",
     },
   },
   // ── Nginx & Apache Web Server Config Rules (#2999) ──────────────────────────

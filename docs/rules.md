@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **143** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **146** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (63 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (66 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (11 rules)
@@ -165,6 +165,9 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_SOURCEMAP_NO_SOURCES_CONTENT`](#secsourcemapnosourcescontent)                  | CWE-540  | LOW      | Source Maps (*.map)                                                                                                                                                            | `disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]` (or `sourceMapRulesEnabled: false`)           |
 | [`SEC_IDE_CONFIG_SECRET`](#secideconfigsecret)                                       | CWE-798  | HIGH     | VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)                                                                                                    | `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (or `ideConfigRulesEnabled: false`)                      |
 | [`SEC_LOG_SECRET_EXPOSURE`](#seclogsecretexposure)                                   | CWE-532  | HIGH     | Log & Debug Output (*.log, npm-debug.log, yarn-error.log)                                                                                                                      | `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (or `logFileRulesEnabled: false`)                      |
+| [`SEC_IOT_WIFI_CREDENTIALS`](#seciotwificredentials)                                 | CWE-798  | HIGH     | Arduino (.ino), C/C++ (ESP32), YAML (ESPHome), Python (MicroPython)                                                                                                            | `disabledRules: ["SEC_IOT_WIFI_CREDENTIALS"]` (or `iotEmbeddedRulesEnabled: false`)                 |
+| [`SEC_IOT_MQTT_CREDENTIALS`](#seciotmqttcredentials)                                 | CWE-798  | HIGH     | Arduino (.ino), C/C++ (ESP32), Python, YAML                                                                                                                                    | `disabledRules: ["SEC_IOT_MQTT_CREDENTIALS"]` (or `iotEmbeddedRulesEnabled: false`)                 |
+| [`SEC_IOT_HASS_SECRETS_YAML`](#seciothasssecretsyaml)                                | CWE-798  | HIGH     | YAML (secrets.yaml / secrets.yml)                                                                                                                                              | `disabledRules: ["SEC_IOT_HASS_SECRETS_YAML"]` (or `iotEmbeddedRulesEnabled: false`)                |
 | [`SEC_WEBSERVER_DIR_LISTING`](#secwebserverdirlisting)                               | CWE-548  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (or `webserverRulesEnabled: false`)                  |
 | [`SEC_WEBSERVER_VERSION_DISCLOSURE`](#secwebserverversiondisclosure)                 | CWE-200  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (or `webserverRulesEnabled: false`)           |
 | [`SEC_WEBSERVER_OUTDATED_TLS`](#secwebserveroutdatedtls)                             | CWE-326  | HIGH     | Nginx, Apache (.conf)                                                                                                                                                          | `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (or `webserverRulesEnabled: false`)                 |
@@ -4202,6 +4205,77 @@ Authorization: Bearer super_secret_prod_bearer_token_987654321
 ```text
 [2026-12-20T10:00:00Z] INFO Healthcheck passed
 Authorization: Bearer [REDACTED]
+```
+
+### SEC_IOT_WIFI_CREDENTIALS
+
+**Hardcoded WiFi SSID or Password in Embedded Sketch / Config**
+
+Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 constants, `#define` macros, `WiFi.begin(...)` calls, and ESPHome configs while ignoring placeholders and `!secret` tags.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Arduino (.ino), C/C++ (ESP32), YAML (ESPHome), Python (MicroPython)
+- **Disable:** `disabledRules: ["SEC_IOT_WIFI_CREDENTIALS"]` (family flag: `iotEmbeddedRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+const char* WIFI_PASS = "FactoryWifiSecret2026!";
+```
+
+**Safe example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+#include "arduino_secrets.h"
+WiFi.begin(SECRET_SSID, SECRET_PASS);
+```
+
+### SEC_IOT_MQTT_CREDENTIALS
+
+**Hardcoded MQTT Broker Password, URL Credentials, or Device Token**
+
+Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants/calls, and hardcoded IoT device tokens (Blynk, Adafruit AIO, ThingsBoard).
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Arduino (.ino), C/C++ (ESP32), Python, YAML
+- **Disable:** `disabledRules: ["SEC_IOT_MQTT_CREDENTIALS"]` (family flag: `iotEmbeddedRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";
+```
+
+**Safe example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+#define MQTT_PASSWORD SECRET_MQTT_PASS
+```
+
+### SEC_IOT_HASS_SECRETS_YAML
+
+**Committed Home Assistant / ESPHome secrets.yaml Credentials**
+
+Flags populated credential entries in committed `secrets.yaml` files while ignoring empty strings and placeholders, recommending `!secret` references and `.gitignore` exclusions.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** YAML (secrets.yaml / secrets.yml)
+- **Disable:** `disabledRules: ["SEC_IOT_HASS_SECRETS_YAML"]` (family flag: `iotEmbeddedRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```yaml
+wifi_password: "HomeNetworkSecret99!"
+```
+
+**Safe example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```yaml
+wifi:
+  password: !secret wifi_password
 ```
 
 ### SEC_WEBSERVER_OUTDATED_TLS

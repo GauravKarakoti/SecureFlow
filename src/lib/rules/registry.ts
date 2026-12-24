@@ -32,6 +32,7 @@ import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runSourceMapSecurityRules } from "./sourcemap-rules";
 import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
+import { runIotEmbeddedRules } from "./iot-embedded-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 
@@ -356,6 +357,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "log-file-rules.ts",
     run: (files, ctx) =>
       runLogFileSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "iot-embedded-rules",
+    name: "Embedded, Arduino/ESP32, MQTT & Home Assistant Credential Rules",
+    moduleFile: "iot-embedded-rules.ts",
+    run: (files, ctx) =>
+      runIotEmbeddedRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

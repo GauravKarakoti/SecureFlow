@@ -55,6 +55,7 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runIotEmbeddedRules } from "@/lib/rules/iot-embedded-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { logger } from "@/lib/logger";
@@ -751,7 +752,7 @@ export class ArmorIQScanner {
       addSkippedFile(sm.filename, sm.notice);
       logger.warn(`[Scanner] ${sm.notice}`);
     }
-    
+
     const logInspection = inspectLogFiles(safeFiles, {
       repositoryId,
       customPlaceholders: combinedPlaceholders,
@@ -934,6 +935,11 @@ export class ArmorIQScanner {
           run: () =>
             inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
               .findings,
+        },
+        {
+          ruleName: "iot-embedded-rules",
+          run: () =>
+            runIotEmbeddedRules(files, { repositoryId, customPlaceholders: combinedPlaceholders }),
         },
         {
           ruleName: "webserver-rules",
@@ -1842,6 +1848,11 @@ export {
   isLogOrDebugFile,
   LOG_FILE_RULE_IDS,
 } from "@/lib/rules/log-file-rules";
+export {
+  runIotEmbeddedRules,
+  isHomeAssistantSecretsFile,
+  IOT_EMBEDDED_RULE_IDS,
+} from "@/lib/rules/iot-embedded-rules";
 export {
   inspectIdeConfigs,
   runIdeConfigSecurityRules,

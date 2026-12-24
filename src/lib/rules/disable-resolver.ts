@@ -1,7 +1,4 @@
-import {
-  auditRuleDisableConflicts,
-  type RuleOverrideAuditResult,
-} from "./budget-override-auditor";
+import { auditRuleDisableConflicts, type RuleOverrideAuditResult } from "./budget-override-auditor";
 
 /**
  * Shared Deterministic Rule Disable Resolver (#2915)
@@ -56,6 +53,7 @@ export type RuleFamilyKey =
   | "sourceMaps"
   | "ideConfig"
   | "logFiles"
+  | "iotEmbedded"
   | "webserver"
   | "grpc";
 
@@ -455,7 +453,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_MONITORING_MIXPANEL_SERVICE_SECRET",
       "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY",
       "SEC_MONITORING_POSTHOG_PERSONAL_KEY",
-    ]
+    ],
   },
   presignedUrls: {
     family: "presignedUrls",
@@ -481,7 +479,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_SOURCEMAP_SOURCES_CONTENT_SECRET",
       "SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE",
       "SEC_SOURCEMAP_NO_SOURCES_CONTENT",
-    ]
+    ],
   },
   ideConfig: {
     family: "ideConfig",
@@ -498,6 +496,40 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
     topLevelFlag: "logFileRulesEnabled",
     disableAliases: ["logFiles", "log-files", "logFile", "log-file", "logFileRules", "logs"],
     ruleIds: ["SEC_LOG_SECRET_EXPOSURE"],
+  },
+  iotEmbedded: {
+    family: "iotEmbedded",
+    canonicalKey: "iotEmbedded",
+    keyAliases: ["iotEmbedded", "iot", "embedded", "iotRules", "iotEmbeddedRules"],
+    topLevelFlag: "iotEmbeddedRulesEnabled",
+    disableAliases: [
+      "iotEmbedded",
+      "iot-embedded",
+      "iot",
+      "embedded",
+      "iotRules",
+      "iotEmbeddedRules",
+    ],
+    ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
+  },
+  iotEmbedded: {
+    family: "iotEmbedded",
+    canonicalKey: "iotEmbedded",
+    keyAliases: ["iotEmbedded", "iot", "embedded", "iotRules", "iotEmbeddedRules"],
+    topLevelFlag: "iotEmbeddedRulesEnabled",
+    disableAliases: [
+      "iotEmbedded",
+      "iot-embedded",
+      "iot",
+      "embedded",
+      "iotRules",
+      "iotEmbeddedRules",
+    ],
+    ruleIds: [
+      "SEC_IOT_WIFI_CREDENTIALS",
+      "SEC_IOT_MQTT_CREDENTIALS",
+      "SEC_IOT_HASS_SECRETS_YAML",
+    ],
   },
   webserver: {
     family: "webserver",
