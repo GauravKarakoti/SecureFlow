@@ -54,6 +54,8 @@ export type RuleFamilyKey =
   | "ideConfig"
   | "logFiles"
   | "dataScience"
+  | "legacyCredentials"
+  | "historyFiles"
   | "webserver"
   | "grpc";
 
@@ -519,6 +521,40 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_DS_MLFLOW_CREDENTIALS",
       "SEC_DS_RENVIRON_SECRET",
     ],
+  },
+  legacyCredentials: {
+    family: "legacyCredentials",
+    canonicalKey: "legacyCredentials",
+    keyAliases: ["legacyCredentials", "legacyCredential", "legacyCredentialRules"],
+    topLevelFlag: "legacyCredentialRulesEnabled",
+    disableAliases: [
+      "legacyCredentials",
+      "legacy-credentials",
+      "legacyCredential",
+      "legacyCredentialRules",
+    ],
+    ruleIds: [
+      "SEC_LEGACY_MAIL_CREDENTIALS",
+      "SEC_LEGACY_LDAP_BIND_PASSWORD",
+      "SEC_LEGACY_FTP_URL_CREDENTIALS",
+      "SEC_LEGACY_RSYNC_PASSWORD",
+      "SEC_LEGACY_CURL_CREDENTIALS",
+    ],
+  },
+  historyFiles: {
+    family: "historyFiles",
+    canonicalKey: "historyFiles",
+    keyAliases: ["historyFiles", "historyFile", "shellHistory", "historyFileRules"],
+    topLevelFlag: "historyFileRulesEnabled",
+    disableAliases: [
+      "historyFiles",
+      "history-files",
+      "historyFile",
+      "history-file",
+      "shellHistory",
+      "historyFileRules",
+    ],
+    ruleIds: ["SEC_HISTORY_FILE_COMMITTED", "SEC_HISTORY_FILE_SECRET"],
   },
   webserver: {
     family: "webserver",

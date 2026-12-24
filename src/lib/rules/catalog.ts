@@ -30,6 +30,8 @@ import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
 import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { DATA_SCIENCE_RULE_IDS } from "./data-science-credential-rules";
+import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
+import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
 
@@ -2657,6 +2659,164 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
       language: "text",
       inlineCode: "EMPTY_API_KEY=",
+    },
+  },
+  // ── Legacy Mail, LDAP, FTP, Rsync & Curl Credentials (#3075) ────────────────
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.MAIL_CREDENTIALS,
+    name: "Hardcoded SMTP / Nodemailer Authentication Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Python", "JavaScript/TypeScript"],
+    description:
+      "Detects hardcoded literal SMTP passwords passed to Python `smtplib` `login()` or Node `nodemailer` `auth.pass` transport configurations while ignoring environment variable lookups.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.MAIL_CREDENTIALS}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "python",
+      inlineCode: "server.login('alerts@example.com', 'SmtpPass2026!')",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "python",
+      inlineCode: "server.login(os.environ['SMTP_USER'], os.getenv('SMTP_PASS'))",
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.LDAP_BIND_PASSWORD,
+    name: "Hardcoded LDAP Bind Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript"],
+    description:
+      "Flags literal LDAP bind passwords in `simple_bind_s()`, `client.bind()`, `ldapsearch -w`, and `LDAP_BIND_PASSWORD` definitions while ignoring variable references.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.LDAP_BIND_PASSWORD}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode:
+        'ldapsearch -x -H ldap://dir.example.com -D "cn=admin,dc=example,dc=com" -w "LdapSecret99!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode:
+        'ldapsearch -x -H ldap://dir.example.com -D "$LDAP_BIND_DN" -w "$LDAP_BIND_PASSWORD"',
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.FTP_URL_CREDENTIALS,
+    name: "FTP / SFTP URL or Client Login With Embedded Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript", "Config"],
+    description:
+      "Detects embedded literal passwords inside `ftp://` and `sftp://` URLs and Python `ftplib.login()` calls while masking passwords and ignoring template variables.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.FTP_URL_CREDENTIALS}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "sftp://uploader:TransferSecret99@files.example.com/incoming/",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "sftp://uploader:${SFTP_PASS}@files.example.com/incoming/",
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.RSYNC_PASSWORD,
+    name: "Hardcoded Rsync Password Setting",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript", "Config"],
+    description:
+      "Flags literal `RSYNC_PASSWORD` assignments, inline `--password=`, and `rsync://user:pass@host` credentials while ignoring variable lookups and `--password-file` paths.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.RSYNC_PASSWORD}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: 'export RSYNC_PASSWORD="RsyncBackupSecret77!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "rsync -avz --password-file=/etc/rsync.secret ./dist backup@host::repo",
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.CURL_CREDENTIALS,
+    name: "Hardcoded Credentials in curl -u / --user Command",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript"],
+    description:
+      "Detects hardcoded `user:password` values passed to `curl -u` or `--user` while ignoring shell variable expansions such as `$API_USER:$API_TOKEN`.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.CURL_CREDENTIALS}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "curl -sSf -u deploy:CurlApiSecret66! https://artifacts.example.com/build.tar.gz",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: 'curl -sSf -u "$API_USER:$API_TOKEN" https://artifacts.example.com/build.tar.gz',
+    },
+  },
+  // ── Committed Shell & Editor History Files (#3076) ──────────────────────────
+  {
+    id: HISTORY_FILE_RULE_IDS.HISTORY_FILE_COMMITTED,
+    name: "Committed Shell or Editor History File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-532",
+    severity: "HIGH",
+    languages: ["Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    description:
+      "Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even when no credential match is present, and recommends adding them to `.gitignore`.",
+    disableKey: `disabledRules: ["${HISTORY_FILE_RULE_IDS.HISTORY_FILE_COMMITTED}"]`,
+    familyFlag: "historyFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "# .bash_history\nls -la\ngit status",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "# .gitignore\n.bash_history\n.zsh_history\n.python_history\n.viminfo",
+    },
+  },
+  {
+    id: HISTORY_FILE_RULE_IDS.HISTORY_FILE_SECRET,
+    name: "Credential or Token Exposed in Committed History File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    description:
+      "Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` lines with secret and CLI credential detectors, reporting masked matches by exact line number with `.gitignore` remediation.",
+    disableKey: `disabledRules: ["${HISTORY_FILE_RULE_IDS.HISTORY_FILE_SECRET}"]`,
+    familyFlag: "historyFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "export GITHUB_TOKEN=ghp_exampletoken1234567890abcdef1234",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "export GITHUB_TOKEN=$GITHUB_TOKEN",
     },
   },
   // ── Nginx & Apache Web Server Config Rules (#2999) ──────────────────────────

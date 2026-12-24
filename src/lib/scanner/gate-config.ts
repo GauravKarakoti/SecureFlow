@@ -455,6 +455,10 @@ export interface GateConfig {
   logFileRulesEnabled?: boolean;
   /** Toggle deterministic data science, W&B, Comet, MLflow & .Renviron credential rules (#3074). Default true. */
   dataScienceRulesEnabled?: boolean;
+  /** Toggle deterministic legacy mail/LDAP/FTP/rsync/curl credential rules (#3075). Default true. */
+  legacyCredentialRulesEnabled?: boolean;
+  /** Toggle deterministic committed shell & editor history file scanning (#3076). Default true. */
+  historyFileRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
   webserverRulesEnabled?: boolean;
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
@@ -759,6 +763,20 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  legacyCredentials?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  historyFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   webserver?:
     | boolean
     | {
@@ -995,6 +1013,20 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   dataScience?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  legacyCredentials?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  historyFiles?:
     | boolean
     | {
         enabled?: boolean;
@@ -1951,6 +1983,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
   const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
   const dataScienceRulesEnabled = ruleDisable.familyEnabled.dataScience;
+  const legacyCredentialRulesEnabled = ruleDisable.familyEnabled.legacyCredentials;
+  const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
@@ -2598,6 +2632,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
     ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
     ...(dataScienceRulesEnabled !== undefined ? { dataScienceRulesEnabled } : {}),
+    ...(legacyCredentialRulesEnabled !== undefined ? { legacyCredentialRulesEnabled } : {}),
+    ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
@@ -3129,6 +3165,32 @@ export function resolveDataScienceRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "dataScience",
+  );
+}
+
+/**
+ * Resolves options for deterministic legacy mail/LDAP/FTP/rsync/curl credential rules (#3075).
+ */
+export function resolveLegacyCredentialRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "legacyCredentials",
+  );
+}
+
+/**
+ * Resolves options for deterministic committed history file rules (#3076).
+ */
+export function resolveHistoryFileRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "historyFiles",
   );
 }
 

@@ -26,7 +26,9 @@ import {
   RefreshCw,
 } from "lucide-react";
 import CreateIssueDialog from "@/components/findings/create-issue-dialog";
+import ReportDetectorIssueDialog from "@/components/findings/report-detector-issue-dialog";
 import CopyFindingSummaryButton from "@/components/findings/copy-finding-summary-button";
+import RemediationCalendarDialog from "@/components/findings/remediation-calendar-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -823,6 +825,11 @@ function FindingsClientInner({
 
           <div className="flex flex-wrap items-center gap-2">
             <FindingsColumnsMenu />
+            <RemediationCalendarDialog
+              repositories={filterOptions.repositories}
+              defaultRepositoryId={searchParams?.get("repositoryId") ?? "ALL"}
+              defaultOwnerFilter={searchParams?.get("assignee") ?? "ALL"}
+            />
             {total === 0 ? (
               <>
                 <Button variant="outline" size="sm" disabled className="gap-2 min-h-[44px]">
@@ -1535,7 +1542,7 @@ function FindingsClientInner({
                                         <GitPullRequest className="w-3.5 h-3.5 text-purple-400" />{" "}
                                         GitHub Issue Tracking
                                       </h4>
-                                      <div className="pt-1">
+                                      <div className="pt-1 flex flex-wrap gap-2">
                                         <CreateIssueDialog
                                           findingId={finding.id}
                                           existingIssueUrl={finding.issueUrl}
@@ -1545,6 +1552,23 @@ function FindingsClientInner({
                                                 f.id === finding.id ? { ...f, issueUrl: url } : f,
                                               ),
                                             );
+                                          }}
+                                          variant="detail"
+                                        />
+                                        <ReportDetectorIssueDialog
+                                          finding={{
+                                            type: finding.type,
+                                            severity: finding.severity,
+                                            cwe: finding.cwe,
+                                            tag: finding.tag,
+                                            complianceTags: finding.complianceTags,
+                                            fileLocation: finding.fileLocation,
+                                            lineStart: finding.lineStart,
+                                            lineEnd: finding.lineEnd,
+                                            codeSnippet: finding.codeSnippet,
+                                            explanation: finding.explanation,
+                                            isPrivateRepo: Boolean(finding.repositoryIsPrivate),
+                                            language: finding.language,
                                           }}
                                           variant="detail"
                                         />
