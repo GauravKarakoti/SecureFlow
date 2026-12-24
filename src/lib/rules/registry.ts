@@ -38,6 +38,7 @@ import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
 import { runUserDumpRules } from "./user-dump-rules";
@@ -425,6 +426,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "docker-auth-rules",
+    name: "Docker & Kubernetes Registry Auth Rules",
+    moduleFile: "docker-auth-rules.ts",
+    run: (files, ctx) =>
+      runDockerAuthConfigRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

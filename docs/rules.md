@@ -22,7 +22,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 - [Cryptography & Secrets](#cryptography-secrets) (69 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
-- [Supply Chain & Dependencies](#supply-chain-dependencies) (11 rules)
+- [Supply Chain & Dependencies](#supply-chain-dependencies) (12 rules)
 - [Obfuscation, Outbound & Unicode](#obfuscation-outbound-unicode) (9 rules)
 - [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (21 rules)
 - [GitHub Actions Workflows](#github-actions-workflows) (5 rules)
@@ -189,6 +189,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_DOCKER_REGISTRY_AUTH_CONFIG`](#secdockerregistryauthconfig)                    | CWE-522  | CRITICAL | JSON (Docker config.json, .dockerconfigjson), YAML (K8s Secret)                                                                                                                | `disabledRules: ["SEC_DOCKER_REGISTRY_AUTH_CONFIG"]` (or `dockerAuthRulesEnabled: false`)           |
 | [`SEC_KEEPASS_DATABASE_EXPORT`](#seckeepassdatabaseexport)                           | CWE-312  | CRITICAL | KeePass (*.kdbx, *.kdb, XML)                                                                                                                                                   | `disabledRules: ["SEC_KEEPASS_DATABASE_EXPORT"]` (or `passwordManagerRulesEnabled: false`)          |
 | [`SEC_BITWARDEN_VAULT_EXPORT`](#secbitwardenvaultexport)                             | CWE-312  | CRITICAL | Bitwarden (*.json, *.csv)                                                                                                                                                      | `disabledRules: ["SEC_BITWARDEN_VAULT_EXPORT"]` (or `passwordManagerRulesEnabled: false`)           |
 | [`SEC_ONEPASSWORD_VAULT_EXPORT`](#seconepasswordvaultexport)                         | CWE-312  | CRITICAL | 1Password (*.1pux, *.csv)                                                                                                                                                      | `disabledRules: ["SEC_ONEPASSWORD_VAULT_EXPORT"]` (or `passwordManagerRulesEnabled: false`)         |
@@ -7069,6 +7070,46 @@ NUGET_API_KEY=$(NUGET_API_KEY)
 CARGO_REGISTRY_TOKEN=${CARGO_REGISTRY_TOKEN}
 DOCKER_HUB_TOKEN=dckr_pat_placeholder_token_value_here
 PACKAGIST_TOKEN=example_packagist_token_value
+```
+
+### SEC_DOCKER_REGISTRY_AUTH_CONFIG
+
+**Docker / Kubernetes Registry Auth Config With Embedded Credentials**
+
+Decodes `auths` entries inside Docker `config.json` and Kubernetes `.dockerconfigjson` structures (including Kubernetes Secret `data` / `stringData`), flags embedded base64 `username:password` or inline tokens with the registry host and masked credential, and ignores secretless credential helper configs (`credsStore`, `credHelpers`).
+
+- **CWE:** `CWE-522`
+- **Severity:** `CRITICAL`
+- **Languages:** JSON (Docker config.json, .dockerconfigjson), YAML (K8s Secret)
+- **Disable:** `disabledRules: ["SEC_DOCKER_REGISTRY_AUTH_CONFIG"]` (family flag: `dockerAuthRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/docker-auth-config.vulnerable.json`](../src/lib/rules/fixtures/docker-auth-config.vulnerable.json)):
+
+```json
+{
+  "auths": {
+    "ghcr.io": {
+      "auth": "cm9ib3QtZGVwbG95OnByb2RfcmVnaXN0cnlfc2VjcmV0XzlrMm1QcTl2VzQ="
+    }
+  },
+  "credsStore": "osxkeychain"
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/docker-auth-config.safe.json`](../src/lib/rules/fixtures/docker-auth-config.safe.json)):
+
+```json
+{
+  "auths": {
+    "ghcr.io": {},
+    "https://index.docker.io/v1/": {}
+  },
+  "credsStore": "osxkeychain",
+  "credHelpers": {
+    "123456789012.dkr.ecr.us-east-1.amazonaws.com": "ecr-login",
+    "us-docker.pkg.dev": "gcloud"
+  }
+}
 ```
 
 ## Obfuscation, Outbound & Unicode

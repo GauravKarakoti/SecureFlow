@@ -42,6 +42,7 @@ import { runMonitoringAdminKeyRules } from "./monitoring-key-rules";
 import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
 
@@ -487,6 +488,17 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("docker-auth-")) {
+    return {
+      id: filename,
+      ruleId: "docker-auth-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runDockerAuthConfigRules(files, { repositoryId: repoId }),
+    };
+  }
+  
   if (filename.startsWith("password-manager-")) {
     return {
       id: filename,

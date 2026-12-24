@@ -3229,6 +3229,22 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Detects 1Password .1pux archives, export.data JSON, and CSV exports by content structure regardless of filename, ignoring empty exports and allowlisted sample files.",
   },
+  // ── Docker Auth Config Rules (`src/lib/rules/docker-auth-rules.ts`) ─────────
+  {
+    id: "SEC_DOCKER_REGISTRY_AUTH_CONFIG",
+    name: "Docker / Kubernetes Registry Auth Config With Embedded Credentials",
+    family: "dockerAuth",
+    cwe: "CWE-522",
+    defaultSeverity: "CRITICAL",
+    languages: ["json", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_DOCKER_REGISTRY_AUTH_CONFIG"]',
+      "rules.dockerAuth: false",
+      "dockerAuthRulesEnabled: false",
+    ],
+    description:
+      "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

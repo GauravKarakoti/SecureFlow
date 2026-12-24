@@ -463,6 +463,8 @@ export interface GateConfig {
   historyFileRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
   webserverRulesEnabled?: boolean;
+  /** Toggle deterministic Docker & Kubernetes registry auth config rules (#3061). Default true. */
+  dockerAuthRulesEnabled?: boolean;
   /** Toggle deterministic password manager export rules (#3062). Default true. */
   passwordManagerRulesEnabled?: boolean;
   /** Allowlisted sample/template paths for password manager exports (#3062). */
@@ -880,6 +882,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  dockerAuth?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   passwordManagers?:
     | boolean
     | {
@@ -1215,6 +1224,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   webserver?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dockerAuth?:
     | boolean
     | {
         enabled?: boolean;
@@ -2192,6 +2208,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const legacyCredentialRulesEnabled = ruleDisable.familyEnabled.legacyCredentials;
   const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
+  const dockerAuthRulesEnabled = ruleDisable.familyEnabled.dockerAuth;
   const passwordManagerRulesEnabled = ruleDisable.familyEnabled.passwordManagers;
   let passwordManagerAllowlist: string[] | undefined = undefined;
   const rawPasswordManagers = ruleDisable.rawFamilyValues.passwordManagers;
@@ -2868,6 +2885,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(legacyCredentialRulesEnabled !== undefined ? { legacyCredentialRulesEnabled } : {}),
     ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
+    ...(dockerAuthRulesEnabled !== undefined ? { dockerAuthRulesEnabled } : {}),
     ...(passwordManagerRulesEnabled !== undefined ? { passwordManagerRulesEnabled } : {}),
     ...(passwordManagerAllowlist && passwordManagerAllowlist.length > 0
       ? { passwordManagerAllowlist }
@@ -3569,6 +3587,19 @@ export function resolveWebServerRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "webserver",
+  );
+}
+
+/**
+ * Resolves options for deterministic Docker & Kubernetes registry auth rules (#3061).
+ */
+export function resolveDockerAuthRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "dockerAuth",
   );
 }
 

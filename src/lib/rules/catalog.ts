@@ -35,6 +35,7 @@ import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
 import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { DOCKER_AUTH_RULE_IDS } from "./docker-auth-rules";
 import { PASSWORD_MANAGER_RULE_IDS } from "./password-manager-rules";
 import { MAIL_ARCHIVE_RULE_IDS } from "./mail-archive-rules";
 import { USER_DUMP_RULE_IDS } from "./user-dump-rules";
@@ -3161,6 +3162,27 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
       language: "python",
+    },
+  },
+  // ── Docker & Kubernetes Registry Auth Rules (#3061) ─────────────────────────
+  {
+    id: DOCKER_AUTH_RULE_IDS.REGISTRY_AUTH_CONFIG,
+    name: "Docker / Kubernetes Registry Auth Config With Embedded Credentials",
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-522",
+    severity: "CRITICAL",
+    languages: ["JSON (Docker config.json, .dockerconfigjson)", "YAML (K8s Secret)"],
+    description:
+      "Decodes `auths` entries inside Docker `config.json` and Kubernetes `.dockerconfigjson` structures (including Kubernetes Secret `data` / `stringData`), flags embedded base64 `username:password` or inline tokens with the registry host and masked credential, and ignores secretless credential helper configs (`credsStore`, `credHelpers`).",
+    disableKey: `disabledRules: ["${DOCKER_AUTH_RULE_IDS.REGISTRY_AUTH_CONFIG}"]`,
+    familyFlag: "dockerAuthRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/docker-auth-config.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/docker-auth-config.safe.json",
+      language: "json",
     },
   },
   // ── Password Manager Export Rules (#3062) ───────────────────────────────────

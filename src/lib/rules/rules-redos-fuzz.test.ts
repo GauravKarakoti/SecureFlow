@@ -49,6 +49,7 @@ import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
 
@@ -336,6 +337,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "data-platform-rules",
       filenames: [".env.production", "src/db.ts", "config/kafka.properties"],
       run: (files) => runDataPlatformRules(files),
+    },
+    {
+      name: "docker-auth-rules",
+      filenames: [".docker/config.json", ".dockerconfigjson", "k8s/pull-secret.yaml"],
+      run: (files) => runDockerAuthConfigRules(files),
     },
     {
       name: "password-manager-rules",

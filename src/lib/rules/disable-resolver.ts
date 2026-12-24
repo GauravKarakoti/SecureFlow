@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "dockerAuth"
   | "passwordManagers"
   | "mailArchives"
   | "userDumps"
@@ -636,6 +637,14 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
     ],
+  },
+  dockerAuth: {
+    family: "dockerAuth",
+    canonicalKey: "dockerAuth",
+    keyAliases: ["dockerAuth", "dockerAuthRules", "dockerConfig"],
+    topLevelFlag: "dockerAuthRulesEnabled",
+    disableAliases: ["docker-auth", "dockerAuth", "dockerAuthRules", "dockerconfigjson"],
+    ruleIds: ["SEC_DOCKER_REGISTRY_AUTH_CONFIG"],
   },
   passwordManagers: {
     family: "passwordManagers",

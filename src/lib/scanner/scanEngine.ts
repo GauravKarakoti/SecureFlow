@@ -122,6 +122,7 @@ import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
+import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
 import {
@@ -182,6 +183,7 @@ import {
   resolveHistoryFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
+  resolveDockerAuthRuleOptions,
   resolvePasswordManagerRuleOptions,
   resolveMailArchiveRuleOptions,
   resolveActivePresetIds,
@@ -1668,6 +1670,18 @@ export async function processScanJob(
   );
   mergeGuardedFindings(dataPlatformFindings);
 
+  // Ensure deterministic Docker & Kubernetes registry auth config rules run (#3061)
+  const dockerAuthOptions = resolveDockerAuthRuleOptions(repositoryGateConfig);
+  const dockerAuthFindings = await runGuardedRule("docker-auth-rules", () =>
+    runDockerAuthConfigRules(safeRuleFiles, {
+      repositoryId,
+      enabled: dockerAuthOptions.enabled,
+      disabledRules: dockerAuthOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(dockerAuthFindings);
+  
   // Ensure deterministic password manager vault export rules run (#3062)
   const passwordManagerOptions = resolvePasswordManagerRuleOptions(repositoryGateConfig);
   const passwordManagerFindings = await runGuardedRule("password-manager-rules", () =>

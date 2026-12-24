@@ -70,6 +70,7 @@ import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
+import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
 import { logger } from "@/lib/logger";
@@ -1062,6 +1063,14 @@ export class ArmorIQScanner {
           run: () => runGrpcSecurityRules(files, { repositoryId }),
         },
         {
+          ruleName: "docker-auth-rules",
+          run: () =>
+            runDockerAuthConfigRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
           ruleName: "password-manager-rules",
           run: () => runPasswordManagerExportRules(files, { repositoryId }),
         },
@@ -2004,6 +2013,7 @@ export {
   isSourceMapFile,
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
+export { runDockerAuthConfigRules, DOCKER_AUTH_RULE_IDS } from "@/lib/rules/docker-auth-rules";
 export {
   runPasswordManagerExportRules,
   detectPasswordManagerExport,
