@@ -99,6 +99,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runCryptoExchangeRules } from "@/lib/rules/crypto-exchange-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
@@ -140,6 +141,7 @@ import {
   resolveCloudProviderRuleOptions,
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
+  resolveCryptoExchangeRuleOptions,
   resolveDataPlatformRuleOptions,
   resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
@@ -1526,6 +1528,18 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(paymentGatewayFindings);
+
+  // Ensure deterministic cryptocurrency exchange credential rules run (#3072)
+  const cryptoExchangeOptions = resolveCryptoExchangeRuleOptions(repositoryGateConfig);
+  const cryptoExchangeFindings = await runGuardedRule("crypto-exchange-rules", () =>
+    runCryptoExchangeRules(safeRuleFiles, {
+      repositoryId,
+      enabled: cryptoExchangeOptions.enabled,
+      disabledRules: cryptoExchangeOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(cryptoExchangeFindings);
 
   // Ensure deterministic data platform & analytics credential rules run (#2991)
   const dataPlatformOptions = resolveDataPlatformRuleOptions(repositoryGateConfig);

@@ -189,6 +189,9 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_EXCHANGE_BINANCE_CREDENTIALS`](#secexchangebinancecredentials)                 | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)      |
+| [`SEC_EXCHANGE_COINBASE_CREDENTIALS`](#secexchangecoinbasecredentials)               | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)     |
+| [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
 
 ## Injection & Web Sinks
 
@@ -4697,6 +4700,103 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
     RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
     ProxyPass /api http://127.0.0.1:8080/
 </VirtualHost>
+```
+
+### SEC_EXCHANGE_BINANCE_CREDENTIALS
+
+**Exposed Binance API Key or Secret**
+
+Detects hardcoded Binance API keys and secrets via format and exchange context (`BINANCE_API_KEY`, `BINANCE_API_SECRET`, `@binance/connector`, `python-binance`, `ccxt.binance`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
+- **Disable:** `disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env`](../src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env)):
+
+```dotenv
+BINANCE_API_KEY=bN7kP9mQ2rT4vX8zL1cD5fH3jW6yN0sA9eR4uG7iO2pK5mQ8wZ1xC3vB6nM9tY4q
+BINANCE_API_SECRET=sR9tY4uI7oP2aS5dF8gH1jK4lZ7xC0vB3nM6qW9eR2tY5uI8oP1aS4dF7gH0jK3l
+```
+
+**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-binance.safe.env`](../src/lib/rules/fixtures/crypto-exchange-binance.safe.env)):
+
+```dotenv
+BINANCE_API_KEY=YOUR_BINANCE_API_KEY
+BINANCE_API_SECRET=${BINANCE_API_SECRET}
+BINANCE_TESTNET_API_KEY=placeholder_binance_testnet_key
+BINANCE_BASE_URL=https://api.binance.com
+```
+
+### SEC_EXCHANGE_COINBASE_CREDENTIALS
+
+**Exposed Coinbase API Key or Secret**
+
+Detects hardcoded Coinbase API keys, CDP key paths (`organizations/&lt;uuid&gt;/apiKeys/&lt;uuid&gt;`), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`, `@coinbase/coinbase-sdk`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
+- **Disable:** `disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts`](../src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts)):
+
+```typescript
+import { RESTClient } from "@coinbase/coinbase-sdk";
+
+export const coinbaseClient = new RESTClient({
+  apiKey:
+    "organizations/11111111-2222-3333-4444-555555555555/apiKeys/66666666-7777-8888-9999-aaaaaaaaaaaa",
+  apiSecret: "cbAdvSecLive9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o",
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts`](../src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts)):
+
+```typescript
+import { RESTClient } from "@coinbase/coinbase-sdk";
+
+export const coinbaseClient = new RESTClient({
+  apiKey: process.env.COINBASE_API_KEY ?? "YOUR_COINBASE_API_KEY",
+  apiSecret: process.env.COINBASE_API_SECRET ?? "placeholder_coinbase_secret",
+});
+
+export const COINBASE_PUBLIC_ASSET = "BTC-USD";
+```
+
+### SEC_EXCHANGE_KRAKEN_CREDENTIALS
+
+**Exposed Kraken API Key or Private Secret**
+
+Detects hardcoded Kraken API keys and base64 private keys (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_PRIVATE_KEY`, `krakenex`, `ccxt.kraken`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
+- **Disable:** `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-kraken.vulnerable.py`](../src/lib/rules/fixtures/crypto-exchange-kraken.vulnerable.py)):
+
+```python
+import krakenex
+
+KRAKEN_API_KEY = "kRkN8pQ2mV5xZ9bC4fH7jL1nP3rT6vX8zA2cE4gI6kM8oQ0sU2wY4aC6eG"
+KRAKEN_API_SECRET = "KrAkEnPrIvAtE9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4oP2aS9dF7gH5jK3lZ1xC=="
+
+client = krakenex.API(key=KRAKEN_API_KEY, secret=KRAKEN_API_SECRET)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-kraken.safe.py`](../src/lib/rules/fixtures/crypto-exchange-kraken.safe.py)):
+
+```python
+import os
+import krakenex
+
+KRAKEN_API_KEY = os.getenv("KRAKEN_API_KEY", "your_kraken_api_key_placeholder")
+KRAKEN_API_SECRET = os.environ.get("KRAKEN_API_SECRET", "placeholder_kraken_secret")
+
+client = krakenex.API(key=KRAKEN_API_KEY, secret=KRAKEN_API_SECRET)
 ```
 
 ## Error Handling & Debug Exposure

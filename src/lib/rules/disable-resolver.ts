@@ -58,7 +58,8 @@ export type RuleFamilyKey =
   | "legacyCredentials"
   | "historyFiles"
   | "webserver"
-  | "grpc";
+  | "grpc"
+  | "cryptoExchanges";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -624,6 +625,24 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  cryptoExchanges: {
+    family: "cryptoExchanges",
+    canonicalKey: "cryptoExchanges",
+    keyAliases: ["cryptoExchanges", "cryptoExchange", "cryptoExchangeRules", "exchanges"],
+    topLevelFlag: "cryptoExchangeRulesEnabled",
+    disableAliases: [
+      "crypto-exchanges",
+      "crypto-exchange",
+      "cryptoExchanges",
+      "cryptoExchange",
+      "cryptoExchangeRules",
+    ],
+    ruleIds: [
+      "SEC_EXCHANGE_BINANCE_CREDENTIALS",
+      "SEC_EXCHANGE_COINBASE_CREDENTIALS",
+      "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
     ],
   },
 };

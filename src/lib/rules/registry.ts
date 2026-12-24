@@ -38,6 +38,7 @@ import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runCryptoExchangeRules } from "./crypto-exchange-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -414,6 +415,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "crypto-exchange-rules",
+    name: "Cryptocurrency Exchange API Credential Rules",
+    moduleFile: "crypto-exchange-rules.ts",
+    run: (files, ctx) =>
+      runCryptoExchangeRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
