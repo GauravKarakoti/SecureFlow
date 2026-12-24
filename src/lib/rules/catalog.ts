@@ -29,9 +29,24 @@ import { PRESIGNED_URL_RULE_IDS } from "./presigned-url-rules";
 import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
 import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
+import { IOT_EMBEDDED_RULE_IDS } from "./iot-embedded-rules";
+import { DATA_SCIENCE_RULE_IDS } from "./data-science-credential-rules";
+import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
+import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
 import { DOCKER_AUTH_RULE_IDS } from "./docker-auth-rules";
+import { PASSWORD_MANAGER_RULE_IDS } from "./password-manager-rules";
+import { MAIL_ARCHIVE_RULE_IDS } from "./mail-archive-rules";
+import { USER_DUMP_RULE_IDS } from "./user-dump-rules";
+import { FRAMEWORK_CONFIG_RULE_IDS } from "./framework-config-rules";
+import { SOCIAL_GAMING_RULE_IDS } from "./social-gaming-secrets-rules";
+import { FRAMEWORK_SECRET_RULE_IDS } from "./framework-secrets-rules";
+import { CREDENTIAL_FILE_RULE_IDS } from "./credential-file-rules";
+import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
+import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
+import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
+import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -2548,6 +2563,410 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
         "[2026-12-20T10:00:00Z] INFO Healthcheck passed\nAuthorization: Bearer [REDACTED]",
     },
   },
+  // ── Embedded, Arduino/ESP32, MQTT & Home Assistant Credentials (#3073) ─────
+  {
+    id: IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS,
+    name: "Hardcoded WiFi SSID or Password in Embedded Sketch / Config",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "YAML (ESPHome)", "Python (MicroPython)"],
+    description:
+      "Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 constants, `#define` macros, `WiFi.begin(...)` calls, and ESPHome configs while ignoring placeholders and `!secret` tags.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: 'const char* WIFI_PASS = "FactoryWifiSecret2026!";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: '#include "arduino_secrets.h"\nWiFi.begin(SECRET_SSID, SECRET_PASS);',
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS,
+    name: "Hardcoded MQTT Broker Password, URL Credentials, or Device Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "Python", "YAML"],
+    description:
+      "Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants/calls, and hardcoded IoT device tokens (Blynk, Adafruit AIO, ThingsBoard).",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode:
+        'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: "#define MQTT_PASSWORD SECRET_MQTT_PASS",
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML,
+    name: "Committed Home Assistant / ESPHome secrets.yaml Credentials",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["YAML (secrets.yaml / secrets.yml)"],
+    description:
+      "Flags populated credential entries in committed `secrets.yaml` files while ignoring empty strings and placeholders, recommending `!secret` references and `.gitignore` exclusions.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: 'wifi_password: "HomeNetworkSecret99!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: "wifi:\n  password: !secret wifi_password",
+    },
+  },
+  // ── Embedded, Arduino/ESP32, MQTT & Home Assistant Credentials (#3073) ─────
+  {
+    id: IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS,
+    name: "Hardcoded WiFi SSID or Password in Embedded Sketch / Config",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "YAML (ESPHome)", "Python (MicroPython)"],
+    description:
+      "Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 constants, `#define` macros, `WiFi.begin(...)` calls, and ESPHome configs while ignoring placeholders and `!secret` tags.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: 'const char* WIFI_PASS = "FactoryWifiSecret2026!";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: '#include "arduino_secrets.h"\nWiFi.begin(SECRET_SSID, SECRET_PASS);',
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS,
+    name: "Hardcoded MQTT Broker Password, URL Credentials, or Device Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "Python", "YAML"],
+    description:
+      "Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants/calls, and hardcoded IoT device tokens (Blynk, Adafruit AIO, ThingsBoard).",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: 'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: '#define MQTT_PASSWORD SECRET_MQTT_PASS',
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML,
+    name: "Committed Home Assistant / ESPHome secrets.yaml Credentials",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["YAML (secrets.yaml / secrets.yml)"],
+    description:
+      "Flags populated credential entries in committed `secrets.yaml` files while ignoring empty strings and placeholders, recommending `!secret` references and `.gitignore` exclusions.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: 'wifi_password: "HomeNetworkSecret99!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: "wifi:\n  password: !secret wifi_password",
+    },
+  },
+  // ── Data Science, Experiment Tracking & .Renviron Credentials (#3074) ──────
+  {
+    id: DATA_SCIENCE_RULE_IDS.KAGGLE_CREDENTIALS,
+    name: "Kaggle API Token or kaggle.json Credentials Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["JSON (kaggle.json)", "Python", "Shell", "Dotenv"],
+    description:
+      "Detects committed `kaggle.json` API keys and `KAGGLE_KEY` literals, masking the secret value and providing a Kaggle account rotation link.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.KAGGLE_CREDENTIALS}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "json",
+      inlineCode: '{"username": "ds_researcher", "key": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'kaggle_key = os.environ["KAGGLE_KEY"]',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.WANDB_KEY,
+    name: "Weights & Biases (W&B) API Key Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Python", "Shell", "Dotenv", "Config"],
+    description:
+      "Detects `wandb_v1_` keys, `WANDB_API_KEY` assignments, and `wandb.login(key=...)` literals using key-name context for ambiguous hex tokens.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.WANDB_KEY}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'wandb.login(key="wandb_v1_XyZ1234567890AbCdEfGhIjKlMnOpQrSt")',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'WANDB_API_KEY = os.environ["WANDB_API_KEY"]',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.COMET_KEY,
+    name: "Comet ML API Key Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Python", "INI (.comet.config)", "Shell"],
+    description:
+      "Detects hardcoded `COMET_API_KEY`, `.comet.config` `api_key`, and `comet_ml.Experiment(api_key=...)` literals with rotation instructions.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.COMET_KEY}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'Experiment(api_key="CometApiKeyAbcDef1234567890")',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'Experiment(api_key=os.getenv("COMET_API_KEY"))',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.MLFLOW_CREDENTIALS,
+    name: "MLflow Tracking Token or Password Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Python", "Shell", "Dotenv"],
+    description:
+      "Detects hardcoded `MLFLOW_TRACKING_TOKEN`, `MLFLOW_TRACKING_PASSWORD`, and MLflow tracking URLs containing embedded passwords.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.MLFLOW_CREDENTIALS}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'MLFLOW_TRACKING_TOKEN = "mlflow_tok_ProdSecret99887766"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'MLFLOW_TRACKING_TOKEN = os.environ.get("MLFLOW_TRACKING_TOKEN")',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.RENVIRON_SECRET,
+    name: "Secret or Token Exposed in .Renviron File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["R Environment (.Renviron)"],
+    description:
+      "Scans committed `.Renviron` files for populated secret variables and known token formats while ignoring empty template entries.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.RENVIRON_SECRET}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "text",
+      inlineCode: 'DATASET_AUTH_TOKEN="RCustomDatasetSecretValue9988"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "text",
+      inlineCode: "EMPTY_API_KEY=",
+    },
+  },
+  // ── Legacy Mail, LDAP, FTP, Rsync & Curl Credentials (#3075) ────────────────
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.MAIL_CREDENTIALS,
+    name: "Hardcoded SMTP / Nodemailer Authentication Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Python", "JavaScript/TypeScript"],
+    description:
+      "Detects hardcoded literal SMTP passwords passed to Python `smtplib` `login()` or Node `nodemailer` `auth.pass` transport configurations while ignoring environment variable lookups.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.MAIL_CREDENTIALS}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "python",
+      inlineCode: "server.login('alerts@example.com', 'SmtpPass2026!')",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "python",
+      inlineCode: "server.login(os.environ['SMTP_USER'], os.getenv('SMTP_PASS'))",
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.LDAP_BIND_PASSWORD,
+    name: "Hardcoded LDAP Bind Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript"],
+    description:
+      "Flags literal LDAP bind passwords in `simple_bind_s()`, `client.bind()`, `ldapsearch -w`, and `LDAP_BIND_PASSWORD` definitions while ignoring variable references.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.LDAP_BIND_PASSWORD}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode:
+        'ldapsearch -x -H ldap://dir.example.com -D "cn=admin,dc=example,dc=com" -w "LdapSecret99!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode:
+        'ldapsearch -x -H ldap://dir.example.com -D "$LDAP_BIND_DN" -w "$LDAP_BIND_PASSWORD"',
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.FTP_URL_CREDENTIALS,
+    name: "FTP / SFTP URL or Client Login With Embedded Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript", "Config"],
+    description:
+      "Detects embedded literal passwords inside `ftp://` and `sftp://` URLs and Python `ftplib.login()` calls while masking passwords and ignoring template variables.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.FTP_URL_CREDENTIALS}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "sftp://uploader:TransferSecret99@files.example.com/incoming/",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "sftp://uploader:${SFTP_PASS}@files.example.com/incoming/",
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.RSYNC_PASSWORD,
+    name: "Hardcoded Rsync Password Setting",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript", "Config"],
+    description:
+      "Flags literal `RSYNC_PASSWORD` assignments, inline `--password=`, and `rsync://user:pass@host` credentials while ignoring variable lookups and `--password-file` paths.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.RSYNC_PASSWORD}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: 'export RSYNC_PASSWORD="RsyncBackupSecret77!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "rsync -avz --password-file=/etc/rsync.secret ./dist backup@host::repo",
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.CURL_CREDENTIALS,
+    name: "Hardcoded Credentials in curl -u / --user Command",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript"],
+    description:
+      "Detects hardcoded `user:password` values passed to `curl -u` or `--user` while ignoring shell variable expansions such as `$API_USER:$API_TOKEN`.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.CURL_CREDENTIALS}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "curl -sSf -u deploy:CurlApiSecret66! https://artifacts.example.com/build.tar.gz",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: 'curl -sSf -u "$API_USER:$API_TOKEN" https://artifacts.example.com/build.tar.gz',
+    },
+  },
+  // ── Committed Shell & Editor History Files (#3076) ──────────────────────────
+  {
+    id: HISTORY_FILE_RULE_IDS.HISTORY_FILE_COMMITTED,
+    name: "Committed Shell or Editor History File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-532",
+    severity: "HIGH",
+    languages: ["Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    description:
+      "Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even when no credential match is present, and recommends adding them to `.gitignore`.",
+    disableKey: `disabledRules: ["${HISTORY_FILE_RULE_IDS.HISTORY_FILE_COMMITTED}"]`,
+    familyFlag: "historyFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "# .bash_history\nls -la\ngit status",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "# .gitignore\n.bash_history\n.zsh_history\n.python_history\n.viminfo",
+    },
+  },
+  {
+    id: HISTORY_FILE_RULE_IDS.HISTORY_FILE_SECRET,
+    name: "Credential or Token Exposed in Committed History File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    description:
+      "Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` lines with secret and CLI credential detectors, reporting masked matches by exact line number with `.gitignore` remediation.",
+    disableKey: `disabledRules: ["${HISTORY_FILE_RULE_IDS.HISTORY_FILE_SECRET}"]`,
+    familyFlag: "historyFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "export GITHUB_TOKEN=ghp_exampletoken1234567890abcdef1234",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "export GITHUB_TOKEN=$GITHUB_TOKEN",
+    },
+  },
   // ── Nginx & Apache Web Server Config Rules (#2999) ──────────────────────────
   {
     id: WEBSERVER_RULE_IDS.DIR_LISTING,
@@ -2764,6 +3183,839 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/docker-auth-config.safe.json",
       language: "json",
+    },
+  },
+  // ── Password Manager Export Rules (#3062) ───────────────────────────────────
+  {
+    id: PASSWORD_MANAGER_RULE_IDS.KEEPASS_EXPORT,
+    name: "Committed KeePass Database or XML Vault Export",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "CRITICAL",
+    languages: ["KeePass (*.kdbx, *.kdb, XML)"],
+    description:
+      "Detects KeePass `.kdbx` and `.kdb` databases by binary signature (`03 D9 A2 9A`) and non-empty `<KeePassFile>` XML exports regardless of file extension, flagging at CRITICAL severity with full-vault credential rotation guidance.",
+    disableKey: `disabledRules: ["${PASSWORD_MANAGER_RULE_IDS.KEEPASS_EXPORT}"]`,
+    familyFlag: "passwordManagerRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager-keepass.vulnerable.kdbx",
+      language: "text",
+      inlineCode:
+        "<KeePassFile>\n  <Meta><Generator>KeePass</Generator></Meta>\n  <Root><Group><Entry><String><Key>Password</Key><Value>...</Value></String></Entry></Group></Root>\n</KeePassFile>",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager.safe.json",
+      language: "json",
+    },
+  },
+  // ── Mail Archive Rules (#3063) ──────────────────────────────────────────────
+  {
+    id: MAIL_ARCHIVE_RULE_IDS.ARCHIVE_ARTIFACT,
+    name: "Committed Mail Archive Artifact (PST, MBOX, EML)",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-200",
+    severity: "MEDIUM",
+    languages: ["Mail Archives (*.pst, *.mbox, *.eml)"],
+    description:
+      "Detects committed Outlook PST (`!BDN` signature), Unix MBOX, and RFC 5322 EML mail archives regardless of filename, flagging them as sensitive artifacts even when no secret is present.",
+    disableKey: `disabledRules: ["${MAIL_ARCHIVE_RULE_IDS.ARCHIVE_ARTIFACT}"]`,
+    familyFlag: "mailArchiveRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/mail-archive-eml.vulnerable.eml",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/mail-archive-eml.safe.txt",
+      language: "text",
+    },
+  },
+  {
+    id: MAIL_ARCHIVE_RULE_IDS.ARCHIVE_SECRET,
+    name: "Secret or Password Reset Token Inside Mail Archive",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "HIGH",
+    languages: ["Mail Archives (*.mbox, *.eml)"],
+    description:
+      "Decodes EML and MBOX MIME text bodies (`base64`, `quoted-printable`, plain text, and `message/rfc822` parts) within a configurable size cap, scans for secrets and password reset link tokens, and reports findings with the message index and masked values.",
+    disableKey: `disabledRules: ["${MAIL_ARCHIVE_RULE_IDS.ARCHIVE_SECRET}"]`,
+    familyFlag: "mailArchiveRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/mail-archive-mbox.vulnerable.mbox",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/mail-archive-eml.safe.txt",
+      language: "text",
+    },
+  },
+  // ── SQL & CSV User Dump Password Hash Rules (#3064) ──────────────────────
+  {
+    id: USER_DUMP_RULE_IDS.SQL_PASSWORD_HASHES,
+    name: "SQL User Table INSERT Dump Containing Password Hashes",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "HIGH",
+    languages: ["SQL", "Text Dumps (.sql, .txt, .dat, any extension)"],
+    description:
+      "Detects SQL `INSERT` statements for user-like tables (`users`, `accounts`, `auth_user`) or `(email, password_hash)` columns containing bcrypt, argon2, scrypt, or PBKDF2 hashes regardless of filename. Reports counts and masked samples without exposing raw hashes or emails, lowering seed dumps with dummy emails to `LOW`.",
+    disableKey: `disabledRules: ["${USER_DUMP_RULE_IDS.SQL_PASSWORD_HASHES}"]`,
+    familyFlag: "userDumpRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/user-dump-sql.vulnerable.txt",
+      language: "sql",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/user-dump-sql.safe.txt",
+      language: "sql",
+    },
+  },
+  {
+    id: USER_DUMP_RULE_IDS.CSV_PASSWORD_HASHES,
+    name: "CSV User Export Containing Password Hashes",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "HIGH",
+    languages: ["CSV / TSV (.csv, .tsv, .txt, any extension)"],
+    description:
+      "Detects CSV headers with user/email and password hash columns accompanied by bcrypt, argon2, scrypt, or PBKDF2 rows regardless of filename. Reports counts and masked samples without exposing raw emails or hashes, lowering dummy-email seed files to `LOW`.",
+    disableKey: `disabledRules: ["${USER_DUMP_RULE_IDS.CSV_PASSWORD_HASHES}"]`,
+    familyFlag: "userDumpRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/user-dump-csv.vulnerable.csv",
+      language: "csv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/user-dump-csv.safe.csv",
+      language: "csv",
+    },
+  },
+  // ── Framework Configuration Credential Rules (#3065) ─────────────────────
+  {
+    id: FRAMEWORK_CONFIG_RULE_IDS.WEB_CONFIG,
+    name: "Hardcoded Credentials or Machine Key in ASP.NET web.config",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["XML (web.config)"],
+    description:
+      "Parses `web.config` `<connectionStrings>`, `<machineKey>`, and `<appSettings>` blocks for literal passwords and keys while ignoring `AutoGenerate` and `${...}` placeholders.",
+    disableKey: `disabledRules: ["${FRAMEWORK_CONFIG_RULE_IDS.WEB_CONFIG}"]`,
+    familyFlag: "frameworkConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-web.vulnerable.config",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-web.safe.config",
+      language: "xml",
+    },
+  },
+  {
+    id: FRAMEWORK_CONFIG_RULE_IDS.APPSETTINGS,
+    name: "Hardcoded Connection Strings or Secrets in appsettings.json",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["JSON (.NET appsettings.json)"],
+    description:
+      "Parses `appsettings.json` `ConnectionStrings` and secret JSON property paths for literal credentials while skipping `Trusted_Connection=True` and `${...}` placeholders.",
+    disableKey: `disabledRules: ["${FRAMEWORK_CONFIG_RULE_IDS.APPSETTINGS}"]`,
+    familyFlag: "frameworkConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-appsettings.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-appsettings.safe.json",
+      language: "json",
+    },
+  },
+  // ── Social & Gaming Platform App Secret Rules (#3067) ────────────────────
+  {
+    id: SOCIAL_GAMING_RULE_IDS.FACEBOOK_APP_SECRET,
+    name: "Exposed Facebook App Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Facebook App Secrets (`FACEBOOK_APP_SECRET`, `FB_APP_SECRET`) while skipping public `FACEBOOK_APP_ID` identifiers.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.FACEBOOK_APP_SECRET}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/social-facebook.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/social-facebook.safe.env",
+      language: "dotenv",
+    },
+  },
+  // ── Application Framework Session & Encryption Secret Rules (#3066) ──────
+  {
+    id: FRAMEWORK_SECRET_RULE_IDS.DJANGO_SECRET_KEY,
+    name: "Hardcoded Django SECRET_KEY",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Python (Django settings.py)", "dotenv (.env)"],
+    description:
+      "Detects hardcoded Django `SECRET_KEY` literals while ignoring environment lookups (`os.environ`, `os.getenv`) and documented placeholder strings, and explains session/cookie rotation impact.",
+    disableKey: `disabledRules: ["${FRAMEWORK_SECRET_RULE_IDS.DJANGO_SECRET_KEY}"]`,
+    familyFlag: "frameworkSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-django.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-django.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: FRAMEWORK_SECRET_RULE_IDS.RAILS_SECRET,
+    name: "Exposed Ruby on Rails master.key or secret_key_base",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Ruby (Rails)", "YAML (config/secrets.yml)", "Rails master.key"],
+    description:
+      "Detects committed Rails `master.key`, `credentials/*.key`, `RAILS_MASTER_KEY`, and hardcoded `secret_key_base` values while ignoring `<%= ENV[...] %>` lookups, and documents cookie/credential rotation impact.",
+    disableKey: `disabledRules: ["${FRAMEWORK_SECRET_RULE_IDS.RAILS_SECRET}"]`,
+    familyFlag: "frameworkSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-rails-secrets.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-rails-secrets.safe.yml",
+      language: "yaml",
+    },
+  },
+  {
+    id: FRAMEWORK_SECRET_RULE_IDS.LARAVEL_APP_KEY,
+    name: "Hardcoded Laravel APP_KEY",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["PHP (Laravel config/app.php)", "dotenv (.env)"],
+    description:
+      "Detects hardcoded Laravel `APP_KEY` encryption keys while ignoring `env('APP_KEY')` and documented placeholders (`SomeRandomString`), and explains encrypted payload/session rotation impact.",
+    disableKey: `disabledRules: ["${FRAMEWORK_SECRET_RULE_IDS.LARAVEL_APP_KEY}"]`,
+    familyFlag: "frameworkSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-laravel.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-laravel.safe.env",
+      language: "dotenv",
+    },
+  },
+  // ── Mobile / Cloud Credential File Rules (#3068) ─────────────────────────
+  {
+    id: CREDENTIAL_FILE_RULE_IDS.APPLE_P8_PRIVATE_KEY,
+    name: "Exposed Apple APNs / App Store Connect .p8 Private Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["PKCS#8 PEM (.p8)"],
+    description:
+      "Detects committed Apple `.p8` PKCS#8 private keys with App Store Connect or APNs context, reporting the file kind and revocation page while masking private key material.",
+    disableKey: `disabledRules: ["${CREDENTIAL_FILE_RULE_IDS.APPLE_P8_PRIVATE_KEY}"]`,
+    familyFlag: "credentialFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/apple-apns-AuthKey_SAMPLE0001.safe.p8",
+      language: "text",
+    },
+  },
+  {
+    id: CREDENTIAL_FILE_RULE_IDS.GOOGLE_OAUTH_CLIENT_SECRET_FILE,
+    name: "Exposed Google OAuth Client Secret JSON File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["JSON (Google OAuth client_secret*.json)"],
+    description:
+      "Detects Google OAuth 2.0 `installed` / `web` client secret JSON structures regardless of filename while masking secrets and ignoring placeholder values.",
+    disableKey: `disabledRules: ["${CREDENTIAL_FILE_RULE_IDS.GOOGLE_OAUTH_CLIENT_SECRET_FILE}"]`,
+    familyFlag: "credentialFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/google-client-secret.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/google-client-secret.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: PASSWORD_MANAGER_RULE_IDS.BITWARDEN_EXPORT,
+    name: "Committed Bitwarden JSON or CSV Vault Export",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "CRITICAL",
+    languages: ["Bitwarden (*.json, *.csv)"],
+    description:
+      "Detects encrypted and unencrypted Bitwarden JSON and CSV vault exports by schema structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.",
+    disableKey: `disabledRules: ["${PASSWORD_MANAGER_RULE_IDS.BITWARDEN_EXPORT}"]`,
+    familyFlag: "passwordManagerRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager-bitwarden.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: FRAMEWORK_CONFIG_RULE_IDS.SPRING_PROPERTIES,
+    name: "Hardcoded Credentials in Spring application.properties or application.yml",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Java Properties (application.properties)", "YAML (application.yml)"],
+    description:
+      "Parses Spring `application.properties` and nested `application*.yml` configs for literal datasource, mail, OAuth2 client-secret, and JWT secrets while ignoring `${...}` env placeholders.",
+    disableKey: `disabledRules: ["${FRAMEWORK_CONFIG_RULE_IDS.SPRING_PROPERTIES}"]`,
+    familyFlag: "frameworkConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-application-yaml.safe.yml",
+      language: "yaml",
+    },
+  },
+    // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
+  {
+    id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,
+    name: "Exposed Cloudflare API Token or Global Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py, .yaml)"],
+    description:
+      "Detects Cloudflare API Tokens (`CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN`, Bearer) and Global API Keys (`CLOUDFLARE_API_KEY`, `X-Auth-Key`) while skipping non-secret Zone/Account IDs and emails.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-cloudflare.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-cloudflare.safe.env",
+      language: "dotenv",
+    },
+  },
+    {
+    id: SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS,
+    name: "Exposed X (Twitter) API Secret or Bearer Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects X (Twitter) API/Consumer secrets and OAuth 2.0 Bearer Tokens (`TWITTER_BEARER_TOKEN`, `AAAAA...`) while ignoring public `CLIENT_ID` values.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/social-x.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/social-x.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SOCIAL_GAMING_RULE_IDS.LINKEDIN_CLIENT_SECRET,
+    name: "Exposed LinkedIn OAuth Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded LinkedIn OAuth Client Secrets (`LINKEDIN_CLIENT_SECRET`) while ignoring public `LINKEDIN_CLIENT_ID` values.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.LINKEDIN_CLIENT_SECRET}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/social-linkedin.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/social-linkedin.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SOCIAL_GAMING_RULE_IDS.TWITCH_CLIENT_SECRET,
+    name: "Exposed Twitch OAuth Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Twitch Client Secrets and OAuth chat tokens (`TWITCH_CLIENT_SECRET`, `oauth:...`) while skipping public `TWITCH_CLIENT_ID` values.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.TWITCH_CLIENT_SECRET}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/gaming-twitch.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/gaming-twitch.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SOCIAL_GAMING_RULE_IDS.STEAM_API_KEY,
+    name: "Exposed Steam Web API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Steam Web API keys (`STEAM_API_KEY`, `?key=...` on Steam endpoints) while ignoring public `STEAM_APP_ID` and `STEAM_ID` fields.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.STEAM_API_KEY}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/gaming-steam.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/gaming-steam.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SOCIAL_GAMING_RULE_IDS.DISCORD_CLIENT_SECRET,
+    name: "Exposed Discord OAuth Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Discord OAuth2 Client Secrets (`DISCORD_CLIENT_SECRET`, `DISCORD_OAUTH_SECRET`) while skipping public `DISCORD_CLIENT_ID` / `DISCORD_APPLICATION_ID` values.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.DISCORD_CLIENT_SECRET}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/social-discord.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/social-discord.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.GODADDY_KEY,
+    name: "Exposed GoDaddy API Key or Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects GoDaddy `sso-key` authorization headers and `GODADDY_API_KEY` / `GODADDY_API_SECRET` credentials while ignoring public Shopper IDs and domain names.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.GODADDY_KEY}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-godaddy.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-godaddy.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.NAMECHEAP_KEY,
+    name: "Exposed Namecheap API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Namecheap API keys (`NAMECHEAP_API_KEY`, `&ApiKey=...`) with Namecheap context while skipping `NAMECHEAP_API_USER` and `ClientIp` fields.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.NAMECHEAP_KEY}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-namecheap.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-namecheap.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.FASTLY_TOKEN,
+    name: "Exposed Fastly API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Fastly API tokens (`FASTLY_API_TOKEN`, `Fastly-Key` header) while ignoring public `FASTLY_SERVICE_ID` and domains.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.FASTLY_TOKEN}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-fastly.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-fastly.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.AKAMAI_EDGEGRID,
+    name: "Exposed Akamai EdgeGrid Credentials",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: [".edgerc", "All Languages & Env/Config Files (.env, .ts, .py)"],
+    description:
+      "Detects Akamai EdgeGrid `client_secret`, `access_token`, and `client_token` (`akab-...`) in `.edgerc` files and code while skipping EdgeGrid `host` endpoints.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.AKAMAI_EDGEGRID}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc",
+      language: "ini",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-akamai-edgerc.safe.edgerc",
+      language: "ini",
+    },
+  },
+  // ── Message Broker & Search Engine Credential Rules (#3070) ────────────────
+  {
+    id: BROKER_SEARCH_RULE_IDS.AMQP_CREDENTIALS,
+    name: "AMQP / AMQPS URL With Embedded Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .py, .ts, .js, .yaml)"],
+    description:
+      "Detects `amqp://` and `amqps://` broker connection URLs containing embedded username/password credentials and masks the password in every output.",
+    disableKey: `disabledRules: ["${BROKER_SEARCH_RULE_IDS.AMQP_CREDENTIALS}"]`,
+    familyFlag: "brokerSearchRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/broker-amqp.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/broker-amqp.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: BROKER_SEARCH_RULE_IDS.NATS_CREDENTIALS,
+    name: "NATS Credential File (.creds), NKey Seed, or Auth URL",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["NATS (.creds)", "All Languages & Env/Config Files"],
+    description:
+      "Detects NATS `.creds` user JWT/NKey seed files, private `SU...` NKey seeds, `nats://` credentialed URLs, and NATS auth tokens.",
+    disableKey: `disabledRules: ["${BROKER_SEARCH_RULE_IDS.NATS_CREDENTIALS}"]`,
+    familyFlag: "brokerSearchRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/broker-nats.vulnerable.creds",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/broker-nats.safe.env",
+      language: "dotenv",
+    },
+  },
+  // ── Auth Provider & CMS Secret Rules (#3071) ─────────────────────────────
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.CLERK_SECRET_KEY,
+    name: "Exposed Clerk Secret Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Clerk backend Secret Keys (`CLERK_SECRET_KEY`, `sk_live_*`, `sk_test_*`) while ignoring publishable browser keys (`pk_live_*`, `pk_test_*`).",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.CLERK_SECRET_KEY}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-clerk.safe.env",
+      language: "dotenv",
+    },
+  },
+  // ── Cryptocurrency Exchange API Credential Rules (#3072) ──────────────────
+  {
+    id: CRYPTO_EXCHANGE_RULE_IDS.BINANCE_CREDENTIALS,
+    name: "Exposed Binance API Key or Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)"],
+    description:
+      "Detects hardcoded Binance API keys and secrets via format and exchange context (`BINANCE_API_KEY`, `BINANCE_API_SECRET`, `@binance/connector`, `python-binance`, `ccxt.binance`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.",
+    disableKey: `disabledRules: ["${CRYPTO_EXCHANGE_RULE_IDS.BINANCE_CREDENTIALS}"]`,
+    familyFlag: "cryptoExchangeRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-binance.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: FRAMEWORK_SECRET_RULE_IDS.WORDPRESS_SALTS,
+    name: "Hardcoded WordPress wp-config.php Auth Keys & Salts",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["PHP (wp-config.php)", "dotenv (.env)"],
+    description:
+      "Detects hardcoded `AUTH_KEY`, `SECURE_AUTH_KEY`, `LOGGED_IN_KEY`, `NONCE_KEY`, and `*_SALT` constants in WordPress configs while ignoring `'put your unique phrase here'` and `getenv(...)` lookups.",
+    disableKey: `disabledRules: ["${FRAMEWORK_SECRET_RULE_IDS.WORDPRESS_SALTS}"]`,
+    familyFlag: "frameworkSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-wordpress-wp-config.vulnerable.php",
+      language: "php",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-wordpress-wp-config.safe.php",
+      language: "php",
+    },
+  },
+  {
+    id: BROKER_SEARCH_RULE_IDS.MEILISEARCH_KEY,
+    name: "Exposed Meilisearch Master/Admin or Search Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Meilisearch master/admin keys (`HIGH`) and distinguishes search-only keys (`LOW`) across env files and SDK client configs.",
+    disableKey: `disabledRules: ["${BROKER_SEARCH_RULE_IDS.MEILISEARCH_KEY}"]`,
+    familyFlag: "brokerSearchRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/search-meilisearch.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/search-meilisearch.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: BROKER_SEARCH_RULE_IDS.TYPESENSE_KEY,
+    name: "Exposed Typesense Admin or Search-Only API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Typesense admin/bootstrap keys (`HIGH`) and reports search-only keys (`SearchClient`, `searchOnlyApiKey`, `TYPESENSE_SEARCH_KEY`) at lower severity (`LOW`).",
+    disableKey: `disabledRules: ["${BROKER_SEARCH_RULE_IDS.TYPESENSE_KEY}"]`,
+    familyFlag: "brokerSearchRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/search-typesense.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/search-typesense.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.COGNITO_CLIENT_SECRET,
+    name: "Exposed AWS Cognito App Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded AWS Cognito confidential App Client Secrets (`COGNITO_CLIENT_SECRET`, `cognito-idp` `ClientSecret`) while ignoring public `UserPoolId` and `ClientId` identifiers.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.COGNITO_CLIENT_SECRET}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-cognito.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.KEYCLOAK_CLIENT_SECRET,
+    name: "Exposed Keycloak Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .json, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Keycloak confidential client secrets (`KEYCLOAK_CLIENT_SECRET`, `keycloak.json` `credentials.secret`) while ignoring public realm/client IDs.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.KEYCLOAK_CLIENT_SECRET}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-keycloak.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-keycloak.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: PASSWORD_MANAGER_RULE_IDS.ONEPASSWORD_EXPORT,
+    name: "Committed 1Password 1PUX or CSV Vault Export",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "CRITICAL",
+    languages: ["1Password (*.1pux, *.csv)"],
+    description:
+      "Detects 1Password `.1pux` containers (`export.data` / `export.attributes`), unpacked `export.data` JSON, and 1Password CSV exports by structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.",
+    disableKey: `disabledRules: ["${PASSWORD_MANAGER_RULE_IDS.ONEPASSWORD_EXPORT}"]`,
+    familyFlag: "passwordManagerRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager-1password.vulnerable.csv",
+      language: "csv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: CREDENTIAL_FILE_RULE_IDS.FIREBASE_ADMIN_SERVICE_ACCOUNT,
+    name: "Exposed Firebase Admin SDK / GCP Service Account JSON File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["JSON (Firebase Admin SDK service_account)"],
+    description:
+      "Detects Firebase Admin SDK and GCP service account JSON files by structure (`type: service_account` + `private_key`) as CRITICAL while ignoring public Firebase client configs.",
+    disableKey: `disabledRules: ["${CREDENTIAL_FILE_RULE_IDS.FIREBASE_ADMIN_SERVICE_ACCOUNT}"]`,
+    familyFlag: "credentialFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/firebase-client-config.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.CONTENTFUL_MANAGEMENT_TOKEN,
+    name: "Exposed Contentful Management API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Contentful Content Management API tokens (`CFPAT-*`, `CONTENTFUL_MANAGEMENT_TOKEN`) while skipping read-only Content Delivery (`CDA`) and Preview (`CPA`) tokens.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.CONTENTFUL_MANAGEMENT_TOKEN}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-contentful.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-contentful.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: CRYPTO_EXCHANGE_RULE_IDS.COINBASE_CREDENTIALS,
+    name: "Exposed Coinbase API Key or Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)"],
+    description:
+      "Detects hardcoded Coinbase API keys, CDP key paths (organizations/uuid/apiKeys/uuid), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`, `@coinbase/coinbase-sdk`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.",
+    disableKey: `disabledRules: ["${CRYPTO_EXCHANGE_RULE_IDS.COINBASE_CREDENTIALS}"]`,
+    familyFlag: "cryptoExchangeRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.SANITY_TOKEN,
+    name: "Exposed Sanity Write/Management API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Sanity write/editor API tokens (`sk*`, `SANITY_API_TOKEN`) while ignoring public `projectId`/`dataset` metadata and read-only tokens.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.SANITY_TOKEN}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-sanity.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.STRAPI_API_TOKEN,
+    name: "Exposed Strapi API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Strapi API and admin tokens (`STRAPI_API_TOKEN`, `STRAPI_ADMIN_TOKEN`) while skipping public URLs and read-only/delivery keys.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.STRAPI_API_TOKEN}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-strapi.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CRYPTO_EXCHANGE_RULE_IDS.KRAKEN_CREDENTIALS,
+    name: "Exposed Kraken API Key or Private Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)"],
+    description:
+      "Detects hardcoded Kraken API keys and base64 private keys (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_PRIVATE_KEY`, `krakenex`, `ccxt.kraken`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.",
+    disableKey: `disabledRules: ["${CRYPTO_EXCHANGE_RULE_IDS.KRAKEN_CREDENTIALS}"]`,
+    familyFlag: "cryptoExchangeRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.safe.py",
+      language: "python",
     },
   },
 ];
