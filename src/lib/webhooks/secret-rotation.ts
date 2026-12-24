@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { WebhookReplayNonceWindow } from "./rotation-replay-guard";
 
 /**
  * Zero-Downtime Dual-Key HMAC Secret Rotation with Time-Bounded Grace Windows (#2109).
@@ -185,4 +186,41 @@ export function verifyWithRotationGrace(
     graceExpired: false,
     reason: "Signature mismatch.",
   };
+}
+
+export interface RotatingReplayVerificationResult extends RotationVerificationResult {
+  replayDetected: boolean;
+}
+
+export function verifyRotatingWebhookWithReplayNonce(input: {
+  rawBody: string | Uint8Array;
+  signatureHeader: string | null | undefined;
+  deliveryId: string;
+  config: RotatingSecretConfig;
+  nonceWindow: WebhookReplayNonceWindow;
+  nowMs?: number;
+}): RotatingReplayVerificationResult {
+  const nowMs = input.nowMs ?? Date.now();
+  if (input.nonceWindow.has(input.deliveryId, nowMs)) {
+    return {
+      valid: false,
+      matchedKey: "none",
+      graceExpired: false,
+      replayDetected: true,
+      reason: `Replay detected for delivery '${input.deliveryId}'.`,
+    };
+  }
+
+  const sigRes = verifyWithRotationGrace(
+    input.rawBody,
+    input.signatureHeader ?? "",
+    input.config,
+    nowMs,
+  );
+  if (!sigRes.valid) {
+    return { ...sigRes, replayDetected: false };
+  }
+
+  input.nonceWindow.record(input.deliveryId, nowMs);
+  return { ...sigRes, replayDetected: false };
 }

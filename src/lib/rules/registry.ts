@@ -32,9 +32,18 @@ import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runSourceMapSecurityRules } from "./sourcemap-rules";
 import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
+import { runIotEmbeddedRules } from "./iot-embedded-rules";
+import { runDataScienceCredentialRules } from "./data-science-credential-rules";
+import { runLegacyCredentialRules } from "./legacy-credential-rules";
+import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
+import { runCredentialFileRules } from "./credential-file-rules";
+import { runDnsCdnRules } from "./dns-cdn-rules";
+import { runBrokerSearchRules } from "./broker-search-rules";
+import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
+import { runCryptoExchangeRules } from "./crypto-exchange-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -361,6 +370,42 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
       }),
   },
   {
+    id: "iot-embedded-rules",
+    name: "Embedded, Arduino/ESP32, MQTT & Home Assistant Credential Rules",
+    moduleFile: "iot-embedded-rules.ts",
+    run: (files, ctx) =>
+      runIotEmbeddedRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "data-science-credential-rules",
+    name: "Data Science, Experiment Tracking & .Renviron Credential Rules",
+    moduleFile: "data-science-credential-rules.ts",
+    run: (files, ctx) =>
+      runDataScienceCredentialRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "legacy-credential-rules",
+    name: "Legacy Mail, LDAP, FTP, Rsync & Curl Credential Rules",
+    moduleFile: "legacy-credential-rules.ts",
+    run: (files, ctx) =>
+      runLegacyCredentialRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "history-file-rules",
+    name: "Committed Shell & Editor History File Rules",
+    moduleFile: "history-file-rules.ts",
+    run: (files, ctx) =>
+      runHistoryFileSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
     id: "webserver-rules",
     name: "Nginx & Apache Web Server Config Rules",
     moduleFile: "webserver-rules.ts",
@@ -384,6 +429,51 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "social-gaming-secrets-rules.ts",
     run: (files, ctx) =>
       runSocialGamingSecretRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "credential-file-rules",
+    name: "Apple .p8, Google OAuth & Firebase Admin Credential File Rules",
+    moduleFile: "credential-file-rules.ts",
+    run: (files, ctx) =>
+      runCredentialFileRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "dns-cdn-rules",
+    name: "DNS & CDN Provider Token Rules",
+    moduleFile: "dns-cdn-rules.ts",
+    run: (files, ctx) =>
+      runDnsCdnRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "broker-search-rules",
+    name: "Message Broker & Search Engine Credential Rules",
+    moduleFile: "broker-search-rules.ts",
+    run: (files, ctx) =>
+      runBrokerSearchRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "auth-cms-secrets-rules",
+    name: "Auth Provider & CMS Secret Rules",
+    moduleFile: "auth-cms-secrets-rules.ts",
+    run: (files, ctx) =>
+      runAuthCmsSecretRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "crypto-exchange-rules",
+    name: "Cryptocurrency Exchange API Credential Rules",
+    moduleFile: "crypto-exchange-rules.ts",
+    run: (files, ctx) =>
+      runCryptoExchangeRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

@@ -4,6 +4,11 @@ import {
   type CorrelatedIncidentFinding,
   type IncidentEscalationLevel,
 } from "./blast-radius";
+import {
+  evaluateSlaEscalation,
+  type EscalationRoutingDecision,
+  type IncidentSlaPolicy,
+} from "./escalation-router";
 
 export interface IncidentIndicatorFinding extends CorrelatedIncidentFinding {
   indicatorKey?: string | null;
@@ -106,5 +111,37 @@ export function correlateCrossRepoIncidents(
     upgradeTriggered: upgradedEscalationLevel !== baseAssessment.escalationLevel,
     upgradeReasons,
     indicatorClusters,
+  };
+}
+
+export interface CrossRepoCorrelationWithRouting extends CrossRepoCorrelationResult {
+  routing: EscalationRoutingDecision;
+}
+
+export function correlateAndRouteEscalations(
+  findings: readonly IncidentIndicatorFinding[],
+  options: {
+    openedAtMs: number;
+    acknowledged?: boolean;
+    nowMs?: number;
+    policy?: IncidentSlaPolicy;
+    multiRepoUpgradeThreshold?: number;
+    prodTierUpgradeThreshold?: number;
+  },
+): CrossRepoCorrelationWithRouting {
+  const correlated = correlateCrossRepoIncidents(findings, {
+    multiRepoUpgradeThreshold: options.multiRepoUpgradeThreshold,
+    prodTierUpgradeThreshold: options.prodTierUpgradeThreshold,
+  });
+  const routing = evaluateSlaEscalation({
+    escalationLevel: correlated.upgradedEscalationLevel,
+    openedAtMs: options.openedAtMs,
+    acknowledged: options.acknowledged,
+    nowMs: options.nowMs,
+    policy: options.policy,
+  });
+  return {
+    ...correlated,
+    routing,
   };
 }

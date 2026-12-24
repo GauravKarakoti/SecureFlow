@@ -76,6 +76,7 @@ export interface FindingRow {
   createdAt: Date;
   repositoryId: string;
   repositoryFullName: string;
+  repositoryIsPrivate?: boolean;
   pullRequestNumber: number;
   triageStatus: FindingStatus;
   triageNote: string | null;
@@ -252,7 +253,7 @@ export async function getUserFindings(
     scanResult: {
       include: {
         pullRequest: {
-          include: { repository: { select: { id: true, fullName: true } } },
+          include: { repository: { select: { id: true, fullName: true, isPrivate: true } } },
         },
       },
     },
@@ -386,6 +387,7 @@ export async function getUserFindings(
       createdAt: finding.createdAt,
       repositoryId,
       repositoryFullName: pullRequest.repository?.fullName ?? "",
+      repositoryIsPrivate: Boolean(pullRequest.repository?.isPrivate),
       pullRequestNumber: pullRequest.prNumber,
       triageStatus,
       triageNote: triage?.note ? maskFindingText(triage.note) : null,
