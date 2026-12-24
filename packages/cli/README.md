@@ -31,6 +31,7 @@ The SecureFlow CLI intercepts code vulnerabilities and exposed secrets right at 
 - [⚙️ Configuration (`.secureflowignore`)](#️-configuration-secureflowignore)
 - [🛠️ Custom Security Rules (`.secureflow.json`)](#️-custom-security-rules-secureflowjson)
 - [🔄 CI/CD Pipeline Integration](#-cicd-pipeline-integration)
+- [🔔 CLI Update Notifications](#-cli-update-notifications)
 - [🎨 Terminal Color Support & NO_COLOR](#-terminal-color-support--no_color)
 - [📄 License](#-license)
 
@@ -752,6 +753,21 @@ steps:
       testRunTitle: "SecureFlow Security Scan"
       failTaskOnFailedTests: true
 ```
+
+---
+
+## 🔔 CLI Update Notifications
+
+After a scan completes in text mode, `secureflow-cli` checks the npm registry for a newer stable release at most once every 24 hours and prints a single-line notice with the upgrade command when an update is available:
+
+```text
+Update available: secureflow-cli 4.3.0 -> 4.4.0. Run: npm install -g secureflow-cli@latest
+```
+
+- **Daily cache & rate cap**: Both the registry check result and the last displayed notice timestamp are cached locally (default `~/.secureflow/update-check.json`, configurable via `SECUREFLOW_UPDATE_CACHE_FILE`), so registry lookups and notices happen at most once per day.
+- **Skipped automatically in CI**: When running under CI environments (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`, `TRAVIS`, `BUILDKITE`, `TF_BUILD`, `JENKINS_URL`, etc.), update checks are skipped without making any network requests.
+- **Opt-out environment variables**: Set `SECUREFLOW_NO_UPDATE_CHECK=1`, `NO_UPDATE_NOTIFIER=1`, or `SECUREFLOW_UPDATE_NOTIFIER=0` to disable update checks completely.
+- **Silent on network failure & quiet/machine formats**: Timeouts, offline errors, and non-text output (`--quiet`, `--format json`, `--format sarif`, etc.) never print errors or fail the scan.
 
 ---
 
