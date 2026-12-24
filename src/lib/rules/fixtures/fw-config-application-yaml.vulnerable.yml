@@ -1,0 +1,12 @@
+spring:
+  datasource:
+    url: jdbc:mysql://mysql.internal.example.com:3306/payments
+    username: payments_svc
+    password: SpringYamlDbSecret9Q7wR5t
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: Iv1.publicClientId1234
+            client-secret: YamlOAuthClientSecret9Q7wR5tY3uI1oP

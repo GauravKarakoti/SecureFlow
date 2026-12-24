@@ -128,8 +128,11 @@ model User {
   notifyOnAssignment      Boolean        @default(true)
   notifyOnMention         Boolean        @default(true)
   notifyOnDismissalExpiry Boolean        @default(true)
-  onboardingDismissed     Boolean        @default(false)
-  notifications           Notification[]
+  onboardingDismissed        Boolean        @default(false)
+  calendarFeedTokenHash      String?        @unique
+  calendarFeedTokenPrefix    String?
+  calendarFeedTokenCreatedAt DateTime?
+  notifications              Notification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

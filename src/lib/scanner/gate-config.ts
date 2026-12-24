@@ -453,12 +453,22 @@ export interface GateConfig {
   ideConfigRulesEnabled?: boolean;
   /** Toggle deterministic committed log & debug output secret scanning (#2998). Default true. */
   logFileRulesEnabled?: boolean;
+  /** Toggle deterministic Arduino/ESP32 WiFi, MQTT & Home Assistant secrets.yaml rules (#3073). Default true. */
+  iotEmbeddedRulesEnabled?: boolean;
+  /** Toggle deterministic data science, W&B, Comet, MLflow & .Renviron credential rules (#3074). Default true. */
+  dataScienceRulesEnabled?: boolean;
+  /** Toggle deterministic legacy mail/LDAP/FTP/rsync/curl credential rules (#3075). Default true. */
+  legacyCredentialRulesEnabled?: boolean;
+  /** Toggle deterministic committed shell & editor history file scanning (#3076). Default true. */
+  historyFileRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
   webserverRulesEnabled?: boolean;
   /** Toggle deterministic password manager export rules (#3062). Default true. */
   passwordManagerRulesEnabled?: boolean;
   /** Allowlisted sample/template paths for password manager exports (#3062). */
   passwordManagerAllowlist?: string[];
+  /** Toggle deterministic PST, MBOX & EML mail archive scanning (#3063). Default true. */
+  mailArchiveRulesEnabled?: boolean;
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
   ruleConfigWarnings?: RuleConfigWarning[];
   /** Toggle deterministic Jupyter Notebook (.ipynb) secret rules (#2833). Default true. */
@@ -491,6 +501,24 @@ export interface GateConfig {
   saasTokenRulesEnabled?: boolean;
   /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
   paymentGatewayRulesEnabled?: boolean;
+  /** Toggle deterministic SQL/CSV user dump password hash rules (#3064). Default true. */
+  userDumpRulesEnabled?: boolean;
+  /** Toggle deterministic framework config credential rules (#3065). Default true. */
+  frameworkConfigRulesEnabled?: boolean;
+  /** Toggle deterministic social & gaming platform secret rules (#3067). Default true. */
+  socialGamingRulesEnabled?: boolean;
+  /** Toggle deterministic application framework session & encryption secret rules (#3066). Default true. */
+  frameworkSecretRulesEnabled?: boolean;
+  /** Toggle deterministic Apple .p8, Google OAuth & Firebase Admin credential file rules (#3068). Default true. */
+  credentialFileRulesEnabled?: boolean;
+  /** Toggle deterministic DNS & CDN token rules (#3069). Default true. */
+  dnsCdnRulesEnabled?: boolean;
+  /** Toggle deterministic broker & search engine credential rules (#3070). Default true. */
+  brokerSearchRulesEnabled?: boolean;
+  /** Toggle deterministic auth provider & CMS secret rules (#3071). Default true. */
+  authCmsSecretRulesEnabled?: boolean;
+  /** Toggle deterministic cryptocurrency exchange API credential rules (#3072). Default true. */
+  cryptoExchangeRulesEnabled?: boolean;
   /** Toggle deterministic data platform & analytics credential rules (#2991). Default true. */
   dataPlatformRulesEnabled?: boolean;
   /** Toggle deterministic gRPC transport & auth rules (#3000). Default true. */
@@ -698,6 +726,69 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  userDumps?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  frameworkConfig?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  socialGaming?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  frameworkSecrets?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  credentialFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dnsCdn?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  brokerSearch?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  authCmsSecrets?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  cryptoExchanges?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   dataPlatforms?:
     | boolean
     | {
@@ -754,6 +845,34 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  iotEmbedded?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dataScience?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  legacyCredentials?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  historyFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   webserver?:
     | boolean
     | {
@@ -768,6 +887,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
         allowlist?: string[];
+      };
+  mailArchives?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   grpc?:
     | boolean
@@ -941,6 +1067,69 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  userDumps?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  frameworkConfig?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  socialGaming?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  frameworkSecrets?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  credentialFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dnsCdn?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  brokerSearch?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  authCmsSecrets?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  cryptoExchanges?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   dataPlatforms?:
     | boolean
     | {
@@ -997,6 +1186,34 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  iotEmbedded?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dataScience?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  legacyCredentials?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  historyFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   webserver?:
     | boolean
     | {
@@ -1011,6 +1228,13 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
         allowlist?: string[];
+      };
+  mailArchives?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   grpc?:
     | boolean
@@ -1946,6 +2170,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const saasTokenRulesEnabled = ruleDisable.familyEnabled.saasTokens;
   const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
+  const userDumpRulesEnabled = ruleDisable.familyEnabled.userDumps;
+  const frameworkConfigRulesEnabled = ruleDisable.familyEnabled.frameworkConfig;
+  const socialGamingRulesEnabled = ruleDisable.familyEnabled.socialGaming;
+  const frameworkSecretRulesEnabled = ruleDisable.familyEnabled.frameworkSecrets;
+  const credentialFileRulesEnabled = ruleDisable.familyEnabled.credentialFiles;
+  const dnsCdnRulesEnabled = ruleDisable.familyEnabled.dnsCdn;
+  const brokerSearchRulesEnabled = ruleDisable.familyEnabled.brokerSearch;
+  const authCmsSecretRulesEnabled = ruleDisable.familyEnabled.authCmsSecrets;
+  const cryptoExchangeRulesEnabled = ruleDisable.familyEnabled.cryptoExchanges;
   const dataPlatformRulesEnabled = ruleDisable.familyEnabled.dataPlatforms;
   const registryTokenRulesEnabled = ruleDisable.familyEnabled.registryTokens;
   const aiPlatformKeyRulesEnabled = ruleDisable.familyEnabled.aiPlatformKeys;
@@ -1954,6 +2187,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sourceMapRulesEnabled = ruleDisable.familyEnabled.sourceMaps;
   const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
   const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
+  const iotEmbeddedRulesEnabled = ruleDisable.familyEnabled.iotEmbedded;
+  const dataScienceRulesEnabled = ruleDisable.familyEnabled.dataScience;
+  const legacyCredentialRulesEnabled = ruleDisable.familyEnabled.legacyCredentials;
+  const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const passwordManagerRulesEnabled = ruleDisable.familyEnabled.passwordManagers;
   let passwordManagerAllowlist: string[] | undefined = undefined;
@@ -1971,6 +2208,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         .filter(Boolean);
     }
   }
+  const mailArchiveRulesEnabled = ruleDisable.familyEnabled.mailArchives;
   const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
   let jwtMaxExpirySeconds: number | undefined = undefined;
@@ -2608,6 +2846,15 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(saasTokenRulesEnabled !== undefined ? { saasTokenRulesEnabled } : {}),
     ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
+    ...(userDumpRulesEnabled !== undefined ? { userDumpRulesEnabled } : {}),
+    ...(frameworkConfigRulesEnabled !== undefined ? { frameworkConfigRulesEnabled } : {}),
+    ...(socialGamingRulesEnabled !== undefined ? { socialGamingRulesEnabled } : {}),
+    ...(frameworkSecretRulesEnabled !== undefined ? { frameworkSecretRulesEnabled } : {}),
+    ...(credentialFileRulesEnabled !== undefined ? { credentialFileRulesEnabled } : {}),
+    ...(dnsCdnRulesEnabled !== undefined ? { dnsCdnRulesEnabled } : {}),
+    ...(brokerSearchRulesEnabled !== undefined ? { brokerSearchRulesEnabled } : {}),
+    ...(authCmsSecretRulesEnabled !== undefined ? { authCmsSecretRulesEnabled } : {}),
+    ...(cryptoExchangeRulesEnabled !== undefined ? { cryptoExchangeRulesEnabled } : {}),
     ...(dataPlatformRulesEnabled !== undefined ? { dataPlatformRulesEnabled } : {}),
     ...(registryTokenRulesEnabled !== undefined ? { registryTokenRulesEnabled } : {}),
     ...(aiPlatformKeyRulesEnabled !== undefined ? { aiPlatformKeyRulesEnabled } : {}),
@@ -2616,11 +2863,16 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sourceMapRulesEnabled !== undefined ? { sourceMapRulesEnabled } : {}),
     ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
     ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
+    ...(iotEmbeddedRulesEnabled !== undefined ? { iotEmbeddedRulesEnabled } : {}),
+    ...(dataScienceRulesEnabled !== undefined ? { dataScienceRulesEnabled } : {}),
+    ...(legacyCredentialRulesEnabled !== undefined ? { legacyCredentialRulesEnabled } : {}),
+    ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(passwordManagerRulesEnabled !== undefined ? { passwordManagerRulesEnabled } : {}),
     ...(passwordManagerAllowlist && passwordManagerAllowlist.length > 0
       ? { passwordManagerAllowlist }
       : {}),
+    ...(mailArchiveRulesEnabled !== undefined ? { mailArchiveRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
     ...(apiCollectionHarRulesEnabled !== undefined ? { apiCollectionHarRulesEnabled } : {}),
@@ -3041,6 +3293,120 @@ export function resolvePaymentGatewayRuleOptions(config?: GateConfig | null): {
 }
 
 /**
+ * Resolves options for deterministic SQL & CSV user dump password hash rules (#3064).
+ */
+export function resolveUserDumpRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "userDumps",
+  );
+}
+
+/**
+ * Resolves options for deterministic framework configuration credential rules (#3065).
+ */
+export function resolveFrameworkConfigRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "frameworkConfig",
+  );
+}
+
+/**
+ * Resolves options for deterministic social & gaming platform app secret rules (#3067).
+ */
+export function resolveSocialGamingRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "socialGaming",
+  );
+}
+
+/**
+ * Resolves options for deterministic application framework secret rules (#3066).
+ */
+export function resolveFrameworkSecretRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "frameworkSecrets",
+  );
+}
+
+/**
+ * Resolves options for deterministic Apple .p8, Google OAuth, and Firebase Admin credential file rules (#3068).
+ */
+export function resolveCredentialFileRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "credentialFiles",
+  );
+}
+
+/**
+ * Resolves options for deterministic DNS & CDN provider token rules (#3069).
+ */
+export function resolveDnsCdnRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "dnsCdn");
+}
+
+/**
+ * Resolves options for deterministic message broker & search engine credential rules (#3070).
+ */
+export function resolveBrokerSearchRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "brokerSearch",
+  );
+}
+
+/**
+ * Resolves options for deterministic auth provider & CMS secret rules (#3071).
+ */
+export function resolveAuthCmsSecretRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "authCmsSecrets",
+  );
+}
+
+/**
+ * Resolves options for deterministic cryptocurrency exchange API credential rules (#3072).
+ */
+export function resolveCryptoExchangeRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "cryptoExchanges",
+  );
+}
+
+/**
  * Resolves options for deterministic data platform & analytics credential rules (#2991).
  */
 export function resolveDataPlatformRuleOptions(config?: GateConfig | null): {
@@ -3142,6 +3508,58 @@ export function resolveLogFileRuleOptions(config?: GateConfig | null): {
 }
 
 /**
+ * Resolves options for deterministic IoT / embedded credential rules (#3073).
+ */
+export function resolveIotEmbeddedRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "iotEmbedded",
+  );
+}
+
+/**
+ * Resolves options for deterministic data science credential rules (#3074).
+ */
+export function resolveDataScienceRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "dataScience",
+  );
+}
+
+/**
+ * Resolves options for deterministic legacy mail/LDAP/FTP/rsync/curl credential rules (#3075).
+ */
+export function resolveLegacyCredentialRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "legacyCredentials",
+  );
+}
+
+/**
+ * Resolves options for deterministic committed history file rules (#3076).
+ */
+export function resolveHistoryFileRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "historyFiles",
+  );
+}
+
+/**
  * Resolves options for deterministic Nginx & Apache web server rules (#2999).
  */
 export function resolveWebServerRuleOptions(config?: GateConfig | null): {
@@ -3170,6 +3588,19 @@ export function resolvePasswordManagerRuleOptions(config?: GateConfig | null): {
     ...base,
     allowlist: config?.passwordManagerAllowlist ?? [],
   };
+}
+
+/**
+ * Resolves options for deterministic PST, MBOX, and EML mail archive scanning (#3063).
+ */
+export function resolveMailArchiveRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "mailArchives",
+  );
 }
 
 /**

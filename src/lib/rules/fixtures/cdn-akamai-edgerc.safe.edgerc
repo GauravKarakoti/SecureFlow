@@ -1,0 +1,5 @@
+[default]
+host = akab-h2v3k4m5n6p7q8r9-1a2b3c4d5e6f7g8h.luna.akamaiapis.net
+client_token = YOUR_AKAMAI_CLIENT_TOKEN
+client_secret = placeholder_akamai_client_secret
+access_token = ${AKAMAI_ACCESS_TOKEN}

@@ -2,6 +2,10 @@
  * Transitive SBOM dependency graph builder with BFS root-cause path
  * attribution, iterative cycle detection, and upgrade-path advisor (#2790).
  */
+import {
+  computeCycleSafeReachability,
+  type CycleSafeReachabilityReport,
+} from "./reachability-typosquat-guard";
 
 export interface DependencyEdge {
   from: string;
@@ -211,4 +215,13 @@ export function extractNpmLockfileEdges(content: string): {
   } catch {
     return { directDependencies: [], edges: [], versions: new Map() };
   }
+}
+
+export function computeCycleSafeVulnerablePaths(
+  graph: DependencyGraph,
+  vulnerablePackages: readonly string[],
+  entrypoints: readonly string[] = graph.directDependencies,
+): CycleSafeReachabilityReport {
+  const cycles = detectDependencyCycles(graph);
+  return computeCycleSafeReachability(graph, entrypoints, vulnerablePackages, cycles);
 }

@@ -99,6 +99,15 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runUserDumpRules } from "@/lib/rules/user-dump-rules";
+import { runFrameworkConfigRules } from "@/lib/rules/framework-config-rules";
+import { runSocialGamingSecretRules } from "@/lib/rules/social-gaming-secrets-rules";
+import { runFrameworkSecretRules } from "@/lib/rules/framework-secrets-rules";
+import { runCredentialFileRules } from "@/lib/rules/credential-file-rules";
+import { runDnsCdnRules } from "@/lib/rules/dns-cdn-rules";
+import { runBrokerSearchRules } from "@/lib/rules/broker-search-rules";
+import { runAuthCmsSecretRules } from "@/lib/rules/auth-cms-secrets-rules";
+import { runCryptoExchangeRules } from "@/lib/rules/crypto-exchange-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
@@ -107,9 +116,14 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runIotEmbeddedRules } from "@/lib/rules/iot-embedded-rules";
+import { runDataScienceCredentialRules } from "@/lib/rules/data-science-credential-rules";
+import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
+import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
+import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -137,6 +151,15 @@ import {
   resolveCloudProviderRuleOptions,
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
+  resolveUserDumpRuleOptions,
+  resolveFrameworkConfigRuleOptions,
+  resolveSocialGamingRuleOptions,
+  resolveFrameworkSecretRuleOptions,
+  resolveCredentialFileRuleOptions,
+  resolveDnsCdnRuleOptions,
+  resolveBrokerSearchRuleOptions,
+  resolveAuthCmsSecretRuleOptions,
+  resolveCryptoExchangeRuleOptions,
   resolveDataPlatformRuleOptions,
   resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
@@ -153,9 +176,14 @@ import {
   resolveSourceMapRuleOptions,
   resolveIdeConfigRuleOptions,
   resolveLogFileRuleOptions,
+  resolveIotEmbeddedRuleOptions,
+  resolveDataScienceRuleOptions,
+  resolveLegacyCredentialRuleOptions,
+  resolveHistoryFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
   resolvePasswordManagerRuleOptions,
+  resolveMailArchiveRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1521,6 +1549,113 @@ export async function processScanJob(
   );
   mergeGuardedFindings(paymentGatewayFindings);
 
+  // Ensure deterministic SQL & CSV user dump password hash rules run (#3064)
+  const userDumpOptions = resolveUserDumpRuleOptions(repositoryGateConfig);
+  const userDumpFindings = await runGuardedRule("user-dump-rules", () =>
+    runUserDumpRules(safeRuleFiles, {
+      repositoryId,
+      enabled: userDumpOptions.enabled,
+      disabledRules: userDumpOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(userDumpFindings);
+  
+  // Ensure deterministic framework config credential rules run (#3065)
+  const frameworkConfigOptions = resolveFrameworkConfigRuleOptions(repositoryGateConfig);
+  const frameworkConfigFindings = await runGuardedRule("framework-config-rules", () =>
+    runFrameworkConfigRules(safeRuleFiles, {
+      repositoryId,
+      enabled: frameworkConfigOptions.enabled,
+      disabledRules: frameworkConfigOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(frameworkConfigFindings);
+  
+  // Ensure deterministic social & gaming platform app secret rules run (#3067)
+  const socialGamingOptions = resolveSocialGamingRuleOptions(repositoryGateConfig);
+  const socialGamingFindings = await runGuardedRule("social-gaming-secrets-rules", () =>
+    runSocialGamingSecretRules(safeRuleFiles, {
+      repositoryId,
+      enabled: socialGamingOptions.enabled,
+      disabledRules: socialGamingOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(socialGamingFindings);
+  
+  // Ensure deterministic application framework session & encryption secret rules run (#3066)
+  const frameworkSecretOptions = resolveFrameworkSecretRuleOptions(repositoryGateConfig);
+  const frameworkSecretFindings = await runGuardedRule("framework-secrets-rules", () =>
+    runFrameworkSecretRules(safeRuleFiles, {
+      repositoryId,
+      enabled: frameworkSecretOptions.enabled,
+      disabledRules: frameworkSecretOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(frameworkSecretFindings);
+  
+  // Ensure deterministic Apple .p8, Google OAuth & Firebase Admin credential file rules run (#3068)
+  const credentialFileOptions = resolveCredentialFileRuleOptions(repositoryGateConfig);
+  const credentialFileFindings = await runGuardedRule("credential-file-rules", () =>
+    runCredentialFileRules(safeRuleFiles, {
+      repositoryId,
+      enabled: credentialFileOptions.enabled,
+      disabledRules: credentialFileOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(credentialFileFindings);
+  
+  // Ensure deterministic DNS & CDN token rules run (#3069)
+  const dnsCdnOptions = resolveDnsCdnRuleOptions(repositoryGateConfig);
+  const dnsCdnFindings = await runGuardedRule("dns-cdn-rules", () =>
+    runDnsCdnRules(safeRuleFiles, {
+      repositoryId,
+      enabled: dnsCdnOptions.enabled,
+      disabledRules: dnsCdnOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(dnsCdnFindings);
+  
+  // Ensure deterministic message broker & search engine credential rules run (#3070)
+  const brokerSearchOptions = resolveBrokerSearchRuleOptions(repositoryGateConfig);
+  const brokerSearchFindings = await runGuardedRule("broker-search-rules", () =>
+    runBrokerSearchRules(safeRuleFiles, {
+      repositoryId,
+      enabled: brokerSearchOptions.enabled,
+      disabledRules: brokerSearchOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(brokerSearchFindings);
+  
+  // Ensure deterministic auth provider & CMS secret rules run (#3071)
+  const authCmsOptions = resolveAuthCmsSecretRuleOptions(repositoryGateConfig);
+  const authCmsFindings = await runGuardedRule("auth-cms-secrets-rules", () =>
+    runAuthCmsSecretRules(safeRuleFiles, {
+      repositoryId,
+      enabled: authCmsOptions.enabled,
+      disabledRules: authCmsOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(authCmsFindings);
+  
+  // Ensure deterministic cryptocurrency exchange credential rules run (#3072)
+  const cryptoExchangeOptions = resolveCryptoExchangeRuleOptions(repositoryGateConfig);
+  const cryptoExchangeFindings = await runGuardedRule("crypto-exchange-rules", () =>
+    runCryptoExchangeRules(safeRuleFiles, {
+      repositoryId,
+      enabled: cryptoExchangeOptions.enabled,
+      disabledRules: cryptoExchangeOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(cryptoExchangeFindings);
+
   // Ensure deterministic data platform & analytics credential rules run (#2991)
   const dataPlatformOptions = resolveDataPlatformRuleOptions(repositoryGateConfig);
   const dataPlatformFindings = await runGuardedRule("data-platform-rules", () =>
@@ -1819,6 +1954,60 @@ export async function processScanJob(
     logger.warn(`[ScanEngine] ${sl.notice}`);
   }
   mergeDeterministicFindings(logInspection.findings);
+
+  // Ensure deterministic PST, MBOX & EML mail archive scanning is present (#3063)
+  const mailArchiveOptions = resolveMailArchiveRuleOptions(repositoryGateConfig);
+  const mailArchiveInspection = inspectMailArchives(fileChanges, {
+    repositoryId,
+    enabled: mailArchiveOptions.enabled,
+    disabledRules: mailArchiveOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const ma of mailArchiveInspection.skippedArchives) {
+    allSkippedFiles.push({ filename: ma.filename, reason: ma.notice });
+    logger.warn(`[ScanEngine] ${ma.notice}`);
+  }
+  mergeDeterministicFindings(mailArchiveInspection.findings);
+  
+  // Ensure deterministic IoT/embedded WiFi, MQTT & Home Assistant secrets.yaml rules are present (#3073)
+  const iotOptions = resolveIotEmbeddedRuleOptions(repositoryGateConfig);
+  const iotFindings = runIotEmbeddedRules(fileChanges, {
+    repositoryId,
+    enabled: iotOptions.enabled,
+    disabledRules: iotOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(iotFindings);
+  
+  // Ensure deterministic data science, experiment tracking & .Renviron credential rules are present (#3074)
+  const dataScienceOptions = resolveDataScienceRuleOptions(repositoryGateConfig);
+  const dataScienceFindings = runDataScienceCredentialRules(fileChanges, {
+    repositoryId,
+    enabled: dataScienceOptions.enabled,
+    disabledRules: dataScienceOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(dataScienceFindings);
+  
+  // Ensure deterministic legacy mail, LDAP, FTP/SFTP, rsync & curl credential rules are present (#3075)
+  const legacyCredOptions = resolveLegacyCredentialRuleOptions(repositoryGateConfig);
+  const legacyCredFindings = inspectLegacyCredentials(fileChanges, {
+    repositoryId,
+    enabled: legacyCredOptions.enabled,
+    disabledRules: legacyCredOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(legacyCredFindings);
+  
+  // Ensure deterministic committed shell/editor history file checks are present (#3076)
+  const historyFileOptions = resolveHistoryFileRuleOptions(repositoryGateConfig);
+  const historyFindings = inspectHistoryFiles(fileChanges, {
+    repositoryId,
+    enabled: historyFileOptions.enabled,
+    disabledRules: historyFileOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(historyFindings);
 
   // Ensure deterministic Postman & HAR credential rules are present (#2836)
   const apiArtifactOptions = resolveApiCollectionHarRuleOptions(repositoryGateConfig);
