@@ -2381,6 +2381,22 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
   },
+  // ── Docker Auth Config Rules (`src/lib/rules/docker-auth-rules.ts`) ─────────
+  {
+    id: "SEC_DOCKER_REGISTRY_AUTH_CONFIG",
+    name: "Docker / Kubernetes Registry Auth Config With Embedded Credentials",
+    family: "dockerAuth",
+    cwe: "CWE-522",
+    defaultSeverity: "CRITICAL",
+    languages: ["json", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_DOCKER_REGISTRY_AUTH_CONFIG"]',
+      "rules.dockerAuth: false",
+      "dockerAuthRulesEnabled: false",
+    ],
+    description:
+      "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

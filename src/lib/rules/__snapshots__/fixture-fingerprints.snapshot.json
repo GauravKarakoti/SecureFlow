@@ -1,5 +1,5 @@
 {
-  "fingerprintVersion": "1.0.1",
+  "fingerprintVersion": "1.0.2",
   "dynamicSignatureVersion": "1.0.0",
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
@@ -708,6 +708,22 @@
           ],
           "fingerprint": "68eeb8816cadabab11aa45a4088f00ebd5264ecd499d4e583fd179bcc572fde7",
           "dynamicFingerprint": "ba5ac17b4667a33715fcba3891364b68405d9aa8bc52bb7b19a56ba58564192b"
+        }
+      ]
+    },
+    "docker-auth-config.vulnerable.json": {
+      "ruleId": "docker-auth-rules",
+      "source": "src/lib/rules/fixtures/docker-auth-config.vulnerable.json",
+      "virtualPath": "docker-auth-config.vulnerable.json",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_DOCKER_REGISTRY_AUTH_CONFIG"
+          ],
+          "fingerprint": "ca6173b9063375d6d8d32927b2ddcb80b1a6d62cf4812746cc5cd2c8a9defafd",
+          "dynamicFingerprint": "3f7f2fc307e2ef1f89cf2a6d8222421c5f8c674c36d199a4237313e7692aac77"
         }
       ]
     },
