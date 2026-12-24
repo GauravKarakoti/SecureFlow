@@ -31,6 +31,7 @@ import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { MAIL_ARCHIVE_RULE_IDS } from "./mail-archive-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -567,7 +568,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
     },
   },
-    {
+  {
     id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
     name: "Atlassian API Token",
     category: "Cryptography & Secrets",
@@ -2182,7 +2183,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    {
+  {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -2742,6 +2743,47 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
       language: "python",
+    },
+  },
+  // ── Mail Archive Rules (#3063) ──────────────────────────────────────────────
+  {
+    id: MAIL_ARCHIVE_RULE_IDS.ARCHIVE_ARTIFACT,
+    name: "Committed Mail Archive Artifact (PST, MBOX, EML)",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-200",
+    severity: "MEDIUM",
+    languages: ["Mail Archives (*.pst, *.mbox, *.eml)"],
+    description:
+      "Detects committed Outlook PST (`!BDN` signature), Unix MBOX, and RFC 5322 EML mail archives regardless of filename, flagging them as sensitive artifacts even when no secret is present.",
+    disableKey: `disabledRules: ["${MAIL_ARCHIVE_RULE_IDS.ARCHIVE_ARTIFACT}"]`,
+    familyFlag: "mailArchiveRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/mail-archive-eml.vulnerable.eml",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/mail-archive-eml.safe.txt",
+      language: "text",
+    },
+  },
+  {
+    id: MAIL_ARCHIVE_RULE_IDS.ARCHIVE_SECRET,
+    name: "Secret or Password Reset Token Inside Mail Archive",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "HIGH",
+    languages: ["Mail Archives (*.mbox, *.eml)"],
+    description:
+      "Decodes EML and MBOX MIME text bodies (`base64`, `quoted-printable`, plain text, and `message/rfc822` parts) within a configurable size cap, scans for secrets and password reset link tokens, and reports findings with the message index and masked values.",
+    disableKey: `disabledRules: ["${MAIL_ARCHIVE_RULE_IDS.ARCHIVE_SECRET}"]`,
+    familyFlag: "mailArchiveRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/mail-archive-mbox.vulnerable.mbox",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/mail-archive-eml.safe.txt",
+      language: "text",
     },
   },
 ];

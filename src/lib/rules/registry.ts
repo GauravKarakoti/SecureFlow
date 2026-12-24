@@ -34,6 +34,7 @@ import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runMailArchiveRules } from "./mail-archive-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -374,6 +375,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "mail-archive-rules",
+    name: "PST, MBOX & EML Mail Archive Rules",
+    moduleFile: "mail-archive-rules.ts",
+    run: (files, ctx) =>
+      runMailArchiveRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

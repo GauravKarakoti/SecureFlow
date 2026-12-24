@@ -57,6 +57,7 @@ import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
+import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { buildLanguageSecurityHintsSection } from "./language-hints";
@@ -751,7 +752,7 @@ export class ArmorIQScanner {
       addSkippedFile(sm.filename, sm.notice);
       logger.warn(`[Scanner] ${sm.notice}`);
     }
-    
+
     const logInspection = inspectLogFiles(safeFiles, {
       repositoryId,
       customPlaceholders: combinedPlaceholders,
@@ -759,6 +760,15 @@ export class ArmorIQScanner {
     for (const sl of logInspection.skippedLogs) {
       addSkippedFile(sl.filename, sl.notice);
       logger.warn(`[Scanner] ${sl.notice}`);
+    }
+
+    const mailArchiveInspection = inspectMailArchives(files, {
+      repositoryId,
+      customPlaceholders: combinedPlaceholders,
+    });
+    for (const ma of mailArchiveInspection.skippedArchives) {
+      addSkippedFile(ma.filename, ma.notice);
+      logger.warn(`[Scanner] ${ma.notice}`);
     }
 
     const guardedRuleSuite = await runDeterministicRulesWithGuard(
@@ -982,6 +992,7 @@ export class ArmorIQScanner {
       ...notebookInspection.findings,
       ...sourceMapInspection.findings,
       ...logInspection.findings,
+      ...mailArchiveInspection.findings,
     ];
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
@@ -1848,6 +1859,12 @@ export {
   classifyIdeConfigFile,
   IDE_CONFIG_RULE_IDS,
 } from "@/lib/rules/ide-config-rules";
+export {
+  inspectMailArchives,
+  runMailArchiveRules,
+  detectMailArchiveFormat,
+  MAIL_ARCHIVE_RULE_IDS,
+} from "@/lib/rules/mail-archive-rules";
 export {
   inspectSourceMaps,
   runSourceMapSecurityRules,

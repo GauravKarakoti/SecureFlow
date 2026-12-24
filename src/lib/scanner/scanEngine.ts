@@ -109,6 +109,7 @@ import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
+import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -154,6 +155,7 @@ import {
   resolveLogFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
+  resolveMailArchiveRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1456,7 +1458,7 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = dcf;
     } else {
       allFindings.push(dcf);
-      }
+    }
   }
 
   // Ensure deterministic business SaaS API token rules run (#2989)
@@ -1486,7 +1488,7 @@ export async function processScanJob(
       allFindings.push(stf);
     }
   }
-  
+
   const mergeGuardedFindings = (incoming: typeof allFindings) => {
     for (const candidate of incoming) {
       const existingIndex = allFindings.findIndex(
@@ -1806,6 +1808,20 @@ export async function processScanJob(
   }
   mergeDeterministicFindings(logInspection.findings);
 
+  // Ensure deterministic PST, MBOX & EML mail archive scanning is present (#3063)
+  const mailArchiveOptions = resolveMailArchiveRuleOptions(repositoryGateConfig);
+  const mailArchiveInspection = inspectMailArchives(fileChanges, {
+    repositoryId,
+    enabled: mailArchiveOptions.enabled,
+    disabledRules: mailArchiveOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const ma of mailArchiveInspection.skippedArchives) {
+    allSkippedFiles.push({ filename: ma.filename, reason: ma.notice });
+    logger.warn(`[ScanEngine] ${ma.notice}`);
+  }
+  mergeDeterministicFindings(mailArchiveInspection.findings);
+
   // Ensure deterministic Postman & HAR credential rules are present (#2836)
   const apiArtifactOptions = resolveApiCollectionHarRuleOptions(repositoryGateConfig);
   const apiArtifactFindings = runApiCollectionHarRules(fileChanges, {
@@ -2024,7 +2040,7 @@ export async function processScanJob(
       );
       if (!isDeterministic) allFindings[existingIndex] = fef;
     } else {
-        allFindings.push(fef);
+      allFindings.push(fef);
     }
   }
 

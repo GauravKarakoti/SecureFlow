@@ -1,0 +1,21 @@
+From: noreply@portal.acme-corp.internal
+To: engineer@acme-corp.internal
+Subject: Password Reset Request
+Date: Mon, 21 Dec 2026 10:00:00 +0000
+Message-ID: <reset-001@portal.acme-corp.internal>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="BOUNDARY-EML-01"
+
+--BOUNDARY-EML-01
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Use this one-time link to reset your password:
+https://portal.acme-corp.internal/reset-password?token=rst_9kL3mP8qR2vW5xZ7yA4cF6hJ1nQ
+
+--BOUNDARY-EML-01
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+REVQTE9ZX0FQSV9TRUNSRVQ9InByb2RfbWFpbF9zZWNyZXRfOEsybVA5eFE0d0w3blIzdlQ2eVoiCg==
+--BOUNDARY-EML-01--
