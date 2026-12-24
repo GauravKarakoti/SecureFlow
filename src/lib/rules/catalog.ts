@@ -31,6 +31,7 @@ import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -567,7 +568,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
     },
   },
-    {
+  {
     id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
     name: "Atlassian API Token",
     category: "Cryptography & Secrets",
@@ -2182,7 +2183,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    {
+  {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -2742,6 +2743,107 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
       language: "python",
+    },
+  },
+  // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
+  {
+    id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,
+    name: "Exposed Cloudflare API Token or Global Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py, .yaml)"],
+    description:
+      "Detects Cloudflare API Tokens (`CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN`, Bearer) and Global API Keys (`CLOUDFLARE_API_KEY`, `X-Auth-Key`) while skipping non-secret Zone/Account IDs and emails.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-cloudflare.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-cloudflare.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.GODADDY_KEY,
+    name: "Exposed GoDaddy API Key or Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects GoDaddy `sso-key` authorization headers and `GODADDY_API_KEY` / `GODADDY_API_SECRET` credentials while ignoring public Shopper IDs and domain names.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.GODADDY_KEY}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-godaddy.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-godaddy.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.NAMECHEAP_KEY,
+    name: "Exposed Namecheap API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Namecheap API keys (`NAMECHEAP_API_KEY`, `&ApiKey=...`) with Namecheap context while skipping `NAMECHEAP_API_USER` and `ClientIp` fields.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.NAMECHEAP_KEY}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-namecheap.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-namecheap.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.FASTLY_TOKEN,
+    name: "Exposed Fastly API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Fastly API tokens (`FASTLY_API_TOKEN`, `Fastly-Key` header) while ignoring public `FASTLY_SERVICE_ID` and domains.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.FASTLY_TOKEN}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-fastly.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-fastly.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.AKAMAI_EDGEGRID,
+    name: "Exposed Akamai EdgeGrid Credentials",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: [".edgerc", "All Languages & Env/Config Files (.env, .ts, .py)"],
+    description:
+      "Detects Akamai EdgeGrid `client_secret`, `access_token`, and `client_token` (`akab-...`) in `.edgerc` files and code while skipping EdgeGrid `host` endpoints.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.AKAMAI_EDGEGRID}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc",
+      language: "ini",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-akamai-edgerc.safe.edgerc",
+      language: "ini",
     },
   },
 ];

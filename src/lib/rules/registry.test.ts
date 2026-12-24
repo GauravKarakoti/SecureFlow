@@ -20,6 +20,7 @@ import { OUTBOUND_RULE_IDS } from "@/lib/rules/outbound-rules";
 import { PATH_TRAVERSAL_RULE_IDS } from "@/lib/rules/path-traversal-rules";
 import { PATTERN_RULE_IDS } from "@/lib/rules/pattern-rules";
 import { PAYMENT_GATEWAY_RULE_IDS } from "@/lib/rules/payment-gateway-rules";
+import { DNS_CDN_RULE_IDS } from "@/lib/rules/dns-cdn-rules";
 import { PROTOTYPE_POLLUTION_RULE_IDS } from "@/lib/rules/prototype-pollution-rules";
 import { REDOS_RULE_IDS } from "@/lib/rules/redos-rules";
 import { SAAS_TOKEN_RULE_IDS } from "@/lib/rules/saas-token-rules";
@@ -56,6 +57,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
       ...Object.values(PATH_TRAVERSAL_RULE_IDS),
       ...Object.values(PATTERN_RULE_IDS),
       ...Object.values(PAYMENT_GATEWAY_RULE_IDS),
+      ...Object.values(DNS_CDN_RULE_IDS),
       ...Object.values(PROTOTYPE_POLLUTION_RULE_IDS),
       ...Object.values(REDOS_RULE_IDS),
       ...Object.values(SAAS_TOKEN_RULE_IDS),

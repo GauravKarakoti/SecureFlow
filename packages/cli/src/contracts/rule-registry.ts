@@ -2381,6 +2381,82 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
   },
+  // ── DNS & CDN Provider Token Rules (`src/lib/rules/dns-cdn-rules.ts`) ────
+  {
+    id: "SEC_DNS_CLOUDFLARE_TOKEN",
+    name: "Exposed Cloudflare API Token or Global Key",
+    family: "dnsCdn",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "typescript", "javascript", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_DNS_CLOUDFLARE_TOKEN"]',
+      "rules.dnsCdn: false",
+      "dnsCdnRulesEnabled: false",
+    ],
+    description:
+      "Detects Cloudflare API Tokens and Global API Keys while skipping non-secret Zone IDs and Account IDs.",
+  },
+  {
+    id: "SEC_DNS_GODADDY_KEY",
+    name: "Exposed GoDaddy API Key or Secret",
+    family: "dnsCdn",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_DNS_GODADDY_KEY"]',
+      "rules.dnsCdn: false",
+      "dnsCdnRulesEnabled: false",
+    ],
+    description:
+      "Detects GoDaddy API keys/secrets and `sso-key` headers while skipping Shopper IDs and public domains.",
+  },
+  {
+    id: "SEC_DNS_NAMECHEAP_KEY",
+    name: "Exposed Namecheap API Key",
+    family: "dnsCdn",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_DNS_NAMECHEAP_KEY"]',
+      "rules.dnsCdn: false",
+      "dnsCdnRulesEnabled: false",
+    ],
+    description:
+      "Detects Namecheap API keys using key-name/URL proximity while ignoring API usernames and client IPs.",
+  },
+  {
+    id: "SEC_CDN_FASTLY_TOKEN",
+    name: "Exposed Fastly API Token",
+    family: "dnsCdn",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CDN_FASTLY_TOKEN"]',
+      "rules.dnsCdn: false",
+      "dnsCdnRulesEnabled: false",
+    ],
+    description:
+      "Detects Fastly API tokens and `Fastly-Key` headers while skipping public Service IDs and hostnames.",
+  },
+  {
+    id: "SEC_CDN_AKAMAI_EDGEGRID",
+    name: "Exposed Akamai EdgeGrid Credentials",
+    family: "dnsCdn",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: [".edgerc", "dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CDN_AKAMAI_EDGEGRID"]',
+      "rules.dnsCdn: false",
+      "dnsCdnRulesEnabled: false",
+    ],
+    description:
+      "Detects Akamai EdgeGrid `client_secret`, `access_token`, and `client_token` credentials while ignoring EdgeGrid host URLs.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

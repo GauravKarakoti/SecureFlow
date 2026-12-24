@@ -37,6 +37,7 @@ Follow all steps before merging an intentional fingerprint change:
 
 ## Migration History
 
-| Version | Dynamic Version | Date       | Migration Note                                                                                                                      | Dismissal Impact                 |
-| ------- | --------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `1.0.0` | `1.0.0`         | 2026-12-18 | Initial baseline fingerprint snapshot covering all `.vulnerable.*` rule fixtures and offline deterministic rule families (`#2917`). | Baseline; no migration required. |
+| Version | Dynamic Version | Date       | Migration Note                                                                                                                                                                                                          | Dismissal Impact                                |
+| ------- | --------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `1.0.0` | `1.0.0`         | 2026-12-18 | Initial baseline fingerprint snapshot covering all `.vulnerable.*` rule fixtures and offline deterministic rule families (`#2917`).                                                                                     | Baseline; no migration required.                |
+| `1.0.2` | `1.0.0`         | 2026-12-24 | Added fixture fingerprint snapshots for `dns-cloudflare.vulnerable.env`, `dns-godaddy.vulnerable.ts`, `dns-namecheap.vulnerable.env`, `cdn-fastly.vulnerable.env`, and `cdn-akamai-edgerc.vulnerable.edgerc` (`#3069`). | Additive only; existing fingerprints unchanged. |

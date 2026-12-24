@@ -259,6 +259,61 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── DNS & CDN Provider Tokens (#3069) ────────────────────────────────────
+  {
+    id: "cloudflare-api-credential",
+    pattern:
+      /((?:CLOUDFLARE_(?:API_TOKEN|API_KEY|GLOBAL_API_KEY|AUTH_KEY|DNS_API_TOKEN|WORKERS_API_TOKEN)|CF_(?:API_TOKEN|API_KEY|GLOBAL_API_KEY|AUTH_KEY)|X-Auth-Key)["']?\s*[:=]\s*["']?)([A-Za-z0-9_-]{24,80}|[a-f0-9]{37})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "godaddy-sso-key",
+    pattern: /(\bsso-key[ \t]+)[A-Za-z0-9_-]{16,64}:[A-Za-z0-9_-]{16,64}\b/g,
+    replace: (_m, prefix: string) => `${prefix}${REDACTION_PLACEHOLDER}`,
+  },
+  {
+    id: "godaddy-api-credential",
+    pattern:
+      /((?:GODADDY_(?:API_KEY|API_SECRET|KEY|SECRET)|godaddy_?api_?(?:key|secret))["']?\s*[:=]\s*["']?)([A-Za-z0-9+/=_-]{16,128})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "namecheap-api-key",
+    pattern:
+      /((?:NAMECHEAP_(?:API_KEY|KEY|SANDBOX_API_KEY)|NC_API_KEY|namecheap_?api_?key)["']?\s*[:=]\s*["']?)([a-f0-9]{32}|[A-Za-z0-9_-]{24,64})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "fastly-api-token",
+    pattern:
+      /((?:FASTLY_(?:API_TOKEN|API_KEY|KEY|TOKEN)|Fastly-Key|fastly_?api_?(?:token|key))["']?\s*[:=]\s*["']?)([A-Za-z0-9_-]{24,80})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "akamai-akab-credential",
+    pattern: /\bakab-[A-Za-z0-9+/=_-]{12,120}(?![A-Za-z0-9-]*\.(?:luna|purge)\.akamaiapis\.net)\b/g,
+  },
+  {
+    id: "akamai-edgegrid-credential",
+    pattern:
+      /((?:AKAMAI_(?:CLIENT_SECRET|ACCESS_TOKEN|CLIENT_TOKEN|EDGEGRID_SECRET)|EDGEGRID_(?:CLIENT_SECRET|ACCESS_TOKEN|CLIENT_TOKEN)|client_secret|access_token|client_token)["']?\s*[:=]\s*["']?)(akab-[A-Za-z0-9+/=_-]{12,120}|[A-Za-z0-9+/]{32,128}={0,2})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   { id: "jwt", pattern: /eyJ[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]+/g },
   { id: "jwt-header-only", pattern: /eyJhbGciOi[a-zA-Z0-9-_]{20,}/g },
 
