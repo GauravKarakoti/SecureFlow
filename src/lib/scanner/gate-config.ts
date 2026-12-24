@@ -495,6 +495,8 @@ export interface GateConfig {
   saasTokenRulesEnabled?: boolean;
   /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
   paymentGatewayRulesEnabled?: boolean;
+  /** Toggle deterministic application framework session & encryption secret rules (#3066). Default true. */
+  frameworkSecretRulesEnabled?: boolean;
   /** Toggle deterministic Apple .p8, Google OAuth & Firebase Admin credential file rules (#3068). Default true. */
   credentialFileRulesEnabled?: boolean;
   /** Toggle deterministic DNS & CDN token rules (#3069). Default true. */
@@ -706,6 +708,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  frameworkSecrets?:
     | boolean
     | {
         enabled?: boolean;
@@ -1004,6 +1013,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  frameworkSecrets?:
     | boolean
     | {
         enabled?: boolean;
@@ -2070,6 +2086,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const saasTokenRulesEnabled = ruleDisable.familyEnabled.saasTokens;
   const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
+  const frameworkSecretRulesEnabled = ruleDisable.familyEnabled.frameworkSecrets;
   const credentialFileRulesEnabled = ruleDisable.familyEnabled.credentialFiles;
   const dnsCdnRulesEnabled = ruleDisable.familyEnabled.dnsCdn;
   const brokerSearchRulesEnabled = ruleDisable.familyEnabled.brokerSearch;
@@ -2725,6 +2742,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(saasTokenRulesEnabled !== undefined ? { saasTokenRulesEnabled } : {}),
     ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
+    ...(frameworkSecretRulesEnabled !== undefined ? { frameworkSecretRulesEnabled } : {}),
     ...(credentialFileRulesEnabled !== undefined ? { credentialFileRulesEnabled } : {}),
     ...(dnsCdnRulesEnabled !== undefined ? { dnsCdnRulesEnabled } : {}),
     ...(brokerSearchRulesEnabled !== undefined ? { brokerSearchRulesEnabled } : {}),
@@ -3159,6 +3177,19 @@ export function resolvePaymentGatewayRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "paymentGateways",
+  );
+}
+
+/**
+ * Resolves options for deterministic application framework secret rules (#3066).
+ */
+export function resolveFrameworkSecretRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "frameworkSecrets",
   );
 }
 

@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "frameworkSecrets"
   | "credentialFiles"
   | "dnsCdn"
   | "brokerSearch"
@@ -629,6 +630,24 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  frameworkSecrets: {
+    family: "frameworkSecrets",
+    canonicalKey: "frameworkSecrets",
+    keyAliases: ["frameworkSecrets", "frameworkSecretRules", "appFrameworkSecrets"],
+    topLevelFlag: "frameworkSecretRulesEnabled",
+    disableAliases: [
+      "framework-secrets",
+      "frameworkSecrets",
+      "frameworkSecretRules",
+      "appFrameworkSecrets",
+    ],
+    ruleIds: [
+      "SEC_FRAMEWORK_DJANGO_SECRET_KEY",
+      "SEC_FRAMEWORK_RAILS_SECRET",
+      "SEC_FRAMEWORK_LARAVEL_APP_KEY",
+      "SEC_FRAMEWORK_WORDPRESS_SALTS",
     ],
   },
   credentialFiles: {

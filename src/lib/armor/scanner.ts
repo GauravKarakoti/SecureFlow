@@ -47,6 +47,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runFrameworkSecretRules } from "@/lib/rules/framework-secrets-rules";
 import { runCredentialFileRules } from "@/lib/rules/credential-file-rules";
 import { runDnsCdnRules } from "@/lib/rules/dns-cdn-rules";
 import { runBrokerSearchRules } from "@/lib/rules/broker-search-rules";
@@ -888,6 +889,14 @@ export class ArmorIQScanner {
           ruleName: "payment-gateway-rules",
           run: () =>
             runPaymentGatewayRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "framework-secrets-rules",
+          run: () =>
+            runFrameworkSecretRules(files, {
               repositoryId,
               customPlaceholders: combinedPlaceholders,
             }),
@@ -1983,6 +1992,10 @@ export {
   CREDENTIAL_FILE_RULE_IDS,
   CREDENTIAL_FILE_REVOCATION_URLS,
 } from "@/lib/rules/credential-file-rules";
+export {
+  runFrameworkSecretRules,
+  FRAMEWORK_SECRET_RULE_IDS,
+} from "@/lib/rules/framework-secrets-rules";
 export {
   runSaasTokenRules,
   SAAS_TOKEN_RULE_IDS,
