@@ -189,6 +189,9 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_KEEPASS_DATABASE_EXPORT`](#seckeepassdatabaseexport)                           | CWE-312  | CRITICAL | KeePass (*.kdbx, *.kdb, XML)                                                                                                                                                   | `disabledRules: ["SEC_KEEPASS_DATABASE_EXPORT"]` (or `passwordManagerRulesEnabled: false`)          |
+| [`SEC_BITWARDEN_VAULT_EXPORT`](#secbitwardenvaultexport)                             | CWE-312  | CRITICAL | Bitwarden (*.json, *.csv)                                                                                                                                                      | `disabledRules: ["SEC_BITWARDEN_VAULT_EXPORT"]` (or `passwordManagerRulesEnabled: false`)           |
+| [`SEC_ONEPASSWORD_VAULT_EXPORT`](#seconepasswordvaultexport)                         | CWE-312  | CRITICAL | 1Password (*.1pux, *.csv)                                                                                                                                                      | `disabledRules: ["SEC_ONEPASSWORD_VAULT_EXPORT"]` (or `passwordManagerRulesEnabled: false`)         |
 | [`SEC_MAIL_ARCHIVE_ARTIFACT`](#secmailarchiveartifact)                               | CWE-200  | MEDIUM   | Mail Archives (*.pst, *.mbox, *.eml)                                                                                                                                           | `disabledRules: ["SEC_MAIL_ARCHIVE_ARTIFACT"]` (or `mailArchiveRulesEnabled: false`)                |
 | [`SEC_MAIL_ARCHIVE_SECRET`](#secmailarchivesecret)                                   | CWE-312  | HIGH     | Mail Archives (*.mbox, *.eml)                                                                                                                                                  | `disabledRules: ["SEC_MAIL_ARCHIVE_SECRET"]` (or `mailArchiveRulesEnabled: false`)                  |
 | [`SEC_DUMP_SQL_PASSWORD_HASHES`](#secdumpsqlpasswordhashes)                          | CWE-312  | HIGH     | SQL, Text Dumps (.sql, .txt, .dat, any extension)                                                                                                                              | `disabledRules: ["SEC_DUMP_SQL_PASSWORD_HASHES"]` (or `userDumpRulesEnabled: false`)                |
@@ -4735,6 +4738,108 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
     RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
     ProxyPass /api http://127.0.0.1:8080/
 </VirtualHost>
+```
+
+### SEC_KEEPASS_DATABASE_EXPORT
+
+**Committed KeePass Database or XML Vault Export**
+
+Detects KeePass `.kdbx` and `.kdb` databases by binary signature (`03 D9 A2 9A`) and non-empty `&lt;KeePassFile&gt;` XML exports regardless of file extension, flagging at CRITICAL severity with full-vault credential rotation guidance.
+
+- **CWE:** `CWE-312`
+- **Severity:** `CRITICAL`
+- **Languages:** KeePass (*.kdbx, *.kdb, XML)
+- **Disable:** `disabledRules: ["SEC_KEEPASS_DATABASE_EXPORT"]` (family flag: `passwordManagerRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/password-manager-keepass.vulnerable.kdbx`](../src/lib/rules/fixtures/password-manager-keepass.vulnerable.kdbx)):
+
+```text
+<KeePassFile>
+  <Meta><Generator>KeePass</Generator></Meta>
+  <Root><Group><Entry><String><Key>Password</Key><Value>...</Value></String></Entry></Group></Root>
+</KeePassFile>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/password-manager.safe.json`](../src/lib/rules/fixtures/password-manager.safe.json)):
+
+```json
+{
+  "encrypted": false,
+  "folders": [],
+  "items": []
+}
+```
+
+### SEC_BITWARDEN_VAULT_EXPORT
+
+**Committed Bitwarden JSON or CSV Vault Export**
+
+Detects encrypted and unencrypted Bitwarden JSON and CSV vault exports by schema structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.
+
+- **CWE:** `CWE-312`
+- **Severity:** `CRITICAL`
+- **Languages:** Bitwarden (*.json, *.csv)
+- **Disable:** `disabledRules: ["SEC_BITWARDEN_VAULT_EXPORT"]` (family flag: `passwordManagerRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/password-manager-bitwarden.vulnerable.json`](../src/lib/rules/fixtures/password-manager-bitwarden.vulnerable.json)):
+
+```json
+{
+  "encrypted": false,
+  "folders": [{ "id": "f1", "name": "Work" }],
+  "items": [
+    {
+      "id": "item-1",
+      "organizationId": null,
+      "folderId": "f1",
+      "type": 1,
+      "name": "Production AWS Console",
+      "login": {
+        "uris": [{ "match": null, "uri": "https://console.aws.amazon.com" }],
+        "username": "root-ops@acme.internal",
+        "password": "Bitwarden_ProdSecret_7xP4nQ9vM2"
+      }
+    }
+  ]
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/password-manager.safe.json`](../src/lib/rules/fixtures/password-manager.safe.json)):
+
+```json
+{
+  "encrypted": false,
+  "folders": [],
+  "items": []
+}
+```
+
+### SEC_ONEPASSWORD_VAULT_EXPORT
+
+**Committed 1Password 1PUX or CSV Vault Export**
+
+Detects 1Password `.1pux` containers (`export.data` / `export.attributes`), unpacked `export.data` JSON, and 1Password CSV exports by structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.
+
+- **CWE:** `CWE-312`
+- **Severity:** `CRITICAL`
+- **Languages:** 1Password (*.1pux, *.csv)
+- **Disable:** `disabledRules: ["SEC_ONEPASSWORD_VAULT_EXPORT"]` (family flag: `passwordManagerRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/password-manager-1password.vulnerable.csv`](../src/lib/rules/fixtures/password-manager-1password.vulnerable.csv)):
+
+```csv
+Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes
+Production Admin,https://admin.acme.internal,admin@acme.internal,OnePass_VaultSecret_5kL9mP2xR8,,false,false,prod,Primary root credentials
+```
+
+**Safe example** ([`src/lib/rules/fixtures/password-manager.safe.json`](../src/lib/rules/fixtures/password-manager.safe.json)):
+
+```json
+{
+  "encrypted": false,
+  "folders": [],
+  "items": []
+}
 ```
 
 ### SEC_MAIL_ARCHIVE_ARTIFACT

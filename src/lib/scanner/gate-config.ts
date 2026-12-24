@@ -463,6 +463,10 @@ export interface GateConfig {
   historyFileRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
   webserverRulesEnabled?: boolean;
+  /** Toggle deterministic password manager export rules (#3062). Default true. */
+  passwordManagerRulesEnabled?: boolean;
+  /** Allowlisted sample/template paths for password manager exports (#3062). */
+  passwordManagerAllowlist?: string[];
   /** Toggle deterministic PST, MBOX & EML mail archive scanning (#3063). Default true. */
   mailArchiveRulesEnabled?: boolean;
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
@@ -876,6 +880,14 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  passwordManagers?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowlist?: string[];
+      };
   mailArchives?:
     | boolean
     | {
@@ -1208,6 +1220,14 @@ export interface SecureFlowConfig {
         enabled?: boolean;
         disabled?: string[];
         disabledRules?: string[];
+      };
+  passwordManagers?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowlist?: string[];
       };
   mailArchives?:
     | boolean
@@ -2172,6 +2192,22 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const legacyCredentialRulesEnabled = ruleDisable.familyEnabled.legacyCredentials;
   const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
+  const passwordManagerRulesEnabled = ruleDisable.familyEnabled.passwordManagers;
+  let passwordManagerAllowlist: string[] | undefined = undefined;
+  const rawPasswordManagers = ruleDisable.rawFamilyValues.passwordManagers;
+  if (
+    rawPasswordManagers &&
+    typeof rawPasswordManagers === "object" &&
+    !Array.isArray(rawPasswordManagers)
+  ) {
+    const pmObj = rawPasswordManagers as Record<string, unknown>;
+    if (Array.isArray(pmObj.allowlist)) {
+      passwordManagerAllowlist = pmObj.allowlist
+        .filter((v): v is string => typeof v === "string")
+        .map((v) => v.trim())
+        .filter(Boolean);
+    }
+  }
   const mailArchiveRulesEnabled = ruleDisable.familyEnabled.mailArchives;
   const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
@@ -2832,6 +2868,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(legacyCredentialRulesEnabled !== undefined ? { legacyCredentialRulesEnabled } : {}),
     ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
+    ...(passwordManagerRulesEnabled !== undefined ? { passwordManagerRulesEnabled } : {}),
+    ...(passwordManagerAllowlist && passwordManagerAllowlist.length > 0
+      ? { passwordManagerAllowlist }
+      : {}),
     ...(mailArchiveRulesEnabled !== undefined ? { mailArchiveRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
@@ -3530,6 +3570,24 @@ export function resolveWebServerRuleOptions(config?: GateConfig | null): {
     config as Record<string, unknown> | null | undefined,
     "webserver",
   );
+}
+
+/**
+ * Resolves options and sample allowlist for deterministic password manager export rules (#3062).
+ */
+export function resolvePasswordManagerRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  allowlist: string[];
+} {
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "passwordManagers",
+  );
+  return {
+    ...base,
+    allowlist: config?.passwordManagerAllowlist ?? [],
+  };
 }
 
 /**

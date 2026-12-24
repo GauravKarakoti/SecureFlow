@@ -38,6 +38,7 @@ import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
 import { runUserDumpRules } from "./user-dump-rules";
 import { runFrameworkConfigRules } from "./framework-config-rules";
@@ -424,6 +425,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "password-manager-rules",
+    name: "Password Manager Export Rules",
+    moduleFile: "password-manager-rules.ts",
+    run: (files, ctx) =>
+      runPasswordManagerExportRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

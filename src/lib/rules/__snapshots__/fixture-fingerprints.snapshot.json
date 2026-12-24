@@ -2621,6 +2621,54 @@
         }
       ]
     },
+    "password-manager-1password.vulnerable.csv": {
+      "ruleId": "password-manager-rules",
+      "source": "src/lib/rules/fixtures/password-manager-1password.vulnerable.csv",
+      "virtualPath": "password-manager-1password.vulnerable.csv",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_ONEPASSWORD_VAULT_EXPORT"
+          ],
+          "fingerprint": "721370008912616a6289a247107757f609cdcf6c0b3390c3f5c03a49e5b42f85",
+          "dynamicFingerprint": "1e63f3820919bc90126cd8a42c57d50237389963d4694e351b8c796a5df2d8e7"
+        }
+      ]
+    },
+    "password-manager-bitwarden.vulnerable.json": {
+      "ruleId": "password-manager-rules",
+      "source": "src/lib/rules/fixtures/password-manager-bitwarden.vulnerable.json",
+      "virtualPath": "password-manager-bitwarden.vulnerable.json",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_BITWARDEN_VAULT_EXPORT"
+          ],
+          "fingerprint": "54f770a9ca5134421a13c828f26fd842a03100a0065dc85aa90c8b0a5a969672",
+          "dynamicFingerprint": "8d129c07d142a0a7efafe836f7c429b414d7888b16bee880ebe32ac3ce5d4022"
+        }
+      ]
+    },
+    "password-manager-keepass.vulnerable.kdbx": {
+      "ruleId": "password-manager-rules",
+      "source": "src/lib/rules/fixtures/password-manager-keepass.vulnerable.kdbx",
+      "virtualPath": "password-manager-keepass.vulnerable.kdbx",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_KEEPASS_DATABASE_EXPORT"
+          ],
+          "fingerprint": "4cf95838cd09d988c8a21e4442c0fa0376f96df13eca8afee0ea60646dbb27f7",
+          "dynamicFingerprint": "936edfd84e4fe89de85421da72810d6faffdb78053b154510b1ac76113ea9589"
+        }
+      ]
+    },
     "path-traversal-node.vulnerable.ts": {
       "ruleId": "path-traversal-rules",
       "source": "src/lib/rules/fixtures/path-traversal-node.vulnerable.ts",

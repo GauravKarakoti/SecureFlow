@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "passwordManagers"
   | "mailArchives"
   | "userDumps"
   | "frameworkConfig"
@@ -634,6 +635,23 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  passwordManagers: {
+    family: "passwordManagers",
+    canonicalKey: "passwordManagers",
+    keyAliases: ["passwordManagers", "passwordManager", "passwordManagerRules"],
+    topLevelFlag: "passwordManagerRulesEnabled",
+    disableAliases: [
+      "password-managers",
+      "passwordManagers",
+      "passwordManager",
+      "passwordManagerRules",
+    ],
+    ruleIds: [
+      "SEC_KEEPASS_DATABASE_EXPORT",
+      "SEC_BITWARDEN_VAULT_EXPORT",
+      "SEC_ONEPASSWORD_VAULT_EXPORT",
     ],
   },
   mailArchives: {

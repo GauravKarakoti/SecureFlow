@@ -70,6 +70,7 @@ import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
+import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
@@ -1060,6 +1061,10 @@ export class ArmorIQScanner {
           ruleName: "grpc-rules",
           run: () => runGrpcSecurityRules(files, { repositoryId }),
         },
+        {
+          ruleName: "password-manager-rules",
+          run: () => runPasswordManagerExportRules(files, { repositoryId }),
+        },
       ],
       { budgetMs: effectiveRuleTimeoutMs },
     );
@@ -1999,6 +2004,12 @@ export {
   isSourceMapFile,
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
+export {
+  runPasswordManagerExportRules,
+  detectPasswordManagerExport,
+  isAllowlistedPasswordManagerSample,
+  PASSWORD_MANAGER_RULE_IDS,
+} from "@/lib/rules/password-manager-rules";
 export {
   runPresignedUrlSecurityRules,
   PRESIGNED_URL_RULE_IDS,

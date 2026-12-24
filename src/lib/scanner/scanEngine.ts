@@ -122,6 +122,7 @@ import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
+import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
 import {
   formatRuleConfigWarningsNotice,
@@ -181,6 +182,7 @@ import {
   resolveHistoryFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
+  resolvePasswordManagerRuleOptions,
   resolveMailArchiveRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
@@ -1665,6 +1667,18 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(dataPlatformFindings);
+
+  // Ensure deterministic password manager vault export rules run (#3062)
+  const passwordManagerOptions = resolvePasswordManagerRuleOptions(repositoryGateConfig);
+  const passwordManagerFindings = await runGuardedRule("password-manager-rules", () =>
+    runPasswordManagerExportRules(safeRuleFiles, {
+      repositoryId,
+      enabled: passwordManagerOptions.enabled,
+      disabledRules: passwordManagerOptions.disabledRules,
+      allowlist: passwordManagerOptions.allowlist,
+    }),
+  );
+  mergeGuardedFindings(passwordManagerFindings);
 
   // Ensure deterministic extended cloud provider credential rules run (#2988)
   const cloudProviderOptions = resolveCloudProviderRuleOptions(repositoryGateConfig);
