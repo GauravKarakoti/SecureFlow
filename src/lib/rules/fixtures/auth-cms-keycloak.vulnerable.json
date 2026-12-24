@@ -1,0 +1,8 @@
+{
+  "realm": "prod-auth",
+  "auth-server-url": "https://sso.example.com/auth",
+  "resource": "billing-backend",
+  "credentials": {
+    "secret": "kc-9f8e7d6c-5b4a-3210-fedc-ba9876543210"
+  }
+}

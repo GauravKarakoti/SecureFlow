@@ -20,6 +20,14 @@ import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
 import { runUserDumpRules } from "./user-dump-rules";
+import { runFrameworkConfigRules } from "./framework-config-rules";
+import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
+import { runFrameworkSecretRules } from "./framework-secrets-rules";
+import { runCredentialFileRules } from "./credential-file-rules";
+import { runDnsCdnRules } from "./dns-cdn-rules";
+import { runBrokerSearchRules } from "./broker-search-rules";
+import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
+import { runCryptoExchangeRules } from "./crypto-exchange-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
 import { runSaasTokenRules } from "./saas-token-rules";
@@ -364,6 +372,94 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: filename,
       content,
       run: (files) => runUserDumpRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("fw-config-")) {
+    return {
+      id: filename,
+      ruleId: "framework-config-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runFrameworkConfigRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("social-") || filename.startsWith("gaming-")) {
+    return {
+      id: filename,
+      ruleId: "social-gaming-secrets-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runSocialGamingSecretRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("framework-")) {
+    return {
+      id: filename,
+      ruleId: "framework-secrets-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runFrameworkSecretRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (
+    filename.startsWith("apple-") ||
+    filename.startsWith("google-client-secret") ||
+    filename.startsWith("firebase-adminsdk")
+  ) {
+    return {
+      id: filename,
+      ruleId: "credential-file-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runCredentialFileRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("dns-") || filename.startsWith("cdn-")) {
+    return {
+      id: filename,
+      ruleId: "dns-cdn-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runDnsCdnRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (
+    filename.startsWith("broker-") ||
+    filename.startsWith("search-meilisearch") ||
+    filename.startsWith("search-typesense")
+  ) {
+    return {
+      id: filename,
+      ruleId: "broker-search-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runBrokerSearchRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("auth-cms-")) {
+    return {
+      id: filename,
+      ruleId: "auth-cms-secrets-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runAuthCmsSecretRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("crypto-exchange-")) {
+    return {
+      id: filename,
+      ruleId: "crypto-exchange-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runCryptoExchangeRules(files, { repositoryId: repoId }),
     };
   }
 

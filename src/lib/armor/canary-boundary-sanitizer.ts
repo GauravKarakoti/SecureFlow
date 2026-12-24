@@ -1,4 +1,8 @@
 import { randomBytes } from "node:crypto";
+import {
+  generateScanCanary,
+  inspectOutputForCanaryLeak,
+} from "./canary-tripwire";
 
 const BIDI_CONTROL_REGEX = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/g;
 
@@ -90,5 +94,22 @@ export function verifyModelOutputIntegrity(
       reason: "BOUNDARY_DELIMITER_ECHOED",
     };
   }
+  const tripwire = inspectOutputForCanaryLeak(modelOutput, canaryToken);
+  if (tripwire.leaked) {
+    return {
+      compromised: true,
+      reason: `CANARY_TOKEN_LEAKED_${(tripwire.matchType ?? "exact").toUpperCase()}`,
+    };
+  }
   return { compromised: false, reason: null };
+}
+
+export function wrapUntrustedDiffWithDeterministicCanary(
+  diffText: string,
+  scanId: string,
+  secret: string,
+  boundaryId?: string,
+): WrappedUntrustedDiff {
+  const canaryToken = generateScanCanary(scanId, secret);
+  return wrapUntrustedDiffWithCanary(diffText, { canaryToken, boundaryId });
 }
