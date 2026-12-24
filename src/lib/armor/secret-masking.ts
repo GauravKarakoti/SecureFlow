@@ -259,6 +259,23 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── Framework Configuration Credentials (#3065) ──────────────────────────
+  {
+    id: "aspnet-machine-key",
+    pattern:
+      /(\b(?:validationKey|decryptionKey)\s*=\s*["'])(?!AutoGenerate)([A-Za-z0-9+/=_-]{16,128})(["'])/gi,
+    replace: (_m, prefix: string, _val: string, suffix: string) =>
+      `${prefix}${REDACTION_PLACEHOLDER}${suffix}`,
+  },
+  {
+    id: "spring-config-secret-property",
+    pattern:
+      /(\b(?:spring\.(?:datasource|redis|mail|rabbitmq|ldap)\.[a-z0-9._-]*password|spring\.security\.oauth2\.[a-z0-9._-]*client-secret|jwt\.secret)\s*[:=]\s*["']?)(?!\$\{)([^\s"'`\r\n#;]{6,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   { id: "jwt", pattern: /eyJ[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]+/g },
   { id: "jwt-header-only", pattern: /eyJhbGciOi[a-zA-Z0-9-_]{20,}/g },
 

@@ -31,6 +31,7 @@ import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { FRAMEWORK_CONFIG_RULE_IDS } from "./framework-config-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -567,7 +568,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
     },
   },
-    {
+  {
     id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
     name: "Atlassian API Token",
     category: "Cryptography & Secrets",
@@ -2182,7 +2183,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    {
+  {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -2742,6 +2743,67 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
       language: "python",
+    },
+  },
+  // ── Framework Configuration Credential Rules (#3065) ─────────────────────
+  {
+    id: FRAMEWORK_CONFIG_RULE_IDS.WEB_CONFIG,
+    name: "Hardcoded Credentials or Machine Key in ASP.NET web.config",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["XML (web.config)"],
+    description:
+      "Parses `web.config` `<connectionStrings>`, `<machineKey>`, and `<appSettings>` blocks for literal passwords and keys while ignoring `AutoGenerate` and `${...}` placeholders.",
+    disableKey: `disabledRules: ["${FRAMEWORK_CONFIG_RULE_IDS.WEB_CONFIG}"]`,
+    familyFlag: "frameworkConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-web.vulnerable.config",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-web.safe.config",
+      language: "xml",
+    },
+  },
+  {
+    id: FRAMEWORK_CONFIG_RULE_IDS.APPSETTINGS,
+    name: "Hardcoded Connection Strings or Secrets in appsettings.json",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["JSON (.NET appsettings.json)"],
+    description:
+      "Parses `appsettings.json` `ConnectionStrings` and secret JSON property paths for literal credentials while skipping `Trusted_Connection=True` and `${...}` placeholders.",
+    disableKey: `disabledRules: ["${FRAMEWORK_CONFIG_RULE_IDS.APPSETTINGS}"]`,
+    familyFlag: "frameworkConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-appsettings.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-appsettings.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: FRAMEWORK_CONFIG_RULE_IDS.SPRING_PROPERTIES,
+    name: "Hardcoded Credentials in Spring application.properties or application.yml",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Java Properties (application.properties)", "YAML (application.yml)"],
+    description:
+      "Parses Spring `application.properties` and nested `application*.yml` configs for literal datasource, mail, OAuth2 client-secret, and JWT secrets while ignoring `${...}` env placeholders.",
+    disableKey: `disabledRules: ["${FRAMEWORK_CONFIG_RULE_IDS.SPRING_PROPERTIES}"]`,
+    familyFlag: "frameworkConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-application-yaml.safe.yml",
+      language: "yaml",
     },
   },
 ];

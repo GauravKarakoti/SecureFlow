@@ -487,6 +487,8 @@ export interface GateConfig {
   saasTokenRulesEnabled?: boolean;
   /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
   paymentGatewayRulesEnabled?: boolean;
+  /** Toggle deterministic framework config credential rules (#3065). Default true. */
+  frameworkConfigRulesEnabled?: boolean;
   /** Toggle deterministic data platform & analytics credential rules (#2991). Default true. */
   dataPlatformRulesEnabled?: boolean;
   /** Toggle deterministic gRPC transport & auth rules (#3000). Default true. */
@@ -688,6 +690,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  frameworkConfig?:
     | boolean
     | {
         enabled?: boolean;
@@ -923,6 +932,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  frameworkConfig?:
     | boolean
     | {
         enabled?: boolean;
@@ -1926,6 +1942,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const saasTokenRulesEnabled = ruleDisable.familyEnabled.saasTokens;
   const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
+  const frameworkConfigRulesEnabled = ruleDisable.familyEnabled.frameworkConfig;
   const dataPlatformRulesEnabled = ruleDisable.familyEnabled.dataPlatforms;
   const registryTokenRulesEnabled = ruleDisable.familyEnabled.registryTokens;
   const aiPlatformKeyRulesEnabled = ruleDisable.familyEnabled.aiPlatformKeys;
@@ -2572,6 +2589,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(saasTokenRulesEnabled !== undefined ? { saasTokenRulesEnabled } : {}),
     ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
+    ...(frameworkConfigRulesEnabled !== undefined ? { frameworkConfigRulesEnabled } : {}),
     ...(dataPlatformRulesEnabled !== undefined ? { dataPlatformRulesEnabled } : {}),
     ...(registryTokenRulesEnabled !== undefined ? { registryTokenRulesEnabled } : {}),
     ...(aiPlatformKeyRulesEnabled !== undefined ? { aiPlatformKeyRulesEnabled } : {}),
@@ -3001,6 +3019,19 @@ export function resolvePaymentGatewayRuleOptions(config?: GateConfig | null): {
 }
 
 /**
+ * Resolves options for deterministic framework configuration credential rules (#3065).
+ */
+export function resolveFrameworkConfigRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "frameworkConfig",
+  );
+}
+
+/**
  * Resolves options for deterministic data platform & analytics credential rules (#2991).
  */
 export function resolveDataPlatformRuleOptions(config?: GateConfig | null): {
@@ -3085,7 +3116,10 @@ export function resolveIdeConfigRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "ideConfig");
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "ideConfig",
+  );
 }
 
 /**
