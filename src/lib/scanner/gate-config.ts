@@ -453,6 +453,8 @@ export interface GateConfig {
   ideConfigRulesEnabled?: boolean;
   /** Toggle deterministic committed log & debug output secret scanning (#2998). Default true. */
   logFileRulesEnabled?: boolean;
+  /** Toggle deterministic committed shell & editor history file scanning (#3076). Default true. */
+  historyFileRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
   webserverRulesEnabled?: boolean;
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
@@ -750,6 +752,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  historyFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   webserver?:
     | boolean
     | {
@@ -979,6 +988,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   logFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  historyFiles?:
     | boolean
     | {
         enabled?: boolean;
@@ -1934,6 +1950,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sourceMapRulesEnabled = ruleDisable.familyEnabled.sourceMaps;
   const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
   const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
+  const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
@@ -2580,6 +2597,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sourceMapRulesEnabled !== undefined ? { sourceMapRulesEnabled } : {}),
     ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
     ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
+    ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
@@ -3096,6 +3114,19 @@ export function resolveLogFileRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "logFiles");
+}
+
+/**
+ * Resolves options for deterministic committed history file rules (#3076).
+ */
+export function resolveHistoryFileRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "historyFiles",
+  );
 }
 
 /**

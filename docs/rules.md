@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **143** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **145** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (63 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (65 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (11 rules)
@@ -165,6 +165,8 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_SOURCEMAP_NO_SOURCES_CONTENT`](#secsourcemapnosourcescontent)                  | CWE-540  | LOW      | Source Maps (*.map)                                                                                                                                                            | `disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]` (or `sourceMapRulesEnabled: false`)           |
 | [`SEC_IDE_CONFIG_SECRET`](#secideconfigsecret)                                       | CWE-798  | HIGH     | VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)                                                                                                    | `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (or `ideConfigRulesEnabled: false`)                      |
 | [`SEC_LOG_SECRET_EXPOSURE`](#seclogsecretexposure)                                   | CWE-532  | HIGH     | Log & Debug Output (*.log, npm-debug.log, yarn-error.log)                                                                                                                      | `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (or `logFileRulesEnabled: false`)                      |
+| [`SEC_HISTORY_FILE_COMMITTED`](#sechistoryfilecommitted)                             | CWE-532  | HIGH     | Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)                                                                                                | `disabledRules: ["SEC_HISTORY_FILE_COMMITTED"]` (or `historyFileRulesEnabled: false`)               |
+| [`SEC_HISTORY_FILE_SECRET`](#sechistoryfilesecret)                                   | CWE-798  | HIGH     | Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)                                                                                                | `disabledRules: ["SEC_HISTORY_FILE_SECRET"]` (or `historyFileRulesEnabled: false`)                  |
 | [`SEC_WEBSERVER_DIR_LISTING`](#secwebserverdirlisting)                               | CWE-548  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (or `webserverRulesEnabled: false`)                  |
 | [`SEC_WEBSERVER_VERSION_DISCLOSURE`](#secwebserverversiondisclosure)                 | CWE-200  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (or `webserverRulesEnabled: false`)           |
 | [`SEC_WEBSERVER_OUTDATED_TLS`](#secwebserveroutdatedtls)                             | CWE-326  | HIGH     | Nginx, Apache (.conf)                                                                                                                                                          | `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (or `webserverRulesEnabled: false`)                 |
@@ -4202,6 +4204,58 @@ Authorization: Bearer super_secret_prod_bearer_token_987654321
 ```text
 [2026-12-20T10:00:00Z] INFO Healthcheck passed
 Authorization: Bearer [REDACTED]
+```
+
+### SEC_HISTORY_FILE_COMMITTED
+
+**Committed Shell or Editor History File**
+
+Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even when no credential match is present, and recommends adding them to `.gitignore`.
+
+- **CWE:** `CWE-532`
+- **Severity:** `HIGH`
+- **Languages:** Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)
+- **Disable:** `disabledRules: ["SEC_HISTORY_FILE_COMMITTED"]` (family flag: `historyFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+# .bash_history
+ls -la
+git status
+```
+
+**Safe example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+# .gitignore
+.bash_history
+.zsh_history
+.python_history
+.viminfo
+```
+
+### SEC_HISTORY_FILE_SECRET
+
+**Credential or Token Exposed in Committed History File**
+
+Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` lines with secret and CLI credential detectors, reporting masked matches by exact line number with `.gitignore` remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)
+- **Disable:** `disabledRules: ["SEC_HISTORY_FILE_SECRET"]` (family flag: `historyFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+export GITHUB_TOKEN=ghp_exampletoken1234567890abcdef1234
+```
+
+**Safe example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+export GITHUB_TOKEN=$GITHUB_TOKEN
 ```
 
 ### SEC_WEBSERVER_OUTDATED_TLS

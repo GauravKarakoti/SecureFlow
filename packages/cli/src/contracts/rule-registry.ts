@@ -2244,6 +2244,37 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (with head/tail size-cap sampling) for secrets, Authorization headers, session cookies, and database connection strings, recommending `.gitignore` entries.",
   },
+  // ── Shell & Editor History File Rules (`src/lib/rules/history-file-rules.ts`) ──
+  {
+    id: "SEC_HISTORY_FILE_COMMITTED",
+    name: "Committed Shell or Editor History File",
+    family: "historyFiles",
+    cwe: "CWE-532",
+    defaultSeverity: "HIGH",
+    languages: ["history (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    disableKeys: [
+      'disabledRules: ["SEC_HISTORY_FILE_COMMITTED"]',
+      "rules.historyFiles: false",
+      "historyFileRulesEnabled: false",
+    ],
+    description:
+      "Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even without secret matches and recommends `.gitignore` exclusions.",
+  },
+  {
+    id: "SEC_HISTORY_FILE_SECRET",
+    name: "Credential or Token Exposed in Committed History File",
+    family: "historyFiles",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["history (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    disableKeys: [
+      'disabledRules: ["SEC_HISTORY_FILE_SECRET"]',
+      "rules.historyFiles: false",
+      "historyFileRulesEnabled: false",
+    ],
+    description:
+      "Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files line by line for exposed tokens, passwords, Authorization headers, and connection strings.",
+  },
   // ── Web Server Config Rules (`src/lib/rules/webserver-rules.ts`) ──────────
   {
     id: "SEC_WEBSERVER_DIR_LISTING",
