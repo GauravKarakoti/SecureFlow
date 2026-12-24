@@ -38,6 +38,7 @@ import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runUserDumpRules } from "./user-dump-rules";
 import { runFrameworkConfigRules } from "./framework-config-rules";
 import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
 import { runFrameworkSecretRules } from "./framework-secrets-rules";
@@ -422,6 +423,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "user-dump-rules",
+    name: "SQL & CSV User Dump Password Hash Rules",
+    moduleFile: "user-dump-rules.ts",
+    run: (files, ctx) =>
+      runUserDumpRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

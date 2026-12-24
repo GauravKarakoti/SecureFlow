@@ -99,6 +99,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runUserDumpRules } from "@/lib/rules/user-dump-rules";
 import { runFrameworkConfigRules } from "@/lib/rules/framework-config-rules";
 import { runSocialGamingSecretRules } from "@/lib/rules/social-gaming-secrets-rules";
 import { runFrameworkSecretRules } from "@/lib/rules/framework-secrets-rules";
@@ -148,6 +149,7 @@ import {
   resolveCloudProviderRuleOptions,
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
+  resolveUserDumpRuleOptions,
   resolveFrameworkConfigRuleOptions,
   resolveSocialGamingRuleOptions,
   resolveFrameworkSecretRuleOptions,
@@ -1543,6 +1545,17 @@ export async function processScanJob(
   );
   mergeGuardedFindings(paymentGatewayFindings);
 
+  // Ensure deterministic SQL & CSV user dump password hash rules run (#3064)
+  const userDumpOptions = resolveUserDumpRuleOptions(repositoryGateConfig);
+  const userDumpFindings = await runGuardedRule("user-dump-rules", () =>
+    runUserDumpRules(safeRuleFiles, {
+      repositoryId,
+      enabled: userDumpOptions.enabled,
+      disabledRules: userDumpOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(userDumpFindings);
+  
   // Ensure deterministic framework config credential rules run (#3065)
   const frameworkConfigOptions = resolveFrameworkConfigRuleOptions(repositoryGateConfig);
   const frameworkConfigFindings = await runGuardedRule("framework-config-rules", () =>

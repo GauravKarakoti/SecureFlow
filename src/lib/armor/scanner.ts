@@ -47,6 +47,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runUserDumpRules } from "@/lib/rules/user-dump-rules";
 import { runFrameworkConfigRules } from "@/lib/rules/framework-config-rules";
 import { runSocialGamingSecretRules } from "@/lib/rules/social-gaming-secrets-rules";
 import { runFrameworkSecretRules } from "@/lib/rules/framework-secrets-rules";
@@ -894,6 +895,10 @@ export class ArmorIQScanner {
               repositoryId,
               customPlaceholders: combinedPlaceholders,
             }),
+        },
+        {
+          ruleName: "user-dump-rules",
+          run: () => runUserDumpRules(files, { repositoryId }),
         },
         {
           ruleName: "framework-config-rules",
@@ -1995,6 +2000,7 @@ export {
   runPaymentGatewayRules,
   PAYMENT_GATEWAY_RULE_IDS,
 } from "@/lib/rules/payment-gateway-rules";
+export { runUserDumpRules, USER_DUMP_RULE_IDS } from "@/lib/rules/user-dump-rules";
 export { runDnsCdnRules, DNS_CDN_RULE_IDS } from "@/lib/rules/dns-cdn-rules";
 export { runBrokerSearchRules, BROKER_SEARCH_RULE_IDS } from "@/lib/rules/broker-search-rules";
 export {

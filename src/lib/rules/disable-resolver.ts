@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "userDumps"
   | "frameworkConfig"
   | "socialGaming"
   | "frameworkSecrets"
@@ -633,6 +634,14 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
     ],
+  },
+  userDumps: {
+    family: "userDumps",
+    canonicalKey: "userDumps",
+    keyAliases: ["userDumps", "userDumpRules"],
+    topLevelFlag: "userDumpRulesEnabled",
+    disableAliases: ["user-dumps", "userDumps", "userDumpRules"],
+    ruleIds: ["SEC_DUMP_SQL_PASSWORD_HASHES", "SEC_DUMP_CSV_PASSWORD_HASHES"],
   },
   frameworkConfig: {
     family: "frameworkConfig",

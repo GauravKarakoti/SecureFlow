@@ -495,6 +495,8 @@ export interface GateConfig {
   saasTokenRulesEnabled?: boolean;
   /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
   paymentGatewayRulesEnabled?: boolean;
+  /** Toggle deterministic SQL/CSV user dump password hash rules (#3064). Default true. */
+  userDumpRulesEnabled?: boolean;
   /** Toggle deterministic framework config credential rules (#3065). Default true. */
   frameworkConfigRulesEnabled?: boolean;
   /** Toggle deterministic social & gaming platform secret rules (#3067). Default true. */
@@ -712,6 +714,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  userDumps?:
     | boolean
     | {
         enabled?: boolean;
@@ -1031,6 +1040,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  userDumps?:
     | boolean
     | {
         enabled?: boolean;
@@ -2118,6 +2134,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const saasTokenRulesEnabled = ruleDisable.familyEnabled.saasTokens;
   const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
+  const userDumpRulesEnabled = ruleDisable.familyEnabled.userDumps;
   const frameworkConfigRulesEnabled = ruleDisable.familyEnabled.frameworkConfig;
   const socialGamingRulesEnabled = ruleDisable.familyEnabled.socialGaming;
   const frameworkSecretRulesEnabled = ruleDisable.familyEnabled.frameworkSecrets;
@@ -2776,6 +2793,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(saasTokenRulesEnabled !== undefined ? { saasTokenRulesEnabled } : {}),
     ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
+    ...(userDumpRulesEnabled !== undefined ? { userDumpRulesEnabled } : {}),
     ...(frameworkConfigRulesEnabled !== undefined ? { frameworkConfigRulesEnabled } : {}),
     ...(socialGamingRulesEnabled !== undefined ? { socialGamingRulesEnabled } : {}),
     ...(frameworkSecretRulesEnabled !== undefined ? { frameworkSecretRulesEnabled } : {}),
@@ -3213,6 +3231,19 @@ export function resolvePaymentGatewayRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "paymentGateways",
+  );
+}
+
+/**
+ * Resolves options for deterministic SQL & CSV user dump password hash rules (#3064).
+ */
+export function resolveUserDumpRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "userDumps",
   );
 }
 

@@ -19,6 +19,7 @@ import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
+import { runUserDumpRules } from "./user-dump-rules";
 import { runFrameworkConfigRules } from "./framework-config-rules";
 import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
 import { runFrameworkSecretRules } from "./framework-secrets-rules";
@@ -363,6 +364,16 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("user-dump-")) {
+    return {
+      id: filename,
+      ruleId: "user-dump-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runUserDumpRules(files, { repositoryId: repoId }),
+    };
+  }
   if (filename.startsWith("fw-config-")) {
     return {
       id: filename,

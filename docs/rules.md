@@ -189,6 +189,8 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_DUMP_SQL_PASSWORD_HASHES`](#secdumpsqlpasswordhashes)                          | CWE-312  | HIGH     | SQL, Text Dumps (.sql, .txt, .dat, any extension)                                                                                                                              | `disabledRules: ["SEC_DUMP_SQL_PASSWORD_HASHES"]` (or `userDumpRulesEnabled: false`)                |
+| [`SEC_DUMP_CSV_PASSWORD_HASHES`](#secdumpcsvpasswordhashes)                          | CWE-312  | HIGH     | CSV / TSV (.csv, .tsv, .txt, any extension)                                                                                                                                    | `disabledRules: ["SEC_DUMP_CSV_PASSWORD_HASHES"]` (or `userDumpRulesEnabled: false`)                |
 | [`SEC_FW_CONFIG_WEB_CONFIG`](#secfwconfigwebconfig)                                  | CWE-798  | HIGH     | XML (web.config)                                                                                                                                                               | `disabledRules: ["SEC_FW_CONFIG_WEB_CONFIG"]` (or `frameworkConfigRulesEnabled: false`)             |
 | [`SEC_FW_CONFIG_APPSETTINGS`](#secfwconfigappsettings)                               | CWE-798  | HIGH     | JSON (.NET appsettings.json)                                                                                                                                                   | `disabledRules: ["SEC_FW_CONFIG_APPSETTINGS"]` (or `frameworkConfigRulesEnabled: false`)            |
 | [`SEC_FW_CONFIG_SPRING_PROPERTIES`](#secfwconfigspringproperties)                    | CWE-798  | HIGH     | Java Properties (application.properties), YAML (application.yml)                                                                                                               | `disabledRules: ["SEC_FW_CONFIG_SPRING_PROPERTIES"]` (or `frameworkConfigRulesEnabled: false`)      |
@@ -4731,6 +4733,59 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
     RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
     ProxyPass /api http://127.0.0.1:8080/
 </VirtualHost>
+```
+
+### SEC_DUMP_SQL_PASSWORD_HASHES
+
+**SQL User Table INSERT Dump Containing Password Hashes**
+
+Detects SQL `INSERT` statements for user-like tables (`users`, `accounts`, `auth_user`) or `(email, password_hash)` columns containing bcrypt, argon2, scrypt, or PBKDF2 hashes regardless of filename. Reports counts and masked samples without exposing raw hashes or emails, lowering seed dumps with dummy emails to `LOW`.
+
+- **CWE:** `CWE-312`
+- **Severity:** `HIGH`
+- **Languages:** SQL, Text Dumps (.sql, .txt, .dat, any extension)
+- **Disable:** `disabledRules: ["SEC_DUMP_SQL_PASSWORD_HASHES"]` (family flag: `userDumpRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/user-dump-sql.vulnerable.txt`](../src/lib/rules/fixtures/user-dump-sql.vulnerable.txt)):
+
+```sql
+INSERT INTO users (id, email, password_hash) VALUES (1, 'alice.corp@acmecorp.io', '$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW');
+INSERT INTO users (id, email, password_hash) VALUES (2, 'bob.ops@acmecorp.io', '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHR2YWx1ZQ$R9h7cIPz0giURNNX3kh2OPST9PgBkqquzi');
+INSERT INTO users (id, email, password_hash) VALUES (3, 'carol@acmecorp.io', 'pbkdf2_sha256$600000$abcdefghijkl$R9h7cIPz0giURNNX3kh2OPST9PgBkqquzi');
+```
+
+**Safe example** ([`src/lib/rules/fixtures/user-dump-sql.safe.txt`](../src/lib/rules/fixtures/user-dump-sql.safe.txt)):
+
+```sql
+INSERT INTO products (id, sku, description) VALUES (1, 'SKU-100', 'Standard widget');
+INSERT INTO categories (id, slug, label) VALUES (1, 'hardware', 'Hardware');
+```
+
+### SEC_DUMP_CSV_PASSWORD_HASHES
+
+**CSV User Export Containing Password Hashes**
+
+Detects CSV headers with user/email and password hash columns accompanied by bcrypt, argon2, scrypt, or PBKDF2 rows regardless of filename. Reports counts and masked samples without exposing raw emails or hashes, lowering dummy-email seed files to `LOW`.
+
+- **CWE:** `CWE-312`
+- **Severity:** `HIGH`
+- **Languages:** CSV / TSV (.csv, .tsv, .txt, any extension)
+- **Disable:** `disabledRules: ["SEC_DUMP_CSV_PASSWORD_HASHES"]` (family flag: `userDumpRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/user-dump-csv.vulnerable.csv`](../src/lib/rules/fixtures/user-dump-csv.vulnerable.csv)):
+
+```csv
+id,email,password_hash,role
+1,alice.corp@acmecorp.io,$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW,admin
+2,dave.eng@acmecorp.io,$scrypt$ln=16384,r=8,p=1$c29tZXNhbHR2YWx1ZQ$R9h7cIPz0giURNNX3kh2OPST9PgBkqquzi,user
+```
+
+**Safe example** ([`src/lib/rules/fixtures/user-dump-csv.safe.csv`](../src/lib/rules/fixtures/user-dump-csv.safe.csv)):
+
+```csv
+id,email,display_name,role
+1,alice@example.com,Alice Demo,viewer
+2,bob@example.org,Bob Demo,editor
 ```
 
 ### SEC_FW_CONFIG_WEB_CONFIG
