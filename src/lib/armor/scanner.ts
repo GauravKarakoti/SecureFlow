@@ -55,6 +55,7 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runIotEmbeddedRules } from "@/lib/rules/iot-embedded-rules";
 import { runDataScienceCredentialRules } from "@/lib/rules/data-science-credential-rules";
 import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
@@ -937,6 +938,11 @@ export class ArmorIQScanner {
           run: () =>
             inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
               .findings,
+        },
+        {
+          ruleName: "iot-embedded-rules",
+          run: () =>
+            runIotEmbeddedRules(files, { repositoryId, customPlaceholders: combinedPlaceholders }),
         },
         {
           ruleName: "data-science-credential-rules",
@@ -1866,6 +1872,11 @@ export {
   isLogOrDebugFile,
   LOG_FILE_RULE_IDS,
 } from "@/lib/rules/log-file-rules";
+export {
+  runIotEmbeddedRules,
+  isHomeAssistantSecretsFile,
+  IOT_EMBEDDED_RULE_IDS,
+} from "@/lib/rules/iot-embedded-rules";
 export {
   runDataScienceCredentialRules,
   DATA_SCIENCE_RULE_IDS,

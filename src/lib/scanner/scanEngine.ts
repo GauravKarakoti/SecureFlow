@@ -107,6 +107,7 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runIotEmbeddedRules } from "@/lib/rules/iot-embedded-rules";
 import { runDataScienceCredentialRules } from "@/lib/rules/data-science-credential-rules";
 import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
@@ -155,6 +156,7 @@ import {
   resolveSourceMapRuleOptions,
   resolveIdeConfigRuleOptions,
   resolveLogFileRuleOptions,
+  resolveIotEmbeddedRuleOptions,
   resolveDataScienceRuleOptions,
   resolveLegacyCredentialRuleOptions,
   resolveHistoryFileRuleOptions,
@@ -1812,6 +1814,16 @@ export async function processScanJob(
   }
   mergeDeterministicFindings(logInspection.findings);
 
+  // Ensure deterministic IoT/embedded WiFi, MQTT & Home Assistant secrets.yaml rules are present (#3073)
+  const iotOptions = resolveIotEmbeddedRuleOptions(repositoryGateConfig);
+  const iotFindings = runIotEmbeddedRules(fileChanges, {
+    repositoryId,
+    enabled: iotOptions.enabled,
+    disabledRules: iotOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(iotFindings);
+  
   // Ensure deterministic data science, experiment tracking & .Renviron credential rules are present (#3074)
   const dataScienceOptions = resolveDataScienceRuleOptions(repositoryGateConfig);
   const dataScienceFindings = runDataScienceCredentialRules(fileChanges, {

@@ -2244,6 +2244,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (with head/tail size-cap sampling) for secrets, Authorization headers, session cookies, and database connection strings, recommending `.gitignore` entries.",
   },
+  // ── Embedded, Arduino/ESP32, MQTT & Home Assistant Rules (`src/lib/rules/iot-embedded-rules.ts`) ──
+  {
+    id: "SEC_IOT_WIFI_CREDENTIALS",
+    name: "Hardcoded WiFi SSID or Password in Embedded Sketch / Config",
+    family: "iotEmbedded",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["arduino", "c", "cpp", "yaml (esphome)", "python (micropython)"],
+    disableKeys: [
+      'disabledRules: ["SEC_IOT_WIFI_CREDENTIALS"]',
+      "rules.iotEmbedded: false",
+      "iotEmbeddedRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 sketches and ESPHome configs while ignoring placeholders and `!secret` references.",
+  },
+  {
+    id: "SEC_IOT_MQTT_CREDENTIALS",
+    name: "Hardcoded MQTT Broker Password, URL Credentials, or Device Token",
+    family: "iotEmbedded",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["arduino", "c", "cpp", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_IOT_MQTT_CREDENTIALS"]',
+      "rules.iotEmbedded: false",
+      "iotEmbeddedRulesEnabled: false",
+    ],
+    description:
+      "Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants, and IoT device tokens.",
+  },
+  {
+    id: "SEC_IOT_HASS_SECRETS_YAML",
+    name: "Committed Home Assistant / ESPHome secrets.yaml Credentials",
+    family: "iotEmbedded",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["yaml (secrets.yaml)"],
+    disableKeys: [
+      'disabledRules: ["SEC_IOT_HASS_SECRETS_YAML"]',
+      "rules.iotEmbedded: false",
+      "iotEmbeddedRulesEnabled: false",
+    ],
+    description:
+      "Flags populated entries in committed `secrets.yaml` files while ignoring empty strings and placeholders.",
+  },
   // ── Data Science Credential Rules (`src/lib/rules/data-science-credential-rules.ts`) ──
   {
     id: "SEC_DS_KAGGLE_CREDENTIALS",
