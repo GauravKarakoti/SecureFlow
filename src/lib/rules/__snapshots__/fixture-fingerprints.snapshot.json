@@ -737,6 +737,81 @@
         }
       ]
     },
+    "crypto-exchange-binance.vulnerable.env": {
+      "ruleId": "crypto-exchange-rules",
+      "source": "src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env",
+      "virtualPath": "crypto-exchange-binance.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_EXCHANGE_BINANCE_CREDENTIALS"
+          ],
+          "fingerprint": "b156a605a9a93fcd84b8635bbe9dd2c3188ae0ef36f6923c184a77389fbefc92",
+          "dynamicFingerprint": "e595e9da7ec09f15847407b03f6c934833d1a8761378fa6c5d01a9081f76dec6"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_EXCHANGE_BINANCE_CREDENTIALS"
+          ],
+          "fingerprint": "a2fa961984c32e459413450d43df7ab48dabf04d7fa810f0ebaf0d0181961772",
+          "dynamicFingerprint": "8cb8e588058c597dd6ecc11ba4a9ad22dc1a03c501226a8db5f817204442852f"
+        }
+      ]
+    },
+    "crypto-exchange-coinbase.vulnerable.ts": {
+      "ruleId": "crypto-exchange-rules",
+      "source": "src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts",
+      "virtualPath": "crypto-exchange-coinbase.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_EXCHANGE_COINBASE_CREDENTIALS"
+          ],
+          "fingerprint": "44475f5c57879039817c4ffe4e0812ef21ec6448a82e79438038906f1917ea06",
+          "dynamicFingerprint": "12317daaa47d03f5be9b9f162d42b4f0896899f44de75b219b92f81d7a313f8f"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_EXCHANGE_COINBASE_CREDENTIALS"
+          ],
+          "fingerprint": "b5d802db0126de74181c0039b0a811204b1ac270ce141d7bf46bdef3dd9a13a3",
+          "dynamicFingerprint": "61bfdccc8c6fe118e86aa8b07a44f0d21abecc5aefc70ac8660cbce283b661ad"
+        }
+      ]
+    },
+    "crypto-exchange-kraken.vulnerable.py": {
+      "ruleId": "crypto-exchange-rules",
+      "source": "src/lib/rules/fixtures/crypto-exchange-kraken.vulnerable.py",
+      "virtualPath": "crypto-exchange-kraken.vulnerable.py",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_EXCHANGE_KRAKEN_CREDENTIALS"
+          ],
+          "fingerprint": "d5740ca0dd53fe6c7dfd605c399b2d3af0cadf365470524d320a1079a4ab7bba",
+          "dynamicFingerprint": "8df08f470b2a812885b3dce869b80b9e820e48e311f874c3b470f1dc35244976"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_EXCHANGE_KRAKEN_CREDENTIALS"
+          ],
+          "fingerprint": "f80dbe967dd74275e96f5a73e7c3c2fdd253a4ea5533c1258b5f26c7c0bed9f9",
+          "dynamicFingerprint": "f5efe9b3f6cde60c655fc91f93c2f8e44b5ea1632f196f15eb806193825ff581"
+        }
+      ]
+    },
     "data-platforms.vulnerable.env": {
       "ruleId": "data-platform-rules",
       "source": "src/lib/rules/fixtures/data-platforms.vulnerable.env",

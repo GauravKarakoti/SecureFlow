@@ -20,6 +20,7 @@ import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
+import { runCryptoExchangeRules } from "./crypto-exchange-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
 import { runSaasTokenRules } from "./saas-token-rules";
@@ -364,6 +365,16 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: filename,
       content,
       run: (files) => runAuthCmsSecretRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("crypto-exchange-")) {
+    return {
+      id: filename,
+      ruleId: "crypto-exchange-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runCryptoExchangeRules(files, { repositoryId: repoId }),
     };
   }
 

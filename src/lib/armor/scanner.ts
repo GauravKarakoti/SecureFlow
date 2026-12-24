@@ -48,6 +48,7 @@ import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { runAuthCmsSecretRules } from "@/lib/rules/auth-cms-secrets-rules";
+import { runCryptoExchangeRules } from "@/lib/rules/crypto-exchange-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
@@ -56,6 +57,10 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runIotEmbeddedRules } from "@/lib/rules/iot-embedded-rules";
+import { runDataScienceCredentialRules } from "@/lib/rules/data-science-credential-rules";
+import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
+import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { logger } from "@/lib/logger";
@@ -893,6 +898,14 @@ export class ArmorIQScanner {
             }),
         },
         {
+          ruleName: "crypto-exchange-rules",
+          run: () =>
+            runCryptoExchangeRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
           ruleName: "data-platform-rules",
           run: () =>
             runDataPlatformRules(files, {
@@ -943,6 +956,32 @@ export class ArmorIQScanner {
           run: () =>
             inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
               .findings,
+        },
+        {
+          ruleName: "iot-embedded-rules",
+          run: () =>
+            runIotEmbeddedRules(files, { repositoryId, customPlaceholders: combinedPlaceholders }),
+        },
+        {
+          ruleName: "data-science-credential-rules",
+          run: () =>
+            runDataScienceCredentialRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "legacy-credential-rules",
+          run: () =>
+            inspectLegacyCredentials(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "history-file-rules",
+          run: () =>
+            inspectHistoryFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders }),
         },
         {
           ruleName: "webserver-rules",
@@ -1852,6 +1891,27 @@ export {
   LOG_FILE_RULE_IDS,
 } from "@/lib/rules/log-file-rules";
 export {
+  runIotEmbeddedRules,
+  isHomeAssistantSecretsFile,
+  IOT_EMBEDDED_RULE_IDS,
+} from "@/lib/rules/iot-embedded-rules";
+export {
+  runDataScienceCredentialRules,
+  DATA_SCIENCE_RULE_IDS,
+  DATA_SCIENCE_ROTATION_URLS,
+} from "@/lib/rules/data-science-credential-rules";
+export {
+  inspectLegacyCredentials,
+  runLegacyCredentialRules,
+  LEGACY_CREDENTIAL_RULE_IDS,
+} from "@/lib/rules/legacy-credential-rules";
+export {
+  inspectHistoryFiles,
+  runHistoryFileSecurityRules,
+  isShellHistoryFile,
+  HISTORY_FILE_RULE_IDS,
+} from "@/lib/rules/history-file-rules";
+export {
   inspectIdeConfigs,
   runIdeConfigSecurityRules,
   classifyIdeConfigFile,
@@ -1885,6 +1945,10 @@ export {
   runAuthCmsSecretRules,
   AUTH_CMS_SECRET_RULE_IDS,
 } from "@/lib/rules/auth-cms-secrets-rules";
+export {
+  runCryptoExchangeRules,
+  CRYPTO_EXCHANGE_RULE_IDS,
+} from "@/lib/rules/crypto-exchange-rules";
 export {
   runSaasTokenRules,
   SAAS_TOKEN_RULE_IDS,
