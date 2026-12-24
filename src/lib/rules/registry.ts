@@ -34,6 +34,7 @@ import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -374,6 +375,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "social-gaming-secrets-rules",
+    name: "Social & Gaming Platform App Secret Rules",
+    moduleFile: "social-gaming-secrets-rules.ts",
+    run: (files, ctx) =>
+      runSocialGamingSecretRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

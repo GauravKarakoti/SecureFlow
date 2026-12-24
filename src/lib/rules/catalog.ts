@@ -31,6 +31,7 @@ import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { SOCIAL_GAMING_RULE_IDS } from "./social-gaming-secrets-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -567,7 +568,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
     },
   },
-    {
+  {
     id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
     name: "Atlassian API Token",
     category: "Cryptography & Secrets",
@@ -2182,7 +2183,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    {
+  {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -2742,6 +2743,127 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
       language: "python",
+    },
+  },
+  // ── Social & Gaming Platform App Secret Rules (#3067) ────────────────────
+  {
+    id: SOCIAL_GAMING_RULE_IDS.FACEBOOK_APP_SECRET,
+    name: "Exposed Facebook App Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Facebook App Secrets (`FACEBOOK_APP_SECRET`, `FB_APP_SECRET`) while skipping public `FACEBOOK_APP_ID` identifiers.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.FACEBOOK_APP_SECRET}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/social-facebook.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/social-facebook.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS,
+    name: "Exposed X (Twitter) API Secret or Bearer Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects X (Twitter) API/Consumer secrets and OAuth 2.0 Bearer Tokens (`TWITTER_BEARER_TOKEN`, `AAAAA...`) while ignoring public `CLIENT_ID` values.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/social-x.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/social-x.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SOCIAL_GAMING_RULE_IDS.LINKEDIN_CLIENT_SECRET,
+    name: "Exposed LinkedIn OAuth Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded LinkedIn OAuth Client Secrets (`LINKEDIN_CLIENT_SECRET`) while ignoring public `LINKEDIN_CLIENT_ID` values.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.LINKEDIN_CLIENT_SECRET}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/social-linkedin.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/social-linkedin.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SOCIAL_GAMING_RULE_IDS.TWITCH_CLIENT_SECRET,
+    name: "Exposed Twitch OAuth Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Twitch Client Secrets and OAuth chat tokens (`TWITCH_CLIENT_SECRET`, `oauth:...`) while skipping public `TWITCH_CLIENT_ID` values.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.TWITCH_CLIENT_SECRET}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/gaming-twitch.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/gaming-twitch.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SOCIAL_GAMING_RULE_IDS.STEAM_API_KEY,
+    name: "Exposed Steam Web API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Steam Web API keys (`STEAM_API_KEY`, `?key=...` on Steam endpoints) while ignoring public `STEAM_APP_ID` and `STEAM_ID` fields.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.STEAM_API_KEY}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/gaming-steam.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/gaming-steam.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: SOCIAL_GAMING_RULE_IDS.DISCORD_CLIENT_SECRET,
+    name: "Exposed Discord OAuth Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Discord OAuth2 Client Secrets (`DISCORD_CLIENT_SECRET`, `DISCORD_OAUTH_SECRET`) while skipping public `DISCORD_CLIENT_ID` / `DISCORD_APPLICATION_ID` values.",
+    disableKey: `disabledRules: ["${SOCIAL_GAMING_RULE_IDS.DISCORD_CLIENT_SECRET}"]`,
+    familyFlag: "socialGamingRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/social-discord.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/social-discord.safe.env",
+      language: "dotenv",
     },
   },
 ];

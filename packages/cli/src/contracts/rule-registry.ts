@@ -2381,6 +2381,95 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
   },
+  // ── Social & Gaming Platform App Secret Rules (`src/lib/rules/social-gaming-secrets-rules.ts`) ─
+  {
+    id: "SEC_SOCIAL_FACEBOOK_APP_SECRET",
+    name: "Exposed Facebook App Secret",
+    family: "socialGaming",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOCIAL_FACEBOOK_APP_SECRET"]',
+      "rules.socialGaming: false",
+      "socialGamingRulesEnabled: false",
+    ],
+    description: "Detects hardcoded Facebook App Secrets while skipping public App IDs.",
+  },
+  {
+    id: "SEC_SOCIAL_X_API_CREDENTIALS",
+    name: "Exposed X (Twitter) API Secret or Bearer Token",
+    family: "socialGaming",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOCIAL_X_API_CREDENTIALS"]',
+      "rules.socialGaming: false",
+      "socialGamingRulesEnabled: false",
+    ],
+    description:
+      "Detects X (Twitter) Consumer/API secrets and Bearer tokens while skipping public Client IDs.",
+  },
+  {
+    id: "SEC_SOCIAL_LINKEDIN_CLIENT_SECRET",
+    name: "Exposed LinkedIn OAuth Client Secret",
+    family: "socialGaming",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOCIAL_LINKEDIN_CLIENT_SECRET"]',
+      "rules.socialGaming: false",
+      "socialGamingRulesEnabled: false",
+    ],
+    description: "Detects LinkedIn OAuth Client Secrets while ignoring public Client IDs.",
+  },
+  {
+    id: "SEC_GAMING_TWITCH_CLIENT_SECRET",
+    name: "Exposed Twitch OAuth Client Secret",
+    family: "socialGaming",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_GAMING_TWITCH_CLIENT_SECRET"]',
+      "rules.socialGaming: false",
+      "socialGamingRulesEnabled: false",
+    ],
+    description:
+      "Detects Twitch Client Secrets and OAuth chat tokens while ignoring public Client IDs.",
+  },
+  {
+    id: "SEC_GAMING_STEAM_API_KEY",
+    name: "Exposed Steam Web API Key",
+    family: "socialGaming",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_GAMING_STEAM_API_KEY"]',
+      "rules.socialGaming: false",
+      "socialGamingRulesEnabled: false",
+    ],
+    description:
+      "Detects Steam Web API keys via variable and API endpoint context while ignoring public App/Steam IDs.",
+  },
+  {
+    id: "SEC_SOCIAL_DISCORD_CLIENT_SECRET",
+    name: "Exposed Discord OAuth Client Secret",
+    family: "socialGaming",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SOCIAL_DISCORD_CLIENT_SECRET"]',
+      "rules.socialGaming: false",
+      "socialGamingRulesEnabled: false",
+    ],
+    description:
+      "Detects Discord OAuth Client Secrets while skipping public Client/Application IDs.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

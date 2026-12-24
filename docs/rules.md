@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **143** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **149** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (63 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (69 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (11 rules)
@@ -174,6 +174,12 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_SOCIAL_FACEBOOK_APP_SECRET`](#secsocialfacebookappsecret)                      | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_FACEBOOK_APP_SECRET"]` (or `socialGamingRulesEnabled: false`)          |
+| [`SEC_SOCIAL_X_API_CREDENTIALS`](#secsocialxapicredentials)                          | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_X_API_CREDENTIALS"]` (or `socialGamingRulesEnabled: false`)            |
+| [`SEC_SOCIAL_LINKEDIN_CLIENT_SECRET`](#secsociallinkedinclientsecret)                | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_LINKEDIN_CLIENT_SECRET"]` (or `socialGamingRulesEnabled: false`)       |
+| [`SEC_GAMING_TWITCH_CLIENT_SECRET`](#secgamingtwitchclientsecret)                    | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_GAMING_TWITCH_CLIENT_SECRET"]` (or `socialGamingRulesEnabled: false`)         |
+| [`SEC_GAMING_STEAM_API_KEY`](#secgamingsteamapikey)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_GAMING_STEAM_API_KEY"]` (or `socialGamingRulesEnabled: false`)                |
+| [`SEC_SOCIAL_DISCORD_CLIENT_SECRET`](#secsocialdiscordclientsecret)                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_DISCORD_CLIENT_SECRET"]` (or `socialGamingRulesEnabled: false`)        |
 
 ## Injection & Web Sinks
 
@@ -4329,6 +4335,167 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
     RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
     ProxyPass /api http://127.0.0.1:8080/
 </VirtualHost>
+```
+
+### SEC_SOCIAL_FACEBOOK_APP_SECRET
+
+**Exposed Facebook App Secret**
+
+Detects hardcoded Facebook App Secrets (`FACEBOOK_APP_SECRET`, `FB_APP_SECRET`) while skipping public `FACEBOOK_APP_ID` identifiers.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_SOCIAL_FACEBOOK_APP_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/social-facebook.vulnerable.env`](../src/lib/rules/fixtures/social-facebook.vulnerable.env)):
+
+```dotenv
+FACEBOOK_APP_ID=1234567890123456
+FACEBOOK_APP_SECRET=9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d
+```
+
+**Safe example** ([`src/lib/rules/fixtures/social-facebook.safe.env`](../src/lib/rules/fixtures/social-facebook.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_FACEBOOK_APP_ID=1234567890123456
+FACEBOOK_APP_ID=1234567890123456
+FACEBOOK_APP_SECRET=${FACEBOOK_APP_SECRET}
+FB_APP_SECRET=YOUR_FACEBOOK_APP_SECRET
+```
+
+### SEC_SOCIAL_X_API_CREDENTIALS
+
+**Exposed X (Twitter) API Secret or Bearer Token**
+
+Detects X (Twitter) API/Consumer secrets and OAuth 2.0 Bearer Tokens (`TWITTER_BEARER_TOKEN`, `AAAAA...`) while ignoring public `CLIENT_ID` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_SOCIAL_X_API_CREDENTIALS"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/social-x.vulnerable.env`](../src/lib/rules/fixtures/social-x.vulnerable.env)):
+
+```dotenv
+TWITTER_CONSUMER_KEY=AbCdEfGhIjKlMnOpQrStUvWxYz
+TWITTER_CONSUMER_SECRET=9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3q
+TWITTER_BEARER_TOKEN=AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D9Q7wR5tY3uI1oP8aS6dF
+```
+
+**Safe example** ([`src/lib/rules/fixtures/social-x.safe.env`](../src/lib/rules/fixtures/social-x.safe.env)):
+
+```dotenv
+X_CLIENT_ID=public_oauth2_client_id_123456
+TWITTER_CLIENT_ID=public_twitter_client_id_789012
+TWITTER_BEARER_TOKEN=${TWITTER_BEARER_TOKEN}
+TWITTER_CONSUMER_SECRET=placeholder_twitter_consumer_secret
+```
+
+### SEC_SOCIAL_LINKEDIN_CLIENT_SECRET
+
+**Exposed LinkedIn OAuth Client Secret**
+
+Detects hardcoded LinkedIn OAuth Client Secrets (`LINKEDIN_CLIENT_SECRET`) while ignoring public `LINKEDIN_CLIENT_ID` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_SOCIAL_LINKEDIN_CLIENT_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/social-linkedin.vulnerable.env`](../src/lib/rules/fixtures/social-linkedin.vulnerable.env)):
+
+```dotenv
+LINKEDIN_CLIENT_ID=78abc123def456
+LINKEDIN_CLIENT_SECRET=lnSec9Q7wR5tY3uI1oP8a
+```
+
+**Safe example** ([`src/lib/rules/fixtures/social-linkedin.safe.env`](../src/lib/rules/fixtures/social-linkedin.safe.env)):
+
+```dotenv
+LINKEDIN_CLIENT_ID=78abc123def456
+LINKEDIN_CLIENT_SECRET=${LINKEDIN_CLIENT_SECRET}
+LINKEDIN_REDIRECT_URI=https://app.example.com/auth/linkedin/callback
+```
+
+### SEC_GAMING_TWITCH_CLIENT_SECRET
+
+**Exposed Twitch OAuth Client Secret**
+
+Detects hardcoded Twitch Client Secrets and OAuth chat tokens (`TWITCH_CLIENT_SECRET`, `oauth:...`) while skipping public `TWITCH_CLIENT_ID` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_GAMING_TWITCH_CLIENT_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/gaming-twitch.vulnerable.env`](../src/lib/rules/fixtures/gaming-twitch.vulnerable.env)):
+
+```dotenv
+TWITCH_CLIENT_ID=gp762nuuoqcoxypju8c569th9ao7q5
+TWITCH_CLIENT_SECRET=tw7q9wR5tY3uI1oP8aS6dF4gH2jK0l
+```
+
+**Safe example** ([`src/lib/rules/fixtures/gaming-twitch.safe.env`](../src/lib/rules/fixtures/gaming-twitch.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_TWITCH_CLIENT_ID=gp762nuuoqcoxypju8c569th9ao7q5
+TWITCH_CLIENT_ID=gp762nuuoqcoxypju8c569th9ao7q5
+TWITCH_CLIENT_SECRET=YOUR_TWITCH_CLIENT_SECRET
+```
+
+### SEC_GAMING_STEAM_API_KEY
+
+**Exposed Steam Web API Key**
+
+Detects Steam Web API keys (`STEAM_API_KEY`, `?key=...` on Steam endpoints) while ignoring public `STEAM_APP_ID` and `STEAM_ID` fields.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_GAMING_STEAM_API_KEY"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/gaming-steam.vulnerable.env`](../src/lib/rules/fixtures/gaming-steam.vulnerable.env)):
+
+```dotenv
+STEAM_APP_ID=730
+STEAM_API_KEY=9A8B7C6D5E4F3A2B1C0D9E8F7A6B5C4D
+```
+
+**Safe example** ([`src/lib/rules/fixtures/gaming-steam.safe.env`](../src/lib/rules/fixtures/gaming-steam.safe.env)):
+
+```dotenv
+STEAM_APP_ID=730
+STEAM_ID=76561198012345678
+STEAM_API_KEY=${STEAM_API_KEY}
+STEAM_WEB_API_KEY=placeholder_steam_web_api_key
+```
+
+### SEC_SOCIAL_DISCORD_CLIENT_SECRET
+
+**Exposed Discord OAuth Client Secret**
+
+Detects Discord OAuth2 Client Secrets (`DISCORD_CLIENT_SECRET`, `DISCORD_OAUTH_SECRET`) while skipping public `DISCORD_CLIENT_ID` / `DISCORD_APPLICATION_ID` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_SOCIAL_DISCORD_CLIENT_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/social-discord.vulnerable.env`](../src/lib/rules/fixtures/social-discord.vulnerable.env)):
+
+```dotenv
+DISCORD_CLIENT_ID=112233445566778899
+DISCORD_CLIENT_SECRET=dcSec9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ
+```
+
+**Safe example** ([`src/lib/rules/fixtures/social-discord.safe.env`](../src/lib/rules/fixtures/social-discord.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_DISCORD_CLIENT_ID=112233445566778899
+DISCORD_APPLICATION_ID=112233445566778899
+DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET}
+DISCORD_REDIRECT_URI=https://app.example.com/auth/discord/callback
 ```
 
 ## Error Handling & Debug Exposure
