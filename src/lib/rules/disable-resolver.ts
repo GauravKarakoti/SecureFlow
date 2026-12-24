@@ -56,6 +56,7 @@ export type RuleFamilyKey =
   | "sourceMaps"
   | "ideConfig"
   | "logFiles"
+  | "historyFiles"
   | "webserver"
   | "grpc";
 
@@ -498,6 +499,21 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
     topLevelFlag: "logFileRulesEnabled",
     disableAliases: ["logFiles", "log-files", "logFile", "log-file", "logFileRules", "logs"],
     ruleIds: ["SEC_LOG_SECRET_EXPOSURE"],
+  },
+  historyFiles: {
+    family: "historyFiles",
+    canonicalKey: "historyFiles",
+    keyAliases: ["historyFiles", "historyFile", "shellHistory", "historyFileRules"],
+    topLevelFlag: "historyFileRulesEnabled",
+    disableAliases: [
+      "historyFiles",
+      "history-files",
+      "historyFile",
+      "history-file",
+      "shellHistory",
+      "historyFileRules",
+    ],
+    ruleIds: ["SEC_HISTORY_FILE_COMMITTED", "SEC_HISTORY_FILE_SECRET"],
   },
   webserver: {
     family: "webserver",
