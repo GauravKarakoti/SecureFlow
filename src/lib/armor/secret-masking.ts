@@ -259,6 +259,8 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── Google OAuth Client Secret (#3068) ───────────────────────────────────
+  { id: "google-oauth-client-secret", pattern: /\bGOCSPX-[A-Za-z0-9_-]{20,}\b/g },
   { id: "jwt", pattern: /eyJ[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]+/g },
   { id: "jwt-header-only", pattern: /eyJhbGciOi[a-zA-Z0-9-_]{20,}/g },
 

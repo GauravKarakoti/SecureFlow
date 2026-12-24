@@ -2381,6 +2381,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
   },
+  // ── Credential File Structure Rules (`src/lib/rules/credential-file-rules.ts`) ─
+  {
+    id: "SEC_APPLE_P8_PRIVATE_KEY",
+    name: "Exposed Apple APNs / App Store Connect .p8 Private Key",
+    family: "credentialFiles",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["pkcs8 (.p8)"],
+    disableKeys: [
+      'disabledRules: ["SEC_APPLE_P8_PRIVATE_KEY"]',
+      "rules.credentialFiles: false",
+      "credentialFileRulesEnabled: false",
+    ],
+    description:
+      "Detects Apple `.p8` PKCS#8 private keys for APNs and App Store Connect (`CRITICAL`) with file kind and revocation page.",
+  },
+  {
+    id: "SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE",
+    name: "Exposed Google OAuth Client Secret JSON File",
+    family: "credentialFiles",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["json"],
+    disableKeys: [
+      'disabledRules: ["SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE"]',
+      "rules.credentialFiles: false",
+      "credentialFileRulesEnabled: false",
+    ],
+    description:
+      "Detects Google OAuth 2.0 `installed`/`web` client secret JSON structures regardless of filename while masking `client_secret` values.",
+  },
+  {
+    id: "SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT",
+    name: "Exposed Firebase Admin SDK / GCP Service Account JSON File",
+    family: "credentialFiles",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["json"],
+    disableKeys: [
+      'disabledRules: ["SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT"]',
+      "rules.credentialFiles: false",
+      "credentialFileRulesEnabled: false",
+    ],
+    description:
+      "Detects Firebase Admin SDK and GCP service account JSON files by structure (`CRITICAL`) while ignoring public Firebase client configs.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

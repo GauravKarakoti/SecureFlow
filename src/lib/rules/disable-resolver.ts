@@ -1,7 +1,4 @@
-import {
-  auditRuleDisableConflicts,
-  type RuleOverrideAuditResult,
-} from "./budget-override-auditor";
+import { auditRuleDisableConflicts, type RuleOverrideAuditResult } from "./budget-override-auditor";
 
 /**
  * Shared Deterministic Rule Disable Resolver (#2915)
@@ -57,7 +54,8 @@ export type RuleFamilyKey =
   | "ideConfig"
   | "logFiles"
   | "webserver"
-  | "grpc";
+  | "grpc"
+  | "credentialFiles";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -455,7 +453,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_MONITORING_MIXPANEL_SERVICE_SECRET",
       "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY",
       "SEC_MONITORING_POSTHOG_PERSONAL_KEY",
-    ]
+    ],
   },
   presignedUrls: {
     family: "presignedUrls",
@@ -481,7 +479,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_SOURCEMAP_SOURCES_CONTENT_SECRET",
       "SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE",
       "SEC_SOURCEMAP_NO_SOURCES_CONTENT",
-    ]
+    ],
   },
   ideConfig: {
     family: "ideConfig",
@@ -532,6 +530,23 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  credentialFiles: {
+    family: "credentialFiles",
+    canonicalKey: "credentialFiles",
+    keyAliases: ["credentialFiles", "credentialFile", "credentialFileRules"],
+    topLevelFlag: "credentialFileRulesEnabled",
+    disableAliases: [
+      "credential-files",
+      "credentialFiles",
+      "credentialFile",
+      "credentialFileRules",
+    ],
+    ruleIds: [
+      "SEC_APPLE_P8_PRIVATE_KEY",
+      "SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE",
+      "SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT",
     ],
   },
 };

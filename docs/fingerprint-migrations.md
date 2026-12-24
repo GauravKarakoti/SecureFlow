@@ -37,6 +37,7 @@ Follow all steps before merging an intentional fingerprint change:
 
 ## Migration History
 
-| Version | Dynamic Version | Date       | Migration Note                                                                                                                      | Dismissal Impact                 |
-| ------- | --------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `1.0.0` | `1.0.0`         | 2026-12-18 | Initial baseline fingerprint snapshot covering all `.vulnerable.*` rule fixtures and offline deterministic rule families (`#2917`). | Baseline; no migration required. |
+| Version | Dynamic Version | Date       | Migration Note                                                                                                                                                                                                                       | Dismissal Impact                                |
+| ------- | --------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `1.0.0` | `1.0.0`         | 2026-12-18 | Initial baseline fingerprint snapshot covering all `.vulnerable.*` rule fixtures and offline deterministic rule families (`#2917`).                                                                                                  | Baseline; no migration required.                |
+| `1.0.2` | `1.0.0`         | 2026-12-24 | Added fixture fingerprint snapshots for `apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8`, `apple-appstore-AuthKey_3A4B5C6D7E.vulnerable.p8`, `google-client-secret.vulnerable.json`, and `firebase-adminsdk.vulnerable.json` (`#3068`). | Additive only; existing fingerprints unchanged. |
