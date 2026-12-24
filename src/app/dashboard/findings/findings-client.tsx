@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import CreateIssueDialog from "@/components/findings/create-issue-dialog";
 import CopyFindingSummaryButton from "@/components/findings/copy-finding-summary-button";
+import RemediationCalendarDialog from "@/components/findings/remediation-calendar-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -823,6 +824,11 @@ function FindingsClientInner({
 
           <div className="flex flex-wrap items-center gap-2">
             <FindingsColumnsMenu />
+            <RemediationCalendarDialog
+              repositories={filterOptions.repositories}
+              defaultRepositoryId={searchParams?.get("repositoryId") ?? "ALL"}
+              defaultOwnerFilter={searchParams?.get("assignee") ?? "ALL"}
+            />
             {total === 0 ? (
               <>
                 <Button variant="outline" size="sm" disabled className="gap-2 min-h-[44px]">
