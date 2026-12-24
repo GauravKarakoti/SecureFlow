@@ -47,6 +47,15 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runUserDumpRules } from "@/lib/rules/user-dump-rules";
+import { runFrameworkConfigRules } from "@/lib/rules/framework-config-rules";
+import { runSocialGamingSecretRules } from "@/lib/rules/social-gaming-secrets-rules";
+import { runFrameworkSecretRules } from "@/lib/rules/framework-secrets-rules";
+import { runCredentialFileRules } from "@/lib/rules/credential-file-rules";
+import { runDnsCdnRules } from "@/lib/rules/dns-cdn-rules";
+import { runBrokerSearchRules } from "@/lib/rules/broker-search-rules";
+import { runAuthCmsSecretRules } from "@/lib/rules/auth-cms-secrets-rules";
+import { runCryptoExchangeRules } from "@/lib/rules/crypto-exchange-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
@@ -55,6 +64,10 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runIotEmbeddedRules } from "@/lib/rules/iot-embedded-rules";
+import { runDataScienceCredentialRules } from "@/lib/rules/data-science-credential-rules";
+import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
+import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
@@ -894,6 +907,74 @@ export class ArmorIQScanner {
             }),
         },
         {
+          ruleName: "user-dump-rules",
+          run: () => runUserDumpRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "framework-config-rules",
+          run: () =>
+            runFrameworkConfigRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "social-gaming-secrets-rules",
+          run: () =>
+            runSocialGamingSecretRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "framework-secrets-rules",
+          run: () =>
+            runFrameworkSecretRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "credential-file-rules",
+          run: () =>
+            runCredentialFileRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "dns-cdn-rules",
+          run: () =>
+            runDnsCdnRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "broker-search-rules",
+          run: () =>
+            runBrokerSearchRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "auth-cms-secrets-rules",
+          run: () =>
+            runAuthCmsSecretRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "crypto-exchange-rules",
+          run: () =>
+            runCryptoExchangeRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
           ruleName: "data-platform-rules",
           run: () =>
             runDataPlatformRules(files, {
@@ -944,6 +1025,32 @@ export class ArmorIQScanner {
           run: () =>
             inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
               .findings,
+        },
+        {
+          ruleName: "iot-embedded-rules",
+          run: () =>
+            runIotEmbeddedRules(files, { repositoryId, customPlaceholders: combinedPlaceholders }),
+        },
+        {
+          ruleName: "data-science-credential-rules",
+          run: () =>
+            runDataScienceCredentialRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "legacy-credential-rules",
+          run: () =>
+            inspectLegacyCredentials(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "history-file-rules",
+          run: () =>
+            inspectHistoryFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders }),
         },
         {
           ruleName: "webserver-rules",
@@ -1854,6 +1961,27 @@ export {
   LOG_FILE_RULE_IDS,
 } from "@/lib/rules/log-file-rules";
 export {
+  runIotEmbeddedRules,
+  isHomeAssistantSecretsFile,
+  IOT_EMBEDDED_RULE_IDS,
+} from "@/lib/rules/iot-embedded-rules";
+export {
+  runDataScienceCredentialRules,
+  DATA_SCIENCE_RULE_IDS,
+  DATA_SCIENCE_ROTATION_URLS,
+} from "@/lib/rules/data-science-credential-rules";
+export {
+  inspectLegacyCredentials,
+  runLegacyCredentialRules,
+  LEGACY_CREDENTIAL_RULE_IDS,
+} from "@/lib/rules/legacy-credential-rules";
+export {
+  inspectHistoryFiles,
+  runHistoryFileSecurityRules,
+  isShellHistoryFile,
+  HISTORY_FILE_RULE_IDS,
+} from "@/lib/rules/history-file-rules";
+export {
   inspectIdeConfigs,
   runIdeConfigSecurityRules,
   classifyIdeConfigFile,
@@ -1889,6 +2017,35 @@ export {
   runPaymentGatewayRules,
   PAYMENT_GATEWAY_RULE_IDS,
 } from "@/lib/rules/payment-gateway-rules";
+export { runUserDumpRules, USER_DUMP_RULE_IDS } from "@/lib/rules/user-dump-rules";
+export { runDnsCdnRules, DNS_CDN_RULE_IDS } from "@/lib/rules/dns-cdn-rules";
+export { runBrokerSearchRules, BROKER_SEARCH_RULE_IDS } from "@/lib/rules/broker-search-rules";
+export {
+  runAuthCmsSecretRules,
+  AUTH_CMS_SECRET_RULE_IDS,
+} from "@/lib/rules/auth-cms-secrets-rules";
+export {
+  runCryptoExchangeRules,
+  CRYPTO_EXCHANGE_RULE_IDS,
+} from "@/lib/rules/crypto-exchange-rules";
+export {
+  runCredentialFileRules,
+  CREDENTIAL_FILE_RULE_IDS,
+  CREDENTIAL_FILE_REVOCATION_URLS,
+} from "@/lib/rules/credential-file-rules";
+export {
+  runSocialGamingSecretRules,
+  SOCIAL_GAMING_RULE_IDS,
+  SOCIAL_GAMING_REVOCATION_URLS,
+} from "@/lib/rules/social-gaming-secrets-rules";
+export {
+  runFrameworkSecretRules,
+  FRAMEWORK_SECRET_RULE_IDS,
+} from "@/lib/rules/framework-secrets-rules";
+export {
+  runFrameworkConfigRules,
+  FRAMEWORK_CONFIG_RULE_IDS,
+} from "@/lib/rules/framework-config-rules";
 export {
   runSaasTokenRules,
   SAAS_TOKEN_RULE_IDS,

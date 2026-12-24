@@ -5,6 +5,10 @@ import {
   type ParsedDiffHunk,
   type PatchConflict,
 } from "./patch-applier";
+import {
+  validatePatchTargetPath,
+  type TransactionalBatchResult,
+} from "./transactional-patch-guard";
 
 export interface HunkOverlapDiagnostic {
   firstHunkIndex: number;
@@ -239,5 +243,66 @@ export function verifyMultiFilePatchWithRollback(
     allValid,
     rollbackVerified,
     files: fileResults,
+  };
+}
+
+export function verifyAndApplyMultiFileTransactionally(
+  repoRoot: string,
+  filesByPath: Record<string, string>,
+  patches: readonly MultiFilePatchEntry[],
+  options: { maxFuzzyOffset?: number } = {},
+): TransactionalBatchResult<RollbackFileVerification> {
+  for (const entry of patches) {
+    const pathCheck = validatePatchTargetPath(repoRoot, entry.filePath);
+    if (!pathCheck.valid) {
+      return {
+        committed: false,
+        rolledBack: true,
+        updatedFiles: { ...filesByPath },
+        blockedPathReason: pathCheck.reason,
+        failedFilePath: entry.filePath,
+        details: [],
+      };
+    }
+  }
+
+  const verification = verifyMultiFilePatchWithRollback(filesByPath, patches, options);
+  if (!verification.allValid || !verification.rollbackVerified) {
+    const failed = verification.files.find(
+      (f) => f.conflicts.length > 0 || f.overlaps.length > 0 || !f.rollbackVerified,
+    );
+    return {
+      committed: false,
+      rolledBack: true,
+      updatedFiles: { ...filesByPath },
+      failedFilePath: failed?.filePath,
+      details: verification.files,
+    };
+  }
+
+  const staged: Record<string, string> = { ...filesByPath };
+  for (const entry of patches) {
+    const applied = applyUnifiedPatchWithConflictDetection(
+      staged[entry.filePath] ?? "",
+      entry.patch,
+      { expectedFilePath: entry.filePath, maxFuzzyOffset: options.maxFuzzyOffset ?? 5 },
+    );
+    if (!applied.success || typeof applied.patchedContent !== "string") {
+      return {
+        committed: false,
+        rolledBack: true,
+        updatedFiles: { ...filesByPath },
+        failedFilePath: entry.filePath,
+        details: verification.files,
+      };
+    }
+    staged[entry.filePath] = applied.patchedContent;
+  }
+
+  return {
+    committed: true,
+    rolledBack: false,
+    updatedFiles: staged,
+    details: verification.files,
   };
 }
