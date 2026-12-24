@@ -3,6 +3,12 @@ import {
   type BaselineDiffResult,
   type BaselineFindingLike,
 } from "./baseline-diff";
+import {
+  evaluateBaselinePromotionQuorum,
+  type PromotionApproval,
+  type PromotionQuorumPolicy,
+  type PromotionQuorumResult,
+} from "./drift-promotion-guard";
 
 export type BaselinePromotionDecision =
   | "APPROVED"
@@ -156,5 +162,30 @@ export function evaluateBaselinePromotion<T extends BaselineFindingLike = Baseli
     driftRatio,
     isInitialBaseline,
     diff,
+  };
+}
+
+export interface BaselinePromotionWithQuorumResult<
+  T extends BaselineFindingLike = BaselineFindingLike,
+> extends BaselinePromotionEvaluation<T> {
+  quorum: PromotionQuorumResult;
+}
+
+export function evaluateBaselinePromotionWithQuorumCheck<
+  T extends BaselineFindingLike & { triaged?: boolean } = BaselineFindingLike & {
+    triaged?: boolean;
+  },
+>(
+  input: EvaluateBaselinePromotionInput<T>,
+  approvals: readonly PromotionApproval[],
+  quorumPolicy: PromotionQuorumPolicy = {},
+): BaselinePromotionWithQuorumResult<T> {
+  const base = evaluateBaselinePromotion(input);
+  const quorum = evaluateBaselinePromotionQuorum(input.candidateFindings, approvals, quorumPolicy);
+  return {
+    ...base,
+    approved: base.approved && quorum.allowed,
+    reasons: quorum.allowed ? base.reasons : [...base.reasons, ...quorum.reasons],
+    quorum,
   };
 }
