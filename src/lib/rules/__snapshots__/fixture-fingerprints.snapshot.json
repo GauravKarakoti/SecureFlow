@@ -1251,6 +1251,38 @@
           "dynamicFingerprint": "82dfe9fb00fb45253eaccbb1a0069db6e11597b0238ca3757ef1605028a41e18"
         }
       ]
+        },
+    "gaming-steam.vulnerable.env": {
+      "ruleId": "social-gaming-secrets-rules",
+      "source": "src/lib/rules/fixtures/gaming-steam.vulnerable.env",
+      "virtualPath": "gaming-steam.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_GAMING_STEAM_API_KEY"
+          ],
+          "fingerprint": "e9b812cd00dadc78c34c9952de58fdd4061ab6260e5e7844e3395a8861c4fa9a",
+          "dynamicFingerprint": "7ac6ce5e1653eab7b915827ba43f271b480bfd002d89ac9eba2e2e92d749b719"
+        }
+      ]
+    },
+    "gaming-twitch.vulnerable.env": {
+      "ruleId": "social-gaming-secrets-rules",
+      "source": "src/lib/rules/fixtures/gaming-twitch.vulnerable.env",
+      "virtualPath": "gaming-twitch.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_GAMING_TWITCH_CLIENT_SECRET"
+          ],
+          "fingerprint": "e416ae0ff47efb141465e2d96638c82ee4fa2636c6e31d10d3d99558f414bbf6",
+          "dynamicFingerprint": "62141cbb1977c0c56556657652ea517705c22cf3e7a7e9e4c2490e3a1210acff"
+        }
+      ]
     },
     "framework-django.vulnerable.py": {
       "ruleId": "framework-secrets-rules",
@@ -3234,6 +3266,79 @@
           ],
           "fingerprint": "e11ac5c91d29e9ec37d577ce8b404aabba419115239584eb590258340fb144fe",
           "dynamicFingerprint": "1faf8efb15a782f27c97c3a9fd6cd85078d0ba7c25facf1949cf75d79bd5907e"
+        }
+      ]
+    },
+    "social-discord.vulnerable.env": {
+      "ruleId": "social-gaming-secrets-rules",
+      "source": "src/lib/rules/fixtures/social-discord.vulnerable.env",
+      "virtualPath": "social-discord.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_SOCIAL_DISCORD_CLIENT_SECRET"
+          ],
+          "fingerprint": "013d47bcf9fb7c5fcfa4b0edd7d4242b034559ec5ff5aac45facc8cc1b20d321",
+          "dynamicFingerprint": "a8ecb8cfc1465618f858c0667c926170a5c0b61b2693fbd111c24cb74e7cf611"
+        }
+      ]
+    },
+    "social-facebook.vulnerable.env": {
+      "ruleId": "social-gaming-secrets-rules",
+      "source": "src/lib/rules/fixtures/social-facebook.vulnerable.env",
+      "virtualPath": "social-facebook.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_SOCIAL_FACEBOOK_APP_SECRET"
+          ],
+          "fingerprint": "273a688a0aacabefb56d43ebf15cbabbb244bedb8f5e26ed58f857ebd5290092",
+          "dynamicFingerprint": "bbe3275720c24239b970a6df8a27e12753856b7c473b3f39055891195a654b30"
+        }
+      ]
+    },
+    "social-linkedin.vulnerable.env": {
+      "ruleId": "social-gaming-secrets-rules",
+      "source": "src/lib/rules/fixtures/social-linkedin.vulnerable.env",
+      "virtualPath": "social-linkedin.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_SOCIAL_LINKEDIN_CLIENT_SECRET"
+          ],
+          "fingerprint": "670bffb0782f31f570451d2ee3c494bb6b4d4a8aff91bdc1c9c9e330d528f3b6",
+          "dynamicFingerprint": "850a2980eaa68d94882be5d2d8711e50cc27544e3afc5bd9f2ae6327710af307"
+        }
+      ]
+    },
+    "social-x.vulnerable.env": {
+      "ruleId": "social-gaming-secrets-rules",
+      "source": "src/lib/rules/fixtures/social-x.vulnerable.env",
+      "virtualPath": "social-x.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_SOCIAL_X_API_CREDENTIALS"
+          ],
+          "fingerprint": "df7a11245ccc161cf22bf8089d1039e9bf9ca65ddaf8f2db332c96fc9b59927e",
+          "dynamicFingerprint": "6e3a0726a35d45d7bbebbbc14b28883fbf018c2a669ef13bc56e0e60b9e9cb63"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_SOCIAL_X_API_CREDENTIALS"
+          ],
+          "fingerprint": "503ad7d37d3cc1f270634fd8852b052a91c35b23d517729a3203e89af17da1c2",
+          "dynamicFingerprint": "47886f979f1bff24a2e14fdd2a18146663d223a7e05d5bc7fb65f12552526db6"
         }
       ]
     },

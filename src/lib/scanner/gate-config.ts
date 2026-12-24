@@ -495,6 +495,8 @@ export interface GateConfig {
   saasTokenRulesEnabled?: boolean;
   /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
   paymentGatewayRulesEnabled?: boolean;
+  /** Toggle deterministic social & gaming platform secret rules (#3067). Default true. */
+  socialGamingRulesEnabled?: boolean;
   /** Toggle deterministic application framework session & encryption secret rules (#3066). Default true. */
   frameworkSecretRulesEnabled?: boolean;
   /** Toggle deterministic Apple .p8, Google OAuth & Firebase Admin credential file rules (#3068). Default true. */
@@ -708,6 +710,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  socialGaming?:
     | boolean
     | {
         enabled?: boolean;
@@ -1013,6 +1022,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  socialGaming?:
     | boolean
     | {
         enabled?: boolean;
@@ -2086,6 +2102,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const saasTokenRulesEnabled = ruleDisable.familyEnabled.saasTokens;
   const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
+  const socialGamingRulesEnabled = ruleDisable.familyEnabled.socialGaming;
   const frameworkSecretRulesEnabled = ruleDisable.familyEnabled.frameworkSecrets;
   const credentialFileRulesEnabled = ruleDisable.familyEnabled.credentialFiles;
   const dnsCdnRulesEnabled = ruleDisable.familyEnabled.dnsCdn;
@@ -2742,6 +2759,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(saasTokenRulesEnabled !== undefined ? { saasTokenRulesEnabled } : {}),
     ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
+    ...(socialGamingRulesEnabled !== undefined ? { socialGamingRulesEnabled } : {}),
     ...(frameworkSecretRulesEnabled !== undefined ? { frameworkSecretRulesEnabled } : {}),
     ...(credentialFileRulesEnabled !== undefined ? { credentialFileRulesEnabled } : {}),
     ...(dnsCdnRulesEnabled !== undefined ? { dnsCdnRulesEnabled } : {}),
@@ -3177,6 +3195,19 @@ export function resolvePaymentGatewayRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "paymentGateways",
+  );
+}
+
+/**
+ * Resolves options for deterministic social & gaming platform app secret rules (#3067).
+ */
+export function resolveSocialGamingRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "socialGaming",
   );
 }
 

@@ -99,6 +99,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runSocialGamingSecretRules } from "@/lib/rules/social-gaming-secrets-rules";
 import { runFrameworkSecretRules } from "@/lib/rules/framework-secrets-rules";
 import { runCredentialFileRules } from "@/lib/rules/credential-file-rules";
 import { runDnsCdnRules } from "@/lib/rules/dns-cdn-rules";
@@ -146,6 +147,7 @@ import {
   resolveCloudProviderRuleOptions,
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
+  resolveSocialGamingRuleOptions,
   resolveFrameworkSecretRuleOptions,
   resolveCredentialFileRuleOptions,
   resolveDnsCdnRuleOptions,
@@ -1539,6 +1541,18 @@ export async function processScanJob(
   );
   mergeGuardedFindings(paymentGatewayFindings);
 
+  // Ensure deterministic social & gaming platform app secret rules run (#3067)
+  const socialGamingOptions = resolveSocialGamingRuleOptions(repositoryGateConfig);
+  const socialGamingFindings = await runGuardedRule("social-gaming-secrets-rules", () =>
+    runSocialGamingSecretRules(safeRuleFiles, {
+      repositoryId,
+      enabled: socialGamingOptions.enabled,
+      disabledRules: socialGamingOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(socialGamingFindings);
+  
   // Ensure deterministic application framework session & encryption secret rules run (#3066)
   const frameworkSecretOptions = resolveFrameworkSecretRuleOptions(repositoryGateConfig);
   const frameworkSecretFindings = await runGuardedRule("framework-secrets-rules", () =>

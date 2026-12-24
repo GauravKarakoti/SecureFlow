@@ -19,6 +19,7 @@ import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
+import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
 import { runFrameworkSecretRules } from "./framework-secrets-rules";
 import { runCredentialFileRules } from "./credential-file-rules";
 import { runDnsCdnRules } from "./dns-cdn-rules";
@@ -271,6 +272,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "payment-gateway-rules",
       filenames: [".env.production", "src/payments/checkout.ts"],
       run: (files) => runPaymentGatewayRules(files),
+    },
+    {
+      name: "social-gaming-secrets-rules",
+      filenames: [".env.production", "src/auth/social.ts", "src/gaming/steam.ts"],
+      run: (files) => runSocialGamingSecretRules(files),
     },
     {
       name: "framework-secrets-rules",

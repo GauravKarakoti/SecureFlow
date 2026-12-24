@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "socialGaming"
   | "frameworkSecrets"
   | "credentialFiles"
   | "dnsCdn"
@@ -630,6 +631,21 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  socialGaming: {
+    family: "socialGaming",
+    canonicalKey: "socialGaming",
+    keyAliases: ["socialGaming", "socialGamingRules", "socialSecrets"],
+    topLevelFlag: "socialGamingRulesEnabled",
+    disableAliases: ["social-gaming", "socialGaming", "socialGamingRules", "socialSecrets"],
+    ruleIds: [
+      "SEC_SOCIAL_FACEBOOK_APP_SECRET",
+      "SEC_SOCIAL_X_API_CREDENTIALS",
+      "SEC_SOCIAL_LINKEDIN_CLIENT_SECRET",
+      "SEC_GAMING_TWITCH_CLIENT_SECRET",
+      "SEC_GAMING_STEAM_API_KEY",
+      "SEC_SOCIAL_DISCORD_CLIENT_SECRET",
     ],
   },
   frameworkSecrets: {

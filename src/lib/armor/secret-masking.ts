@@ -263,6 +263,17 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── Social & Gaming Platform App Secrets (#3067) ─────────────────────────
+  { id: "x-twitter-bearer-token", pattern: /\bA{10,30}[B-Za-z0-9%_-][A-Za-z0-9%_-]{23,160}\b/g },
+  {
+    id: "social-gaming-explicit-secret",
+    pattern:
+      /((?:(?:FACEBOOK|FB)_(?:APP_)?SECRET|facebookAppSecret|fbAppSecret|(?:TWITTER|X)_(?:API_SECRET(?:_KEY)?|CONSUMER_SECRET|ACCESS_TOKEN_SECRET|BEARER_TOKEN|CLIENT_SECRET)|LINKEDIN_(?:CLIENT_SECRET|SECRET)|TWITCH_(?:CLIENT_SECRET|APP_SECRET|OAUTH_TOKEN)|STEAM_(?:WEB_)?API_KEY|STEAMWORKS_(?:WEB_)?API_KEY|DISCORD_(?:CLIENT_SECRET|OAUTH_SECRET))["']?\s*[:=]\s*["']?)([A-Za-z0-9%+/=_-]{14,180}|oauth:[a-z0-9]{24,64})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   // ── Application Framework Session & Encryption Secrets (#3066) ───────────
   {
     id: "django-insecure-key",
