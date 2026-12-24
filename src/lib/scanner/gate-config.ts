@@ -463,6 +463,8 @@ export interface GateConfig {
   historyFileRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
   webserverRulesEnabled?: boolean;
+  /** Toggle deterministic PST, MBOX & EML mail archive scanning (#3063). Default true. */
+  mailArchiveRulesEnabled?: boolean;
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
   ruleConfigWarnings?: RuleConfigWarning[];
   /** Toggle deterministic Jupyter Notebook (.ipynb) secret rules (#2833). Default true. */
@@ -874,6 +876,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  mailArchives?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   grpc?:
     | boolean
     | {
@@ -1194,6 +1203,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   webserver?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  mailArchives?:
     | boolean
     | {
         enabled?: boolean;
@@ -2156,6 +2172,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const legacyCredentialRulesEnabled = ruleDisable.familyEnabled.legacyCredentials;
   const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
+  const mailArchiveRulesEnabled = ruleDisable.familyEnabled.mailArchives;
   const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
   let jwtMaxExpirySeconds: number | undefined = undefined;
@@ -2815,6 +2832,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(legacyCredentialRulesEnabled !== undefined ? { legacyCredentialRulesEnabled } : {}),
     ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
+    ...(mailArchiveRulesEnabled !== undefined ? { mailArchiveRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
     ...(apiCollectionHarRulesEnabled !== undefined ? { apiCollectionHarRulesEnabled } : {}),
@@ -3511,6 +3529,19 @@ export function resolveWebServerRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "webserver",
+  );
+}
+
+/**
+ * Resolves options for deterministic PST, MBOX, and EML mail archive scanning (#3063).
+ */
+export function resolveMailArchiveRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "mailArchives",
   );
 }
 

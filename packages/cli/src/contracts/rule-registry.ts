@@ -3152,6 +3152,37 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Detects CSV headers with email and password_hash columns alongside hashed rows regardless of filename, reporting counts and masked samples without exposing raw values.",
   },
+  // ── Mail Archive Rules (`src/lib/rules/mail-archive-rules.ts`) ──────────────
+  {
+    id: "SEC_MAIL_ARCHIVE_ARTIFACT",
+    name: "Committed Mail Archive Artifact (PST, MBOX, EML)",
+    family: "mailArchives",
+    cwe: "CWE-200",
+    defaultSeverity: "MEDIUM",
+    languages: ["pst", "mbox", "eml"],
+    disableKeys: [
+      'disabledRules: ["SEC_MAIL_ARCHIVE_ARTIFACT"]',
+      "rules.mailArchives: false",
+      "mailArchiveRulesEnabled: false",
+    ],
+    description:
+      "Flags committed PST (`!BDN`), MBOX, and EML mail archives detected by binary signature or RFC 5322 header structure as sensitive artifacts even when no secret is embedded.",
+  },
+  {
+    id: "SEC_MAIL_ARCHIVE_SECRET",
+    name: "Secret or Password Reset Token Inside Mail Archive",
+    family: "mailArchives",
+    cwe: "CWE-312",
+    defaultSeverity: "HIGH",
+    languages: ["mbox", "eml"],
+    disableKeys: [
+      'disabledRules: ["SEC_MAIL_ARCHIVE_SECRET"]',
+      "rules.mailArchives: false",
+      "mailArchiveRulesEnabled: false",
+    ],
+    description:
+      "Decodes EML and MBOX MIME text bodies within a size cap, runs secret and password-reset URL token detectors, and reports findings with the message index and masked values.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

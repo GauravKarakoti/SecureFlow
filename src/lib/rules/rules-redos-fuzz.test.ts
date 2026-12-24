@@ -49,6 +49,7 @@ import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runMailArchiveRules } from "./mail-archive-rules";
 
 const ADVERSARIAL_PAYLOADS: string[] = [
   // Repeated zeros inside Uint8Array (triggers unfixed weak-crypto-rules nested quantifier)
@@ -334,6 +335,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "data-platform-rules",
       filenames: [".env.production", "src/db.ts", "config/kafka.properties"],
       run: (files) => runDataPlatformRules(files),
+    },
+    {
+      name: "mail-archive-rules",
+      filenames: ["mail.pst", "mail.mbox", "mail.eml"],
+      run: (files) => runMailArchiveRules(files),
     },
   ];
 

@@ -122,6 +122,7 @@ import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
+import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -180,6 +181,7 @@ import {
   resolveHistoryFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
+  resolveMailArchiveRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1939,6 +1941,20 @@ export async function processScanJob(
   }
   mergeDeterministicFindings(logInspection.findings);
 
+  // Ensure deterministic PST, MBOX & EML mail archive scanning is present (#3063)
+  const mailArchiveOptions = resolveMailArchiveRuleOptions(repositoryGateConfig);
+  const mailArchiveInspection = inspectMailArchives(fileChanges, {
+    repositoryId,
+    enabled: mailArchiveOptions.enabled,
+    disabledRules: mailArchiveOptions.disabledRules,
+    customPlaceholders,
+  });
+  for (const ma of mailArchiveInspection.skippedArchives) {
+    allSkippedFiles.push({ filename: ma.filename, reason: ma.notice });
+    logger.warn(`[ScanEngine] ${ma.notice}`);
+  }
+  mergeDeterministicFindings(mailArchiveInspection.findings);
+  
   // Ensure deterministic IoT/embedded WiFi, MQTT & Home Assistant secrets.yaml rules are present (#3073)
   const iotOptions = resolveIotEmbeddedRuleOptions(repositoryGateConfig);
   const iotFindings = runIotEmbeddedRules(fileChanges, {

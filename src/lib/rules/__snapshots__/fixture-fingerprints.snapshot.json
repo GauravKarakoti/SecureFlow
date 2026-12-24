@@ -2198,6 +2198,83 @@
         }
       ]
     },
+    "mail-archive-eml.vulnerable.eml": {
+      "ruleId": "mail-archive-rules",
+      "source": "src/lib/rules/fixtures/mail-archive-eml.vulnerable.eml",
+      "virtualPath": "mail-archive-eml.vulnerable.eml",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_MAIL_ARCHIVE_ARTIFACT"
+          ],
+          "fingerprint": "9918afa4622486adb304238591ecbe83f09365874a6d15b21fe3aa74aed9f76e",
+          "dynamicFingerprint": "ff37d206044e989d921d8e6b4166df853e905e6f5a15846831e1050fcddfd93e"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 14,
+          "matchedSignatures": [
+            "SEC_MAIL_ARCHIVE_SECRET"
+          ],
+          "fingerprint": "49447e98cc487c4efd1e22b6bd478542306440de2884923d8d8908b5aafb4f0a",
+          "dynamicFingerprint": "2ad2d6a06d13519a631d461c44ec15ed7f37f407eb9a20d4ae3893255d40c724"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 20,
+          "matchedSignatures": [
+            "SEC_MAIL_ARCHIVE_SECRET",
+            "quoted-secret-assignment"
+          ],
+          "fingerprint": "933d036950dfe25032903e9aacdcdc4dd3dfc103de00efcf00588b382d84fb5a",
+          "dynamicFingerprint": "4c389c657e580bec716e30ece1d3eb709ea8121b99a4aee4a3addf6228bf1002"
+        }
+      ]
+    },
+    "mail-archive-mbox.vulnerable.mbox": {
+      "ruleId": "mail-archive-rules",
+      "source": "src/lib/rules/fixtures/mail-archive-mbox.vulnerable.mbox",
+      "virtualPath": "mail-archive-mbox.vulnerable.mbox",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_MAIL_ARCHIVE_ARTIFACT"
+          ],
+          "fingerprint": "8742005299d022b7eae9c55862ef09148b384a67356c2d7865d62893125b3d43",
+          "dynamicFingerprint": "4de4970570e12abb5e2c424cc13c1441ef99225a487ce3af95c5be72978a8f26"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 20,
+          "matchedSignatures": [
+            "SEC_MAIL_ARCHIVE_SECRET",
+            "quoted-secret-assignment"
+          ],
+          "fingerprint": "f0bfbf4328f7e7520c3c7bb8aea546f1a0476f798753e691196ded71985ed9d4",
+          "dynamicFingerprint": "b1ae07b0416ee9a105b654c2f46bbb8e7f9845bbf911299fd231ba5de5bdc102"
+        }
+      ]
+    },
+    "mail-archive-pst.vulnerable.pst": {
+      "ruleId": "mail-archive-rules",
+      "source": "src/lib/rules/fixtures/mail-archive-pst.vulnerable.pst",
+      "virtualPath": "mail-archive-pst.vulnerable.pst",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_MAIL_ARCHIVE_ARTIFACT"
+          ],
+          "fingerprint": "c82fa9a03d3ff0aa23f4e8cf414af4905ff8b897d5c51193db06f62a1e92804a",
+          "dynamicFingerprint": "c7b437a1d0a5f3555a799c306104b9ac293d3f7a23541c2d015234dd273f25e1"
+        }
+      ]
+    },
     "monitoring-keys.vulnerable.ts": {
       "ruleId": "monitoring-key-rules",
       "source": "src/lib/rules/fixtures/monitoring-keys.vulnerable.ts",

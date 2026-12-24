@@ -38,6 +38,7 @@ import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runMailArchiveRules } from "./mail-archive-rules";
 import { runUserDumpRules } from "./user-dump-rules";
 import { runFrameworkConfigRules } from "./framework-config-rules";
 import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
@@ -423,6 +424,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "mail-archive-rules",
+    name: "PST, MBOX & EML Mail Archive Rules",
+    moduleFile: "mail-archive-rules.ts",
+    run: (files, ctx) =>
+      runMailArchiveRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

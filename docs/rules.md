@@ -189,6 +189,8 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_MAIL_ARCHIVE_ARTIFACT`](#secmailarchiveartifact)                               | CWE-200  | MEDIUM   | Mail Archives (*.pst, *.mbox, *.eml)                                                                                                                                           | `disabledRules: ["SEC_MAIL_ARCHIVE_ARTIFACT"]` (or `mailArchiveRulesEnabled: false`)                |
+| [`SEC_MAIL_ARCHIVE_SECRET`](#secmailarchivesecret)                                   | CWE-312  | HIGH     | Mail Archives (*.mbox, *.eml)                                                                                                                                                  | `disabledRules: ["SEC_MAIL_ARCHIVE_SECRET"]` (or `mailArchiveRulesEnabled: false`)                  |
 | [`SEC_DUMP_SQL_PASSWORD_HASHES`](#secdumpsqlpasswordhashes)                          | CWE-312  | HIGH     | SQL, Text Dumps (.sql, .txt, .dat, any extension)                                                                                                                              | `disabledRules: ["SEC_DUMP_SQL_PASSWORD_HASHES"]` (or `userDumpRulesEnabled: false`)                |
 | [`SEC_DUMP_CSV_PASSWORD_HASHES`](#secdumpcsvpasswordhashes)                          | CWE-312  | HIGH     | CSV / TSV (.csv, .tsv, .txt, any extension)                                                                                                                                    | `disabledRules: ["SEC_DUMP_CSV_PASSWORD_HASHES"]` (or `userDumpRulesEnabled: false`)                |
 | [`SEC_FW_CONFIG_WEB_CONFIG`](#secfwconfigwebconfig)                                  | CWE-798  | HIGH     | XML (web.config)                                                                                                                                                               | `disabledRules: ["SEC_FW_CONFIG_WEB_CONFIG"]` (or `frameworkConfigRulesEnabled: false`)             |
@@ -4733,6 +4735,113 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
     RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
     ProxyPass /api http://127.0.0.1:8080/
 </VirtualHost>
+```
+
+### SEC_MAIL_ARCHIVE_ARTIFACT
+
+**Committed Mail Archive Artifact (PST, MBOX, EML)**
+
+Detects committed Outlook PST (`!BDN` signature), Unix MBOX, and RFC 5322 EML mail archives regardless of filename, flagging them as sensitive artifacts even when no secret is present.
+
+- **CWE:** `CWE-200`
+- **Severity:** `MEDIUM`
+- **Languages:** Mail Archives (*.pst, *.mbox, *.eml)
+- **Disable:** `disabledRules: ["SEC_MAIL_ARCHIVE_ARTIFACT"]` (family flag: `mailArchiveRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/mail-archive-eml.vulnerable.eml`](../src/lib/rules/fixtures/mail-archive-eml.vulnerable.eml)):
+
+```text
+From: noreply@portal.acme-corp.internal
+To: engineer@acme-corp.internal
+Subject: Password Reset Request
+Date: Mon, 21 Dec 2026 10:00:00 +0000
+Message-ID: <reset-001@portal.acme-corp.internal>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="BOUNDARY-EML-01"
+
+--BOUNDARY-EML-01
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Use this one-time link to reset your password:
+https://portal.acme-corp.internal/reset-password?token=rst_9kL3mP8qR2vW5xZ7yA4cF6hJ1nQ
+
+--BOUNDARY-EML-01
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+REVQTE9ZX0FQSV9TRUNSRVQ9InByb2RfbWFpbF9zZWNyZXRfOEsybVA5eFE0d0w3blIzdlQ2eVoiCg==
+--BOUNDARY-EML-01--
+```
+
+**Safe example** ([`src/lib/rules/fixtures/mail-archive-eml.safe.txt`](../src/lib/rules/fixtures/mail-archive-eml.safe.txt)):
+
+```text
+// Non-mail release notes and plain HTTP client documentation
+export interface ReleaseNote {
+  version: string;
+  author: string;
+  date: string;
+}
+
+export const LATEST_RELEASE: ReleaseNote = {
+  version: "1.4.0",
+  author: "Release Engineering",
+  date: "2026-12-21",
+};
+```
+
+### SEC_MAIL_ARCHIVE_SECRET
+
+**Secret or Password Reset Token Inside Mail Archive**
+
+Decodes EML and MBOX MIME text bodies (`base64`, `quoted-printable`, plain text, and `message/rfc822` parts) within a configurable size cap, scans for secrets and password reset link tokens, and reports findings with the message index and masked values.
+
+- **CWE:** `CWE-312`
+- **Severity:** `HIGH`
+- **Languages:** Mail Archives (*.mbox, *.eml)
+- **Disable:** `disabledRules: ["SEC_MAIL_ARCHIVE_SECRET"]` (family flag: `mailArchiveRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/mail-archive-mbox.vulnerable.mbox`](../src/lib/rules/fixtures/mail-archive-mbox.vulnerable.mbox)):
+
+```text
+From build-bot@acme-corp.internal Mon Dec 21 09:15:00 2026
+From: Build Bot <build-bot@acme-corp.internal>
+To: dev-team@acme-corp.internal
+Subject: Nightly Build Status
+Date: Mon, 21 Dec 2026 09:15:00 +0000
+Message-ID: <build-100@acme-corp.internal>
+
+All nightly checks completed cleanly.
+
+From security@acme-corp.internal Mon Dec 21 09:20:00 2026
+From: Security Ops <security@acme-corp.internal>
+To: oncall@acme-corp.internal
+Subject: Provisioned Webhook Signing Secret
+Date: Mon, 21 Dec 2026 09:20:00 +0000
+Message-ID: <sec-101@acme-corp.internal>
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Store this signing secret in your vault:
+AUTH_WEBHOOK_SECRET=3D"wh_mail_mbox_token_7X9cV4bN2mK8pQ5s"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/mail-archive-eml.safe.txt`](../src/lib/rules/fixtures/mail-archive-eml.safe.txt)):
+
+```text
+// Non-mail release notes and plain HTTP client documentation
+export interface ReleaseNote {
+  version: string;
+  author: string;
+  date: string;
+}
+
+export const LATEST_RELEASE: ReleaseNote = {
+  version: "1.4.0",
+  author: "Release Engineering",
+  date: "2026-12-21",
+};
 ```
 
 ### SEC_DUMP_SQL_PASSWORD_HASHES

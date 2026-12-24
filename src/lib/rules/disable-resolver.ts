@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "mailArchives"
   | "userDumps"
   | "frameworkConfig"
   | "socialGaming"
@@ -634,6 +635,14 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
     ],
+  },
+  mailArchives: {
+    family: "mailArchives",
+    canonicalKey: "mailArchives",
+    keyAliases: ["mailArchives", "mailArchive", "mailArchiveRules"],
+    topLevelFlag: "mailArchiveRulesEnabled",
+    disableAliases: ["mail-archives", "mailArchives", "mailArchive", "mailArchiveRules"],
+    ruleIds: ["SEC_MAIL_ARCHIVE_ARTIFACT", "SEC_MAIL_ARCHIVE_SECRET"],
   },
   userDumps: {
     family: "userDumps",
