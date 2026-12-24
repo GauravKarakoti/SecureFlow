@@ -2,6 +2,7 @@
  * Deterministic inbound webhook payload-size, timestamp-skew, and replay
  * validator (#2746).
  */
+import type { WebhookReplayNonceWindow } from "./rotation-replay-guard";
 
 export type InboundRejectionCode =
   | "PAYLOAD_TOO_LARGE"
@@ -99,4 +100,26 @@ export function validateInboundWebhookEnvelope(
   }
 
   return { valid: true, deliveryId, skewSeconds };
+}
+
+export function validateInboundWebhookWithTtlNonce(
+  input: Omit<InboundEnvelopeValidationInput, "seenDeliveryIds">,
+  nonceWindow: WebhookReplayNonceWindow,
+): InboundEnvelopeValidationResult {
+  const nowMs = input.nowMs ?? Date.now();
+  const base = validateInboundWebhookEnvelope({
+    ...input,
+    nowMs,
+  });
+  if (!base.valid) return base;
+
+  if (base.deliveryId && !nonceWindow.record(base.deliveryId, nowMs)) {
+    return {
+      valid: false,
+      code: "REPLAY_DETECTED",
+      status: 409,
+      message: `Duplicate webhook delivery detected (${base.deliveryId}).`,
+    };
+  }
+  return base;
 }
