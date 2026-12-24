@@ -453,6 +453,8 @@ export interface GateConfig {
   ideConfigRulesEnabled?: boolean;
   /** Toggle deterministic committed log & debug output secret scanning (#2998). Default true. */
   logFileRulesEnabled?: boolean;
+  /** Toggle deterministic data science, W&B, Comet, MLflow & .Renviron credential rules (#3074). Default true. */
+  dataScienceRulesEnabled?: boolean;
   /** Toggle deterministic legacy mail/LDAP/FTP/rsync/curl credential rules (#3075). Default true. */
   legacyCredentialRulesEnabled?: boolean;
   /** Toggle deterministic committed shell & editor history file scanning (#3076). Default true. */
@@ -754,6 +756,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  dataScience?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   legacyCredentials?:
     | boolean
     | {
@@ -997,6 +1006,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   logFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dataScience?:
     | boolean
     | {
         enabled?: boolean;
@@ -1966,6 +1982,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sourceMapRulesEnabled = ruleDisable.familyEnabled.sourceMaps;
   const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
   const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
+  const dataScienceRulesEnabled = ruleDisable.familyEnabled.dataScience;
   const legacyCredentialRulesEnabled = ruleDisable.familyEnabled.legacyCredentials;
   const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
@@ -2614,6 +2631,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sourceMapRulesEnabled !== undefined ? { sourceMapRulesEnabled } : {}),
     ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
     ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
+    ...(dataScienceRulesEnabled !== undefined ? { dataScienceRulesEnabled } : {}),
     ...(legacyCredentialRulesEnabled !== undefined ? { legacyCredentialRulesEnabled } : {}),
     ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
@@ -3135,6 +3153,19 @@ export function resolveLogFileRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "logFiles");
+}
+
+/**
+ * Resolves options for deterministic data science credential rules (#3074).
+ */
+export function resolveDataScienceRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "dataScience",
+  );
 }
 
 /**

@@ -2244,6 +2244,79 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (with head/tail size-cap sampling) for secrets, Authorization headers, session cookies, and database connection strings, recommending `.gitignore` entries.",
   },
+  // ── Data Science Credential Rules (`src/lib/rules/data-science-credential-rules.ts`) ──
+  {
+    id: "SEC_DS_KAGGLE_CREDENTIALS",
+    name: "Kaggle API Token or kaggle.json Credentials Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["json (kaggle.json)", "python", "shell", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_KAGGLE_CREDENTIALS"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description: "Detects `kaggle.json` keys and `KAGGLE_KEY` literals with Kaggle rotation links.",
+  },
+  {
+    id: "SEC_DS_WANDB_KEY",
+    name: "Weights & Biases (W&B) API Key Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["python", "shell", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_WANDB_KEY"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description: "Detects `wandb_v1_` tokens, `WANDB_API_KEY`, and `wandb.login(key=...)`.",
+  },
+  {
+    id: "SEC_DS_COMET_KEY",
+    name: "Comet ML API Key Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["python", "ini (.comet.config)", "shell"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_COMET_KEY"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description: "Detects `COMET_API_KEY`, `.comet.config`, and `comet_ml` SDK API keys.",
+  },
+  {
+    id: "SEC_DS_MLFLOW_CREDENTIALS",
+    name: "MLflow Tracking Token or Password Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["python", "shell", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_MLFLOW_CREDENTIALS"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description:
+      "Detects `MLFLOW_TRACKING_TOKEN`, `MLFLOW_TRACKING_PASSWORD`, and URI credentials.",
+  },
+  {
+    id: "SEC_DS_RENVIRON_SECRET",
+    name: "Secret or Token Exposed in .Renviron File",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["r (.Renviron)"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_RENVIRON_SECRET"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description:
+      "Flags populated secrets in committed `.Renviron` files while ignoring empty variables.",
+  },
   // ── Legacy Service Credential Rules (`src/lib/rules/legacy-credential-rules.ts`) ──
   {
     id: "SEC_LEGACY_MAIL_CREDENTIALS",

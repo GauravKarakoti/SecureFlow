@@ -55,6 +55,7 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runDataScienceCredentialRules } from "@/lib/rules/data-science-credential-rules";
 import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
@@ -936,6 +937,14 @@ export class ArmorIQScanner {
           run: () =>
             inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
               .findings,
+        },
+        {
+          ruleName: "data-science-credential-rules",
+          run: () =>
+            runDataScienceCredentialRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
         },
         {
           ruleName: "legacy-credential-rules",
@@ -1857,6 +1866,11 @@ export {
   isLogOrDebugFile,
   LOG_FILE_RULE_IDS,
 } from "@/lib/rules/log-file-rules";
+export {
+  runDataScienceCredentialRules,
+  DATA_SCIENCE_RULE_IDS,
+  DATA_SCIENCE_ROTATION_URLS,
+} from "@/lib/rules/data-science-credential-rules";
 export {
   inspectLegacyCredentials,
   runLegacyCredentialRules,

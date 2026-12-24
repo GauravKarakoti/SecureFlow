@@ -53,6 +53,7 @@ export type RuleFamilyKey =
   | "sourceMaps"
   | "ideConfig"
   | "logFiles"
+  | "dataScience"
   | "legacyCredentials"
   | "historyFiles"
   | "webserver"
@@ -497,6 +498,29 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
     topLevelFlag: "logFileRulesEnabled",
     disableAliases: ["logFiles", "log-files", "logFile", "log-file", "logFileRules", "logs"],
     ruleIds: ["SEC_LOG_SECRET_EXPOSURE"],
+  },
+  dataScience: {
+    family: "dataScience",
+    canonicalKey: "dataScience",
+    keyAliases: ["dataScience", "dataScienceRules", "kaggle", "wandb", "mlflow", "renviron"],
+    topLevelFlag: "dataScienceRulesEnabled",
+    disableAliases: [
+      "dataScience",
+      "data-science",
+      "dataScienceRules",
+      "kaggle",
+      "wandb",
+      "comet",
+      "mlflow",
+      "renviron",
+    ],
+    ruleIds: [
+      "SEC_DS_KAGGLE_CREDENTIALS",
+      "SEC_DS_WANDB_KEY",
+      "SEC_DS_COMET_KEY",
+      "SEC_DS_MLFLOW_CREDENTIALS",
+      "SEC_DS_RENVIRON_SECRET",
+    ],
   },
   legacyCredentials: {
     family: "legacyCredentials",

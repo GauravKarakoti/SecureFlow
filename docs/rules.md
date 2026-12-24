@@ -165,6 +165,11 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_SOURCEMAP_NO_SOURCES_CONTENT`](#secsourcemapnosourcescontent)                  | CWE-540  | LOW      | Source Maps (*.map)                                                                                                                                                            | `disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]` (or `sourceMapRulesEnabled: false`)           |
 | [`SEC_IDE_CONFIG_SECRET`](#secideconfigsecret)                                       | CWE-798  | HIGH     | VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)                                                                                                    | `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (or `ideConfigRulesEnabled: false`)                      |
 | [`SEC_LOG_SECRET_EXPOSURE`](#seclogsecretexposure)                                   | CWE-532  | HIGH     | Log & Debug Output (*.log, npm-debug.log, yarn-error.log)                                                                                                                      | `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (or `logFileRulesEnabled: false`)                      |
+| [`SEC_DS_KAGGLE_CREDENTIALS`](#secdskagglecredentials)                               | CWE-798  | HIGH     | JSON (kaggle.json), Python, Shell, Dotenv                                                                                                                                      | `disabledRules: ["SEC_DS_KAGGLE_CREDENTIALS"]` (or `dataScienceRulesEnabled: false`)                |
+| [`SEC_DS_WANDB_KEY`](#secdswandbkey)                                                 | CWE-798  | CRITICAL | Python, Shell, Dotenv, Config                                                                                                                                                  | `disabledRules: ["SEC_DS_WANDB_KEY"]` (or `dataScienceRulesEnabled: false`)                         |
+| [`SEC_DS_COMET_KEY`](#secdscometkey)                                                 | CWE-798  | HIGH     | Python, INI (.comet.config), Shell                                                                                                                                             | `disabledRules: ["SEC_DS_COMET_KEY"]` (or `dataScienceRulesEnabled: false`)                         |
+| [`SEC_DS_MLFLOW_CREDENTIALS`](#secdsmlflowcredentials)                               | CWE-798  | HIGH     | Python, Shell, Dotenv                                                                                                                                                          | `disabledRules: ["SEC_DS_MLFLOW_CREDENTIALS"]` (or `dataScienceRulesEnabled: false`)                |
+| [`SEC_DS_RENVIRON_SECRET`](#secdsrenvironsecret)                                     | CWE-798  | HIGH     | R Environment (.Renviron)                                                                                                                                                      | `disabledRules: ["SEC_DS_RENVIRON_SECRET"]` (or `dataScienceRulesEnabled: false`)                   |
 | [`SEC_LEGACY_MAIL_CREDENTIALS`](#seclegacymailcredentials)                           | CWE-798  | HIGH     | Python, JavaScript/TypeScript                                                                                                                                                  | `disabledRules: ["SEC_LEGACY_MAIL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)         |
 | [`SEC_LEGACY_LDAP_BIND_PASSWORD`](#seclegacyldapbindpassword)                        | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript                                                                                                                                           | `disabledRules: ["SEC_LEGACY_LDAP_BIND_PASSWORD"]` (or `legacyCredentialRulesEnabled: false`)       |
 | [`SEC_LEGACY_FTP_URL_CREDENTIALS`](#seclegacyftpurlcredentials)                      | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript, Config                                                                                                                                   | `disabledRules: ["SEC_LEGACY_FTP_URL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)      |
@@ -4209,6 +4214,121 @@ Authorization: Bearer super_secret_prod_bearer_token_987654321
 ```text
 [2026-12-20T10:00:00Z] INFO Healthcheck passed
 Authorization: Bearer [REDACTED]
+```
+
+### SEC_DS_KAGGLE_CREDENTIALS
+
+**Kaggle API Token or kaggle.json Credentials Exposed**
+
+Detects committed `kaggle.json` API keys and `KAGGLE_KEY` literals, masking the secret value and providing a Kaggle account rotation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** JSON (kaggle.json), Python, Shell, Dotenv
+- **Disable:** `disabledRules: ["SEC_DS_KAGGLE_CREDENTIALS"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```json
+{ "username": "ds_researcher", "key": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6" }
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+kaggle_key = os.environ["KAGGLE_KEY"]
+```
+
+### SEC_DS_WANDB_KEY
+
+**Weights & Biases (W&B) API Key Exposed**
+
+Detects `wandb_v1_` keys, `WANDB_API_KEY` assignments, and `wandb.login(key=...)` literals using key-name context for ambiguous hex tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Shell, Dotenv, Config
+- **Disable:** `disabledRules: ["SEC_DS_WANDB_KEY"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+wandb.login(key="wandb_v1_XyZ1234567890AbCdEfGhIjKlMnOpQrSt")
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+WANDB_API_KEY = os.environ["WANDB_API_KEY"]
+```
+
+### SEC_DS_COMET_KEY
+
+**Comet ML API Key Exposed**
+
+Detects hardcoded `COMET_API_KEY`, `.comet.config` `api_key`, and `comet_ml.Experiment(api_key=...)` literals with rotation instructions.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Python, INI (.comet.config), Shell
+- **Disable:** `disabledRules: ["SEC_DS_COMET_KEY"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+Experiment(api_key="CometApiKeyAbcDef1234567890")
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+Experiment(api_key=os.getenv("COMET_API_KEY"))
+```
+
+### SEC_DS_MLFLOW_CREDENTIALS
+
+**MLflow Tracking Token or Password Exposed**
+
+Detects hardcoded `MLFLOW_TRACKING_TOKEN`, `MLFLOW_TRACKING_PASSWORD`, and MLflow tracking URLs containing embedded passwords.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Python, Shell, Dotenv
+- **Disable:** `disabledRules: ["SEC_DS_MLFLOW_CREDENTIALS"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+MLFLOW_TRACKING_TOKEN = "mlflow_tok_ProdSecret99887766"
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+MLFLOW_TRACKING_TOKEN = os.environ.get("MLFLOW_TRACKING_TOKEN")
+```
+
+### SEC_DS_RENVIRON_SECRET
+
+**Secret or Token Exposed in .Renviron File**
+
+Scans committed `.Renviron` files for populated secret variables and known token formats while ignoring empty template entries.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** R Environment (.Renviron)
+- **Disable:** `disabledRules: ["SEC_DS_RENVIRON_SECRET"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```text
+DATASET_AUTH_TOKEN="RCustomDatasetSecretValue9988"
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```text
+EMPTY_API_KEY=
 ```
 
 ### SEC_LEGACY_MAIL_CREDENTIALS

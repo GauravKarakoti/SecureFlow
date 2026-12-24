@@ -32,6 +32,7 @@ import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runSourceMapSecurityRules } from "./sourcemap-rules";
 import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
+import { runDataScienceCredentialRules } from "./data-science-credential-rules";
 import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
@@ -358,6 +359,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "log-file-rules.ts",
     run: (files, ctx) =>
       runLogFileSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "data-science-credential-rules",
+    name: "Data Science, Experiment Tracking & .Renviron Credential Rules",
+    moduleFile: "data-science-credential-rules.ts",
+    run: (files, ctx) =>
+      runDataScienceCredentialRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

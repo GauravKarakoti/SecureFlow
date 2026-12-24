@@ -34,6 +34,7 @@ import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runSourceMapSecurityRules } from "./sourcemap-rules";
 import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
+import { runDataScienceCredentialRules } from "./data-science-credential-rules";
 import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
@@ -203,6 +204,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "log-file-rules",
       filenames: ["npm-debug.log", "yarn-error.log", "logs/app.log"],
       run: (files) => runLogFileSecurityRules(files),
+    },
+    {
+      name: "data-science-credential-rules",
+      filenames: [".kaggle/kaggle.json", "train.py", ".Renviron"],
+      run: (files) => runDataScienceCredentialRules(files),
     },
     {
       name: "legacy-credential-rules",

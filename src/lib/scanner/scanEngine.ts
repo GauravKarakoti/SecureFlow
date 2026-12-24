@@ -107,6 +107,7 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runDataScienceCredentialRules } from "@/lib/rules/data-science-credential-rules";
 import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
@@ -154,6 +155,7 @@ import {
   resolveSourceMapRuleOptions,
   resolveIdeConfigRuleOptions,
   resolveLogFileRuleOptions,
+  resolveDataScienceRuleOptions,
   resolveLegacyCredentialRuleOptions,
   resolveHistoryFileRuleOptions,
   resolveWebServerRuleOptions,
@@ -1810,6 +1812,16 @@ export async function processScanJob(
   }
   mergeDeterministicFindings(logInspection.findings);
 
+  // Ensure deterministic data science, experiment tracking & .Renviron credential rules are present (#3074)
+  const dataScienceOptions = resolveDataScienceRuleOptions(repositoryGateConfig);
+  const dataScienceFindings = runDataScienceCredentialRules(fileChanges, {
+    repositoryId,
+    enabled: dataScienceOptions.enabled,
+    disabledRules: dataScienceOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(dataScienceFindings);
+  
   // Ensure deterministic legacy mail, LDAP, FTP/SFTP, rsync & curl credential rules are present (#3075)
   const legacyCredOptions = resolveLegacyCredentialRuleOptions(repositoryGateConfig);
   const legacyCredFindings = inspectLegacyCredentials(fileChanges, {

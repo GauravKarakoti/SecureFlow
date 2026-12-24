@@ -29,6 +29,7 @@ import { PRESIGNED_URL_RULE_IDS } from "./presigned-url-rules";
 import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
 import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
+import { DATA_SCIENCE_RULE_IDS } from "./data-science-credential-rules";
 import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
 import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
@@ -2547,6 +2548,117 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "text",
       inlineCode:
         "[2026-12-20T10:00:00Z] INFO Healthcheck passed\nAuthorization: Bearer [REDACTED]",
+    },
+  },
+  // ── Data Science, Experiment Tracking & .Renviron Credentials (#3074) ──────
+  {
+    id: DATA_SCIENCE_RULE_IDS.KAGGLE_CREDENTIALS,
+    name: "Kaggle API Token or kaggle.json Credentials Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["JSON (kaggle.json)", "Python", "Shell", "Dotenv"],
+    description:
+      "Detects committed `kaggle.json` API keys and `KAGGLE_KEY` literals, masking the secret value and providing a Kaggle account rotation link.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.KAGGLE_CREDENTIALS}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "json",
+      inlineCode: '{"username": "ds_researcher", "key": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'kaggle_key = os.environ["KAGGLE_KEY"]',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.WANDB_KEY,
+    name: "Weights & Biases (W&B) API Key Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Python", "Shell", "Dotenv", "Config"],
+    description:
+      "Detects `wandb_v1_` keys, `WANDB_API_KEY` assignments, and `wandb.login(key=...)` literals using key-name context for ambiguous hex tokens.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.WANDB_KEY}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'wandb.login(key="wandb_v1_XyZ1234567890AbCdEfGhIjKlMnOpQrSt")',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'WANDB_API_KEY = os.environ["WANDB_API_KEY"]',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.COMET_KEY,
+    name: "Comet ML API Key Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Python", "INI (.comet.config)", "Shell"],
+    description:
+      "Detects hardcoded `COMET_API_KEY`, `.comet.config` `api_key`, and `comet_ml.Experiment(api_key=...)` literals with rotation instructions.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.COMET_KEY}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'Experiment(api_key="CometApiKeyAbcDef1234567890")',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'Experiment(api_key=os.getenv("COMET_API_KEY"))',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.MLFLOW_CREDENTIALS,
+    name: "MLflow Tracking Token or Password Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Python", "Shell", "Dotenv"],
+    description:
+      "Detects hardcoded `MLFLOW_TRACKING_TOKEN`, `MLFLOW_TRACKING_PASSWORD`, and MLflow tracking URLs containing embedded passwords.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.MLFLOW_CREDENTIALS}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'MLFLOW_TRACKING_TOKEN = "mlflow_tok_ProdSecret99887766"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'MLFLOW_TRACKING_TOKEN = os.environ.get("MLFLOW_TRACKING_TOKEN")',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.RENVIRON_SECRET,
+    name: "Secret or Token Exposed in .Renviron File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["R Environment (.Renviron)"],
+    description:
+      "Scans committed `.Renviron` files for populated secret variables and known token formats while ignoring empty template entries.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.RENVIRON_SECRET}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "text",
+      inlineCode: 'DATASET_AUTH_TOKEN="RCustomDatasetSecretValue9988"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "text",
+      inlineCode: "EMPTY_API_KEY=",
     },
   },
   // ── Legacy Mail, LDAP, FTP, Rsync & Curl Credentials (#3075) ────────────────
