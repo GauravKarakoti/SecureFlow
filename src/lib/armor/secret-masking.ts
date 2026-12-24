@@ -259,6 +259,39 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── Cryptocurrency Exchange API Keys & Secrets (#3072) ───────────────────
+  {
+    id: "binance-exchange-credential",
+    pattern:
+      /((?:BINANCE(?:_TESTNET|_FUTURES|_US)?_(?:API_KEY|KEY|API_SECRET|SECRET_KEY|SECRET|PRIVATE_KEY)|binance_?(?:api_?key|api_?secret|secret_?key))\s*[:=]\s*["']?)([A-Za-z0-9+/=_-]{16,256}|-----BEGIN[ \t]+(?:RSA[ \t]+|EC[ \t]+)?PRIVATE[ \t]+KEY-----[^\r\n]*)(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "coinbase-cdp-key-path",
+    pattern:
+      /\borganizations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/apiKeys\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+  },
+  {
+    id: "coinbase-exchange-credential",
+    pattern:
+      /((?:COINBASE(?:_PRO|_CDP|_ADVANCED)?_(?:API_KEY|ACCESS_KEY|KEY_NAME|API_KEY_NAME|API_SECRET|SECRET_KEY|SECRET|ACCESS_SECRET|PRIVATE_KEY)|COINBASE_KEY|CB_ACCESS_KEY|CB_API_KEY|CB_ACCESS_SECRET|CB_API_SECRET|coinbase_?(?:api_?key|api_?secret|private_?key))\s*[:=]\s*["']?)([^\s"'`\r\n#;]{16,256}|-----BEGIN[ \t]+(?:EC[ \t]+|RSA[ \t]+)?PRIVATE[ \t]+KEY-----[^\r\n]*)(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "kraken-exchange-credential",
+    pattern:
+      /((?:KRAKEN(?:_FUTURES)?_(?:API_KEY|KEY|PUBLIC_KEY|API_SECRET|SECRET_KEY|SECRET|PRIVATE_KEY)|kraken_?(?:api_?key|api_?secret|private_?key))\s*[:=]\s*["']?)([A-Za-z0-9+/=_-]{20,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   { id: "jwt", pattern: /eyJ[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]+/g },
   { id: "jwt-header-only", pattern: /eyJhbGciOi[a-zA-Z0-9-_]{20,}/g },
 

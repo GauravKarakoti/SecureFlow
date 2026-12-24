@@ -487,6 +487,8 @@ export interface GateConfig {
   saasTokenRulesEnabled?: boolean;
   /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
   paymentGatewayRulesEnabled?: boolean;
+  /** Toggle deterministic cryptocurrency exchange API credential rules (#3072). Default true. */
+  cryptoExchangeRulesEnabled?: boolean;
   /** Toggle deterministic data platform & analytics credential rules (#2991). Default true. */
   dataPlatformRulesEnabled?: boolean;
   /** Toggle deterministic gRPC transport & auth rules (#3000). Default true. */
@@ -688,6 +690,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  cryptoExchanges?:
     | boolean
     | {
         enabled?: boolean;
@@ -923,6 +932,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  cryptoExchanges?:
     | boolean
     | {
         enabled?: boolean;
@@ -1926,6 +1942,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const saasTokenRulesEnabled = ruleDisable.familyEnabled.saasTokens;
   const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
+  const cryptoExchangeRulesEnabled = ruleDisable.familyEnabled.cryptoExchanges;
   const dataPlatformRulesEnabled = ruleDisable.familyEnabled.dataPlatforms;
   const registryTokenRulesEnabled = ruleDisable.familyEnabled.registryTokens;
   const aiPlatformKeyRulesEnabled = ruleDisable.familyEnabled.aiPlatformKeys;
@@ -2572,6 +2589,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(saasTokenRulesEnabled !== undefined ? { saasTokenRulesEnabled } : {}),
     ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
+    ...(cryptoExchangeRulesEnabled !== undefined ? { cryptoExchangeRulesEnabled } : {}),
     ...(dataPlatformRulesEnabled !== undefined ? { dataPlatformRulesEnabled } : {}),
     ...(registryTokenRulesEnabled !== undefined ? { registryTokenRulesEnabled } : {}),
     ...(aiPlatformKeyRulesEnabled !== undefined ? { aiPlatformKeyRulesEnabled } : {}),
@@ -3001,6 +3019,19 @@ export function resolvePaymentGatewayRuleOptions(config?: GateConfig | null): {
 }
 
 /**
+ * Resolves options for deterministic cryptocurrency exchange API credential rules (#3072).
+ */
+export function resolveCryptoExchangeRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "cryptoExchanges",
+  );
+}
+
+/**
  * Resolves options for deterministic data platform & analytics credential rules (#2991).
  */
 export function resolveDataPlatformRuleOptions(config?: GateConfig | null): {
@@ -3085,7 +3116,10 @@ export function resolveIdeConfigRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "ideConfig");
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "ideConfig",
+  );
 }
 
 /**

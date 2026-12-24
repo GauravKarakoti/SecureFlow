@@ -2381,6 +2381,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
   },
+  // ── Cryptocurrency Exchange Credentials (`src/lib/rules/crypto-exchange-rules.ts`) ─
+  {
+    id: "SEC_EXCHANGE_BINANCE_CREDENTIALS",
+    name: "Exposed Binance API Key or Secret",
+    family: "cryptoExchanges",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "python", "javascript", "typescript", "yaml", "json"],
+    disableKeys: [
+      'disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]',
+      "rules.cryptoExchanges: false",
+      "cryptoExchangeRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded Binance API keys and secrets (`BINANCE_API_KEY`, `BINANCE_API_SECRET`, Spot/Binance client constructors), elevating paired keys+secrets to CRITICAL and reporting key-only exposures at lower severity.",
+  },
+  {
+    id: "SEC_EXCHANGE_COINBASE_CREDENTIALS",
+    name: "Exposed Coinbase API Key or Secret",
+    family: "cryptoExchanges",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "python", "javascript", "typescript", "yaml", "json"],
+    disableKeys: [
+      'disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]',
+      "rules.cryptoExchanges: false",
+      "cryptoExchangeRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded Coinbase API keys, CDP key paths (`organizations/<uuid>/apiKeys/<uuid>`), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`), elevating paired keys+secrets to CRITICAL.",
+  },
+  {
+    id: "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
+    name: "Exposed Kraken API Key or Private Secret",
+    family: "cryptoExchanges",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "python", "javascript", "typescript", "yaml", "json"],
+    disableKeys: [
+      'disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]',
+      "rules.cryptoExchanges: false",
+      "cryptoExchangeRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded Kraken API keys and base64 private keys (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_PRIVATE_KEY`), elevating paired keys+secrets to CRITICAL and reporting key-only matches at lower severity.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
