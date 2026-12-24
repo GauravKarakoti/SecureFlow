@@ -29,9 +29,15 @@ import { PRESIGNED_URL_RULE_IDS } from "./presigned-url-rules";
 import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
 import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
+import { IOT_EMBEDDED_RULE_IDS } from "./iot-embedded-rules";
+import { DATA_SCIENCE_RULE_IDS } from "./data-science-credential-rules";
+import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
+import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
+import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
+import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -2548,6 +2554,410 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
         "[2026-12-20T10:00:00Z] INFO Healthcheck passed\nAuthorization: Bearer [REDACTED]",
     },
   },
+  // ── Embedded, Arduino/ESP32, MQTT & Home Assistant Credentials (#3073) ─────
+  {
+    id: IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS,
+    name: "Hardcoded WiFi SSID or Password in Embedded Sketch / Config",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "YAML (ESPHome)", "Python (MicroPython)"],
+    description:
+      "Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 constants, `#define` macros, `WiFi.begin(...)` calls, and ESPHome configs while ignoring placeholders and `!secret` tags.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: 'const char* WIFI_PASS = "FactoryWifiSecret2026!";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: '#include "arduino_secrets.h"\nWiFi.begin(SECRET_SSID, SECRET_PASS);',
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS,
+    name: "Hardcoded MQTT Broker Password, URL Credentials, or Device Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "Python", "YAML"],
+    description:
+      "Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants/calls, and hardcoded IoT device tokens (Blynk, Adafruit AIO, ThingsBoard).",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode:
+        'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: "#define MQTT_PASSWORD SECRET_MQTT_PASS",
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML,
+    name: "Committed Home Assistant / ESPHome secrets.yaml Credentials",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["YAML (secrets.yaml / secrets.yml)"],
+    description:
+      "Flags populated credential entries in committed `secrets.yaml` files while ignoring empty strings and placeholders, recommending `!secret` references and `.gitignore` exclusions.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: 'wifi_password: "HomeNetworkSecret99!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: "wifi:\n  password: !secret wifi_password",
+    },
+  },
+  // ── Embedded, Arduino/ESP32, MQTT & Home Assistant Credentials (#3073) ─────
+  {
+    id: IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS,
+    name: "Hardcoded WiFi SSID or Password in Embedded Sketch / Config",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "YAML (ESPHome)", "Python (MicroPython)"],
+    description:
+      "Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 constants, `#define` macros, `WiFi.begin(...)` calls, and ESPHome configs while ignoring placeholders and `!secret` tags.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.WIFI_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: 'const char* WIFI_PASS = "FactoryWifiSecret2026!";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: '#include "arduino_secrets.h"\nWiFi.begin(SECRET_SSID, SECRET_PASS);',
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS,
+    name: "Hardcoded MQTT Broker Password, URL Credentials, or Device Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Arduino (.ino)", "C/C++ (ESP32)", "Python", "YAML"],
+    description:
+      "Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants/calls, and hardcoded IoT device tokens (Blynk, Adafruit AIO, ThingsBoard).",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.MQTT_CREDENTIALS}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: 'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "cpp",
+      inlineCode: '#define MQTT_PASSWORD SECRET_MQTT_PASS',
+    },
+  },
+  {
+    id: IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML,
+    name: "Committed Home Assistant / ESPHome secrets.yaml Credentials",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["YAML (secrets.yaml / secrets.yml)"],
+    description:
+      "Flags populated credential entries in committed `secrets.yaml` files while ignoring empty strings and placeholders, recommending `!secret` references and `.gitignore` exclusions.",
+    disableKey: `disabledRules: ["${IOT_EMBEDDED_RULE_IDS.HASS_SECRETS_YAML}"]`,
+    familyFlag: "iotEmbeddedRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: 'wifi_password: "HomeNetworkSecret99!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
+      language: "yaml",
+      inlineCode: "wifi:\n  password: !secret wifi_password",
+    },
+  },
+  // ── Data Science, Experiment Tracking & .Renviron Credentials (#3074) ──────
+  {
+    id: DATA_SCIENCE_RULE_IDS.KAGGLE_CREDENTIALS,
+    name: "Kaggle API Token or kaggle.json Credentials Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["JSON (kaggle.json)", "Python", "Shell", "Dotenv"],
+    description:
+      "Detects committed `kaggle.json` API keys and `KAGGLE_KEY` literals, masking the secret value and providing a Kaggle account rotation link.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.KAGGLE_CREDENTIALS}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "json",
+      inlineCode: '{"username": "ds_researcher", "key": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"}',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'kaggle_key = os.environ["KAGGLE_KEY"]',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.WANDB_KEY,
+    name: "Weights & Biases (W&B) API Key Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Python", "Shell", "Dotenv", "Config"],
+    description:
+      "Detects `wandb_v1_` keys, `WANDB_API_KEY` assignments, and `wandb.login(key=...)` literals using key-name context for ambiguous hex tokens.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.WANDB_KEY}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'wandb.login(key="wandb_v1_XyZ1234567890AbCdEfGhIjKlMnOpQrSt")',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'WANDB_API_KEY = os.environ["WANDB_API_KEY"]',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.COMET_KEY,
+    name: "Comet ML API Key Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Python", "INI (.comet.config)", "Shell"],
+    description:
+      "Detects hardcoded `COMET_API_KEY`, `.comet.config` `api_key`, and `comet_ml.Experiment(api_key=...)` literals with rotation instructions.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.COMET_KEY}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'Experiment(api_key="CometApiKeyAbcDef1234567890")',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'Experiment(api_key=os.getenv("COMET_API_KEY"))',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.MLFLOW_CREDENTIALS,
+    name: "MLflow Tracking Token or Password Exposed",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Python", "Shell", "Dotenv"],
+    description:
+      "Detects hardcoded `MLFLOW_TRACKING_TOKEN`, `MLFLOW_TRACKING_PASSWORD`, and MLflow tracking URLs containing embedded passwords.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.MLFLOW_CREDENTIALS}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'MLFLOW_TRACKING_TOKEN = "mlflow_tok_ProdSecret99887766"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "python",
+      inlineCode: 'MLFLOW_TRACKING_TOKEN = os.environ.get("MLFLOW_TRACKING_TOKEN")',
+    },
+  },
+  {
+    id: DATA_SCIENCE_RULE_IDS.RENVIRON_SECRET,
+    name: "Secret or Token Exposed in .Renviron File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["R Environment (.Renviron)"],
+    description:
+      "Scans committed `.Renviron` files for populated secret variables and known token formats while ignoring empty template entries.",
+    disableKey: `disabledRules: ["${DATA_SCIENCE_RULE_IDS.RENVIRON_SECRET}"]`,
+    familyFlag: "dataScienceRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "text",
+      inlineCode: 'DATASET_AUTH_TOKEN="RCustomDatasetSecretValue9988"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/data-science-credential-rules.test.ts",
+      language: "text",
+      inlineCode: "EMPTY_API_KEY=",
+    },
+  },
+  // ── Legacy Mail, LDAP, FTP, Rsync & Curl Credentials (#3075) ────────────────
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.MAIL_CREDENTIALS,
+    name: "Hardcoded SMTP / Nodemailer Authentication Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Python", "JavaScript/TypeScript"],
+    description:
+      "Detects hardcoded literal SMTP passwords passed to Python `smtplib` `login()` or Node `nodemailer` `auth.pass` transport configurations while ignoring environment variable lookups.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.MAIL_CREDENTIALS}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "python",
+      inlineCode: "server.login('alerts@example.com', 'SmtpPass2026!')",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "python",
+      inlineCode: "server.login(os.environ['SMTP_USER'], os.getenv('SMTP_PASS'))",
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.LDAP_BIND_PASSWORD,
+    name: "Hardcoded LDAP Bind Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript"],
+    description:
+      "Flags literal LDAP bind passwords in `simple_bind_s()`, `client.bind()`, `ldapsearch -w`, and `LDAP_BIND_PASSWORD` definitions while ignoring variable references.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.LDAP_BIND_PASSWORD}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode:
+        'ldapsearch -x -H ldap://dir.example.com -D "cn=admin,dc=example,dc=com" -w "LdapSecret99!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode:
+        'ldapsearch -x -H ldap://dir.example.com -D "$LDAP_BIND_DN" -w "$LDAP_BIND_PASSWORD"',
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.FTP_URL_CREDENTIALS,
+    name: "FTP / SFTP URL or Client Login With Embedded Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript", "Config"],
+    description:
+      "Detects embedded literal passwords inside `ftp://` and `sftp://` URLs and Python `ftplib.login()` calls while masking passwords and ignoring template variables.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.FTP_URL_CREDENTIALS}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "sftp://uploader:TransferSecret99@files.example.com/incoming/",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "sftp://uploader:${SFTP_PASS}@files.example.com/incoming/",
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.RSYNC_PASSWORD,
+    name: "Hardcoded Rsync Password Setting",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript", "Config"],
+    description:
+      "Flags literal `RSYNC_PASSWORD` assignments, inline `--password=`, and `rsync://user:pass@host` credentials while ignoring variable lookups and `--password-file` paths.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.RSYNC_PASSWORD}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: 'export RSYNC_PASSWORD="RsyncBackupSecret77!"',
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "rsync -avz --password-file=/etc/rsync.secret ./dist backup@host::repo",
+    },
+  },
+  {
+    id: LEGACY_CREDENTIAL_RULE_IDS.CURL_CREDENTIALS,
+    name: "Hardcoded Credentials in curl -u / --user Command",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell", "Python", "JavaScript/TypeScript"],
+    description:
+      "Detects hardcoded `user:password` values passed to `curl -u` or `--user` while ignoring shell variable expansions such as `$API_USER:$API_TOKEN`.",
+    disableKey: `disabledRules: ["${LEGACY_CREDENTIAL_RULE_IDS.CURL_CREDENTIALS}"]`,
+    familyFlag: "legacyCredentialRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: "curl -sSf -u deploy:CurlApiSecret66! https://artifacts.example.com/build.tar.gz",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
+      language: "bash",
+      inlineCode: 'curl -sSf -u "$API_USER:$API_TOKEN" https://artifacts.example.com/build.tar.gz',
+    },
+  },
+  // ── Committed Shell & Editor History Files (#3076) ──────────────────────────
+  {
+    id: HISTORY_FILE_RULE_IDS.HISTORY_FILE_COMMITTED,
+    name: "Committed Shell or Editor History File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-532",
+    severity: "HIGH",
+    languages: ["Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    description:
+      "Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even when no credential match is present, and recommends adding them to `.gitignore`.",
+    disableKey: `disabledRules: ["${HISTORY_FILE_RULE_IDS.HISTORY_FILE_COMMITTED}"]`,
+    familyFlag: "historyFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "# .bash_history\nls -la\ngit status",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "# .gitignore\n.bash_history\n.zsh_history\n.python_history\n.viminfo",
+    },
+  },
+  {
+    id: HISTORY_FILE_RULE_IDS.HISTORY_FILE_SECRET,
+    name: "Credential or Token Exposed in Committed History File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    description:
+      "Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` lines with secret and CLI credential detectors, reporting masked matches by exact line number with `.gitignore` remediation.",
+    disableKey: `disabledRules: ["${HISTORY_FILE_RULE_IDS.HISTORY_FILE_SECRET}"]`,
+    familyFlag: "historyFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "export GITHUB_TOKEN=ghp_exampletoken1234567890abcdef1234",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "export GITHUB_TOKEN=$GITHUB_TOKEN",
+    },
+  },
   // ── Nginx & Apache Web Server Config Rules (#2999) ──────────────────────────
   {
     id: WEBSERVER_RULE_IDS.DIR_LISTING,
@@ -2786,7 +3196,49 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "dotenv",
     },
   },
+  // ── Auth Provider & CMS Secret Rules (#3071) ─────────────────────────────
   {
+    id: AUTH_CMS_SECRET_RULE_IDS.CLERK_SECRET_KEY,
+    name: "Exposed Clerk Secret Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Clerk backend Secret Keys (`CLERK_SECRET_KEY`, `sk_live_*`, `sk_test_*`) while ignoring publishable browser keys (`pk_live_*`, `pk_test_*`).",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.CLERK_SECRET_KEY}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-clerk.safe.env",
+      language: "dotenv",
+    },
+  },
+  // ── Cryptocurrency Exchange API Credential Rules (#3072) ──────────────────
+  {
+    id: CRYPTO_EXCHANGE_RULE_IDS.BINANCE_CREDENTIALS,
+    name: "Exposed Binance API Key or Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)"],
+    description:
+      "Detects hardcoded Binance API keys and secrets via format and exchange context (`BINANCE_API_KEY`, `BINANCE_API_SECRET`, `@binance/connector`, `python-binance`, `ccxt.binance`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.",
+    disableKey: `disabledRules: ["${CRYPTO_EXCHANGE_RULE_IDS.BINANCE_CREDENTIALS}"]`,
+    familyFlag: "cryptoExchangeRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-binance.safe.env",
+      language: "dotenv",
+    },
+  },
+    {
     id: BROKER_SEARCH_RULE_IDS.MEILISEARCH_KEY,
     name: "Exposed Meilisearch Master/Admin or Search Key",
     category: "Cryptography & Secrets",
@@ -2824,6 +3276,146 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/search-typesense.safe.ts",
       language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.COGNITO_CLIENT_SECRET,
+    name: "Exposed AWS Cognito App Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded AWS Cognito confidential App Client Secrets (`COGNITO_CLIENT_SECRET`, `cognito-idp` `ClientSecret`) while ignoring public `UserPoolId` and `ClientId` identifiers.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.COGNITO_CLIENT_SECRET}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-cognito.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.KEYCLOAK_CLIENT_SECRET,
+    name: "Exposed Keycloak Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .json, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Keycloak confidential client secrets (`KEYCLOAK_CLIENT_SECRET`, `keycloak.json` `credentials.secret`) while ignoring public realm/client IDs.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.KEYCLOAK_CLIENT_SECRET}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-keycloak.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-keycloak.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.CONTENTFUL_MANAGEMENT_TOKEN,
+    name: "Exposed Contentful Management API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Contentful Content Management API tokens (`CFPAT-*`, `CONTENTFUL_MANAGEMENT_TOKEN`) while skipping read-only Content Delivery (`CDA`) and Preview (`CPA`) tokens.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.CONTENTFUL_MANAGEMENT_TOKEN}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-contentful.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-contentful.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: CRYPTO_EXCHANGE_RULE_IDS.COINBASE_CREDENTIALS,
+    name: "Exposed Coinbase API Key or Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)"],
+    description:
+      "Detects hardcoded Coinbase API keys, CDP key paths (organizations/uuid/apiKeys/uuid), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`, `@coinbase/coinbase-sdk`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.",
+    disableKey: `disabledRules: ["${CRYPTO_EXCHANGE_RULE_IDS.COINBASE_CREDENTIALS}"]`,
+    familyFlag: "cryptoExchangeRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.SANITY_TOKEN,
+    name: "Exposed Sanity Write/Management API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Sanity write/editor API tokens (`sk*`, `SANITY_API_TOKEN`) while ignoring public `projectId`/`dataset` metadata and read-only tokens.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.SANITY_TOKEN}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-sanity.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.STRAPI_API_TOKEN,
+    name: "Exposed Strapi API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Strapi API and admin tokens (`STRAPI_API_TOKEN`, `STRAPI_ADMIN_TOKEN`) while skipping public URLs and read-only/delivery keys.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.STRAPI_API_TOKEN}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-strapi.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: CRYPTO_EXCHANGE_RULE_IDS.KRAKEN_CREDENTIALS,
+    name: "Exposed Kraken API Key or Private Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)"],
+    description:
+      "Detects hardcoded Kraken API keys and base64 private keys (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_PRIVATE_KEY`, `krakenex`, `ccxt.kraken`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.",
+    disableKey: `disabledRules: ["${CRYPTO_EXCHANGE_RULE_IDS.KRAKEN_CREDENTIALS}"]`,
+    familyFlag: "cryptoExchangeRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.safe.py",
+      language: "python",
     },
   },
 ];

@@ -15,6 +15,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import CreateIssueDialog from "@/components/findings/create-issue-dialog";
+import ReportDetectorIssueDialog from "@/components/findings/report-detector-issue-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -231,6 +232,26 @@ export default async function FindingDetailPage({
           <CreateIssueDialog
             findingId={finding.id}
             existingIssueUrl={finding.issueUrl}
+            variant="detail"
+          />
+          <ReportDetectorIssueDialog
+            finding={{
+              type: finding.type,
+              severity: finding.severity,
+              cwe: finding.cwe,
+              tag: (finding as { tag?: string | null }).tag ?? null,
+              complianceTags,
+              suppressionRuleId:
+                (finding as { suppressionRuleId?: string | null }).suppressionRuleId ?? null,
+              fileLocation: finding.fileLocation,
+              lineStart: finding.lineStart,
+              lineEnd: finding.lineEnd,
+              codeSnippet: safeCodeSnippet,
+              explanation: safeExplanation,
+              isPrivateRepo: Boolean(repo.isPrivate),
+              language: detectedLang.language,
+              framework: detectedLang.framework,
+            }}
             variant="detail"
           />
           <ShareFindingButton findingId={finding.id} />

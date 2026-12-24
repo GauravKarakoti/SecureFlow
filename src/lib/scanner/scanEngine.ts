@@ -100,6 +100,8 @@ import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { runBrokerSearchRules } from "@/lib/rules/broker-search-rules";
+import { runAuthCmsSecretRules } from "@/lib/rules/auth-cms-secrets-rules";
+import { runCryptoExchangeRules } from "@/lib/rules/crypto-exchange-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
 import { runAiPlatformKeyRules } from "@/lib/rules/ai-platform-key-rules";
@@ -108,6 +110,10 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { runIotEmbeddedRules } from "@/lib/rules/iot-embedded-rules";
+import { runDataScienceCredentialRules } from "@/lib/rules/data-science-credential-rules";
+import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
+import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import {
@@ -138,6 +144,8 @@ import {
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
   resolveBrokerSearchRuleOptions,
+  resolveAuthCmsSecretRuleOptions,
+  resolveCryptoExchangeRuleOptions,
   resolveDataPlatformRuleOptions,
   resolveNotebookRuleOptions,
   resolveApiCollectionHarRuleOptions,
@@ -154,6 +162,10 @@ import {
   resolveSourceMapRuleOptions,
   resolveIdeConfigRuleOptions,
   resolveLogFileRuleOptions,
+  resolveIotEmbeddedRuleOptions,
+  resolveDataScienceRuleOptions,
+  resolveLegacyCredentialRuleOptions,
+  resolveHistoryFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
   resolveActivePresetIds,
@@ -1532,6 +1544,30 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(brokerSearchFindings);
+  
+  // Ensure deterministic auth provider & CMS secret rules run (#3071)
+  const authCmsOptions = resolveAuthCmsSecretRuleOptions(repositoryGateConfig);
+  const authCmsFindings = await runGuardedRule("auth-cms-secrets-rules", () =>
+    runAuthCmsSecretRules(safeRuleFiles, {
+      repositoryId,
+      enabled: authCmsOptions.enabled,
+      disabledRules: authCmsOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(authCmsFindings);
+  
+  // Ensure deterministic cryptocurrency exchange credential rules run (#3072)
+  const cryptoExchangeOptions = resolveCryptoExchangeRuleOptions(repositoryGateConfig);
+  const cryptoExchangeFindings = await runGuardedRule("crypto-exchange-rules", () =>
+    runCryptoExchangeRules(safeRuleFiles, {
+      repositoryId,
+      enabled: cryptoExchangeOptions.enabled,
+      disabledRules: cryptoExchangeOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(cryptoExchangeFindings);
 
   // Ensure deterministic data platform & analytics credential rules run (#2991)
   const dataPlatformOptions = resolveDataPlatformRuleOptions(repositoryGateConfig);
@@ -1819,6 +1855,46 @@ export async function processScanJob(
     logger.warn(`[ScanEngine] ${sl.notice}`);
   }
   mergeDeterministicFindings(logInspection.findings);
+
+  // Ensure deterministic IoT/embedded WiFi, MQTT & Home Assistant secrets.yaml rules are present (#3073)
+  const iotOptions = resolveIotEmbeddedRuleOptions(repositoryGateConfig);
+  const iotFindings = runIotEmbeddedRules(fileChanges, {
+    repositoryId,
+    enabled: iotOptions.enabled,
+    disabledRules: iotOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(iotFindings);
+  
+  // Ensure deterministic data science, experiment tracking & .Renviron credential rules are present (#3074)
+  const dataScienceOptions = resolveDataScienceRuleOptions(repositoryGateConfig);
+  const dataScienceFindings = runDataScienceCredentialRules(fileChanges, {
+    repositoryId,
+    enabled: dataScienceOptions.enabled,
+    disabledRules: dataScienceOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(dataScienceFindings);
+  
+  // Ensure deterministic legacy mail, LDAP, FTP/SFTP, rsync & curl credential rules are present (#3075)
+  const legacyCredOptions = resolveLegacyCredentialRuleOptions(repositoryGateConfig);
+  const legacyCredFindings = inspectLegacyCredentials(fileChanges, {
+    repositoryId,
+    enabled: legacyCredOptions.enabled,
+    disabledRules: legacyCredOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(legacyCredFindings);
+  
+  // Ensure deterministic committed shell/editor history file checks are present (#3076)
+  const historyFileOptions = resolveHistoryFileRuleOptions(repositoryGateConfig);
+  const historyFindings = inspectHistoryFiles(fileChanges, {
+    repositoryId,
+    enabled: historyFileOptions.enabled,
+    disabledRules: historyFileOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(historyFindings);
 
   // Ensure deterministic Postman & HAR credential rules are present (#2836)
   const apiArtifactOptions = resolveApiCollectionHarRuleOptions(repositoryGateConfig);

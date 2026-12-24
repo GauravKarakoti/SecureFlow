@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **147** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **149** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (67 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (69 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (11 rules)
@@ -165,6 +165,21 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_SOURCEMAP_NO_SOURCES_CONTENT`](#secsourcemapnosourcescontent)                  | CWE-540  | LOW      | Source Maps (*.map)                                                                                                                                                            | `disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]` (or `sourceMapRulesEnabled: false`)           |
 | [`SEC_IDE_CONFIG_SECRET`](#secideconfigsecret)                                       | CWE-798  | HIGH     | VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)                                                                                                    | `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (or `ideConfigRulesEnabled: false`)                      |
 | [`SEC_LOG_SECRET_EXPOSURE`](#seclogsecretexposure)                                   | CWE-532  | HIGH     | Log & Debug Output (*.log, npm-debug.log, yarn-error.log)                                                                                                                      | `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (or `logFileRulesEnabled: false`)                      |
+| [`SEC_IOT_WIFI_CREDENTIALS`](#seciotwificredentials)                                 | CWE-798  | HIGH     | Arduino (.ino), C/C++ (ESP32), YAML (ESPHome), Python (MicroPython)                                                                                                            | `disabledRules: ["SEC_IOT_WIFI_CREDENTIALS"]` (or `iotEmbeddedRulesEnabled: false`)                 |
+| [`SEC_IOT_MQTT_CREDENTIALS`](#seciotmqttcredentials)                                 | CWE-798  | HIGH     | Arduino (.ino), C/C++ (ESP32), Python, YAML                                                                                                                                    | `disabledRules: ["SEC_IOT_MQTT_CREDENTIALS"]` (or `iotEmbeddedRulesEnabled: false`)                 |
+| [`SEC_IOT_HASS_SECRETS_YAML`](#seciothasssecretsyaml)                                | CWE-798  | HIGH     | YAML (secrets.yaml / secrets.yml)                                                                                                                                              | `disabledRules: ["SEC_IOT_HASS_SECRETS_YAML"]` (or `iotEmbeddedRulesEnabled: false`)                |
+| [`SEC_DS_KAGGLE_CREDENTIALS`](#secdskagglecredentials)                               | CWE-798  | HIGH     | JSON (kaggle.json), Python, Shell, Dotenv                                                                                                                                      | `disabledRules: ["SEC_DS_KAGGLE_CREDENTIALS"]` (or `dataScienceRulesEnabled: false`)                |
+| [`SEC_DS_WANDB_KEY`](#secdswandbkey)                                                 | CWE-798  | CRITICAL | Python, Shell, Dotenv, Config                                                                                                                                                  | `disabledRules: ["SEC_DS_WANDB_KEY"]` (or `dataScienceRulesEnabled: false`)                         |
+| [`SEC_DS_COMET_KEY`](#secdscometkey)                                                 | CWE-798  | HIGH     | Python, INI (.comet.config), Shell                                                                                                                                             | `disabledRules: ["SEC_DS_COMET_KEY"]` (or `dataScienceRulesEnabled: false`)                         |
+| [`SEC_DS_MLFLOW_CREDENTIALS`](#secdsmlflowcredentials)                               | CWE-798  | HIGH     | Python, Shell, Dotenv                                                                                                                                                          | `disabledRules: ["SEC_DS_MLFLOW_CREDENTIALS"]` (or `dataScienceRulesEnabled: false`)                |
+| [`SEC_DS_RENVIRON_SECRET`](#secdsrenvironsecret)                                     | CWE-798  | HIGH     | R Environment (.Renviron)                                                                                                                                                      | `disabledRules: ["SEC_DS_RENVIRON_SECRET"]` (or `dataScienceRulesEnabled: false`)                   |
+| [`SEC_LEGACY_MAIL_CREDENTIALS`](#seclegacymailcredentials)                           | CWE-798  | HIGH     | Python, JavaScript/TypeScript                                                                                                                                                  | `disabledRules: ["SEC_LEGACY_MAIL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)         |
+| [`SEC_LEGACY_LDAP_BIND_PASSWORD`](#seclegacyldapbindpassword)                        | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript                                                                                                                                           | `disabledRules: ["SEC_LEGACY_LDAP_BIND_PASSWORD"]` (or `legacyCredentialRulesEnabled: false`)       |
+| [`SEC_LEGACY_FTP_URL_CREDENTIALS`](#seclegacyftpurlcredentials)                      | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript, Config                                                                                                                                   | `disabledRules: ["SEC_LEGACY_FTP_URL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)      |
+| [`SEC_LEGACY_RSYNC_PASSWORD`](#seclegacyrsyncpassword)                               | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript, Config                                                                                                                                   | `disabledRules: ["SEC_LEGACY_RSYNC_PASSWORD"]` (or `legacyCredentialRulesEnabled: false`)           |
+| [`SEC_LEGACY_CURL_CREDENTIALS`](#seclegacycurlcredentials)                           | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript                                                                                                                                           | `disabledRules: ["SEC_LEGACY_CURL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)         |
+| [`SEC_HISTORY_FILE_COMMITTED`](#sechistoryfilecommitted)                             | CWE-532  | HIGH     | Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)                                                                                                | `disabledRules: ["SEC_HISTORY_FILE_COMMITTED"]` (or `historyFileRulesEnabled: false`)               |
+| [`SEC_HISTORY_FILE_SECRET`](#sechistoryfilesecret)                                   | CWE-798  | HIGH     | Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)                                                                                                | `disabledRules: ["SEC_HISTORY_FILE_SECRET"]` (or `historyFileRulesEnabled: false`)                  |
 | [`SEC_WEBSERVER_DIR_LISTING`](#secwebserverdirlisting)                               | CWE-548  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (or `webserverRulesEnabled: false`)                  |
 | [`SEC_WEBSERVER_VERSION_DISCLOSURE`](#secwebserverversiondisclosure)                 | CWE-200  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (or `webserverRulesEnabled: false`)           |
 | [`SEC_WEBSERVER_OUTDATED_TLS`](#secwebserveroutdatedtls)                             | CWE-326  | HIGH     | Nginx, Apache (.conf)                                                                                                                                                          | `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (or `webserverRulesEnabled: false`)                 |
@@ -178,6 +193,15 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_BROKER_NATS_CREDENTIALS`](#secbrokernatscredentials)                           | CWE-798  | HIGH     | NATS (.creds), All Languages & Env/Config Files                                                                                                                                | `disabledRules: ["SEC_BROKER_NATS_CREDENTIALS"]` (or `brokerSearchRulesEnabled: false`)             |
 | [`SEC_SEARCH_MEILISEARCH_KEY`](#secsearchmeilisearchkey)                             | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SEARCH_MEILISEARCH_KEY"]` (or `brokerSearchRulesEnabled: false`)              |
 | [`SEC_SEARCH_TYPESENSE_KEY`](#secsearchtypesensekey)                                 | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SEARCH_TYPESENSE_KEY"]` (or `brokerSearchRulesEnabled: false`)                |
+| [`SEC_AUTH_CLERK_SECRET_KEY`](#secauthclerksecretkey)                                | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]` (or `authCmsSecretRulesEnabled: false`)              |
+| [`SEC_AUTH_COGNITO_CLIENT_SECRET`](#secauthcognitoclientsecret)                      | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]` (or `authCmsSecretRulesEnabled: false`)         |
+| [`SEC_AUTH_KEYCLOAK_CLIENT_SECRET`](#secauthkeycloakclientsecret)                    | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .json, .ts, .js, .py)                                                                                                                  | `disabledRules: ["SEC_AUTH_KEYCLOAK_CLIENT_SECRET"]` (or `authCmsSecretRulesEnabled: false`)        |
+| [`SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN`](#seccmscontentfulmanagementtoken)            | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)    |
+| [`SEC_CMS_SANITY_TOKEN`](#seccmssanitytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)                   |
+| [`SEC_CMS_STRAPI_API_TOKEN`](#seccmsstrapiapitoken)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)               |
+| [`SEC_EXCHANGE_BINANCE_CREDENTIALS`](#secexchangebinancecredentials)                 | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)      |
+| [`SEC_EXCHANGE_COINBASE_CREDENTIALS`](#secexchangecoinbasecredentials)               | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)     |
+| [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
 
 ## Injection & Web Sinks
 
@@ -4208,6 +4232,359 @@ Authorization: Bearer super_secret_prod_bearer_token_987654321
 Authorization: Bearer [REDACTED]
 ```
 
+### SEC_IOT_WIFI_CREDENTIALS
+
+**Hardcoded WiFi SSID or Password in Embedded Sketch / Config**
+
+Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 constants, `#define` macros, `WiFi.begin(...)` calls, and ESPHome configs while ignoring placeholders and `!secret` tags.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Arduino (.ino), C/C++ (ESP32), YAML (ESPHome), Python (MicroPython)
+- **Disable:** `disabledRules: ["SEC_IOT_WIFI_CREDENTIALS"]` (family flag: `iotEmbeddedRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+const char* WIFI_PASS = "FactoryWifiSecret2026!";
+```
+
+**Safe example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+#include "arduino_secrets.h"
+WiFi.begin(SECRET_SSID, SECRET_PASS);
+```
+
+### SEC_IOT_MQTT_CREDENTIALS
+
+**Hardcoded MQTT Broker Password, URL Credentials, or Device Token**
+
+Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants/calls, and hardcoded IoT device tokens (Blynk, Adafruit AIO, ThingsBoard).
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Arduino (.ino), C/C++ (ESP32), Python, YAML
+- **Disable:** `disabledRules: ["SEC_IOT_MQTT_CREDENTIALS"]` (family flag: `iotEmbeddedRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";
+```
+
+**Safe example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+#define MQTT_PASSWORD SECRET_MQTT_PASS
+```
+
+### SEC_IOT_HASS_SECRETS_YAML
+
+**Committed Home Assistant / ESPHome secrets.yaml Credentials**
+
+Flags populated credential entries in committed `secrets.yaml` files while ignoring empty strings and placeholders, recommending `!secret` references and `.gitignore` exclusions.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** YAML (secrets.yaml / secrets.yml)
+- **Disable:** `disabledRules: ["SEC_IOT_HASS_SECRETS_YAML"]` (family flag: `iotEmbeddedRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```yaml
+wifi_password: "HomeNetworkSecret99!"
+```
+
+**Safe example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```yaml
+wifi:
+  password: !secret wifi_password
+```
+
+### SEC_DS_KAGGLE_CREDENTIALS
+
+**Kaggle API Token or kaggle.json Credentials Exposed**
+
+Detects committed `kaggle.json` API keys and `KAGGLE_KEY` literals, masking the secret value and providing a Kaggle account rotation link.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** JSON (kaggle.json), Python, Shell, Dotenv
+- **Disable:** `disabledRules: ["SEC_DS_KAGGLE_CREDENTIALS"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```json
+{ "username": "ds_researcher", "key": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6" }
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+kaggle_key = os.environ["KAGGLE_KEY"]
+```
+
+### SEC_DS_WANDB_KEY
+
+**Weights & Biases (W&B) API Key Exposed**
+
+Detects `wandb_v1_` keys, `WANDB_API_KEY` assignments, and `wandb.login(key=...)` literals using key-name context for ambiguous hex tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python, Shell, Dotenv, Config
+- **Disable:** `disabledRules: ["SEC_DS_WANDB_KEY"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+wandb.login(key="wandb_v1_XyZ1234567890AbCdEfGhIjKlMnOpQrSt")
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+WANDB_API_KEY = os.environ["WANDB_API_KEY"]
+```
+
+### SEC_DS_COMET_KEY
+
+**Comet ML API Key Exposed**
+
+Detects hardcoded `COMET_API_KEY`, `.comet.config` `api_key`, and `comet_ml.Experiment(api_key=...)` literals with rotation instructions.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Python, INI (.comet.config), Shell
+- **Disable:** `disabledRules: ["SEC_DS_COMET_KEY"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+Experiment(api_key="CometApiKeyAbcDef1234567890")
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+Experiment(api_key=os.getenv("COMET_API_KEY"))
+```
+
+### SEC_DS_MLFLOW_CREDENTIALS
+
+**MLflow Tracking Token or Password Exposed**
+
+Detects hardcoded `MLFLOW_TRACKING_TOKEN`, `MLFLOW_TRACKING_PASSWORD`, and MLflow tracking URLs containing embedded passwords.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Python, Shell, Dotenv
+- **Disable:** `disabledRules: ["SEC_DS_MLFLOW_CREDENTIALS"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+MLFLOW_TRACKING_TOKEN = "mlflow_tok_ProdSecret99887766"
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```python
+MLFLOW_TRACKING_TOKEN = os.environ.get("MLFLOW_TRACKING_TOKEN")
+```
+
+### SEC_DS_RENVIRON_SECRET
+
+**Secret or Token Exposed in .Renviron File**
+
+Scans committed `.Renviron` files for populated secret variables and known token formats while ignoring empty template entries.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** R Environment (.Renviron)
+- **Disable:** `disabledRules: ["SEC_DS_RENVIRON_SECRET"]` (family flag: `dataScienceRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```text
+DATASET_AUTH_TOKEN="RCustomDatasetSecretValue9988"
+```
+
+**Safe example** ([`src/lib/rules/data-science-credential-rules.test.ts`](../src/lib/rules/data-science-credential-rules.test.ts)):
+
+```text
+EMPTY_API_KEY=
+```
+
+### SEC_LEGACY_MAIL_CREDENTIALS
+
+**Hardcoded SMTP / Nodemailer Authentication Password**
+
+Detects hardcoded literal SMTP passwords passed to Python `smtplib` `login()` or Node `nodemailer` `auth.pass` transport configurations while ignoring environment variable lookups.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Python, JavaScript/TypeScript
+- **Disable:** `disabledRules: ["SEC_LEGACY_MAIL_CREDENTIALS"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```python
+server.login('alerts@example.com', 'SmtpPass2026!')
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```python
+server.login(os.environ['SMTP_USER'], os.getenv('SMTP_PASS'))
+```
+
+### SEC_LEGACY_LDAP_BIND_PASSWORD
+
+**Hardcoded LDAP Bind Password**
+
+Flags literal LDAP bind passwords in `simple_bind_s()`, `client.bind()`, `ldapsearch -w`, and `LDAP_BIND_PASSWORD` definitions while ignoring variable references.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell, Python, JavaScript/TypeScript
+- **Disable:** `disabledRules: ["SEC_LEGACY_LDAP_BIND_PASSWORD"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+ldapsearch -x -H ldap://dir.example.com -D "cn=admin,dc=example,dc=com" -w "LdapSecret99!"
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+ldapsearch -x -H ldap://dir.example.com -D "$LDAP_BIND_DN" -w "$LDAP_BIND_PASSWORD"
+```
+
+### SEC_LEGACY_FTP_URL_CREDENTIALS
+
+**FTP / SFTP URL or Client Login With Embedded Password**
+
+Detects embedded literal passwords inside `ftp://` and `sftp://` URLs and Python `ftplib.login()` calls while masking passwords and ignoring template variables.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell, Python, JavaScript/TypeScript, Config
+- **Disable:** `disabledRules: ["SEC_LEGACY_FTP_URL_CREDENTIALS"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+sftp://uploader:TransferSecret99@files.example.com/incoming/
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+sftp://uploader:${SFTP_PASS}@files.example.com/incoming/
+```
+
+### SEC_LEGACY_RSYNC_PASSWORD
+
+**Hardcoded Rsync Password Setting**
+
+Flags literal `RSYNC_PASSWORD` assignments, inline `--password=`, and `rsync://user:pass@host` credentials while ignoring variable lookups and `--password-file` paths.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell, Python, JavaScript/TypeScript, Config
+- **Disable:** `disabledRules: ["SEC_LEGACY_RSYNC_PASSWORD"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+export RSYNC_PASSWORD="RsyncBackupSecret77!"
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+rsync -avz --password-file=/etc/rsync.secret ./dist backup@host::repo
+```
+
+### SEC_LEGACY_CURL_CREDENTIALS
+
+**Hardcoded Credentials in curl -u / --user Command**
+
+Detects hardcoded `user:password` values passed to `curl -u` or `--user` while ignoring shell variable expansions such as `$API_USER:$API_TOKEN`.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell, Python, JavaScript/TypeScript
+- **Disable:** `disabledRules: ["SEC_LEGACY_CURL_CREDENTIALS"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+curl -sSf -u deploy:CurlApiSecret66! https://artifacts.example.com/build.tar.gz
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+curl -sSf -u "$API_USER:$API_TOKEN" https://artifacts.example.com/build.tar.gz
+```
+
+### SEC_HISTORY_FILE_COMMITTED
+
+**Committed Shell or Editor History File**
+
+Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even when no credential match is present, and recommends adding them to `.gitignore`.
+
+- **CWE:** `CWE-532`
+- **Severity:** `HIGH`
+- **Languages:** Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)
+- **Disable:** `disabledRules: ["SEC_HISTORY_FILE_COMMITTED"]` (family flag: `historyFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+# .bash_history
+ls -la
+git status
+```
+
+**Safe example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+# .gitignore
+.bash_history
+.zsh_history
+.python_history
+.viminfo
+```
+
+### SEC_HISTORY_FILE_SECRET
+
+**Credential or Token Exposed in Committed History File**
+
+Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` lines with secret and CLI credential detectors, reporting masked matches by exact line number with `.gitignore` remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)
+- **Disable:** `disabledRules: ["SEC_HISTORY_FILE_SECRET"]` (family flag: `historyFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+export GITHUB_TOKEN=ghp_exampletoken1234567890abcdef1234
+```
+
+**Safe example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+export GITHUB_TOKEN=$GITHUB_TOKEN
+```
+
 ### SEC_WEBSERVER_OUTDATED_TLS
 
 **Web Server Outdated TLS Protocol**
@@ -4442,6 +4819,143 @@ export const MEILISEARCH_HOST = "https://search.example.com";
 **Exposed Typesense Admin or Search-Only API Key**
 
 Detects Typesense admin/bootstrap keys (`HIGH`) and reports search-only keys (`SearchClient`, `searchOnlyApiKey`, `TYPESENSE_SEARCH_KEY`) at lower severity (`LOW`).
+### SEC_AUTH_CLERK_SECRET_KEY
+
+**Exposed Clerk Secret Key**
+
+Detects hardcoded Clerk backend Secret Keys (`CLERK_SECRET_KEY`, `sk_live_*`, `sk_test_*`) while ignoring publishable browser keys (`pk_live_*`, `pk_test_*`).
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env`](../src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env)):
+
+```dotenv
+CLERK_SECRET_KEY=sk_live_clerk_9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-clerk.safe.env`](../src/lib/rules/fixtures/auth-cms-clerk.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_Y2xlcmsucHVibGlzaGFibGUuZXhhbXBsZS5kZXYk
+CLERK_SECRET_KEY=${CLERK_SECRET_KEY}
+CLERK_SIGN_IN_URL=/sign-in
+```
+
+### SEC_AUTH_COGNITO_CLIENT_SECRET
+
+**Exposed AWS Cognito App Client Secret**
+
+Detects hardcoded AWS Cognito confidential App Client Secrets (`COGNITO_CLIENT_SECRET`, `cognito-idp` `ClientSecret`) while ignoring public `UserPoolId` and `ClientId` identifiers.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts)):
+
+```typescript
+import {
+  CognitoIdentityProviderClient,
+  AdminInitiateAuthCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+
+const cognito = new CognitoIdentityProviderClient({ region: "us-east-1" });
+export const COGNITO_CLIENT_SECRET = "c0gN1t0AppClientSecret9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-cognito.safe.ts`](../src/lib/rules/fixtures/auth-cms-cognito.safe.ts)):
+
+```typescript
+import { CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
+
+export const cognitoConfig = {
+  region: "us-east-1",
+  userPoolId: "us-east-1_AbCdEf123",
+  clientId: "7p9k2m4q6s8u0w2y4a6c8e0g2i",
+  clientSecret: process.env.COGNITO_CLIENT_SECRET ?? "",
+};
+```
+
+### SEC_AUTH_KEYCLOAK_CLIENT_SECRET
+
+**Exposed Keycloak Client Secret**
+
+Detects hardcoded Keycloak confidential client secrets (`KEYCLOAK_CLIENT_SECRET`, `keycloak.json` `credentials.secret`) while ignoring public realm/client IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .json, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_AUTH_KEYCLOAK_CLIENT_SECRET"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-keycloak.vulnerable.json`](../src/lib/rules/fixtures/auth-cms-keycloak.vulnerable.json)):
+
+```json
+{
+  "realm": "prod-auth",
+  "auth-server-url": "https://sso.example.com/auth",
+  "resource": "billing-backend",
+  "credentials": {
+    "secret": "kc-9f8e7d6c-5b4a-3210-fedc-ba9876543210"
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-keycloak.safe.json`](../src/lib/rules/fixtures/auth-cms-keycloak.safe.json)):
+
+```json
+{
+  "realm": "prod-auth",
+  "auth-server-url": "https://sso.example.com/auth",
+  "resource": "web-frontend",
+  "public-client": true,
+  "KEYCLOAK_CLIENT_SECRET": "YOUR_KEYCLOAK_CLIENT_SECRET"
+}
+```
+
+### SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN
+
+**Exposed Contentful Management API Token**
+
+Detects Contentful Content Management API tokens (`CFPAT-*`, `CONTENTFUL_MANAGEMENT_TOKEN`) while skipping read-only Content Delivery (`CDA`) and Preview (`CPA`) tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-contentful.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-contentful.vulnerable.ts)):
+
+```typescript
+import { createClient } from "contentful-management";
+
+export const managementClient = createClient({
+  accessToken: "CFPAT-9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o",
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-contentful.safe.ts`](../src/lib/rules/fixtures/auth-cms-contentful.safe.ts)):
+
+```typescript
+import { createClient } from "contentful";
+
+export const deliveryClient = createClient({
+  space: "sp4c3IdPublic1234",
+  accessToken: process.env.CONTENTFUL_DELIVERY_TOKEN ?? "placeholder_delivery_token",
+});
+
+export const CONTENTFUL_CDA_TOKEN = "cda_readonly_delivery_token_example_9988776655";
+export const CONTENTFUL_PREVIEW_TOKEN = "cpa_preview_delivery_token_example_9988776655";
+```
+
+### SEC_CMS_SANITY_TOKEN
+
+**Exposed Sanity Write/Management API Token**
+
+Detects Sanity write/editor API tokens (`sk*`, `SANITY_API_TOKEN`) while ignoring public `projectId`/`dataset` metadata and read-only tokens.
 
 - **CWE:** `CWE-798`
 - **Severity:** `HIGH`
@@ -4475,6 +4989,159 @@ export const typesenseClient = new Typesense.Client({
 });
 
 export const TYPESENSE_PORT = 443;
+- **Disable:** `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts)):
+
+```typescript
+import { createClient } from "@sanity/client";
+
+export const sanityWriteClient = createClient({
+  projectId: "abc12345",
+  dataset: "production",
+  useCdn: false,
+  token:
+    "sk9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3",
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-sanity.safe.ts`](../src/lib/rules/fixtures/auth-cms-sanity.safe.ts)):
+
+```typescript
+import { createClient } from "@sanity/client";
+
+export const sanityPublicClient = createClient({
+  projectId: "abc12345",
+  dataset: "production",
+  useCdn: true,
+  token: process.env.SANITY_API_TOKEN ?? "placeholder_sanity_token",
+});
+
+export const NEXT_PUBLIC_SANITY_DATASET = "production";
+export const SANITY_READ_TOKEN = "viewer_only_cdn_read_token_placeholder_123456";
+```
+
+### SEC_CMS_STRAPI_API_TOKEN
+
+**Exposed Strapi API Token**
+
+Detects Strapi API and admin tokens (`STRAPI_API_TOKEN`, `STRAPI_ADMIN_TOKEN`) while skipping public URLs and read-only/delivery keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env`](../src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env)):
+
+```dotenv
+STRAPI_API_TOKEN=9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-strapi.safe.env`](../src/lib/rules/fixtures/auth-cms-strapi.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_STRAPI_URL=https://cms.example.com
+STRAPI_API_TOKEN=${STRAPI_API_TOKEN}
+STRAPI_DELIVERY_TOKEN=delivery_readonly_placeholder_9988776655
+STRAPI_READ_ONLY_TOKEN=your_strapi_readonly_token_placeholder
+```
+
+### SEC_EXCHANGE_BINANCE_CREDENTIALS
+
+**Exposed Binance API Key or Secret**
+
+Detects hardcoded Binance API keys and secrets via format and exchange context (`BINANCE_API_KEY`, `BINANCE_API_SECRET`, `@binance/connector`, `python-binance`, `ccxt.binance`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
+- **Disable:** `disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env`](../src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env)):
+
+```dotenv
+BINANCE_API_KEY=bN7kP9mQ2rT4vX8zL1cD5fH3jW6yN0sA9eR4uG7iO2pK5mQ8wZ1xC3vB6nM9tY4q
+BINANCE_API_SECRET=sR9tY4uI7oP2aS5dF8gH1jK4lZ7xC0vB3nM6qW9eR2tY5uI8oP1aS4dF7gH0jK3l
+```
+
+**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-binance.safe.env`](../src/lib/rules/fixtures/crypto-exchange-binance.safe.env)):
+
+```dotenv
+BINANCE_API_KEY=YOUR_BINANCE_API_KEY
+BINANCE_API_SECRET=${BINANCE_API_SECRET}
+BINANCE_TESTNET_API_KEY=placeholder_binance_testnet_key
+BINANCE_BASE_URL=https://api.binance.com
+```
+
+### SEC_EXCHANGE_COINBASE_CREDENTIALS
+
+**Exposed Coinbase API Key or Secret**
+
+Detects hardcoded Coinbase API keys, CDP key paths (`organizations/&lt;uuid&gt;/apiKeys/&lt;uuid&gt;`), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`, `@coinbase/coinbase-sdk`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
+- **Disable:** `disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts`](../src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts)):
+
+```typescript
+import { RESTClient } from "@coinbase/coinbase-sdk";
+
+export const coinbaseClient = new RESTClient({
+  apiKey:
+    "organizations/11111111-2222-3333-4444-555555555555/apiKeys/66666666-7777-8888-9999-aaaaaaaaaaaa",
+  apiSecret: "cbAdvSecLive9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o",
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts`](../src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts)):
+
+```typescript
+import { RESTClient } from "@coinbase/coinbase-sdk";
+
+export const coinbaseClient = new RESTClient({
+  apiKey: process.env.COINBASE_API_KEY ?? "YOUR_COINBASE_API_KEY",
+  apiSecret: process.env.COINBASE_API_SECRET ?? "placeholder_coinbase_secret",
+});
+
+export const COINBASE_PUBLIC_ASSET = "BTC-USD";
+```
+
+### SEC_EXCHANGE_KRAKEN_CREDENTIALS
+
+**Exposed Kraken API Key or Private Secret**
+
+Detects hardcoded Kraken API keys and base64 private keys (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_PRIVATE_KEY`, `krakenex`, `ccxt.kraken`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
+- **Disable:** `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-kraken.vulnerable.py`](../src/lib/rules/fixtures/crypto-exchange-kraken.vulnerable.py)):
+
+```python
+import krakenex
+
+KRAKEN_API_KEY = "kRkN8pQ2mV5xZ9bC4fH7jL1nP3rT6vX8zA2cE4gI6kM8oQ0sU2wY4aC6eG"
+KRAKEN_API_SECRET = "KrAkEnPrIvAtE9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4oP2aS9dF7gH5jK3lZ1xC=="
+
+client = krakenex.API(key=KRAKEN_API_KEY, secret=KRAKEN_API_SECRET)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-kraken.safe.py`](../src/lib/rules/fixtures/crypto-exchange-kraken.safe.py)):
+
+```python
+import os
+import krakenex
+
+KRAKEN_API_KEY = os.getenv("KRAKEN_API_KEY", "your_kraken_api_key_placeholder")
+KRAKEN_API_SECRET = os.environ.get("KRAKEN_API_SECRET", "placeholder_kraken_secret")
+
+client = krakenex.API(key=KRAKEN_API_KEY, secret=KRAKEN_API_SECRET)
 ```
 
 ## Error Handling & Debug Exposure
