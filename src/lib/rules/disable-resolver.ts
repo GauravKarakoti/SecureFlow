@@ -1,7 +1,4 @@
-import {
-  auditRuleDisableConflicts,
-  type RuleOverrideAuditResult,
-} from "./budget-override-auditor";
+import { auditRuleDisableConflicts, type RuleOverrideAuditResult } from "./budget-override-auditor";
 
 /**
  * Shared Deterministic Rule Disable Resolver (#2915)
@@ -56,6 +53,7 @@ export type RuleFamilyKey =
   | "sourceMaps"
   | "ideConfig"
   | "logFiles"
+  | "legacyCredentials"
   | "webserver"
   | "grpc";
 
@@ -455,7 +453,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_MONITORING_MIXPANEL_SERVICE_SECRET",
       "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY",
       "SEC_MONITORING_POSTHOG_PERSONAL_KEY",
-    ]
+    ],
   },
   presignedUrls: {
     family: "presignedUrls",
@@ -481,7 +479,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_SOURCEMAP_SOURCES_CONTENT_SECRET",
       "SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE",
       "SEC_SOURCEMAP_NO_SOURCES_CONTENT",
-    ]
+    ],
   },
   ideConfig: {
     family: "ideConfig",
@@ -498,6 +496,25 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
     topLevelFlag: "logFileRulesEnabled",
     disableAliases: ["logFiles", "log-files", "logFile", "log-file", "logFileRules", "logs"],
     ruleIds: ["SEC_LOG_SECRET_EXPOSURE"],
+  },
+  legacyCredentials: {
+    family: "legacyCredentials",
+    canonicalKey: "legacyCredentials",
+    keyAliases: ["legacyCredentials", "legacyCredential", "legacyCredentialRules"],
+    topLevelFlag: "legacyCredentialRulesEnabled",
+    disableAliases: [
+      "legacyCredentials",
+      "legacy-credentials",
+      "legacyCredential",
+      "legacyCredentialRules",
+    ],
+    ruleIds: [
+      "SEC_LEGACY_MAIL_CREDENTIALS",
+      "SEC_LEGACY_LDAP_BIND_PASSWORD",
+      "SEC_LEGACY_FTP_URL_CREDENTIALS",
+      "SEC_LEGACY_RSYNC_PASSWORD",
+      "SEC_LEGACY_CURL_CREDENTIALS",
+    ],
   },
   webserver: {
     family: "webserver",

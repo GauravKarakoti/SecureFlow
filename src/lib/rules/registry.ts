@@ -32,6 +32,7 @@ import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runSourceMapSecurityRules } from "./sourcemap-rules";
 import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
+import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 
@@ -356,6 +357,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "log-file-rules.ts",
     run: (files, ctx) =>
       runLogFileSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "legacy-credential-rules",
+    name: "Legacy Mail, LDAP, FTP, Rsync & Curl Credential Rules",
+    moduleFile: "legacy-credential-rules.ts",
+    run: (files, ctx) =>
+      runLegacyCredentialRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

@@ -107,6 +107,7 @@ import { runPresignedUrlSecurityRules } from "@/lib/rules/presigned-url-rules";
 import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
+import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import {
@@ -152,6 +153,7 @@ import {
   resolveSourceMapRuleOptions,
   resolveIdeConfigRuleOptions,
   resolveLogFileRuleOptions,
+  resolveLegacyCredentialRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
   resolveActivePresetIds,
@@ -1456,7 +1458,7 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = dcf;
     } else {
       allFindings.push(dcf);
-      }
+    }
   }
 
   // Ensure deterministic business SaaS API token rules run (#2989)
@@ -1486,7 +1488,7 @@ export async function processScanJob(
       allFindings.push(stf);
     }
   }
-  
+
   const mergeGuardedFindings = (incoming: typeof allFindings) => {
     for (const candidate of incoming) {
       const existingIndex = allFindings.findIndex(
@@ -1806,6 +1808,16 @@ export async function processScanJob(
   }
   mergeDeterministicFindings(logInspection.findings);
 
+  // Ensure deterministic legacy mail, LDAP, FTP/SFTP, rsync & curl credential rules are present (#3075)
+  const legacyCredOptions = resolveLegacyCredentialRuleOptions(repositoryGateConfig);
+  const legacyCredFindings = inspectLegacyCredentials(fileChanges, {
+    repositoryId,
+    enabled: legacyCredOptions.enabled,
+    disabledRules: legacyCredOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(legacyCredFindings);
+
   // Ensure deterministic Postman & HAR credential rules are present (#2836)
   const apiArtifactOptions = resolveApiCollectionHarRuleOptions(repositoryGateConfig);
   const apiArtifactFindings = runApiCollectionHarRules(fileChanges, {
@@ -2024,7 +2036,7 @@ export async function processScanJob(
       );
       if (!isDeterministic) allFindings[existingIndex] = fef;
     } else {
-        allFindings.push(fef);
+      allFindings.push(fef);
     }
   }
 

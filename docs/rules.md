@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **143** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **148** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (63 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (68 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (11 rules)
@@ -165,6 +165,11 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_SOURCEMAP_NO_SOURCES_CONTENT`](#secsourcemapnosourcescontent)                  | CWE-540  | LOW      | Source Maps (*.map)                                                                                                                                                            | `disabledRules: ["SEC_SOURCEMAP_NO_SOURCES_CONTENT"]` (or `sourceMapRulesEnabled: false`)           |
 | [`SEC_IDE_CONFIG_SECRET`](#secideconfigsecret)                                       | CWE-798  | HIGH     | VS Code (.vscode/launch.json, .vscode/settings.json), JetBrains (.idea XML)                                                                                                    | `disabledRules: ["SEC_IDE_CONFIG_SECRET"]` (or `ideConfigRulesEnabled: false`)                      |
 | [`SEC_LOG_SECRET_EXPOSURE`](#seclogsecretexposure)                                   | CWE-532  | HIGH     | Log & Debug Output (*.log, npm-debug.log, yarn-error.log)                                                                                                                      | `disabledRules: ["SEC_LOG_SECRET_EXPOSURE"]` (or `logFileRulesEnabled: false`)                      |
+| [`SEC_LEGACY_MAIL_CREDENTIALS`](#seclegacymailcredentials)                           | CWE-798  | HIGH     | Python, JavaScript/TypeScript                                                                                                                                                  | `disabledRules: ["SEC_LEGACY_MAIL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)         |
+| [`SEC_LEGACY_LDAP_BIND_PASSWORD`](#seclegacyldapbindpassword)                        | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript                                                                                                                                           | `disabledRules: ["SEC_LEGACY_LDAP_BIND_PASSWORD"]` (or `legacyCredentialRulesEnabled: false`)       |
+| [`SEC_LEGACY_FTP_URL_CREDENTIALS`](#seclegacyftpurlcredentials)                      | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript, Config                                                                                                                                   | `disabledRules: ["SEC_LEGACY_FTP_URL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)      |
+| [`SEC_LEGACY_RSYNC_PASSWORD`](#seclegacyrsyncpassword)                               | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript, Config                                                                                                                                   | `disabledRules: ["SEC_LEGACY_RSYNC_PASSWORD"]` (or `legacyCredentialRulesEnabled: false`)           |
+| [`SEC_LEGACY_CURL_CREDENTIALS`](#seclegacycurlcredentials)                           | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript                                                                                                                                           | `disabledRules: ["SEC_LEGACY_CURL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)         |
 | [`SEC_WEBSERVER_DIR_LISTING`](#secwebserverdirlisting)                               | CWE-548  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (or `webserverRulesEnabled: false`)                  |
 | [`SEC_WEBSERVER_VERSION_DISCLOSURE`](#secwebserverversiondisclosure)                 | CWE-200  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (or `webserverRulesEnabled: false`)           |
 | [`SEC_WEBSERVER_OUTDATED_TLS`](#secwebserveroutdatedtls)                             | CWE-326  | HIGH     | Nginx, Apache (.conf)                                                                                                                                                          | `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (or `webserverRulesEnabled: false`)                 |
@@ -4202,6 +4207,121 @@ Authorization: Bearer super_secret_prod_bearer_token_987654321
 ```text
 [2026-12-20T10:00:00Z] INFO Healthcheck passed
 Authorization: Bearer [REDACTED]
+```
+
+### SEC_LEGACY_MAIL_CREDENTIALS
+
+**Hardcoded SMTP / Nodemailer Authentication Password**
+
+Detects hardcoded literal SMTP passwords passed to Python `smtplib` `login()` or Node `nodemailer` `auth.pass` transport configurations while ignoring environment variable lookups.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Python, JavaScript/TypeScript
+- **Disable:** `disabledRules: ["SEC_LEGACY_MAIL_CREDENTIALS"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```python
+server.login('alerts@example.com', 'SmtpPass2026!')
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```python
+server.login(os.environ['SMTP_USER'], os.getenv('SMTP_PASS'))
+```
+
+### SEC_LEGACY_LDAP_BIND_PASSWORD
+
+**Hardcoded LDAP Bind Password**
+
+Flags literal LDAP bind passwords in `simple_bind_s()`, `client.bind()`, `ldapsearch -w`, and `LDAP_BIND_PASSWORD` definitions while ignoring variable references.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell, Python, JavaScript/TypeScript
+- **Disable:** `disabledRules: ["SEC_LEGACY_LDAP_BIND_PASSWORD"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+ldapsearch -x -H ldap://dir.example.com -D "cn=admin,dc=example,dc=com" -w "LdapSecret99!"
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+ldapsearch -x -H ldap://dir.example.com -D "$LDAP_BIND_DN" -w "$LDAP_BIND_PASSWORD"
+```
+
+### SEC_LEGACY_FTP_URL_CREDENTIALS
+
+**FTP / SFTP URL or Client Login With Embedded Password**
+
+Detects embedded literal passwords inside `ftp://` and `sftp://` URLs and Python `ftplib.login()` calls while masking passwords and ignoring template variables.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell, Python, JavaScript/TypeScript, Config
+- **Disable:** `disabledRules: ["SEC_LEGACY_FTP_URL_CREDENTIALS"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+sftp://uploader:TransferSecret99@files.example.com/incoming/
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+sftp://uploader:${SFTP_PASS}@files.example.com/incoming/
+```
+
+### SEC_LEGACY_RSYNC_PASSWORD
+
+**Hardcoded Rsync Password Setting**
+
+Flags literal `RSYNC_PASSWORD` assignments, inline `--password=`, and `rsync://user:pass@host` credentials while ignoring variable lookups and `--password-file` paths.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell, Python, JavaScript/TypeScript, Config
+- **Disable:** `disabledRules: ["SEC_LEGACY_RSYNC_PASSWORD"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+export RSYNC_PASSWORD="RsyncBackupSecret77!"
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+rsync -avz --password-file=/etc/rsync.secret ./dist backup@host::repo
+```
+
+### SEC_LEGACY_CURL_CREDENTIALS
+
+**Hardcoded Credentials in curl -u / --user Command**
+
+Detects hardcoded `user:password` values passed to `curl -u` or `--user` while ignoring shell variable expansions such as `$API_USER:$API_TOKEN`.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell, Python, JavaScript/TypeScript
+- **Disable:** `disabledRules: ["SEC_LEGACY_CURL_CREDENTIALS"]` (family flag: `legacyCredentialRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+curl -sSf -u deploy:CurlApiSecret66! https://artifacts.example.com/build.tar.gz
+```
+
+**Safe example** ([`src/lib/rules/legacy-credential-rules.test.ts`](../src/lib/rules/legacy-credential-rules.test.ts)):
+
+```bash
+curl -sSf -u "$API_USER:$API_TOKEN" https://artifacts.example.com/build.tar.gz
 ```
 
 ### SEC_WEBSERVER_OUTDATED_TLS
