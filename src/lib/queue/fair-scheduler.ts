@@ -17,6 +17,7 @@ import {
   type BackpressureState,
   type JobPriority,
 } from "./backpressure";
+import { WeightedTenantScheduler } from "./fair-quarantine-scheduler";
 
 export const DEFAULT_INSTALLATION_CONCURRENCY_LIMIT = 2;
 export const DEFAULT_MAX_ATTEMPTS = 3;
@@ -568,3 +569,9 @@ export class FairQueueScheduler {
  * Global singleton fair queue scheduler.
  */
 export const fairQueueScheduler = new FairQueueScheduler();
+
+export function createWeightedTenantScheduler<T = unknown>(
+  baseQuantum = 1,
+): WeightedTenantScheduler<T> {
+  return new WeightedTenantScheduler<T>(baseQuantum);
+}
