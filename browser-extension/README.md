@@ -2,6 +2,10 @@
 
 Chrome and Firefox Manifest V3 browser extension that shows SecureFlow scan verdicts, severity counts, and top three findings directly on connected GitHub pull requests with a direct link to Mission Control.
 
+## Toolbar popup
+
+Click the SecureFlow icon on a GitHub pull request to see its verdict, severity counts and top findings. The popup also has a shortcut to the extension settings.
+
 ## Build & Test
 
 ```bash
@@ -17,7 +21,8 @@ npm --workspace=browser-extension run test
 
 ## Privacy & Permissions
 
-- Uses only `storage` permission to save your SecureFlow server URL and scoped Personal API Token (`scans:read`) in `storage.local`.
+- Uses the `storage` permission to save your SecureFlow server URL and scoped Personal API Token (`scans:read`) in `storage.local`.
+- Uses the `activeTab` permission so the toolbar popup can read the address of the tab you open it on.
 - Never reads or stores source code, diffs, or file snippets.
 - Renders inside an isolated Shadow DOM host (`#secureflow-pr-summary-host`) so GitHub's layout is never altered.
 
