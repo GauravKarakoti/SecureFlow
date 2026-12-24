@@ -38,6 +38,7 @@ import { runLegacyCredentialRules } from "./legacy-credential-rules";
 import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runFrameworkConfigRules } from "./framework-config-rules";
 import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
 import { runFrameworkSecretRules } from "./framework-secrets-rules";
 import { runCredentialFileRules } from "./credential-file-rules";
@@ -421,6 +422,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "framework-config-rules",
+    name: "Framework Configuration Credential Rules",
+    moduleFile: "framework-config-rules.ts",
+    run: (files, ctx) =>
+      runFrameworkConfigRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

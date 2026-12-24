@@ -20,6 +20,7 @@ import { OUTBOUND_RULE_IDS } from "@/lib/rules/outbound-rules";
 import { PATH_TRAVERSAL_RULE_IDS } from "@/lib/rules/path-traversal-rules";
 import { PATTERN_RULE_IDS } from "@/lib/rules/pattern-rules";
 import { PAYMENT_GATEWAY_RULE_IDS } from "@/lib/rules/payment-gateway-rules";
+import { FRAMEWORK_CONFIG_RULE_IDS } from "@/lib/rules/framework-config-rules";
 import { SOCIAL_GAMING_RULE_IDS } from "@/lib/rules/social-gaming-secrets-rules";
 import { FRAMEWORK_SECRET_RULE_IDS } from "@/lib/rules/framework-secrets-rules";
 import { CREDENTIAL_FILE_RULE_IDS } from "@/lib/rules/credential-file-rules";
@@ -63,6 +64,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
       ...Object.values(PATH_TRAVERSAL_RULE_IDS),
       ...Object.values(PATTERN_RULE_IDS),
       ...Object.values(PAYMENT_GATEWAY_RULE_IDS),
+      ...Object.values(FRAMEWORK_CONFIG_RULE_IDS),
       ...Object.values(SOCIAL_GAMING_RULE_IDS),
       ...Object.values(FRAMEWORK_SECRET_RULE_IDS),
       ...Object.values(CREDENTIAL_FILE_RULE_IDS),

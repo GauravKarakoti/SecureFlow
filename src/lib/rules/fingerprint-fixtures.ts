@@ -19,6 +19,7 @@ import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
+import { runFrameworkConfigRules } from "./framework-config-rules";
 import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
 import { runFrameworkSecretRules } from "./framework-secrets-rules";
 import { runCredentialFileRules } from "./credential-file-rules";
@@ -362,6 +363,16 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("fw-config-")) {
+    return {
+      id: filename,
+      ruleId: "framework-config-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runFrameworkConfigRules(files, { repositoryId: repoId }),
+    };
+  }
   if (filename.startsWith("social-") || filename.startsWith("gaming-")) {
     return {
       id: filename,

@@ -3075,6 +3075,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Detects hardcoded WordPress auth keys and salts while skipping `'put your unique phrase here'` and env lookups.",
   },
+  // ── Framework Configuration Credential Rules (`src/lib/rules/framework-config-rules.ts`) ─
+  {
+    id: "SEC_FW_CONFIG_WEB_CONFIG",
+    name: "Hardcoded Credentials or Machine Key in ASP.NET web.config",
+    family: "frameworkConfig",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["xml (web.config)"],
+    disableKeys: [
+      'disabledRules: ["SEC_FW_CONFIG_WEB_CONFIG"]',
+      "rules.frameworkConfig: false",
+      "frameworkConfigRulesEnabled: false",
+    ],
+    description:
+      "Detects literal connection string passwords, static `machineKey` keys, and secret `appSettings` in `web.config` while ignoring `AutoGenerate` and placeholders.",
+  },
+  {
+    id: "SEC_FW_CONFIG_APPSETTINGS",
+    name: "Hardcoded Connection Strings or Secrets in appsettings.json",
+    family: "frameworkConfig",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["json (appsettings.json)"],
+    disableKeys: [
+      'disabledRules: ["SEC_FW_CONFIG_APPSETTINGS"]',
+      "rules.frameworkConfig: false",
+      "frameworkConfigRulesEnabled: false",
+    ],
+    description:
+      "Detects literal passwords and signing secrets in `appsettings.json` property paths while ignoring environment placeholders and integrated auth.",
+  },
+  {
+    id: "SEC_FW_CONFIG_SPRING_PROPERTIES",
+    name: "Hardcoded Credentials in Spring application.properties or application.yml",
+    family: "frameworkConfig",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["properties", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_FW_CONFIG_SPRING_PROPERTIES"]',
+      "rules.frameworkConfig: false",
+      "frameworkConfigRulesEnabled: false",
+    ],
+    description:
+      "Detects literal datasource passwords and secrets across `application.properties` and `application*.yml` while ignoring `${...}` placeholders.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

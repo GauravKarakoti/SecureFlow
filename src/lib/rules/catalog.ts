@@ -35,6 +35,7 @@ import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
 import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { FRAMEWORK_CONFIG_RULE_IDS } from "./framework-config-rules";
 import { SOCIAL_GAMING_RULE_IDS } from "./social-gaming-secrets-rules";
 import { FRAMEWORK_SECRET_RULE_IDS } from "./framework-secrets-rules";
 import { CREDENTIAL_FILE_RULE_IDS } from "./credential-file-rules";
@@ -3159,6 +3160,47 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "python",
     },
   },
+  // ── Framework Configuration Credential Rules (#3065) ─────────────────────
+  {
+    id: FRAMEWORK_CONFIG_RULE_IDS.WEB_CONFIG,
+    name: "Hardcoded Credentials or Machine Key in ASP.NET web.config",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["XML (web.config)"],
+    description:
+      "Parses `web.config` `<connectionStrings>`, `<machineKey>`, and `<appSettings>` blocks for literal passwords and keys while ignoring `AutoGenerate` and `${...}` placeholders.",
+    disableKey: `disabledRules: ["${FRAMEWORK_CONFIG_RULE_IDS.WEB_CONFIG}"]`,
+    familyFlag: "frameworkConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-web.vulnerable.config",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-web.safe.config",
+      language: "xml",
+    },
+  },
+  {
+    id: FRAMEWORK_CONFIG_RULE_IDS.APPSETTINGS,
+    name: "Hardcoded Connection Strings or Secrets in appsettings.json",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["JSON (.NET appsettings.json)"],
+    description:
+      "Parses `appsettings.json` `ConnectionStrings` and secret JSON property paths for literal credentials while skipping `Trusted_Connection=True` and `${...}` placeholders.",
+    disableKey: `disabledRules: ["${FRAMEWORK_CONFIG_RULE_IDS.APPSETTINGS}"]`,
+    familyFlag: "frameworkConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-appsettings.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-appsettings.safe.json",
+      language: "json",
+    },
+  },
   // ── Social & Gaming Platform App Secret Rules (#3067) ────────────────────
   {
     id: SOCIAL_GAMING_RULE_IDS.FACEBOOK_APP_SECRET,
@@ -3283,6 +3325,25 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     },
   },
   {
+    id: FRAMEWORK_CONFIG_RULE_IDS.SPRING_PROPERTIES,
+    name: "Hardcoded Credentials in Spring application.properties or application.yml",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Java Properties (application.properties)", "YAML (application.yml)"],
+    description:
+      "Parses Spring `application.properties` and nested `application*.yml` configs for literal datasource, mail, OAuth2 client-secret, and JWT secrets while ignoring `${...}` env placeholders.",
+    disableKey: `disabledRules: ["${FRAMEWORK_CONFIG_RULE_IDS.SPRING_PROPERTIES}"]`,
+    familyFlag: "frameworkConfigRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/fw-config-application-yaml.safe.yml",
+      language: "yaml",
+    },
+  },
     // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
   {
     id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,

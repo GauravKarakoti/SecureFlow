@@ -189,6 +189,9 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_FW_CONFIG_WEB_CONFIG`](#secfwconfigwebconfig)                                  | CWE-798  | HIGH     | XML (web.config)                                                                                                                                                               | `disabledRules: ["SEC_FW_CONFIG_WEB_CONFIG"]` (or `frameworkConfigRulesEnabled: false`)             |
+| [`SEC_FW_CONFIG_APPSETTINGS`](#secfwconfigappsettings)                               | CWE-798  | HIGH     | JSON (.NET appsettings.json)                                                                                                                                                   | `disabledRules: ["SEC_FW_CONFIG_APPSETTINGS"]` (or `frameworkConfigRulesEnabled: false`)            |
+| [`SEC_FW_CONFIG_SPRING_PROPERTIES`](#secfwconfigspringproperties)                    | CWE-798  | HIGH     | Java Properties (application.properties), YAML (application.yml)                                                                                                               | `disabledRules: ["SEC_FW_CONFIG_SPRING_PROPERTIES"]` (or `frameworkConfigRulesEnabled: false`)      |
 | [`SEC_SOCIAL_FACEBOOK_APP_SECRET`](#secsocialfacebookappsecret)                      | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_FACEBOOK_APP_SECRET"]` (or `socialGamingRulesEnabled: false`)          |
 | [`SEC_SOCIAL_X_API_CREDENTIALS`](#secsocialxapicredentials)                          | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_X_API_CREDENTIALS"]` (or `socialGamingRulesEnabled: false`)            |
 | [`SEC_SOCIAL_LINKEDIN_CLIENT_SECRET`](#secsociallinkedinclientsecret)                | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_LINKEDIN_CLIENT_SECRET"]` (or `socialGamingRulesEnabled: false`)       |
@@ -4728,6 +4731,131 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
     RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
     ProxyPass /api http://127.0.0.1:8080/
 </VirtualHost>
+```
+
+### SEC_FW_CONFIG_WEB_CONFIG
+
+**Hardcoded Credentials or Machine Key in ASP.NET web.config**
+
+Parses `web.config` `&lt;connectionStrings&gt;`, `&lt;machineKey&gt;`, and `&lt;appSettings&gt;` blocks for literal passwords and keys while ignoring `AutoGenerate` and `${...}` placeholders.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** XML (web.config)
+- **Disable:** `disabledRules: ["SEC_FW_CONFIG_WEB_CONFIG"]` (family flag: `frameworkConfigRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/fw-config-web.vulnerable.config`](../src/lib/rules/fixtures/fw-config-web.vulnerable.config)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <connectionStrings>
+    <add name="PrimaryDb" connectionString="Server=sql.internal.example.com;Database=Orders;User Id=app_svc;Password=WebConfigSqlSecret9Q7wR5t;" providerName="System.Data.SqlClient" />
+  </connectionStrings>
+  <system.web>
+    <machineKey validationKey="9A8B7C6D5E4F3A2B1C0D9E8F7A6B5C4D3E2F1A0B9C8D7E6F" decryptionKey="1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F" validation="HMACSHA256" decryption="AES" />
+  </system.web>
+</configuration>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/fw-config-web.safe.config`](../src/lib/rules/fixtures/fw-config-web.safe.config)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <connectionStrings>
+    <add name="PrimaryDb" connectionString="Server=localhost;Database=Orders;Integrated Security=True;" providerName="System.Data.SqlClient" />
+    <add name="EnvDb" connectionString="Server=sql.internal;Database=Orders;User Id=app;Password=${DB_PASSWORD};" providerName="System.Data.SqlClient" />
+  </connectionStrings>
+  <system.web>
+    <machineKey validationKey="AutoGenerate,IsolateApps" decryptionKey="AutoGenerate,IsolateApps" validation="HMACSHA256" decryption="AES" />
+  </system.web>
+</configuration>
+```
+
+### SEC_FW_CONFIG_APPSETTINGS
+
+**Hardcoded Connection Strings or Secrets in appsettings.json**
+
+Parses `appsettings.json` `ConnectionStrings` and secret JSON property paths for literal credentials while skipping `Trusted_Connection=True` and `${...}` placeholders.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** JSON (.NET appsettings.json)
+- **Disable:** `disabledRules: ["SEC_FW_CONFIG_APPSETTINGS"]` (family flag: `frameworkConfigRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/fw-config-appsettings.vulnerable.json`](../src/lib/rules/fixtures/fw-config-appsettings.vulnerable.json)):
+
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Host=pg.internal.example.com;Port=5432;Database=billing;Username=billing_app;Password=AppSettingsPgSecret9Q7wR5t"
+  },
+  "Jwt": {
+    "Issuer": "https://auth.example.com",
+    "SigningKey": "jwt-signing-secret-9Q7wR5tY3uI1oP8aS6dF4gH2jK"
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/fw-config-appsettings.safe.json`](../src/lib/rules/fixtures/fw-config-appsettings.safe.json)):
+
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=(localdb)\\mssqllocaldb;Database=Billing;Trusted_Connection=True;",
+    "Externalized": "Host=pg.internal;Database=billing;Username=app;Password=${DB_PASSWORD}"
+  },
+  "Jwt": {
+    "Issuer": "https://auth.example.com",
+    "SigningKey": "${JWT_SIGNING_KEY}"
+  }
+}
+```
+
+### SEC_FW_CONFIG_SPRING_PROPERTIES
+
+**Hardcoded Credentials in Spring application.properties or application.yml**
+
+Parses Spring `application.properties` and nested `application*.yml` configs for literal datasource, mail, OAuth2 client-secret, and JWT secrets while ignoring `${...}` env placeholders.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Java Properties (application.properties), YAML (application.yml)
+- **Disable:** `disabledRules: ["SEC_FW_CONFIG_SPRING_PROPERTIES"]` (family flag: `frameworkConfigRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml`](../src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml)):
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:mysql://mysql.internal.example.com:3306/payments
+    username: payments_svc
+    password: SpringYamlDbSecret9Q7wR5t
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: Iv1.publicClientId1234
+            client-secret: YamlOAuthClientSecret9Q7wR5tY3uI1oP
+```
+
+**Safe example** ([`src/lib/rules/fixtures/fw-config-application-yaml.safe.yml`](../src/lib/rules/fixtures/fw-config-application-yaml.safe.yml)):
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:mysql://mysql.internal.example.com:3306/payments
+    username: ${DB_USER:payments_svc}
+    password: ${DB_PASSWORD}
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_CLIENT_ID}
+            client-secret: ${GITHUB_CLIENT_SECRET}
 ```
 
 ### SEC_SOCIAL_FACEBOOK_APP_SECRET

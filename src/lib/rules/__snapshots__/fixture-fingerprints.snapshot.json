@@ -1389,6 +1389,115 @@
         }
       ]
     },
+    "fw-config-application-props.vulnerable.properties": {
+      "ruleId": "framework-config-rules",
+      "source": "src/lib/rules/fixtures/fw-config-application-props.vulnerable.properties",
+      "virtualPath": "fw-config-application-props.vulnerable.properties",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_FW_CONFIG_SPRING_PROPERTIES"
+          ],
+          "fingerprint": "3d12160f22f1c29ec3dc73a7538c913878b04e46ea7dd8e538daac30c165abdc",
+          "dynamicFingerprint": "fa50d8bf35d01155767ae49ca222aa9a80b1d1bc8015ff8309d798eedd9e991c"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_FW_CONFIG_SPRING_PROPERTIES"
+          ],
+          "fingerprint": "af8cfad03739e3dfa02277a9ab995be50bf41e7055c3a146814d1dc4d3fcb6d4",
+          "dynamicFingerprint": "d59d76ff083e2c2e0114162409e4a47a074b0f08edd1e3e2a92cc6f03f2eece5"
+        }
+      ]
+    },
+    "fw-config-application-yaml.vulnerable.yml": {
+      "ruleId": "framework-config-rules",
+      "source": "src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml",
+      "virtualPath": "fw-config-application-yaml.vulnerable.yml",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_FW_CONFIG_SPRING_PROPERTIES"
+          ],
+          "fingerprint": "5c89ea268979a5265bf9506ce43d1bdf66ddd9c957307799342c0732d1d5ce39",
+          "dynamicFingerprint": "2852f8588af0be10029dbd3fb8ce0ffad7c48462d637b57de769f22addaba2e6"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 12,
+          "matchedSignatures": [
+            "SEC_FW_CONFIG_SPRING_PROPERTIES"
+          ],
+          "fingerprint": "87e8e82914d82e1a9023a576cf00cd7ea873d81d1098c0b35b92c88d29d9b126",
+          "dynamicFingerprint": "66707703d76c4c7798c068b9620d44327b9816804dceae1fa75aeb3bcedab652"
+        }
+      ]
+    },
+    "fw-config-appsettings.vulnerable.json": {
+      "ruleId": "framework-config-rules",
+      "source": "src/lib/rules/fixtures/fw-config-appsettings.vulnerable.json",
+      "virtualPath": "fw-config-appsettings.vulnerable.json",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_FW_CONFIG_APPSETTINGS"
+          ],
+          "fingerprint": "5aef90e5df3cacd8842dfc4c7dee1fae4242abe1ad49fa012b1fbb116db2b3db",
+          "dynamicFingerprint": "d0d6a5c22aea1a2f29da84e379aa34eb470911937d2ab64cb4381f0739c29867"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_FW_CONFIG_APPSETTINGS"
+          ],
+          "fingerprint": "44215f36d6866eb2a6480abb472210aa0d3c85e855cd65c40aca0ac327fe7486",
+          "dynamicFingerprint": "f43cb4c18a816926cbe5a527a993e752ee0d36cd35a4078ed2f6889b4fa683f6"
+        }
+      ]
+    },
+    "fw-config-web.vulnerable.config": {
+      "ruleId": "framework-config-rules",
+      "source": "src/lib/rules/fixtures/fw-config-web.vulnerable.config",
+      "virtualPath": "fw-config-web.vulnerable.config",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_FW_CONFIG_WEB_CONFIG"
+          ],
+          "fingerprint": "c13e947d0b2fa96470d62f994758108c9c22c64c3555f63cc2567a762d185274",
+          "dynamicFingerprint": "73d7994c5aa4ee98ad3760949bd43fe10d601363cf688bb011117bced44a3fab"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_FW_CONFIG_WEB_CONFIG"
+          ],
+          "fingerprint": "da409f878a195e33610bed23ae6ca236b2b0d6858e54fc84285450fd92075903",
+          "dynamicFingerprint": "78aaa4a387eeba09c2e73ee0af06e50931ff72f477c9b0045489142737217bfa"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_FW_CONFIG_WEB_CONFIG"
+          ],
+          "fingerprint": "d406458c0f612dc729b4dc5c07052af6b2a642ac5045aec5fe60592da9ffd486",
+          "dynamicFingerprint": "7a79fa413e1d159a0d20dab77f147335b934445f867e224c4ae19f1c8d128d70"
+        }
+      ]
+    },
     "grpc-go.vulnerable.go": {
       "ruleId": "grpc-rules",
       "source": "src/lib/rules/fixtures/grpc-go.vulnerable.go",

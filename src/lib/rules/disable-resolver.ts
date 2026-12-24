@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "frameworkConfig"
   | "socialGaming"
   | "frameworkSecrets"
   | "credentialFiles"
@@ -631,6 +632,18 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  frameworkConfig: {
+    family: "frameworkConfig",
+    canonicalKey: "frameworkConfig",
+    keyAliases: ["frameworkConfig", "frameworkConfigRules"],
+    topLevelFlag: "frameworkConfigRulesEnabled",
+    disableAliases: ["framework-config", "frameworkConfig", "frameworkConfigRules"],
+    ruleIds: [
+      "SEC_FW_CONFIG_WEB_CONFIG",
+      "SEC_FW_CONFIG_APPSETTINGS",
+      "SEC_FW_CONFIG_SPRING_PROPERTIES",
     ],
   },
   socialGaming: {
