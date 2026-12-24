@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "dnsCdn"
   | "brokerSearch"
   | "authCmsSecrets"
   | "cryptoExchanges";
@@ -627,6 +628,20 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  dnsCdn: {
+    family: "dnsCdn",
+    canonicalKey: "dnsCdn",
+    keyAliases: ["dnsCdn", "dnsCdnRules", "dns", "cdn"],
+    topLevelFlag: "dnsCdnRulesEnabled",
+    disableAliases: ["dns-cdn", "dnsCdn", "dnsCdnRules", "dns", "cdn"],
+    ruleIds: [
+      "SEC_DNS_CLOUDFLARE_TOKEN",
+      "SEC_DNS_GODADDY_KEY",
+      "SEC_DNS_NAMECHEAP_KEY",
+      "SEC_CDN_FASTLY_TOKEN",
+      "SEC_CDN_AKAMAI_EDGEGRID",
     ],
   },
   brokerSearch: {

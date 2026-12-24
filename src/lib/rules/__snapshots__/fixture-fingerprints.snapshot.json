@@ -220,6 +220,56 @@
         }
       ]
     },
+    "cdn-akamai-edgerc.vulnerable.edgerc": {
+      "ruleId": "dns-cdn-rules",
+      "source": "src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc",
+      "virtualPath": "cdn-akamai-edgerc.vulnerable.edgerc",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_CDN_AKAMAI_EDGEGRID"
+          ],
+          "fingerprint": "62ca62ebc35c2e4cf9b176e8ebe72340c0651a66e40174b685311ee70052c805",
+          "dynamicFingerprint": "4294b05cc092e78c1f79af980adf35efef2f7e54b60a307f1f5d671d8eb73226"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_CDN_AKAMAI_EDGEGRID"
+          ],
+          "fingerprint": "416cb0b0d8a28ccae7f3cab1df921f6b56f03c9b186aee96f507113959f273cb",
+          "dynamicFingerprint": "dd80b6008158aa559d7b6913175fd39bf8a01b7205ec18837eb7833d08b38bf5"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_CDN_AKAMAI_EDGEGRID"
+          ],
+          "fingerprint": "aa0ebb1ff48624dc6c8cec545c2b59219e33a535ce2c5692cf316659d4c6a3e1",
+          "dynamicFingerprint": "704ae549fbde9e04e0c85355f84d1fc6f6950fc607e4fe3be14252237b7195c9"
+        }
+      ]
+    },
+    "cdn-fastly.vulnerable.env": {
+      "ruleId": "dns-cdn-rules",
+      "source": "src/lib/rules/fixtures/cdn-fastly.vulnerable.env",
+      "virtualPath": "cdn-fastly.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_CDN_FASTLY_TOKEN"
+          ],
+          "fingerprint": "9262714481f298f34582597120e4b5eb4aea3f0b3482fa5279b12656d1cd2ebe",
+          "dynamicFingerprint": "657a9775f674b38d6134805f8f91b7508b8f076cad8e038433776507a84e0e83"
+        }
+      ]
+    },
     "cloud-providers.vulnerable.env": {
       "ruleId": "cloud-provider-rules",
       "source": "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
@@ -938,6 +988,63 @@
           ],
           "fingerprint": "68eeb8816cadabab11aa45a4088f00ebd5264ecd499d4e583fd179bcc572fde7",
           "dynamicFingerprint": "ba5ac17b4667a33715fcba3891364b68405d9aa8bc52bb7b19a56ba58564192b"
+        }
+      ]
+    },
+    "dns-cloudflare.vulnerable.env": {
+      "ruleId": "dns-cdn-rules",
+      "source": "src/lib/rules/fixtures/dns-cloudflare.vulnerable.env",
+      "virtualPath": "dns-cloudflare.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_DNS_CLOUDFLARE_TOKEN"
+          ],
+          "fingerprint": "d63a7ea9e3c01aabc4f2a19a076f46ae332ec7a8b565f7fbf8e69174b1b427b2",
+          "dynamicFingerprint": "342ba721a1c32898d9f812830a1498fe78ece540b64167b002ed163360f35928"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_DNS_CLOUDFLARE_TOKEN"
+          ],
+          "fingerprint": "e1ad04b600ff582b8205b31d1dca6e5df016a1b3eb99691bf3906f65dbe80235",
+          "dynamicFingerprint": "198288d36b7fa8c0ca8978ea6d34851e7652f707afe7e231daf3a862d564695a"
+        }
+      ]
+    },
+    "dns-godaddy.vulnerable.ts": {
+      "ruleId": "dns-cdn-rules",
+      "source": "src/lib/rules/fixtures/dns-godaddy.vulnerable.ts",
+      "virtualPath": "dns-godaddy.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_DNS_GODADDY_KEY"
+          ],
+          "fingerprint": "4ccfadbbd6e67b609e2ce54cc829236771bd27a20b2cc5a083a2322728d11768",
+          "dynamicFingerprint": "d548752a9610cf8f300cf5f6233400535c13ead3aa93268fe3aed7c0bb4d570b"
+        }
+      ]
+    },
+    "dns-namecheap.vulnerable.env": {
+      "ruleId": "dns-cdn-rules",
+      "source": "src/lib/rules/fixtures/dns-namecheap.vulnerable.env",
+      "virtualPath": "dns-namecheap.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_DNS_NAMECHEAP_KEY"
+          ],
+          "fingerprint": "9e864f172923270011a7a31d762bbf6d6a260833cbc6f686e93765f1b20f0b00",
+          "dynamicFingerprint": "dc09db6f99ee127d60bcdb470123f6e8ca0d19687eee9962fe8db6352c529575"
         }
       ]
     },

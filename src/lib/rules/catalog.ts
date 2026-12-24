@@ -35,6 +35,7 @@ import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
 import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
@@ -3155,6 +3156,107 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "python",
     },
   },
+    // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
+  {
+    id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,
+    name: "Exposed Cloudflare API Token or Global Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py, .yaml)"],
+    description:
+      "Detects Cloudflare API Tokens (`CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN`, Bearer) and Global API Keys (`CLOUDFLARE_API_KEY`, `X-Auth-Key`) while skipping non-secret Zone/Account IDs and emails.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-cloudflare.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-cloudflare.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.GODADDY_KEY,
+    name: "Exposed GoDaddy API Key or Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects GoDaddy `sso-key` authorization headers and `GODADDY_API_KEY` / `GODADDY_API_SECRET` credentials while ignoring public Shopper IDs and domain names.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.GODADDY_KEY}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-godaddy.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-godaddy.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.NAMECHEAP_KEY,
+    name: "Exposed Namecheap API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Namecheap API keys (`NAMECHEAP_API_KEY`, `&ApiKey=...`) with Namecheap context while skipping `NAMECHEAP_API_USER` and `ClientIp` fields.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.NAMECHEAP_KEY}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-namecheap.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dns-namecheap.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.FASTLY_TOKEN,
+    name: "Exposed Fastly API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Fastly API tokens (`FASTLY_API_TOKEN`, `Fastly-Key` header) while ignoring public `FASTLY_SERVICE_ID` and domains.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.FASTLY_TOKEN}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-fastly.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-fastly.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: DNS_CDN_RULE_IDS.AKAMAI_EDGEGRID,
+    name: "Exposed Akamai EdgeGrid Credentials",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: [".edgerc", "All Languages & Env/Config Files (.env, .ts, .py)"],
+    description:
+      "Detects Akamai EdgeGrid `client_secret`, `access_token`, and `client_token` (`akab-...`) in `.edgerc` files and code while skipping EdgeGrid `host` endpoints.",
+    disableKey: `disabledRules: ["${DNS_CDN_RULE_IDS.AKAMAI_EDGEGRID}"]`,
+    familyFlag: "dnsCdnRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc",
+      language: "ini",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/cdn-akamai-edgerc.safe.edgerc",
+      language: "ini",
+    },
+  },
   // ── Message Broker & Search Engine Credential Rules (#3070) ────────────────
   {
     id: BROKER_SEARCH_RULE_IDS.AMQP_CREDENTIALS,
@@ -3238,7 +3340,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "dotenv",
     },
   },
-    {
+  {
     id: BROKER_SEARCH_RULE_IDS.MEILISEARCH_KEY,
     name: "Exposed Meilisearch Master/Admin or Search Key",
     category: "Cryptography & Secrets",

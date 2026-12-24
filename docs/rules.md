@@ -189,6 +189,11 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_DNS_CLOUDFLARE_TOKEN`](#secdnscloudflaretoken)                                 | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py, .yaml)                                                                                                                  | `disabledRules: ["SEC_DNS_CLOUDFLARE_TOKEN"]` (or `dnsCdnRulesEnabled: false`)                      |
+| [`SEC_DNS_GODADDY_KEY`](#secdnsgodaddykey)                                           | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_DNS_GODADDY_KEY"]` (or `dnsCdnRulesEnabled: false`)                           |
+| [`SEC_DNS_NAMECHEAP_KEY`](#secdnsnamecheapkey)                                       | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_DNS_NAMECHEAP_KEY"]` (or `dnsCdnRulesEnabled: false`)                         |
+| [`SEC_CDN_FASTLY_TOKEN`](#seccdnfastlytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CDN_FASTLY_TOKEN"]` (or `dnsCdnRulesEnabled: false`)                          |
+| [`SEC_CDN_AKAMAI_EDGEGRID`](#seccdnakamaiedgegrid)                                   | CWE-798  | HIGH     | .edgerc, All Languages & Env/Config Files (.env, .ts, .py)                                                                                                                     | `disabledRules: ["SEC_CDN_AKAMAI_EDGEGRID"]` (or `dnsCdnRulesEnabled: false`)                       |
 | [`SEC_BROKER_AMQP_CREDENTIALS`](#secbrokeramqpcredentials)                           | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .py, .ts, .js, .yaml)                                                                                                                  | `disabledRules: ["SEC_BROKER_AMQP_CREDENTIALS"]` (or `brokerSearchRulesEnabled: false`)             |
 | [`SEC_BROKER_NATS_CREDENTIALS`](#secbrokernatscredentials)                           | CWE-798  | HIGH     | NATS (.creds), All Languages & Env/Config Files                                                                                                                                | `disabledRules: ["SEC_BROKER_NATS_CREDENTIALS"]` (or `brokerSearchRulesEnabled: false`)             |
 | [`SEC_SEARCH_MEILISEARCH_KEY`](#secsearchmeilisearchkey)                             | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SEARCH_MEILISEARCH_KEY"]` (or `brokerSearchRulesEnabled: false`)              |
@@ -4712,6 +4717,39 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
 </VirtualHost>
 ```
 
+### SEC_DNS_CLOUDFLARE_TOKEN
+
+**Exposed Cloudflare API Token or Global Key**
+
+Detects Cloudflare API Tokens (`CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN`, Bearer) and Global API Keys (`CLOUDFLARE_API_KEY`, `X-Auth-Key`) while skipping non-secret Zone/Account IDs and emails.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py, .yaml)
+- **Disable:** `disabledRules: ["SEC_DNS_CLOUDFLARE_TOKEN"]` (family flag: `dnsCdnRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dns-cloudflare.vulnerable.env`](../src/lib/rules/fixtures/dns-cloudflare.vulnerable.env)):
+
+```dotenv
+CLOUDFLARE_API_TOKEN=cf_tok_9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3q
+CLOUDFLARE_API_KEY=9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dns-cloudflare.safe.env`](../src/lib/rules/fixtures/dns-cloudflare.safe.env)):
+
+```dotenv
+CLOUDFLARE_ZONE_ID=023e105f4ecef8ad9ca31a8372d0c353
+CLOUDFLARE_ACCOUNT_ID=f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6
+CLOUDFLARE_EMAIL=ops@example.com
+CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN}
+CLOUDFLARE_API_KEY=YOUR_CLOUDFLARE_GLOBAL_KEY
+```
+
+### SEC_DNS_GODADDY_KEY
+
+**Exposed GoDaddy API Key or Secret**
+
+Detects GoDaddy `sso-key` authorization headers and `GODADDY_API_KEY` / `GODADDY_API_SECRET` credentials while ignoring public Shopper IDs and domain names.
 ### SEC_BROKER_AMQP_CREDENTIALS
 
 **AMQP / AMQPS URL With Embedded Password**
@@ -4853,6 +4891,61 @@ Detects hardcoded AWS Cognito confidential App Client Secrets (`COGNITO_CLIENT_S
 - **CWE:** `CWE-798`
 - **Severity:** `HIGH`
 - **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_DNS_GODADDY_KEY"]` (family flag: `dnsCdnRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dns-godaddy.vulnerable.ts`](../src/lib/rules/fixtures/dns-godaddy.vulnerable.ts)):
+
+```typescript
+export const godaddyHeaders = {
+  Authorization: "sso-key gd9Q7wR5tY3uI1oP8aS6dF4g:gdSec3eR8tY6uI4oP2aS9dF7gH5jK",
+  Accept: "application/json",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dns-godaddy.safe.ts`](../src/lib/rules/fixtures/dns-godaddy.safe.ts)):
+
+```typescript
+export const godaddyConfig = {
+  endpoint: "https://api.godaddy.com/v1/domains",
+  shopperId: "1234567890",
+  apiKey: process.env.GODADDY_API_KEY ?? "YOUR_GODADDY_API_KEY",
+  apiSecret: process.env.GODADDY_API_SECRET ?? "placeholder_godaddy_secret",
+};
+```
+
+### SEC_DNS_NAMECHEAP_KEY
+
+**Exposed Namecheap API Key**
+
+Detects Namecheap API keys (`NAMECHEAP_API_KEY`, `&ApiKey=...`) with Namecheap context while skipping `NAMECHEAP_API_USER` and `ClientIp` fields.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_DNS_NAMECHEAP_KEY"]` (family flag: `dnsCdnRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dns-namecheap.vulnerable.env`](../src/lib/rules/fixtures/dns-namecheap.vulnerable.env)):
+
+```dotenv
+NAMECHEAP_API_USER=dnsadmin
+NAMECHEAP_API_KEY=4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f
+NAMECHEAP_CLIENT_IP=203.0.113.10
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dns-namecheap.safe.env`](../src/lib/rules/fixtures/dns-namecheap.safe.env)):
+
+```dotenv
+NAMECHEAP_API_USER=dnsadmin
+NAMECHEAP_CLIENT_IP=203.0.113.10
+NAMECHEAP_API_KEY=${NAMECHEAP_API_KEY}
+NAMECHEAP_SANDBOX_KEY=your_namecheap_sandbox_key_placeholder
+```
+
+### SEC_CDN_FASTLY_TOKEN
+
+**Exposed Fastly API Token**
+
+Detects Fastly API tokens (`FASTLY_API_TOKEN`, `Fastly-Key` header) while ignoring public `FASTLY_SERVICE_ID` and domains.
 - **Disable:** `disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]` (family flag: `authCmsSecretRulesEnabled: false`)
 
 **Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts)):
@@ -5030,6 +5123,52 @@ Detects Strapi API and admin tokens (`STRAPI_API_TOKEN`, `STRAPI_ADMIN_TOKEN`) w
 - **CWE:** `CWE-798`
 - **Severity:** `HIGH`
 - **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_CDN_FASTLY_TOKEN"]` (family flag: `dnsCdnRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cdn-fastly.vulnerable.env`](../src/lib/rules/fixtures/cdn-fastly.vulnerable.env)):
+
+```dotenv
+FASTLY_API_TOKEN=fSt9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC
+FASTLY_SERVICE_ID=5v2K3m9P1q7R8t2W
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cdn-fastly.safe.env`](../src/lib/rules/fixtures/cdn-fastly.safe.env)):
+
+```dotenv
+FASTLY_SERVICE_ID=5v2K3m9P1q7R8t2W4y6Z8a0C2e
+FASTLY_API_TOKEN=${FASTLY_API_TOKEN}
+FASTLY_DOMAIN=cdn.example.com
+```
+
+### SEC_CDN_AKAMAI_EDGEGRID
+
+**Exposed Akamai EdgeGrid Credentials**
+
+Detects Akamai EdgeGrid `client_secret`, `access_token`, and `client_token` (`akab-...`) in `.edgerc` files and code while skipping EdgeGrid `host` endpoints.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** .edgerc, All Languages & Env/Config Files (.env, .ts, .py)
+- **Disable:** `disabledRules: ["SEC_CDN_AKAMAI_EDGEGRID"]` (family flag: `dnsCdnRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc`](../src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc)):
+
+```ini
+[default]
+host = akab-h2v3k4m5n6p7q8r9-1a2b3c4d5e6f7g8h.luna.akamaiapis.net
+client_token = akab-9Q7wR5tY3uI1oP8a-S6dF4gH2jK0lZ9xC
+client_secret = Qk9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1e=
+access_token = akab-7P5kM3qW1eR8tY6u-I4oA2sD9fG1hJ3kL
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cdn-akamai-edgerc.safe.edgerc`](../src/lib/rules/fixtures/cdn-akamai-edgerc.safe.edgerc)):
+
+```ini
+[default]
+host = akab-h2v3k4m5n6p7q8r9-1a2b3c4d5e6f7g8h.luna.akamaiapis.net
+client_token = YOUR_AKAMAI_CLIENT_TOKEN
+client_secret = placeholder_akamai_client_secret
+access_token = ${AKAMAI_ACCESS_TOKEN}
 - **Disable:** `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
 
 **Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env`](../src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env)):

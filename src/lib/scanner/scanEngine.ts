@@ -99,6 +99,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runDnsCdnRules } from "@/lib/rules/dns-cdn-rules";
 import { runBrokerSearchRules } from "@/lib/rules/broker-search-rules";
 import { runAuthCmsSecretRules } from "@/lib/rules/auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "@/lib/rules/crypto-exchange-rules";
@@ -143,6 +144,7 @@ import {
   resolveCloudProviderRuleOptions,
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
+  resolveDnsCdnRuleOptions,
   resolveBrokerSearchRuleOptions,
   resolveAuthCmsSecretRuleOptions,
   resolveCryptoExchangeRuleOptions,
@@ -1533,6 +1535,18 @@ export async function processScanJob(
   );
   mergeGuardedFindings(paymentGatewayFindings);
 
+  // Ensure deterministic DNS & CDN token rules run (#3069)
+  const dnsCdnOptions = resolveDnsCdnRuleOptions(repositoryGateConfig);
+  const dnsCdnFindings = await runGuardedRule("dns-cdn-rules", () =>
+    runDnsCdnRules(safeRuleFiles, {
+      repositoryId,
+      enabled: dnsCdnOptions.enabled,
+      disabledRules: dnsCdnOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(dnsCdnFindings);
+  
   // Ensure deterministic message broker & search engine credential rules run (#3070)
   const brokerSearchOptions = resolveBrokerSearchRuleOptions(repositoryGateConfig);
   const brokerSearchFindings = await runGuardedRule("broker-search-rules", () =>
