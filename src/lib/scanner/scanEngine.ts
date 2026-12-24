@@ -108,6 +108,7 @@ import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
+import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import {
@@ -154,6 +155,7 @@ import {
   resolveIdeConfigRuleOptions,
   resolveLogFileRuleOptions,
   resolveLegacyCredentialRuleOptions,
+  resolveHistoryFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
   resolveActivePresetIds,
@@ -1817,6 +1819,16 @@ export async function processScanJob(
     customPlaceholders,
   });
   mergeDeterministicFindings(legacyCredFindings);
+  
+  // Ensure deterministic committed shell/editor history file checks are present (#3076)
+  const historyFileOptions = resolveHistoryFileRuleOptions(repositoryGateConfig);
+  const historyFindings = inspectHistoryFiles(fileChanges, {
+    repositoryId,
+    enabled: historyFileOptions.enabled,
+    disabledRules: historyFileOptions.disabledRules,
+    customPlaceholders,
+  });
+  mergeDeterministicFindings(historyFindings);
 
   // Ensure deterministic Postman & HAR credential rules are present (#2836)
   const apiArtifactOptions = resolveApiCollectionHarRuleOptions(repositoryGateConfig);

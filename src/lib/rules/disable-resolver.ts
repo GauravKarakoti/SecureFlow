@@ -54,6 +54,7 @@ export type RuleFamilyKey =
   | "ideConfig"
   | "logFiles"
   | "legacyCredentials"
+  | "historyFiles"
   | "webserver"
   | "grpc";
 
@@ -515,6 +516,21 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_LEGACY_RSYNC_PASSWORD",
       "SEC_LEGACY_CURL_CREDENTIALS",
     ],
+  },
+  historyFiles: {
+    family: "historyFiles",
+    canonicalKey: "historyFiles",
+    keyAliases: ["historyFiles", "historyFile", "shellHistory", "historyFileRules"],
+    topLevelFlag: "historyFileRulesEnabled",
+    disableAliases: [
+      "historyFiles",
+      "history-files",
+      "historyFile",
+      "history-file",
+      "shellHistory",
+      "historyFileRules",
+    ],
+    ruleIds: ["SEC_HISTORY_FILE_COMMITTED", "SEC_HISTORY_FILE_SECRET"],
   },
   webserver: {
     family: "webserver",

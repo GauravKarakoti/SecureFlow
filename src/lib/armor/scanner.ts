@@ -56,6 +56,7 @@ import { inspectSourceMaps } from "@/lib/rules/sourcemap-rules";
 import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { inspectLegacyCredentials } from "@/lib/rules/legacy-credential-rules";
+import { inspectHistoryFiles } from "@/lib/rules/history-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { logger } from "@/lib/logger";
@@ -943,6 +944,11 @@ export class ArmorIQScanner {
               repositoryId,
               customPlaceholders: combinedPlaceholders,
             }),
+        },
+        {
+          ruleName: "history-file-rules",
+          run: () =>
+            inspectHistoryFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders }),
         },
         {
           ruleName: "webserver-rules",
@@ -1856,6 +1862,12 @@ export {
   runLegacyCredentialRules,
   LEGACY_CREDENTIAL_RULE_IDS,
 } from "@/lib/rules/legacy-credential-rules";
+export {
+  inspectHistoryFiles,
+  runHistoryFileSecurityRules,
+  isShellHistoryFile,
+  HISTORY_FILE_RULE_IDS,
+} from "@/lib/rules/history-file-rules";
 export {
   inspectIdeConfigs,
   runIdeConfigSecurityRules,

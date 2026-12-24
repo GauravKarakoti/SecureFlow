@@ -30,6 +30,7 @@ import { SOURCEMAP_RULE_IDS } from "./sourcemap-rules";
 import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
+import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
 
@@ -2659,6 +2660,51 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       fixturePath: "src/lib/rules/legacy-credential-rules.test.ts",
       language: "bash",
       inlineCode: 'curl -sSf -u "$API_USER:$API_TOKEN" https://artifacts.example.com/build.tar.gz',
+    },
+  },
+  // ── Committed Shell & Editor History Files (#3076) ──────────────────────────
+  {
+    id: HISTORY_FILE_RULE_IDS.HISTORY_FILE_COMMITTED,
+    name: "Committed Shell or Editor History File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-532",
+    severity: "HIGH",
+    languages: ["Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    description:
+      "Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even when no credential match is present, and recommends adding them to `.gitignore`.",
+    disableKey: `disabledRules: ["${HISTORY_FILE_RULE_IDS.HISTORY_FILE_COMMITTED}"]`,
+    familyFlag: "historyFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "# .bash_history\nls -la\ngit status",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "# .gitignore\n.bash_history\n.zsh_history\n.python_history\n.viminfo",
+    },
+  },
+  {
+    id: HISTORY_FILE_RULE_IDS.HISTORY_FILE_SECRET,
+    name: "Credential or Token Exposed in Committed History File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    description:
+      "Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` lines with secret and CLI credential detectors, reporting masked matches by exact line number with `.gitignore` remediation.",
+    disableKey: `disabledRules: ["${HISTORY_FILE_RULE_IDS.HISTORY_FILE_SECRET}"]`,
+    familyFlag: "historyFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "export GITHUB_TOKEN=ghp_exampletoken1234567890abcdef1234",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/history-file-rules.test.ts",
+      language: "text",
+      inlineCode: "export GITHUB_TOKEN=$GITHUB_TOKEN",
     },
   },
   // ── Nginx & Apache Web Server Config Rules (#2999) ──────────────────────────

@@ -35,6 +35,7 @@ import { runSourceMapSecurityRules } from "./sourcemap-rules";
 import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
 import { runLegacyCredentialRules } from "./legacy-credential-rules";
+import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 
@@ -207,6 +208,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "legacy-credential-rules",
       filenames: ["deploy.sh", "mailer.py", "sync.ts"],
       run: (files) => runLegacyCredentialRules(files),
+    },
+    {
+      name: "history-file-rules",
+      filenames: [".bash_history", ".zsh_history", ".python_history", ".viminfo"],
+      run: (files) => runHistoryFileSecurityRules(files),
     },
     {
       name: "webserver-rules",

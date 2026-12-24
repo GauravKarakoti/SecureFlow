@@ -170,6 +170,8 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_LEGACY_FTP_URL_CREDENTIALS`](#seclegacyftpurlcredentials)                      | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript, Config                                                                                                                                   | `disabledRules: ["SEC_LEGACY_FTP_URL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)      |
 | [`SEC_LEGACY_RSYNC_PASSWORD`](#seclegacyrsyncpassword)                               | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript, Config                                                                                                                                   | `disabledRules: ["SEC_LEGACY_RSYNC_PASSWORD"]` (or `legacyCredentialRulesEnabled: false`)           |
 | [`SEC_LEGACY_CURL_CREDENTIALS`](#seclegacycurlcredentials)                           | CWE-798  | HIGH     | Shell, Python, JavaScript/TypeScript                                                                                                                                           | `disabledRules: ["SEC_LEGACY_CURL_CREDENTIALS"]` (or `legacyCredentialRulesEnabled: false`)         |
+| [`SEC_HISTORY_FILE_COMMITTED`](#sechistoryfilecommitted)                             | CWE-532  | HIGH     | Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)                                                                                                | `disabledRules: ["SEC_HISTORY_FILE_COMMITTED"]` (or `historyFileRulesEnabled: false`)               |
+| [`SEC_HISTORY_FILE_SECRET`](#sechistoryfilesecret)                                   | CWE-798  | HIGH     | Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)                                                                                                | `disabledRules: ["SEC_HISTORY_FILE_SECRET"]` (or `historyFileRulesEnabled: false`)                  |
 | [`SEC_WEBSERVER_DIR_LISTING`](#secwebserverdirlisting)                               | CWE-548  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_DIR_LISTING"]` (or `webserverRulesEnabled: false`)                  |
 | [`SEC_WEBSERVER_VERSION_DISCLOSURE`](#secwebserverversiondisclosure)                 | CWE-200  | MEDIUM   | Nginx, Apache (.conf, .htaccess)                                                                                                                                               | `disabledRules: ["SEC_WEBSERVER_VERSION_DISCLOSURE"]` (or `webserverRulesEnabled: false`)           |
 | [`SEC_WEBSERVER_OUTDATED_TLS`](#secwebserveroutdatedtls)                             | CWE-326  | HIGH     | Nginx, Apache (.conf)                                                                                                                                                          | `disabledRules: ["SEC_WEBSERVER_OUTDATED_TLS"]` (or `webserverRulesEnabled: false`)                 |
@@ -4322,6 +4324,58 @@ curl -sSf -u deploy:CurlApiSecret66! https://artifacts.example.com/build.tar.gz
 
 ```bash
 curl -sSf -u "$API_USER:$API_TOKEN" https://artifacts.example.com/build.tar.gz
+```
+
+### SEC_HISTORY_FILE_COMMITTED
+
+**Committed Shell or Editor History File**
+
+Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even when no credential match is present, and recommends adding them to `.gitignore`.
+
+- **CWE:** `CWE-532`
+- **Severity:** `HIGH`
+- **Languages:** Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)
+- **Disable:** `disabledRules: ["SEC_HISTORY_FILE_COMMITTED"]` (family flag: `historyFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+# .bash_history
+ls -la
+git status
+```
+
+**Safe example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+# .gitignore
+.bash_history
+.zsh_history
+.python_history
+.viminfo
+```
+
+### SEC_HISTORY_FILE_SECRET
+
+**Credential or Token Exposed in Committed History File**
+
+Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` lines with secret and CLI credential detectors, reporting masked matches by exact line number with `.gitignore` remediation.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Shell & Editor History (.bash_history, .zsh_history, .python_history, .viminfo)
+- **Disable:** `disabledRules: ["SEC_HISTORY_FILE_SECRET"]` (family flag: `historyFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+export GITHUB_TOKEN=ghp_exampletoken1234567890abcdef1234
+```
+
+**Safe example** ([`src/lib/rules/history-file-rules.test.ts`](../src/lib/rules/history-file-rules.test.ts)):
+
+```text
+export GITHUB_TOKEN=$GITHUB_TOKEN
 ```
 
 ### SEC_WEBSERVER_OUTDATED_TLS
