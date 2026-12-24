@@ -33,6 +33,7 @@ import { runMonitoringAdminKeyRules } from "./monitoring-key-rules";
 import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runPasswordManagerExportRules } from "./password-manager-rules";
 
 export const FINGERPRINT_FIXTURE_REPO_ID = "fingerprint-stability-fixture";
 export const FIXTURES_DIR = path.resolve(process.cwd(), "src/lib/rules/fixtures");
@@ -374,6 +375,17 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: ".env.production",
       content,
       run: (files) => runCloudProviderRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("password-manager-")) {
+    return {
+      id: filename,
+      ruleId: "password-manager-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runPasswordManagerExportRules(files, { repositoryId: repoId }),
     };
   }
 

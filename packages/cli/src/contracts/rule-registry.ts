@@ -2381,6 +2381,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
   },
+  // ── Password Manager Export Rules (`src/lib/rules/password-manager-rules.ts`) ─
+  {
+    id: "SEC_KEEPASS_DATABASE_EXPORT",
+    name: "Committed KeePass Database or XML Vault Export",
+    family: "passwordManagers",
+    cwe: "CWE-312",
+    defaultSeverity: "CRITICAL",
+    languages: ["kdbx", "kdb", "xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_KEEPASS_DATABASE_EXPORT"]',
+      "rules.passwordManagers: false",
+      "passwordManagerRulesEnabled: false",
+    ],
+    description:
+      "Detects KeePass .kdbx/.kdb databases by magic bytes and non-empty XML exports regardless of filename, requiring rotation of every stored credential.",
+  },
+  {
+    id: "SEC_BITWARDEN_VAULT_EXPORT",
+    name: "Committed Bitwarden JSON or CSV Vault Export",
+    family: "passwordManagers",
+    cwe: "CWE-312",
+    defaultSeverity: "CRITICAL",
+    languages: ["json", "csv"],
+    disableKeys: [
+      'disabledRules: ["SEC_BITWARDEN_VAULT_EXPORT"]',
+      "rules.passwordManagers: false",
+      "passwordManagerRulesEnabled: false",
+    ],
+    description:
+      "Detects encrypted or unencrypted Bitwarden JSON and CSV vault exports by content structure regardless of filename, ignoring empty exports and allowlisted sample files.",
+  },
+  {
+    id: "SEC_ONEPASSWORD_VAULT_EXPORT",
+    name: "Committed 1Password 1PUX or CSV Vault Export",
+    family: "passwordManagers",
+    cwe: "CWE-312",
+    defaultSeverity: "CRITICAL",
+    languages: ["1pux", "json", "csv"],
+    disableKeys: [
+      'disabledRules: ["SEC_ONEPASSWORD_VAULT_EXPORT"]',
+      "rules.passwordManagers: false",
+      "passwordManagerRulesEnabled: false",
+    ],
+    description:
+      "Detects 1Password .1pux archives, export.data JSON, and CSV exports by content structure regardless of filename, ignoring empty exports and allowlisted sample files.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

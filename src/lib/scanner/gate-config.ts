@@ -455,6 +455,10 @@ export interface GateConfig {
   logFileRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
   webserverRulesEnabled?: boolean;
+  /** Toggle deterministic password manager export rules (#3062). Default true. */
+  passwordManagerRulesEnabled?: boolean;
+  /** Allowlisted sample/template paths for password manager exports (#3062). */
+  passwordManagerAllowlist?: string[];
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
   ruleConfigWarnings?: RuleConfigWarning[];
   /** Toggle deterministic Jupyter Notebook (.ipynb) secret rules (#2833). Default true. */
@@ -757,6 +761,14 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  passwordManagers?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowlist?: string[];
+      };
   grpc?:
     | boolean
     | {
@@ -991,6 +1003,14 @@ export interface SecureFlowConfig {
         enabled?: boolean;
         disabled?: string[];
         disabledRules?: string[];
+      };
+  passwordManagers?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        allowlist?: string[];
       };
   grpc?:
     | boolean
@@ -1935,6 +1955,22 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
   const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
+  const passwordManagerRulesEnabled = ruleDisable.familyEnabled.passwordManagers;
+  let passwordManagerAllowlist: string[] | undefined = undefined;
+  const rawPasswordManagers = ruleDisable.rawFamilyValues.passwordManagers;
+  if (
+    rawPasswordManagers &&
+    typeof rawPasswordManagers === "object" &&
+    !Array.isArray(rawPasswordManagers)
+  ) {
+    const pmObj = rawPasswordManagers as Record<string, unknown>;
+    if (Array.isArray(pmObj.allowlist)) {
+      passwordManagerAllowlist = pmObj.allowlist
+        .filter((v): v is string => typeof v === "string")
+        .map((v) => v.trim())
+        .filter(Boolean);
+    }
+  }
   const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
   let jwtMaxExpirySeconds: number | undefined = undefined;
@@ -2581,6 +2617,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
     ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
+    ...(passwordManagerRulesEnabled !== undefined ? { passwordManagerRulesEnabled } : {}),
+    ...(passwordManagerAllowlist && passwordManagerAllowlist.length > 0
+      ? { passwordManagerAllowlist }
+      : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
     ...(apiCollectionHarRulesEnabled !== undefined ? { apiCollectionHarRulesEnabled } : {}),
@@ -3085,7 +3125,10 @@ export function resolveIdeConfigRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "ideConfig");
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "ideConfig",
+  );
 }
 
 /**
@@ -3109,6 +3152,24 @@ export function resolveWebServerRuleOptions(config?: GateConfig | null): {
     config as Record<string, unknown> | null | undefined,
     "webserver",
   );
+}
+
+/**
+ * Resolves options and sample allowlist for deterministic password manager export rules (#3062).
+ */
+export function resolvePasswordManagerRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  allowlist: string[];
+} {
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "passwordManagers",
+  );
+  return {
+    ...base,
+    allowlist: config?.passwordManagerAllowlist ?? [],
+  };
 }
 
 /**

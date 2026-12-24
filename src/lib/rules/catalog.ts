@@ -31,6 +31,7 @@ import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { PASSWORD_MANAGER_RULE_IDS } from "./password-manager-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -567,7 +568,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
     },
   },
-    {
+  {
     id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
     name: "Atlassian API Token",
     category: "Cryptography & Secrets",
@@ -2182,7 +2183,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    {
+  {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -2742,6 +2743,69 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
       language: "python",
+    },
+  },
+  // ── Password Manager Export Rules (#3062) ───────────────────────────────────
+  {
+    id: PASSWORD_MANAGER_RULE_IDS.KEEPASS_EXPORT,
+    name: "Committed KeePass Database or XML Vault Export",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "CRITICAL",
+    languages: ["KeePass (*.kdbx, *.kdb, XML)"],
+    description:
+      "Detects KeePass `.kdbx` and `.kdb` databases by binary signature (`03 D9 A2 9A`) and non-empty `<KeePassFile>` XML exports regardless of file extension, flagging at CRITICAL severity with full-vault credential rotation guidance.",
+    disableKey: `disabledRules: ["${PASSWORD_MANAGER_RULE_IDS.KEEPASS_EXPORT}"]`,
+    familyFlag: "passwordManagerRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager-keepass.vulnerable.kdbx",
+      language: "text",
+      inlineCode:
+        "<KeePassFile>\n  <Meta><Generator>KeePass</Generator></Meta>\n  <Root><Group><Entry><String><Key>Password</Key><Value>...</Value></String></Entry></Group></Root>\n</KeePassFile>",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: PASSWORD_MANAGER_RULE_IDS.BITWARDEN_EXPORT,
+    name: "Committed Bitwarden JSON or CSV Vault Export",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "CRITICAL",
+    languages: ["Bitwarden (*.json, *.csv)"],
+    description:
+      "Detects encrypted and unencrypted Bitwarden JSON and CSV vault exports by schema structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.",
+    disableKey: `disabledRules: ["${PASSWORD_MANAGER_RULE_IDS.BITWARDEN_EXPORT}"]`,
+    familyFlag: "passwordManagerRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager-bitwarden.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: PASSWORD_MANAGER_RULE_IDS.ONEPASSWORD_EXPORT,
+    name: "Committed 1Password 1PUX or CSV Vault Export",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-312",
+    severity: "CRITICAL",
+    languages: ["1Password (*.1pux, *.csv)"],
+    description:
+      "Detects 1Password `.1pux` containers (`export.data` / `export.attributes`), unpacked `export.data` JSON, and 1Password CSV exports by structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.",
+    disableKey: `disabledRules: ["${PASSWORD_MANAGER_RULE_IDS.ONEPASSWORD_EXPORT}"]`,
+    familyFlag: "passwordManagerRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager-1password.vulnerable.csv",
+      language: "csv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/password-manager.safe.json",
+      language: "json",
     },
   },
 ];

@@ -15,6 +15,7 @@ import { IAC_RULE_IDS } from "@/lib/rules/iac-rules";
 import { JWT_RULE_IDS } from "@/lib/rules/jwt-rules";
 import { LICENSE_RULE_IDS } from "@/lib/rules/license-rules";
 import { OBFUSCATION_RULE_IDS } from "@/lib/rules/obfuscation-rules";
+import { PASSWORD_MANAGER_RULE_IDS } from "@/lib/rules/password-manager-rules";
 import { OPEN_REDIRECT_RULE_IDS } from "@/lib/rules/open-redirect-rules";
 import { OUTBOUND_RULE_IDS } from "@/lib/rules/outbound-rules";
 import { PATH_TRAVERSAL_RULE_IDS } from "@/lib/rules/path-traversal-rules";
@@ -51,6 +52,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
       ...Object.values(JWT_RULE_IDS),
       ...Object.values(LICENSE_RULE_IDS),
       ...Object.values(OBFUSCATION_RULE_IDS),
+      ...Object.values(PASSWORD_MANAGER_RULE_IDS),
       ...Object.values(OPEN_REDIRECT_RULE_IDS),
       ...Object.values(OUTBOUND_RULE_IDS),
       ...Object.values(PATH_TRAVERSAL_RULE_IDS),

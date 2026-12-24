@@ -37,6 +37,9 @@ Follow all steps before merging an intentional fingerprint change:
 
 ## Migration History
 
-| Version | Dynamic Version | Date       | Migration Note                                                                                                                      | Dismissal Impact                 |
-| ------- | --------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `1.0.0` | `1.0.0`         | 2026-12-18 | Initial baseline fingerprint snapshot covering all `.vulnerable.*` rule fixtures and offline deterministic rule families (`#2917`). | Baseline; no migration required. |
+| Version | Dynamic Version | Date       | Migration Note                                                                                                                                                                               | Dismissal Impact                                |
+| ------- | --------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `1.0.0` | `1.0.0`         | 2026-12-18 | Initial baseline fingerprint snapshot covering all `.vulnerable.*` rule fixtures and offline deterministic rule families (`#2917`).                                                          | Baseline; no migration required.                |
+| `1.0.2` | `1.0.0`         | 2026-12-24 | Added fixture fingerprint snapshots for `password-manager-keepass.vulnerable.kdbx`, `password-manager-bitwarden.vulnerable.json`, and `password-manager-1password.vulnerable.csv` (`#3062`). | Additive only; existing fingerprints unchanged. |
+
+- **1.0.2** (2026-12-24): Initial baseline fingerprint snapshot (#2917). — Missing stored fingerprint for fixture "password-manager-1password.vulnerable.csv" (rule "password-manager-rules"). Every rule fixture must have a stored fingerprint.; Missing stored fingerprint for fixture "password-manager-bitwarden.vulnerable.json" (rule "password-manager-rules"). Every rule fixture must have a stored fingerprint.; Missing stored fingerprint for fixture "password-manager-keepass.vulnerable.kdbx" (rule "password-manager-rules"). Every rule fixture must have a stored fingerprint.

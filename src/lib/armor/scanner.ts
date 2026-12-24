@@ -57,6 +57,7 @@ import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
+import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { buildLanguageSecurityHintsSection } from "./language-hints";
@@ -751,7 +752,7 @@ export class ArmorIQScanner {
       addSkippedFile(sm.filename, sm.notice);
       logger.warn(`[Scanner] ${sm.notice}`);
     }
-    
+
     const logInspection = inspectLogFiles(safeFiles, {
       repositoryId,
       customPlaceholders: combinedPlaceholders,
@@ -942,6 +943,10 @@ export class ArmorIQScanner {
         {
           ruleName: "grpc-rules",
           run: () => runGrpcSecurityRules(files, { repositoryId }),
+        },
+        {
+          ruleName: "password-manager-rules",
+          run: () => runPasswordManagerExportRules(files, { repositoryId }),
         },
       ],
       { budgetMs: effectiveRuleTimeoutMs },
@@ -1854,6 +1859,12 @@ export {
   isSourceMapFile,
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
+export {
+  runPasswordManagerExportRules,
+  detectPasswordManagerExport,
+  isAllowlistedPasswordManagerSample,
+  PASSWORD_MANAGER_RULE_IDS,
+} from "@/lib/rules/password-manager-rules";
 export {
   runPresignedUrlSecurityRules,
   PRESIGNED_URL_RULE_IDS,

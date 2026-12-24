@@ -109,6 +109,7 @@ import { inspectIdeConfigs } from "@/lib/rules/ide-config-rules";
 import { inspectLogFiles } from "@/lib/rules/log-file-rules";
 import { runWebServerConfigRules } from "@/lib/rules/webserver-rules";
 import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
+import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -154,6 +155,7 @@ import {
   resolveLogFileRuleOptions,
   resolveWebServerRuleOptions,
   resolveGrpcRuleOptions,
+  resolvePasswordManagerRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1456,7 +1458,7 @@ export async function processScanJob(
       if (!isDeterministic) allFindings[existingIndex] = dcf;
     } else {
       allFindings.push(dcf);
-      }
+    }
   }
 
   // Ensure deterministic business SaaS API token rules run (#2989)
@@ -1486,7 +1488,7 @@ export async function processScanJob(
       allFindings.push(stf);
     }
   }
-  
+
   const mergeGuardedFindings = (incoming: typeof allFindings) => {
     for (const candidate of incoming) {
       const existingIndex = allFindings.findIndex(
@@ -1530,6 +1532,18 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(dataPlatformFindings);
+
+  // Ensure deterministic password manager vault export rules run (#3062)
+  const passwordManagerOptions = resolvePasswordManagerRuleOptions(repositoryGateConfig);
+  const passwordManagerFindings = await runGuardedRule("password-manager-rules", () =>
+    runPasswordManagerExportRules(safeRuleFiles, {
+      repositoryId,
+      enabled: passwordManagerOptions.enabled,
+      disabledRules: passwordManagerOptions.disabledRules,
+      allowlist: passwordManagerOptions.allowlist,
+    }),
+  );
+  mergeGuardedFindings(passwordManagerFindings);
 
   // Ensure deterministic extended cloud provider credential rules run (#2988)
   const cloudProviderOptions = resolveCloudProviderRuleOptions(repositoryGateConfig);
@@ -2024,7 +2038,7 @@ export async function processScanJob(
       );
       if (!isDeterministic) allFindings[existingIndex] = fef;
     } else {
-        allFindings.push(fef);
+      allFindings.push(fef);
     }
   }
 
