@@ -361,7 +361,6 @@ const RULES: readonly MaskRule[] = [
         ? match
         : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
   },
-  {
   // ── Cryptocurrency Exchange API Keys & Secrets (#3072) ───────────────────
   {
     id: "binance-exchange-credential",
