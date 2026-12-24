@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import {
+  classifyFencedIdempotencyOutcome,
   classifyIdempotencyOutcome,
+  type FencedClassificationResult,
   type IdempotencyClassificationResult,
 } from "./replay-classifier";
+import type { LeaseFencedIdempotencyGuard } from "./lease-fenced-guard";
 
 export type IdempotencyState = "IN_PROGRESS" | "COMPLETED" | "FAILED";
 
@@ -141,4 +144,18 @@ export class IdempotencyRequestGuard<T = unknown> {
   }): IdempotencyClassificationResult<T> {
     return classifyIdempotencyOutcome(this.acquire(args));
   }
+}
+
+export function acquireFencedRequest<T = unknown>(
+  guard: LeaseFencedIdempotencyGuard<T>,
+  args: {
+    method: string;
+    path: string;
+    actorId: string;
+    idempotencyKey: string;
+    body: unknown;
+    nowMs?: number;
+  },
+): FencedClassificationResult<T> {
+  return classifyFencedIdempotencyOutcome(guard.acquire(args));
 }

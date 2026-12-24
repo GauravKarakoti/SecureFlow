@@ -12,6 +12,10 @@
  */
 
 import { maskWalletSecretsInText } from "./wallet-secrets";
+import {
+  inspectOutputForCanaryLeak,
+  type CanaryMatchType,
+} from "./canary-tripwire";
 
 /** Kept verbatim: it is asserted on in tests and appears in stored findings. */
 export const REDACTION_PLACEHOLDER = "[REDACTED_BY_THE_PROFESSOR]";
@@ -64,7 +68,7 @@ const RULES: readonly MaskRule[] = [
   {
     id: "db-uri-password",
     pattern:
-      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|ftp|ssh|smtp|clickhouse|cassandra|snowflake):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
+      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|nats(?:s|tls)?|ftp|ssh|smtp|clickhouse|cassandra|snowflake):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
     replace: (_m, prefix, _pwd, at) => `${prefix}${REDACTION_PLACEHOLDER}${at}`,
   },
   {
@@ -269,6 +273,17 @@ const RULES: readonly MaskRule[] = [
         ? match
         : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
   },
+  // ── Broker & Search Engine Credentials (#3070) ───────────────────────────
+  { id: "nats-nkey-seed", pattern: /\bS[UAO][A-Z2-7]{52,60}\b/g },
+  {
+    id: "nats-explicit-secret",
+    pattern:
+      /((?:NATS_(?:TOKEN|AUTH_TOKEN|USER_JWT|NKEY_SEED|SEED|PASSWORD|CREDS_CONTENT)|natsToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{12,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   {
     id: "godaddy-sso-key",
     pattern: /(\bsso-key[ \t]+)[A-Za-z0-9_-]{16,64}:[A-Za-z0-9_-]{16,64}\b/g,
@@ -278,6 +293,36 @@ const RULES: readonly MaskRule[] = [
     id: "godaddy-api-credential",
     pattern:
       /((?:GODADDY_(?:API_KEY|API_SECRET|KEY|SECRET)|godaddy_?api_?(?:key|secret))["']?\s*[:=]\s*["']?)([A-Za-z0-9+/=_-]{16,128})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  // ── Auth Provider & Headless CMS Secrets (#3071) ─────────────────────────
+  {
+    id: "clerk-secret-key",
+    pattern:
+      /((?:CLERK_(?:BACKEND_)?(?:SECRET|API)_KEY|clerkSecretKey|clerk_secret_key)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{16,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim()) || /^pk_(?:live|test)_/i.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "cognito-client-secret",
+    pattern:
+      /((?:AWS_)?COGNITO_(?:APP_)?CLIENT_SECRET\s*[:=]\s*["']?|cognitoClientSecret\s*[:=]\s*["']?)([^\s"'`\r\n#;]{16,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+  // ── Cryptocurrency Exchange API Keys & Secrets (#3072) ───────────────────
+  {
+    id: "binance-exchange-credential",
+    pattern:
+      /((?:BINANCE(?:_TESTNET|_FUTURES|_US)?_(?:API_KEY|KEY|API_SECRET|SECRET_KEY|SECRET|PRIVATE_KEY)|binance_?(?:api_?key|api_?secret|secret_?key))\s*[:=]\s*["']?)([A-Za-z0-9+/=_-]{16,256}|-----BEGIN[ \t]+(?:RSA[ \t]+|EC[ \t]+)?PRIVATE[ \t]+KEY-----[^\r\n]*)(["']?)/gi,
     replace: (match, prefix: string, value: string, suffix: string) =>
       NON_SECRET_VALUE.test(value.trim())
         ? match
@@ -293,9 +338,38 @@ const RULES: readonly MaskRule[] = [
         : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
   },
   {
+    id: "keycloak-client-secret",
+    pattern:
+      /((?:KEYCLOAK|KC)_CLIENT_SECRET\s*[:=]\s*["']?|keycloakClientSecret\s*[:=]\s*["']?)([^\s"'`\r\n#;]{16,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  { id: "contentful-cma-token", pattern: /\bCFPAT-[A-Za-z0-9_-]{32,}\b/g },
+  {
+    id: "contentful-explicit-cma-token",
+    pattern:
+      /((?:CONTENTFUL_(?:MANAGEMENT|CMA|PERSONAL_ACCESS)_TOKEN|contentfulManagementToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{20,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
     id: "fastly-api-token",
     pattern:
       /((?:FASTLY_(?:API_TOKEN|API_KEY|KEY|TOKEN)|Fastly-Key|fastly_?api_?(?:token|key))["']?\s*[:=]\s*["']?)([A-Za-z0-9_-]{24,80})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  { id: "sanity-write-token", pattern: /\bsk[A-Za-z0-9]{100,240}\b/g },
+  {
+    id: "sanity-explicit-token",
+    pattern:
+      /((?:SANITY_(?:API_|WRITE_|AUTH_)?TOKEN|sanityApiToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{20,256})(["']?)/gi,
     replace: (match, prefix: string, value: string, suffix: string) =>
       NON_SECRET_VALUE.test(value.trim())
         ? match
@@ -309,6 +383,56 @@ const RULES: readonly MaskRule[] = [
     id: "akamai-edgegrid-credential",
     pattern:
       /((?:AKAMAI_(?:CLIENT_SECRET|ACCESS_TOKEN|CLIENT_TOKEN|EDGEGRID_SECRET)|EDGEGRID_(?:CLIENT_SECRET|ACCESS_TOKEN|CLIENT_TOKEN)|client_secret|access_token|client_token)["']?\s*[:=]\s*["']?)(akab-[A-Za-z0-9+/=_-]{12,120}|[A-Za-z0-9+/]{32,128}={0,2})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "meilisearch-api-key",
+    pattern:
+      /((?:MEILISEARCH|MEILI)_(?:MASTER|ADMIN|PRIVATE|SEARCH(?:_ONLY)?|API)_KEY\s*[:=]\s*["']?)([^\s"'`\r\n#;]{12,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "strapi-api-token",
+    pattern:
+      /((?:STRAPI_(?:API_|ADMIN_)?TOKEN|STRAPI_ADMIN_JWT_SECRET|STRAPI_JWT_SECRET|strapiApiToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{20,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "coinbase-cdp-key-path",
+    pattern:
+      /\borganizations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/apiKeys\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+  },
+  {
+    id: "coinbase-exchange-credential",
+    pattern:
+      /((?:COINBASE(?:_PRO|_CDP|_ADVANCED)?_(?:API_KEY|ACCESS_KEY|KEY_NAME|API_KEY_NAME|API_SECRET|SECRET_KEY|SECRET|ACCESS_SECRET|PRIVATE_KEY)|COINBASE_KEY|CB_ACCESS_KEY|CB_API_KEY|CB_ACCESS_SECRET|CB_API_SECRET|coinbase_?(?:api_?key|api_?secret|private_?key))\s*[:=]\s*["']?)([^\s"'`\r\n#;]{16,256}|-----BEGIN[ \t]+(?:EC[ \t]+|RSA[ \t]+)?PRIVATE[ \t]+KEY-----[^\r\n]*)(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "typesense-api-key",
+    pattern:
+      /((?:TYPESENSE_(?:ADMIN_API|ADMIN|MASTER|BOOTSTRAP|SEARCH(?:_ONLY)?|API)_KEY|X-TYPESENSE-API-KEY)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{12,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "kraken-exchange-credential",
+    pattern:
+      /((?:KRAKEN(?:_FUTURES)?_(?:API_KEY|KEY|PUBLIC_KEY|API_SECRET|SECRET_KEY|SECRET|PRIVATE_KEY)|kraken_?(?:api_?key|api_?secret|private_?key))\s*[:=]\s*["']?)([A-Za-z0-9+/=_-]{20,256})(["']?)/gi,
     replace: (match, prefix: string, value: string, suffix: string) =>
       NON_SECRET_VALUE.test(value.trim())
         ? match
@@ -629,4 +753,32 @@ export function maskIngressFileContent(
   }
 
   return processed;
+}
+
+export interface MaskedModelOutputResult {
+  sanitizedText: string;
+  canaryLeaked: boolean;
+  matchType?: CanaryMatchType;
+  redactedCanaryCount: number;
+}
+
+export function maskAndVerifyModelOutput(
+  modelOutput: string,
+  canaryToken?: string,
+): MaskedModelOutputResult {
+  const masked = maskKnownSecretFormats(modelOutput);
+  if (!canaryToken) {
+    return {
+      sanitizedText: masked,
+      canaryLeaked: false,
+      redactedCanaryCount: 0,
+    };
+  }
+  const inspection = inspectOutputForCanaryLeak(masked, canaryToken);
+  return {
+    sanitizedText: inspection.sanitizedText,
+    canaryLeaked: inspection.leaked,
+    matchType: inspection.matchType,
+    redactedCanaryCount: inspection.redactedCount,
+  };
 }

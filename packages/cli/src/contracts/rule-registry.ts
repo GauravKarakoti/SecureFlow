@@ -2244,6 +2244,231 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Scans committed `*.log`, `npm-debug.log`, and `yarn-error.log` files (with head/tail size-cap sampling) for secrets, Authorization headers, session cookies, and database connection strings, recommending `.gitignore` entries.",
   },
+  // ── Embedded, Arduino/ESP32, MQTT & Home Assistant Rules (`src/lib/rules/iot-embedded-rules.ts`) ──
+  {
+    id: "SEC_IOT_WIFI_CREDENTIALS",
+    name: "Hardcoded WiFi SSID or Password in Embedded Sketch / Config",
+    family: "iotEmbedded",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["arduino", "c", "cpp", "yaml (esphome)", "python (micropython)"],
+    disableKeys: [
+      'disabledRules: ["SEC_IOT_WIFI_CREDENTIALS"]',
+      "rules.iotEmbedded: false",
+      "iotEmbeddedRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 sketches and ESPHome configs while ignoring placeholders and `!secret` references.",
+  },
+  {
+    id: "SEC_IOT_MQTT_CREDENTIALS",
+    name: "Hardcoded MQTT Broker Password, URL Credentials, or Device Token",
+    family: "iotEmbedded",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["arduino", "c", "cpp", "python", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_IOT_MQTT_CREDENTIALS"]',
+      "rules.iotEmbedded: false",
+      "iotEmbeddedRulesEnabled: false",
+    ],
+    description:
+      "Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants, and IoT device tokens.",
+  },
+  {
+    id: "SEC_IOT_HASS_SECRETS_YAML",
+    name: "Committed Home Assistant / ESPHome secrets.yaml Credentials",
+    family: "iotEmbedded",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["yaml (secrets.yaml)"],
+    disableKeys: [
+      'disabledRules: ["SEC_IOT_HASS_SECRETS_YAML"]',
+      "rules.iotEmbedded: false",
+      "iotEmbeddedRulesEnabled: false",
+    ],
+    description:
+      "Flags populated entries in committed `secrets.yaml` files while ignoring empty strings and placeholders.",
+  },
+  // ── Data Science Credential Rules (`src/lib/rules/data-science-credential-rules.ts`) ──
+  {
+    id: "SEC_DS_KAGGLE_CREDENTIALS",
+    name: "Kaggle API Token or kaggle.json Credentials Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["json (kaggle.json)", "python", "shell", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_KAGGLE_CREDENTIALS"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description: "Detects `kaggle.json` keys and `KAGGLE_KEY` literals with Kaggle rotation links.",
+  },
+  {
+    id: "SEC_DS_WANDB_KEY",
+    name: "Weights & Biases (W&B) API Key Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["python", "shell", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_WANDB_KEY"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description: "Detects `wandb_v1_` tokens, `WANDB_API_KEY`, and `wandb.login(key=...)`.",
+  },
+  {
+    id: "SEC_DS_COMET_KEY",
+    name: "Comet ML API Key Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["python", "ini (.comet.config)", "shell"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_COMET_KEY"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description: "Detects `COMET_API_KEY`, `.comet.config`, and `comet_ml` SDK API keys.",
+  },
+  {
+    id: "SEC_DS_MLFLOW_CREDENTIALS",
+    name: "MLflow Tracking Token or Password Exposed",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["python", "shell", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_MLFLOW_CREDENTIALS"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description:
+      "Detects `MLFLOW_TRACKING_TOKEN`, `MLFLOW_TRACKING_PASSWORD`, and URI credentials.",
+  },
+  {
+    id: "SEC_DS_RENVIRON_SECRET",
+    name: "Secret or Token Exposed in .Renviron File",
+    family: "dataScience",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["r (.Renviron)"],
+    disableKeys: [
+      'disabledRules: ["SEC_DS_RENVIRON_SECRET"]',
+      "rules.dataScience: false",
+      "dataScienceRulesEnabled: false",
+    ],
+    description:
+      "Flags populated secrets in committed `.Renviron` files while ignoring empty variables.",
+  },
+  // ── Legacy Service Credential Rules (`src/lib/rules/legacy-credential-rules.ts`) ──
+  {
+    id: "SEC_LEGACY_MAIL_CREDENTIALS",
+    name: "Hardcoded SMTP / Nodemailer Authentication Password",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_MAIL_CREDENTIALS"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded literal SMTP passwords passed to `smtplib.login()` or `nodemailer` transport configs.",
+  },
+  {
+    id: "SEC_LEGACY_LDAP_BIND_PASSWORD",
+    name: "Hardcoded LDAP Bind Password",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_LDAP_BIND_PASSWORD"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects literal LDAP bind passwords in `simple_bind_s()`, `client.bind()`, `ldapsearch -w`, and `LDAP_BIND_PASSWORD`.",
+  },
+  {
+    id: "SEC_LEGACY_FTP_URL_CREDENTIALS",
+    name: "FTP / SFTP URL or Client Login With Embedded Password",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_FTP_URL_CREDENTIALS"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects literal passwords embedded in `ftp://` / `sftp://` URLs and Python `ftplib.login()` calls.",
+  },
+  {
+    id: "SEC_LEGACY_RSYNC_PASSWORD",
+    name: "Hardcoded Rsync Password Setting",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_RSYNC_PASSWORD"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description:
+      "Detects literal `RSYNC_PASSWORD` assignments, `--password=` arguments, and `rsync://` URL credentials.",
+  },
+  {
+    id: "SEC_LEGACY_CURL_CREDENTIALS",
+    name: "Hardcoded Credentials in curl -u / --user Command",
+    family: "legacyCredentials",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["shell", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_LEGACY_CURL_CREDENTIALS"]',
+      "rules.legacyCredentials: false",
+      "legacyCredentialRulesEnabled: false",
+    ],
+    description: "Detects literal `user:password` credentials passed via `curl -u` or `--user`.",
+  },
+  // ── Shell & Editor History File Rules (`src/lib/rules/history-file-rules.ts`) ──
+  {
+    id: "SEC_HISTORY_FILE_COMMITTED",
+    name: "Committed Shell or Editor History File",
+    family: "historyFiles",
+    cwe: "CWE-532",
+    defaultSeverity: "HIGH",
+    languages: ["history (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    disableKeys: [
+      'disabledRules: ["SEC_HISTORY_FILE_COMMITTED"]',
+      "rules.historyFiles: false",
+      "historyFileRulesEnabled: false",
+    ],
+    description:
+      "Flags committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files at HIGH severity even without secret matches and recommends `.gitignore` exclusions.",
+  },
+  {
+    id: "SEC_HISTORY_FILE_SECRET",
+    name: "Credential or Token Exposed in Committed History File",
+    family: "historyFiles",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["history (.bash_history, .zsh_history, .python_history, .viminfo)"],
+    disableKeys: [
+      'disabledRules: ["SEC_HISTORY_FILE_SECRET"]',
+      "rules.historyFiles: false",
+      "historyFileRulesEnabled: false",
+    ],
+    description:
+      "Scans committed `.bash_history`, `.zsh_history`, `.python_history`, and `.viminfo` files line by line for exposed tokens, passwords, Authorization headers, and connection strings.",
+  },
   // ── Web Server Config Rules (`src/lib/rules/webserver-rules.ts`) ──────────
   {
     id: "SEC_WEBSERVER_DIR_LISTING",
@@ -2380,8 +2605,7 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     ],
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
-  },
-  // ── DNS & CDN Provider Token Rules (`src/lib/rules/dns-cdn-rules.ts`) ────
+    // ── DNS & CDN Provider Token Rules (`src/lib/rules/dns-cdn-rules.ts`) ────
   {
     id: "SEC_DNS_CLOUDFLARE_TOKEN",
     name: "Exposed Cloudflare API Token or Global Key",
@@ -2456,6 +2680,204 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     ],
     description:
       "Detects Akamai EdgeGrid `client_secret`, `access_token`, and `client_token` credentials while ignoring EdgeGrid host URLs.",
+  },
+  // ── Broker & Search Engine Credentials (`src/lib/rules/broker-search-rules.ts`) ─
+  {
+    id: "SEC_BROKER_AMQP_CREDENTIALS",
+    name: "AMQP / AMQPS URL With Embedded Password",
+    family: "brokerSearch",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "python", "javascript", "typescript", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_BROKER_AMQP_CREDENTIALS"]',
+      "rules.brokerSearch: false",
+      "brokerSearchRulesEnabled: false",
+    ],
+    description:
+      "Detects `amqp://` and `amqps://` URLs with embedded credentials and masks the embedded password.",
+  },
+  {
+    id: "SEC_BROKER_NATS_CREDENTIALS",
+    name: "NATS Credential File (.creds), NKey Seed, or Auth URL",
+    family: "brokerSearch",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["nats (.creds)", "dotenv", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_BROKER_NATS_CREDENTIALS"]',
+      "rules.brokerSearch: false",
+      "brokerSearchRulesEnabled: false",
+    ],
+    description:
+      "Detects NATS `.creds` files, private NKey seeds (`SU...`), credentialed `nats://` URLs, and NATS tokens.",
+  },
+  {
+    id: "SEC_SEARCH_MEILISEARCH_KEY",
+    name: "Exposed Meilisearch Master/Admin or Search Key",
+    family: "brokerSearch",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SEARCH_MEILISEARCH_KEY"]',
+      "rules.brokerSearch: false",
+      "brokerSearchRulesEnabled: false",
+    ],
+    description:
+      "Detects Meilisearch master/admin API keys (`HIGH`) and reports search-only keys at lower severity (`LOW`).",
+  },
+  {
+    id: "SEC_SEARCH_TYPESENSE_KEY",
+    name: "Exposed Typesense Admin or Search-Only API Key",
+    family: "brokerSearch",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SEARCH_TYPESENSE_KEY"]',
+      "rules.brokerSearch: false",
+      "brokerSearchRulesEnabled: false",
+    ],
+    description:
+      "Detects Typesense admin/bootstrap keys (`HIGH`) and reports search-only keys at lower severity (`LOW`).",
+  },
+  // ── Auth Provider & CMS Secret Rules (`src/lib/rules/auth-cms-secrets-rules.ts`) ─
+  {
+    id: "SEC_AUTH_CLERK_SECRET_KEY",
+    name: "Exposed Clerk Secret Key",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Clerk Backend Secret Keys (`CLERK_SECRET_KEY`, `sk_live_*`, `sk_test_*`) while skipping publishable browser keys (`pk_live_*`, `pk_test_*`).",
+  },
+  {
+    id: "SEC_AUTH_COGNITO_CLIENT_SECRET",
+    name: "Exposed AWS Cognito App Client Secret",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects AWS Cognito confidential App Client Secrets while ignoring public UserPoolId and ClientId identifiers.",
+  },
+  {
+    id: "SEC_AUTH_KEYCLOAK_CLIENT_SECRET",
+    name: "Exposed Keycloak Client Secret",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "json", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_AUTH_KEYCLOAK_CLIENT_SECRET"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Keycloak confidential client secrets while ignoring public client configurations and realm identifiers.",
+  },
+  {
+    id: "SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN",
+    name: "Exposed Contentful Management API Token",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Contentful Content Management API tokens (`CFPAT-*`, `CONTENTFUL_MANAGEMENT_TOKEN`) while ignoring read-only delivery (`CDA`) and preview (`CPA`) keys.",
+  },
+  {
+    id: "SEC_CMS_SANITY_TOKEN",
+    name: "Exposed Sanity Write/Management API Token",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CMS_SANITY_TOKEN"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Sanity write/editor API tokens (`sk*`, `SANITY_API_TOKEN`) while skipping public project/dataset config and read-only tokens.",
+  },
+  {
+    id: "SEC_CMS_STRAPI_API_TOKEN",
+    name: "Exposed Strapi API Token",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Strapi API and admin tokens (`STRAPI_API_TOKEN`, `STRAPI_ADMIN_TOKEN`) while skipping public URLs and read-only delivery tokens.",
+  },
+  // ── Cryptocurrency Exchange Credentials (`src/lib/rules/crypto-exchange-rules.ts`) ─
+  {
+    id: "SEC_EXCHANGE_BINANCE_CREDENTIALS",
+    name: "Exposed Binance API Key or Secret",
+    family: "cryptoExchanges",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "python", "javascript", "typescript", "yaml", "json"],
+    disableKeys: [
+      'disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]',
+      "rules.cryptoExchanges: false",
+      "cryptoExchangeRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded Binance API keys and secrets (`BINANCE_API_KEY`, `BINANCE_API_SECRET`, Spot/Binance client constructors), elevating paired keys+secrets to CRITICAL and reporting key-only exposures at lower severity.",
+  },
+  {
+    id: "SEC_EXCHANGE_COINBASE_CREDENTIALS",
+    name: "Exposed Coinbase API Key or Secret",
+    family: "cryptoExchanges",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "python", "javascript", "typescript", "yaml", "json"],
+    disableKeys: [
+      'disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]',
+      "rules.cryptoExchanges: false",
+      "cryptoExchangeRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded Coinbase API keys, CDP key paths (organizations/uuid/apiKeys/uuid), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`), elevating paired keys+secrets to CRITICAL.",
+  },
+  {
+    id: "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
+    name: "Exposed Kraken API Key or Private Secret",
+    family: "cryptoExchanges",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "python", "javascript", "typescript", "yaml", "json"],
+    disableKeys: [
+      'disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]',
+      "rules.cryptoExchanges: false",
+      "cryptoExchangeRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded Kraken API keys and base64 private keys (`KRAKEN_API_KEY`, `KRAKEN_API_SECRET`, `KRAKEN_PRIVATE_KEY`), elevating paired keys+secrets to CRITICAL and reporting key-only matches at lower severity.",
   },
 ];
 

@@ -53,9 +53,16 @@ export type RuleFamilyKey =
   | "sourceMaps"
   | "ideConfig"
   | "logFiles"
+  | "iotEmbedded"
+  | "dataScience"
+  | "legacyCredentials"
+  | "historyFiles"
   | "webserver"
   | "grpc"
-  | "dnsCdn";
+  | "dnsCdn"
+  | "brokerSearch"
+  | "authCmsSecrets"
+  | "cryptoExchanges";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -497,6 +504,97 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
     disableAliases: ["logFiles", "log-files", "logFile", "log-file", "logFileRules", "logs"],
     ruleIds: ["SEC_LOG_SECRET_EXPOSURE"],
   },
+  iotEmbedded: {
+    family: "iotEmbedded",
+    canonicalKey: "iotEmbedded",
+    keyAliases: ["iotEmbedded", "iot", "embedded", "iotRules", "iotEmbeddedRules"],
+    topLevelFlag: "iotEmbeddedRulesEnabled",
+    disableAliases: [
+      "iotEmbedded",
+      "iot-embedded",
+      "iot",
+      "embedded",
+      "iotRules",
+      "iotEmbeddedRules",
+    ],
+    ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
+  },
+  iotEmbedded: {
+    family: "iotEmbedded",
+    canonicalKey: "iotEmbedded",
+    keyAliases: ["iotEmbedded", "iot", "embedded", "iotRules", "iotEmbeddedRules"],
+    topLevelFlag: "iotEmbeddedRulesEnabled",
+    disableAliases: [
+      "iotEmbedded",
+      "iot-embedded",
+      "iot",
+      "embedded",
+      "iotRules",
+      "iotEmbeddedRules",
+    ],
+    ruleIds: [
+      "SEC_IOT_WIFI_CREDENTIALS",
+      "SEC_IOT_MQTT_CREDENTIALS",
+      "SEC_IOT_HASS_SECRETS_YAML",
+    ],
+  },
+  dataScience: {
+    family: "dataScience",
+    canonicalKey: "dataScience",
+    keyAliases: ["dataScience", "dataScienceRules", "kaggle", "wandb", "mlflow", "renviron"],
+    topLevelFlag: "dataScienceRulesEnabled",
+    disableAliases: [
+      "dataScience",
+      "data-science",
+      "dataScienceRules",
+      "kaggle",
+      "wandb",
+      "comet",
+      "mlflow",
+      "renviron",
+    ],
+    ruleIds: [
+      "SEC_DS_KAGGLE_CREDENTIALS",
+      "SEC_DS_WANDB_KEY",
+      "SEC_DS_COMET_KEY",
+      "SEC_DS_MLFLOW_CREDENTIALS",
+      "SEC_DS_RENVIRON_SECRET",
+    ],
+  },
+  legacyCredentials: {
+    family: "legacyCredentials",
+    canonicalKey: "legacyCredentials",
+    keyAliases: ["legacyCredentials", "legacyCredential", "legacyCredentialRules"],
+    topLevelFlag: "legacyCredentialRulesEnabled",
+    disableAliases: [
+      "legacyCredentials",
+      "legacy-credentials",
+      "legacyCredential",
+      "legacyCredentialRules",
+    ],
+    ruleIds: [
+      "SEC_LEGACY_MAIL_CREDENTIALS",
+      "SEC_LEGACY_LDAP_BIND_PASSWORD",
+      "SEC_LEGACY_FTP_URL_CREDENTIALS",
+      "SEC_LEGACY_RSYNC_PASSWORD",
+      "SEC_LEGACY_CURL_CREDENTIALS",
+    ],
+  },
+  historyFiles: {
+    family: "historyFiles",
+    canonicalKey: "historyFiles",
+    keyAliases: ["historyFiles", "historyFile", "shellHistory", "historyFileRules"],
+    topLevelFlag: "historyFileRulesEnabled",
+    disableAliases: [
+      "historyFiles",
+      "history-files",
+      "historyFile",
+      "history-file",
+      "shellHistory",
+      "historyFileRules",
+    ],
+    ruleIds: ["SEC_HISTORY_FILE_COMMITTED", "SEC_HISTORY_FILE_SECRET"],
+  },
   webserver: {
     family: "webserver",
     canonicalKey: "webserver",
@@ -544,6 +642,64 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_DNS_NAMECHEAP_KEY",
       "SEC_CDN_FASTLY_TOKEN",
       "SEC_CDN_AKAMAI_EDGEGRID",
+    ],
+  },
+  brokerSearch: {
+    family: "brokerSearch",
+    canonicalKey: "brokerSearch",
+    keyAliases: ["brokerSearch", "brokerSearchRules", "brokers", "searchEngines"],
+    topLevelFlag: "brokerSearchRulesEnabled",
+    disableAliases: [
+      "broker-search",
+      "brokerSearch",
+      "brokerSearchRules",
+      "brokers",
+      "searchEngines",
+    ],
+    ruleIds: [
+      "SEC_BROKER_AMQP_CREDENTIALS",
+      "SEC_BROKER_NATS_CREDENTIALS",
+      "SEC_SEARCH_MEILISEARCH_KEY",
+      "SEC_SEARCH_TYPESENSE_KEY",
+    ],
+  },
+  authCmsSecrets: {
+    family: "authCmsSecrets",
+    canonicalKey: "authCmsSecrets",
+    keyAliases: ["authCmsSecrets", "authCmsSecret", "authCmsSecretRules", "authCms"],
+    topLevelFlag: "authCmsSecretRulesEnabled",
+    disableAliases: [
+      "auth-cms-secrets",
+      "authCmsSecrets",
+      "authCmsSecretRules",
+      "auth-cms",
+      "authCms",
+    ],
+    ruleIds: [
+      "SEC_AUTH_CLERK_SECRET_KEY",
+      "SEC_AUTH_COGNITO_CLIENT_SECRET",
+      "SEC_AUTH_KEYCLOAK_CLIENT_SECRET",
+      "SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN",
+      "SEC_CMS_SANITY_TOKEN",
+      "SEC_CMS_STRAPI_API_TOKEN",
+    ],
+  },
+  cryptoExchanges: {
+    family: "cryptoExchanges",
+    canonicalKey: "cryptoExchanges",
+    keyAliases: ["cryptoExchanges", "cryptoExchange", "cryptoExchangeRules", "exchanges"],
+    topLevelFlag: "cryptoExchangeRulesEnabled",
+    disableAliases: [
+      "crypto-exchanges",
+      "crypto-exchange",
+      "cryptoExchanges",
+      "cryptoExchange",
+      "cryptoExchangeRules",
+    ],
+    ruleIds: [
+      "SEC_EXCHANGE_BINANCE_CREDENTIALS",
+      "SEC_EXCHANGE_COINBASE_CREDENTIALS",
+      "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
     ],
   },
 };

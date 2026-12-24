@@ -1,4 +1,10 @@
 import { API_TOKEN_SCOPES } from "./api-token-types";
+import {
+  verifyDelegationChain,
+  type ChainVerificationOptions,
+  type ChainVerificationResult,
+  type DelegationHop,
+} from "./attenuated-chain-guard";
 
 /**
  * Hierarchical API Token Scope Attenuation & Resource-Bound Permission Enforcement (#2175).
@@ -190,4 +196,15 @@ export function attenuateScopes(
   }
 
   return allowed;
+}
+
+export function attenuateScopesStrictChain(
+  chain: readonly DelegationHop[],
+  options: ChainVerificationOptions = {},
+): ChainVerificationResult {
+  return verifyDelegationChain(
+    chain,
+    (parentScopes, requestedScopes) => attenuateScopes(parentScopes, requestedScopes),
+    options,
+  );
 }
