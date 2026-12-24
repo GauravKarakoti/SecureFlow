@@ -2606,6 +2606,67 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
   },
+  // ── Broker & Search Engine Credentials (`src/lib/rules/broker-search-rules.ts`) ─
+  {
+    id: "SEC_BROKER_AMQP_CREDENTIALS",
+    name: "AMQP / AMQPS URL With Embedded Password",
+    family: "brokerSearch",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "python", "javascript", "typescript", "yaml"],
+    disableKeys: [
+      'disabledRules: ["SEC_BROKER_AMQP_CREDENTIALS"]',
+      "rules.brokerSearch: false",
+      "brokerSearchRulesEnabled: false",
+    ],
+    description:
+      "Detects `amqp://` and `amqps://` URLs with embedded credentials and masks the embedded password.",
+  },
+  {
+    id: "SEC_BROKER_NATS_CREDENTIALS",
+    name: "NATS Credential File (.creds), NKey Seed, or Auth URL",
+    family: "brokerSearch",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["nats (.creds)", "dotenv", "python", "javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_BROKER_NATS_CREDENTIALS"]',
+      "rules.brokerSearch: false",
+      "brokerSearchRulesEnabled: false",
+    ],
+    description:
+      "Detects NATS `.creds` files, private NKey seeds (`SU...`), credentialed `nats://` URLs, and NATS tokens.",
+  },
+  {
+    id: "SEC_SEARCH_MEILISEARCH_KEY",
+    name: "Exposed Meilisearch Master/Admin or Search Key",
+    family: "brokerSearch",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SEARCH_MEILISEARCH_KEY"]',
+      "rules.brokerSearch: false",
+      "brokerSearchRulesEnabled: false",
+    ],
+    description:
+      "Detects Meilisearch master/admin API keys (`HIGH`) and reports search-only keys at lower severity (`LOW`).",
+  },
+  {
+    id: "SEC_SEARCH_TYPESENSE_KEY",
+    name: "Exposed Typesense Admin or Search-Only API Key",
+    family: "brokerSearch",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SEARCH_TYPESENSE_KEY"]',
+      "rules.brokerSearch: false",
+      "brokerSearchRulesEnabled: false",
+    ],
+    description:
+      "Detects Typesense admin/bootstrap keys (`HIGH`) and reports search-only keys at lower severity (`LOW`).",
+  },
   // ── Auth Provider & CMS Secret Rules (`src/lib/rules/auth-cms-secrets-rules.ts`) ─
   {
     id: "SEC_AUTH_CLERK_SECRET_KEY",
@@ -2726,7 +2787,7 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
       "cryptoExchangeRulesEnabled: false",
     ],
     description:
-      "Detects hardcoded Coinbase API keys, CDP key paths (`organizations/<uuid>/apiKeys/<uuid>`), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`), elevating paired keys+secrets to CRITICAL.",
+      "Detects hardcoded Coinbase API keys, CDP key paths (organizations/uuid/apiKeys/uuid), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`), elevating paired keys+secrets to CRITICAL.",
   },
   {
     id: "SEC_EXCHANGE_KRAKEN_CREDENTIALS",

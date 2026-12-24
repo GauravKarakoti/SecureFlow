@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "brokerSearch"
   | "authCmsSecrets"
   | "cryptoExchanges";
 
@@ -626,6 +627,25 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  brokerSearch: {
+    family: "brokerSearch",
+    canonicalKey: "brokerSearch",
+    keyAliases: ["brokerSearch", "brokerSearchRules", "brokers", "searchEngines"],
+    topLevelFlag: "brokerSearchRulesEnabled",
+    disableAliases: [
+      "broker-search",
+      "brokerSearch",
+      "brokerSearchRules",
+      "brokers",
+      "searchEngines",
+    ],
+    ruleIds: [
+      "SEC_BROKER_AMQP_CREDENTIALS",
+      "SEC_BROKER_NATS_CREDENTIALS",
+      "SEC_SEARCH_MEILISEARCH_KEY",
+      "SEC_SEARCH_TYPESENSE_KEY",
     ],
   },
   authCmsSecrets: {

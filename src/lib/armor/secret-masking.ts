@@ -64,7 +64,7 @@ const RULES: readonly MaskRule[] = [
   {
     id: "db-uri-password",
     pattern:
-      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|ftp|ssh|smtp|clickhouse|cassandra|snowflake):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
+      /((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|nats(?:s|tls)?|ftp|ssh|smtp|clickhouse|cassandra|snowflake):\/\/[^/\s:]+:)([^/\s@]+)(@)/gi,
     replace: (_m, prefix, _pwd, at) => `${prefix}${REDACTION_PLACEHOLDER}${at}`,
   },
   {
@@ -259,6 +259,17 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── Broker & Search Engine Credentials (#3070) ───────────────────────────
+  { id: "nats-nkey-seed", pattern: /\bS[UAO][A-Z2-7]{52,60}\b/g },
+  {
+    id: "nats-explicit-secret",
+    pattern:
+      /((?:NATS_(?:TOKEN|AUTH_TOKEN|USER_JWT|NKEY_SEED|SEED|PASSWORD|CREDS_CONTENT)|natsToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{12,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   // ── Auth Provider & Headless CMS Secrets (#3071) ─────────────────────────
   {
     id: "clerk-secret-key",
@@ -319,6 +330,15 @@ const RULES: readonly MaskRule[] = [
         : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
   },
   {
+    id: "meilisearch-api-key",
+    pattern:
+      /((?:MEILISEARCH|MEILI)_(?:MASTER|ADMIN|PRIVATE|SEARCH(?:_ONLY)?|API)_KEY\s*[:=]\s*["']?)([^\s"'`\r\n#;]{12,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
     id: "strapi-api-token",
     pattern:
       /((?:STRAPI_(?:API_|ADMIN_)?TOKEN|STRAPI_ADMIN_JWT_SECRET|STRAPI_JWT_SECRET|strapiApiToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{20,256})(["']?)/gi,
@@ -336,6 +356,15 @@ const RULES: readonly MaskRule[] = [
     id: "coinbase-exchange-credential",
     pattern:
       /((?:COINBASE(?:_PRO|_CDP|_ADVANCED)?_(?:API_KEY|ACCESS_KEY|KEY_NAME|API_KEY_NAME|API_SECRET|SECRET_KEY|SECRET|ACCESS_SECRET|PRIVATE_KEY)|COINBASE_KEY|CB_ACCESS_KEY|CB_API_KEY|CB_ACCESS_SECRET|CB_API_SECRET|coinbase_?(?:api_?key|api_?secret|private_?key))\s*[:=]\s*["']?)([^\s"'`\r\n#;]{16,256}|-----BEGIN[ \t]+(?:EC[ \t]+|RSA[ \t]+)?PRIVATE[ \t]+KEY-----[^\r\n]*)(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "typesense-api-key",
+    pattern:
+      /((?:TYPESENSE_(?:ADMIN_API|ADMIN|MASTER|BOOTSTRAP|SEARCH(?:_ONLY)?|API)_KEY|X-TYPESENSE-API-KEY)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{12,256})(["']?)/gi,
     replace: (match, prefix: string, value: string, suffix: string) =>
       NON_SECRET_VALUE.test(value.trim())
         ? match

@@ -189,6 +189,10 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_BROKER_AMQP_CREDENTIALS`](#secbrokeramqpcredentials)                           | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .py, .ts, .js, .yaml)                                                                                                                  | `disabledRules: ["SEC_BROKER_AMQP_CREDENTIALS"]` (or `brokerSearchRulesEnabled: false`)             |
+| [`SEC_BROKER_NATS_CREDENTIALS`](#secbrokernatscredentials)                           | CWE-798  | HIGH     | NATS (.creds), All Languages & Env/Config Files                                                                                                                                | `disabledRules: ["SEC_BROKER_NATS_CREDENTIALS"]` (or `brokerSearchRulesEnabled: false`)             |
+| [`SEC_SEARCH_MEILISEARCH_KEY`](#secsearchmeilisearchkey)                             | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SEARCH_MEILISEARCH_KEY"]` (or `brokerSearchRulesEnabled: false`)              |
+| [`SEC_SEARCH_TYPESENSE_KEY`](#secsearchtypesensekey)                                 | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SEARCH_TYPESENSE_KEY"]` (or `brokerSearchRulesEnabled: false`)                |
 | [`SEC_AUTH_CLERK_SECRET_KEY`](#secauthclerksecretkey)                                | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]` (or `authCmsSecretRulesEnabled: false`)              |
 | [`SEC_AUTH_COGNITO_CLIENT_SECRET`](#secauthcognitoclientsecret)                      | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]` (or `authCmsSecretRulesEnabled: false`)         |
 | [`SEC_AUTH_KEYCLOAK_CLIENT_SECRET`](#secauthkeycloakclientsecret)                    | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .json, .ts, .js, .py)                                                                                                                  | `disabledRules: ["SEC_AUTH_KEYCLOAK_CLIENT_SECRET"]` (or `authCmsSecretRulesEnabled: false`)        |
@@ -4708,6 +4712,113 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
 </VirtualHost>
 ```
 
+### SEC_BROKER_AMQP_CREDENTIALS
+
+**AMQP / AMQPS URL With Embedded Password**
+
+Detects `amqp://` and `amqps://` broker connection URLs containing embedded username/password credentials and masks the password in every output.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .yaml)
+- **Disable:** `disabledRules: ["SEC_BROKER_AMQP_CREDENTIALS"]` (family flag: `brokerSearchRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/broker-amqp.vulnerable.env`](../src/lib/rules/fixtures/broker-amqp.vulnerable.env)):
+
+```dotenv
+RABBITMQ_URL=amqps://queue_worker:RabbitMQProdSecret9Q7wR5t@mq.internal.example.com:5671/orders
+CELERY_BROKER_URL=amqp://celery_user:CeleryQueueSecret8P2mN4@broker.internal.example.com:5672/
+```
+
+**Safe example** ([`src/lib/rules/fixtures/broker-amqp.safe.env`](../src/lib/rules/fixtures/broker-amqp.safe.env)):
+
+```dotenv
+RABBITMQ_URL=amqps://mq.internal.example.com:5671/orders
+CELERY_BROKER_URL=amqp://celery_user:YOUR_AMQP_PASSWORD@localhost:5672/
+AMQP_HOST=${RABBITMQ_URL}
+```
+
+### SEC_BROKER_NATS_CREDENTIALS
+
+**NATS Credential File (.creds), NKey Seed, or Auth URL**
+
+Detects NATS `.creds` user JWT/NKey seed files, private `SU...` NKey seeds, `nats://` credentialed URLs, and NATS auth tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** NATS (.creds), All Languages & Env/Config Files
+- **Disable:** `disabledRules: ["SEC_BROKER_NATS_CREDENTIALS"]` (family flag: `brokerSearchRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/broker-nats.vulnerable.creds`](../src/lib/rules/fixtures/broker-nats.vulnerable.creds)):
+
+```text
+-----BEGIN NATS USER JWT-----
+eyJhbGciOiJlZDI1NTE5LW5rZXkiLCJ0eXAiOiJKV1QifQ.eyJqdGkiOiJOVzNKSzRRTUZKTFBSM1Q0VVY1V1g2WVoiLCJpc3MiOiJBQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVoiLCJzdWIiOiJVQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVoiLCJuYXRzIjp7InB1YiI6e30sInN1YiI6e30sInR5cGUiOiJ1c2VyIiwidmVyc2lvbiI6Mn19.signature_placeholder_base64
+------END NATS USER JWT------
+
+************************* IMPORTANT *************************
+NKEY Seed printed below can be used to sign and prove identity.
+NKEYs are sensitive and should be treated as secrets.
+
+-----BEGIN USER NKEY SEED-----
+SUAELX7M5Q2R3T4V6W7Y2Z3A5C7E2G4I6K7M2O3Q4S5U6W7Y2Z3A5C7E2G
+------END USER NKEY SEED------
+```
+
+**Safe example** ([`src/lib/rules/fixtures/broker-nats.safe.env`](../src/lib/rules/fixtures/broker-nats.safe.env)):
+
+```dotenv
+NATS_URL=nats://localhost:4222
+NATS_CREDS_FILE=/run/secrets/nats-client.creds
+NATS_PUBLIC_USER_NKEY=UABCDEFGHJKLMNOPQRSTUVWXYZ234567234567234567234567234567
+NATS_TOKEN=your_nats_token_placeholder
+```
+
+### SEC_SEARCH_MEILISEARCH_KEY
+
+**Exposed Meilisearch Master/Admin or Search Key**
+
+Detects Meilisearch master/admin keys (`HIGH`) and distinguishes search-only keys (`LOW`) across env files and SDK client configs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_SEARCH_MEILISEARCH_KEY"]` (family flag: `brokerSearchRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/search-meilisearch.vulnerable.ts`](../src/lib/rules/fixtures/search-meilisearch.vulnerable.ts)):
+
+```typescript
+import { MeiliSearch } from "meilisearch";
+
+export const adminClient = new MeiliSearch({
+  host: "https://search.example.com",
+  masterKey: "ms_master_9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC",
+});
+
+export const searchOnlyClient = new MeiliSearch({
+  host: "https://search.example.com",
+  searchKey: "ms_search_only_7P5kM3qW1eR8tY6uI4oA2sD9f",
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/search-meilisearch.safe.ts`](../src/lib/rules/fixtures/search-meilisearch.safe.ts)):
+
+```typescript
+import { MeiliSearch } from "meilisearch";
+
+export const meiliClient = new MeiliSearch({
+  host: "https://search.example.com",
+  apiKey: process.env.MEILI_MASTER_KEY ?? "YOUR_MEILI_MASTER_KEY",
+});
+
+export const MEILISEARCH_HOST = "https://search.example.com";
+```
+
+### SEC_SEARCH_TYPESENSE_KEY
+
+**Exposed Typesense Admin or Search-Only API Key**
+
+Detects Typesense admin/bootstrap keys (`HIGH`) and reports search-only keys (`SearchClient`, `searchOnlyApiKey`, `TYPESENSE_SEARCH_KEY`) at lower severity (`LOW`).
 ### SEC_AUTH_CLERK_SECRET_KEY
 
 **Exposed Clerk Secret Key**
@@ -4849,6 +4960,35 @@ Detects Sanity write/editor API tokens (`sk*`, `SANITY_API_TOKEN`) while ignorin
 - **CWE:** `CWE-798`
 - **Severity:** `HIGH`
 - **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_SEARCH_TYPESENSE_KEY"]` (family flag: `brokerSearchRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/search-typesense.vulnerable.ts`](../src/lib/rules/fixtures/search-typesense.vulnerable.ts)):
+
+```typescript
+import Typesense from "typesense";
+
+export const typesenseAdmin = new Typesense.Client({
+  nodes: [{ host: "ts.example.com", port: 443, protocol: "https" }],
+  adminApiKey: "ts_admin_live_9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ",
+});
+
+export const typesenseSearch = new Typesense.SearchClient({
+  nodes: [{ host: "ts.example.com", port: 443, protocol: "https" }],
+  searchOnlyApiKey: "ts_search_only_7P5kM3qW1eR8tY6uI4oA2sD",
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/search-typesense.safe.ts`](../src/lib/rules/fixtures/search-typesense.safe.ts)):
+
+```typescript
+import Typesense from "typesense";
+
+export const typesenseClient = new Typesense.Client({
+  nodes: [{ host: "ts.example.com", port: 443, protocol: "https" }],
+  apiKey: process.env.TYPESENSE_API_KEY ?? "placeholder_typesense_key",
+});
+
+export const TYPESENSE_PORT = 443;
 - **Disable:** `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
 
 **Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts)):

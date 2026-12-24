@@ -20,6 +20,7 @@ import { OUTBOUND_RULE_IDS } from "@/lib/rules/outbound-rules";
 import { PATH_TRAVERSAL_RULE_IDS } from "@/lib/rules/path-traversal-rules";
 import { PATTERN_RULE_IDS } from "@/lib/rules/pattern-rules";
 import { PAYMENT_GATEWAY_RULE_IDS } from "@/lib/rules/payment-gateway-rules";
+import { BROKER_SEARCH_RULE_IDS } from "@/lib/rules/broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "@/lib/rules/auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "@/lib/rules/crypto-exchange-rules";
 import { PROTOTYPE_POLLUTION_RULE_IDS } from "@/lib/rules/prototype-pollution-rules";
@@ -58,6 +59,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
       ...Object.values(PATH_TRAVERSAL_RULE_IDS),
       ...Object.values(PATTERN_RULE_IDS),
       ...Object.values(PAYMENT_GATEWAY_RULE_IDS),
+      ...Object.values(BROKER_SEARCH_RULE_IDS),
       ...Object.values(AUTH_CMS_SECRET_RULE_IDS),
       ...Object.values(CRYPTO_EXCHANGE_RULE_IDS),
       ...Object.values(PROTOTYPE_POLLUTION_RULE_IDS),

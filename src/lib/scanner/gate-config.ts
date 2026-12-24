@@ -495,6 +495,8 @@ export interface GateConfig {
   saasTokenRulesEnabled?: boolean;
   /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
   paymentGatewayRulesEnabled?: boolean;
+  /** Toggle deterministic broker & search engine credential rules (#3070). Default true. */
+  brokerSearchRulesEnabled?: boolean;
   /** Toggle deterministic auth provider & CMS secret rules (#3071). Default true. */
   authCmsSecretRulesEnabled?: boolean;
   /** Toggle deterministic cryptocurrency exchange API credential rules (#3072). Default true. */
@@ -700,6 +702,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  brokerSearch?:
     | boolean
     | {
         enabled?: boolean;
@@ -977,6 +986,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  brokerSearch?:
     | boolean
     | {
         enabled?: boolean;
@@ -2022,6 +2038,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const saasTokenRulesEnabled = ruleDisable.familyEnabled.saasTokens;
   const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
+  const brokerSearchRulesEnabled = ruleDisable.familyEnabled.brokerSearch;
   const authCmsSecretRulesEnabled = ruleDisable.familyEnabled.authCmsSecrets;
   const cryptoExchangeRulesEnabled = ruleDisable.familyEnabled.cryptoExchanges;
   const dataPlatformRulesEnabled = ruleDisable.familyEnabled.dataPlatforms;
@@ -2674,6 +2691,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(saasTokenRulesEnabled !== undefined ? { saasTokenRulesEnabled } : {}),
     ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
+    ...(brokerSearchRulesEnabled !== undefined ? { brokerSearchRulesEnabled } : {}),
     ...(authCmsSecretRulesEnabled !== undefined ? { authCmsSecretRulesEnabled } : {}),
     ...(cryptoExchangeRulesEnabled !== undefined ? { cryptoExchangeRulesEnabled } : {}),
     ...(dataPlatformRulesEnabled !== undefined ? { dataPlatformRulesEnabled } : {}),
@@ -3105,6 +3123,19 @@ export function resolvePaymentGatewayRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "paymentGateways",
+  );
+}
+
+/**
+ * Resolves options for deterministic message broker & search engine credential rules (#3070).
+ */
+export function resolveBrokerSearchRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "brokerSearch",
   );
 }
 

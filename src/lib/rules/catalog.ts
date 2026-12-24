@@ -35,6 +35,7 @@ import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
 import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
 
@@ -3154,6 +3155,47 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "python",
     },
   },
+  // ── Message Broker & Search Engine Credential Rules (#3070) ────────────────
+  {
+    id: BROKER_SEARCH_RULE_IDS.AMQP_CREDENTIALS,
+    name: "AMQP / AMQPS URL With Embedded Password",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .py, .ts, .js, .yaml)"],
+    description:
+      "Detects `amqp://` and `amqps://` broker connection URLs containing embedded username/password credentials and masks the password in every output.",
+    disableKey: `disabledRules: ["${BROKER_SEARCH_RULE_IDS.AMQP_CREDENTIALS}"]`,
+    familyFlag: "brokerSearchRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/broker-amqp.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/broker-amqp.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: BROKER_SEARCH_RULE_IDS.NATS_CREDENTIALS,
+    name: "NATS Credential File (.creds), NKey Seed, or Auth URL",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["NATS (.creds)", "All Languages & Env/Config Files"],
+    description:
+      "Detects NATS `.creds` user JWT/NKey seed files, private `SU...` NKey seeds, `nats://` credentialed URLs, and NATS auth tokens.",
+    disableKey: `disabledRules: ["${BROKER_SEARCH_RULE_IDS.NATS_CREDENTIALS}"]`,
+    familyFlag: "brokerSearchRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/broker-nats.vulnerable.creds",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/broker-nats.safe.env",
+      language: "dotenv",
+    },
+  },
   // ── Auth Provider & CMS Secret Rules (#3071) ─────────────────────────────
   {
     id: AUTH_CMS_SECRET_RULE_IDS.CLERK_SECRET_KEY,
@@ -3194,6 +3236,46 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/crypto-exchange-binance.safe.env",
       language: "dotenv",
+    },
+  },
+    {
+    id: BROKER_SEARCH_RULE_IDS.MEILISEARCH_KEY,
+    name: "Exposed Meilisearch Master/Admin or Search Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Meilisearch master/admin keys (`HIGH`) and distinguishes search-only keys (`LOW`) across env files and SDK client configs.",
+    disableKey: `disabledRules: ["${BROKER_SEARCH_RULE_IDS.MEILISEARCH_KEY}"]`,
+    familyFlag: "brokerSearchRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/search-meilisearch.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/search-meilisearch.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: BROKER_SEARCH_RULE_IDS.TYPESENSE_KEY,
+    name: "Exposed Typesense Admin or Search-Only API Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Typesense admin/bootstrap keys (`HIGH`) and reports search-only keys (`SearchClient`, `searchOnlyApiKey`, `TYPESENSE_SEARCH_KEY`) at lower severity (`LOW`).",
+    disableKey: `disabledRules: ["${BROKER_SEARCH_RULE_IDS.TYPESENSE_KEY}"]`,
+    familyFlag: "brokerSearchRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/search-typesense.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/search-typesense.safe.ts",
+      language: "typescript",
     },
   },
   {
@@ -3264,7 +3346,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     severity: "CRITICAL",
     languages: ["All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)"],
     description:
-      "Detects hardcoded Coinbase API keys, CDP key paths (`organizations/<uuid>/apiKeys/<uuid>`), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`, `@coinbase/coinbase-sdk`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.",
+      "Detects hardcoded Coinbase API keys, CDP key paths (organizations/uuid/apiKeys/uuid), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`, `@coinbase/coinbase-sdk`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.",
     disableKey: `disabledRules: ["${CRYPTO_EXCHANGE_RULE_IDS.COINBASE_CREDENTIALS}"]`,
     familyFlag: "cryptoExchangeRulesEnabled: false",
     vulnerableExample: {

@@ -99,6 +99,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runBrokerSearchRules } from "@/lib/rules/broker-search-rules";
 import { runAuthCmsSecretRules } from "@/lib/rules/auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "@/lib/rules/crypto-exchange-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
@@ -142,6 +143,7 @@ import {
   resolveCloudProviderRuleOptions,
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
+  resolveBrokerSearchRuleOptions,
   resolveAuthCmsSecretRuleOptions,
   resolveCryptoExchangeRuleOptions,
   resolveDataPlatformRuleOptions,
@@ -1531,6 +1533,18 @@ export async function processScanJob(
   );
   mergeGuardedFindings(paymentGatewayFindings);
 
+  // Ensure deterministic message broker & search engine credential rules run (#3070)
+  const brokerSearchOptions = resolveBrokerSearchRuleOptions(repositoryGateConfig);
+  const brokerSearchFindings = await runGuardedRule("broker-search-rules", () =>
+    runBrokerSearchRules(safeRuleFiles, {
+      repositoryId,
+      enabled: brokerSearchOptions.enabled,
+      disabledRules: brokerSearchOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(brokerSearchFindings);
+  
   // Ensure deterministic auth provider & CMS secret rules run (#3071)
   const authCmsOptions = resolveAuthCmsSecretRuleOptions(repositoryGateConfig);
   const authCmsFindings = await runGuardedRule("auth-cms-secrets-rules", () =>

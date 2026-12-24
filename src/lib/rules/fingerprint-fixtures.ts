@@ -19,6 +19,7 @@ import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
+import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "./crypto-exchange-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
@@ -357,6 +358,20 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (
+    filename.startsWith("broker-") ||
+    filename.startsWith("search-meilisearch") ||
+    filename.startsWith("search-typesense")
+  ) {
+    return {
+      id: filename,
+      ruleId: "broker-search-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runBrokerSearchRules(files, { repositoryId: repoId }),
+    };
+  }
   if (filename.startsWith("auth-cms-")) {
     return {
       id: filename,
