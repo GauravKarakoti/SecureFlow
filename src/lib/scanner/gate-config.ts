@@ -453,6 +453,8 @@ export interface GateConfig {
   ideConfigRulesEnabled?: boolean;
   /** Toggle deterministic committed log & debug output secret scanning (#2998). Default true. */
   logFileRulesEnabled?: boolean;
+  /** Toggle deterministic data science, W&B, Comet, MLflow & .Renviron credential rules (#3074). Default true. */
+  dataScienceRulesEnabled?: boolean;
   /** Toggle deterministic Nginx & Apache web server config rules (#2999). Default true. */
   webserverRulesEnabled?: boolean;
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
@@ -750,6 +752,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  dataScience?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   webserver?:
     | boolean
     | {
@@ -979,6 +988,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   logFiles?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dataScience?:
     | boolean
     | {
         enabled?: boolean;
@@ -1934,6 +1950,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const sourceMapRulesEnabled = ruleDisable.familyEnabled.sourceMaps;
   const ideConfigRulesEnabled = ruleDisable.familyEnabled.ideConfig;
   const logFileRulesEnabled = ruleDisable.familyEnabled.logFiles;
+  const dataScienceRulesEnabled = ruleDisable.familyEnabled.dataScience;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const grpcRulesEnabled = ruleDisable.familyEnabled.grpc;
 
@@ -2580,6 +2597,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(sourceMapRulesEnabled !== undefined ? { sourceMapRulesEnabled } : {}),
     ...(ideConfigRulesEnabled !== undefined ? { ideConfigRulesEnabled } : {}),
     ...(logFileRulesEnabled !== undefined ? { logFileRulesEnabled } : {}),
+    ...(dataScienceRulesEnabled !== undefined ? { dataScienceRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
@@ -3085,7 +3103,10 @@ export function resolveIdeConfigRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "ideConfig");
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "ideConfig",
+  );
 }
 
 /**
@@ -3096,6 +3117,19 @@ export function resolveLogFileRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
 } {
   return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "logFiles");
+}
+
+/**
+ * Resolves options for deterministic data science credential rules (#3074).
+ */
+export function resolveDataScienceRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "dataScience",
+  );
 }
 
 /**
