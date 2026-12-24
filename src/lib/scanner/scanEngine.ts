@@ -100,6 +100,7 @@ import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
 import { runSocialGamingSecretRules } from "@/lib/rules/social-gaming-secrets-rules";
+import { runFrameworkSecretRules } from "@/lib/rules/framework-secrets-rules";
 import { runCredentialFileRules } from "@/lib/rules/credential-file-rules";
 import { runDnsCdnRules } from "@/lib/rules/dns-cdn-rules";
 import { runBrokerSearchRules } from "@/lib/rules/broker-search-rules";
@@ -147,6 +148,7 @@ import {
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
   resolveSocialGamingRuleOptions,
+  resolveFrameworkSecretRuleOptions,
   resolveCredentialFileRuleOptions,
   resolveDnsCdnRuleOptions,
   resolveBrokerSearchRuleOptions,
@@ -1550,6 +1552,18 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(socialGamingFindings);
+  
+  // Ensure deterministic application framework session & encryption secret rules run (#3066)
+  const frameworkSecretOptions = resolveFrameworkSecretRuleOptions(repositoryGateConfig);
+  const frameworkSecretFindings = await runGuardedRule("framework-secrets-rules", () =>
+    runFrameworkSecretRules(safeRuleFiles, {
+      repositoryId,
+      enabled: frameworkSecretOptions.enabled,
+      disabledRules: frameworkSecretOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(frameworkSecretFindings);
   
   // Ensure deterministic Apple .p8, Google OAuth & Firebase Admin credential file rules run (#3068)
   const credentialFileOptions = resolveCredentialFileRuleOptions(repositoryGateConfig);

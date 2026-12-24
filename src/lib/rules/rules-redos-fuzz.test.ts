@@ -20,6 +20,7 @@ import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
 import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
+import { runFrameworkSecretRules } from "./framework-secrets-rules";
 import { runCredentialFileRules } from "./credential-file-rules";
 import { runDnsCdnRules } from "./dns-cdn-rules";
 import { runBrokerSearchRules } from "./broker-search-rules";
@@ -276,6 +277,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "social-gaming-secrets-rules",
       filenames: [".env.production", "src/auth/social.ts", "src/gaming/steam.ts"],
       run: (files) => runSocialGamingSecretRules(files),
+    },
+    {
+      name: "framework-secrets-rules",
+      filenames: ["settings.py", "config/secrets.yml", ".env", "wp-config.php"],
+      run: (files) => runFrameworkSecretRules(files),
     },
     {
       name: "credential-file-rules",

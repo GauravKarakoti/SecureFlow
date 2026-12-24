@@ -60,6 +60,7 @@ export type RuleFamilyKey =
   | "webserver"
   | "grpc"
   | "socialGaming"
+  | "frameworkSecrets"
   | "credentialFiles"
   | "dnsCdn"
   | "brokerSearch"
@@ -645,6 +646,24 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GAMING_TWITCH_CLIENT_SECRET",
       "SEC_GAMING_STEAM_API_KEY",
       "SEC_SOCIAL_DISCORD_CLIENT_SECRET",
+    ],
+  },
+  frameworkSecrets: {
+    family: "frameworkSecrets",
+    canonicalKey: "frameworkSecrets",
+    keyAliases: ["frameworkSecrets", "frameworkSecretRules", "appFrameworkSecrets"],
+    topLevelFlag: "frameworkSecretRulesEnabled",
+    disableAliases: [
+      "framework-secrets",
+      "frameworkSecrets",
+      "frameworkSecretRules",
+      "appFrameworkSecrets",
+    ],
+    ruleIds: [
+      "SEC_FRAMEWORK_DJANGO_SECRET_KEY",
+      "SEC_FRAMEWORK_RAILS_SECRET",
+      "SEC_FRAMEWORK_LARAVEL_APP_KEY",
+      "SEC_FRAMEWORK_WORDPRESS_SALTS",
     ],
   },
   credentialFiles: {

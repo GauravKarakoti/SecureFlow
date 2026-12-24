@@ -1251,7 +1251,7 @@
           "dynamicFingerprint": "82dfe9fb00fb45253eaccbb1a0069db6e11597b0238ca3757ef1605028a41e18"
         }
       ]
-    },
+        },
     "gaming-steam.vulnerable.env": {
       "ruleId": "social-gaming-secrets-rules",
       "source": "src/lib/rules/fixtures/gaming-steam.vulnerable.env",
@@ -1281,6 +1281,79 @@
           ],
           "fingerprint": "e416ae0ff47efb141465e2d96638c82ee4fa2636c6e31d10d3d99558f414bbf6",
           "dynamicFingerprint": "62141cbb1977c0c56556657652ea517705c22cf3e7a7e9e4c2490e3a1210acff"
+        }
+      ]
+    },
+    "framework-django.vulnerable.py": {
+      "ruleId": "framework-secrets-rules",
+      "source": "src/lib/rules/fixtures/framework-django.vulnerable.py",
+      "virtualPath": "framework-django.vulnerable.py",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_FRAMEWORK_DJANGO_SECRET_KEY"
+          ],
+          "fingerprint": "b90395af9f5bab863e81e26df4909057b2c850a8cc3989f4fdda21ee17e2dca0",
+          "dynamicFingerprint": "8e88cbb9141a0ff5a6852013b1a79f6a76a1b372ac3aaf39719e0721a648d96d"
+        }
+      ]
+    },
+    "framework-laravel.vulnerable.env": {
+      "ruleId": "framework-secrets-rules",
+      "source": "src/lib/rules/fixtures/framework-laravel.vulnerable.env",
+      "virtualPath": "framework-laravel.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_FRAMEWORK_LARAVEL_APP_KEY"
+          ],
+          "fingerprint": "54d7e5660689b23165292511f8ed10de0ace0a9cd4d026b309ad2160f2902e00",
+          "dynamicFingerprint": "8032afab041f56b5a24a77971b005e0075916ed6f1c06a5a49d415842bf8cde2"
+        }
+      ]
+    },
+    "framework-rails-secrets.vulnerable.yml": {
+      "ruleId": "framework-secrets-rules",
+      "source": "src/lib/rules/fixtures/framework-rails-secrets.vulnerable.yml",
+      "virtualPath": "framework-rails-secrets.vulnerable.yml",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_FRAMEWORK_RAILS_SECRET"
+          ],
+          "fingerprint": "ed2e452961e1ddc0cfa9f4f58fb77abf5606d29fde785c3a652f666bd324d8bc",
+          "dynamicFingerprint": "791239d3ed858d0af867cdbc7c2835dabd828a455f05226434113a21c1ee4a70"
+        }
+      ]
+    },
+    "framework-wordpress-wp-config.vulnerable.php": {
+      "ruleId": "framework-secrets-rules",
+      "source": "src/lib/rules/fixtures/framework-wordpress-wp-config.vulnerable.php",
+      "virtualPath": "framework-wordpress-wp-config.vulnerable.php",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_FRAMEWORK_WORDPRESS_SALTS"
+          ],
+          "fingerprint": "fad44e5ae8808876883e95030c75db5cbc7f694865fa726c8618b92b7c054038",
+          "dynamicFingerprint": "f72f2dbd7599ecee6d9ada87391a9fee046829e397cff2694ff8043e8c393ce4"
+        },
+        {
+          "type": "Secret",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_FRAMEWORK_WORDPRESS_SALTS"
+          ],
+          "fingerprint": "f7ebc6b3bbae5c45fb9ada6139c81faa419cbba6ee4f9694cd83a405a10a7d19",
+          "dynamicFingerprint": "bf2b152641f7ff9b3bdc2321e910b1ef96c12f24ac3dc309b5920a5b4902f0c8"
         }
       ]
     },

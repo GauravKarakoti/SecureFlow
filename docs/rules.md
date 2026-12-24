@@ -195,6 +195,10 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GAMING_TWITCH_CLIENT_SECRET`](#secgamingtwitchclientsecret)                    | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_GAMING_TWITCH_CLIENT_SECRET"]` (or `socialGamingRulesEnabled: false`)         |
 | [`SEC_GAMING_STEAM_API_KEY`](#secgamingsteamapikey)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_GAMING_STEAM_API_KEY"]` (or `socialGamingRulesEnabled: false`)                |
 | [`SEC_SOCIAL_DISCORD_CLIENT_SECRET`](#secsocialdiscordclientsecret)                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_DISCORD_CLIENT_SECRET"]` (or `socialGamingRulesEnabled: false`)        |
+| [`SEC_FRAMEWORK_DJANGO_SECRET_KEY`](#secframeworkdjangosecretkey)                    | CWE-798  | CRITICAL | Python (Django settings.py), dotenv (.env)                                                                                                                                     | `disabledRules: ["SEC_FRAMEWORK_DJANGO_SECRET_KEY"]` (or `frameworkSecretRulesEnabled: false`)      |
+| [`SEC_FRAMEWORK_RAILS_SECRET`](#secframeworkrailssecret)                             | CWE-798  | CRITICAL | Ruby (Rails), YAML (config/secrets.yml), Rails master.key                                                                                                                      | `disabledRules: ["SEC_FRAMEWORK_RAILS_SECRET"]` (or `frameworkSecretRulesEnabled: false`)           |
+| [`SEC_FRAMEWORK_LARAVEL_APP_KEY`](#secframeworklaravelappkey)                        | CWE-798  | CRITICAL | PHP (Laravel config/app.php), dotenv (.env)                                                                                                                                    | `disabledRules: ["SEC_FRAMEWORK_LARAVEL_APP_KEY"]` (or `frameworkSecretRulesEnabled: false`)        |
+| [`SEC_FRAMEWORK_WORDPRESS_SALTS`](#secframeworkwordpresssalts)                       | CWE-798  | HIGH     | PHP (wp-config.php), dotenv (.env)                                                                                                                                             | `disabledRules: ["SEC_FRAMEWORK_WORDPRESS_SALTS"]` (or `frameworkSecretRulesEnabled: false`)        |
 | [`SEC_APPLE_P8_PRIVATE_KEY`](#secapplep8privatekey)                                  | CWE-798  | CRITICAL | PKCS#8 PEM (.p8)                                                                                                                                                               | `disabledRules: ["SEC_APPLE_P8_PRIVATE_KEY"]` (or `credentialFileRulesEnabled: false`)              |
 | [`SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE`](#secgoogleoauthclientsecretfile)             | CWE-798  | HIGH     | JSON (Google OAuth client_secret*.json)                                                                                                                                        | `disabledRules: ["SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE"]` (or `credentialFileRulesEnabled: false`)   |
 | [`SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT`](#secfirebaseadminserviceaccount)              | CWE-798  | CRITICAL | JSON (Firebase Admin SDK service_account)                                                                                                                                      | `disabledRules: ["SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT"]` (or `credentialFileRulesEnabled: false`)    |
@@ -4812,6 +4816,114 @@ LINKEDIN_REDIRECT_URI=https://app.example.com/auth/linkedin/callback
 **Exposed Twitch OAuth Client Secret**
 
 Detects hardcoded Twitch Client Secrets and OAuth chat tokens (`TWITCH_CLIENT_SECRET`, `oauth:...`) while skipping public `TWITCH_CLIENT_ID` values.
+### SEC_FRAMEWORK_DJANGO_SECRET_KEY
+
+**Hardcoded Django SECRET_KEY**
+
+Detects hardcoded Django `SECRET_KEY` literals while ignoring environment lookups (`os.environ`, `os.getenv`) and documented placeholder strings, and explains session/cookie rotation impact.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Python (Django settings.py), dotenv (.env)
+- **Disable:** `disabledRules: ["SEC_FRAMEWORK_DJANGO_SECRET_KEY"]` (family flag: `frameworkSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/framework-django.vulnerable.py`](../src/lib/rules/fixtures/framework-django.vulnerable.py)):
+
+```python
+# Django production settings sample
+ALLOWED_HOSTS = ["app.example.com"]
+SECRET_KEY = "django-insecure-9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o"
+```
+
+**Safe example** ([`src/lib/rules/fixtures/framework-django.safe.py`](../src/lib/rules/fixtures/framework-django.safe.py)):
+
+```python
+import os
+
+ALLOWED_HOSTS = ["app.example.com"]
+SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
+DEBUG = False
+```
+
+### SEC_FRAMEWORK_RAILS_SECRET
+
+**Exposed Ruby on Rails master.key or secret_key_base**
+
+Detects committed Rails `master.key`, `credentials/*.key`, `RAILS_MASTER_KEY`, and hardcoded `secret_key_base` values while ignoring `&lt;%= ENV[...] %&gt;` lookups, and documents cookie/credential rotation impact.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** Ruby (Rails), YAML (config/secrets.yml), Rails master.key
+- **Disable:** `disabledRules: ["SEC_FRAMEWORK_RAILS_SECRET"]` (family flag: `frameworkSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/framework-rails-secrets.vulnerable.yml`](../src/lib/rules/fixtures/framework-rails-secrets.vulnerable.yml)):
+
+```yaml
+production:
+  secret_key_base: 9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b
+```
+
+**Safe example** ([`src/lib/rules/fixtures/framework-rails-secrets.safe.yml`](../src/lib/rules/fixtures/framework-rails-secrets.safe.yml)):
+
+```yaml
+production:
+  secret_key_base: <%= ENV["SECRET_KEY_BASE"] %>
+```
+
+### SEC_FRAMEWORK_LARAVEL_APP_KEY
+
+**Hardcoded Laravel APP_KEY**
+
+Detects hardcoded Laravel `APP_KEY` encryption keys while ignoring `env('APP_KEY')` and documented placeholders (`SomeRandomString`), and explains encrypted payload/session rotation impact.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** PHP (Laravel config/app.php), dotenv (.env)
+- **Disable:** `disabledRules: ["SEC_FRAMEWORK_LARAVEL_APP_KEY"]` (family flag: `frameworkSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/framework-laravel.vulnerable.env`](../src/lib/rules/fixtures/framework-laravel.vulnerable.env)):
+
+```dotenv
+APP_NAME=AcmeBilling
+APP_KEY=base64:9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1e=
+```
+
+**Safe example** ([`src/lib/rules/fixtures/framework-laravel.safe.env`](../src/lib/rules/fixtures/framework-laravel.safe.env)):
+
+```dotenv
+APP_NAME=AcmeBilling
+APP_KEY=${APP_KEY}
+APP_DEBUG=false
+```
+
+### SEC_FRAMEWORK_WORDPRESS_SALTS
+
+**Hardcoded WordPress wp-config.php Auth Keys & Salts**
+
+Detects hardcoded `AUTH_KEY`, `SECURE_AUTH_KEY`, `LOGGED_IN_KEY`, `NONCE_KEY`, and `*_SALT` constants in WordPress configs while ignoring `'put your unique phrase here'` and `getenv(...)` lookups.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** PHP (wp-config.php), dotenv (.env)
+- **Disable:** `disabledRules: ["SEC_FRAMEWORK_WORDPRESS_SALTS"]` (family flag: `frameworkSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/framework-wordpress-wp-config.vulnerable.php`](../src/lib/rules/fixtures/framework-wordpress-wp-config.vulnerable.php)):
+
+```php
+<?php
+define( 'AUTH_KEY', '9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o' );
+define( 'AUTH_SALT', '7P5kM3qW1eR8tY6uI4oA2sD9fG1hJ3kL5mN7pQ9rS1tV3wX5zA' );
+```
+
+**Safe example** ([`src/lib/rules/fixtures/framework-wordpress-wp-config.safe.php`](../src/lib/rules/fixtures/framework-wordpress-wp-config.safe.php)):
+
+```php
+<?php
+define( 'AUTH_KEY', 'put your unique phrase here' );
+define( 'SECURE_AUTH_KEY', 'put your unique phrase here' );
+define( 'LOGGED_IN_SALT', getenv('WP_LOGGED_IN_SALT') );
+```
+
 ### SEC_APPLE_P8_PRIVATE_KEY
 
 **Exposed Apple APNs / App Store Connect .p8 Private Key**

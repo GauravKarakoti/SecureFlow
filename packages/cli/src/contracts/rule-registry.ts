@@ -3014,6 +3014,67 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Detects Discord OAuth Client Secrets while skipping public Client/Application IDs.",
   },
+  // ── Application Framework Session Secrets (`src/lib/rules/framework-secrets-rules.ts`) ─
+  {
+    id: "SEC_FRAMEWORK_DJANGO_SECRET_KEY",
+    name: "Hardcoded Django SECRET_KEY",
+    family: "frameworkSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["python", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_FRAMEWORK_DJANGO_SECRET_KEY"]',
+      "rules.frameworkSecrets: false",
+      "frameworkSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded Django `SECRET_KEY` values while ignoring environment lookups and placeholders, with rotation impact notes.",
+  },
+  {
+    id: "SEC_FRAMEWORK_RAILS_SECRET",
+    name: "Exposed Ruby on Rails master.key or secret_key_base",
+    family: "frameworkSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["ruby", "yaml", "rails master.key"],
+    disableKeys: [
+      'disabledRules: ["SEC_FRAMEWORK_RAILS_SECRET"]',
+      "rules.frameworkSecrets: false",
+      "frameworkSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects committed Rails `master.key`, `credentials/*.key`, and hardcoded `secret_key_base` values while ignoring ERB env lookups.",
+  },
+  {
+    id: "SEC_FRAMEWORK_LARAVEL_APP_KEY",
+    name: "Hardcoded Laravel APP_KEY",
+    family: "frameworkSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["php", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_FRAMEWORK_LARAVEL_APP_KEY"]',
+      "rules.frameworkSecrets: false",
+      "frameworkSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded Laravel `APP_KEY` values while ignoring `env('APP_KEY')` and placeholders, explaining session/encryption rotation impact.",
+  },
+  {
+    id: "SEC_FRAMEWORK_WORDPRESS_SALTS",
+    name: "Hardcoded WordPress wp-config.php Auth Keys & Salts",
+    family: "frameworkSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["php", "dotenv"],
+    disableKeys: [
+      'disabledRules: ["SEC_FRAMEWORK_WORDPRESS_SALTS"]',
+      "rules.frameworkSecrets: false",
+      "frameworkSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects hardcoded WordPress auth keys and salts while skipping `'put your unique phrase here'` and env lookups.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
