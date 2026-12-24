@@ -259,6 +259,20 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── Application Framework Session & Encryption Secrets (#3066) ───────────
+  {
+    id: "django-insecure-key",
+    pattern: /\bdjango-insecure-[A-Za-z0-9_@.+=-]{16,}\b/g,
+  },
+  {
+    id: "framework-session-salt-or-key",
+    pattern:
+      /((?:WP_(?:AUTH|SECURE_AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT)|AUTH_KEY|SECURE_AUTH_KEY|LOGGED_IN_KEY|NONCE_KEY|AUTH_SALT|SECURE_AUTH_SALT|LOGGED_IN_SALT|NONCE_SALT|APP_KEY|RAILS_MASTER_KEY|secret_key_base)["']?\s*[:=]\s*["']?)(?!put your unique phrase here)(?!SomeRandomString)([A-Za-z0-9+/=:_-]{16,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
   { id: "jwt", pattern: /eyJ[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]{8,}\.[a-zA-Z0-9-_]+/g },
   { id: "jwt-header-only", pattern: /eyJhbGciOi[a-zA-Z0-9-_]{20,}/g },
 

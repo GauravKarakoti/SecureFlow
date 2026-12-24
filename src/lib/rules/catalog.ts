@@ -31,6 +31,7 @@ import { IDE_CONFIG_RULE_IDS } from "./ide-config-rules";
 import { LOG_FILE_RULE_IDS } from "./log-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { FRAMEWORK_SECRET_RULE_IDS } from "./framework-secrets-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -567,7 +568,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       inlineCode: `const adminPassword = process.env.ADMIN_PASSWORD;`,
     },
   },
-    {
+  {
     id: SAAS_TOKEN_RULE_IDS.ATLASSIAN_TOKEN,
     name: "Atlassian API Token",
     category: "Cryptography & Secrets",
@@ -2182,7 +2183,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    {
+  {
     id: WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY,
     name: WORKFLOW_RULES[WORKFLOW_RULE_IDS.SECRETS_INHERIT_THIRD_PARTY].name,
     category: "GitHub Actions Workflows",
@@ -2742,6 +2743,87 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/grpc-python.safe.py",
       language: "python",
+    },
+  },
+  // ── Application Framework Session & Encryption Secret Rules (#3066) ──────
+  {
+    id: FRAMEWORK_SECRET_RULE_IDS.DJANGO_SECRET_KEY,
+    name: "Hardcoded Django SECRET_KEY",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Python (Django settings.py)", "dotenv (.env)"],
+    description:
+      "Detects hardcoded Django `SECRET_KEY` literals while ignoring environment lookups (`os.environ`, `os.getenv`) and documented placeholder strings, and explains session/cookie rotation impact.",
+    disableKey: `disabledRules: ["${FRAMEWORK_SECRET_RULE_IDS.DJANGO_SECRET_KEY}"]`,
+    familyFlag: "frameworkSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-django.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-django.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: FRAMEWORK_SECRET_RULE_IDS.RAILS_SECRET,
+    name: "Exposed Ruby on Rails master.key or secret_key_base",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["Ruby (Rails)", "YAML (config/secrets.yml)", "Rails master.key"],
+    description:
+      "Detects committed Rails `master.key`, `credentials/*.key`, `RAILS_MASTER_KEY`, and hardcoded `secret_key_base` values while ignoring `<%= ENV[...] %>` lookups, and documents cookie/credential rotation impact.",
+    disableKey: `disabledRules: ["${FRAMEWORK_SECRET_RULE_IDS.RAILS_SECRET}"]`,
+    familyFlag: "frameworkSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-rails-secrets.vulnerable.yml",
+      language: "yaml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-rails-secrets.safe.yml",
+      language: "yaml",
+    },
+  },
+  {
+    id: FRAMEWORK_SECRET_RULE_IDS.LARAVEL_APP_KEY,
+    name: "Hardcoded Laravel APP_KEY",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["PHP (Laravel config/app.php)", "dotenv (.env)"],
+    description:
+      "Detects hardcoded Laravel `APP_KEY` encryption keys while ignoring `env('APP_KEY')` and documented placeholders (`SomeRandomString`), and explains encrypted payload/session rotation impact.",
+    disableKey: `disabledRules: ["${FRAMEWORK_SECRET_RULE_IDS.LARAVEL_APP_KEY}"]`,
+    familyFlag: "frameworkSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-laravel.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-laravel.safe.env",
+      language: "dotenv",
+    },
+  },
+  {
+    id: FRAMEWORK_SECRET_RULE_IDS.WORDPRESS_SALTS,
+    name: "Hardcoded WordPress wp-config.php Auth Keys & Salts",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["PHP (wp-config.php)", "dotenv (.env)"],
+    description:
+      "Detects hardcoded `AUTH_KEY`, `SECURE_AUTH_KEY`, `LOGGED_IN_KEY`, `NONCE_KEY`, and `*_SALT` constants in WordPress configs while ignoring `'put your unique phrase here'` and `getenv(...)` lookups.",
+    disableKey: `disabledRules: ["${FRAMEWORK_SECRET_RULE_IDS.WORDPRESS_SALTS}"]`,
+    familyFlag: "frameworkSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-wordpress-wp-config.vulnerable.php",
+      language: "php",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/framework-wordpress-wp-config.safe.php",
+      language: "php",
     },
   },
 ];
