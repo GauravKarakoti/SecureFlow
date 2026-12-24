@@ -12,6 +12,10 @@
  */
 
 import { maskWalletSecretsInText } from "./wallet-secrets";
+import {
+  inspectOutputForCanaryLeak,
+  type CanaryMatchType,
+} from "./canary-tripwire";
 
 /** Kept verbatim: it is asserted on in tests and appears in stored findings. */
 export const REDACTION_PLACEHOLDER = "[REDACTED_BY_THE_PROFESSOR]";
@@ -574,4 +578,32 @@ export function maskIngressFileContent(
   }
 
   return processed;
+}
+
+export interface MaskedModelOutputResult {
+  sanitizedText: string;
+  canaryLeaked: boolean;
+  matchType?: CanaryMatchType;
+  redactedCanaryCount: number;
+}
+
+export function maskAndVerifyModelOutput(
+  modelOutput: string,
+  canaryToken?: string,
+): MaskedModelOutputResult {
+  const masked = maskKnownSecretFormats(modelOutput);
+  if (!canaryToken) {
+    return {
+      sanitizedText: masked,
+      canaryLeaked: false,
+      redactedCanaryCount: 0,
+    };
+  }
+  const inspection = inspectOutputForCanaryLeak(masked, canaryToken);
+  return {
+    sanitizedText: inspection.sanitizedText,
+    canaryLeaked: inspection.leaked,
+    matchType: inspection.matchType,
+    redactedCanaryCount: inspection.redactedCount,
+  };
 }
