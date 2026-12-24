@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **148** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **149** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (68 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (69 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (11 rules)
@@ -189,6 +189,12 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_AUTH_CLERK_SECRET_KEY`](#secauthclerksecretkey)                                | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]` (or `authCmsSecretRulesEnabled: false`)              |
+| [`SEC_AUTH_COGNITO_CLIENT_SECRET`](#secauthcognitoclientsecret)                      | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]` (or `authCmsSecretRulesEnabled: false`)         |
+| [`SEC_AUTH_KEYCLOAK_CLIENT_SECRET`](#secauthkeycloakclientsecret)                    | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .json, .ts, .js, .py)                                                                                                                  | `disabledRules: ["SEC_AUTH_KEYCLOAK_CLIENT_SECRET"]` (or `authCmsSecretRulesEnabled: false`)        |
+| [`SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN`](#seccmscontentfulmanagementtoken)            | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)    |
+| [`SEC_CMS_SANITY_TOKEN`](#seccmssanitytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)                   |
+| [`SEC_CMS_STRAPI_API_TOKEN`](#seccmsstrapiapitoken)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)               |
 | [`SEC_EXCHANGE_BINANCE_CREDENTIALS`](#secexchangebinancecredentials)                 | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)      |
 | [`SEC_EXCHANGE_COINBASE_CREDENTIALS`](#secexchangecoinbasecredentials)               | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)     |
 | [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
@@ -4700,6 +4706,205 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
     RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
     ProxyPass /api http://127.0.0.1:8080/
 </VirtualHost>
+```
+
+### SEC_AUTH_CLERK_SECRET_KEY
+
+**Exposed Clerk Secret Key**
+
+Detects hardcoded Clerk backend Secret Keys (`CLERK_SECRET_KEY`, `sk_live_*`, `sk_test_*`) while ignoring publishable browser keys (`pk_live_*`, `pk_test_*`).
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env`](../src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env)):
+
+```dotenv
+CLERK_SECRET_KEY=sk_live_clerk_9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-clerk.safe.env`](../src/lib/rules/fixtures/auth-cms-clerk.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_Y2xlcmsucHVibGlzaGFibGUuZXhhbXBsZS5kZXYk
+CLERK_SECRET_KEY=${CLERK_SECRET_KEY}
+CLERK_SIGN_IN_URL=/sign-in
+```
+
+### SEC_AUTH_COGNITO_CLIENT_SECRET
+
+**Exposed AWS Cognito App Client Secret**
+
+Detects hardcoded AWS Cognito confidential App Client Secrets (`COGNITO_CLIENT_SECRET`, `cognito-idp` `ClientSecret`) while ignoring public `UserPoolId` and `ClientId` identifiers.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts)):
+
+```typescript
+import {
+  CognitoIdentityProviderClient,
+  AdminInitiateAuthCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+
+const cognito = new CognitoIdentityProviderClient({ region: "us-east-1" });
+export const COGNITO_CLIENT_SECRET = "c0gN1t0AppClientSecret9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC";
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-cognito.safe.ts`](../src/lib/rules/fixtures/auth-cms-cognito.safe.ts)):
+
+```typescript
+import { CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
+
+export const cognitoConfig = {
+  region: "us-east-1",
+  userPoolId: "us-east-1_AbCdEf123",
+  clientId: "7p9k2m4q6s8u0w2y4a6c8e0g2i",
+  clientSecret: process.env.COGNITO_CLIENT_SECRET ?? "",
+};
+```
+
+### SEC_AUTH_KEYCLOAK_CLIENT_SECRET
+
+**Exposed Keycloak Client Secret**
+
+Detects hardcoded Keycloak confidential client secrets (`KEYCLOAK_CLIENT_SECRET`, `keycloak.json` `credentials.secret`) while ignoring public realm/client IDs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .json, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_AUTH_KEYCLOAK_CLIENT_SECRET"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-keycloak.vulnerable.json`](../src/lib/rules/fixtures/auth-cms-keycloak.vulnerable.json)):
+
+```json
+{
+  "realm": "prod-auth",
+  "auth-server-url": "https://sso.example.com/auth",
+  "resource": "billing-backend",
+  "credentials": {
+    "secret": "kc-9f8e7d6c-5b4a-3210-fedc-ba9876543210"
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-keycloak.safe.json`](../src/lib/rules/fixtures/auth-cms-keycloak.safe.json)):
+
+```json
+{
+  "realm": "prod-auth",
+  "auth-server-url": "https://sso.example.com/auth",
+  "resource": "web-frontend",
+  "public-client": true,
+  "KEYCLOAK_CLIENT_SECRET": "YOUR_KEYCLOAK_CLIENT_SECRET"
+}
+```
+
+### SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN
+
+**Exposed Contentful Management API Token**
+
+Detects Contentful Content Management API tokens (`CFPAT-*`, `CONTENTFUL_MANAGEMENT_TOKEN`) while skipping read-only Content Delivery (`CDA`) and Preview (`CPA`) tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-contentful.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-contentful.vulnerable.ts)):
+
+```typescript
+import { createClient } from "contentful-management";
+
+export const managementClient = createClient({
+  accessToken: "CFPAT-9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o",
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-contentful.safe.ts`](../src/lib/rules/fixtures/auth-cms-contentful.safe.ts)):
+
+```typescript
+import { createClient } from "contentful";
+
+export const deliveryClient = createClient({
+  space: "sp4c3IdPublic1234",
+  accessToken: process.env.CONTENTFUL_DELIVERY_TOKEN ?? "placeholder_delivery_token",
+});
+
+export const CONTENTFUL_CDA_TOKEN = "cda_readonly_delivery_token_example_9988776655";
+export const CONTENTFUL_PREVIEW_TOKEN = "cpa_preview_delivery_token_example_9988776655";
+```
+
+### SEC_CMS_SANITY_TOKEN
+
+**Exposed Sanity Write/Management API Token**
+
+Detects Sanity write/editor API tokens (`sk*`, `SANITY_API_TOKEN`) while ignoring public `projectId`/`dataset` metadata and read-only tokens.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts)):
+
+```typescript
+import { createClient } from "@sanity/client";
+
+export const sanityWriteClient = createClient({
+  projectId: "abc12345",
+  dataset: "production",
+  useCdn: false,
+  token:
+    "sk9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3",
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-sanity.safe.ts`](../src/lib/rules/fixtures/auth-cms-sanity.safe.ts)):
+
+```typescript
+import { createClient } from "@sanity/client";
+
+export const sanityPublicClient = createClient({
+  projectId: "abc12345",
+  dataset: "production",
+  useCdn: true,
+  token: process.env.SANITY_API_TOKEN ?? "placeholder_sanity_token",
+});
+
+export const NEXT_PUBLIC_SANITY_DATASET = "production";
+export const SANITY_READ_TOKEN = "viewer_only_cdn_read_token_placeholder_123456";
+```
+
+### SEC_CMS_STRAPI_API_TOKEN
+
+**Exposed Strapi API Token**
+
+Detects Strapi API and admin tokens (`STRAPI_API_TOKEN`, `STRAPI_ADMIN_TOKEN`) while skipping public URLs and read-only/delivery keys.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env`](../src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env)):
+
+```dotenv
+STRAPI_API_TOKEN=9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-strapi.safe.env`](../src/lib/rules/fixtures/auth-cms-strapi.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_STRAPI_URL=https://cms.example.com
+STRAPI_API_TOKEN=${STRAPI_API_TOKEN}
+STRAPI_DELIVERY_TOKEN=delivery_readonly_placeholder_9988776655
+STRAPI_READ_ONLY_TOKEN=your_strapi_readonly_token_placeholder
 ```
 
 ### SEC_EXCHANGE_BINANCE_CREDENTIALS

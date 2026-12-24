@@ -47,6 +47,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runAuthCmsSecretRules } from "@/lib/rules/auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "@/lib/rules/crypto-exchange-rules";
 import { runDataPlatformRules } from "@/lib/rules/data-platform-rules";
 import { runRegistryTokenRules } from "@/lib/rules/registry-token-rules";
@@ -884,6 +885,14 @@ export class ArmorIQScanner {
           ruleName: "payment-gateway-rules",
           run: () =>
             runPaymentGatewayRules(files, {
+              repositoryId,
+              customPlaceholders: combinedPlaceholders,
+            }),
+        },
+        {
+          ruleName: "auth-cms-secrets-rules",
+          run: () =>
+            runAuthCmsSecretRules(files, {
               repositoryId,
               customPlaceholders: combinedPlaceholders,
             }),
@@ -1932,6 +1941,10 @@ export {
   runPaymentGatewayRules,
   PAYMENT_GATEWAY_RULE_IDS,
 } from "@/lib/rules/payment-gateway-rules";
+export {
+  runAuthCmsSecretRules,
+  AUTH_CMS_SECRET_RULE_IDS,
+} from "@/lib/rules/auth-cms-secrets-rules";
 export {
   runCryptoExchangeRules,
   CRYPTO_EXCHANGE_RULE_IDS,

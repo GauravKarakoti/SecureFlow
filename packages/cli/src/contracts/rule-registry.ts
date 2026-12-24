@@ -2606,6 +2606,97 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
   },
+  // ── Auth Provider & CMS Secret Rules (`src/lib/rules/auth-cms-secrets-rules.ts`) ─
+  {
+    id: "SEC_AUTH_CLERK_SECRET_KEY",
+    name: "Exposed Clerk Secret Key",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Clerk Backend Secret Keys (`CLERK_SECRET_KEY`, `sk_live_*`, `sk_test_*`) while skipping publishable browser keys (`pk_live_*`, `pk_test_*`).",
+  },
+  {
+    id: "SEC_AUTH_COGNITO_CLIENT_SECRET",
+    name: "Exposed AWS Cognito App Client Secret",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects AWS Cognito confidential App Client Secrets while ignoring public UserPoolId and ClientId identifiers.",
+  },
+  {
+    id: "SEC_AUTH_KEYCLOAK_CLIENT_SECRET",
+    name: "Exposed Keycloak Client Secret",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "json", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_AUTH_KEYCLOAK_CLIENT_SECRET"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Keycloak confidential client secrets while ignoring public client configurations and realm identifiers.",
+  },
+  {
+    id: "SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN",
+    name: "Exposed Contentful Management API Token",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "CRITICAL",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Contentful Content Management API tokens (`CFPAT-*`, `CONTENTFUL_MANAGEMENT_TOKEN`) while ignoring read-only delivery (`CDA`) and preview (`CPA`) keys.",
+  },
+  {
+    id: "SEC_CMS_SANITY_TOKEN",
+    name: "Exposed Sanity Write/Management API Token",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CMS_SANITY_TOKEN"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Sanity write/editor API tokens (`sk*`, `SANITY_API_TOKEN`) while skipping public project/dataset config and read-only tokens.",
+  },
+  {
+    id: "SEC_CMS_STRAPI_API_TOKEN",
+    name: "Exposed Strapi API Token",
+    family: "authCmsSecrets",
+    cwe: "CWE-798",
+    defaultSeverity: "HIGH",
+    languages: ["dotenv", "typescript", "javascript", "python"],
+    disableKeys: [
+      'disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]',
+      "rules.authCmsSecrets: false",
+      "authCmsSecretRulesEnabled: false",
+    ],
+    description:
+      "Detects Strapi API and admin tokens (`STRAPI_API_TOKEN`, `STRAPI_ADMIN_TOKEN`) while skipping public URLs and read-only delivery tokens.",
+  },
   // ── Cryptocurrency Exchange Credentials (`src/lib/rules/crypto-exchange-rules.ts`) ─
   {
     id: "SEC_EXCHANGE_BINANCE_CREDENTIALS",

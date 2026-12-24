@@ -35,6 +35,7 @@ import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
 import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
 
 export type RuleCatalogCategory =
@@ -3153,6 +3154,27 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "python",
     },
   },
+  // ── Auth Provider & CMS Secret Rules (#3071) ─────────────────────────────
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.CLERK_SECRET_KEY,
+    name: "Exposed Clerk Secret Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Clerk backend Secret Keys (`CLERK_SECRET_KEY`, `sk_live_*`, `sk_test_*`) while ignoring publishable browser keys (`pk_live_*`, `pk_test_*`).",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.CLERK_SECRET_KEY}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-clerk.safe.env",
+      language: "dotenv",
+    },
+  },
   // ── Cryptocurrency Exchange API Credential Rules (#3072) ──────────────────
   {
     id: CRYPTO_EXCHANGE_RULE_IDS.BINANCE_CREDENTIALS,
@@ -3175,6 +3197,66 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     },
   },
   {
+    id: AUTH_CMS_SECRET_RULE_IDS.COGNITO_CLIENT_SECRET,
+    name: "Exposed AWS Cognito App Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded AWS Cognito confidential App Client Secrets (`COGNITO_CLIENT_SECRET`, `cognito-idp` `ClientSecret`) while ignoring public `UserPoolId` and `ClientId` identifiers.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.COGNITO_CLIENT_SECRET}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-cognito.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.KEYCLOAK_CLIENT_SECRET,
+    name: "Exposed Keycloak Client Secret",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .json, .ts, .js, .py)"],
+    description:
+      "Detects hardcoded Keycloak confidential client secrets (`KEYCLOAK_CLIENT_SECRET`, `keycloak.json` `credentials.secret`) while ignoring public realm/client IDs.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.KEYCLOAK_CLIENT_SECRET}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-keycloak.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-keycloak.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.CONTENTFUL_MANAGEMENT_TOKEN,
+    name: "Exposed Contentful Management API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Contentful Content Management API tokens (`CFPAT-*`, `CONTENTFUL_MANAGEMENT_TOKEN`) while skipping read-only Content Delivery (`CDA`) and Preview (`CPA`) tokens.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.CONTENTFUL_MANAGEMENT_TOKEN}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-contentful.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-contentful.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
     id: CRYPTO_EXCHANGE_RULE_IDS.COINBASE_CREDENTIALS,
     name: "Exposed Coinbase API Key or Secret",
     category: "Cryptography & Secrets",
@@ -3192,6 +3274,46 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts",
       language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.SANITY_TOKEN,
+    name: "Exposed Sanity Write/Management API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Sanity write/editor API tokens (`sk*`, `SANITY_API_TOKEN`) while ignoring public `projectId`/`dataset` metadata and read-only tokens.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.SANITY_TOKEN}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-sanity.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: AUTH_CMS_SECRET_RULE_IDS.STRAPI_API_TOKEN,
+    name: "Exposed Strapi API Token",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["All Languages & Env/Config Files (.env, .ts, .js, .py)"],
+    description:
+      "Detects Strapi API and admin tokens (`STRAPI_API_TOKEN`, `STRAPI_ADMIN_TOKEN`) while skipping public URLs and read-only/delivery keys.",
+    disableKey: `disabledRules: ["${AUTH_CMS_SECRET_RULE_IDS.STRAPI_API_TOKEN}"]`,
+    familyFlag: "authCmsSecretRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env",
+      language: "dotenv",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/auth-cms-strapi.safe.env",
+      language: "dotenv",
     },
   },
   {

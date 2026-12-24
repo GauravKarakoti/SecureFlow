@@ -259,11 +259,69 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── Auth Provider & Headless CMS Secrets (#3071) ─────────────────────────
+  {
+    id: "clerk-secret-key",
+    pattern:
+      /((?:CLERK_(?:BACKEND_)?(?:SECRET|API)_KEY|clerkSecretKey|clerk_secret_key)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{16,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim()) || /^pk_(?:live|test)_/i.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "cognito-client-secret",
+    pattern:
+      /((?:AWS_)?COGNITO_(?:APP_)?CLIENT_SECRET\s*[:=]\s*["']?|cognitoClientSecret\s*[:=]\s*["']?)([^\s"'`\r\n#;]{16,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
   // ── Cryptocurrency Exchange API Keys & Secrets (#3072) ───────────────────
   {
     id: "binance-exchange-credential",
     pattern:
       /((?:BINANCE(?:_TESTNET|_FUTURES|_US)?_(?:API_KEY|KEY|API_SECRET|SECRET_KEY|SECRET|PRIVATE_KEY)|binance_?(?:api_?key|api_?secret|secret_?key))\s*[:=]\s*["']?)([A-Za-z0-9+/=_-]{16,256}|-----BEGIN[ \t]+(?:RSA[ \t]+|EC[ \t]+)?PRIVATE[ \t]+KEY-----[^\r\n]*)(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+    {
+    id: "keycloak-client-secret",
+    pattern:
+      /((?:KEYCLOAK|KC)_CLIENT_SECRET\s*[:=]\s*["']?|keycloakClientSecret\s*[:=]\s*["']?)([^\s"'`\r\n#;]{16,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  { id: "contentful-cma-token", pattern: /\bCFPAT-[A-Za-z0-9_-]{32,}\b/g },
+  {
+    id: "contentful-explicit-cma-token",
+    pattern:
+      /((?:CONTENTFUL_(?:MANAGEMENT|CMA|PERSONAL_ACCESS)_TOKEN|contentfulManagementToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{20,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  { id: "sanity-write-token", pattern: /\bsk[A-Za-z0-9]{100,240}\b/g },
+  {
+    id: "sanity-explicit-token",
+    pattern:
+      /((?:SANITY_(?:API_|WRITE_|AUTH_)?TOKEN|sanityApiToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{20,256})(["']?)/gi,
+    replace: (match, prefix: string, value: string, suffix: string) =>
+      NON_SECRET_VALUE.test(value.trim())
+        ? match
+        : `${prefix}${REDACTION_PLACEHOLDER}${suffix || ""}`,
+  },
+  {
+    id: "strapi-api-token",
+    pattern:
+      /((?:STRAPI_(?:API_|ADMIN_)?TOKEN|STRAPI_ADMIN_JWT_SECRET|STRAPI_JWT_SECRET|strapiApiToken)\s*[:=]\s*["']?)([^\s"'`\r\n#;]{20,256})(["']?)/gi,
     replace: (match, prefix: string, value: string, suffix: string) =>
       NON_SECRET_VALUE.test(value.trim())
         ? match

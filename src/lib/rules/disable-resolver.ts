@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "authCmsSecrets"
   | "cryptoExchanges";
 
 export interface RuleFamilySpec {
@@ -625,6 +626,27 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  authCmsSecrets: {
+    family: "authCmsSecrets",
+    canonicalKey: "authCmsSecrets",
+    keyAliases: ["authCmsSecrets", "authCmsSecret", "authCmsSecretRules", "authCms"],
+    topLevelFlag: "authCmsSecretRulesEnabled",
+    disableAliases: [
+      "auth-cms-secrets",
+      "authCmsSecrets",
+      "authCmsSecretRules",
+      "auth-cms",
+      "authCms",
+    ],
+    ruleIds: [
+      "SEC_AUTH_CLERK_SECRET_KEY",
+      "SEC_AUTH_COGNITO_CLIENT_SECRET",
+      "SEC_AUTH_KEYCLOAK_CLIENT_SECRET",
+      "SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN",
+      "SEC_CMS_SANITY_TOKEN",
+      "SEC_CMS_STRAPI_API_TOKEN",
     ],
   },
   cryptoExchanges: {
