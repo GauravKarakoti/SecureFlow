@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **149** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **203** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -19,7 +19,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (69 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (122 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
 - [Supply Chain & Dependencies](#supply-chain-dependencies) (12 rules)
@@ -168,6 +168,9 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_IOT_WIFI_CREDENTIALS`](#seciotwificredentials)                                 | CWE-798  | HIGH     | Arduino (.ino), C/C++ (ESP32), YAML (ESPHome), Python (MicroPython)                                                                                                            | `disabledRules: ["SEC_IOT_WIFI_CREDENTIALS"]` (or `iotEmbeddedRulesEnabled: false`)                 |
 | [`SEC_IOT_MQTT_CREDENTIALS`](#seciotmqttcredentials)                                 | CWE-798  | HIGH     | Arduino (.ino), C/C++ (ESP32), Python, YAML                                                                                                                                    | `disabledRules: ["SEC_IOT_MQTT_CREDENTIALS"]` (or `iotEmbeddedRulesEnabled: false`)                 |
 | [`SEC_IOT_HASS_SECRETS_YAML`](#seciothasssecretsyaml)                                | CWE-798  | HIGH     | YAML (secrets.yaml / secrets.yml)                                                                                                                                              | `disabledRules: ["SEC_IOT_HASS_SECRETS_YAML"]` (or `iotEmbeddedRulesEnabled: false`)                |
+| [`SEC_IOT_WIFI_CREDENTIALS`](#seciotwificredentials)                                 | CWE-798  | HIGH     | Arduino (.ino), C/C++ (ESP32), YAML (ESPHome), Python (MicroPython)                                                                                                            | `disabledRules: ["SEC_IOT_WIFI_CREDENTIALS"]` (or `iotEmbeddedRulesEnabled: false`)                 |
+| [`SEC_IOT_MQTT_CREDENTIALS`](#seciotmqttcredentials)                                 | CWE-798  | HIGH     | Arduino (.ino), C/C++ (ESP32), Python, YAML                                                                                                                                    | `disabledRules: ["SEC_IOT_MQTT_CREDENTIALS"]` (or `iotEmbeddedRulesEnabled: false`)                 |
+| [`SEC_IOT_HASS_SECRETS_YAML`](#seciothasssecretsyaml)                                | CWE-798  | HIGH     | YAML (secrets.yaml / secrets.yml)                                                                                                                                              | `disabledRules: ["SEC_IOT_HASS_SECRETS_YAML"]` (or `iotEmbeddedRulesEnabled: false`)                |
 | [`SEC_DS_KAGGLE_CREDENTIALS`](#secdskagglecredentials)                               | CWE-798  | HIGH     | JSON (kaggle.json), Python, Shell, Dotenv                                                                                                                                      | `disabledRules: ["SEC_DS_KAGGLE_CREDENTIALS"]` (or `dataScienceRulesEnabled: false`)                |
 | [`SEC_DS_WANDB_KEY`](#secdswandbkey)                                                 | CWE-798  | CRITICAL | Python, Shell, Dotenv, Config                                                                                                                                                  | `disabledRules: ["SEC_DS_WANDB_KEY"]` (or `dataScienceRulesEnabled: false`)                         |
 | [`SEC_DS_COMET_KEY`](#secdscometkey)                                                 | CWE-798  | HIGH     | Python, INI (.comet.config), Shell                                                                                                                                             | `disabledRules: ["SEC_DS_COMET_KEY"]` (or `dataScienceRulesEnabled: false`)                         |
@@ -191,45 +194,45 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
 | [`SEC_DOCKER_REGISTRY_AUTH_CONFIG`](#secdockerregistryauthconfig)                    | CWE-522  | CRITICAL | JSON (Docker config.json, .dockerconfigjson), YAML (K8s Secret)                                                                                                                | `disabledRules: ["SEC_DOCKER_REGISTRY_AUTH_CONFIG"]` (or `dockerAuthRulesEnabled: false`)           |
 | [`SEC_KEEPASS_DATABASE_EXPORT`](#seckeepassdatabaseexport)                           | CWE-312  | CRITICAL | KeePass (*.kdbx, *.kdb, XML)                                                                                                                                                   | `disabledRules: ["SEC_KEEPASS_DATABASE_EXPORT"]` (or `passwordManagerRulesEnabled: false`)          |
-| [`SEC_BITWARDEN_VAULT_EXPORT`](#secbitwardenvaultexport)                             | CWE-312  | CRITICAL | Bitwarden (*.json, *.csv)                                                                                                                                                      | `disabledRules: ["SEC_BITWARDEN_VAULT_EXPORT"]` (or `passwordManagerRulesEnabled: false`)           |
-| [`SEC_ONEPASSWORD_VAULT_EXPORT`](#seconepasswordvaultexport)                         | CWE-312  | CRITICAL | 1Password (*.1pux, *.csv)                                                                                                                                                      | `disabledRules: ["SEC_ONEPASSWORD_VAULT_EXPORT"]` (or `passwordManagerRulesEnabled: false`)         |
 | [`SEC_MAIL_ARCHIVE_ARTIFACT`](#secmailarchiveartifact)                               | CWE-200  | MEDIUM   | Mail Archives (*.pst, *.mbox, *.eml)                                                                                                                                           | `disabledRules: ["SEC_MAIL_ARCHIVE_ARTIFACT"]` (or `mailArchiveRulesEnabled: false`)                |
 | [`SEC_MAIL_ARCHIVE_SECRET`](#secmailarchivesecret)                                   | CWE-312  | HIGH     | Mail Archives (*.mbox, *.eml)                                                                                                                                                  | `disabledRules: ["SEC_MAIL_ARCHIVE_SECRET"]` (or `mailArchiveRulesEnabled: false`)                  |
 | [`SEC_DUMP_SQL_PASSWORD_HASHES`](#secdumpsqlpasswordhashes)                          | CWE-312  | HIGH     | SQL, Text Dumps (.sql, .txt, .dat, any extension)                                                                                                                              | `disabledRules: ["SEC_DUMP_SQL_PASSWORD_HASHES"]` (or `userDumpRulesEnabled: false`)                |
 | [`SEC_DUMP_CSV_PASSWORD_HASHES`](#secdumpcsvpasswordhashes)                          | CWE-312  | HIGH     | CSV / TSV (.csv, .tsv, .txt, any extension)                                                                                                                                    | `disabledRules: ["SEC_DUMP_CSV_PASSWORD_HASHES"]` (or `userDumpRulesEnabled: false`)                |
 | [`SEC_FW_CONFIG_WEB_CONFIG`](#secfwconfigwebconfig)                                  | CWE-798  | HIGH     | XML (web.config)                                                                                                                                                               | `disabledRules: ["SEC_FW_CONFIG_WEB_CONFIG"]` (or `frameworkConfigRulesEnabled: false`)             |
 | [`SEC_FW_CONFIG_APPSETTINGS`](#secfwconfigappsettings)                               | CWE-798  | HIGH     | JSON (.NET appsettings.json)                                                                                                                                                   | `disabledRules: ["SEC_FW_CONFIG_APPSETTINGS"]` (or `frameworkConfigRulesEnabled: false`)            |
-| [`SEC_FW_CONFIG_SPRING_PROPERTIES`](#secfwconfigspringproperties)                    | CWE-798  | HIGH     | Java Properties (application.properties), YAML (application.yml)                                                                                                               | `disabledRules: ["SEC_FW_CONFIG_SPRING_PROPERTIES"]` (or `frameworkConfigRulesEnabled: false`)      |
 | [`SEC_SOCIAL_FACEBOOK_APP_SECRET`](#secsocialfacebookappsecret)                      | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_FACEBOOK_APP_SECRET"]` (or `socialGamingRulesEnabled: false`)          |
+| [`SEC_FRAMEWORK_DJANGO_SECRET_KEY`](#secframeworkdjangosecretkey)                    | CWE-798  | CRITICAL | Python (Django settings.py), dotenv (.env)                                                                                                                                     | `disabledRules: ["SEC_FRAMEWORK_DJANGO_SECRET_KEY"]` (or `frameworkSecretRulesEnabled: false`)      |
+| [`SEC_FRAMEWORK_RAILS_SECRET`](#secframeworkrailssecret)                             | CWE-798  | CRITICAL | Ruby (Rails), YAML (config/secrets.yml), Rails master.key                                                                                                                      | `disabledRules: ["SEC_FRAMEWORK_RAILS_SECRET"]` (or `frameworkSecretRulesEnabled: false`)           |
+| [`SEC_FRAMEWORK_LARAVEL_APP_KEY`](#secframeworklaravelappkey)                        | CWE-798  | CRITICAL | PHP (Laravel config/app.php), dotenv (.env)                                                                                                                                    | `disabledRules: ["SEC_FRAMEWORK_LARAVEL_APP_KEY"]` (or `frameworkSecretRulesEnabled: false`)        |
+| [`SEC_APPLE_P8_PRIVATE_KEY`](#secapplep8privatekey)                                  | CWE-798  | CRITICAL | PKCS#8 PEM (.p8)                                                                                                                                                               | `disabledRules: ["SEC_APPLE_P8_PRIVATE_KEY"]` (or `credentialFileRulesEnabled: false`)              |
+| [`SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE`](#secgoogleoauthclientsecretfile)             | CWE-798  | HIGH     | JSON (Google OAuth client_secret*.json)                                                                                                                                        | `disabledRules: ["SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE"]` (or `credentialFileRulesEnabled: false`)   |
+| [`SEC_BITWARDEN_VAULT_EXPORT`](#secbitwardenvaultexport)                             | CWE-312  | CRITICAL | Bitwarden (*.json, *.csv)                                                                                                                                                      | `disabledRules: ["SEC_BITWARDEN_VAULT_EXPORT"]` (or `passwordManagerRulesEnabled: false`)           |
+| [`SEC_FW_CONFIG_SPRING_PROPERTIES`](#secfwconfigspringproperties)                    | CWE-798  | HIGH     | Java Properties (application.properties), YAML (application.yml)                                                                                                               | `disabledRules: ["SEC_FW_CONFIG_SPRING_PROPERTIES"]` (or `frameworkConfigRulesEnabled: false`)      |
+| [`SEC_DNS_CLOUDFLARE_TOKEN`](#secdnscloudflaretoken)                                 | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py, .yaml)                                                                                                                  | `disabledRules: ["SEC_DNS_CLOUDFLARE_TOKEN"]` (or `dnsCdnRulesEnabled: false`)                      |
 | [`SEC_SOCIAL_X_API_CREDENTIALS`](#secsocialxapicredentials)                          | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_X_API_CREDENTIALS"]` (or `socialGamingRulesEnabled: false`)            |
 | [`SEC_SOCIAL_LINKEDIN_CLIENT_SECRET`](#secsociallinkedinclientsecret)                | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_LINKEDIN_CLIENT_SECRET"]` (or `socialGamingRulesEnabled: false`)       |
 | [`SEC_GAMING_TWITCH_CLIENT_SECRET`](#secgamingtwitchclientsecret)                    | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_GAMING_TWITCH_CLIENT_SECRET"]` (or `socialGamingRulesEnabled: false`)         |
 | [`SEC_GAMING_STEAM_API_KEY`](#secgamingsteamapikey)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_GAMING_STEAM_API_KEY"]` (or `socialGamingRulesEnabled: false`)                |
 | [`SEC_SOCIAL_DISCORD_CLIENT_SECRET`](#secsocialdiscordclientsecret)                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SOCIAL_DISCORD_CLIENT_SECRET"]` (or `socialGamingRulesEnabled: false`)        |
-| [`SEC_FRAMEWORK_DJANGO_SECRET_KEY`](#secframeworkdjangosecretkey)                    | CWE-798  | CRITICAL | Python (Django settings.py), dotenv (.env)                                                                                                                                     | `disabledRules: ["SEC_FRAMEWORK_DJANGO_SECRET_KEY"]` (or `frameworkSecretRulesEnabled: false`)      |
-| [`SEC_FRAMEWORK_RAILS_SECRET`](#secframeworkrailssecret)                             | CWE-798  | CRITICAL | Ruby (Rails), YAML (config/secrets.yml), Rails master.key                                                                                                                      | `disabledRules: ["SEC_FRAMEWORK_RAILS_SECRET"]` (or `frameworkSecretRulesEnabled: false`)           |
-| [`SEC_FRAMEWORK_LARAVEL_APP_KEY`](#secframeworklaravelappkey)                        | CWE-798  | CRITICAL | PHP (Laravel config/app.php), dotenv (.env)                                                                                                                                    | `disabledRules: ["SEC_FRAMEWORK_LARAVEL_APP_KEY"]` (or `frameworkSecretRulesEnabled: false`)        |
-| [`SEC_FRAMEWORK_WORDPRESS_SALTS`](#secframeworkwordpresssalts)                       | CWE-798  | HIGH     | PHP (wp-config.php), dotenv (.env)                                                                                                                                             | `disabledRules: ["SEC_FRAMEWORK_WORDPRESS_SALTS"]` (or `frameworkSecretRulesEnabled: false`)        |
-| [`SEC_APPLE_P8_PRIVATE_KEY`](#secapplep8privatekey)                                  | CWE-798  | CRITICAL | PKCS#8 PEM (.p8)                                                                                                                                                               | `disabledRules: ["SEC_APPLE_P8_PRIVATE_KEY"]` (or `credentialFileRulesEnabled: false`)              |
-| [`SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE`](#secgoogleoauthclientsecretfile)             | CWE-798  | HIGH     | JSON (Google OAuth client_secret*.json)                                                                                                                                        | `disabledRules: ["SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE"]` (or `credentialFileRulesEnabled: false`)   |
-| [`SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT`](#secfirebaseadminserviceaccount)              | CWE-798  | CRITICAL | JSON (Firebase Admin SDK service_account)                                                                                                                                      | `disabledRules: ["SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT"]` (or `credentialFileRulesEnabled: false`)    |
-| [`SEC_DNS_CLOUDFLARE_TOKEN`](#secdnscloudflaretoken)                                 | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py, .yaml)                                                                                                                  | `disabledRules: ["SEC_DNS_CLOUDFLARE_TOKEN"]` (or `dnsCdnRulesEnabled: false`)                      |
 | [`SEC_DNS_GODADDY_KEY`](#secdnsgodaddykey)                                           | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_DNS_GODADDY_KEY"]` (or `dnsCdnRulesEnabled: false`)                           |
 | [`SEC_DNS_NAMECHEAP_KEY`](#secdnsnamecheapkey)                                       | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_DNS_NAMECHEAP_KEY"]` (or `dnsCdnRulesEnabled: false`)                         |
 | [`SEC_CDN_FASTLY_TOKEN`](#seccdnfastlytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CDN_FASTLY_TOKEN"]` (or `dnsCdnRulesEnabled: false`)                          |
 | [`SEC_CDN_AKAMAI_EDGEGRID`](#seccdnakamaiedgegrid)                                   | CWE-798  | HIGH     | .edgerc, All Languages & Env/Config Files (.env, .ts, .py)                                                                                                                     | `disabledRules: ["SEC_CDN_AKAMAI_EDGEGRID"]` (or `dnsCdnRulesEnabled: false`)                       |
 | [`SEC_BROKER_AMQP_CREDENTIALS`](#secbrokeramqpcredentials)                           | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .py, .ts, .js, .yaml)                                                                                                                  | `disabledRules: ["SEC_BROKER_AMQP_CREDENTIALS"]` (or `brokerSearchRulesEnabled: false`)             |
 | [`SEC_BROKER_NATS_CREDENTIALS`](#secbrokernatscredentials)                           | CWE-798  | HIGH     | NATS (.creds), All Languages & Env/Config Files                                                                                                                                | `disabledRules: ["SEC_BROKER_NATS_CREDENTIALS"]` (or `brokerSearchRulesEnabled: false`)             |
+| [`SEC_AUTH_CLERK_SECRET_KEY`](#secauthclerksecretkey)                                | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]` (or `authCmsSecretRulesEnabled: false`)              |
+| [`SEC_EXCHANGE_BINANCE_CREDENTIALS`](#secexchangebinancecredentials)                 | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)      |
+| [`SEC_FRAMEWORK_WORDPRESS_SALTS`](#secframeworkwordpresssalts)                       | CWE-798  | HIGH     | PHP (wp-config.php), dotenv (.env)                                                                                                                                             | `disabledRules: ["SEC_FRAMEWORK_WORDPRESS_SALTS"]` (or `frameworkSecretRulesEnabled: false`)        |
 | [`SEC_SEARCH_MEILISEARCH_KEY`](#secsearchmeilisearchkey)                             | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SEARCH_MEILISEARCH_KEY"]` (or `brokerSearchRulesEnabled: false`)              |
 | [`SEC_SEARCH_TYPESENSE_KEY`](#secsearchtypesensekey)                                 | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_SEARCH_TYPESENSE_KEY"]` (or `brokerSearchRulesEnabled: false`)                |
-| [`SEC_AUTH_CLERK_SECRET_KEY`](#secauthclerksecretkey)                                | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]` (or `authCmsSecretRulesEnabled: false`)              |
 | [`SEC_AUTH_COGNITO_CLIENT_SECRET`](#secauthcognitoclientsecret)                      | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]` (or `authCmsSecretRulesEnabled: false`)         |
 | [`SEC_AUTH_KEYCLOAK_CLIENT_SECRET`](#secauthkeycloakclientsecret)                    | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .json, .ts, .js, .py)                                                                                                                  | `disabledRules: ["SEC_AUTH_KEYCLOAK_CLIENT_SECRET"]` (or `authCmsSecretRulesEnabled: false`)        |
+| [`SEC_ONEPASSWORD_VAULT_EXPORT`](#seconepasswordvaultexport)                         | CWE-312  | CRITICAL | 1Password (*.1pux, *.csv)                                                                                                                                                      | `disabledRules: ["SEC_ONEPASSWORD_VAULT_EXPORT"]` (or `passwordManagerRulesEnabled: false`)         |
+| [`SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT`](#secfirebaseadminserviceaccount)              | CWE-798  | CRITICAL | JSON (Firebase Admin SDK service_account)                                                                                                                                      | `disabledRules: ["SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT"]` (or `credentialFileRulesEnabled: false`)    |
 | [`SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN`](#seccmscontentfulmanagementtoken)            | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)    |
+| [`SEC_EXCHANGE_COINBASE_CREDENTIALS`](#secexchangecoinbasecredentials)               | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)     |
 | [`SEC_CMS_SANITY_TOKEN`](#seccmssanitytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)                   |
 | [`SEC_CMS_STRAPI_API_TOKEN`](#seccmsstrapiapitoken)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)               |
-| [`SEC_EXCHANGE_BINANCE_CREDENTIALS`](#secexchangebinancecredentials)                 | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)      |
-| [`SEC_EXCHANGE_COINBASE_CREDENTIALS`](#secexchangecoinbasecredentials)               | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)     |
 | [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
 
 ## Injection & Web Sinks
@@ -4332,6 +4335,77 @@ wifi:
   password: !secret wifi_password
 ```
 
+### SEC_IOT_WIFI_CREDENTIALS
+
+**Hardcoded WiFi SSID or Password in Embedded Sketch / Config**
+
+Detects hardcoded WiFi SSID and password literals in Arduino/ESP32 constants, `#define` macros, `WiFi.begin(...)` calls, and ESPHome configs while ignoring placeholders and `!secret` tags.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Arduino (.ino), C/C++ (ESP32), YAML (ESPHome), Python (MicroPython)
+- **Disable:** `disabledRules: ["SEC_IOT_WIFI_CREDENTIALS"]` (family flag: `iotEmbeddedRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+const char* WIFI_PASS = "FactoryWifiSecret2026!";
+```
+
+**Safe example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+#include "arduino_secrets.h"
+WiFi.begin(SECRET_SSID, SECRET_PASS);
+```
+
+### SEC_IOT_MQTT_CREDENTIALS
+
+**Hardcoded MQTT Broker Password, URL Credentials, or Device Token**
+
+Detects `mqtt://`/`mqtts://` URLs with embedded passwords, MQTT password constants/calls, and hardcoded IoT device tokens (Blynk, Adafruit AIO, ThingsBoard).
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Arduino (.ino), C/C++ (ESP32), Python, YAML
+- **Disable:** `disabledRules: ["SEC_IOT_MQTT_CREDENTIALS"]` (family flag: `iotEmbeddedRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";
+```
+
+**Safe example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```cpp
+#define MQTT_PASSWORD SECRET_MQTT_PASS
+```
+
+### SEC_IOT_HASS_SECRETS_YAML
+
+**Committed Home Assistant / ESPHome secrets.yaml Credentials**
+
+Flags populated credential entries in committed `secrets.yaml` files while ignoring empty strings and placeholders, recommending `!secret` references and `.gitignore` exclusions.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** YAML (secrets.yaml / secrets.yml)
+- **Disable:** `disabledRules: ["SEC_IOT_HASS_SECRETS_YAML"]` (family flag: `iotEmbeddedRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```yaml
+wifi_password: "HomeNetworkSecret99!"
+```
+
+**Safe example** ([`src/lib/rules/iot-embedded-rules.test.ts`](../src/lib/rules/iot-embedded-rules.test.ts)):
+
+```yaml
+wifi:
+  password: !secret wifi_password
+```
+
 ### SEC_DS_KAGGLE_CREDENTIALS
 
 **Kaggle API Token or kaggle.json Credentials Exposed**
@@ -4771,78 +4845,6 @@ Detects KeePass `.kdbx` and `.kdb` databases by binary signature (`03 D9 A2 9A`)
 }
 ```
 
-### SEC_BITWARDEN_VAULT_EXPORT
-
-**Committed Bitwarden JSON or CSV Vault Export**
-
-Detects encrypted and unencrypted Bitwarden JSON and CSV vault exports by schema structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.
-
-- **CWE:** `CWE-312`
-- **Severity:** `CRITICAL`
-- **Languages:** Bitwarden (*.json, *.csv)
-- **Disable:** `disabledRules: ["SEC_BITWARDEN_VAULT_EXPORT"]` (family flag: `passwordManagerRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/password-manager-bitwarden.vulnerable.json`](../src/lib/rules/fixtures/password-manager-bitwarden.vulnerable.json)):
-
-```json
-{
-  "encrypted": false,
-  "folders": [{ "id": "f1", "name": "Work" }],
-  "items": [
-    {
-      "id": "item-1",
-      "organizationId": null,
-      "folderId": "f1",
-      "type": 1,
-      "name": "Production AWS Console",
-      "login": {
-        "uris": [{ "match": null, "uri": "https://console.aws.amazon.com" }],
-        "username": "root-ops@acme.internal",
-        "password": "Bitwarden_ProdSecret_7xP4nQ9vM2"
-      }
-    }
-  ]
-}
-```
-
-**Safe example** ([`src/lib/rules/fixtures/password-manager.safe.json`](../src/lib/rules/fixtures/password-manager.safe.json)):
-
-```json
-{
-  "encrypted": false,
-  "folders": [],
-  "items": []
-}
-```
-
-### SEC_ONEPASSWORD_VAULT_EXPORT
-
-**Committed 1Password 1PUX or CSV Vault Export**
-
-Detects 1Password `.1pux` containers (`export.data` / `export.attributes`), unpacked `export.data` JSON, and 1Password CSV exports by structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.
-
-- **CWE:** `CWE-312`
-- **Severity:** `CRITICAL`
-- **Languages:** 1Password (*.1pux, *.csv)
-- **Disable:** `disabledRules: ["SEC_ONEPASSWORD_VAULT_EXPORT"]` (family flag: `passwordManagerRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/password-manager-1password.vulnerable.csv`](../src/lib/rules/fixtures/password-manager-1password.vulnerable.csv)):
-
-```csv
-Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes
-Production Admin,https://admin.acme.internal,admin@acme.internal,OnePass_VaultSecret_5kL9mP2xR8,,false,false,prod,Primary root credentials
-```
-
-**Safe example** ([`src/lib/rules/fixtures/password-manager.safe.json`](../src/lib/rules/fixtures/password-manager.safe.json)):
-
-```json
-{
-  "encrypted": false,
-  "folders": [],
-  "items": []
-}
-```
-
 ### SEC_MAIL_ARCHIVE_ARTIFACT
 
 **Committed Mail Archive Artifact (PST, MBOX, EML)**
@@ -5083,51 +5085,6 @@ Parses `appsettings.json` `ConnectionStrings` and secret JSON property paths for
 }
 ```
 
-### SEC_FW_CONFIG_SPRING_PROPERTIES
-
-**Hardcoded Credentials in Spring application.properties or application.yml**
-
-Parses Spring `application.properties` and nested `application*.yml` configs for literal datasource, mail, OAuth2 client-secret, and JWT secrets while ignoring `${...}` env placeholders.
-
-- **CWE:** `CWE-798`
-- **Severity:** `HIGH`
-- **Languages:** Java Properties (application.properties), YAML (application.yml)
-- **Disable:** `disabledRules: ["SEC_FW_CONFIG_SPRING_PROPERTIES"]` (family flag: `frameworkConfigRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml`](../src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml)):
-
-```yaml
-spring:
-  datasource:
-    url: jdbc:mysql://mysql.internal.example.com:3306/payments
-    username: payments_svc
-    password: SpringYamlDbSecret9Q7wR5t
-  security:
-    oauth2:
-      client:
-        registration:
-          github:
-            client-id: Iv1.publicClientId1234
-            client-secret: YamlOAuthClientSecret9Q7wR5tY3uI1oP
-```
-
-**Safe example** ([`src/lib/rules/fixtures/fw-config-application-yaml.safe.yml`](../src/lib/rules/fixtures/fw-config-application-yaml.safe.yml)):
-
-```yaml
-spring:
-  datasource:
-    url: jdbc:mysql://mysql.internal.example.com:3306/payments
-    username: ${DB_USER:payments_svc}
-    password: ${DB_PASSWORD}
-  security:
-    oauth2:
-      client:
-        registration:
-          github:
-            client-id: ${GITHUB_CLIENT_ID}
-            client-secret: ${GITHUB_CLIENT_SECRET}
-```
-
 ### SEC_SOCIAL_FACEBOOK_APP_SECRET
 
 **Exposed Facebook App Secret**
@@ -5155,65 +5112,6 @@ FACEBOOK_APP_SECRET=${FACEBOOK_APP_SECRET}
 FB_APP_SECRET=YOUR_FACEBOOK_APP_SECRET
 ```
 
-### SEC_SOCIAL_X_API_CREDENTIALS
-
-**Exposed X (Twitter) API Secret or Bearer Token**
-
-Detects X (Twitter) API/Consumer secrets and OAuth 2.0 Bearer Tokens (`TWITTER_BEARER_TOKEN`, `AAAAA...`) while ignoring public `CLIENT_ID` values.
-
-- **CWE:** `CWE-798`
-- **Severity:** `HIGH`
-- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
-- **Disable:** `disabledRules: ["SEC_SOCIAL_X_API_CREDENTIALS"]` (family flag: `socialGamingRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/social-x.vulnerable.env`](../src/lib/rules/fixtures/social-x.vulnerable.env)):
-
-```dotenv
-TWITTER_CONSUMER_KEY=AbCdEfGhIjKlMnOpQrStUvWxYz
-TWITTER_CONSUMER_SECRET=9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3q
-TWITTER_BEARER_TOKEN=AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D9Q7wR5tY3uI1oP8aS6dF
-```
-
-**Safe example** ([`src/lib/rules/fixtures/social-x.safe.env`](../src/lib/rules/fixtures/social-x.safe.env)):
-
-```dotenv
-X_CLIENT_ID=public_oauth2_client_id_123456
-TWITTER_CLIENT_ID=public_twitter_client_id_789012
-TWITTER_BEARER_TOKEN=${TWITTER_BEARER_TOKEN}
-TWITTER_CONSUMER_SECRET=placeholder_twitter_consumer_secret
-```
-
-### SEC_SOCIAL_LINKEDIN_CLIENT_SECRET
-
-**Exposed LinkedIn OAuth Client Secret**
-
-Detects hardcoded LinkedIn OAuth Client Secrets (`LINKEDIN_CLIENT_SECRET`) while ignoring public `LINKEDIN_CLIENT_ID` values.
-
-- **CWE:** `CWE-798`
-- **Severity:** `HIGH`
-- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
-- **Disable:** `disabledRules: ["SEC_SOCIAL_LINKEDIN_CLIENT_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/social-linkedin.vulnerable.env`](../src/lib/rules/fixtures/social-linkedin.vulnerable.env)):
-
-```dotenv
-LINKEDIN_CLIENT_ID=78abc123def456
-LINKEDIN_CLIENT_SECRET=lnSec9Q7wR5tY3uI1oP8a
-```
-
-**Safe example** ([`src/lib/rules/fixtures/social-linkedin.safe.env`](../src/lib/rules/fixtures/social-linkedin.safe.env)):
-
-```dotenv
-LINKEDIN_CLIENT_ID=78abc123def456
-LINKEDIN_CLIENT_SECRET=${LINKEDIN_CLIENT_SECRET}
-LINKEDIN_REDIRECT_URI=https://app.example.com/auth/linkedin/callback
-```
-
-### SEC_GAMING_TWITCH_CLIENT_SECRET
-
-**Exposed Twitch OAuth Client Secret**
-
-Detects hardcoded Twitch Client Secrets and OAuth chat tokens (`TWITCH_CLIENT_SECRET`, `oauth:...`) while skipping public `TWITCH_CLIENT_ID` values.
 ### SEC_FRAMEWORK_DJANGO_SECRET_KEY
 
 **Hardcoded Django SECRET_KEY**
@@ -5294,34 +5192,6 @@ APP_KEY=${APP_KEY}
 APP_DEBUG=false
 ```
 
-### SEC_FRAMEWORK_WORDPRESS_SALTS
-
-**Hardcoded WordPress wp-config.php Auth Keys & Salts**
-
-Detects hardcoded `AUTH_KEY`, `SECURE_AUTH_KEY`, `LOGGED_IN_KEY`, `NONCE_KEY`, and `*_SALT` constants in WordPress configs while ignoring `'put your unique phrase here'` and `getenv(...)` lookups.
-
-- **CWE:** `CWE-798`
-- **Severity:** `HIGH`
-- **Languages:** PHP (wp-config.php), dotenv (.env)
-- **Disable:** `disabledRules: ["SEC_FRAMEWORK_WORDPRESS_SALTS"]` (family flag: `frameworkSecretRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/framework-wordpress-wp-config.vulnerable.php`](../src/lib/rules/fixtures/framework-wordpress-wp-config.vulnerable.php)):
-
-```php
-<?php
-define( 'AUTH_KEY', '9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o' );
-define( 'AUTH_SALT', '7P5kM3qW1eR8tY6uI4oA2sD9fG1hJ3kL5mN7pQ9rS1tV3wX5zA' );
-```
-
-**Safe example** ([`src/lib/rules/fixtures/framework-wordpress-wp-config.safe.php`](../src/lib/rules/fixtures/framework-wordpress-wp-config.safe.php)):
-
-```php
-<?php
-define( 'AUTH_KEY', 'put your unique phrase here' );
-define( 'SECURE_AUTH_KEY', 'put your unique phrase here' );
-define( 'LOGGED_IN_SALT', getenv('WP_LOGGED_IN_SALT') );
-```
-
 ### SEC_APPLE_P8_PRIVATE_KEY
 
 **Exposed Apple APNs / App Store Connect .p8 Private Key**
@@ -5391,42 +5261,93 @@ Detects Google OAuth 2.0 `installed` / `web` client secret JSON structures regar
 }
 ```
 
-### SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT
+### SEC_BITWARDEN_VAULT_EXPORT
 
-**Exposed Firebase Admin SDK / GCP Service Account JSON File**
+**Committed Bitwarden JSON or CSV Vault Export**
 
-Detects Firebase Admin SDK and GCP service account JSON files by structure (`type: service_account` + `private_key`) as CRITICAL while ignoring public Firebase client configs.
+Detects encrypted and unencrypted Bitwarden JSON and CSV vault exports by schema structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.
 
-- **CWE:** `CWE-798`
+- **CWE:** `CWE-312`
 - **Severity:** `CRITICAL`
-- **Languages:** JSON (Firebase Admin SDK service_account)
-- **Disable:** `disabledRules: ["SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT"]` (family flag: `credentialFileRulesEnabled: false`)
+- **Languages:** Bitwarden (*.json, *.csv)
+- **Disable:** `disabledRules: ["SEC_BITWARDEN_VAULT_EXPORT"]` (family flag: `passwordManagerRulesEnabled: false`)
 
-**Vulnerable example** ([`src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json`](../src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json)):
+**Vulnerable example** ([`src/lib/rules/fixtures/password-manager-bitwarden.vulnerable.json`](../src/lib/rules/fixtures/password-manager-bitwarden.vulnerable.json)):
 
 ```json
 {
-  "type": "service_account",
-  "project_id": "acme-mobile-prod",
-  "private_key_id": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
-  "private_key": "-----BEGIN PRIVATE KEY-----\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg9Q7wR5tY3uI1oP8a\nS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4oA2sD9fG1hJ3kL5mN7pQ9rS1tV3wX\n-----END PRIVATE KEY-----\n",
-  "client_email": "firebase-adminsdk-abcde@acme-mobile-prod.iam.gserviceaccount.com",
-  "client_id": "112233445566778899001",
-  "token_uri": "https://oauth2.googleapis.com/token"
+  "encrypted": false,
+  "folders": [{ "id": "f1", "name": "Work" }],
+  "items": [
+    {
+      "id": "item-1",
+      "organizationId": null,
+      "folderId": "f1",
+      "type": 1,
+      "name": "Production AWS Console",
+      "login": {
+        "uris": [{ "match": null, "uri": "https://console.aws.amazon.com" }],
+        "username": "root-ops@acme.internal",
+        "password": "Bitwarden_ProdSecret_7xP4nQ9vM2"
+      }
+    }
+  ]
 }
 ```
 
-**Safe example** ([`src/lib/rules/fixtures/firebase-client-config.safe.json`](../src/lib/rules/fixtures/firebase-client-config.safe.json)):
+**Safe example** ([`src/lib/rules/fixtures/password-manager.safe.json`](../src/lib/rules/fixtures/password-manager.safe.json)):
 
 ```json
 {
-  "apiKey": "AIzaSyPublicFirebaseWebConfigKeyForTestingOnly",
-  "authDomain": "acme-mobile-prod.firebaseapp.com",
-  "projectId": "acme-mobile-prod",
-  "storageBucket": "acme-mobile-prod.appspot.com",
-  "messagingSenderId": "123456789012",
-  "appId": "1:123456789012:web:abcdef1234567890"
+  "encrypted": false,
+  "folders": [],
+  "items": []
 }
+```
+
+### SEC_FW_CONFIG_SPRING_PROPERTIES
+
+**Hardcoded Credentials in Spring application.properties or application.yml**
+
+Parses Spring `application.properties` and nested `application*.yml` configs for literal datasource, mail, OAuth2 client-secret, and JWT secrets while ignoring `${...}` env placeholders.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** Java Properties (application.properties), YAML (application.yml)
+- **Disable:** `disabledRules: ["SEC_FW_CONFIG_SPRING_PROPERTIES"]` (family flag: `frameworkConfigRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml`](../src/lib/rules/fixtures/fw-config-application-yaml.vulnerable.yml)):
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:mysql://mysql.internal.example.com:3306/payments
+    username: payments_svc
+    password: SpringYamlDbSecret9Q7wR5t
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: Iv1.publicClientId1234
+            client-secret: YamlOAuthClientSecret9Q7wR5tY3uI1oP
+```
+
+**Safe example** ([`src/lib/rules/fixtures/fw-config-application-yaml.safe.yml`](../src/lib/rules/fixtures/fw-config-application-yaml.safe.yml)):
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:mysql://mysql.internal.example.com:3306/payments
+    username: ${DB_USER:payments_svc}
+    password: ${DB_PASSWORD}
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_CLIENT_ID}
+            client-secret: ${GITHUB_CLIENT_SECRET}
 ```
 
 ### SEC_DNS_CLOUDFLARE_TOKEN
@@ -5457,11 +5378,256 @@ CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN}
 CLOUDFLARE_API_KEY=YOUR_CLOUDFLARE_GLOBAL_KEY
 ```
 
+### SEC_SOCIAL_X_API_CREDENTIALS
+
+**Exposed X (Twitter) API Secret or Bearer Token**
+
+Detects X (Twitter) API/Consumer secrets and OAuth 2.0 Bearer Tokens (`TWITTER_BEARER_TOKEN`, `AAAAA...`) while ignoring public `CLIENT_ID` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_SOCIAL_X_API_CREDENTIALS"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/social-x.vulnerable.env`](../src/lib/rules/fixtures/social-x.vulnerable.env)):
+
+```dotenv
+TWITTER_CONSUMER_KEY=AbCdEfGhIjKlMnOpQrStUvWxYz
+TWITTER_CONSUMER_SECRET=9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3q
+TWITTER_BEARER_TOKEN=AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D9Q7wR5tY3uI1oP8aS6dF
+```
+
+**Safe example** ([`src/lib/rules/fixtures/social-x.safe.env`](../src/lib/rules/fixtures/social-x.safe.env)):
+
+```dotenv
+X_CLIENT_ID=public_oauth2_client_id_123456
+TWITTER_CLIENT_ID=public_twitter_client_id_789012
+TWITTER_BEARER_TOKEN=${TWITTER_BEARER_TOKEN}
+TWITTER_CONSUMER_SECRET=placeholder_twitter_consumer_secret
+```
+
+### SEC_SOCIAL_LINKEDIN_CLIENT_SECRET
+
+**Exposed LinkedIn OAuth Client Secret**
+
+Detects hardcoded LinkedIn OAuth Client Secrets (`LINKEDIN_CLIENT_SECRET`) while ignoring public `LINKEDIN_CLIENT_ID` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_SOCIAL_LINKEDIN_CLIENT_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/social-linkedin.vulnerable.env`](../src/lib/rules/fixtures/social-linkedin.vulnerable.env)):
+
+```dotenv
+LINKEDIN_CLIENT_ID=78abc123def456
+LINKEDIN_CLIENT_SECRET=lnSec9Q7wR5tY3uI1oP8a
+```
+
+**Safe example** ([`src/lib/rules/fixtures/social-linkedin.safe.env`](../src/lib/rules/fixtures/social-linkedin.safe.env)):
+
+```dotenv
+LINKEDIN_CLIENT_ID=78abc123def456
+LINKEDIN_CLIENT_SECRET=${LINKEDIN_CLIENT_SECRET}
+LINKEDIN_REDIRECT_URI=https://app.example.com/auth/linkedin/callback
+```
+
+### SEC_GAMING_TWITCH_CLIENT_SECRET
+
+**Exposed Twitch OAuth Client Secret**
+
+Detects hardcoded Twitch Client Secrets and OAuth chat tokens (`TWITCH_CLIENT_SECRET`, `oauth:...`) while skipping public `TWITCH_CLIENT_ID` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_GAMING_TWITCH_CLIENT_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/gaming-twitch.vulnerable.env`](../src/lib/rules/fixtures/gaming-twitch.vulnerable.env)):
+
+```dotenv
+TWITCH_CLIENT_ID=gp762nuuoqcoxypju8c569th9ao7q5
+TWITCH_CLIENT_SECRET=tw7q9wR5tY3uI1oP8aS6dF4gH2jK0l
+```
+
+**Safe example** ([`src/lib/rules/fixtures/gaming-twitch.safe.env`](../src/lib/rules/fixtures/gaming-twitch.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_TWITCH_CLIENT_ID=gp762nuuoqcoxypju8c569th9ao7q5
+TWITCH_CLIENT_ID=gp762nuuoqcoxypju8c569th9ao7q5
+TWITCH_CLIENT_SECRET=YOUR_TWITCH_CLIENT_SECRET
+```
+
+### SEC_GAMING_STEAM_API_KEY
+
+**Exposed Steam Web API Key**
+
+Detects Steam Web API keys (`STEAM_API_KEY`, `?key=...` on Steam endpoints) while ignoring public `STEAM_APP_ID` and `STEAM_ID` fields.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_GAMING_STEAM_API_KEY"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/gaming-steam.vulnerable.env`](../src/lib/rules/fixtures/gaming-steam.vulnerable.env)):
+
+```dotenv
+STEAM_APP_ID=730
+STEAM_API_KEY=9A8B7C6D5E4F3A2B1C0D9E8F7A6B5C4D
+```
+
+**Safe example** ([`src/lib/rules/fixtures/gaming-steam.safe.env`](../src/lib/rules/fixtures/gaming-steam.safe.env)):
+
+```dotenv
+STEAM_APP_ID=730
+STEAM_ID=76561198012345678
+STEAM_API_KEY=${STEAM_API_KEY}
+STEAM_WEB_API_KEY=placeholder_steam_web_api_key
+```
+
+### SEC_SOCIAL_DISCORD_CLIENT_SECRET
+
+**Exposed Discord OAuth Client Secret**
+
+Detects Discord OAuth2 Client Secrets (`DISCORD_CLIENT_SECRET`, `DISCORD_OAUTH_SECRET`) while skipping public `DISCORD_CLIENT_ID` / `DISCORD_APPLICATION_ID` values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_SOCIAL_DISCORD_CLIENT_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/social-discord.vulnerable.env`](../src/lib/rules/fixtures/social-discord.vulnerable.env)):
+
+```dotenv
+DISCORD_CLIENT_ID=112233445566778899
+DISCORD_CLIENT_SECRET=dcSec9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ
+```
+
+**Safe example** ([`src/lib/rules/fixtures/social-discord.safe.env`](../src/lib/rules/fixtures/social-discord.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_DISCORD_CLIENT_ID=112233445566778899
+DISCORD_APPLICATION_ID=112233445566778899
+DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET}
+DISCORD_REDIRECT_URI=https://app.example.com/auth/discord/callback
+```
+
 ### SEC_DNS_GODADDY_KEY
 
 **Exposed GoDaddy API Key or Secret**
 
 Detects GoDaddy `sso-key` authorization headers and `GODADDY_API_KEY` / `GODADDY_API_SECRET` credentials while ignoring public Shopper IDs and domain names.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_DNS_GODADDY_KEY"]` (family flag: `dnsCdnRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dns-godaddy.vulnerable.ts`](../src/lib/rules/fixtures/dns-godaddy.vulnerable.ts)):
+
+```typescript
+export const godaddyHeaders = {
+  Authorization: "sso-key gd9Q7wR5tY3uI1oP8aS6dF4g:gdSec3eR8tY6uI4oP2aS9dF7gH5jK",
+  Accept: "application/json",
+};
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dns-godaddy.safe.ts`](../src/lib/rules/fixtures/dns-godaddy.safe.ts)):
+
+```typescript
+export const godaddyConfig = {
+  endpoint: "https://api.godaddy.com/v1/domains",
+  shopperId: "1234567890",
+  apiKey: process.env.GODADDY_API_KEY ?? "YOUR_GODADDY_API_KEY",
+  apiSecret: process.env.GODADDY_API_SECRET ?? "placeholder_godaddy_secret",
+};
+```
+
+### SEC_DNS_NAMECHEAP_KEY
+
+**Exposed Namecheap API Key**
+
+Detects Namecheap API keys (`NAMECHEAP_API_KEY`, `&ApiKey=...`) with Namecheap context while skipping `NAMECHEAP_API_USER` and `ClientIp` fields.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_DNS_NAMECHEAP_KEY"]` (family flag: `dnsCdnRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dns-namecheap.vulnerable.env`](../src/lib/rules/fixtures/dns-namecheap.vulnerable.env)):
+
+```dotenv
+NAMECHEAP_API_USER=dnsadmin
+NAMECHEAP_API_KEY=4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f
+NAMECHEAP_CLIENT_IP=203.0.113.10
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dns-namecheap.safe.env`](../src/lib/rules/fixtures/dns-namecheap.safe.env)):
+
+```dotenv
+NAMECHEAP_API_USER=dnsadmin
+NAMECHEAP_CLIENT_IP=203.0.113.10
+NAMECHEAP_API_KEY=${NAMECHEAP_API_KEY}
+NAMECHEAP_SANDBOX_KEY=your_namecheap_sandbox_key_placeholder
+```
+
+### SEC_CDN_FASTLY_TOKEN
+
+**Exposed Fastly API Token**
+
+Detects Fastly API tokens (`FASTLY_API_TOKEN`, `Fastly-Key` header) while ignoring public `FASTLY_SERVICE_ID` and domains.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_CDN_FASTLY_TOKEN"]` (family flag: `dnsCdnRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cdn-fastly.vulnerable.env`](../src/lib/rules/fixtures/cdn-fastly.vulnerable.env)):
+
+```dotenv
+FASTLY_API_TOKEN=fSt9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC
+FASTLY_SERVICE_ID=5v2K3m9P1q7R8t2W
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cdn-fastly.safe.env`](../src/lib/rules/fixtures/cdn-fastly.safe.env)):
+
+```dotenv
+FASTLY_SERVICE_ID=5v2K3m9P1q7R8t2W4y6Z8a0C2e
+FASTLY_API_TOKEN=${FASTLY_API_TOKEN}
+FASTLY_DOMAIN=cdn.example.com
+```
+
+### SEC_CDN_AKAMAI_EDGEGRID
+
+**Exposed Akamai EdgeGrid Credentials**
+
+Detects Akamai EdgeGrid `client_secret`, `access_token`, and `client_token` (`akab-...`) in `.edgerc` files and code while skipping EdgeGrid `host` endpoints.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** .edgerc, All Languages & Env/Config Files (.env, .ts, .py)
+- **Disable:** `disabledRules: ["SEC_CDN_AKAMAI_EDGEGRID"]` (family flag: `dnsCdnRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc`](../src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc)):
+
+```ini
+[default]
+host = akab-h2v3k4m5n6p7q8r9-1a2b3c4d5e6f7g8h.luna.akamaiapis.net
+client_token = akab-9Q7wR5tY3uI1oP8a-S6dF4gH2jK0lZ9xC
+client_secret = Qk9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1e=
+access_token = akab-7P5kM3qW1eR8tY6u-I4oA2sD9fG1hJ3kL
+```
+
+**Safe example** ([`src/lib/rules/fixtures/cdn-akamai-edgerc.safe.edgerc`](../src/lib/rules/fixtures/cdn-akamai-edgerc.safe.edgerc)):
+
+```ini
+[default]
+host = akab-h2v3k4m5n6p7q8r9-1a2b3c4d5e6f7g8h.luna.akamaiapis.net
+client_token = YOUR_AKAMAI_CLIENT_TOKEN
+client_secret = placeholder_akamai_client_secret
+access_token = ${AKAMAI_ACCESS_TOKEN}
+```
+
 ### SEC_BROKER_AMQP_CREDENTIALS
 
 **AMQP / AMQPS URL With Embedded Password**
@@ -5524,6 +5690,86 @@ NATS_PUBLIC_USER_NKEY=UABCDEFGHJKLMNOPQRSTUVWXYZ234567234567234567234567234567
 NATS_TOKEN=your_nats_token_placeholder
 ```
 
+### SEC_AUTH_CLERK_SECRET_KEY
+
+**Exposed Clerk Secret Key**
+
+Detects hardcoded Clerk backend Secret Keys (`CLERK_SECRET_KEY`, `sk_live_*`, `sk_test_*`) while ignoring publishable browser keys (`pk_live_*`, `pk_test_*`).
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
+- **Disable:** `disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]` (family flag: `authCmsSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env`](../src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env)):
+
+```dotenv
+CLERK_SECRET_KEY=sk_live_clerk_9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ
+```
+
+**Safe example** ([`src/lib/rules/fixtures/auth-cms-clerk.safe.env`](../src/lib/rules/fixtures/auth-cms-clerk.safe.env)):
+
+```dotenv
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_Y2xlcmsucHVibGlzaGFibGUuZXhhbXBsZS5kZXYk
+CLERK_SECRET_KEY=${CLERK_SECRET_KEY}
+CLERK_SIGN_IN_URL=/sign-in
+```
+
+### SEC_EXCHANGE_BINANCE_CREDENTIALS
+
+**Exposed Binance API Key or Secret**
+
+Detects hardcoded Binance API keys and secrets via format and exchange context (`BINANCE_API_KEY`, `BINANCE_API_SECRET`, `@binance/connector`, `python-binance`, `ccxt.binance`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
+- **Disable:** `disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env`](../src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env)):
+
+```dotenv
+BINANCE_API_KEY=bN7kP9mQ2rT4vX8zL1cD5fH3jW6yN0sA9eR4uG7iO2pK5mQ8wZ1xC3vB6nM9tY4q
+BINANCE_API_SECRET=sR9tY4uI7oP2aS5dF8gH1jK4lZ7xC0vB3nM6qW9eR2tY5uI8oP1aS4dF7gH0jK3l
+```
+
+**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-binance.safe.env`](../src/lib/rules/fixtures/crypto-exchange-binance.safe.env)):
+
+```dotenv
+BINANCE_API_KEY=YOUR_BINANCE_API_KEY
+BINANCE_API_SECRET=${BINANCE_API_SECRET}
+BINANCE_TESTNET_API_KEY=placeholder_binance_testnet_key
+BINANCE_BASE_URL=https://api.binance.com
+```
+
+### SEC_FRAMEWORK_WORDPRESS_SALTS
+
+**Hardcoded WordPress wp-config.php Auth Keys & Salts**
+
+Detects hardcoded `AUTH_KEY`, `SECURE_AUTH_KEY`, `LOGGED_IN_KEY`, `NONCE_KEY`, and `*_SALT` constants in WordPress configs while ignoring `'put your unique phrase here'` and `getenv(...)` lookups.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** PHP (wp-config.php), dotenv (.env)
+- **Disable:** `disabledRules: ["SEC_FRAMEWORK_WORDPRESS_SALTS"]` (family flag: `frameworkSecretRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/framework-wordpress-wp-config.vulnerable.php`](../src/lib/rules/fixtures/framework-wordpress-wp-config.vulnerable.php)):
+
+```php
+<?php
+define( 'AUTH_KEY', '9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o' );
+define( 'AUTH_SALT', '7P5kM3qW1eR8tY6uI4oA2sD9fG1hJ3kL5mN7pQ9rS1tV3wX5zA' );
+```
+
+**Safe example** ([`src/lib/rules/fixtures/framework-wordpress-wp-config.safe.php`](../src/lib/rules/fixtures/framework-wordpress-wp-config.safe.php)):
+
+```php
+<?php
+define( 'AUTH_KEY', 'put your unique phrase here' );
+define( 'SECURE_AUTH_KEY', 'put your unique phrase here' );
+define( 'LOGGED_IN_SALT', getenv('WP_LOGGED_IN_SALT') );
+```
+
 ### SEC_SEARCH_MEILISEARCH_KEY
 
 **Exposed Meilisearch Master/Admin or Search Key**
@@ -5569,29 +5815,39 @@ export const MEILISEARCH_HOST = "https://search.example.com";
 **Exposed Typesense Admin or Search-Only API Key**
 
 Detects Typesense admin/bootstrap keys (`HIGH`) and reports search-only keys (`SearchClient`, `searchOnlyApiKey`, `TYPESENSE_SEARCH_KEY`) at lower severity (`LOW`).
-### SEC_AUTH_CLERK_SECRET_KEY
-
-**Exposed Clerk Secret Key**
-
-Detects hardcoded Clerk backend Secret Keys (`CLERK_SECRET_KEY`, `sk_live_*`, `sk_test_*`) while ignoring publishable browser keys (`pk_live_*`, `pk_test_*`).
 
 - **CWE:** `CWE-798`
-- **Severity:** `CRITICAL`
+- **Severity:** `HIGH`
 - **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
-- **Disable:** `disabledRules: ["SEC_AUTH_CLERK_SECRET_KEY"]` (family flag: `authCmsSecretRulesEnabled: false`)
+- **Disable:** `disabledRules: ["SEC_SEARCH_TYPESENSE_KEY"]` (family flag: `brokerSearchRulesEnabled: false`)
 
-**Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env`](../src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env)):
+**Vulnerable example** ([`src/lib/rules/fixtures/search-typesense.vulnerable.ts`](../src/lib/rules/fixtures/search-typesense.vulnerable.ts)):
 
-```dotenv
-CLERK_SECRET_KEY=sk_live_clerk_9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ
+```typescript
+import Typesense from "typesense";
+
+export const typesenseAdmin = new Typesense.Client({
+  nodes: [{ host: "ts.example.com", port: 443, protocol: "https" }],
+  adminApiKey: "ts_admin_live_9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ",
+});
+
+export const typesenseSearch = new Typesense.SearchClient({
+  nodes: [{ host: "ts.example.com", port: 443, protocol: "https" }],
+  searchOnlyApiKey: "ts_search_only_7P5kM3qW1eR8tY6uI4oA2sD",
+});
 ```
 
-**Safe example** ([`src/lib/rules/fixtures/auth-cms-clerk.safe.env`](../src/lib/rules/fixtures/auth-cms-clerk.safe.env)):
+**Safe example** ([`src/lib/rules/fixtures/search-typesense.safe.ts`](../src/lib/rules/fixtures/search-typesense.safe.ts)):
 
-```dotenv
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_Y2xlcmsucHVibGlzaGFibGUuZXhhbXBsZS5kZXYk
-CLERK_SECRET_KEY=${CLERK_SECRET_KEY}
-CLERK_SIGN_IN_URL=/sign-in
+```typescript
+import Typesense from "typesense";
+
+export const typesenseClient = new Typesense.Client({
+  nodes: [{ host: "ts.example.com", port: 443, protocol: "https" }],
+  apiKey: process.env.TYPESENSE_API_KEY ?? "placeholder_typesense_key",
+});
+
+export const TYPESENSE_PORT = 443;
 ```
 
 ### SEC_AUTH_COGNITO_CLIENT_SECRET
@@ -5603,83 +5859,6 @@ Detects hardcoded AWS Cognito confidential App Client Secrets (`COGNITO_CLIENT_S
 - **CWE:** `CWE-798`
 - **Severity:** `HIGH`
 - **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
-- **Disable:** `disabledRules: ["SEC_DNS_GODADDY_KEY"]` (family flag: `dnsCdnRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/dns-godaddy.vulnerable.ts`](../src/lib/rules/fixtures/dns-godaddy.vulnerable.ts)):
-
-```typescript
-export const godaddyHeaders = {
-  Authorization: "sso-key gd9Q7wR5tY3uI1oP8aS6dF4g:gdSec3eR8tY6uI4oP2aS9dF7gH5jK",
-  Accept: "application/json",
-};
-```
-
-**Safe example** ([`src/lib/rules/fixtures/dns-godaddy.safe.ts`](../src/lib/rules/fixtures/dns-godaddy.safe.ts)):
-
-```typescript
-export const godaddyConfig = {
-  endpoint: "https://api.godaddy.com/v1/domains",
-  shopperId: "1234567890",
-  apiKey: process.env.GODADDY_API_KEY ?? "YOUR_GODADDY_API_KEY",
-  apiSecret: process.env.GODADDY_API_SECRET ?? "placeholder_godaddy_secret",
-};
-```
-
-### SEC_DNS_NAMECHEAP_KEY
-
-**Exposed Namecheap API Key**
-
-Detects Namecheap API keys (`NAMECHEAP_API_KEY`, `&ApiKey=...`) with Namecheap context while skipping `NAMECHEAP_API_USER` and `ClientIp` fields.
-
-- **CWE:** `CWE-798`
-- **Severity:** `HIGH`
-- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
-- **Disable:** `disabledRules: ["SEC_GAMING_TWITCH_CLIENT_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/gaming-twitch.vulnerable.env`](../src/lib/rules/fixtures/gaming-twitch.vulnerable.env)):
-
-```dotenv
-TWITCH_CLIENT_ID=gp762nuuoqcoxypju8c569th9ao7q5
-TWITCH_CLIENT_SECRET=tw7q9wR5tY3uI1oP8aS6dF4gH2jK0l
-```
-
-**Safe example** ([`src/lib/rules/fixtures/gaming-twitch.safe.env`](../src/lib/rules/fixtures/gaming-twitch.safe.env)):
-
-```dotenv
-NEXT_PUBLIC_TWITCH_CLIENT_ID=gp762nuuoqcoxypju8c569th9ao7q5
-TWITCH_CLIENT_ID=gp762nuuoqcoxypju8c569th9ao7q5
-TWITCH_CLIENT_SECRET=YOUR_TWITCH_CLIENT_SECRET
-```
-
-### SEC_GAMING_STEAM_API_KEY
-
-**Exposed Steam Web API Key**
-
-Detects Steam Web API keys (`STEAM_API_KEY`, `?key=...` on Steam endpoints) while ignoring public `STEAM_APP_ID` and `STEAM_ID` fields.
-- **Disable:** `disabledRules: ["SEC_DNS_NAMECHEAP_KEY"]` (family flag: `dnsCdnRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/dns-namecheap.vulnerable.env`](../src/lib/rules/fixtures/dns-namecheap.vulnerable.env)):
-
-```dotenv
-NAMECHEAP_API_USER=dnsadmin
-NAMECHEAP_API_KEY=4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f
-NAMECHEAP_CLIENT_IP=203.0.113.10
-```
-
-**Safe example** ([`src/lib/rules/fixtures/dns-namecheap.safe.env`](../src/lib/rules/fixtures/dns-namecheap.safe.env)):
-
-```dotenv
-NAMECHEAP_API_USER=dnsadmin
-NAMECHEAP_CLIENT_IP=203.0.113.10
-NAMECHEAP_API_KEY=${NAMECHEAP_API_KEY}
-NAMECHEAP_SANDBOX_KEY=your_namecheap_sandbox_key_placeholder
-```
-
-### SEC_CDN_FASTLY_TOKEN
-
-**Exposed Fastly API Token**
-
-Detects Fastly API tokens (`FASTLY_API_TOKEN`, `Fastly-Key` header) while ignoring public `FASTLY_SERVICE_ID` and domains.
 - **Disable:** `disabledRules: ["SEC_AUTH_COGNITO_CLIENT_SECRET"]` (family flag: `authCmsSecretRulesEnabled: false`)
 
 **Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts)):
@@ -5743,6 +5922,72 @@ Detects hardcoded Keycloak confidential client secrets (`KEYCLOAK_CLIENT_SECRET`
 }
 ```
 
+### SEC_ONEPASSWORD_VAULT_EXPORT
+
+**Committed 1Password 1PUX or CSV Vault Export**
+
+Detects 1Password `.1pux` containers (`export.data` / `export.attributes`), unpacked `export.data` JSON, and 1Password CSV exports by structure and column headers regardless of filename, ignoring empty exports and allowlisted samples.
+
+- **CWE:** `CWE-312`
+- **Severity:** `CRITICAL`
+- **Languages:** 1Password (*.1pux, *.csv)
+- **Disable:** `disabledRules: ["SEC_ONEPASSWORD_VAULT_EXPORT"]` (family flag: `passwordManagerRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/password-manager-1password.vulnerable.csv`](../src/lib/rules/fixtures/password-manager-1password.vulnerable.csv)):
+
+```csv
+Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes
+Production Admin,https://admin.acme.internal,admin@acme.internal,OnePass_VaultSecret_5kL9mP2xR8,,false,false,prod,Primary root credentials
+```
+
+**Safe example** ([`src/lib/rules/fixtures/password-manager.safe.json`](../src/lib/rules/fixtures/password-manager.safe.json)):
+
+```json
+{
+  "encrypted": false,
+  "folders": [],
+  "items": []
+}
+```
+
+### SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT
+
+**Exposed Firebase Admin SDK / GCP Service Account JSON File**
+
+Detects Firebase Admin SDK and GCP service account JSON files by structure (`type: service_account` + `private_key`) as CRITICAL while ignoring public Firebase client configs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** JSON (Firebase Admin SDK service_account)
+- **Disable:** `disabledRules: ["SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT"]` (family flag: `credentialFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json`](../src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json)):
+
+```json
+{
+  "type": "service_account",
+  "project_id": "acme-mobile-prod",
+  "private_key_id": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg9Q7wR5tY3uI1oP8a\nS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4oA2sD9fG1hJ3kL5mN7pQ9rS1tV3wX\n-----END PRIVATE KEY-----\n",
+  "client_email": "firebase-adminsdk-abcde@acme-mobile-prod.iam.gserviceaccount.com",
+  "client_id": "112233445566778899001",
+  "token_uri": "https://oauth2.googleapis.com/token"
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/firebase-client-config.safe.json`](../src/lib/rules/fixtures/firebase-client-config.safe.json)):
+
+```json
+{
+  "apiKey": "AIzaSyPublicFirebaseWebConfigKeyForTestingOnly",
+  "authDomain": "acme-mobile-prod.firebaseapp.com",
+  "projectId": "acme-mobile-prod",
+  "storageBucket": "acme-mobile-prod.appspot.com",
+  "messagingSenderId": "123456789012",
+  "appId": "1:123456789012:web:abcdef1234567890"
+}
+```
+
 ### SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN
 
 **Exposed Contentful Management API Token**
@@ -5778,6 +6023,42 @@ export const CONTENTFUL_CDA_TOKEN = "cda_readonly_delivery_token_example_9988776
 export const CONTENTFUL_PREVIEW_TOKEN = "cpa_preview_delivery_token_example_9988776655";
 ```
 
+### SEC_EXCHANGE_COINBASE_CREDENTIALS
+
+**Exposed Coinbase API Key or Secret**
+
+Detects hardcoded Coinbase API keys, CDP key paths (organizations/uuid/apiKeys/uuid), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`, `@coinbase/coinbase-sdk`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
+- **Disable:** `disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts`](../src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts)):
+
+```typescript
+import { RESTClient } from "@coinbase/coinbase-sdk";
+
+export const coinbaseClient = new RESTClient({
+  apiKey:
+    "organizations/11111111-2222-3333-4444-555555555555/apiKeys/66666666-7777-8888-9999-aaaaaaaaaaaa",
+  apiSecret: "cbAdvSecLive9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o",
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts`](../src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts)):
+
+```typescript
+import { RESTClient } from "@coinbase/coinbase-sdk";
+
+export const coinbaseClient = new RESTClient({
+  apiKey: process.env.COINBASE_API_KEY ?? "YOUR_COINBASE_API_KEY",
+  apiSecret: process.env.COINBASE_API_SECRET ?? "placeholder_coinbase_secret",
+});
+
+export const COINBASE_PUBLIC_ASSET = "BTC-USD";
+```
+
 ### SEC_CMS_SANITY_TOKEN
 
 **Exposed Sanity Write/Management API Token**
@@ -5787,35 +6068,6 @@ Detects Sanity write/editor API tokens (`sk*`, `SANITY_API_TOKEN`) while ignorin
 - **CWE:** `CWE-798`
 - **Severity:** `HIGH`
 - **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
-- **Disable:** `disabledRules: ["SEC_SEARCH_TYPESENSE_KEY"]` (family flag: `brokerSearchRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/search-typesense.vulnerable.ts`](../src/lib/rules/fixtures/search-typesense.vulnerable.ts)):
-
-```typescript
-import Typesense from "typesense";
-
-export const typesenseAdmin = new Typesense.Client({
-  nodes: [{ host: "ts.example.com", port: 443, protocol: "https" }],
-  adminApiKey: "ts_admin_live_9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ",
-});
-
-export const typesenseSearch = new Typesense.SearchClient({
-  nodes: [{ host: "ts.example.com", port: 443, protocol: "https" }],
-  searchOnlyApiKey: "ts_search_only_7P5kM3qW1eR8tY6uI4oA2sD",
-});
-```
-
-**Safe example** ([`src/lib/rules/fixtures/search-typesense.safe.ts`](../src/lib/rules/fixtures/search-typesense.safe.ts)):
-
-```typescript
-import Typesense from "typesense";
-
-export const typesenseClient = new Typesense.Client({
-  nodes: [{ host: "ts.example.com", port: 443, protocol: "https" }],
-  apiKey: process.env.TYPESENSE_API_KEY ?? "placeholder_typesense_key",
-});
-
-export const TYPESENSE_PORT = 443;
 - **Disable:** `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
 
 **Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts`](../src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts)):
@@ -5857,95 +6109,6 @@ Detects Strapi API and admin tokens (`STRAPI_API_TOKEN`, `STRAPI_ADMIN_TOKEN`) w
 - **CWE:** `CWE-798`
 - **Severity:** `HIGH`
 - **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
-- **Disable:** `disabledRules: ["SEC_GAMING_STEAM_API_KEY"]` (family flag: `socialGamingRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/gaming-steam.vulnerable.env`](../src/lib/rules/fixtures/gaming-steam.vulnerable.env)):
-
-```dotenv
-STEAM_APP_ID=730
-STEAM_API_KEY=9A8B7C6D5E4F3A2B1C0D9E8F7A6B5C4D
-```
-
-**Safe example** ([`src/lib/rules/fixtures/gaming-steam.safe.env`](../src/lib/rules/fixtures/gaming-steam.safe.env)):
-
-```dotenv
-STEAM_APP_ID=730
-STEAM_ID=76561198012345678
-STEAM_API_KEY=${STEAM_API_KEY}
-STEAM_WEB_API_KEY=placeholder_steam_web_api_key
-```
-
-### SEC_SOCIAL_DISCORD_CLIENT_SECRET
-
-**Exposed Discord OAuth Client Secret**
-
-Detects Discord OAuth2 Client Secrets (`DISCORD_CLIENT_SECRET`, `DISCORD_OAUTH_SECRET`) while skipping public `DISCORD_CLIENT_ID` / `DISCORD_APPLICATION_ID` values.
-
-- **CWE:** `CWE-798`
-- **Severity:** `HIGH`
-- **Languages:** All Languages & Env/Config Files (.env, .ts, .js, .py)
-- **Disable:** `disabledRules: ["SEC_SOCIAL_DISCORD_CLIENT_SECRET"]` (family flag: `socialGamingRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/social-discord.vulnerable.env`](../src/lib/rules/fixtures/social-discord.vulnerable.env)):
-
-```dotenv
-DISCORD_CLIENT_ID=112233445566778899
-DISCORD_CLIENT_SECRET=dcSec9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ
-```
-
-**Safe example** ([`src/lib/rules/fixtures/social-discord.safe.env`](../src/lib/rules/fixtures/social-discord.safe.env)):
-
-```dotenv
-NEXT_PUBLIC_DISCORD_CLIENT_ID=112233445566778899
-DISCORD_APPLICATION_ID=112233445566778899
-DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET}
-DISCORD_REDIRECT_URI=https://app.example.com/auth/discord/callback
-- **Disable:** `disabledRules: ["SEC_CDN_FASTLY_TOKEN"]` (family flag: `dnsCdnRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/cdn-fastly.vulnerable.env`](../src/lib/rules/fixtures/cdn-fastly.vulnerable.env)):
-
-```dotenv
-FASTLY_API_TOKEN=fSt9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC
-FASTLY_SERVICE_ID=5v2K3m9P1q7R8t2W
-```
-
-**Safe example** ([`src/lib/rules/fixtures/cdn-fastly.safe.env`](../src/lib/rules/fixtures/cdn-fastly.safe.env)):
-
-```dotenv
-FASTLY_SERVICE_ID=5v2K3m9P1q7R8t2W4y6Z8a0C2e
-FASTLY_API_TOKEN=${FASTLY_API_TOKEN}
-FASTLY_DOMAIN=cdn.example.com
-```
-
-### SEC_CDN_AKAMAI_EDGEGRID
-
-**Exposed Akamai EdgeGrid Credentials**
-
-Detects Akamai EdgeGrid `client_secret`, `access_token`, and `client_token` (`akab-...`) in `.edgerc` files and code while skipping EdgeGrid `host` endpoints.
-
-- **CWE:** `CWE-798`
-- **Severity:** `HIGH`
-- **Languages:** .edgerc, All Languages & Env/Config Files (.env, .ts, .py)
-- **Disable:** `disabledRules: ["SEC_CDN_AKAMAI_EDGEGRID"]` (family flag: `dnsCdnRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc`](../src/lib/rules/fixtures/cdn-akamai-edgerc.vulnerable.edgerc)):
-
-```ini
-[default]
-host = akab-h2v3k4m5n6p7q8r9-1a2b3c4d5e6f7g8h.luna.akamaiapis.net
-client_token = akab-9Q7wR5tY3uI1oP8a-S6dF4gH2jK0lZ9xC
-client_secret = Qk9wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1e=
-access_token = akab-7P5kM3qW1eR8tY6u-I4oA2sD9fG1hJ3kL
-```
-
-**Safe example** ([`src/lib/rules/fixtures/cdn-akamai-edgerc.safe.edgerc`](../src/lib/rules/fixtures/cdn-akamai-edgerc.safe.edgerc)):
-
-```ini
-[default]
-host = akab-h2v3k4m5n6p7q8r9-1a2b3c4d5e6f7g8h.luna.akamaiapis.net
-client_token = YOUR_AKAMAI_CLIENT_TOKEN
-client_secret = placeholder_akamai_client_secret
-access_token = ${AKAMAI_ACCESS_TOKEN}
 - **Disable:** `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (family flag: `authCmsSecretRulesEnabled: false`)
 
 **Vulnerable example** ([`src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env`](../src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env)):
@@ -5961,69 +6124,6 @@ NEXT_PUBLIC_STRAPI_URL=https://cms.example.com
 STRAPI_API_TOKEN=${STRAPI_API_TOKEN}
 STRAPI_DELIVERY_TOKEN=delivery_readonly_placeholder_9988776655
 STRAPI_READ_ONLY_TOKEN=your_strapi_readonly_token_placeholder
-```
-
-### SEC_EXCHANGE_BINANCE_CREDENTIALS
-
-**Exposed Binance API Key or Secret**
-
-Detects hardcoded Binance API keys and secrets via format and exchange context (`BINANCE_API_KEY`, `BINANCE_API_SECRET`, `@binance/connector`, `python-binance`, `ccxt.binance`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
-
-- **CWE:** `CWE-798`
-- **Severity:** `CRITICAL`
-- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
-- **Disable:** `disabledRules: ["SEC_EXCHANGE_BINANCE_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env`](../src/lib/rules/fixtures/crypto-exchange-binance.vulnerable.env)):
-
-```dotenv
-BINANCE_API_KEY=bN7kP9mQ2rT4vX8zL1cD5fH3jW6yN0sA9eR4uG7iO2pK5mQ8wZ1xC3vB6nM9tY4q
-BINANCE_API_SECRET=sR9tY4uI7oP2aS5dF8gH1jK4lZ7xC0vB3nM6qW9eR2tY5uI8oP1aS4dF7gH0jK3l
-```
-
-**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-binance.safe.env`](../src/lib/rules/fixtures/crypto-exchange-binance.safe.env)):
-
-```dotenv
-BINANCE_API_KEY=YOUR_BINANCE_API_KEY
-BINANCE_API_SECRET=${BINANCE_API_SECRET}
-BINANCE_TESTNET_API_KEY=placeholder_binance_testnet_key
-BINANCE_BASE_URL=https://api.binance.com
-```
-
-### SEC_EXCHANGE_COINBASE_CREDENTIALS
-
-**Exposed Coinbase API Key or Secret**
-
-Detects hardcoded Coinbase API keys, CDP key paths (`organizations/&lt;uuid&gt;/apiKeys/&lt;uuid&gt;`), EC private keys, and secrets (`COINBASE_API_KEY`, `COINBASE_API_SECRET`, `CB_ACCESS_KEY`, `@coinbase/coinbase-sdk`). Flags key+secret pairs as `CRITICAL`, key-only matches as `MEDIUM`, masks values, and recommends IP allowlisting and withdrawal permission checks.
-
-- **CWE:** `CWE-798`
-- **Severity:** `CRITICAL`
-- **Languages:** All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)
-- **Disable:** `disabledRules: ["SEC_EXCHANGE_COINBASE_CREDENTIALS"]` (family flag: `cryptoExchangeRulesEnabled: false`)
-
-**Vulnerable example** ([`src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts`](../src/lib/rules/fixtures/crypto-exchange-coinbase.vulnerable.ts)):
-
-```typescript
-import { RESTClient } from "@coinbase/coinbase-sdk";
-
-export const coinbaseClient = new RESTClient({
-  apiKey:
-    "organizations/11111111-2222-3333-4444-555555555555/apiKeys/66666666-7777-8888-9999-aaaaaaaaaaaa",
-  apiSecret: "cbAdvSecLive9Q7wR5tY3uI1oP8aS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4o",
-});
-```
-
-**Safe example** ([`src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts`](../src/lib/rules/fixtures/crypto-exchange-coinbase.safe.ts)):
-
-```typescript
-import { RESTClient } from "@coinbase/coinbase-sdk";
-
-export const coinbaseClient = new RESTClient({
-  apiKey: process.env.COINBASE_API_KEY ?? "YOUR_COINBASE_API_KEY",
-  apiSecret: process.env.COINBASE_API_SECRET ?? "placeholder_coinbase_secret",
-});
-
-export const COINBASE_PUBLIC_ASSET = "BTC-USD";
 ```
 
 ### SEC_EXCHANGE_KRAKEN_CREDENTIALS

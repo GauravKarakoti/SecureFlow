@@ -1,6 +1,6 @@
 {
   "name": "@secureflow/browser-extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Chrome and Firefox extension showing SecureFlow scan verdicts, severity counts, and top findings on GitHub pull requests",
   "type": "module",
   "private": true,

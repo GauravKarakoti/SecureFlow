@@ -2605,7 +2605,8 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     ],
     description:
       "Flags gRPC server setups lacking unary/stream/server authentication interceptors across Python grpcio, Go google.golang.org/grpc, Java grpc-java, and Node @grpc/grpc-js.",
-    // ── DNS & CDN Provider Token Rules (`src/lib/rules/dns-cdn-rules.ts`) ────
+  },
+  // ── DNS & CDN Provider Token Rules (`src/lib/rules/dns-cdn-rules.ts`) ────
   {
     id: "SEC_DNS_CLOUDFLARE_TOKEN",
     name: "Exposed Cloudflare API Token or Global Key",

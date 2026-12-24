@@ -1,5 +1,30 @@
 # secureflow-cli
 
+## 4.4.0
+
+### Minor Changes
+
+- cbda329: feat(admin): add tenant-scoped admin audit-filter cache invalidator and privilege-mutation guard
+- eb227db: feat(analytics): add bounded Heist transmission-cache tracker and cooldown-coalesced leaderboard delta broadcaster
+- f404781: feat(api): add strong If-Match ETag precondition guard and Vary-header cache-key normalizer
+- 448d87f: feat(armor): add deterministic canary-token leakage tripwire and LLM prompt-exfiltration guard
+- 6313dad: feat(auth): add cryptographic API-token scope-attenuation and delegation-chain depth verifier
+- 30381a1: feat(baseline): add fingerprint-stable baseline drift isolator and promotion-quorum guard
+- 30bdce2: feat(compliance): add cross-framework control-evidence freshness verifier and SARIF/VEX provenance linker
+- 023d694: feat(dashboard): add severity-bucketed finding-counts invariant verifier and drift reconciler
+- 2826150: feat(i18n): add HTML-escaped message interpolation sanitizer and multi-locale parity auditor
+- f972c99: feat(idempotency): add payload-digest conflict detector and lease-fenced concurrent replay guard
+- cbb0ec1: feat(incident): add deterministic blast-radius graph aggregator and SLA-breach escalation router
+- bb79309: feat(limits): add risk-weighted multi-tier LLM token-budget allocator and truncation planner
+- 1a352eb: feat(notifications): add SMTP/email transport failover router and bounce-suppression list guard
+- 4b5da98: feat(patch): add AST-boundary multi-hunk conflict verifier and path-traversal rollback guard
+- 128dcd2: feat(queue): add tenant-fair weighted round-robin scheduler and DLQ poison-pill quarantine guard
+- ecb0725: feat(rate-limit): add sliding-window burst smoother and per-route dynamic penalty multiplier
+- 552fd74: feat(reports): add HMAC shareable-report token strict scope/resource verifier and PDF/HTML export size guard
+- 390642d: feat(sbom): add transitive dependency cycle-safe reachability graph and typosquatting Levenshtein guard
+- a0221b0: feat(ui): add SSE replay-buffer sequence resume resync guard and backpressure-aware stream multiplexer
+- d87e91c: feat(webhooks): add dual-secret zero-downtime HMAC rotation verifier and anti-replay nonce window guard
+
 ## 4.3.0
 
 ### Minor Changes
