@@ -20,6 +20,7 @@ import {
   ArrowRight,
   Command as CommandIcon,
   FolderGit2,
+  Sparkles,
 } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
@@ -140,6 +141,14 @@ function CommandPaletteContent({ setOpen }: { setOpen: (nextOpen: boolean) => vo
         icon: Activity,
         keywords: ["status", "system", "health", "uptime"],
         perform: () => navigateTo("/dashboard/status"),
+      },
+      {
+        id: "nav-whats-new",
+        name: "Go to What's New (Changelog)",
+        category: "Navigation",
+        icon: Sparkles,
+        keywords: ["changelog", "whats new", "releases", "updates", "rules", "history"],
+        perform: () => navigateTo("/dashboard/whats-new"),
       },
       {
         id: "nav-settings",

@@ -23,12 +23,15 @@ import {
   Users,
   Bell,
   Siren,
+  Sparkles,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CyberTextReveal } from "@/components/cyber-text-reveal";
 import { CyberAvatarReveal } from "@/components/cyber-avatar-reveal";
 import { getVersionInfo } from "@/lib/version";
 import { NotificationsDropdown } from "@/components/notifications-dropdown";
+import { WhatsNewPanel } from "@/components/whats-new-panel";
+import type { WhatsNewState } from "@/lib/changelog";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useTranslations } from "@/components/i18n-provider";
 
@@ -46,6 +49,7 @@ const NAV_ITEMS = [
   { key: "teamMembers", href: "/dashboard/members", icon: Users },
   { key: "vaultLogs", href: "/dashboard/audit", icon: History },
   { key: "systemStatus", href: "/dashboard/status", icon: Activity },
+  { key: "whatsNew", href: "/dashboard/whats-new", icon: Sparkles },
   { key: "settings", href: "/dashboard/settings", icon: Settings },
 ] as const;
 
@@ -262,6 +266,7 @@ export function DashboardHeader({
   user,
   menuOpen = false,
   onMenuClick,
+  initialWhatsNew,
 }: {
   user?: {
     name?: string | null;
@@ -271,6 +276,7 @@ export function DashboardHeader({
   };
   menuOpen?: boolean;
   onMenuClick?: () => void;
+  initialWhatsNew?: WhatsNewState;
 }) {
   const t = useTranslations("nav");
   return (
@@ -317,8 +323,11 @@ export function DashboardHeader({
         </button>
       </div>
 
-      {/* ── Right: language switcher + theme toggle + avatar + logout ── */}
+      {/* ── Right: what's new + notifications + language switcher + theme toggle + avatar + logout ── */}
       <div className="flex items-center gap-1 sm:gap-3 shrink-0">
+        {/* What's New Panel (#3080) */}
+        <WhatsNewPanel initialState={initialWhatsNew} />
+
         {/* Notifications Dropdown (#1979) */}
         <NotificationsDropdown />
 
