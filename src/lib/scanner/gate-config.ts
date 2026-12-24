@@ -495,6 +495,8 @@ export interface GateConfig {
   saasTokenRulesEnabled?: boolean;
   /** Toggle deterministic payment gateway live/sandbox secret rules (#2990). Default true. */
   paymentGatewayRulesEnabled?: boolean;
+  /** Toggle deterministic Apple .p8, Google OAuth & Firebase Admin credential file rules (#3068). Default true. */
+  credentialFileRulesEnabled?: boolean;
   /** Toggle deterministic DNS & CDN token rules (#3069). Default true. */
   dnsCdnRulesEnabled?: boolean;
   /** Toggle deterministic broker & search engine credential rules (#3070). Default true. */
@@ -704,6 +706,13 @@ export interface RulesConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  credentialFiles?:
     | boolean
     | {
         enabled?: boolean;
@@ -995,6 +1004,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   paymentGateways?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  credentialFiles?:
     | boolean
     | {
         enabled?: boolean;
@@ -2054,6 +2070,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
   const saasTokenRulesEnabled = ruleDisable.familyEnabled.saasTokens;
   const paymentGatewayRulesEnabled = ruleDisable.familyEnabled.paymentGateways;
+  const credentialFileRulesEnabled = ruleDisable.familyEnabled.credentialFiles;
   const dnsCdnRulesEnabled = ruleDisable.familyEnabled.dnsCdn;
   const brokerSearchRulesEnabled = ruleDisable.familyEnabled.brokerSearch;
   const authCmsSecretRulesEnabled = ruleDisable.familyEnabled.authCmsSecrets;
@@ -2708,6 +2725,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(saasTokenRulesEnabled !== undefined ? { saasTokenRulesEnabled } : {}),
     ...(paymentGatewayRulesEnabled !== undefined ? { paymentGatewayRulesEnabled } : {}),
+    ...(credentialFileRulesEnabled !== undefined ? { credentialFileRulesEnabled } : {}),
     ...(dnsCdnRulesEnabled !== undefined ? { dnsCdnRulesEnabled } : {}),
     ...(brokerSearchRulesEnabled !== undefined ? { brokerSearchRulesEnabled } : {}),
     ...(authCmsSecretRulesEnabled !== undefined ? { authCmsSecretRulesEnabled } : {}),
@@ -3141,6 +3159,19 @@ export function resolvePaymentGatewayRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "paymentGateways",
+  );
+}
+
+/**
+ * Resolves options for deterministic Apple .p8, Google OAuth, and Firebase Admin credential file rules (#3068).
+ */
+export function resolveCredentialFileRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "credentialFiles",
   );
 }
 

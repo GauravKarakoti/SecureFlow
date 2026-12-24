@@ -263,6 +263,8 @@ const RULES: readonly MaskRule[] = [
     pattern: /\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   },
   { id: "posthog-personal-api-key", pattern: /\bphx_[A-Za-z0-9_-]{24,}\b/g },
+  // ── Google OAuth Client Secret (#3068) ───────────────────────────────────
+  { id: "google-oauth-client-secret", pattern: /\bGOCSPX-[A-Za-z0-9_-]{20,}\b/g },
   // ── DNS & CDN Provider Tokens (#3069) ────────────────────────────────────
   {
     id: "cloudflare-api-credential",

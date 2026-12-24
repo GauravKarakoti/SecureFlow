@@ -189,6 +189,9 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_GRPC_PLAINTEXT_CHANNEL`](#secgrpcplaintextchannel)                             | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ManagedChannelBuilder / NettyChannelBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc) | `disabledRules: ["SEC_GRPC_PLAINTEXT_CHANNEL"]` (or `grpcRulesEnabled: false`)                      |
 | [`SEC_GRPC_SERVER_NO_TLS`](#secgrpcservernotls)                                      | CWE-319  | HIGH     | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_SERVER_NO_TLS"]` (or `grpcRulesEnabled: false`)                          |
 | [`SEC_GRPC_NO_AUTH_INTERCEPTOR`](#secgrpcnoauthinterceptor)                          | CWE-306  | MEDIUM   | Python (grpc / grpcio / grpc.aio), Go (google.golang.org/grpc), Java (io.grpc ServerBuilder / NettyServerBuilder / Grpc), Node.js / TypeScript (@grpc/grpc-js / grpc)          | `disabledRules: ["SEC_GRPC_NO_AUTH_INTERCEPTOR"]` (or `grpcRulesEnabled: false`)                    |
+| [`SEC_APPLE_P8_PRIVATE_KEY`](#secapplep8privatekey)                                  | CWE-798  | CRITICAL | PKCS#8 PEM (.p8)                                                                                                                                                               | `disabledRules: ["SEC_APPLE_P8_PRIVATE_KEY"]` (or `credentialFileRulesEnabled: false`)              |
+| [`SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE`](#secgoogleoauthclientsecretfile)             | CWE-798  | HIGH     | JSON (Google OAuth client_secret*.json)                                                                                                                                        | `disabledRules: ["SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE"]` (or `credentialFileRulesEnabled: false`)   |
+| [`SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT`](#secfirebaseadminserviceaccount)              | CWE-798  | CRITICAL | JSON (Firebase Admin SDK service_account)                                                                                                                                      | `disabledRules: ["SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT"]` (or `credentialFileRulesEnabled: false`)    |
 | [`SEC_DNS_CLOUDFLARE_TOKEN`](#secdnscloudflaretoken)                                 | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .ts, .js, .py, .yaml)                                                                                                                  | `disabledRules: ["SEC_DNS_CLOUDFLARE_TOKEN"]` (or `dnsCdnRulesEnabled: false`)                      |
 | [`SEC_DNS_GODADDY_KEY`](#secdnsgodaddykey)                                           | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_DNS_GODADDY_KEY"]` (or `dnsCdnRulesEnabled: false`)                           |
 | [`SEC_DNS_NAMECHEAP_KEY`](#secdnsnamecheapkey)                                       | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_DNS_NAMECHEAP_KEY"]` (or `dnsCdnRulesEnabled: false`)                         |
@@ -4715,6 +4718,113 @@ Detects weak ciphers (`RC4`, `3DES`, `MD5`, `NULL`, `EXPORT`, `ADH`) in `ssl_cip
     RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
     ProxyPass /api http://127.0.0.1:8080/
 </VirtualHost>
+```
+
+### SEC_APPLE_P8_PRIVATE_KEY
+
+**Exposed Apple APNs / App Store Connect .p8 Private Key**
+
+Detects committed Apple `.p8` PKCS#8 private keys with App Store Connect or APNs context, reporting the file kind and revocation page while masking private key material.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** PKCS#8 PEM (.p8)
+- **Disable:** `disabledRules: ["SEC_APPLE_P8_PRIVATE_KEY"]` (family flag: `credentialFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8`](../src/lib/rules/fixtures/apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8)):
+
+```text
+-----BEGIN PRIVATE KEY-----
+MIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg9Q7wR5tY3uI1oP8a
+S6dF4gH2jK0lZ9xC7vB5nM3qW1egCgYIKoZIzj0DAQehRANCAATrKp9mQ2rT4vX8
+zL1cD5fH3jW6yN0sA9eR4uG7iO2pK5mQ8wZ1xC3vB6nM9tY4qW1eR8tY6uI4oP2a
+-----END PRIVATE KEY-----
+```
+
+**Safe example** ([`src/lib/rules/fixtures/apple-apns-AuthKey_SAMPLE0001.safe.p8`](../src/lib/rules/fixtures/apple-apns-AuthKey_SAMPLE0001.safe.p8)):
+
+```text
+-----BEGIN PRIVATE KEY-----
+TRUNCATED_PLACEHOLDER_NOT_A_VALID_KEY
+```
+
+### SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE
+
+**Exposed Google OAuth Client Secret JSON File**
+
+Detects Google OAuth 2.0 `installed` / `web` client secret JSON structures regardless of filename while masking secrets and ignoring placeholder values.
+
+- **CWE:** `CWE-798`
+- **Severity:** `HIGH`
+- **Languages:** JSON (Google OAuth client_secret*.json)
+- **Disable:** `disabledRules: ["SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE"]` (family flag: `credentialFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/google-client-secret.vulnerable.json`](../src/lib/rules/fixtures/google-client-secret.vulnerable.json)):
+
+```json
+{
+  "installed": {
+    "client_id": "123456789012-abc123def456.apps.googleusercontent.com",
+    "project_id": "acme-desktop-sync",
+    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+    "token_uri": "https://oauth2.googleapis.com/token",
+    "client_secret": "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Z",
+    "redirect_uris": ["http://localhost"]
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/google-client-secret.safe.json`](../src/lib/rules/fixtures/google-client-secret.safe.json)):
+
+```json
+{
+  "web": {
+    "client_id": "123456789012-abc123def456.apps.googleusercontent.com",
+    "project_id": "acme-web-portal",
+    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+    "token_uri": "https://oauth2.googleapis.com/token",
+    "client_secret": "YOUR_GOOGLE_CLIENT_SECRET",
+    "redirect_uris": ["https://app.example.com/callback"]
+  }
+}
+```
+
+### SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT
+
+**Exposed Firebase Admin SDK / GCP Service Account JSON File**
+
+Detects Firebase Admin SDK and GCP service account JSON files by structure (`type: service_account` + `private_key`) as CRITICAL while ignoring public Firebase client configs.
+
+- **CWE:** `CWE-798`
+- **Severity:** `CRITICAL`
+- **Languages:** JSON (Firebase Admin SDK service_account)
+- **Disable:** `disabledRules: ["SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT"]` (family flag: `credentialFileRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json`](../src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json)):
+
+```json
+{
+  "type": "service_account",
+  "project_id": "acme-mobile-prod",
+  "private_key_id": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg9Q7wR5tY3uI1oP8a\nS6dF4gH2jK0lZ9xC7vB5nM3qW1eR8tY6uI4oA2sD9fG1hJ3kL5mN7pQ9rS1tV3wX\n-----END PRIVATE KEY-----\n",
+  "client_email": "firebase-adminsdk-abcde@acme-mobile-prod.iam.gserviceaccount.com",
+  "client_id": "112233445566778899001",
+  "token_uri": "https://oauth2.googleapis.com/token"
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/firebase-client-config.safe.json`](../src/lib/rules/fixtures/firebase-client-config.safe.json)):
+
+```json
+{
+  "apiKey": "AIzaSyPublicFirebaseWebConfigKeyForTestingOnly",
+  "authDomain": "acme-mobile-prod.firebaseapp.com",
+  "projectId": "acme-mobile-prod",
+  "storageBucket": "acme-mobile-prod.appspot.com",
+  "messagingSenderId": "123456789012",
+  "appId": "1:123456789012:web:abcdef1234567890"
+}
 ```
 
 ### SEC_DNS_CLOUDFLARE_TOKEN

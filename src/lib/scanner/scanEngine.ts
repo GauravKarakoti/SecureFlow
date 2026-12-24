@@ -99,6 +99,7 @@ import { runFrontendSecurityRules } from "@/lib/rules/frontend-security-rules";
 import { runCloudProviderRules } from "@/lib/rules/cloud-provider-rules";
 import { runSaasTokenRules } from "@/lib/rules/saas-token-rules";
 import { runPaymentGatewayRules } from "@/lib/rules/payment-gateway-rules";
+import { runCredentialFileRules } from "@/lib/rules/credential-file-rules";
 import { runDnsCdnRules } from "@/lib/rules/dns-cdn-rules";
 import { runBrokerSearchRules } from "@/lib/rules/broker-search-rules";
 import { runAuthCmsSecretRules } from "@/lib/rules/auth-cms-secrets-rules";
@@ -144,6 +145,7 @@ import {
   resolveCloudProviderRuleOptions,
   resolveSaasTokenRuleOptions,
   resolvePaymentGatewayRuleOptions,
+  resolveCredentialFileRuleOptions,
   resolveDnsCdnRuleOptions,
   resolveBrokerSearchRuleOptions,
   resolveAuthCmsSecretRuleOptions,
@@ -1535,6 +1537,18 @@ export async function processScanJob(
   );
   mergeGuardedFindings(paymentGatewayFindings);
 
+  // Ensure deterministic Apple .p8, Google OAuth & Firebase Admin credential file rules run (#3068)
+  const credentialFileOptions = resolveCredentialFileRuleOptions(repositoryGateConfig);
+  const credentialFileFindings = await runGuardedRule("credential-file-rules", () =>
+    runCredentialFileRules(safeRuleFiles, {
+      repositoryId,
+      enabled: credentialFileOptions.enabled,
+      disabledRules: credentialFileOptions.disabledRules,
+      customPlaceholders,
+    }),
+  );
+  mergeGuardedFindings(credentialFileFindings);
+  
   // Ensure deterministic DNS & CDN token rules run (#3069)
   const dnsCdnOptions = resolveDnsCdnRuleOptions(repositoryGateConfig);
   const dnsCdnFindings = await runGuardedRule("dns-cdn-rules", () =>

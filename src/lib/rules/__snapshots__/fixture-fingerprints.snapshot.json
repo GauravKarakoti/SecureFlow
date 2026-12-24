@@ -270,6 +270,38 @@
         }
       ]
     },
+    "apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8": {
+      "ruleId": "credential-file-rules",
+      "source": "src/lib/rules/fixtures/apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8",
+      "virtualPath": "apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_APPLE_P8_PRIVATE_KEY"
+          ],
+          "fingerprint": "a3d0585f01f7935fc3e02b5b3d525ca34f9c82c8e94dc88fbb18331a1999b77a",
+          "dynamicFingerprint": "9db23cfd728f8d98f4bed48d4fa5649f3087b4502a6536396fde9b863357b858"
+        }
+      ]
+    },
+    "apple-appstore-AuthKey_3A4B5C6D7E.vulnerable.p8": {
+      "ruleId": "credential-file-rules",
+      "source": "src/lib/rules/fixtures/apple-appstore-AuthKey_3A4B5C6D7E.vulnerable.p8",
+      "virtualPath": "apple-appstore-AuthKey_3A4B5C6D7E.vulnerable.p8",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_APPLE_P8_PRIVATE_KEY"
+          ],
+          "fingerprint": "2ca33f48a1b33dbb585583dd5715bf42dbb58407d58d91019d579407286b5106",
+          "dynamicFingerprint": "fd6369a19387279aa4e88dfbfc7baf124b1791eebbd1669cb80e4d38576a7bf6"
+        }
+      ]
+    },
     "cloud-providers.vulnerable.env": {
       "ruleId": "cloud-provider-rules",
       "source": "src/lib/rules/fixtures/cloud-providers.vulnerable.env",
@@ -1217,6 +1249,38 @@
           ],
           "fingerprint": "902c1156ede1415332d1134b361a394f7d604237e38016dc96ba5a11de873f0c",
           "dynamicFingerprint": "82dfe9fb00fb45253eaccbb1a0069db6e11597b0238ca3757ef1605028a41e18"
+        }
+      ]
+    },
+    "firebase-adminsdk.vulnerable.json": {
+      "ruleId": "credential-file-rules",
+      "source": "src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json",
+      "virtualPath": "firebase-adminsdk.vulnerable.json",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT"
+          ],
+          "fingerprint": "2dfaba65f4b0938c965fa6aab738a7b266b4a781bda76efcec16e5f89affebfb",
+          "dynamicFingerprint": "c51cebe938e987a07f99b5fdfa9f4e95716b874a7dd500f652629bfded00836f"
+        }
+      ]
+    },
+    "google-client-secret.vulnerable.json": {
+      "ruleId": "credential-file-rules",
+      "source": "src/lib/rules/fixtures/google-client-secret.vulnerable.json",
+      "virtualPath": "google-client-secret.vulnerable.json",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE"
+          ],
+          "fingerprint": "9fb6ddc0df5fdc9d2bc728451c20039c613bf86859970763d013725950a239c9",
+          "dynamicFingerprint": "7c6f9b0687791964fd206837c04d307c0408b5b10b1d5a8e82fbab3309a2ff95"
         }
       ]
     },

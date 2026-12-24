@@ -19,6 +19,7 @@ import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
+import { runCredentialFileRules } from "./credential-file-rules";
 import { runDnsCdnRules } from "./dns-cdn-rules";
 import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
@@ -269,6 +270,11 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "payment-gateway-rules",
       filenames: [".env.production", "src/payments/checkout.ts"],
       run: (files) => runPaymentGatewayRules(files),
+    },
+    {
+      name: "credential-file-rules",
+      filenames: ["AuthKey_1234567890.p8", "client_secret.json", "firebase-adminsdk.json"],
+      run: (files) => runCredentialFileRules(files),
     },
     {
       name: "dns-cdn-rules",

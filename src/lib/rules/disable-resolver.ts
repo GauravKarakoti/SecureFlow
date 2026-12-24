@@ -59,6 +59,7 @@ export type RuleFamilyKey =
   | "historyFiles"
   | "webserver"
   | "grpc"
+  | "credentialFiles"
   | "dnsCdn"
   | "brokerSearch"
   | "authCmsSecrets"
@@ -628,6 +629,23 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  credentialFiles: {
+    family: "credentialFiles",
+    canonicalKey: "credentialFiles",
+    keyAliases: ["credentialFiles", "credentialFile", "credentialFileRules"],
+    topLevelFlag: "credentialFileRulesEnabled",
+    disableAliases: [
+      "credential-files",
+      "credentialFiles",
+      "credentialFile",
+      "credentialFileRules",
+    ],
+    ruleIds: [
+      "SEC_APPLE_P8_PRIVATE_KEY",
+      "SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE",
+      "SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT",
     ],
   },
   dnsCdn: {

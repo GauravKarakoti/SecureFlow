@@ -35,6 +35,7 @@ import { LEGACY_CREDENTIAL_RULE_IDS } from "./legacy-credential-rules";
 import { HISTORY_FILE_RULE_IDS } from "./history-file-rules";
 import { WEBSERVER_RULE_IDS } from "./webserver-rules";
 import { GRPC_RULE_IDS } from "./grpc-rules";
+import { CREDENTIAL_FILE_RULE_IDS } from "./credential-file-rules";
 import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
@@ -3156,6 +3157,48 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "python",
     },
   },
+  // ── Mobile / Cloud Credential File Rules (#3068) ─────────────────────────
+  {
+    id: CREDENTIAL_FILE_RULE_IDS.APPLE_P8_PRIVATE_KEY,
+    name: "Exposed Apple APNs / App Store Connect .p8 Private Key",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["PKCS#8 PEM (.p8)"],
+    description:
+      "Detects committed Apple `.p8` PKCS#8 private keys with App Store Connect or APNs context, reporting the file kind and revocation page while masking private key material.",
+    disableKey: `disabledRules: ["${CREDENTIAL_FILE_RULE_IDS.APPLE_P8_PRIVATE_KEY}"]`,
+    familyFlag: "credentialFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/apple-apns-AuthKey_SAMPLE0001.safe.p8",
+      language: "text",
+    },
+  },
+  {
+    id: CREDENTIAL_FILE_RULE_IDS.GOOGLE_OAUTH_CLIENT_SECRET_FILE,
+    name: "Exposed Google OAuth Client Secret JSON File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "HIGH",
+    languages: ["JSON (Google OAuth client_secret*.json)"],
+    description:
+      "Detects Google OAuth 2.0 `installed` / `web` client secret JSON structures regardless of filename while masking secrets and ignoring placeholder values.",
+    disableKey: `disabledRules: ["${CREDENTIAL_FILE_RULE_IDS.GOOGLE_OAUTH_CLIENT_SECRET_FILE}"]`,
+    familyFlag: "credentialFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/google-client-secret.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/google-client-secret.safe.json",
+      language: "json",
+    },
+  },
+  {
     // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
   {
     id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,
@@ -3417,6 +3460,26 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     },
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/auth-cms-keycloak.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: CREDENTIAL_FILE_RULE_IDS.FIREBASE_ADMIN_SERVICE_ACCOUNT,
+    name: "Exposed Firebase Admin SDK / GCP Service Account JSON File",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-798",
+    severity: "CRITICAL",
+    languages: ["JSON (Firebase Admin SDK service_account)"],
+    description:
+      "Detects Firebase Admin SDK and GCP service account JSON files by structure (`type: service_account` + `private_key`) as CRITICAL while ignoring public Firebase client configs.",
+    disableKey: `disabledRules: ["${CREDENTIAL_FILE_RULE_IDS.FIREBASE_ADMIN_SERVICE_ACCOUNT}"]`,
+    familyFlag: "credentialFileRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/firebase-client-config.safe.json",
       language: "json",
     },
   },
