@@ -19,6 +19,7 @@ import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
+import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
 import { runSaasTokenRules } from "./saas-token-rules";
@@ -241,6 +242,16 @@ describe("Rule Regex Adversarial Fuzz Suite (#2925)", () => {
       name: "payment-gateway-rules",
       filenames: [".env.production", "src/payments/checkout.ts"],
       run: (files) => runPaymentGatewayRules(files),
+    },
+    {
+      name: "auth-cms-secrets-rules",
+      filenames: [
+        ".env.production",
+        "src/auth/clerk.ts",
+        "config/keycloak.json",
+        "src/cms/sanity.ts",
+      ],
+      run: (files) => runAuthCmsSecretRules(files),
     },
     {
       name: "data-platform-rules",

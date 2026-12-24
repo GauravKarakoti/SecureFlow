@@ -1,5 +1,5 @@
 {
-  "fingerprintVersion": "1.0.1",
+  "fingerprintVersion": "1.0.2",
   "dynamicSignatureVersion": "1.0.0",
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
@@ -62,6 +62,102 @@
           ],
           "fingerprint": "44097221c4ded12764322f3de41adaff27efad4c484eaea42b9f0db47c5b8cdd",
           "dynamicFingerprint": "fcc5d491723bc9946f14e773bfec2a0c2bf5567718bdbcb827c5ee0ed89dd85e"
+        }
+      ]
+    },
+    "auth-cms-clerk.vulnerable.env": {
+      "ruleId": "auth-cms-secrets-rules",
+      "source": "src/lib/rules/fixtures/auth-cms-clerk.vulnerable.env",
+      "virtualPath": "auth-cms-clerk.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_AUTH_CLERK_SECRET_KEY"
+          ],
+          "fingerprint": "53182b55f5f6b80bb3e6346012ff6b9add29831a42b54d570a940a04d8c1ebf0",
+          "dynamicFingerprint": "4c91e2d63e4db10d10f7c31f576fa07d816c5ed12540e1a4e0c0b1cba9078861"
+        }
+      ]
+    },
+    "auth-cms-cognito.vulnerable.ts": {
+      "ruleId": "auth-cms-secrets-rules",
+      "source": "src/lib/rules/fixtures/auth-cms-cognito.vulnerable.ts",
+      "virtualPath": "auth-cms-cognito.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_AUTH_COGNITO_CLIENT_SECRET"
+          ],
+          "fingerprint": "85a0f9689080950b8d80b75f159abbba47668c6cdfe83bdb361d9afbbc126d30",
+          "dynamicFingerprint": "621fedeb60a6e382e54c50a15160cfa6910ebf522c509c76bba6331570625936"
+        }
+      ]
+    },
+    "auth-cms-contentful.vulnerable.ts": {
+      "ruleId": "auth-cms-secrets-rules",
+      "source": "src/lib/rules/fixtures/auth-cms-contentful.vulnerable.ts",
+      "virtualPath": "auth-cms-contentful.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 4,
+          "matchedSignatures": [
+            "SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN"
+          ],
+          "fingerprint": "6481bfebec3ec7fd0090359ce5cd049ffd87c3caae864677d2ea7413e7219df2",
+          "dynamicFingerprint": "9837bc42d1fe102bebff6d4e7c8800f9a709a7147c8cd36bcabbad22e11b2afb"
+        }
+      ]
+    },
+    "auth-cms-keycloak.vulnerable.json": {
+      "ruleId": "auth-cms-secrets-rules",
+      "source": "src/lib/rules/fixtures/auth-cms-keycloak.vulnerable.json",
+      "virtualPath": "auth-cms-keycloak.vulnerable.json",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_AUTH_KEYCLOAK_CLIENT_SECRET"
+          ],
+          "fingerprint": "fd6fd364a2678cff5dcce90399983e94966ffdc834476b03d557ef4b2128e046",
+          "dynamicFingerprint": "be66a3d1ed4b141ceb10fc832a80fa70a58d70fee4e6cf283e5c7b61e68523b5"
+        }
+      ]
+    },
+    "auth-cms-sanity.vulnerable.ts": {
+      "ruleId": "auth-cms-secrets-rules",
+      "source": "src/lib/rules/fixtures/auth-cms-sanity.vulnerable.ts",
+      "virtualPath": "auth-cms-sanity.vulnerable.ts",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_CMS_SANITY_TOKEN"
+          ],
+          "fingerprint": "99d1d2a8dff38c5b2552e7d31c63d99d9ed9a478a360cbaae8bf9210a2494528",
+          "dynamicFingerprint": "63c85983679f8ab5dde3c8dc770f8e759ee22b50e3e25f7f22ff13be0d806da9"
+        }
+      ]
+    },
+    "auth-cms-strapi.vulnerable.env": {
+      "ruleId": "auth-cms-secrets-rules",
+      "source": "src/lib/rules/fixtures/auth-cms-strapi.vulnerable.env",
+      "virtualPath": "auth-cms-strapi.vulnerable.env",
+      "findings": [
+        {
+          "type": "Secret",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_CMS_STRAPI_API_TOKEN"
+          ],
+          "fingerprint": "2838db57b7ab65f721737fccba41a1178b9582481cfe46eeebff087590493311",
+          "dynamicFingerprint": "a227fbaa03cff57f9971576d6878cd31946175650dee59023d220f9566c56373"
         }
       ]
     },

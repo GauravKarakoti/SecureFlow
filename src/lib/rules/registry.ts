@@ -34,6 +34,7 @@ import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -374,6 +375,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "auth-cms-secrets-rules",
+    name: "Auth Provider & CMS Secret Rules",
+    moduleFile: "auth-cms-secrets-rules.ts",
+    run: (files, ctx) =>
+      runAuthCmsSecretRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

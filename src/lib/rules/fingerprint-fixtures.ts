@@ -19,6 +19,7 @@ import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
+import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
 import { runSaasTokenRules } from "./saas-token-rules";
@@ -352,6 +353,17 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: ".env.production",
       content,
       run: (files) => runPaymentGatewayRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("auth-cms-")) {
+    return {
+      id: filename,
+      ruleId: "auth-cms-secrets-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runAuthCmsSecretRules(files, { repositoryId: repoId }),
     };
   }
 
