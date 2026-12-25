@@ -7,6 +7,11 @@ import {
   type PrecedenceAction,
   type ScopedPolicyRule,
 } from "./precedence-evaluator";
+import {
+  resolveEffectivePolicyAction,
+  type EffectiveOverrideResolution,
+  type PolicyOverrideEntry,
+} from "./cycle-precedence-guard";
 
 export {
   compareScopedPolicyRules,
@@ -199,4 +204,11 @@ export function detectAndResolvePolicyConflicts(
     hasConflicts: conflicts.length > 0,
     precedenceSummary: evaluatePolicyPrecedence(scopedRules),
   };
+}
+
+export function resolveScopedOverridePrecedence(
+  overrides: readonly PolicyOverrideEntry[],
+  options: { allowRepoRelaxation?: boolean } = {},
+): EffectiveOverrideResolution | null {
+  return resolveEffectivePolicyAction(overrides, options);
 }
