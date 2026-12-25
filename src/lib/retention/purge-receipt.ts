@@ -6,6 +6,10 @@ import {
   type PurgeCandidateRecord,
   type RetainedCandidate,
 } from "./legal-hold";
+import {
+  signPurgeReceiptHmac,
+  verifyPurgeReceiptHmac,
+} from "./hold-purge-guard";
 
 export interface CryptographicPurgeReceipt {
   schemaVersion: "1.0.0";
@@ -107,4 +111,32 @@ export function verifyPurgeReceipt(receipt: CryptographicPurgeReceipt): boolean 
     frameworks: receipt.frameworks,
   });
   return expected === receipt.receiptHash && receipt.purgedCount === receipt.purgedRecordIds.length;
+}
+
+export interface SignedStagedPurgePlan<T extends PurgeCandidateRecord = PurgeCandidateRecord>
+  extends StagedPurgePlan<T> {
+  signature: string;
+}
+
+export function buildSignedPurgePlanWithReceipt<T extends PurgeCandidateRecord>(
+  candidates: readonly T[],
+  cutoffDate: Date,
+  signingSecret: string,
+  context: LegalHoldPolicyContext = {},
+  options: { generatedAt?: Date } = {},
+): SignedStagedPurgePlan<T> {
+  const plan = buildStagedPurgePlanWithReceipt(candidates, cutoffDate, context, options);
+  const signature = signPurgeReceiptHmac(plan.receipt.receiptHash, signingSecret);
+  return { ...plan, signature };
+}
+
+export function verifySignedPurgeReceipt(
+  receipt: CryptographicPurgeReceipt,
+  signature: string,
+  signingSecret: string,
+): boolean {
+  return (
+    verifyPurgeReceipt(receipt) &&
+    verifyPurgeReceiptHmac(receipt.receiptHash, signature, signingSecret)
+  );
 }
