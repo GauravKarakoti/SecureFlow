@@ -258,3 +258,13 @@ export function deduplicateCrossPassFindings<T extends CrossPassFindingCandidate
     },
   };
 }
+
+export function deduplicateCrossPassWithSeverityPreservation<T extends CrossPassFindingCandidate>(
+  findings: readonly T[],
+  options: CrossPassDedupOptions = {},
+): CrossPassDedupResult<T> {
+  const sorted = [...findings].sort(
+    (a, b) => getSeverityRank(b.severity) - getSeverityRank(a.severity),
+  );
+  return deduplicateCrossPassFindings(sorted, options);
+}
