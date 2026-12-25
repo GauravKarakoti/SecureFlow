@@ -7,6 +7,10 @@
  */
 
 export type ComplianceFloorFramework = "SOC2" | "HIPAA" | "PCI_DSS" | "ISO27001";
+import {
+  resolveActiveHoldTargets,
+  type ScopedLegalHold,
+} from "./hold-purge-guard";
 
 export const FRAMEWORK_MIN_RETENTION_DAYS: Record<ComplianceFloorFramework, number> = {
   SOC2: 365,
@@ -115,4 +119,36 @@ export function partitionRetentionCandidates<T extends PurgeCandidateRecord>(
   }
 
   return { eligibleForPurge, retainedWithReason };
+}
+
+export function partitionWithScopedLegalHolds<
+  T extends PurgeCandidateRecord & { tenantId?: string | null },
+>(
+  candidates: readonly T[],
+  cutoffDate: Date,
+  scopedHolds: readonly ScopedLegalHold[],
+  context: LegalHoldPolicyContext = {},
+): LegalHoldPartitionResult<T> {
+  const nowMs = (context.now ?? new Date()).getTime();
+  const resolved = resolveActiveHoldTargets(scopedHolds, nowMs);
+
+  const mergedHeldRepos = new Set<string>([
+    ...toSet(context.heldRepositoryIds),
+    ...resolved.heldRepositoryIds,
+  ]);
+  const mergedHeldRecords = new Set<string>([
+    ...toSet(context.heldRecordIds),
+    ...resolved.heldRecordIds,
+  ]);
+
+  const enriched = candidates.map((c) => ({
+    ...c,
+    legalHold: Boolean(c.legalHold || (c.tenantId && resolved.heldTenantIds.has(c.tenantId))),
+  }));
+
+  return partitionRetentionCandidates(enriched, cutoffDate, {
+    ...context,
+    heldRepositoryIds: mergedHeldRepos,
+    heldRecordIds: mergedHeldRecords,
+  });
 }
