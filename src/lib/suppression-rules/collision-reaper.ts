@@ -1,4 +1,9 @@
 import type { SuppressionRuleLike } from "./matcher";
+import {
+  reapExpiredInlinePragmas,
+  type InlinePragmaEntry,
+  type PragmaReapResult,
+} from "./expiry-blast-guard";
 
 export interface SuppressionRuleAuditCandidate extends SuppressionRuleLike {
   createdAt?: Date | string | null;
@@ -178,5 +183,26 @@ export function reapStaleSuppressions(
     staleRuleIds,
     reapable,
     collisions: detectSuppressionRuleCollisions(rules),
+  };
+}
+
+export function reapExpiredInlinePragmasAndRules(
+  rules: readonly SuppressionRuleAuditCandidate[],
+  pragmas: readonly InlinePragmaEntry[],
+  options: { now?: Date; staleZeroHitDays?: number; requirePragmaExpiry?: boolean } = {},
+): {
+  rulesReport: SuppressionReapReport;
+  pragmas: PragmaReapResult;
+} {
+  const now = options.now ?? new Date();
+  return {
+    rulesReport: reapStaleSuppressions(rules, {
+      now,
+      staleZeroHitDays: options.staleZeroHitDays,
+    }),
+    pragmas: reapExpiredInlinePragmas(pragmas, {
+      nowMs: now.getTime(),
+      requireExpiry: options.requirePragmaExpiry,
+    }),
   };
 }
