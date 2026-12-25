@@ -153,7 +153,7 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 | `WORKER_SHUTDOWN_TIMEOUT_MS` | No | No | `25000` | Queue worker graceful shutdown timeout override in milliseconds. |
 | `OVSX_PAT` | No | Yes | — | Open VSX Registry personal access token used to publish the VS Code extension. |
 | `PRIVATE_KEY_PASSWORD` | No | Yes | — | Passphrase for the private key used to sign the JetBrains IDE plugin archive. |
-| `JETBRAINS_PAT` | No | Yes | — | JetBrains Marketplace personal access token used to publish the JetBrains IDE plugin. |
+| `JETBRAINS_MARKETPLACE_TOKEN` | No | Yes | — | JetBrains Marketplace personal access token used to publish the JetBrains IDE plugin. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | No | — | Optional OpenTelemetry OTLP HTTP trace collector endpoint. When unset or empty, tracing stays disabled with zero overhead. |
 | `OTEL_SERVICE_NAME` | No | No | `secureflow` | Service name reported on OpenTelemetry trace resources. |
 | `OTEL_SDK_DISABLED` | No | No | `false` | Set to `true` to force-disable OpenTelemetry tracing even if an endpoint is configured. |
