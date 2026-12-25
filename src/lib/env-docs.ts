@@ -358,10 +358,11 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
 
   GROQ_API_KEY: {
     group: "AI & Scanning",
-    required: true,
+    required: false,
     secret: true,
     example: "gsk_your_actual_api_key_here",
-    description: "Groq API key used by the security scanner and explanation flows.",
+    description:
+      "Groq API key required when `AI_PROVIDER=groq` (optional when using self-hosted `ollama`, `vllm`, or `custom`).",
   },
   AI_PROVIDER: {
     group: "AI & Scanning",
@@ -439,6 +440,24 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     secret: false,
     example: "",
     description: "Comma-separated fallback local AI models.",
+  },
+  AI_SELF_HOSTED_ONLY: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    defaultValue: "false",
+    example: "false",
+    description:
+      "Set to `true` to disable all external/third-party AI calls at startup and runtime (blocks `groq` and `openai`, allowing only self-hosted endpoints).",
+  },
+  AI_DISABLE_EXTERNAL_CALLS: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    defaultValue: "false",
+    example: "false",
+    description: "Alias for `AI_SELF_HOSTED_ONLY`.",
+    omitFromExample: true,
   },
   DIFF_CHUNK_MAX_CHARS: {
     group: "AI & Scanning",

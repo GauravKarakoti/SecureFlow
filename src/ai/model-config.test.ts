@@ -252,5 +252,38 @@ describe("src/ai/model-config.ts (Configurable Remediation & Explanation Models)
       expect(config.model).toBe("llama3");
       expect(spy).toHaveBeenCalled();
     });
+
+    it("enforces AI_SELF_HOSTED_ONLY=true at startup, rejecting cloud providers and missing custom URL (#3207)", () => {
+      expect(() =>
+        validateAiConfig({
+          AI_SELF_HOSTED_ONLY: "true",
+          AI_PROVIDER: "groq",
+        }),
+      ).toThrowError(/external ai calls are disabled/i);
+
+      expect(() =>
+        validateAiConfig({
+          AI_DISABLE_EXTERNAL_CALLS: "true",
+          AI_PROVIDER: "openai",
+        }),
+      ).toThrowError(/external ai calls are disabled/i);
+
+      expect(() =>
+        validateAiConfig({
+          AI_SELF_HOSTED_ONLY: "true",
+          AI_PROVIDER: "custom",
+        }),
+      ).toThrowError(/valid private\/self-hosted AI_BASE_URL/i);
+
+      const safeLocal = validateAiConfig({
+        AI_SELF_HOSTED_ONLY: "true",
+        AI_PROVIDER: "ollama",
+        AI_BASE_URL: "http://127.0.0.1:11434/v1",
+        AI_MODEL: "qwen2.5-coder:7b",
+      });
+      expect(safeLocal.provider).toBe("ollama");
+      expect(safeLocal.selfHostedOnly).toBe(true);
+      expect(safeLocal.baseUrl).toBe("http://127.0.0.1:11434/v1");
+    });
   });
 });

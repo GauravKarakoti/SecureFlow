@@ -120,7 +120,7 @@ export const envSchema = z
     // Required
     DATABASE_URL: databaseUrlSchema("DATABASE_URL"),
     DATABASE_POOL_URL: databaseUrlSchema("DATABASE_POOL_URL"),
-    GROQ_API_KEY: requiredNonEmptyString("GROQ_API_KEY"),
+    GROQ_API_KEY: z.string().optional(),
 
     GITHUB_APP_ID: requiredNonEmptyString("GITHUB_APP_ID"),
     GITHUB_WEBHOOK_SECRET: requiredNonEmptyString("GITHUB_WEBHOOK_SECRET"),
@@ -284,6 +284,8 @@ export const envSchema = z
     LOCAL_AI_URL: optionalUrlSchema("LOCAL_AI_URL", ["http:", "https:"]),
     LOCAL_AI_MODEL: z.string().optional(),
     LOCAL_AI_FALLBACK_MODELS: z.string().optional(),
+    AI_SELF_HOSTED_ONLY: optionalBooleanStringSchema("AI_SELF_HOSTED_ONLY"),
+    AI_DISABLE_EXTERNAL_CALLS: optionalBooleanStringSchema("AI_DISABLE_EXTERNAL_CALLS"),
 
     DIFF_CHUNK_MAX_CHARS: positiveIntStringSchema("DIFF_CHUNK_MAX_CHARS", "characters"),
     DIFF_FILE_MAX_CHARS: positiveIntStringSchema("DIFF_FILE_MAX_CHARS", "characters"),
@@ -445,80 +447,130 @@ export const envSchema = z
     OTEL_TRACING_ENABLED: optionalBooleanStringSchema("OTEL_TRACING_ENABLED"),
   })
   .superRefine((data, ctx) => {
-    const provider = data.AI_PROVIDER?.trim().toLowerCase() || "groq";
-    if (
-      provider === "groq" &&
-      data.AI_MODEL !== undefined &&
-      data.AI_MODEL.trim().length > 0 &&
-      !isValidGroqModelName(data.AI_MODEL)
-    ) {
+    for (const issue of getConditionalEnvIssues(data as Record<string, string | undefined>)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ["AI_MODEL"],
-        message:
-          "AI_MODEL must be a valid model identifier (e.g. openai/gpt-oss-20b or llama-3.3-70b-versatile)",
+        path: issue.path,
+        message: issue.message,
       });
-    }
-
-    const encryptionEnabled =
-      data.ENCRYPTION_ENABLED === "true" ||
-      data.ENCRYPTION_ENABLED === "1" ||
-      data.FINDINGS_ENCRYPTION_ENABLED === "true" ||
-      data.FINDINGS_ENCRYPTION_ENABLED === "1";
-
-    if (encryptionEnabled && (!data.ENCRYPTION_KEY || data.ENCRYPTION_KEY.trim() === "")) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["ENCRYPTION_KEY"],
-        message:
-          "ENCRYPTION_KEY is required when encryption is enabled (ENCRYPTION_ENABLED=true). Specify ENCRYPTION_KEY or ENCRYPTION_KEY_FILE.",
-      });
-    }
-
-    const mockLlmEnabled =
-      data.MOCK_LLM?.trim().toLowerCase() === "true" || data.MOCK_LLM?.trim() === "1";
-    if (mockLlmEnabled && /^gsk_[a-zA-Z0-9]{24,}$/.test(data.GROQ_API_KEY?.trim() ?? "")) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["MOCK_LLM"],
-        message:
-          "MOCK_LLM cannot be enabled when GROQ_API_KEY looks like a live key. Use a synthetic placeholder key for load testing.",
-      });
-    }
-
-    const isProduction = (data.NODE_ENV ?? process.env.NODE_ENV) === "production";
-    if (isProduction) {
-      if (data.GITHUB_API_URL) {
-        try {
-          const u = new URL(data.GITHUB_API_URL);
-          if (u.protocol !== "https:") {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              path: ["GITHUB_API_URL"],
-              message: "GITHUB_API_URL must use HTTPS in production",
-            });
-          }
-        } catch {
-          // Handled by URL schema
-        }
-      }
-
-      if (data.GITHUB_WEB_URL) {
-        try {
-          const u = new URL(data.GITHUB_WEB_URL);
-          if (u.protocol !== "https:") {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              path: ["GITHUB_WEB_URL"],
-              message: "GITHUB_WEB_URL must use HTTPS in production",
-            });
-          }
-        } catch {
-          // Handled by URL schema
-        }
-      }
     }
   });
+
+/**
+ * Evaluates cross-field environment rules so both `envSchema.superRefine` and `validateEnv`
+ * report missing conditional variables even when base object fields also fail validation.
+ */
+export function getConditionalEnvIssues(
+  data: Record<string, string | undefined>,
+): Array<{ path: string[]; message: string }> {
+  const issues: Array<{ path: string[]; message: string }> = [];
+  const provider = data.AI_PROVIDER?.trim().toLowerCase() || "groq";
+  const selfHostedOnly =
+    data.AI_SELF_HOSTED_ONLY?.trim().toLowerCase() === "true" ||
+    data.AI_SELF_HOSTED_ONLY?.trim() === "1" ||
+    data.AI_DISABLE_EXTERNAL_CALLS?.trim().toLowerCase() === "true" ||
+    data.AI_DISABLE_EXTERNAL_CALLS?.trim() === "1";
+
+  if (selfHostedOnly && (provider === "groq" || provider === "openai")) {
+    issues.push({
+      path: ["AI_PROVIDER"],
+      message: `AI_PROVIDER="${provider}" is disallowed when AI_SELF_HOSTED_ONLY=true; choose ollama, vllm, or custom with AI_BASE_URL`,
+    });
+  }
+
+  if (
+    selfHostedOnly &&
+    provider === "custom" &&
+    !data.AI_BASE_URL?.trim() &&
+    !data.LOCAL_AI_URL?.trim()
+  ) {
+    issues.push({
+      path: ["AI_BASE_URL"],
+      message: "AI_BASE_URL is required for AI_PROVIDER=custom when AI_SELF_HOSTED_ONLY=true",
+    });
+  }
+
+  if (
+    provider === "groq" &&
+    !selfHostedOnly &&
+    (!data.GROQ_API_KEY || data.GROQ_API_KEY.trim() === "")
+  ) {
+    issues.push({
+      path: ["GROQ_API_KEY"],
+      message: "GROQ_API_KEY is required when AI_PROVIDER is groq",
+    });
+  }
+
+  if (
+    provider === "groq" &&
+    data.AI_MODEL !== undefined &&
+    data.AI_MODEL.trim().length > 0 &&
+    !isValidGroqModelName(data.AI_MODEL)
+  ) {
+    issues.push({
+      path: ["AI_MODEL"],
+      message:
+        "AI_MODEL must be a valid model identifier (e.g. openai/gpt-oss-20b or llama-3.3-70b-versatile)",
+    });
+  }
+
+  const encryptionEnabled =
+    data.ENCRYPTION_ENABLED === "true" ||
+    data.ENCRYPTION_ENABLED === "1" ||
+    data.FINDINGS_ENCRYPTION_ENABLED === "true" ||
+    data.FINDINGS_ENCRYPTION_ENABLED === "1";
+
+  if (encryptionEnabled && (!data.ENCRYPTION_KEY || data.ENCRYPTION_KEY.trim() === "")) {
+    issues.push({
+      path: ["ENCRYPTION_KEY"],
+      message:
+        "ENCRYPTION_KEY is required when encryption is enabled (ENCRYPTION_ENABLED=true). Specify ENCRYPTION_KEY or ENCRYPTION_KEY_FILE.",
+    });
+  }
+
+  const mockLlmEnabled =
+    data.MOCK_LLM?.trim().toLowerCase() === "true" || data.MOCK_LLM?.trim() === "1";
+  if (mockLlmEnabled && /^gsk_[a-zA-Z0-9]{24,}$/.test(data.GROQ_API_KEY?.trim() ?? "")) {
+    issues.push({
+      path: ["MOCK_LLM"],
+      message:
+        "MOCK_LLM cannot be enabled when GROQ_API_KEY looks like a live key. Use a synthetic placeholder key for load testing.",
+    });
+  }
+
+  const isProduction = (data.NODE_ENV ?? process.env.NODE_ENV) === "production";
+  if (isProduction) {
+    if (data.GITHUB_API_URL) {
+      try {
+        const u = new URL(data.GITHUB_API_URL);
+        if (u.protocol !== "https:") {
+          issues.push({
+            path: ["GITHUB_API_URL"],
+            message: "GITHUB_API_URL must use HTTPS in production",
+          });
+        }
+      } catch {
+        // Handled by URL schema
+      }
+    }
+
+    if (data.GITHUB_WEB_URL) {
+      try {
+        const u = new URL(data.GITHUB_WEB_URL);
+        if (u.protocol !== "https:") {
+          issues.push({
+            path: ["GITHUB_WEB_URL"],
+            message: "GITHUB_WEB_URL must use HTTPS in production",
+          });
+        }
+      } catch {
+        // Handled by URL schema
+      }
+    }
+  }
+
+  return issues;
+}
 
 export type Env = z.infer<typeof envSchema>;
 
