@@ -629,4 +629,33 @@ describe("logger error path redaction & secret formats (#2102)", () => {
     expect(warnResult.warningCount).toBeGreaterThan(0);
     expect(warnResult.messages.some((m) => m.ruleId === "no-console")).toBe(true);
   });
+
+  it("attaches active OpenTelemetry traceId and spanId to structured log records (#3208)", async () => {
+    const { trace, context } = await import("@opentelemetry/api");
+    const { AsyncLocalStorageContextManager } = await import("@opentelemetry/context-async-hooks");
+    const { BasicTracerProvider } = await import("@opentelemetry/sdk-trace-base");
+    const { withSpan } = await import("@/lib/tracing");
+
+    const provider = new BasicTracerProvider();
+    const ctxManager = new AsyncLocalStorageContextManager();
+    ctxManager.enable();
+    trace.setGlobalTracerProvider(provider);
+    context.setGlobalContextManager(ctxManager);
+
+    try {
+      const { logger, records } = capture("info");
+      await withSpan("test.log.span", async (span) => {
+        logger.info("Processing scan step", { step: "rule.scan" });
+        const emitted = records()[0];
+        expect(emitted.traceId).toBe(span.spanContext().traceId);
+        expect(emitted.spanId).toBe(span.spanContext().spanId);
+        expect(emitted.step).toBe("rule.scan");
+      });
+    } finally {
+      await ctxManager.disable();
+      context.disable();
+      trace.disable();
+      await provider.shutdown();
+    }
+  });
 });

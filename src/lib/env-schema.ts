@@ -436,6 +436,15 @@ export const envSchema = z
     ENCRYPTION_KEY_FILE: z.string().optional(),
     ENCRYPTION_KEYS: z.string().optional(),
     ENCRYPTION_KEYS_FILE: z.string().optional(),
+
+    // Optional OpenTelemetry Distributed Tracing (#1897, #3208)
+    OTEL_EXPORTER_OTLP_ENDPOINT: optionalUrlSchema("OTEL_EXPORTER_OTLP_ENDPOINT", [
+      "http:",
+      "https:",
+    ]),
+    OTEL_SERVICE_NAME: z.string().optional(),
+    OTEL_SDK_DISABLED: optionalBooleanStringSchema("OTEL_SDK_DISABLED"),
+    OTEL_TRACING_ENABLED: optionalBooleanStringSchema("OTEL_TRACING_ENABLED"),
   })
   .superRefine((data, ctx) => {
     for (const issue of getConditionalEnvIssues(data as Record<string, string | undefined>)) {
