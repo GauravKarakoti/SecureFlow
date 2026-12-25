@@ -290,22 +290,71 @@ export function isLicenseAllowedBySpdx(
   return evalNode(ast);
 }
 
+interface LockPackageEntry {
+  name?: string;
+  version?: string;
+  license?: string;
+  dev?: boolean;
+  devOptional?: boolean;
+  link?: boolean;
+  resolved?: string;
+}
+
+/**
+ * Dereferences npm lockfile workspace/local symlink entries (`link: true` with
+ * `resolved`) to their target workspace entry so version and license metadata
+ * resolve accurately even when `node_modules` symlinks are not materialized.
+ */
+function resolveLockPackageEntry(
+  lockPath: string,
+  entry: LockPackageEntry,
+  packages: Record<string, LockPackageEntry>,
+): {
+  effectivePath: string;
+  name: string;
+  version: string;
+  license?: string;
+  isDev: boolean;
+} {
+  let currentPath = lockPath;
+  let current = entry;
+  let visited: Set<string> | undefined;
+
+  while (current.link && typeof current.resolved === "string" && current.resolved.trim()) {
+    const targetPath = current.resolved.trim().replaceAll("\\", "/");
+    visited ??= new Set([currentPath]);
+    if (visited.has(targetPath)) break;
+    visited.add(targetPath);
+
+    currentPath = targetPath;
+    const target = packages[targetPath];
+    if (!target) break;
+    current = target;
+  }
+
+  const directLicense =
+    typeof entry.license === "string" && entry.license.trim() ? entry.license.trim() : undefined;
+  const targetLicense =
+    typeof current.license === "string" && current.license.trim()
+      ? current.license.trim()
+      : undefined;
+
+  return {
+    effectivePath: currentPath,
+    name: inferPackageName(lockPath, entry.name ?? current.name),
+    version: entry.version ?? current.version ?? "0.0.0",
+    license: directLicense ?? targetLicense,
+    isDev: Boolean(entry.dev || entry.devOptional || current.dev || current.devOptional),
+  };
+}
+
 export function collectProductionDependencies(
   repoRoot: string,
   lockfileRelPath = DEFAULT_LOCKFILE_RELATIVE_PATH,
 ): ProductionPackageLicense[] {
   const lockfilePath = path.resolve(repoRoot, lockfileRelPath);
   const lock = JSON.parse(fs.readFileSync(lockfilePath, "utf8")) as {
-    packages?: Record<
-      string,
-      {
-        name?: string;
-        version?: string;
-        license?: string;
-        dev?: boolean;
-        devOptional?: boolean;
-      }
-    >;
+    packages?: Record<string, LockPackageEntry>;
   };
 
   const packages = lock.packages ?? {};
@@ -316,26 +365,32 @@ export function collectProductionDependencies(
     // Skip non-node_modules workspace root entries (workspaces themselves are internal).
     if (!lockPath.includes("node_modules/")) continue;
 
-    const name = inferPackageName(lockPath, entry.name);
-    const version = entry.version ?? "0.0.0";
+    const resolved = resolveLockPackageEntry(lockPath, entry, packages);
+    if (resolved.isDev) continue;
 
-    if (typeof entry.license === "string" && entry.license.trim()) {
+    if (resolved.license) {
       results.push({
         lockPath,
-        name,
-        version,
-        license: entry.license.trim(),
+        name: resolved.name,
+        version: resolved.version,
+        license: resolved.license,
         source: "lockfile",
       });
       continue;
     }
 
-    const diskLicense = readPackageJsonLicense(path.resolve(repoRoot, lockPath));
+    const candidatePaths =
+      resolved.effectivePath !== lockPath ? [resolved.effectivePath, lockPath] : [lockPath];
+    let diskLicense: string | undefined;
+    for (const candidateRelPath of candidatePaths) {
+      diskLicense = readPackageJsonLicense(path.resolve(repoRoot, candidateRelPath));
+      if (diskLicense) break;
+    }
     if (diskLicense) {
       results.push({
         lockPath,
-        name,
-        version,
+        name: resolved.name,
+        version: resolved.version,
         license: diskLicense,
         source: "node_modules",
       });
@@ -344,8 +399,8 @@ export function collectProductionDependencies(
 
     results.push({
       lockPath,
-      name,
-      version,
+      name: resolved.name,
+      version: resolved.version,
       license: "UNKNOWN",
       source: "unknown",
     });
