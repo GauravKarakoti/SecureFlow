@@ -1,4 +1,8 @@
 import { isSuppressedStatus } from "./statuses";
+import type {
+  DismissedFindingCandidate,
+  ReopenExpiredResult,
+} from "./dual-approval-reopener";
 
 export interface TriageSuppressionCandidate {
   status: string;
@@ -148,4 +152,27 @@ export function validateExpiryDate(
   }
 
   return { ok: true, expiresAt: date };
+}
+
+export function reopenExpiredDismissals<T extends DismissedFindingCandidate>(
+  findings: readonly T[],
+  now: Date = new Date(),
+): ReopenExpiredResult<T> {
+  const reopened: ReopenExpiredResult<T>["reopened"] = [];
+  const stillSuppressed: T[] = [];
+
+  for (const finding of findings) {
+    if (!isSuppressedStatus(finding.status)) continue;
+    if (isSuppressionActive(finding, now)) {
+      stillSuppressed.push(finding);
+    } else {
+      reopened.push({
+        finding,
+        previousStatus: finding.status,
+        newStatus: "OPEN",
+      });
+    }
+  }
+
+  return { reopened, stillSuppressed };
 }
