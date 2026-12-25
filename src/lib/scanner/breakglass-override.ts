@@ -12,6 +12,11 @@
  */
 
 import prisma from "@/lib/prisma";
+import {
+  validateBreakglassOverridePolicy,
+  type BreakglassAuditResult,
+  type BreakglassPolicyInput,
+} from "./dedup-breakglass-guard";
 
 export const DEFAULT_OVERRIDE_LABEL = "secureflow:override";
 export const DEFAULT_OVERRIDE_EXPIRY_MINUTES = 120; // 2 hours
@@ -306,4 +311,10 @@ export async function recordOverrideAuditLog(params: {
   } catch (error) {
     console.error("[Breakglass] Failed to record audit log for override:", error);
   }
+}
+
+export function auditBreakglassOverrideRequest(
+  input: BreakglassPolicyInput,
+): BreakglassAuditResult {
+  return validateBreakglassOverridePolicy(input);
 }
