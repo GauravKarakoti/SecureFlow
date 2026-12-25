@@ -1,5 +1,6 @@
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { CheckAnnotation } from "@/lib/scanner/check-run";
+import { sanitizeModelCommentMarkdown } from "./sanitize-comment-markdown";
 
 export const GITHUB_MAX_ANNOTATIONS_PER_BATCH = 50;
 export const GITHUB_MAX_SUMMARY_BYTES = 65_535;
@@ -100,4 +101,16 @@ export function truncateSummaryToBudget(
     cut = cut.slice(0, -1);
   }
   return cut + suffix;
+}
+
+export function partitionCheckAnnotationsWithBudget(
+  annotations: readonly CheckAnnotation[],
+  options: { maxBatchSize?: number; maxTotalAnnotations?: number } = {},
+): BatchedAnnotationsResult {
+  const sanitized = annotations.map((a) => ({
+    ...a,
+    message: sanitizeModelCommentMarkdown(a.message),
+    ...(a.title ? { title: sanitizeModelCommentMarkdown(a.title) } : {}),
+  }));
+  return batchCheckAnnotations(sanitized, options);
 }
