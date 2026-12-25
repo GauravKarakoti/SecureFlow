@@ -25,6 +25,7 @@ import {
   isDuplicateDelivery,
   claimPersistentWebhookDelivery,
   releaseWebhookDelivery,
+  findProcessedWebhookDeliveryIds,
   webhookDeliveryKey,
   WEBHOOK_DELIVERY_TTL_SECONDS,
   WEBHOOK_DELIVERY_KEY_PREFIX,
@@ -351,6 +352,31 @@ describe("webhook-dedup", () => {
       dbClaimed.set("del-done", { deliveryId: "del-done", processedAt: new Date() });
       await releaseWebhookDelivery("del-done", { redisClient: null, db });
       expect(dbClaimed.has("del-done")).toBe(true);
+    });
+  });
+
+  describe("findProcessedWebhookDeliveryIds (#3206)", () => {
+    it("identifies processed deliveries from Postgres WebhookEvent and Redis keys", async () => {
+      const db = {
+        webhookEvent: {
+          findMany: vi.fn(async () => [{ deliveryId: "del-in-db", processedAt: new Date() }]),
+        },
+      };
+      const redisClient = {
+        set: vi.fn(),
+        mget: vi.fn(async (...keys: unknown[]) =>
+          keys.map((k) => (k === "webhook:delivery:del-in-redis" ? "1" : null)),
+        ),
+      };
+
+      const found = await findProcessedWebhookDeliveryIds(
+        ["del-in-db", "del-in-redis", "del-unseen"],
+        { db, redisClient },
+      );
+
+      expect(found.has("del-in-db")).toBe(true);
+      expect(found.has("del-in-redis")).toBe(true);
+      expect(found.has("del-unseen")).toBe(false);
     });
   });
 });

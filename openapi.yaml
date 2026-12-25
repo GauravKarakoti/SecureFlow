@@ -1675,6 +1675,52 @@ paths:
         "500":
           description: Redelivery failed
 
+  /api/admin/webhooks/recover:
+    post:
+      summary: Recover failed GitHub webhook deliveries missed during outages
+      description: |
+        Manually triggers a bounded GitHub App webhook delivery recovery sweep using
+        `GET /app/hook/deliveries` and `POST /app/hook/deliveries/{delivery_id}/attempts`,
+        skipping deliveries already recorded in `WebhookEvent` or Redis deduplication.
+      operationId: recoverWebhookDeliveries
+      tags:
+        - Admin
+        - Webhooks
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                windowMinutes:
+                  type: integer
+                  minimum: 1
+                  maximum: 4320
+                maxAttempts:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                maxRedeliveriesPerRun:
+                  type: integer
+                  minimum: 1
+                  maximum: 500
+      responses:
+        "200":
+          description: Recovery sweep completed (returns delivery counts)
+        "400":
+          description: Invalid recovery parameters or malformed JSON body
+        "403":
+          description: Forbidden - Owner role required
+        "409":
+          description: Another recovery sweep is already in progress
+        "429":
+          description: GitHub API rate limit reached
+        "500":
+          description: Recovery sweep failed
+
   /api/webhooks/gitlab:
     post:
       operationId: ingestGitLabWebhook

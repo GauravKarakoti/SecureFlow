@@ -14,10 +14,19 @@ export const WEBHOOK_DELIVERY_KEY_PREFIX = "webhook:delivery:";
 export type RedisClientLike = {
   set: (...args: unknown[]) => Promise<unknown>;
   del?: (...args: unknown[]) => Promise<unknown>;
+  get?: (...args: unknown[]) => Promise<unknown>;
+  exists?: (...args: unknown[]) => Promise<unknown>;
+  mget?: (...args: unknown[]) => Promise<unknown[]>;
+  incr?: (...args: unknown[]) => Promise<number>;
+  expire?: (...args: unknown[]) => Promise<unknown>;
 };
 
 export interface WebhookEventStoreLike {
   create?: (args: { data: { deliveryId: string; processedAt?: Date | null } }) => Promise<unknown>;
+  findMany?: (args: {
+    where: { deliveryId: { in: string[] } };
+    select?: { deliveryId: true; processedAt?: true };
+  }) => Promise<Array<{ deliveryId: string; processedAt?: Date | null }>>;
   deleteMany?: (args: { where: Record<string, unknown> }) => Promise<unknown>;
 }
 
@@ -199,4 +208,96 @@ export async function releaseWebhookDelivery(
       });
     }
   }
+}
+
+/**
+ * Checks which delivery IDs from a batch already exist in the persistent
+ * `WebhookEvent` deduplication table or active Redis `webhook:delivery:<id>` keys.
+ *
+ * Used by the scheduled GitHub delivery recovery job (#3206) so already
+ * processed or in-flight deliveries are never requested for redelivery.
+ */
+export async function findProcessedWebhookDeliveryIds(
+  deliveryIds: readonly string[],
+  deps: {
+    redisClient?: RedisClientLike | null;
+    db?: { webhookEvent?: WebhookEventStoreLike } | null;
+  } = {},
+): Promise<Set<string>> {
+  const uniqueIds = Array.from(
+    new Set(
+      deliveryIds
+        .map((id) => (typeof id === "string" ? id.trim() : ""))
+        .filter((id) => id.length > 0),
+    ),
+  );
+  const found = new Set<string>();
+  if (uniqueIds.length === 0) {
+    return found;
+  }
+
+  const webhookEventStore = deps.db?.webhookEvent;
+  if (webhookEventStore && typeof webhookEventStore.findMany === "function") {
+    try {
+      const rows = await webhookEventStore.findMany({
+        where: { deliveryId: { in: uniqueIds } },
+        select: { deliveryId: true, processedAt: true },
+      });
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (row?.deliveryId) {
+            found.add(row.deliveryId);
+          }
+        }
+      }
+    } catch (error) {
+      log.warn("[WEBHOOK_DEDUPE] Failed to query processed deliveries from database.", {
+        count: uniqueIds.length,
+        error,
+      });
+    }
+  }
+
+  const remaining = uniqueIds.filter((id) => !found.has(id));
+  const redisClient = deps.redisClient !== undefined ? deps.redisClient : redis;
+  if (remaining.length > 0 && redisClient) {
+    const keys = remaining.map((id) => webhookDeliveryKey(id));
+    try {
+      if (typeof redisClient.mget === "function") {
+        const values = await redisClient.mget(...keys);
+        if (Array.isArray(values)) {
+          values.forEach((val, idx) => {
+            if (val !== null && val !== undefined) {
+              found.add(remaining[idx]);
+            }
+          });
+        }
+      } else if (typeof redisClient.get === "function") {
+        await Promise.all(
+          remaining.map(async (id, idx) => {
+            const val = await redisClient.get!(keys[idx]);
+            if (val !== null && val !== undefined) {
+              found.add(id);
+            }
+          }),
+        );
+      } else if (typeof redisClient.exists === "function") {
+        await Promise.all(
+          remaining.map(async (id, idx) => {
+            const count = await redisClient.exists!(keys[idx]);
+            if (Number(count) > 0) {
+              found.add(id);
+            }
+          }),
+        );
+      }
+    } catch (error) {
+      log.warn("[WEBHOOK_DEDUPE] Failed to check processed deliveries in Redis.", {
+        count: remaining.length,
+        error,
+      });
+    }
+  }
+
+  return found;
 }
