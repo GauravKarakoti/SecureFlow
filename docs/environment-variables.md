@@ -146,6 +146,9 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 | `SHUTDOWN_GRACE_PERIOD_MS` | No | No | `25000` | Shared graceful shutdown drain period in milliseconds. |
 | `SERVER_SHUTDOWN_TIMEOUT_MS` | No | No | `25000` | HTTP server graceful shutdown timeout override in milliseconds. |
 | `WORKER_SHUTDOWN_TIMEOUT_MS` | No | No | `25000` | Queue worker graceful shutdown timeout override in milliseconds. |
+| `OVSX_PAT` | No | Yes | — | Open VSX Registry personal access token used to publish the VS Code extension. |
+| `PRIVATE_KEY_PASSWORD` | No | Yes | — | Passphrase for the private key used to sign the JetBrains IDE plugin archive. |
+| `JETBRAINS_PAT` | No | Yes | — | JetBrains Marketplace personal access token used to publish the JetBrains IDE plugin. |
 
 ## Secret Files (_FILE)
 

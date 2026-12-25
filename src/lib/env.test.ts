@@ -527,6 +527,9 @@ describe("environment validation (src/lib/env.ts)", () => {
       expect(isSecretEnvVar("GITHUB_WEBHOOK_SECRET")).toBe(true);
       expect(isSecretEnvVar("DATABASE_URL")).toBe(true);
       expect(isSecretEnvVar("REDIS_URL")).toBe(true);
+      expect(isSecretEnvVar("OVSX_PAT")).toBe(true);
+      expect(isSecretEnvVar("PRIVATE_KEY_PASSWORD")).toBe(true);
+      expect(isSecretEnvVar("JETBRAINS_PAT")).toBe(true);
       expect(isSecretEnvVar("AUTH_URL")).toBe(false);
     });
 

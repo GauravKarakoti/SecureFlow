@@ -55,6 +55,7 @@
   },
   "footer": {
     "brand": "مركز عمليات SecureFlow",
+    "rulesReference": "مرجع القواعد",
     "dataHandling": "معالجة البيانات",
     "changelog": "سجل التغييرات",
     "apiVersion": "/api/version"

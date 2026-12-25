@@ -8,7 +8,7 @@ export const SECRET_ENV_VARS = new Set([
 ]);
 
 const SECRET_KEY_NAME_REGEX =
-  /secret|key|token|password|pass|database_url|database_pool_url|redis_url|encryption/i;
+  /secret|key|token|password|pass|database_url|database_pool_url|redis_url|encryption|_pat$/i;
 
 export function isSecretEnvVar(varName: string): boolean {
   return (
@@ -385,6 +385,11 @@ export const envSchema = z
         },
         { message: "SECUREFLOW_AI_PATCH_MAX_CALLS must be a non-negative integer" },
       ),
+
+    // IDE Extension & Plugin Publishing
+    OVSX_PAT: z.string().optional(),
+    PRIVATE_KEY_PASSWORD: z.string().optional(),
+    JETBRAINS_PAT: z.string().optional(),
 
     // Finding age targets (days). Must be positive integers when set.
     FINDING_AGE_TARGET_CRITICAL: positiveIntStringSchema("FINDING_AGE_TARGET_CRITICAL"),

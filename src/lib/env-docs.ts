@@ -804,6 +804,28 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     example: "25000",
     description: "Queue worker graceful shutdown timeout override in milliseconds.",
   },
+  OVSX_PAT: {
+    group: "Operations & Retention",
+    required: false,
+    secret: true,
+    example: "",
+    description: "Open VSX Registry personal access token used to publish the VS Code extension.",
+  },
+  PRIVATE_KEY_PASSWORD: {
+    group: "Operations & Retention",
+    required: false,
+    secret: true,
+    example: "",
+    description: "Passphrase for the private key used to sign the JetBrains IDE plugin archive.",
+  },
+  JETBRAINS_PAT: {
+    group: "Operations & Retention",
+    required: false,
+    secret: true,
+    example: "",
+    description:
+      "JetBrains Marketplace personal access token used to publish the JetBrains IDE plugin.",
+  },
 
   DATABASE_URL_FILE: {
     group: "Secret Files (_FILE)",

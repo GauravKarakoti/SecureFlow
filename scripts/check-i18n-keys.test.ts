@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "../src/lib/i18n/config";
 import { auditI18nCatalogs } from "./check-i18n-keys";
 
 const tempDirs: string[] = [];
@@ -29,9 +30,15 @@ describe("scripts/check-i18n-keys audit (#2458)", () => {
     expect(report.unregisteredLocaleFiles).toEqual([]);
     expect(report.referenceErrors).toEqual([]);
     expect(report.missingSourceKeys).toEqual([]);
-    expect(report.locales.map((l) => l.locale)).toEqual(["en", "es", "hi"]);
+    const expectedLocales = [
+      DEFAULT_LOCALE,
+      ...SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE).sort(),
+    ];
+    expect(report.locales.map((l) => l.locale)).toEqual(expectedLocales);
+    const referenceEntry = report.locales.find((l) => l.locale === report.referenceLocale);
+    expect(referenceEntry?.metrics.keyCount).toBeGreaterThanOrEqual(159);
     for (const entry of report.locales) {
-      expect(entry.metrics.keyCount).toBe(157);
+      expect(entry.metrics.keyCount).toBe(referenceEntry?.metrics.keyCount);
       if (entry.validation) {
         expect(entry.validation.ok).toBe(true);
       }
