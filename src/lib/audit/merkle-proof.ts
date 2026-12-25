@@ -10,6 +10,10 @@ import {
   type AuditCheckpointRecord,
   type CheckpointSequenceVerificationResult,
 } from "./checkpoint-sequence-verifier";
+import {
+  auditCheckpointContinuity,
+  type CheckpointForkAuditResult,
+} from "./checkpoint-inclusion-auditor";
 
 /**
  * Tamper-Evident Portable Merkle Inclusion Proof Generator & Offline Verifier (#2228).
@@ -176,5 +180,23 @@ export function verifyCheckpointChainAndProofs(
     valid: sequenceResult.valid && (bundles.length === 0 || proofBatch.allValid),
     sequenceResult,
     proofBatch,
+  };
+}
+
+export function verifyPortableBundleWithForkAudit(
+  checkpoints: readonly AuditCheckpointRecord[],
+  bundles: readonly PortableAuditProofBundle[],
+): {
+  valid: boolean;
+  sequenceResult: CheckpointSequenceVerificationResult;
+  proofBatch: { allValid: boolean; verifiedCount: number; failedEventIds: string[] };
+  forkAudit: CheckpointForkAuditResult;
+} {
+  const base = verifyCheckpointChainAndProofs(checkpoints, bundles);
+  const forkAudit = auditCheckpointContinuity(checkpoints);
+  return {
+    ...base,
+    valid: base.valid && forkAudit.contiguousAndForkFree,
+    forkAudit,
   };
 }
