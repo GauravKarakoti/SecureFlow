@@ -6,6 +6,9 @@ import {
   withSpan,
   injectTraceContext,
   extractTraceContext,
+  extractTraceIdFromContext,
+  getActiveTraceContext,
+  runWithTraceContext,
   sanitizeSpanAttributes,
   isSafeAttributeKey,
   isSafeAttributeValue,
@@ -41,6 +44,19 @@ describe("OpenTelemetry Tracing Module", () => {
     it("reports tracing disabled when OTEL_EXPORTER_OTLP_ENDPOINT is empty whitespace", () => {
       process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "   ";
       expect(isTracingEnabled()).toBe(false);
+    });
+
+    it("respects OTEL_SDK_DISABLED=true and OTEL_TRACING_ENABLED=false even when endpoint is configured", () => {
+      process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4318/v1/traces";
+      expect(isTracingEnabled()).toBe(true);
+
+      process.env.OTEL_SDK_DISABLED = "true";
+      expect(isTracingEnabled()).toBe(false);
+      delete process.env.OTEL_SDK_DISABLED;
+
+      process.env.OTEL_TRACING_ENABLED = "false";
+      expect(isTracingEnabled()).toBe(false);
+      delete process.env.OTEL_TRACING_ENABLED;
     });
 
     it("initTracing returns null with no errors when endpoint is unset", async () => {
@@ -137,6 +153,18 @@ describe("OpenTelemetry Tracing Module", () => {
       expect(isSafeAttributeValue("c8e4d2a1b9f678901234567890abcdef12345678")).toBe(true);
       expect(isSafeAttributeValue(123)).toBe(true);
       expect(isSafeAttributeValue(true)).toBe(true);
+
+      // URLs with embedded credentials or query tokens must never enter spans
+      expect(
+        isSafeAttributeValue("https://x-access-token:ghs_secret@github.com/acme/repo.git"),
+      ).toBe(false);
+      expect(
+        isSafeAttributeValue("https://api.github.com/repos/acme/api?access_token=secret123"),
+      ).toBe(false);
+      expect(
+        isSafeAttributeValue("https://portal.example.com/callback?token=abc123&code=xyz"),
+      ).toBe(false);
+      expect(isSafeAttributeValue("https://github.com/acme/api")).toBe(true);
     });
 
     it("sanitizes attribute dictionaries, dropping code, snippets, and credentials", () => {
@@ -251,17 +279,25 @@ describe("OpenTelemetry Tracing Module", () => {
         { parentContext: extractedContext },
       );
 
-      // 4. Child span: scan.execute
-      await withSpan(
-        "scan.execute",
-        async (span) => {
+      // 4. Child span: scan.execute -> rule.scan
+      await runWithTraceContext(extractedContext, async () => {
+        expect(extractTraceIdFromContext(extractedContext)).toBeDefined();
+        await withSpan("scan.execute", async (span) => {
           span.setAttribute("secureflow.correlation_id", correlationId);
           span.setAttribute("secureflow.repository_id", "acme/api");
           span.setAttribute("secureflow.files_scanned", 3);
           span.setAttribute("secureflow.findings_count", 1);
-        },
-        { parentContext: extractedContext },
-      );
+
+          expect(getActiveTraceContext().traceId).toBe(span.spanContext().traceId);
+
+          await withSpan("rule.scan", async (ruleSpan) => {
+            ruleSpan.setAttribute("secureflow.correlation_id", correlationId);
+            ruleSpan.setAttribute("secureflow.repository_id", "acme/api");
+            ruleSpan.setAttribute("secureflow.files_scanned", 3);
+            ruleSpan.setAttribute("secureflow.findings_count", 1);
+          });
+        });
+      });
 
       // 5. Child span: llm.request
       await withSpan(
@@ -297,17 +333,51 @@ describe("OpenTelemetry Tracing Module", () => {
         { parentContext: extractedContext },
       );
 
+      // 8. Child span: github.comment.write & github.review.write
+      await withSpan(
+        "github.review.write",
+        async (span) => {
+          span.setAttribute("secureflow.correlation_id", correlationId);
+          span.setAttribute("secureflow.repository_id", "acme/api");
+          span.setAttribute("secureflow.pr_number", 101);
+          span.setAttribute("secureflow.inline_comments_count", 1);
+        },
+        { parentContext: extractedContext },
+      );
+
+      await withSpan(
+        "github.comment.write",
+        async (span) => {
+          span.setAttribute("secureflow.correlation_id", correlationId);
+          span.setAttribute("secureflow.repository_id", "acme/api");
+          span.setAttribute("secureflow.pr_number", 101);
+          span.setAttribute("secureflow.comment_kind", "findings_report");
+          // Attempt to pass URL with token (should be dropped cleanly)
+          span.setAttribute(
+            "http.url",
+            "https://api.github.com/issues/1/comments?access_token=abc",
+          );
+        },
+        { parentContext: extractedContext },
+      );
+
       const spans = memoryExporter.getFinishedSpans();
-      expect(spans).toHaveLength(7);
+      expect(spans).toHaveLength(10);
 
       const spanNames = spans.map((s) => s.name);
       expect(spanNames).toContain("webhook.delivery");
       expect(spanNames).toContain("queue.wait");
       expect(spanNames).toContain("diff.fetch");
       expect(spanNames).toContain("scan.execute");
+      expect(spanNames).toContain("rule.scan");
       expect(spanNames).toContain("llm.request");
       expect(spanNames).toContain("db.write");
       expect(spanNames).toContain("check_run.update");
+      expect(spanNames).toContain("github.review.write");
+      expect(spanNames).toContain("github.comment.write");
+
+      const commentSpan = spans.find((s) => s.name === "github.comment.write")!;
+      expect(commentSpan.attributes["http.url"]).toBeUndefined();
 
       const rootSpan = spans.find((s) => s.name === "webhook.delivery")!;
       const traceId = rootSpan.spanContext().traceId;

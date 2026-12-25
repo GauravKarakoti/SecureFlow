@@ -28,10 +28,20 @@ const w3cPropagator = new W3CTraceContextPropagator();
 let sdkInstance: NodeSDK | null = null;
 let isInitialized = false;
 
+const INVALID_TRACE_ID = "00000000000000000000000000000000";
+const INVALID_SPAN_ID = "0000000000000000";
+
 /**
- * Returns true only when OTEL_EXPORTER_OTLP_ENDPOINT is defined and non-empty.
+ * Returns true only when OTEL_EXPORTER_OTLP_ENDPOINT is defined and non-empty
+ * and tracing has not been explicitly disabled via OTEL_SDK_DISABLED / OTEL_TRACING_ENABLED.
  */
 export function isTracingEnabled(): boolean {
+  if (process.env.OTEL_SDK_DISABLED?.trim().toLowerCase() === "true") {
+    return false;
+  }
+  if (process.env.OTEL_TRACING_ENABLED?.trim().toLowerCase() === "false") {
+    return false;
+  }
   const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
   return Boolean(endpoint && endpoint.length > 0);
 }
@@ -61,16 +71,46 @@ export const FORBIDDEN_ATTRIBUTE_KEYS = [
   "private_key",
   "authorization",
   "auth_header",
+  "raw_url",
+  "signed_url",
+  "presigned_url",
 ] as const;
 
 const SENSITIVE_VALUE_PATTERNS = [
+  /\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b/, // AWS Access Key ID
   /ghp_[a-zA-Z0-9]{36}/, // GitHub Personal Access Token
-  /github_pat_[a-zA-Z0-9_]{82}/, // GitHub Fine-grained PAT
-  /gho_[a-zA-Z0-9]{36}/, // GitHub OAuth Access Token
-  /sk_live_[0-9a-zA-Z]{24,}/, // Stripe / Provider Live Key
+  /github_pat_[a-zA-Z0-9_]{22,}/, // GitHub Fine-grained PAT
+  /gh[ours]_[a-zA-Z0-9]{36}/, // GitHub OAuth / user-to-server / refresh tokens
+  /\bglpat-[A-Za-z0-9_-]{16,}\b/, // GitLab Personal Access Token
+  /\bnpm_[A-Za-z0-9]{16,}\b/, // npm Access Token
+  /\bxox[baprse]-[A-Za-z0-9-]{10,}\b/, // Slack Token
+  /\bAIza[0-9A-Za-z_-]{35}\b/, // Google API Key
+  /sk_(?:live|test)_[0-9a-zA-Z]{24,}/, // Stripe / Provider Key
+  /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, // JWT
   /Bearer\s+[A-Za-z0-9\-._~+/]+=*/i, // Bearer Token
-  /-----BEGIN\s+(?:RSA\s+)?PRIVATE\s+KEY-----/, // Private Key
+  /-----BEGIN\s+(?:[A-Z0-9_-]+\s+)?PRIVATE\s+KEY-----/, // Private Key
+  /https?:\/\/[^/\s@]+@[^\s]+/i, // URL containing embedded credentials / userinfo
 ];
+
+function containsUnsafeUrl(val: string): boolean {
+  const urlMatches = val.match(/https?:\/\/[^\s"'<>]+/gi);
+  if (!urlMatches) return false;
+
+  for (const rawUrl of urlMatches) {
+    if (rawUrl.includes("?")) {
+      return true;
+    }
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.username || parsed.password || parsed.search.length > 0) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Validates whether an attribute key is safe to record on a telemetry span.
@@ -86,7 +126,8 @@ export function isSafeAttributeKey(key: string): boolean {
 }
 
 /**
- * Validates whether an attribute value is safe (contains no known credential patterns or multiline code).
+ * Validates whether an attribute value is safe (contains no known credential patterns,
+ * multiline code blocks, or full URLs carrying query strings / tokens).
  */
 export function isSafeAttributeValue(val: unknown): boolean {
   if (val === null || val === undefined) return true;
@@ -101,6 +142,9 @@ export function isSafeAttributeValue(val: unknown): boolean {
       if (pattern.test(val)) {
         return false;
       }
+    }
+    if (containsUnsafeUrl(val)) {
+      return false;
     }
     return true;
   }
@@ -199,6 +243,47 @@ export function extractTraceContext(carrier?: Record<string, unknown> | null): C
   }
 
   return w3cPropagator.extract(ROOT_CONTEXT, stringCarrier, defaultTextMapGetter);
+}
+
+/**
+ * Returns the 32-char traceId from a Context when a valid non-zero SpanContext is attached.
+ */
+export function extractTraceIdFromContext(ctx?: Context | null): string | undefined {
+  if (!ctx) return undefined;
+  const spanCtx = trace.getSpanContext(ctx);
+  if (!spanCtx || !spanCtx.traceId || spanCtx.traceId === INVALID_TRACE_ID) {
+    return undefined;
+  }
+  return spanCtx.traceId;
+}
+
+/**
+ * Returns the active OpenTelemetry traceId and spanId when an active non-zero span exists.
+ */
+export function getActiveTraceContext(): { traceId?: string; spanId?: string } {
+  try {
+    const activeSpan = trace.getSpan(context.active());
+    const spanCtx = activeSpan?.spanContext();
+    if (!spanCtx || !spanCtx.traceId || spanCtx.traceId === INVALID_TRACE_ID) {
+      return {};
+    }
+    const spanId =
+      spanCtx.spanId && spanCtx.spanId !== INVALID_SPAN_ID ? spanCtx.spanId : undefined;
+    return {
+      traceId: spanCtx.traceId,
+      ...(spanId ? { spanId } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Runs a callback bound to the provided OpenTelemetry context so child spans
+ * and log records inherit the same traceId across async execution boundaries.
+ */
+export function runWithTraceContext<T>(ctx: Context, fn: () => T): T {
+  return context.with(ctx, fn);
 }
 
 /**

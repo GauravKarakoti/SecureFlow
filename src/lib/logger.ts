@@ -32,6 +32,7 @@
  */
 
 import { scrubCredentials } from "@/lib/redaction";
+import { getActiveTraceContext } from "@/lib/tracing";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error", "silent"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -266,12 +267,19 @@ export function buildRecord(
   now: () => Date = () => new Date(),
 ): LogRecord {
   const text = scrubCredentials(sanitizeLogValue(scrubDiffContent(message)));
+  const activeTrace = getActiveTraceContext();
+  const hasExplicitTraceId =
+    context.traceId !== undefined || (meta !== undefined && meta.traceId !== undefined);
+  const hasExplicitSpanId =
+    context.spanId !== undefined || (meta !== undefined && meta.spanId !== undefined);
 
   return {
     timestamp: now().toISOString(),
     level: level.toUpperCase(),
     message:
       text.length > MAX_MESSAGE_LENGTH ? `${text.slice(0, MAX_MESSAGE_LENGTH)}… [TRUNCATED]` : text,
+    ...(!hasExplicitTraceId && activeTrace.traceId ? { traceId: activeTrace.traceId } : {}),
+    ...(!hasExplicitSpanId && activeTrace.spanId ? { spanId: activeTrace.spanId } : {}),
     ...redactMeta(context),
     ...redactMeta(meta),
   };

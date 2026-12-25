@@ -358,10 +358,11 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
 
   GROQ_API_KEY: {
     group: "AI & Scanning",
-    required: true,
+    required: false,
     secret: true,
     example: "gsk_your_actual_api_key_here",
-    description: "Groq API key used by the security scanner and explanation flows.",
+    description:
+      "Groq API key required when `AI_PROVIDER=groq` (optional when using self-hosted `ollama`, `vllm`, or `custom`).",
   },
   AI_PROVIDER: {
     group: "AI & Scanning",
@@ -464,6 +465,24 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     example: "80",
     description:
       "Percentage of monthly LLM token budget (1-99) at which warning alerts and audit logs are triggered.",
+  },
+  AI_SELF_HOSTED_ONLY: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    defaultValue: "false",
+    example: "false",
+    description:
+      "Set to `true` to disable all external/third-party AI calls at startup and runtime (blocks `groq` and `openai`, allowing only self-hosted endpoints).",
+  },
+  AI_DISABLE_EXTERNAL_CALLS: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    defaultValue: "false",
+    example: "false",
+    description: "Alias for `AI_SELF_HOSTED_ONLY`.",
+    omitFromExample: true,
   },
   DIFF_CHUNK_MAX_CHARS: {
     group: "AI & Scanning",
@@ -978,6 +997,42 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     secret: true,
     example: "/run/secrets/encryption_keys",
     description: "Path to a file containing `ENCRYPTION_KEYS`.",
+    omitFromExample: true,
+  },
+  OTEL_EXPORTER_OTLP_ENDPOINT: {
+    group: "Operations & Retention",
+    required: false,
+    secret: false,
+    example: "http://localhost:4318/v1/traces",
+    description:
+      "Optional OpenTelemetry OTLP HTTP trace collector endpoint. When unset or empty, tracing stays disabled with zero overhead.",
+  },
+  OTEL_SERVICE_NAME: {
+    group: "Operations & Retention",
+    required: false,
+    secret: false,
+    defaultValue: "secureflow",
+    example: "secureflow",
+    description: "Service name reported on OpenTelemetry trace resources.",
+  },
+  OTEL_SDK_DISABLED: {
+    group: "Operations & Retention",
+    required: false,
+    secret: false,
+    defaultValue: "false",
+    example: "false",
+    description:
+      "Set to `true` to force-disable OpenTelemetry tracing even if an endpoint is configured.",
+    omitFromExample: true,
+  },
+  OTEL_TRACING_ENABLED: {
+    group: "Operations & Retention",
+    required: false,
+    secret: false,
+    defaultValue: "true",
+    example: "true",
+    description:
+      "Set to `false` to disable SecureFlow OpenTelemetry SDK initialization even if an endpoint is configured.",
     omitFromExample: true,
   },
 };

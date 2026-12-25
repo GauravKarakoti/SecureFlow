@@ -183,3 +183,38 @@ curl -s http://localhost:11434/v1/models | jq .
 ```bash
 curl -s http://localhost:8000/v1/models | jq .
 ```
+
+---
+
+## Unified Provider Interface & Normalized Differences (#3207)
+
+All scanner, critical verification, and emergency intake LLM calls route through the `LlmProvider` interface in [`src/ai/provider.ts`](../src/ai/provider.ts) (`GroqLlmProvider` for Groq and `OpenAiCompatibleLlmProvider` for Ollama, vLLM, OpenAI, and custom endpoints).
+
+### Disabling All External AI Calls (`AI_SELF_HOSTED_ONLY`)
+
+Organizations with strict data-residency requirements can guarantee zero third-party AI egress by setting:
+
+```env
+AI_SELF_HOSTED_ONLY=true
+AI_PROVIDER=ollama        # or "vllm" / "custom"
+AI_BASE_URL=http://llm.internal:11434/v1
+AI_MODEL=codellama:13b
+```
+
+When `AI_SELF_HOSTED_ONLY=true` (or alias `AI_DISABLE_EXTERNAL_CALLS=true`):
+
+1. **Startup Validation**: `validateEnv()` and `resolveAiConfig()` fail fast if `AI_PROVIDER` is `groq` or `openai`, or if `AI_BASE_URL` points to a known external cloud AI domain (`api.groq.com`, `api.openai.com`), and do **not** require `GROQ_API_KEY`.
+2. **Runtime Host Pinning**: `GroqLlmProvider` rejects calls immediately with `LlmProviderError` (`code: "external_blocked"`), and `OpenAiCompatibleLlmProvider` disallows redirects (`redirect: "error"`) and refuses any URL whose origin differs from `AI_BASE_URL`.
+3. **Isolated Fallbacks**: Self-hosted providers never fall back to `SCAN_MODEL_FALLBACK_CATALOG` (Groq cloud models) — only explicitly configured `LOCAL_AI_FALLBACK_MODELS` on the same self-hosted endpoint are attempted.
+
+### Normalized Provider Differences (`PROVIDER_CAPABILITIES`)
+
+| Provider     | Max Tokens / Request | Scan `max_tokens` Default | `response_format: json_object` | Cloud Fallback Catalog                     | Default Request Timeout | Usage Field Normalization                                                     |
+| :----------- | :------------------- | :------------------------ | :----------------------------- | :----------------------------------------- | :---------------------- | :---------------------------------------------------------------------------- |
+| **`groq`**   | `8192`               | `3000`                    | Supported                      | Enabled                                    | `20,000 ms`             | Normalizes `prompt_tokens`, `completion_tokens`, `total_tokens`               |
+| **`ollama`** | `4096`               | `3000`                    | Supported                      | Disabled (uses `LOCAL_AI_FALLBACK_MODELS`) | `60,000 ms`             | Normalizes `prompt_tokens`/`input_tokens` & computes `totalTokens` if omitted |
+| **`vllm`**   | `4096`               | `3000`                    | Supported                      | Disabled (uses `LOCAL_AI_FALLBACK_MODELS`) | `60,000 ms`             | Normalizes `prompt_tokens`/`input_tokens` & computes `totalTokens` if omitted |
+| **`openai`** | `4096`               | `3000`                    | Supported                      | Disabled                                   | `30,000 ms`             | Normalizes `prompt_tokens`, `completion_tokens`, `total_tokens`               |
+| **`custom`** | `4096`               | `3000`                    | Omitted for compatibility      | Disabled (uses `LOCAL_AI_FALLBACK_MODELS`) | `60,000 ms`             | Normalizes either OpenAI or Responses-style token fields                      |
+
+Error shapes (`429`, HTTP `5xx`, timeouts, `ECONNREFUSED`, `401`/`403`, OOM strings) are normalized into `LlmProviderError` (`code`, `status`, `retryable`, `shouldFallbackModel`, `fatal`, `retryAfterMs`) by `classifyLlmProviderError()`.

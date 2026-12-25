@@ -181,6 +181,7 @@ export const findingsIssueBodySchema = z
   .object({
     title: z.string().trim().min(1, "title cannot be empty").max(256).optional(),
     body: z.string().max(65_535).optional(),
+    labels: z.array(z.string().trim().min(1).max(50)).max(10).optional(),
   })
   .strict();
 

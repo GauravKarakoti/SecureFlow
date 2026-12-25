@@ -1,4 +1,6 @@
-import Groq from "groq-sdk";
+import type Groq from "groq-sdk";
+import { createLlmProvider } from "@/ai/provider";
+import { resolveAiConfig } from "@/ai/model-config";
 import type { ScanFinding, FileChange } from "@/lib/armor/scanner";
 import type { GateConfig } from "./gate-config";
 import { resolveScanModel } from "@/lib/armor/scanner";
@@ -103,9 +105,12 @@ export async function verifySingleCriticalFinding(
     };
   }
 
-  const groq =
-    options?.groqClient ?? new Groq({ apiKey: process.env.GROQ_API_KEY || "dummy-key-for-build" });
-  const model = options?.model ?? resolveScanModel();
+  const aiConfig = resolveAiConfig();
+  const provider = options?.groqClient
+    ? createLlmProvider({ ...aiConfig, provider: "groq" }, { groqClient: options.groqClient })
+    : createLlmProvider(aiConfig);
+  const model =
+    options?.model ?? (aiConfig.provider === "groq" ? resolveScanModel() : aiConfig.model);
 
   const policyContext =
     options?.policies && options.policies.length > 0
@@ -136,7 +141,7 @@ Respond strictly in valid JSON format:
 }`;
 
   try {
-    const response = await groq.chat.completions.create({
+    const response = await provider.chatCompletion({
       messages: [
         {
           role: "system",
@@ -150,10 +155,10 @@ Respond strictly in valid JSON format:
       ],
       model,
       temperature: 0.1,
-      max_tokens: 500,
+      maxTokens: 500,
     });
 
-    const responseText = response.choices[0]?.message?.content || "";
+    const responseText = response.content || "";
     return parseVerificationResponse(responseText);
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);

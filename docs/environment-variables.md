@@ -68,7 +68,7 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 
 | Variable | Required | Secret | Default | Description |
 | --- | --- | --- | --- | --- |
-| `GROQ_API_KEY` | Yes | Yes | — | Groq API key used by the security scanner and explanation flows. |
+| `GROQ_API_KEY` | No | Yes | — | Groq API key required when `AI_PROVIDER=groq` (optional when using self-hosted `ollama`, `vllm`, or `custom`). |
 | `AI_PROVIDER` | No | No | `groq` | AI provider (`groq`, `ollama`, `vllm`, `openai`, or `custom`). |
 | `AI_MODEL` | No | No | `openai/gpt-oss-20b` | Primary AI model identifier. |
 | `AI_MODEL_NAME` | No | No | — | Legacy alias for AI_MODEL. |
@@ -82,6 +82,8 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 | `GLOBAL_MONTHLY_TOKEN_BUDGET` | No | Yes | — | Optional global aggregate monthly LLM token cap across all installations (empty = unlimited). |
 | `DEFAULT_MONTHLY_TOKEN_BUDGET` | No | Yes | — | Optional default monthly LLM token budget per installation when no per-installation limit is configured (empty = unlimited). |
 | `TOKEN_BUDGET_WARNING_PERCENT` | No | Yes | `80` | Percentage of monthly LLM token budget (1-99) at which warning alerts and audit logs are triggered. |
+| `AI_SELF_HOSTED_ONLY` | No | No | `false` | Set to `true` to disable all external/third-party AI calls at startup and runtime (blocks `groq` and `openai`, allowing only self-hosted endpoints). |
+| `AI_DISABLE_EXTERNAL_CALLS` | No | No | `false` | Alias for `AI_SELF_HOSTED_ONLY`. |
 | `DIFF_CHUNK_MAX_CHARS` | No | No | `32000` | Maximum characters per diff chunk submitted to the LLM scanner. |
 | `DIFF_FILE_MAX_CHARS` | No | No | `50000` | Maximum diff characters per file before truncation. |
 | `MOCK_LLM` | No | No | `false` | Enable deterministic mock LLM responses (forbidden with live `gsk_` keys). |
@@ -152,6 +154,10 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 | `OVSX_PAT` | No | Yes | — | Open VSX Registry personal access token used to publish the VS Code extension. |
 | `PRIVATE_KEY_PASSWORD` | No | Yes | — | Passphrase for the private key used to sign the JetBrains IDE plugin archive. |
 | `JETBRAINS_PAT` | No | Yes | — | JetBrains Marketplace personal access token used to publish the JetBrains IDE plugin. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | No | No | — | Optional OpenTelemetry OTLP HTTP trace collector endpoint. When unset or empty, tracing stays disabled with zero overhead. |
+| `OTEL_SERVICE_NAME` | No | No | `secureflow` | Service name reported on OpenTelemetry trace resources. |
+| `OTEL_SDK_DISABLED` | No | No | `false` | Set to `true` to force-disable OpenTelemetry tracing even if an endpoint is configured. |
+| `OTEL_TRACING_ENABLED` | No | No | `true` | Set to `false` to disable SecureFlow OpenTelemetry SDK initialization even if an endpoint is configured. |
 
 ## Secret Files (_FILE)
 
