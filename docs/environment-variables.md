@@ -149,6 +149,10 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 | `OVSX_PAT` | No | Yes | — | Open VSX Registry personal access token used to publish the VS Code extension. |
 | `PRIVATE_KEY_PASSWORD` | No | Yes | — | Passphrase for the private key used to sign the JetBrains IDE plugin archive. |
 | `JETBRAINS_PAT` | No | Yes | — | JetBrains Marketplace personal access token used to publish the JetBrains IDE plugin. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | No | No | — | Optional OpenTelemetry OTLP HTTP trace collector endpoint. When unset or empty, tracing stays disabled with zero overhead. |
+| `OTEL_SERVICE_NAME` | No | No | `secureflow` | Service name reported on OpenTelemetry trace resources. |
+| `OTEL_SDK_DISABLED` | No | No | `false` | Set to `true` to force-disable OpenTelemetry tracing even if an endpoint is configured. |
+| `OTEL_TRACING_ENABLED` | No | No | `true` | Set to `false` to disable SecureFlow OpenTelemetry SDK initialization even if an endpoint is configured. |
 
 ## Secret Files (_FILE)
 

@@ -4,6 +4,7 @@ import { outboundWorker } from "../src/lib/queue/outboundWorker";
 import { sbomWorker } from "../src/lib/queue/sbomWorker";
 import { scanWorkerPool } from "../src/lib/queue/workerPool";
 import { setupWorkerSignalHandlers, resolveShutdownTimeoutMs } from "../src/lib/queue/shutdown";
+import { initTracing, shutdownTracing } from "../src/lib/tracing";
 import {
   describeWorkerStartup,
   planWorkerStartup,
@@ -47,6 +48,8 @@ export interface StartWorkerResult {
 export function startWorkerServer(options: StartWorkerOptions = {}): StartWorkerResult {
   const app = options.app ?? createWorkerApp();
   const plan = options.plan ?? planWorkerStartup();
+
+  void initTracing();
 
   worker.on("ready", () => {
     console.log("🚀 BullMQ Worker (Inbound) successfully initialized and waiting for jobs...");
@@ -154,6 +157,7 @@ export function startWorkerServer(options: StartWorkerOptions = {}): StartWorker
     () => {
       clearInterval(recoveryTimer);
     },
+    () => shutdownTracing(),
     ...(stopIpAllowlistScheduler ? [() => stopIpAllowlistScheduler()] : []),
   ];
 

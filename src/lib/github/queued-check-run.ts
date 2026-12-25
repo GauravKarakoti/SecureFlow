@@ -90,6 +90,7 @@ export interface EnsureQueuedCheckRunOptions {
   timeoutMs?: number;
   getInstallationOctokit?: (installationId: number) => Promise<ChecksClient>;
   log?: { warn?: (msg: string, meta?: Record<string, unknown>) => void };
+  traceId?: string | null;
 }
 
 /**
@@ -123,6 +124,7 @@ export async function ensureWebhookQueuedCheckRun(
       repo: target.repo,
       headSha: target.headSha,
       checkRunId: target.checkRunId,
+      ...(options.traceId ? { traceId: options.traceId } : {}),
     });
     return res.checkRunId ?? target.checkRunId;
   })();

@@ -1171,4 +1171,35 @@ describe("Check Run details_url and summary footer (#2720)", () => {
       if (prev !== undefined) process.env.NEXT_PUBLIC_APP_URL = prev;
     }
   });
+
+  it("includes the OpenTelemetry Trace ID in Check Run details when traceId is provided (#3208)", async () => {
+    const prev = process.env.NEXT_PUBLIC_APP_URL;
+    process.env.NEXT_PUBLIC_APP_URL = "https://secureflow.example.com";
+    const sampleTraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+    try {
+      const o = mk(777);
+      await postScanCheckRun(o, {
+        ...base,
+        decision: "PASS",
+        scanResultId: "scan-traced",
+        traceId: sampleTraceId,
+      });
+      const summary = o.rest.checks.create.mock.calls[0][0].output.summary as string;
+      expect(summary).toContain(`Trace ID: \`${sampleTraceId}\``);
+      expect(summary).toContain("https://secureflow.example.com/dashboard/scans/scan-traced");
+
+      const queuedOnly = await postQueuedCheckRun(o, {
+        owner: "o",
+        repo: "r",
+        headSha: "abc",
+        traceId: sampleTraceId,
+      });
+      expect(queuedOnly).toBeDefined();
+      const queuedSummary = o.rest.checks.create.mock.calls[1][0].output.summary as string;
+      expect(queuedSummary).toContain(`Trace ID: \`${sampleTraceId}\``);
+    } finally {
+      if (prev === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = prev;
+    }
+  });
 });
