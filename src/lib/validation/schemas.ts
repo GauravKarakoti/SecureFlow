@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SUPPORTED_LOCALES } from "@/lib/i18n/config";
 import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from "@/lib/pagination/cursor";
 import { MAX_BULK_TRIAGE } from "@/lib/triage/statuses";
+import { validateOutboundUrlSafety } from "./ssrf-config-guard";
 
 /**
  * Shared Zod schemas & strict validation primitives for SecureFlow public APIs (#2546).
@@ -305,3 +306,18 @@ export const privacyAccountDeleteBodySchema = z
       .max(200),
   })
   .strict();
+
+export function ssrfSafeUrlSchema(options: { allowHttpsOnly?: boolean } = {}) {
+  return z
+    .string()
+    .trim()
+    .superRefine((val, ctx) => {
+      const check = validateOutboundUrlSafety(val, options);
+      if (!check.safe) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Unsafe outbound URL (${check.reason ?? "INVALID_URL"})`,
+        });
+      }
+    });
+}
