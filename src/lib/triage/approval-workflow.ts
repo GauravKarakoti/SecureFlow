@@ -19,6 +19,12 @@ import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 import { reconcileTriageVerdicts } from "@/lib/triage/reconcile";
 import {
+  evaluateTriageTransitionWithSoD,
+  type DualApprovalDecision,
+  type DualApprovalPolicy,
+  type TriageTransitionInput,
+} from "./dual-approval-reopener";
+import {
   buildFindingDismissedPayload,
   dispatchOutboundWebhooksForUser,
 } from "@/lib/webhooks/outbound-dispatcher";
@@ -984,4 +990,11 @@ export async function listEligibleApproverCandidates(
   } catch {
     return [];
   }
+}
+
+export function evaluateDualApprovalTransition(
+  transition: TriageTransitionInput,
+  policy: DualApprovalPolicy = {},
+): DualApprovalDecision {
+  return evaluateTriageTransitionWithSoD(transition, policy);
 }
