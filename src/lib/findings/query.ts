@@ -604,6 +604,8 @@ export function typesMatchingSearch(search: string): ValidFindingType[] {
 export interface FindingsWhereContext {
   /** Owner of the repositories whose findings are in scope. */
   userId: string;
+  /** Optional explicit list of accessible repository IDs across the installation. */
+  accessibleRepositoryIds?: readonly string[];
   /** Fingerprints the user has dismissed, from `getUserTriage`. */
   dismissedFingerprints: readonly string[];
   /**
@@ -709,7 +711,11 @@ export function buildFindingsWhere(
   const asksForExpiring = Boolean(query.expiring);
   const includeDismissed = options.includeDismissed ?? (asksForDismissed || asksForExpiring);
 
-  const scopedRepositoryFilter: Record<string, unknown> = { userId };
+  const scopedRepositoryFilter: Record<string, unknown> = Array.isArray(
+    context.accessibleRepositoryIds,
+  )
+    ? { id: { in: [...context.accessibleRepositoryIds] } }
+    : { userId };
   if (Array.isArray(query.groupRepositoryIds)) {
     const allowedSet = new Set(query.groupRepositoryIds);
     if (query.repositoryId) {
@@ -939,6 +945,7 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
     query.from !== null ||
     query.to !== null ||
     query.expiring !== null ||
+    query.assignee !== null ||
     query.tab !== null ||
     query.tag !== null ||
     query.source !== null ||
@@ -946,6 +953,22 @@ export function hasActiveFilters(query: NormalizedFindingsQuery): boolean {
     Boolean(query.groupId) ||
     Boolean(query.secretType)
   );
+}
+
+/**
+ * Resolves search params for the dedicated My Findings view (#3204):
+ * strictly open findings assigned to the current user, sorted by severity.
+ */
+export function buildMyFindingsQuery(
+  rawParams: Record<string, string | string[] | undefined> = {},
+): NormalizedFindingsQuery {
+  const parsed = fromSearchParams(rawParams);
+  return {
+    ...parsed,
+    assignee: "me",
+    status: ["OPEN"],
+    sort: "severity",
+  };
 }
 
 /** Serialise a query back into a query string, omitting defaults. */

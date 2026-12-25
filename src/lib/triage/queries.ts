@@ -119,7 +119,9 @@ export async function getSuppressedFingerprints(userId: string): Promise<Suppres
  */
 export async function getUserTriage(userId: string): Promise<UserTriage> {
   const rows = await prisma.findingTriage.findMany({
-    where: { repository: { userId } },
+    where: {
+      OR: [{ repository: { userId } }, { assigneeId: userId }],
+    },
     select: {
       repositoryId: true,
       fingerprint: true,
