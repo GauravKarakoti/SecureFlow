@@ -558,7 +558,7 @@ describe("environment validation (src/lib/env.ts)", () => {
       expect(isSecretEnvVar("REDIS_URL")).toBe(true);
       expect(isSecretEnvVar("OVSX_PAT")).toBe(true);
       expect(isSecretEnvVar("PRIVATE_KEY_PASSWORD")).toBe(true);
-      expect(isSecretEnvVar("JETBRAINS_PAT")).toBe(true);
+      expect(isSecretEnvVar("JETBRAINS_MARKETPLACE_TOKEN")).toBe(true);
       expect(isSecretEnvVar("AUTH_URL")).toBe(false);
     });
 

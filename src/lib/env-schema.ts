@@ -406,7 +406,7 @@ export const envSchema = z
     // IDE Extension & Plugin Publishing
     OVSX_PAT: z.string().optional(),
     PRIVATE_KEY_PASSWORD: z.string().optional(),
-    JETBRAINS_PAT: z.string().optional(),
+    JETBRAINS_MARKETPLACE_TOKEN: z.string().optional(),
 
     // Finding age targets (days). Must be positive integers when set.
     FINDING_AGE_TARGET_CRITICAL: positiveIntStringSchema("FINDING_AGE_TARGET_CRITICAL"),

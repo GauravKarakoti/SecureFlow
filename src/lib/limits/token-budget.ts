@@ -390,7 +390,6 @@ async function recordBudgetAuditLog(
   await db.auditLog.create({
     data: sanitizeAuditLogInput({
       userId,
-      actor: "system",
       action: level === "100_PERCENT" ? "TOKEN_BUDGET_EXHAUSTED" : "TOKEN_BUDGET_WARNING",
       resource: `installation:${status.installationId}`,
       decision:
@@ -400,6 +399,7 @@ async function recordBudgetAuditLog(
             : "DEGRADED_DETERMINISTIC_ONLY"
           : "WARNING",
       metadata: {
+        actor: "system",
         installationId: status.installationId,
         budgetScope: status.budgetScope ?? "installation",
         monthKey: status.monthKey,

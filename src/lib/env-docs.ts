@@ -862,7 +862,7 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     example: "",
     description: "Passphrase for the private key used to sign the JetBrains IDE plugin archive.",
   },
-  JETBRAINS_PAT: {
+  JETBRAINS_MARKETPLACE_TOKEN: {
     group: "Operations & Retention",
     required: false,
     secret: true,
