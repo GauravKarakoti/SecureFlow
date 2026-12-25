@@ -28,30 +28,43 @@ describe("Finding Issue Template Builder (#1987)", () => {
     commitSha: "c0ffee1234567890abcdef",
   };
 
-  it("builds pre-filled title and body with file links, policy, and explanation", () => {
-    const template = buildFindingIssueTemplate(baseFinding);
+  it("builds pre-filled title, body, labels with rule, severity, file, remediation, SecureFlow link, and masked snippet", () => {
+    const template = buildFindingIssueTemplate({
+      ...baseFinding,
+      ruleId: "SEC_SECRET_GITHUB_PAT",
+      secureFlowAppUrl: "https://secureflow.example.com",
+    });
 
     expect(template.title).toContain(
       "[Security] CRITICAL: SECRET in src/config/secrets.ts (L42-L45)",
     );
+    expect(template.rule).toBe("SEC_SECRET_GITHUB_PAT");
+    expect(template.findingUrl).toBe(
+      "https://secureflow.example.com/dashboard/findings/finding-123",
+    );
+    expect(template.labels).toEqual(["security", "secureflow", "severity:critical"]);
     expect(template.body).toContain("## Security Finding Details");
+    expect(template.body).toContain("- **Rule:** `SEC_SECRET_GITHUB_PAT`");
     expect(template.body).toContain("- **Severity:** CRITICAL");
     expect(template.body).toContain("- **Policy Decision:** BLOCKED");
     expect(template.body).toContain(
       "https://github.com/acme/corp/blob/c0ffee1234567890abcdef/src/config/secrets.ts#L42-L45",
     );
     expect(template.body).toContain("https://github.com/acme/corp/pull/101");
+    expect(template.body).toContain(
+      "[View in SecureFlow](https://secureflow.example.com/dashboard/findings/finding-123)",
+    );
+    expect(template.body).toContain("### Snippet (Masked)");
   });
 
-  it("redacts secret values from title, explanation, and remediation advice", () => {
+  it("redacts secret values from title, snippet, explanation, and remediation advice", () => {
     const template = buildFindingIssueTemplate(baseFinding);
 
-    // Secrets in explanation and remediation must be replaced with the redaction placeholder
+    // Unmasked secrets in snippet, explanation, and remediation must never appear
+    expect(template.title).not.toContain("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456");
     expect(template.body).not.toContain("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456");
+    expect(template.body).toContain("### Snippet (Masked)");
     expect(template.body).toContain(REDACTION_PLACEHOLDER);
-
-    // The raw code snippet must NOT be included in the issue body
-    expect(template.body).not.toContain("const apiKey =");
   });
 });
 
@@ -78,6 +91,7 @@ describe("GitHub Issue Creator (#1987)", () => {
         repo: "corp",
         title: "Test Issue",
         body: "Test Body with secret ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456",
+        labels: ["security", "secureflow", "severity:critical"],
       },
       { octokitClient: mockOctokit },
     );
@@ -88,10 +102,35 @@ describe("GitHub Issue Creator (#1987)", () => {
     });
     expect(mockCreate).toHaveBeenCalledTimes(1);
 
-    // Ensure the dispatched body has secrets redacted
+    // Ensure the dispatched body has secrets redacted and labels attached
     const calledArgs = mockCreate.mock.calls[0][0];
     expect(calledArgs.body).not.toContain("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456");
     expect(calledArgs.body).toContain(REDACTION_PLACEHOLDER);
+    expect(calledArgs.labels).toEqual(["security", "secureflow", "severity:critical"]);
+  });
+
+  it("wraps unexpected GitHub API failures in a clear error (#3205)", async () => {
+    const mockOctokit: OctokitIssuesClient = {
+      rest: {
+        issues: {
+          create: vi
+            .fn()
+            .mockRejectedValue(Object.assign(new Error("Bad Gateway"), { status: 502 })),
+        },
+      },
+    };
+
+    await expect(
+      createGitHubIssue(
+        {
+          owner: "acme",
+          repo: "corp",
+          title: "Test Issue",
+          body: "Test Body",
+        },
+        { octokitClient: mockOctokit },
+      ),
+    ).rejects.toThrow("Failed to create GitHub issue: Bad Gateway");
   });
 
   it("handles missing issues: write permission with a clear, descriptive error", async () => {

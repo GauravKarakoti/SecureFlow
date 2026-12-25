@@ -71,15 +71,18 @@ describe("Finding Issues Server Actions (#1987)", () => {
   });
 
   describe("getFindingIssuePrefill", () => {
-    it("returns prefilled title and body with secrets redacted", async () => {
+    it("returns prefilled title, labels, SecureFlow link, and masked snippet with secrets redacted", async () => {
       const res = await getFindingIssuePrefill("f-123");
       expect(res.ok).toBe(true);
       expect(res.alreadyCreated).toBe(false);
       expect(res.prefill?.title).toContain("[Security] HIGH: SECRET in src/server.ts");
+      expect(res.prefill?.labels).toEqual(["security", "secureflow", "severity:high"]);
       expect(res.prefill?.body).toContain("## Security Finding Details");
+      expect(res.prefill?.body).toContain("- **Rule:**");
+      expect(res.prefill?.body).toContain("/dashboard/findings/f-123");
+      expect(res.prefill?.body).toContain("### Snippet (Masked)");
       expect(res.prefill?.body).not.toContain("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456");
       expect(res.prefill?.body).toContain(REDACTION_PLACEHOLDER);
-      expect(res.prefill?.body).not.toContain("const token =");
     });
 
     it("indicates if an issue was already created", async () => {
@@ -104,6 +107,8 @@ describe("Finding Issues Server Actions (#1987)", () => {
 
       const res = await createIssueForFinding("f-123");
       expect(res.ok).toBe(false);
+      expect(res.alreadyCreated).toBe(true);
+      expect(res.issueUrl).toBe("https://github.com/org/repo/issues/99");
       expect(res.error).toContain("An issue has already been created for this finding");
       expect(mockFindingUpdate).not.toHaveBeenCalled();
       expect(mockAuditLogCreate).not.toHaveBeenCalled();
@@ -168,10 +173,11 @@ describe("Finding Issues Server Actions (#1987)", () => {
       expect(res.issueUrl).toBe("https://github.com/org/repo/issues/200");
       expect(res.issueNumber).toBe(200);
 
-      // Verify GitHub issues.create received redacted content
+      // Verify GitHub issues.create received redacted content & default labels
       const [callArgs] = mockCreate.mock.calls;
       expect(callArgs[0].owner).toBe("org");
       expect(callArgs[0].repo).toBe("repo");
+      expect(callArgs[0].labels).toEqual(["security", "secureflow", "severity:high"]);
       expect(callArgs[0].title).not.toContain("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456");
       expect(callArgs[0].title).toContain(REDACTION_PLACEHOLDER);
       expect(callArgs[0].body).not.toContain("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456");
@@ -220,6 +226,19 @@ describe("Finding Issues Server Actions (#1987)", () => {
         "The SecureFlow GitHub App lacks 'issues: write' permission on org/repo. Please grant 'Issues: Read and write' in the GitHub App settings.",
       );
       // Finding must NOT be updated when creation failed
+      expect(mockFindingUpdate).not.toHaveBeenCalled();
+      expect(mockAuditLogCreate).not.toHaveBeenCalled();
+    });
+
+    it("returns error and skips DB update when GitHub API fails unexpectedly (#3205)", async () => {
+      const mockCreate = vi.fn().mockRejectedValue(new Error("GitHub 500 Internal Server Error"));
+
+      const res = await createIssueForFinding("f-123", undefined, {
+        octokitClient: { rest: { issues: { create: mockCreate } } },
+      });
+
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain("Failed to create GitHub issue");
       expect(mockFindingUpdate).not.toHaveBeenCalled();
       expect(mockAuditLogCreate).not.toHaveBeenCalled();
     });
