@@ -94,6 +94,43 @@ describe("CreateIssueDialog Component (#1987)", () => {
         }),
       );
     });
+
+    // After creation, the button switches to a direct link to the existing issue (no second issue created)
+    const issueLink = screen.getByTestId("finding-issue-link");
+    expect(issueLink).toHaveAttribute("href", "https://github.com/acme/repo/issues/101");
+    expect(screen.queryByTestId("create-issue-button")).not.toBeInTheDocument();
+  });
+
+  it("opens the existing issue instead of creating another if alreadyCreated is returned (#3205)", async () => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      mockGetFindingIssuePrefill.mockResolvedValue({
+        ok: true,
+        alreadyCreated: true,
+        issueUrl: "https://github.com/acme/repo/issues/88",
+      });
+
+      const onCreated = vi.fn();
+      render(<CreateIssueDialog findingId="f-1" onIssueCreated={onCreated} />);
+
+      fireEvent.click(screen.getByTestId("create-issue-button"));
+
+      await waitFor(() => {
+        expect(openSpy).toHaveBeenCalledWith(
+          "https://github.com/acme/repo/issues/88",
+          "_blank",
+          "noopener,noreferrer",
+        );
+        expect(onCreated).toHaveBeenCalledWith("https://github.com/acme/repo/issues/88");
+        expect(screen.getByTestId("finding-issue-link")).toHaveAttribute(
+          "href",
+          "https://github.com/acme/repo/issues/88",
+        );
+      });
+      expect(mockCreateIssueForFinding).not.toHaveBeenCalled();
+    } finally {
+      openSpy.mockRestore();
+    }
   });
 
   it("displays clear error message when GitHub App permission is missing", async () => {
