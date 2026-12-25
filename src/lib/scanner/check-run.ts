@@ -10,12 +10,10 @@ import {
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { maskAnnotationText } from "@/lib/github/check-annotation-batcher";
 import { extractGitHubRetryAfterMs, isGitHubApiRateLimitError } from "@/lib/github/throttling";
+import { getActiveTraceContext } from "@/lib/tracing";
 
 /** Branch protection matches on this exact name. Do not rename. */
-import {
-  chunkCheckRunAnnotations,
-  clampAnnotationLineRange,
-} from "./check-run-batcher";
+import { chunkCheckRunAnnotations, clampAnnotationLineRange } from "./check-run-batcher";
 
 export { chunkCheckRunAnnotations, clampAnnotationLineRange };
 
@@ -62,6 +60,8 @@ export interface CheckRunDetailsTarget {
   pullRequestId?: string | null;
   repositoryId?: string | null;
   baseUrl?: string | null;
+  /** Active OpenTelemetry trace ID surfaced to operators in Check Run details (#3208). */
+  traceId?: string | null;
 }
 
 /**
@@ -141,22 +141,41 @@ export function buildCheckRunDetailsUrl(target?: CheckRunDetailsTarget | null): 
 
 const CHECK_RUN_DETAILS_FOOTER_LABEL = "View full scan details in SecureFlow Dashboard";
 
+function sanitizeCheckTraceId(traceId?: string | null): string | undefined {
+  const candidate = (
+    traceId !== undefined ? (traceId ?? "") : (getActiveTraceContext().traceId ?? "")
+  ).trim();
+  if (!candidate) return undefined;
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(candidate)) return undefined;
+  if (/^0+$/.test(candidate)) return undefined;
+  return candidate;
+}
+
 /**
- * Appends a markdown footer linking to the dashboard scan details page while respecting
- * `MAX_CHECK_RUN_SUMMARY_CHARS` (#2720). Returns summary unchanged when `detailsUrl` is absent.
+ * Appends a markdown footer linking to the dashboard scan details page and surfacing
+ * the active OpenTelemetry `traceId` for operators while respecting
+ * `MAX_CHECK_RUN_SUMMARY_CHARS` (#2720, #3208). Returns summary unchanged when both
+ * `detailsUrl` and `traceId` are absent.
  */
 export function appendCheckRunDetailsFooter(
   summary: string,
   detailsUrl?: string,
   maxChars: number = MAX_CHECK_RUN_SUMMARY_CHARS,
+  traceId?: string | null,
 ): string {
-  if (!detailsUrl) {
+  const safeTraceId = sanitizeCheckTraceId(traceId);
+  const parts: string[] = [];
+  if (detailsUrl && !summary.includes(detailsUrl)) {
+    parts.push(`🔗 [${CHECK_RUN_DETAILS_FOOTER_LABEL}](${detailsUrl})`);
+  }
+  if (safeTraceId && !summary.includes(safeTraceId)) {
+    parts.push(`🔍 Trace ID: \`${safeTraceId}\``);
+  }
+  if (parts.length === 0) {
     return truncateCheckText(summary, maxChars);
   }
-  const footer = `\n\n---\n🔗 [${CHECK_RUN_DETAILS_FOOTER_LABEL}](${detailsUrl})`;
-  if (summary.includes(detailsUrl)) {
-    return truncateCheckText(summary, maxChars);
-  }
+
+  const footer = `\n\n---\n${parts.join(" · ")}`;
   if (footer.length >= maxChars) {
     return truncateCheckText(summary, maxChars);
   }
@@ -608,7 +627,12 @@ export function buildScanCheckRunOutput(
   return {
     conclusion,
     title: truncateCheckText(rawTitle, MAX_CHECK_RUN_TITLE_CHARS, "…"),
-    summary: appendCheckRunDetailsFooter(summary, detailsUrl, MAX_CHECK_RUN_SUMMARY_CHARS),
+    summary: appendCheckRunDetailsFooter(
+      summary,
+      detailsUrl,
+      MAX_CHECK_RUN_SUMMARY_CHARS,
+      p.traceId,
+    ),
     ...(detailsUrl ? { detailsUrl } : {}),
     annotationBatches,
     unannotatedCount,
@@ -633,6 +657,7 @@ export function buildErrorCheckRunOutput(
       `SecureFlow could not finish scanning this PR, so it cannot be treated as safe to merge.\n\nReason: ${safeReason}`,
       detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
+      target?.traceId,
     ),
     ...(detailsUrl ? { detailsUrl } : {}),
   };
@@ -662,6 +687,7 @@ export function buildCancelledCheckRunOutput(
       `SecureFlow could not complete the scan because the worker container was stopped.\n\n${reason}`,
       detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
+      options?.traceId,
     ),
     ...(detailsUrl ? { detailsUrl } : {}),
   };
@@ -684,6 +710,7 @@ export function buildSkippedCheckRunOutput(
       maskFindingText(reason),
       detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
+      target?.traceId,
     ),
     ...(detailsUrl ? { detailsUrl } : {}),
   };
@@ -709,6 +736,7 @@ export function buildQueuedCheckRunOutput(
       ),
       detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
+      target?.traceId,
     ),
     ...(detailsUrl ? { detailsUrl } : {}),
   };
@@ -754,6 +782,7 @@ export function buildInProgressCheckRunOutput(
       maskFindingText(options?.summary ?? defaultSummary),
       detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
+      options?.traceId,
     ),
     ...(detailsUrl ? { detailsUrl } : {}),
   };
@@ -779,6 +808,7 @@ export function buildTimeoutCheckRunOutput(
       `SecureFlow timed out before completing the scan, so this PR cannot be treated as safe to merge.\n\nReason: ${safeReason}`,
       detailsUrl,
       MAX_CHECK_RUN_SUMMARY_CHARS,
+      target?.traceId,
     ),
     ...(detailsUrl ? { detailsUrl } : {}),
   };
@@ -1093,6 +1123,7 @@ export async function postInProgressCheckRun(
     pullRequestId: p.pullRequestId,
     repositoryId: p.repositoryId,
     baseUrl: p.baseUrl,
+    traceId: p.traceId,
   });
   const output = { title: built.title, summary: built.summary };
   let result: unknown;

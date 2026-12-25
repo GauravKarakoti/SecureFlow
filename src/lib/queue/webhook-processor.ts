@@ -1,5 +1,12 @@
 import { type Job, DelayedError } from "bullmq";
-import { withSpan, extractTraceContext, type Context } from "@/lib/tracing";
+import {
+  withSpan,
+  extractTraceContext,
+  extractTraceIdFromContext,
+  getActiveTraceContext,
+  runWithTraceContext,
+  type Context,
+} from "@/lib/tracing";
 import { attachScanCacheMetadata } from "@/lib/scans/cache-status";
 import {
   SCAN_CHECK_NAME,
@@ -718,6 +725,7 @@ export async function runPullRequestScan({
   superseded?: boolean;
 }> {
   const scanStartedAt = new Date();
+  const traceId = extractTraceIdFromContext(parentContext) ?? getActiveTraceContext().traceId;
   let dbRepoId: string | undefined;
   let dbPrId: string | undefined;
   const expectedHeadSha =
@@ -874,6 +882,7 @@ export async function runPullRequestScan({
           conclusion: "neutral",
           repositoryId: dbRepoId,
           pullRequestId: dbPrId,
+          ...(traceId ? { traceId } : {}),
         });
       } catch (err: any) {
         log.error("[Worker] Failed to post cancelled check run during shutdown:", {
@@ -898,6 +907,7 @@ export async function runPullRequestScan({
           reason,
           repositoryId: dbRepoId,
           pullRequestId: dbPrId,
+          ...(traceId ? { traceId } : {}),
         });
       } catch (err: any) {
         log.error("[Worker] Failed to post failed check run during shutdown timeout:", {
@@ -1142,6 +1152,7 @@ export async function runPullRequestScan({
           checkRunId: inFlightScan.checkRunId,
           repositoryId: dbRepoId,
           pullRequestId: dbPrId,
+          ...(traceId ? { traceId } : {}),
         });
       } catch (checkErr) {
         log.warn(`[Worker] Failed to post skipped check run:`, checkErr);
@@ -1271,6 +1282,7 @@ export async function runPullRequestScan({
               checkRunId: inFlightScan.checkRunId,
               repositoryId: dbRepoId,
               pullRequestId: dbPrId,
+              ...(traceId ? { traceId } : {}),
             });
           } catch (checkErr) {
             log.warn(`[Worker] Failed to post paused check run:`, checkErr);
@@ -1389,7 +1401,7 @@ export async function runPullRequestScan({
       );
     }
 
-   const fileChanges = pullRequestFilesResult.files
+    const fileChanges = pullRequestFilesResult.files
       .filter((file: any) => file.patch && file.status !== "removed")
       .map((file: any) => ({
         filename: file.filename,
@@ -1477,6 +1489,7 @@ export async function runPullRequestScan({
             checkRunId: activeCheckRunId,
             repositoryId: dbRepoId,
             pullRequestId: dbPrId,
+            ...(traceId ? { traceId } : {}),
           });
           const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;
           if (returnedRunId && typeof returnedRunId === "number") {
@@ -1495,13 +1508,23 @@ export async function runPullRequestScan({
 
       assertExecution();
 
-      await upsertSecureFlowComment(octokit, {
-        owner: repository.owner.login,
-        repo: repository.name,
-        issueNumber: pullRequest.number,
-        body: emptyBody,
-        ...(commentOnClean ? {} : { onlyIfExists: true }),
-      });
+      await withSpan(
+        "github.comment.write",
+        async (commentSpan) => {
+          commentSpan.setAttribute("secureflow.correlation_id", correlationId);
+          commentSpan.setAttribute("secureflow.repository_id", repository.full_name);
+          commentSpan.setAttribute("secureflow.pr_number", pullRequest.number);
+          commentSpan.setAttribute("secureflow.comment_kind", "zero_scan");
+          await upsertSecureFlowComment(octokit, {
+            owner: repository.owner.login,
+            repo: repository.name,
+            issueNumber: pullRequest.number,
+            body: emptyBody,
+            ...(commentOnClean ? {} : { onlyIfExists: true }),
+          });
+        },
+        { parentContext },
+      );
 
       if (userId) {
         assertExecution();
@@ -1699,11 +1722,7 @@ export async function runPullRequestScan({
             { parentContext },
           );
     const scanExecuteMs = Math.max(0, Date.now() - scanExecuteStartedAt);
-    const findings = [
-      ...scanResult.findings,
-      ...commitEmailFindings,
-      ...prMetadataFindings,
-    ];
+    const findings = [...scanResult.findings, ...commitEmailFindings, ...prMetadataFindings];
 
     // Attach a stable content fingerprint to every finding so triage decisions
     // can be keyed off it and survive the latest-wins re-scan. When the repo
@@ -1994,6 +2013,7 @@ export async function runPullRequestScan({
           conclusion: isPartialScan ? "neutral" : undefined,
           repositoryId: dbRepoId,
           pullRequestId: dbPrId,
+          ...(traceId ? { traceId } : {}),
         });
         const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;
         if (returnedRunId && typeof returnedRunId === "number") {
@@ -2019,13 +2039,23 @@ export async function runPullRequestScan({
     // built here, and a throw from it would fail a scan job whose check run
     // has already been posted — turning a delivered result into a retry.
     try {
-      const sarifOutcome = await uploadSarifAnalysis(octokit as unknown as CodeScanningClient, {
-        owner: repository.owner.login,
-        repo: repository.name,
-        commitSha: pullRequest.head?.sha,
-        ref: pullRequestRef(pullRequest.number),
-        document: buildSarifDocument(enrichedFindings),
-      });
+      const sarifOutcome = await withSpan(
+        "github.sarif.upload",
+        async (sarifSpan) => {
+          sarifSpan.setAttribute("secureflow.correlation_id", correlationId);
+          sarifSpan.setAttribute("secureflow.repository_id", repository.full_name);
+          sarifSpan.setAttribute("secureflow.pr_number", pullRequest.number);
+          sarifSpan.setAttribute("secureflow.findings_count", enrichedFindings.length);
+          return await uploadSarifAnalysis(octokit as unknown as CodeScanningClient, {
+            owner: repository.owner.login,
+            repo: repository.name,
+            commitSha: pullRequest.head?.sha,
+            ref: pullRequestRef(pullRequest.number),
+            document: buildSarifDocument(enrichedFindings),
+          });
+        },
+        { parentContext },
+      );
 
       const target = `${sanitize(repository.full_name)}#${sanitize(String(pullRequest.number))}`;
 
@@ -2152,14 +2182,24 @@ export async function runPullRequestScan({
       if (inlineComments.length > 0 && prCommentFormat !== "compact") {
         try {
           await assertLatestHead();
-          const reviewResult = await postSuggestedChangesReview(octokit, {
-            owner: repository.owner.login,
-            repo: repository.name,
-            pullNumber: pullRequest.number,
-            commitId: pullRequest.head?.sha,
-            body: renderScanReportSummary(summaryInput(summaryFindings, false)),
-            comments: inlineComments,
-          });
+          const reviewResult = await withSpan(
+            "github.review.write",
+            async (reviewSpan) => {
+              reviewSpan.setAttribute("secureflow.correlation_id", correlationId);
+              reviewSpan.setAttribute("secureflow.repository_id", repository.full_name);
+              reviewSpan.setAttribute("secureflow.pr_number", pullRequest.number);
+              reviewSpan.setAttribute("secureflow.inline_comments_count", inlineComments.length);
+              return await postSuggestedChangesReview(octokit, {
+                owner: repository.owner.login,
+                repo: repository.name,
+                pullNumber: pullRequest.number,
+                commitId: pullRequest.head?.sha,
+                body: renderScanReportSummary(summaryInput(summaryFindings, false)),
+                comments: inlineComments,
+              });
+            },
+            { parentContext },
+          );
           inlinePosted = reviewResult.success;
         } catch (err: any) {
           assertExecution();
@@ -2187,15 +2227,26 @@ export async function runPullRequestScan({
         inlinePosted ? inlineComments.map((comment) => comment.path) : [],
       );
 
-      await upsertSecureFlowComment(octokit, {
-        owner: repository.owner.login,
-        repo: repository.name,
-        issueNumber: pullRequest.number,
-        commentId: pendingComment?.data.id,
-        body: yamlConfigErrorNotice
-          ? `${renderedReportBody}\n\n${yamlConfigErrorNotice}`
-          : renderedReportBody,
-      });
+      await withSpan(
+        "github.comment.write",
+        async (commentSpan) => {
+          commentSpan.setAttribute("secureflow.correlation_id", correlationId);
+          commentSpan.setAttribute("secureflow.repository_id", repository.full_name);
+          commentSpan.setAttribute("secureflow.pr_number", pullRequest.number);
+          commentSpan.setAttribute("secureflow.comment_kind", "findings_report");
+          commentSpan.setAttribute("secureflow.findings_count", enrichedFindings.length);
+          await upsertSecureFlowComment(octokit, {
+            owner: repository.owner.login,
+            repo: repository.name,
+            issueNumber: pullRequest.number,
+            commentId: pendingComment?.data.id,
+            body: yamlConfigErrorNotice
+              ? `${renderedReportBody}\n\n${yamlConfigErrorNotice}`
+              : renderedReportBody,
+          });
+        },
+        { parentContext },
+      );
 
       if (userId) {
         assertExecution();
@@ -2280,14 +2331,24 @@ export async function runPullRequestScan({
 
       await assertLatestHead();
 
-      await upsertSecureFlowComment(octokit, {
-        owner: repository.owner.login,
-        repo: repository.name,
-        issueNumber: pullRequest.number,
-        commentId: pendingComment?.data.id,
-        body: emptyBody,
-        ...(commentOnClean ? {} : { onlyIfExists: true }),
-      });
+      await withSpan(
+        "github.comment.write",
+        async (commentSpan) => {
+          commentSpan.setAttribute("secureflow.correlation_id", correlationId);
+          commentSpan.setAttribute("secureflow.repository_id", repository.full_name);
+          commentSpan.setAttribute("secureflow.pr_number", pullRequest.number);
+          commentSpan.setAttribute("secureflow.comment_kind", "zero_analyzed_files");
+          await upsertSecureFlowComment(octokit, {
+            owner: repository.owner.login,
+            repo: repository.name,
+            issueNumber: pullRequest.number,
+            commentId: pendingComment?.data.id,
+            body: emptyBody,
+            ...(commentOnClean ? {} : { onlyIfExists: true }),
+          });
+        },
+        { parentContext },
+      );
     } else {
       const cleanPresetsNotice =
         scanResult.activePresets && scanResult.activePresets.length > 0
@@ -2331,14 +2392,24 @@ export async function runPullRequestScan({
 
       await assertLatestHead();
 
-      await upsertSecureFlowComment(octokit, {
-        owner: repository.owner.login,
-        repo: repository.name,
-        issueNumber: pullRequest.number,
-        commentId: pendingComment?.data.id,
-        body: cleanBody,
-        ...(commentOnClean ? {} : { onlyIfExists: true }),
-      });
+      await withSpan(
+        "github.comment.write",
+        async (commentSpan) => {
+          commentSpan.setAttribute("secureflow.correlation_id", correlationId);
+          commentSpan.setAttribute("secureflow.repository_id", repository.full_name);
+          commentSpan.setAttribute("secureflow.pr_number", pullRequest.number);
+          commentSpan.setAttribute("secureflow.comment_kind", "clean_report");
+          await upsertSecureFlowComment(octokit, {
+            owner: repository.owner.login,
+            repo: repository.name,
+            issueNumber: pullRequest.number,
+            commentId: pendingComment?.data.id,
+            body: cleanBody,
+            ...(commentOnClean ? {} : { onlyIfExists: true }),
+          });
+        },
+        { parentContext },
+      );
     }
 
     const statusLabelsConfig = resolveStatusLabelsConfig(gateConfig, {
@@ -2366,29 +2437,47 @@ export async function runPullRequestScan({
       await assertLatestHead();
 
       if (shouldSyncStatusLabels) {
-        await syncPullRequestStatusLabels({
-          client: octokit as any,
-          owner: repository.owner.login,
-          repo: repository.name,
-          prNumber: pullRequest.number,
-          decision,
-          findingsCount: activeFindings.length,
-          isPartial: isPartialScan,
-          config: statusLabelsConfig,
-        });
+        await withSpan(
+          "github.labels.sync",
+          async (labelSpan) => {
+            labelSpan.setAttribute("secureflow.correlation_id", correlationId);
+            labelSpan.setAttribute("secureflow.repository_id", repository.full_name);
+            labelSpan.setAttribute("secureflow.pr_number", pullRequest.number);
+            await syncPullRequestStatusLabels({
+              client: octokit as any,
+              owner: repository.owner.login,
+              repo: repository.name,
+              prNumber: pullRequest.number,
+              decision,
+              findingsCount: activeFindings.length,
+              isPartial: isPartialScan,
+              config: statusLabelsConfig,
+            });
+          },
+          { parentContext },
+        );
       }
 
       if (shouldSyncPrReview && reviewEval) {
-        await syncPullRequestReview({
-          client: octokit as any,
-          owner: repository.owner.login,
-          repo: repository.name,
-          prNumber: pullRequest.number,
-          isBlocked: reviewEval.shouldBlockReview,
-          findingsCount: reviewEval.matchingFindingsCount,
-          config: prReviewConfig,
-          headSha: pullRequest.head?.sha,
-        });
+        await withSpan(
+          "github.review.sync",
+          async (reviewSpan) => {
+            reviewSpan.setAttribute("secureflow.correlation_id", correlationId);
+            reviewSpan.setAttribute("secureflow.repository_id", repository.full_name);
+            reviewSpan.setAttribute("secureflow.pr_number", pullRequest.number);
+            await syncPullRequestReview({
+              client: octokit as any,
+              owner: repository.owner.login,
+              repo: repository.name,
+              prNumber: pullRequest.number,
+              isBlocked: reviewEval.shouldBlockReview,
+              findingsCount: reviewEval.matchingFindingsCount,
+              config: prReviewConfig,
+              headSha: pullRequest.head?.sha,
+            });
+          },
+          { parentContext },
+        );
       }
     }
 
@@ -2579,6 +2668,7 @@ export async function runPullRequestScan({
               unscannedFiles: unscannedFilesList,
               conclusion: isPartialScan ? "neutral" : undefined,
               detailsUrl: scanDetailsUrl,
+              ...(traceId ? { traceId } : {}),
             });
             await octokit.rest.checks.update({
               owner: repository.owner.login,
@@ -3013,14 +3103,20 @@ export async function runPullRequestScan({
 export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void> {
   const { payload: rawPayload, event, deliveryId, scanJobId } = job.data;
   const correlationId = job.data.correlationId || deliveryId || crypto.randomUUID();
-  const log = logger.child({ correlationId, deliveryId: deliveryId ?? undefined, jobId: job.id });
 
   // Extract OpenTelemetry trace context from the queue job payload
   const parentContext = extractTraceContext(job.data.traceContext);
+  const activeTraceId = extractTraceIdFromContext(parentContext);
+  const log = logger.child({
+    correlationId,
+    ...(activeTraceId ? { traceId: activeTraceId } : {}),
+    deliveryId: deliveryId ?? undefined,
+    jobId: job.id,
+  });
 
   // Record queue wait span if the job was queued
   if (job.timestamp) {
-    const persistedScanRecord = await withSpan(
+    await withSpan(
       "queue.wait",
       async (span) => {
         span.setAttribute("secureflow.correlation_id", correlationId);
@@ -3032,1016 +3128,604 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
     );
   }
 
-  // Event Filtering
-  if (
-    ![
-      "pull_request",
-      "push",
-      "merge_group",
-      "installation",
-      "installation_repositories",
-      "branch_protection_rule",
-      "check_run",
-      "check_suite",
-      "baseline_scan",
-      SCM_PULL_REQUEST_EVENT,
-    ].includes(event || "")
-  ) {
-    log.info(`Event not tracked: ${sanitize(event)}`);
-    return;
-  }
-
-  // 2. Validate Payload
-  const parsed = payloadSchema.safeParse(rawPayload);
-  if (!parsed.success) {
-    throw new Error(
-      `Invalid payload structure: ${truncateForError(JSON.stringify(parsed.error.format()))}`,
-    );
-  }
-  const payload = parsed.data;
-
-  // 3. Check Idempotency FIRST (Do not block in-flight claims with processedAt === null; only completed deliveries skip)
-  if (deliveryId) {
-    const existingEvent = await prisma.webhookEvent.findUnique({
-      where: { deliveryId },
-    });
-
-    if (existingEvent && (existingEvent as { processedAt?: Date | null }).processedAt !== null) {
-      log.info(`[Worker] Webhook ${sanitize(deliveryId)} already processed. Skipping.`);
-      return;
-    }
-  }
-
-  let claimToken: string | undefined;
-  let claimAttempts = 0;
-  let leaseHeartbeatTimer: ReturnType<typeof setInterval> | undefined;
-
-  if (scanJobId && typeof (prisma as any)?.scanJob?.updateMany === "function") {
-    const claimResult = await claimWebhookScanJob(scanJobId, {
-      db: prisma as any,
-      allowRerunOfDone: event === "check_run" || event === "check_suite",
-    });
-
-    if (!claimResult.claimed) {
-      if (claimResult.reason === "retry_deferred") {
-        const retryAtMs = claimResult.scanJob?.nextRetryAt
-          ? new Date(claimResult.scanJob.nextRetryAt).getTime()
-          : Date.now() + 5_000;
-        if (typeof job.moveToDelayed === "function") {
-          await job.moveToDelayed(retryAtMs, job.token);
-        }
-        throw new DelayedError();
-      }
-      log.info(`[Worker] Skipping webhook ScanJob ${sanitize(scanJobId)}: ${claimResult.reason}`);
+  return runWithTraceContext(parentContext, async () => {
+    // Event Filtering
+    if (
+      ![
+        "pull_request",
+        "push",
+        "merge_group",
+        "installation",
+        "installation_repositories",
+        "branch_protection_rule",
+        "check_run",
+        "check_suite",
+        "baseline_scan",
+        SCM_PULL_REQUEST_EVENT,
+      ].includes(event || "")
+    ) {
+      log.info(`Event not tracked: ${sanitize(event)}`);
       return;
     }
 
-    claimToken = claimResult.processingToken;
-    claimAttempts = claimResult.scanJob.attempts;
-    const leaseTimeoutMs = resolveLeaseTimeoutMs(DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS);
-    const renewEveryMs = Math.max(10_000, Math.floor(leaseTimeoutMs / 3));
-    leaseHeartbeatTimer = setInterval(() => {
-      void renewWebhookScanJobLease(scanJobId, claimToken!, {
-        db: prisma as any,
-        leaseTimeoutMs,
-      }).catch(() => {});
-    }, renewEveryMs);
-    leaseHeartbeatTimer.unref?.();
-  }
+    // 2. Validate Payload
+    const parsed = payloadSchema.safeParse(rawPayload);
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid payload structure: ${truncateForError(JSON.stringify(parsed.error.format()))}`,
+      );
+    }
+    const payload = parsed.data;
 
-  let executionFailed = false;
-  let resolvedDbRepoId: string | undefined;
-  let resolvedDbPrId: string | undefined;
-  let resolvedVulnerabilitiesFound: number | undefined;
-
-  async function markWebhookEventProcessed(dbRepoId?: string, dbPrId?: string): Promise<void> {
-    if (!deliveryId) return;
-    const processedAt = new Date();
-    if (typeof (prisma.webhookEvent as any).upsert === "function") {
-      await (prisma.webhookEvent as any).upsert({
+    // 3. Check Idempotency FIRST (Do not block in-flight claims with processedAt === null; only completed deliveries skip)
+    if (deliveryId) {
+      const existingEvent = await prisma.webhookEvent.findUnique({
         where: { deliveryId },
-        create: {
-          deliveryId,
-          repositoryId: dbRepoId,
-          pullRequestId: dbPrId,
-          processedAt,
-        },
-        update: {
-          repositoryId: dbRepoId,
-          pullRequestId: dbPrId,
-          processedAt,
-        },
       });
-    } else {
-      await prisma.webhookEvent.create({
-        data: {
-          deliveryId,
-          repositoryId: dbRepoId,
-          pullRequestId: dbPrId,
-          processedAt,
-        },
-      });
-    }
-    log.info(`[Worker] Successfully processed and cached webhook ${deliveryId}`);
-  }
 
-  try {
-    if (event === SCM_PULL_REQUEST_EVENT) {
-      const scmResult = await executeScmWebhookJob({
-        payload: payload as Record<string, unknown>,
-        deliveryId: deliveryId ?? undefined,
-        correlationId,
-        log,
+      if (existingEvent && (existingEvent as { processedAt?: Date | null }).processedAt !== null) {
+        log.info(`[Worker] Webhook ${sanitize(deliveryId)} already processed. Skipping.`);
+        return;
+      }
+    }
+
+    let claimToken: string | undefined;
+    let claimAttempts = 0;
+    let leaseHeartbeatTimer: ReturnType<typeof setInterval> | undefined;
+
+    if (scanJobId && typeof (prisma as any)?.scanJob?.updateMany === "function") {
+      const claimResult = await claimWebhookScanJob(scanJobId, {
         db: prisma as any,
-        redisClient: redis as any,
-        scanPullRequest: (...args) => scanner.scanPullRequest(...args),
-      });
-      resolvedDbRepoId = scmResult.dbRepoId;
-      resolvedVulnerabilitiesFound = scmResult.vulnerabilitiesFound;
-      await markWebhookEventProcessed(scmResult.dbRepoId, undefined);
-      return;
-    }
-
-    // Destructure validated payload properties for processing
-    const { action, pull_request, repository, installation } = payload as any;
-
-    // Resolved once here so every installation-flavoured branch reads the same
-    // field, including the 'removed' action the old code never handled.
-    const repoSelection = selectRepositoryList(event, action, payload as any);
-
-    if (!installation || !installation.id) {
-      throw new Error("No GitHub App installation ID found");
-    }
-
-    // Extract metadata for the idempotency lock
-    let dbRepoId: string | undefined;
-    let dbPrId: string | undefined;
-
-    if (repository?.id) {
-      const dbRepo = await prisma.repository.findUnique({
-        where: { githubId: BigInt(repository.id) },
-      });
-      if (dbRepo) dbRepoId = dbRepo.id;
-    }
-
-    if (pull_request?.id) {
-      const dbPr = await prisma.pullRequest.findUnique({
-        where: { githubId: BigInt(pull_request.id) },
-      });
-      if (dbPr) dbPrId = dbPr.id;
-    }
-
-    // === EXECUTION PHASE ===
-    if (event === "installation" && action === "created") {
-      const senderId = payload.sender?.id?.toString();
-      const account = await prisma.account.findFirst({
-        where: { provider: "github", providerAccountId: senderId },
+        allowRerunOfDone: event === "check_run" || event === "check_suite",
       });
 
-      if (!account) {
-        log.info(
-          `Webhook received installation for unknown user ${sanitize(senderId)}. Awaiting Setup URL redirect linking.`,
-        );
-        return; // Safe to return early here; user hasn't set up yet so we shouldn't lock the webhook.
+      if (!claimResult.claimed) {
+        if (claimResult.reason === "retry_deferred") {
+          const retryAtMs = claimResult.scanJob?.nextRetryAt
+            ? new Date(claimResult.scanJob.nextRetryAt).getTime()
+            : Date.now() + 5_000;
+          if (typeof job.moveToDelayed === "function") {
+            await job.moveToDelayed(retryAtMs, job.token);
+          }
+          throw new DelayedError();
+        }
+        log.info(`[Worker] Skipping webhook ScanJob ${sanitize(scanJobId)}: ${claimResult.reason}`);
+        return;
       }
 
-      // GitHub omits `repositories` from some selected-repository install flows.
-      // The old code called .map() on it unconditionally and threw a TypeError,
-      // burning three retries before landing a valid delivery in the DLQ.
-      if (repoSelection.repositories.length === 0) {
-        log.info("[Worker] Installation delivery carried no repositories; nothing to link.");
+      claimToken = claimResult.processingToken;
+      claimAttempts = claimResult.scanJob.attempts;
+      const leaseTimeoutMs = resolveLeaseTimeoutMs(DEFAULT_SCAN_JOB_LEASE_TIMEOUT_MS);
+      const renewEveryMs = Math.max(10_000, Math.floor(leaseTimeoutMs / 3));
+      leaseHeartbeatTimer = setInterval(() => {
+        void renewWebhookScanJobLease(scanJobId, claimToken!, {
+          db: prisma as any,
+          leaseTimeoutMs,
+        }).catch(() => {});
+      }, renewEveryMs);
+      leaseHeartbeatTimer.unref?.();
+    }
+
+    let executionFailed = false;
+    let resolvedDbRepoId: string | undefined;
+    let resolvedDbPrId: string | undefined;
+    let resolvedVulnerabilitiesFound: number | undefined;
+
+    async function markWebhookEventProcessed(dbRepoId?: string, dbPrId?: string): Promise<void> {
+      if (!deliveryId) return;
+      const processedAt = new Date();
+      if (typeof (prisma.webhookEvent as any).upsert === "function") {
+        await (prisma.webhookEvent as any).upsert({
+          where: { deliveryId },
+          create: {
+            deliveryId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
+            processedAt,
+          },
+          update: {
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
+            processedAt,
+          },
+        });
       } else {
-        await prisma.$transaction([
-          ...repoSelection.repositories.map((repo) =>
-            prisma.repository.upsert({
-              where: { githubId: BigInt(repo.id) },
-              update: { isActive: true, ...repositoryIdentity(repo) },
-              create: {
-                githubId: BigInt(repo.id),
-                ...repositoryIdentity(repo),
-                userId: account.userId,
-              },
-            }),
-          ),
-          prisma.auditLog.create({
-            data: sanitizeAuditLogInput({
-              userId: account.userId,
-              action: "Repository Added",
-              resource: repoSelection.repositories.map((r) => r.full_name).join(", "),
-              metadata: {
-                correlationId,
-                deliveryId,
-                count: repoSelection.repositories.length,
-                event: "installation",
-              },
-            }),
-          }),
-        ]);
-        log.info(
-          `Successfully installed app and populated ${repoSelection.repositories.length} repositories.`,
-        );
-        await queueBaselineScansForRepositories({
-          repositories: repoSelection.repositories as InstallRepositoryRef[],
-          installationId: installation.id,
-          correlationId,
-          deliveryId,
-          log,
+        await prisma.webhookEvent.create({
+          data: {
+            deliveryId,
+            repositoryId: dbRepoId,
+            pullRequestId: dbPrId,
+            processedAt,
+          },
         });
       }
-    } else if (
-      (event === "installation_repositories" && (action === "added" || action === "removed")) ||
-      (event === "installation" &&
-        (action === "deleted" || action === "suspend" || action === "unsuspend"))
-    ) {
-      const senderId = payload.sender?.id?.toString();
-      const account = await prisma.account.findFirst({
-        where: { provider: "github", providerAccountId: senderId },
-      });
+      log.info(`[Worker] Successfully processed and cached webhook ${deliveryId}`);
+    }
 
-      if (!account) {
-        log.info(
-          `[Worker] installation_repositories for unknown user ${sanitize(senderId)}; skipping.`,
-        );
-      } else if (repoSelection.repositories.length === 0) {
-        log.info(
-          `[Worker] installation_repositories '${sanitize(action)}' carried no repositories; nothing to do.`,
-        );
-      } else if (repoSelection.intent === "remove") {
-        // 'removed' deliveries were previously routed into the 'added' branch's
-        // shape and threw on the missing `repositories_added` field. Repositories
-        // are deactivated rather than deleted so their scan history survives.
-        await prisma.$transaction([
-          prisma.repository.updateMany({
-            where: { githubId: { in: repoSelection.repositories.map((r) => BigInt(r.id)) } },
-            data: { isActive: false },
-          }),
-          prisma.auditLog.create({
-            data: sanitizeAuditLogInput({
-              userId: account.userId,
-              action: "Repository Removed",
-              resource: repoSelection.repositories.map((r) => r.full_name).join(", "),
-              metadata: {
-                correlationId,
-                deliveryId,
-                count: repoSelection.repositories.length,
-                event,
-              },
-            }),
-          }),
-        ]);
-        if (event === "installation_repositories" && action === "added") {
-          await queueBaselineScansForRepositories({
-            repositories: repoSelection.repositories as InstallRepositoryRef[],
-            installationId: installation.id,
-            correlationId,
-            deliveryId,
-            log,
-          });
-        }
-      } else {
-        await prisma.$transaction([
-          ...repoSelection.repositories.map((repo) =>
-            prisma.repository.upsert({
-              where: { githubId: BigInt(repo.id) },
-              update: { isActive: true, ...repositoryIdentity(repo) },
-              create: {
-                githubId: BigInt(repo.id),
-                ...repositoryIdentity(repo),
-                userId: account.userId,
-              },
-            }),
-          ),
-          prisma.auditLog.create({
-            data: sanitizeAuditLogInput({
-              userId: account.userId,
-              action: "Repository Added",
-              resource: repoSelection.repositories.map((r) => r.full_name).join(", "),
-              metadata: {
-                correlationId,
-                deliveryId,
-                count: repoSelection.repositories.length,
-                event,
-              },
-            }),
-          }),
-        ]);
-        if (event === "installation_repositories" && action === "added") {
-          await queueBaselineScansForRepositories({
-            repositories: repoSelection.repositories as InstallRepositoryRef[],
-            installationId: installation.id,
-            correlationId,
-            deliveryId,
-            log,
-          });
-        }
+    try {
+      if (event === SCM_PULL_REQUEST_EVENT) {
+        const scmResult = await executeScmWebhookJob({
+          payload: payload as Record<string, unknown>,
+          deliveryId: deliveryId ?? undefined,
+          correlationId,
+          log,
+          db: prisma as any,
+          redisClient: redis as any,
+          scanPullRequest: (...args) => scanner.scanPullRequest(...args),
+        });
+        resolvedDbRepoId = scmResult.dbRepoId;
+        resolvedVulnerabilitiesFound = scmResult.vulnerabilitiesFound;
+        await markWebhookEventProcessed(scmResult.dbRepoId, undefined);
+        return;
       }
-    } else if (event === "pull_request") {
-      const actionKind = classifyPullRequestAction(action);
 
-      // The facts about the pull request itself, as opposed to the findings. Both
-      // branches below write them, because both branches learn something worth
-      // storing — the metadata branch exists precisely so a merge is not thrown
-      // away just because there is no new code to scan (#702).
-      const prFacts = buildPullRequestFacts(pull_request);
+      // Destructure validated payload properties for processing
+      const { action, pull_request, repository, installation } = payload as any;
 
-      if (actionKind === "ignore") {
-        log.info(`Action not tracked: ${sanitize(action)}`);
-        if (deliveryId) {
-          await recordWebhookDelivery({
-            deliveryId,
-            eventType: event || "pull_request",
-            action: action ?? null,
-            repository: repository?.full_name ?? null,
-            outcome: "ignored",
-            reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
-          });
+      // Resolved once here so every installation-flavoured branch reads the same
+      // field, including the 'removed' action the old code never handled.
+      const repoSelection = selectRepositoryList(event, action, payload as any);
+
+      if (!installation || !installation.id) {
+        throw new Error("No GitHub App installation ID found");
+      }
+
+      // Extract metadata for the idempotency lock
+      let dbRepoId: string | undefined;
+      let dbPrId: string | undefined;
+
+      if (repository?.id) {
+        const dbRepo = await prisma.repository.findUnique({
+          where: { githubId: BigInt(repository.id) },
+        });
+        if (dbRepo) dbRepoId = dbRepo.id;
+      }
+
+      if (pull_request?.id) {
+        const dbPr = await prisma.pullRequest.findUnique({
+          where: { githubId: BigInt(pull_request.id) },
+        });
+        if (dbPr) dbPrId = dbPr.id;
+      }
+
+      // === EXECUTION PHASE ===
+      if (event === "installation" && action === "created") {
+        const senderId = payload.sender?.id?.toString();
+        const account = await prisma.account.findFirst({
+          where: { provider: "github", providerAccountId: senderId },
+        });
+
+        if (!account) {
+          log.info(
+            `Webhook received installation for unknown user ${sanitize(senderId)}. Awaiting Setup URL redirect linking.`,
+          );
+          return; // Safe to return early here; user hasn't set up yet so we shouldn't lock the webhook.
         }
-      } else if (actionKind === "metadata") {
-        if (deliveryId) {
-          await recordWebhookDelivery({
-            deliveryId,
-            eventType: event || "pull_request",
-            action: action ?? null,
-            repository: repository?.full_name ?? null,
-            outcome: "ignored",
-            reasonCode: WEBHOOK_REASON_CODES.METADATA_ONLY,
-          });
-        }
-        // No new head commit, so no scan: re-running the pipeline here would cost
-        // a Groq call and post a second review on a pull request that is already
-        // closed. But `closed` is the only delivery that can tell us a pull
-        // request was *merged*, and the old filter dropped it — which is why
-        // every stored row was `state: OPEN` forever and the leaderboard's
-        // extraction count was structurally zero.
-        //
-        // `updateMany` rather than `upsert`: if we never scanned this pull
-        // request there is no row, and inventing one would give it the default
-        // `status: REVIEW_REQUIRED` and drag down its author's pass rate on the
-        // strength of a policy evaluation that never ran.
-        if (action === "closed") {
-          const closedResult = await handlePullRequestClosedEvent({
-            pullRequest: pull_request,
-            repository,
-            sender: payload.sender,
-            deliveryId: deliveryId ?? undefined,
+
+        // GitHub omits `repositories` from some selected-repository install flows.
+        // The old code called .map() on it unconditionally and threw a TypeError,
+        // burning three retries before landing a valid delivery in the DLQ.
+        if (repoSelection.repositories.length === 0) {
+          log.info("[Worker] Installation delivery carried no repositories; nothing to link.");
+        } else {
+          await prisma.$transaction([
+            ...repoSelection.repositories.map((repo) =>
+              prisma.repository.upsert({
+                where: { githubId: BigInt(repo.id) },
+                update: { isActive: true, ...repositoryIdentity(repo) },
+                create: {
+                  githubId: BigInt(repo.id),
+                  ...repositoryIdentity(repo),
+                  userId: account.userId,
+                },
+              }),
+            ),
+            prisma.auditLog.create({
+              data: sanitizeAuditLogInput({
+                userId: account.userId,
+                action: "Repository Added",
+                resource: repoSelection.repositories.map((r) => r.full_name).join(", "),
+                metadata: {
+                  correlationId,
+                  deliveryId,
+                  count: repoSelection.repositories.length,
+                  event: "installation",
+                },
+              }),
+            }),
+          ]);
+          log.info(
+            `Successfully installed app and populated ${repoSelection.repositories.length} repositories.`,
+          );
+          await queueBaselineScansForRepositories({
+            repositories: repoSelection.repositories as InstallRepositoryRef[],
+            installationId: installation.id,
             correlationId,
-            db: prisma as any,
-            redis: redis as any,
+            deliveryId,
             log,
           });
-
-          log.info(
-            closedResult.prUpdatedCount > 0
-              ? `[Worker] Recorded '${sanitize(action)}' for PR #${sanitize(pull_request?.number)} as ${sanitize(closedResult.prState)} (archived ${closedResult.archivedScansCount} scan(s), openCritical=${closedResult.openCriticalCount}).`
-              : `[Worker] '${sanitize(action)}' for PR #${sanitize(pull_request?.number)} refers to a pull request we never scanned; archived state=${sanitize(closedResult.prState)}.`,
-          );
-        } else if (pull_request?.id) {
-          const { count } = await prisma.pullRequest.updateMany({
-            where: { githubId: BigInt(pull_request.id) },
-            data: pullRequestUpdateData(prFacts),
-          });
-
-          log.info(
-            count > 0
-              ? `[Worker] Recorded '${sanitize(action)}' for PR #${sanitize(pull_request.number)} as ${sanitize(prFacts.state)}.`
-              : `[Worker] '${sanitize(action)}' for PR #${sanitize(pull_request.number)} refers to a pull request we never scanned; nothing to update.`,
-          );
         }
+      } else if (
+        (event === "installation_repositories" && (action === "added" || action === "removed")) ||
+        (event === "installation" &&
+          (action === "deleted" || action === "suspend" || action === "unsuspend"))
+      ) {
+        const senderId = payload.sender?.id?.toString();
+        const account = await prisma.account.findFirst({
+          where: { provider: "github", providerAccountId: senderId },
+        });
 
-        // Edited PR title/description triggers a rescan of that text (#3002)
-        if (
-          action === "edited" &&
-          pull_request?.state !== "closed" &&
-          !isMergedPayload(pull_request)
-        ) {
-          const payloadCommits = extractCommitMessagesFromPayload(payload);
-          const editedFindings = scanPullRequestMetadataAndCommits({
-            title: typeof pull_request?.title === "string" ? pull_request.title : null,
-            body: typeof pull_request?.body === "string" ? pull_request.body : null,
-            commits: payloadCommits,
-          });
-
-          let hasPriorMetadataFinding = false;
-          if (
-            editedFindings.length === 0 &&
-            pull_request?.id &&
-            typeof (prisma as any)?.pullRequest?.findFirst === "function"
-          ) {
-            try {
-              const existingPr = await (prisma as any).pullRequest.findFirst({
-                where: { githubId: BigInt(pull_request.id) },
-                select: {
-                  scans: {
-                    orderBy: { createdAt: "desc" },
-                    take: 1,
-                    select: {
-                      findings: { select: { fileLocation: true } },
-                    },
-                  },
+        if (!account) {
+          log.info(
+            `[Worker] installation_repositories for unknown user ${sanitize(senderId)}; skipping.`,
+          );
+        } else if (repoSelection.repositories.length === 0) {
+          log.info(
+            `[Worker] installation_repositories '${sanitize(action)}' carried no repositories; nothing to do.`,
+          );
+        } else if (repoSelection.intent === "remove") {
+          // 'removed' deliveries were previously routed into the 'added' branch's
+          // shape and threw on the missing `repositories_added` field. Repositories
+          // are deactivated rather than deleted so their scan history survives.
+          await prisma.$transaction([
+            prisma.repository.updateMany({
+              where: { githubId: { in: repoSelection.repositories.map((r) => BigInt(r.id)) } },
+              data: { isActive: false },
+            }),
+            prisma.auditLog.create({
+              data: sanitizeAuditLogInput({
+                userId: account.userId,
+                action: "Repository Removed",
+                resource: repoSelection.repositories.map((r) => r.full_name).join(", "),
+                metadata: {
+                  correlationId,
+                  deliveryId,
+                  count: repoSelection.repositories.length,
+                  event,
                 },
-              });
-              const latestFindings = existingPr?.scans?.[0]?.findings ?? [];
-              hasPriorMetadataFinding = latestFindings.some((f: { fileLocation?: string }) =>
-                isPrMetadataLocation(f.fileLocation),
-              );
-            } catch {
-              hasPriorMetadataFinding = false;
-            }
+              }),
+            }),
+          ]);
+          if (event === "installation_repositories" && action === "added") {
+            await queueBaselineScansForRepositories({
+              repositories: repoSelection.repositories as InstallRepositoryRef[],
+              installationId: installation.id,
+              correlationId,
+              deliveryId,
+              log,
+            });
           }
+        } else {
+          await prisma.$transaction([
+            ...repoSelection.repositories.map((repo) =>
+              prisma.repository.upsert({
+                where: { githubId: BigInt(repo.id) },
+                update: { isActive: true, ...repositoryIdentity(repo) },
+                create: {
+                  githubId: BigInt(repo.id),
+                  ...repositoryIdentity(repo),
+                  userId: account.userId,
+                },
+              }),
+            ),
+            prisma.auditLog.create({
+              data: sanitizeAuditLogInput({
+                userId: account.userId,
+                action: "Repository Added",
+                resource: repoSelection.repositories.map((r) => r.full_name).join(", "),
+                metadata: {
+                  correlationId,
+                  deliveryId,
+                  count: repoSelection.repositories.length,
+                  event,
+                },
+              }),
+            }),
+          ]);
+          if (event === "installation_repositories" && action === "added") {
+            await queueBaselineScansForRepositories({
+              repositories: repoSelection.repositories as InstallRepositoryRef[],
+              installationId: installation.id,
+              correlationId,
+              deliveryId,
+              log,
+            });
+          }
+        }
+      } else if (event === "pull_request") {
+        const actionKind = classifyPullRequestAction(action);
 
-          if (editedFindings.length > 0 || hasPriorMetadataFinding) {
-            assertPullRequestContext(payload as any);
-            const resultIds = await runPullRequestScan({
-              job,
-              payload,
+        // The facts about the pull request itself, as opposed to the findings. Both
+        // branches below write them, because both branches learn something worth
+        // storing — the metadata branch exists precisely so a merge is not thrown
+        // away just because there is no new code to scan (#702).
+        const prFacts = buildPullRequestFacts(pull_request);
+
+        if (actionKind === "ignore") {
+          log.info(`Action not tracked: ${sanitize(action)}`);
+          if (deliveryId) {
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: event || "pull_request",
+              action: action ?? null,
+              repository: repository?.full_name ?? null,
+              outcome: "ignored",
+              reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
+            });
+          }
+        } else if (actionKind === "metadata") {
+          if (deliveryId) {
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: event || "pull_request",
+              action: action ?? null,
+              repository: repository?.full_name ?? null,
+              outcome: "ignored",
+              reasonCode: WEBHOOK_REASON_CODES.METADATA_ONLY,
+            });
+          }
+          // No new head commit, so no scan: re-running the pipeline here would cost
+          // a Groq call and post a second review on a pull request that is already
+          // closed. But `closed` is the only delivery that can tell us a pull
+          // request was *merged*, and the old filter dropped it — which is why
+          // every stored row was `state: OPEN` forever and the leaderboard's
+          // extraction count was structurally zero.
+          //
+          // `updateMany` rather than `upsert`: if we never scanned this pull
+          // request there is no row, and inventing one would give it the default
+          // `status: REVIEW_REQUIRED` and drag down its author's pass rate on the
+          // strength of a policy evaluation that never ran.
+          if (action === "closed") {
+            const closedResult = await handlePullRequestClosedEvent({
               pullRequest: pull_request,
               repository,
-              installation,
-              event,
-              action,
+              sender: payload.sender,
               deliveryId: deliveryId ?? undefined,
               correlationId,
+              db: prisma as any,
+              redis: redis as any,
               log,
-              isRerun: true,
-              checkRunId: job.data?.checkRunId,
-              parentContext,
             });
-            if (resultIds.dbRepoId) dbRepoId = resultIds.dbRepoId;
-            if (resultIds.dbPrId) dbPrId = resultIds.dbPrId;
-          }
-        }
-      } else {
-        assertPullRequestContext(payload as any);
-        if (action === "reopened") {
-          await clearArchivedPullRequest(repository?.full_name, pull_request?.number, {
-            redis: redis as any,
-          });
-        }
-        const resultIds = await runPullRequestScan({
-          job,
-          payload,
-          pullRequest: pull_request,
-          repository,
-          installation,
-          event,
-          action,
-          deliveryId: deliveryId ?? undefined,
-          correlationId,
-          log,
-          isRerun: false,
-          checkRunId: job.data?.checkRunId,
-          parentContext,
-        });
-        if (resultIds.dbRepoId) dbRepoId = resultIds.dbRepoId;
-        if (resultIds.dbPrId) dbPrId = resultIds.dbPrId;
-      }
-    } else if (event === "check_run" || event === "check_suite") {
-      if (action !== "rerequested") {
-        log.info(`Action not tracked for ${sanitize(event)}: ${sanitize(action)}`);
-        if (deliveryId) {
-          await recordWebhookDelivery({
-            deliveryId,
-            eventType: event,
-            action: action ?? null,
-            repository: repository?.full_name ?? null,
-            outcome: "ignored",
-            reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
-          });
-        }
-        return;
-      }
 
-      let appId: string | undefined;
-      try {
-        appId = getGitHubAppCredentials().appId;
-      } catch {
-        appId = process.env.GITHUB_APP_ID;
-      }
-
-      if (event === "check_run" && !isSecureFlowCheckRun(payload.check_run, appId)) {
-        log.info("Check run not created by SecureFlow ignored");
-        if (deliveryId) {
-          await recordWebhookDelivery({
-            deliveryId,
-            eventType: "check_run",
-            action: action ?? "rerequested",
-            repository: repository?.full_name ?? null,
-            outcome: "ignored",
-            reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
-            error: "Check run not created by SecureFlow ignored",
-          });
-        }
-        return;
-      }
-      if (event === "check_suite" && !isSecureFlowCheckSuite(payload.check_suite, appId)) {
-        log.info("Check suite not created by SecureFlow ignored");
-        if (deliveryId) {
-          await recordWebhookDelivery({
-            deliveryId,
-            eventType: "check_suite",
-            action: action ?? "rerequested",
-            repository: repository?.full_name ?? null,
-            outcome: "ignored",
-            reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
-            error: "Check suite not created by SecureFlow ignored",
-          });
-        }
-        return;
-      }
-
-      const attachedPrs =
-        (event === "check_run"
-          ? payload.check_run?.pull_requests
-          : payload.check_suite?.pull_requests) ?? [];
-
-      if (!Array.isArray(attachedPrs) || attachedPrs.length === 0) {
-        log.info(
-          `[Worker] ${sanitize(event)} rerequested has no attached pull requests to scan; skipping.`,
-        );
-        return;
-      }
-
-      const checkRunId =
-        event === "check_run" && payload.check_run?.id ? Number(payload.check_run.id) : undefined;
-
-      for (const pr of attachedPrs) {
-        const prAny = pr as Record<string, any>;
-        const prNumber = typeof prAny.number === "number" ? prAny.number : Number(prAny.number);
-        if (!Number.isFinite(prNumber)) continue;
-
-        const headSha =
-          prAny.head?.sha ??
-          (event === "check_run" ? payload.check_run?.head_sha : payload.check_suite?.head_sha);
-        if (!headSha) {
-          log.warn(
-            `[Worker] Missing headSha for PR #${prNumber} on ${sanitize(repository?.full_name)}`,
-          );
-          continue;
-        }
-
-        let prId = prAny.id;
-        let isClosedOrMergedPr = prAny.state === "closed" || isMergedPayload(prAny);
-        if (dbRepoId && typeof prisma?.pullRequest?.findFirst === "function") {
-          const existingPr = await prisma.pullRequest.findFirst({
-            where: { repositoryId: dbRepoId, prNumber },
-          });
-          if (existingPr) {
-            if (!prId) prId = existingPr.githubId;
-            if (existingPr.state === "CLOSED" || existingPr.state === "MERGED") {
-              isClosedOrMergedPr = true;
-            }
-          }
-        }
-        if (
-          isClosedOrMergedPr ||
-          (await isPullRequestArchived({
-            repositoryFullName: repository?.full_name,
-            prNumber,
-            githubId: prId,
-            db: prisma as any,
-            redis: redis as any,
-          }))
-        ) {
-          log.info(
-            `[Worker] Skipping ${sanitize(event)} rerequested for closed/merged PR #${prNumber} on ${sanitize(repository?.full_name)}.`,
-          );
-          continue;
-        }
-        if (!prId) {
-          prId = prNumber;
-        }
-
-        const normalizedPr = {
-          ...prAny,
-          id: prId,
-          number: prNumber,
-          head: {
-            sha: headSha,
-            ref: prAny.head?.ref,
-          },
-          base: {
-            ref: prAny.base?.ref,
-            sha: prAny.base?.sha,
-          },
-        };
-
-        const resultIds = await runPullRequestScan({
-          job,
-          payload: { ...payload, pull_request: normalizedPr },
-          pullRequest: normalizedPr,
-          repository,
-          installation,
-          event,
-          action,
-          deliveryId: deliveryId ?? undefined,
-          correlationId,
-          log,
-          isRerun: true,
-          checkRunId,
-          parentContext,
-        });
-
-        if (resultIds.dbRepoId) dbRepoId = resultIds.dbRepoId;
-        if (resultIds.dbPrId) dbPrId = resultIds.dbPrId;
-      }
-    } else if (event === "merge_group") {
-      if (action !== "checks_requested") {
-        log.info(`Action not tracked for merge_group: ${sanitize(action)}`);
-        return;
-      }
-
-      const mergeGroup = payload.merge_group;
-      if (!mergeGroup?.head_sha) {
-        log.warn("[Worker] Incomplete merge_group payload: missing head_sha");
-        return;
-      }
-
-      const headSha = mergeGroup.head_sha;
-      const baseSha = mergeGroup.base_sha;
-      const baseRef = mergeGroup.base_ref?.replace(/^refs\/heads\//, "") || "main";
-
-      const repoFullName = repository?.full_name || "unknown";
-      const repoOwner =
-        repository?.owner?.login ||
-        (repository?.full_name ? repository.full_name.split("/")[0] : "");
-      const repoName =
-        repository?.name || (repository?.full_name ? repository.full_name.split("/")[1] : "");
-
-      const lockKey = `merge-group-scan:${repoFullName}:${headSha}`;
-      const lockToken = await acquireLock(lockKey, PR_SCAN_LOCK_TTL_MS);
-      if (!lockToken) {
-        log.warn(
-          `[Worker] merge_group ${headSha} on ${repoFullName} is currently locked by a concurrent scan. Delaying job...`,
-        );
-        await job.moveToDelayed(Date.now() + PR_SCAN_LOCK_RETRY_DELAY_MS, job.token);
-        throw new DelayedError();
-      }
-
-      const lockHeartbeat = startLockHeartbeat(
-        lockKey,
-        lockToken,
-        PR_SCAN_LOCK_TTL_MS,
-        PR_SCAN_LOCK_RENEW_MS,
-      );
-
-      try {
-        let dbRepo = repository?.id
-          ? await prisma.repository.findUnique({
-              where: { githubId: BigInt(repository.id) },
-            })
-          : null;
-
-        if (!dbRepo && repository?.id) {
-          const senderId = payload.sender?.id?.toString();
-          const account = await prisma.account.findFirst({
-            where: { provider: "github", providerAccountId: senderId },
-          });
-
-          if (account) {
-            dbRepo = await prisma.repository.create({
-              data: {
-                githubId: BigInt(repository.id),
-                fullName: repository.full_name,
-                owner: repoOwner,
-                userId: account.userId,
-                isActive: true,
-              },
-            });
             log.info(
-              `[Worker] Lazy-linked missing repository ${sanitize(repository.full_name)} to user ${sanitize(account.userId)}`,
+              closedResult.prUpdatedCount > 0
+                ? `[Worker] Recorded '${sanitize(action)}' for PR #${sanitize(pull_request?.number)} as ${sanitize(closedResult.prState)} (archived ${closedResult.archivedScansCount} scan(s), openCritical=${closedResult.openCriticalCount}).`
+                : `[Worker] '${sanitize(action)}' for PR #${sanitize(pull_request?.number)} refers to a pull request we never scanned; archived state=${sanitize(closedResult.prState)}.`,
+            );
+          } else if (pull_request?.id) {
+            const { count } = await prisma.pullRequest.updateMany({
+              where: { githubId: BigInt(pull_request.id) },
+              data: pullRequestUpdateData(prFacts),
+            });
+
+            log.info(
+              count > 0
+                ? `[Worker] Recorded '${sanitize(action)}' for PR #${sanitize(pull_request.number)} as ${sanitize(prFacts.state)}.`
+                : `[Worker] '${sanitize(action)}' for PR #${sanitize(pull_request.number)} refers to a pull request we never scanned; nothing to update.`,
             );
           }
-        }
 
-        if (dbRepo) {
-          dbRepoId = dbRepo.id;
-        }
-
-        const userId = dbRepo?.userId;
-
-        const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
-        const appClient = new App({
-          appId,
-          privateKey,
-          ...(customOctokit ? { Octokit: customOctokit } : {}),
-        });
-        const octokit = await appClient.getInstallationOctokit(Number(installation.id));
-
-        const prNumber = extractPrNumberFromMergeGroup(mergeGroup);
-
-        // Base-branch gate configuration
-        const gateConfig = await loadTrustedGateConfig(octokit as unknown as IgnoreConfigClient, {
-          owner: repoOwner,
-          repo: repoName,
-          prNumber: prNumber ?? 0,
-          baseRef,
-        });
-
-        // 1. Fetch merge group combined diff files
-        let mergeGroupFiles: { filename: string; patch: string }[] = [];
-        if (baseSha && headSha) {
-          try {
-            mergeGroupFiles = await fetchMergeGroupFiles(octokit as any, {
-              owner: repoOwner,
-              repo: repoName,
-              baseSha,
-              headSha,
+          // Edited PR title/description triggers a rescan of that text (#3002)
+          if (
+            action === "edited" &&
+            pull_request?.state !== "closed" &&
+            !isMergedPayload(pull_request)
+          ) {
+            const payloadCommits = extractCommitMessagesFromPayload(payload);
+            const editedFindings = scanPullRequestMetadataAndCommits({
+              title: typeof pull_request?.title === "string" ? pull_request.title : null,
+              body: typeof pull_request?.body === "string" ? pull_request.body : null,
+              commits: payloadCommits,
             });
-          } catch (err) {
-            log.warn(
-              `[Worker] Failed to compareCommits for merge_group ${baseSha}...${headSha}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-        }
 
-        // 2. Check if merged diff content matches PR scan
-        let isDiffUnchanged = false;
-        let reusedScan: {
-          decision: string;
-          findingsCount: number;
-          findings: any[];
-        } | null = null;
-
-        if (prNumber) {
-          try {
-            const prFilesResult = await fetchPullRequestFiles(octokit as any, {
-              owner: repoOwner,
-              repo: repoName,
-              pullNumber: prNumber,
-            });
-            const prFiles = prFilesResult.files
-              .filter((f: any) => f.patch && f.status !== "removed")
-              .map((f: any) => ({ filename: f.filename, patch: f.patch }));
-
-            if (isMergeGroupDiffUnchanged(mergeGroupFiles, prFiles)) {
-              isDiffUnchanged = true;
-              if (dbRepo) {
-                const dbPr = await prisma.pullRequest.findFirst({
-                  where: { repositoryId: dbRepo.id, prNumber },
-                  include: {
+            let hasPriorMetadataFinding = false;
+            if (
+              editedFindings.length === 0 &&
+              pull_request?.id &&
+              typeof (prisma as any)?.pullRequest?.findFirst === "function"
+            ) {
+              try {
+                const existingPr = await (prisma as any).pullRequest.findFirst({
+                  where: { githubId: BigInt(pull_request.id) },
+                  select: {
                     scans: {
                       orderBy: { createdAt: "desc" },
                       take: 1,
-                      include: { findings: true },
+                      select: {
+                        findings: { select: { fileLocation: true } },
+                      },
                     },
                   },
                 });
-
-                if (dbPr?.scans[0]) {
-                  dbPrId = dbPr.id;
-                  const lastScan = dbPr.scans[0];
-                  const mappedDecision =
-                    lastScan.policyDecision === "PASS"
-                      ? "PASS"
-                      : lastScan.policyDecision === "BLOCK"
-                        ? "BLOCKED"
-                        : "REVIEW REQUIRED";
-
-                  reusedScan = {
-                    decision: mappedDecision,
-                    findingsCount: lastScan.findings.length,
-                    findings: lastScan.findings,
-                  };
-                }
+                const latestFindings = existingPr?.scans?.[0]?.findings ?? [];
+                hasPriorMetadataFinding = latestFindings.some((f: { fileLocation?: string }) =>
+                  isPrMetadataLocation(f.fileLocation),
+                );
+              } catch {
+                hasPriorMetadataFinding = false;
               }
             }
-          } catch (err) {
-            log.warn(
-              `[Worker] Failed checking PR #${prNumber} files for diff comparison: ${err instanceof Error ? err.message : String(err)}`,
-            );
+
+            if (editedFindings.length > 0 || hasPriorMetadataFinding) {
+              assertPullRequestContext(payload as any);
+              const resultIds = await runPullRequestScan({
+                job,
+                payload,
+                pullRequest: pull_request,
+                repository,
+                installation,
+                event,
+                action,
+                deliveryId: deliveryId ?? undefined,
+                correlationId,
+                log,
+                isRerun: true,
+                checkRunId: job.data?.checkRunId,
+                parentContext,
+              });
+              if (resultIds.dbRepoId) dbRepoId = resultIds.dbRepoId;
+              if (resultIds.dbPrId) dbPrId = resultIds.dbPrId;
+            }
           }
+        } else {
+          assertPullRequestContext(payload as any);
+          if (action === "reopened") {
+            await clearArchivedPullRequest(repository?.full_name, pull_request?.number, {
+              redis: redis as any,
+            });
+          }
+          const resultIds = await runPullRequestScan({
+            job,
+            payload,
+            pullRequest: pull_request,
+            repository,
+            installation,
+            event,
+            action,
+            deliveryId: deliveryId ?? undefined,
+            correlationId,
+            log,
+            isRerun: false,
+            checkRunId: job.data?.checkRunId,
+            parentContext,
+          });
+          if (resultIds.dbRepoId) dbRepoId = resultIds.dbRepoId;
+          if (resultIds.dbPrId) dbPrId = resultIds.dbPrId;
+        }
+      } else if (event === "check_run" || event === "check_suite") {
+        if (action !== "rerequested") {
+          log.info(`Action not tracked for ${sanitize(event)}: ${sanitize(action)}`);
+          if (deliveryId) {
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: event,
+              action: action ?? null,
+              repository: repository?.full_name ?? null,
+              outcome: "ignored",
+              reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
+            });
+          }
+          return;
         }
 
-        let decision: string;
-        let findingsCount: number;
-        let findingsToReport: any[] = [];
-        let appliedPolicyScopes:
-          | Array<{
-              paths: string[];
-              enable?: string[];
-              disable?: string[];
-              matchedFiles: string[];
-              fileCount: number;
-            }>
-          | undefined;
+        let appId: string | undefined;
+        try {
+          appId = getGitHubAppCredentials().appId;
+        } catch {
+          appId = process.env.GITHUB_APP_ID;
+        }
 
-        if (isDiffUnchanged && reusedScan) {
-          log.info(
-            `[Worker] Merge group diff unchanged for PR #${prNumber}; reusing PR scan decision: ${reusedScan.decision}`,
-          );
-          decision = reusedScan.decision;
-          findingsCount = reusedScan.findingsCount;
-          findingsToReport = reusedScan.findings;
-        } else {
-          log.info(
-            `[Worker] Scanning combined diff for merge group ${headSha} (${mergeGroupFiles.length} changed files)`,
-          );
+        if (event === "check_run" && !isSecureFlowCheckRun(payload.check_run, appId)) {
+          log.info("Check run not created by SecureFlow ignored");
+          if (deliveryId) {
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: "check_run",
+              action: action ?? "rerequested",
+              repository: repository?.full_name ?? null,
+              outcome: "ignored",
+              reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
+              error: "Check run not created by SecureFlow ignored",
+            });
+          }
+          return;
+        }
+        if (event === "check_suite" && !isSecureFlowCheckSuite(payload.check_suite, appId)) {
+          log.info("Check suite not created by SecureFlow ignored");
+          if (deliveryId) {
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: "check_suite",
+              action: action ?? "rerequested",
+              repository: repository?.full_name ?? null,
+              outcome: "ignored",
+              reasonCode: WEBHOOK_REASON_CODES.FOREIGN_CHECK,
+              error: "Check suite not created by SecureFlow ignored",
+            });
+          }
+          return;
+        }
 
-          let activePolicies: any[] = [];
-          if (userId) {
-            activePolicies = await getActivePoliciesForUser(userId);
+        const attachedPrs =
+          (event === "check_run"
+            ? payload.check_run?.pull_requests
+            : payload.check_suite?.pull_requests) ?? [];
+
+        if (!Array.isArray(attachedPrs) || attachedPrs.length === 0) {
+          log.info(
+            `[Worker] ${sanitize(event)} rerequested has no attached pull requests to scan; skipping.`,
+          );
+          return;
+        }
+
+        const checkRunId =
+          event === "check_run" && payload.check_run?.id ? Number(payload.check_run.id) : undefined;
+
+        for (const pr of attachedPrs) {
+          const prAny = pr as Record<string, any>;
+          const prNumber = typeof prAny.number === "number" ? prAny.number : Number(prAny.number);
+          if (!Number.isFinite(prNumber)) continue;
+
+          const headSha =
+            prAny.head?.sha ??
+            (event === "check_run" ? payload.check_run?.head_sha : payload.check_suite?.head_sha);
+          if (!headSha) {
+            log.warn(
+              `[Worker] Missing headSha for PR #${prNumber} on ${sanitize(repository?.full_name)}`,
+            );
+            continue;
           }
 
-          const scanJobData: ScanJobData = {
-            scanJobId: `merge-group-${deliveryId || Date.now()}`,
-            repositoryId: dbRepo?.id ?? "",
-            installationId: installation.id,
-            repositoryFullName: repository.full_name,
-            prNumber: prNumber ?? 0,
-            headSha,
-            fileChanges: mergeGroupFiles,
-            activePolicies,
-            baseRef,
-            customIgnores: [],
-            customPlaceholders: [],
-            userId,
-            correlationId,
-            deliveryId: deliveryId ?? null,
+          let prId = prAny.id;
+          let isClosedOrMergedPr = prAny.state === "closed" || isMergedPayload(prAny);
+          if (dbRepoId && typeof prisma?.pullRequest?.findFirst === "function") {
+            const existingPr = await prisma.pullRequest.findFirst({
+              where: { repositoryId: dbRepoId, prNumber },
+            });
+            if (existingPr) {
+              if (!prId) prId = existingPr.githubId;
+              if (existingPr.state === "CLOSED" || existingPr.state === "MERGED") {
+                isClosedOrMergedPr = true;
+              }
+            }
+          }
+          if (
+            isClosedOrMergedPr ||
+            (await isPullRequestArchived({
+              repositoryFullName: repository?.full_name,
+              prNumber,
+              githubId: prId,
+              db: prisma as any,
+              redis: redis as any,
+            }))
+          ) {
+            log.info(
+              `[Worker] Skipping ${sanitize(event)} rerequested for closed/merged PR #${prNumber} on ${sanitize(repository?.full_name)}.`,
+            );
+            continue;
+          }
+          if (!prId) {
+            prId = prNumber;
+          }
+
+          const normalizedPr = {
+            ...prAny,
+            id: prId,
+            number: prNumber,
+            head: {
+              sha: headSha,
+              ref: prAny.head?.ref,
+            },
+            base: {
+              ref: prAny.base?.ref,
+              sha: prAny.base?.sha,
+            },
           };
 
-          const scanResult = await processScanJob(scanJobData, undefined, {
-            report: false,
-            persist: false,
-            enrich: false,
-          });
-
-          const suppressedFingerprints = new Set<string>();
-          if (dbRepo) {
-            const now = new Date();
-            await handleExpiredDismissals(dbRepo.id, scanResult.findings, now, {
-              prismaClient: prisma,
-              repoFullName: dbRepo.fullName,
-              userId,
-            });
-
-            const dismissed = await prisma.findingTriage.findMany({
-              where: {
-                repositoryId: dbRepo.id,
-                ...activeSuppressionWhere(now),
-              },
-              select: { fingerprint: true },
-            });
-            dismissed.forEach((t: { fingerprint: string }) =>
-              suppressedFingerprints.add(t.fingerprint),
-            );
-          }
-
-          const activeFindings = scanResult.findings.filter(
-            (f: any) => !suppressedFingerprints.has(f.fingerprint),
-          );
-
-          decision = iq.evaluateFindings(activeFindings, gateConfig);
-          findingsCount = activeFindings.length;
-          findingsToReport = activeFindings;
-          appliedPolicyScopes = scanResult.appliedPolicyScopes?.map((s) => ({
-            paths: s.scope.paths,
-            enable: s.scope.enable,
-            disable: s.scope.disable,
-            matchedFiles: s.matchedFiles,
-            fileCount: s.matchedFiles.length,
-          }));
-        }
-
-        const gateSummary = formatGateSummaryLine(gateConfig);
-        const scopesNotice =
-          appliedPolicyScopes && appliedPolicyScopes.length > 0
-            ? formatAppliedScopesSection(
-                appliedPolicyScopes.map((s) => ({
-                  scope: { paths: s.paths, enable: s.enable, disable: s.disable },
-                  matchedFiles: s.matchedFiles,
-                })),
-              )
-            : undefined;
-        const notice =
-          [
-            isDiffUnchanged && prNumber
-              ? `Reused scan result from PR #${prNumber} (merge diff unchanged).`
-              : "Evaluated combined merge group diff.",
-            gateSummary,
-            scopesNotice,
-          ]
-            .filter(Boolean)
-            .join("\n\n") || undefined;
-
-        const mergeGroupCommentableLines = new Map<string, Set<number>>();
-        for (const file of mergeGroupFiles) {
-          mergeGroupCommentableLines.set(file.filename, getCommentableLines(file.patch));
-        }
-
-        await postScanCheckRun(octokit as any, {
-          owner: repoOwner,
-          repo: repoName,
-          headSha,
-          decision,
-          findingsCount,
-          fileCount: mergeGroupFiles.length,
-          notice,
-          findings: findingsToReport,
-          commentableLinesByFile: mergeGroupCommentableLines,
-          checkRunId: job.data?.checkRunId,
-          repositoryId: dbRepo?.id,
-        });
-
-        if (userId) {
-          await prisma.auditLog.create({
-            data: sanitizeAuditLogInput({
-              userId,
-              action: isDiffUnchanged
-                ? "Merge Group Evaluation (reused from PR)"
-                : "Merge Group Evaluation",
-              resource: `${repository.full_name}#${headSha.slice(0, 7)}`,
-              decision,
-              metadata: {
-                correlationId,
-                deliveryId,
-                head_sha: headSha,
-                base_sha: baseSha,
-                prNumber,
-                reusedFromPr: isDiffUnchanged,
-              },
-            }),
-          });
-        }
-      } finally {
-        lockHeartbeat.stop();
-        await releaseLock(lockKey, lockToken);
-      }
-    } else if (event === "push") {
-      const pushCtx = parsePushEventContext(payload as any);
-      const repoFullName = pushCtx.repositoryFullName || repository?.full_name || "unknown";
-      const commitKey = pushCtx.afterSha || deliveryId || String(Date.now());
-      const lockKey = `post-merge-scan:${repoFullName}:${commitKey}`;
-      const lockToken = await acquireLock(lockKey, PR_SCAN_LOCK_TTL_MS);
-      if (!lockToken) {
-        log.warn(
-          `[Worker] post-merge push ${sanitize(commitKey)} on ${sanitize(repoFullName)} is currently locked by a concurrent scan. Delaying job...`,
-        );
-        await job.moveToDelayed(Date.now() + PR_SCAN_LOCK_RETRY_DELAY_MS, job.token);
-        throw new DelayedError();
-      }
-
-      const lockHeartbeat = startLockHeartbeat(
-        lockKey,
-        lockToken,
-        PR_SCAN_LOCK_TTL_MS,
-        PR_SCAN_LOCK_RENEW_MS,
-      );
-
-      try {
-        const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
-        const appClient = new App({
-          appId,
-          privateKey,
-          ...(customOctokit ? { Octokit: customOctokit } : {}),
-        });
-        const octokit = await appClient.getInstallationOctokit(Number(installation.id));
-
-        const postMergeResult = await executePostMergePushScan({
-          payload: payload as any,
-          octokit: octokit as unknown as PostMergeOctokitClient,
-          installationId: installation.id,
-          deliveryId,
-          correlationId,
-        });
-
-        if (postMergeResult.dbRepoId) dbRepoId = postMergeResult.dbRepoId;
-        if (postMergeResult.dbPrId) dbPrId = postMergeResult.dbPrId;
-      } finally {
-        lockHeartbeat.stop();
-        await releaseLock(lockKey, lockToken);
-      }
-    } else if (event === "baseline_scan") {
-      await executeBaselineWebhookEvent({
-        payload: payload as any,
-        installationId: installation.id,
-      });
-    } else if (event === "issue_comment") {
-      const parsedComment = parseIssueCommentRescanPayload(payload);
-      if (!parsedComment) {
-        log.info("[Worker] issue_comment ignored (not a PR /secureflow rescan command)");
-        return;
-      }
-
-      const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
-      const appClient = new App({
-        appId,
-        privateKey,
-        ...(customOctokit ? { Octokit: customOctokit } : {}),
-      });
-      const octokit = await appClient.getInstallationOctokit(Number(parsedComment.installationId));
-
-      const rescanResult = await handleIssueCommentRescan({
-        payload,
-        deliveryId: deliveryId ?? undefined,
-        correlationId,
-        log,
-        octokit,
-        prismaClient: prisma,
-        triggerScan: (fullPr) =>
-          runPullRequestScan({
+          const resultIds = await runPullRequestScan({
             job,
-            payload: { ...payload, pull_request: fullPr },
-            pullRequest: fullPr,
+            payload: { ...payload, pull_request: normalizedPr },
+            pullRequest: normalizedPr,
             repository,
             installation,
             event,
@@ -4050,75 +3734,491 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
             correlationId,
             log,
             isRerun: true,
+            checkRunId,
             parentContext,
-          }),
-      });
+          });
 
-      if (rescanResult.dbRepoId) dbRepoId = rescanResult.dbRepoId;
-      if (rescanResult.dbPrId) dbPrId = rescanResult.dbPrId;
-    }
+          if (resultIds.dbRepoId) dbRepoId = resultIds.dbRepoId;
+          if (resultIds.dbPrId) dbPrId = resultIds.dbPrId;
+        }
+      } else if (event === "merge_group") {
+        if (action !== "checks_requested") {
+          log.info(`Action not tracked for merge_group: ${sanitize(action)}`);
+          return;
+        }
 
-    resolvedDbRepoId = dbRepoId;
-    resolvedDbPrId = dbPrId;
+        const mergeGroup = payload.merge_group;
+        if (!mergeGroup?.head_sha) {
+          log.warn("[Worker] Incomplete merge_group payload: missing head_sha");
+          return;
+        }
 
-    // 4. LOCK: Mark the webhook as processed now that everything succeeded
-    await markWebhookEventProcessed(dbRepoId, dbPrId);
-  } catch (err) {
-    executionFailed = true;
-    if (scanJobId && claimToken && typeof (prisma as any)?.scanJob?.updateMany === "function") {
-      if (err instanceof DelayedError) {
-        await (prisma as any).scanJob.updateMany({
-          where: {
-            id: scanJobId,
-            status: "RUNNING",
-            processingToken: claimToken,
-          },
-          data: {
-            status: "PENDING",
-            processingToken: null,
-            leaseExpiresAt: null,
-            attempts: Math.max(0, claimAttempts - 1),
-          },
+        const headSha = mergeGroup.head_sha;
+        const baseSha = mergeGroup.base_sha;
+        const baseRef = mergeGroup.base_ref?.replace(/^refs\/heads\//, "") || "main";
+
+        const repoFullName = repository?.full_name || "unknown";
+        const repoOwner =
+          repository?.owner?.login ||
+          (repository?.full_name ? repository.full_name.split("/")[0] : "");
+        const repoName =
+          repository?.name || (repository?.full_name ? repository.full_name.split("/")[1] : "");
+
+        const lockKey = `merge-group-scan:${repoFullName}:${headSha}`;
+        const lockToken = await acquireLock(lockKey, PR_SCAN_LOCK_TTL_MS);
+        if (!lockToken) {
+          log.warn(
+            `[Worker] merge_group ${headSha} on ${repoFullName} is currently locked by a concurrent scan. Delaying job...`,
+          );
+          await job.moveToDelayed(Date.now() + PR_SCAN_LOCK_RETRY_DELAY_MS, job.token);
+          throw new DelayedError();
+        }
+
+        const lockHeartbeat = startLockHeartbeat(
+          lockKey,
+          lockToken,
+          PR_SCAN_LOCK_TTL_MS,
+          PR_SCAN_LOCK_RENEW_MS,
+        );
+
+        try {
+          let dbRepo = repository?.id
+            ? await prisma.repository.findUnique({
+                where: { githubId: BigInt(repository.id) },
+              })
+            : null;
+
+          if (!dbRepo && repository?.id) {
+            const senderId = payload.sender?.id?.toString();
+            const account = await prisma.account.findFirst({
+              where: { provider: "github", providerAccountId: senderId },
+            });
+
+            if (account) {
+              dbRepo = await prisma.repository.create({
+                data: {
+                  githubId: BigInt(repository.id),
+                  fullName: repository.full_name,
+                  owner: repoOwner,
+                  userId: account.userId,
+                  isActive: true,
+                },
+              });
+              log.info(
+                `[Worker] Lazy-linked missing repository ${sanitize(repository.full_name)} to user ${sanitize(account.userId)}`,
+              );
+            }
+          }
+
+          if (dbRepo) {
+            dbRepoId = dbRepo.id;
+          }
+
+          const userId = dbRepo?.userId;
+
+          const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+          const appClient = new App({
+            appId,
+            privateKey,
+            ...(customOctokit ? { Octokit: customOctokit } : {}),
+          });
+          const octokit = await appClient.getInstallationOctokit(Number(installation.id));
+
+          const prNumber = extractPrNumberFromMergeGroup(mergeGroup);
+
+          // Base-branch gate configuration
+          const gateConfig = await loadTrustedGateConfig(octokit as unknown as IgnoreConfigClient, {
+            owner: repoOwner,
+            repo: repoName,
+            prNumber: prNumber ?? 0,
+            baseRef,
+          });
+
+          // 1. Fetch merge group combined diff files
+          let mergeGroupFiles: { filename: string; patch: string }[] = [];
+          if (baseSha && headSha) {
+            try {
+              mergeGroupFiles = await fetchMergeGroupFiles(octokit as any, {
+                owner: repoOwner,
+                repo: repoName,
+                baseSha,
+                headSha,
+              });
+            } catch (err) {
+              log.warn(
+                `[Worker] Failed to compareCommits for merge_group ${baseSha}...${headSha}: ${err instanceof Error ? err.message : String(err)}`,
+              );
+            }
+          }
+
+          // 2. Check if merged diff content matches PR scan
+          let isDiffUnchanged = false;
+          let reusedScan: {
+            decision: string;
+            findingsCount: number;
+            findings: any[];
+          } | null = null;
+
+          if (prNumber) {
+            try {
+              const prFilesResult = await fetchPullRequestFiles(octokit as any, {
+                owner: repoOwner,
+                repo: repoName,
+                pullNumber: prNumber,
+              });
+              const prFiles = prFilesResult.files
+                .filter((f: any) => f.patch && f.status !== "removed")
+                .map((f: any) => ({ filename: f.filename, patch: f.patch }));
+
+              if (isMergeGroupDiffUnchanged(mergeGroupFiles, prFiles)) {
+                isDiffUnchanged = true;
+                if (dbRepo) {
+                  const dbPr = await prisma.pullRequest.findFirst({
+                    where: { repositoryId: dbRepo.id, prNumber },
+                    include: {
+                      scans: {
+                        orderBy: { createdAt: "desc" },
+                        take: 1,
+                        include: { findings: true },
+                      },
+                    },
+                  });
+
+                  if (dbPr?.scans[0]) {
+                    dbPrId = dbPr.id;
+                    const lastScan = dbPr.scans[0];
+                    const mappedDecision =
+                      lastScan.policyDecision === "PASS"
+                        ? "PASS"
+                        : lastScan.policyDecision === "BLOCK"
+                          ? "BLOCKED"
+                          : "REVIEW REQUIRED";
+
+                    reusedScan = {
+                      decision: mappedDecision,
+                      findingsCount: lastScan.findings.length,
+                      findings: lastScan.findings,
+                    };
+                  }
+                }
+              }
+            } catch (err) {
+              log.warn(
+                `[Worker] Failed checking PR #${prNumber} files for diff comparison: ${err instanceof Error ? err.message : String(err)}`,
+              );
+            }
+          }
+
+          let decision: string;
+          let findingsCount: number;
+          let findingsToReport: any[] = [];
+          let appliedPolicyScopes:
+            | Array<{
+                paths: string[];
+                enable?: string[];
+                disable?: string[];
+                matchedFiles: string[];
+                fileCount: number;
+              }>
+            | undefined;
+
+          if (isDiffUnchanged && reusedScan) {
+            log.info(
+              `[Worker] Merge group diff unchanged for PR #${prNumber}; reusing PR scan decision: ${reusedScan.decision}`,
+            );
+            decision = reusedScan.decision;
+            findingsCount = reusedScan.findingsCount;
+            findingsToReport = reusedScan.findings;
+          } else {
+            log.info(
+              `[Worker] Scanning combined diff for merge group ${headSha} (${mergeGroupFiles.length} changed files)`,
+            );
+
+            let activePolicies: any[] = [];
+            if (userId) {
+              activePolicies = await getActivePoliciesForUser(userId);
+            }
+
+            const scanJobData: ScanJobData = {
+              scanJobId: `merge-group-${deliveryId || Date.now()}`,
+              repositoryId: dbRepo?.id ?? "",
+              installationId: installation.id,
+              repositoryFullName: repository.full_name,
+              prNumber: prNumber ?? 0,
+              headSha,
+              fileChanges: mergeGroupFiles,
+              activePolicies,
+              baseRef,
+              customIgnores: [],
+              customPlaceholders: [],
+              userId,
+              correlationId,
+              deliveryId: deliveryId ?? null,
+            };
+
+            const scanResult = await processScanJob(scanJobData, undefined, {
+              report: false,
+              persist: false,
+              enrich: false,
+            });
+
+            const suppressedFingerprints = new Set<string>();
+            if (dbRepo) {
+              const now = new Date();
+              await handleExpiredDismissals(dbRepo.id, scanResult.findings, now, {
+                prismaClient: prisma,
+                repoFullName: dbRepo.fullName,
+                userId,
+              });
+
+              const dismissed = await prisma.findingTriage.findMany({
+                where: {
+                  repositoryId: dbRepo.id,
+                  ...activeSuppressionWhere(now),
+                },
+                select: { fingerprint: true },
+              });
+              dismissed.forEach((t: { fingerprint: string }) =>
+                suppressedFingerprints.add(t.fingerprint),
+              );
+            }
+
+            const activeFindings = scanResult.findings.filter(
+              (f: any) => !suppressedFingerprints.has(f.fingerprint),
+            );
+
+            decision = iq.evaluateFindings(activeFindings, gateConfig);
+            findingsCount = activeFindings.length;
+            findingsToReport = activeFindings;
+            appliedPolicyScopes = scanResult.appliedPolicyScopes?.map((s) => ({
+              paths: s.scope.paths,
+              enable: s.scope.enable,
+              disable: s.scope.disable,
+              matchedFiles: s.matchedFiles,
+              fileCount: s.matchedFiles.length,
+            }));
+          }
+
+          const gateSummary = formatGateSummaryLine(gateConfig);
+          const scopesNotice =
+            appliedPolicyScopes && appliedPolicyScopes.length > 0
+              ? formatAppliedScopesSection(
+                  appliedPolicyScopes.map((s) => ({
+                    scope: { paths: s.paths, enable: s.enable, disable: s.disable },
+                    matchedFiles: s.matchedFiles,
+                  })),
+                )
+              : undefined;
+          const notice =
+            [
+              isDiffUnchanged && prNumber
+                ? `Reused scan result from PR #${prNumber} (merge diff unchanged).`
+                : "Evaluated combined merge group diff.",
+              gateSummary,
+              scopesNotice,
+            ]
+              .filter(Boolean)
+              .join("\n\n") || undefined;
+
+          const mergeGroupCommentableLines = new Map<string, Set<number>>();
+          for (const file of mergeGroupFiles) {
+            mergeGroupCommentableLines.set(file.filename, getCommentableLines(file.patch));
+          }
+
+          await postScanCheckRun(octokit as any, {
+            owner: repoOwner,
+            repo: repoName,
+            headSha,
+            decision,
+            findingsCount,
+            fileCount: mergeGroupFiles.length,
+            notice,
+            findings: findingsToReport,
+            commentableLinesByFile: mergeGroupCommentableLines,
+            checkRunId: job.data?.checkRunId,
+            repositoryId: dbRepo?.id,
+          });
+
+          if (userId) {
+            await prisma.auditLog.create({
+              data: sanitizeAuditLogInput({
+                userId,
+                action: isDiffUnchanged
+                  ? "Merge Group Evaluation (reused from PR)"
+                  : "Merge Group Evaluation",
+                resource: `${repository.full_name}#${headSha.slice(0, 7)}`,
+                decision,
+                metadata: {
+                  correlationId,
+                  deliveryId,
+                  head_sha: headSha,
+                  base_sha: baseSha,
+                  prNumber,
+                  reusedFromPr: isDiffUnchanged,
+                },
+              }),
+            });
+          }
+        } finally {
+          lockHeartbeat.stop();
+          await releaseLock(lockKey, lockToken);
+        }
+      } else if (event === "push") {
+        const pushCtx = parsePushEventContext(payload as any);
+        const repoFullName = pushCtx.repositoryFullName || repository?.full_name || "unknown";
+        const commitKey = pushCtx.afterSha || deliveryId || String(Date.now());
+        const lockKey = `post-merge-scan:${repoFullName}:${commitKey}`;
+        const lockToken = await acquireLock(lockKey, PR_SCAN_LOCK_TTL_MS);
+        if (!lockToken) {
+          log.warn(
+            `[Worker] post-merge push ${sanitize(commitKey)} on ${sanitize(repoFullName)} is currently locked by a concurrent scan. Delaying job...`,
+          );
+          await job.moveToDelayed(Date.now() + PR_SCAN_LOCK_RETRY_DELAY_MS, job.token);
+          throw new DelayedError();
+        }
+
+        const lockHeartbeat = startLockHeartbeat(
+          lockKey,
+          lockToken,
+          PR_SCAN_LOCK_TTL_MS,
+          PR_SCAN_LOCK_RENEW_MS,
+        );
+
+        try {
+          const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+          const appClient = new App({
+            appId,
+            privateKey,
+            ...(customOctokit ? { Octokit: customOctokit } : {}),
+          });
+          const octokit = await appClient.getInstallationOctokit(Number(installation.id));
+
+          const postMergeResult = await executePostMergePushScan({
+            payload: payload as any,
+            octokit: octokit as unknown as PostMergeOctokitClient,
+            installationId: installation.id,
+            deliveryId,
+            correlationId,
+          });
+
+          if (postMergeResult.dbRepoId) dbRepoId = postMergeResult.dbRepoId;
+          if (postMergeResult.dbPrId) dbPrId = postMergeResult.dbPrId;
+        } finally {
+          lockHeartbeat.stop();
+          await releaseLock(lockKey, lockToken);
+        }
+      } else if (event === "baseline_scan") {
+        await executeBaselineWebhookEvent({
+          payload: payload as any,
+          installationId: installation.id,
         });
-      } else {
-        await failWebhookScanJob(scanJobId, err, claimToken, { db: prisma as any });
+      } else if (event === "issue_comment") {
+        const parsedComment = parseIssueCommentRescanPayload(payload);
+        if (!parsedComment) {
+          log.info("[Worker] issue_comment ignored (not a PR /secureflow rescan command)");
+          return;
+        }
+
+        const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+        const appClient = new App({
+          appId,
+          privateKey,
+          ...(customOctokit ? { Octokit: customOctokit } : {}),
+        });
+        const octokit = await appClient.getInstallationOctokit(
+          Number(parsedComment.installationId),
+        );
+
+        const rescanResult = await handleIssueCommentRescan({
+          payload,
+          deliveryId: deliveryId ?? undefined,
+          correlationId,
+          log,
+          octokit,
+          prismaClient: prisma,
+          triggerScan: (fullPr) =>
+            runPullRequestScan({
+              job,
+              payload: { ...payload, pull_request: fullPr },
+              pullRequest: fullPr,
+              repository,
+              installation,
+              event,
+              action,
+              deliveryId: deliveryId ?? undefined,
+              correlationId,
+              log,
+              isRerun: true,
+              parentContext,
+            }),
+        });
+
+        if (rescanResult.dbRepoId) dbRepoId = rescanResult.dbRepoId;
+        if (rescanResult.dbPrId) dbPrId = rescanResult.dbPrId;
+      }
+
+      resolvedDbRepoId = dbRepoId;
+      resolvedDbPrId = dbPrId;
+
+      // 4. LOCK: Mark the webhook as processed now that everything succeeded
+      await markWebhookEventProcessed(dbRepoId, dbPrId);
+    } catch (err) {
+      executionFailed = true;
+      if (scanJobId && claimToken && typeof (prisma as any)?.scanJob?.updateMany === "function") {
+        if (err instanceof DelayedError) {
+          await (prisma as any).scanJob.updateMany({
+            where: {
+              id: scanJobId,
+              status: "RUNNING",
+              processingToken: claimToken,
+            },
+            data: {
+              status: "PENDING",
+              processingToken: null,
+              leaseExpiresAt: null,
+              attempts: Math.max(0, claimAttempts - 1),
+            },
+          });
+        } else {
+          await failWebhookScanJob(scanJobId, err, claimToken, { db: prisma as any });
+        }
+      }
+      if (deliveryId && !(err instanceof DelayedError)) {
+        await releaseWebhookDelivery(deliveryId, { db: prisma as any });
+      }
+      if (scanStartedEmitted && scanUserId) {
+        publishScanStatusEvent(scanUserId, {
+          type: "FAILED",
+          repositoryId: dbRepoId ?? "",
+          repositoryFullName: repository.full_name,
+          prNumber: pullRequest.number,
+          pullRequestId: dbPrId ?? null,
+          prTitle: pullRequest.title ?? null,
+          status: "FAILED",
+        }).catch(() => {});
+      }
+      throw err;
+    } finally {
+      if (leaseHeartbeatTimer) {
+        clearInterval(leaseHeartbeatTimer);
+      }
+      if (
+        !executionFailed &&
+        scanJobId &&
+        claimToken &&
+        typeof (prisma as any)?.scanJob?.updateMany === "function"
+      ) {
+        await completeWebhookScanJob(scanJobId, claimToken, {
+          db: prisma as any,
+          repositoryId: resolvedDbRepoId ?? null,
+          pullRequestId: resolvedDbPrId ?? null,
+          ...(typeof resolvedVulnerabilitiesFound === "number"
+            ? { vulnerabilitiesFound: resolvedVulnerabilitiesFound }
+            : {}),
+        });
       }
     }
-    if (deliveryId && !(err instanceof DelayedError)) {
-      await releaseWebhookDelivery(deliveryId, { db: prisma as any });
-    }
-    if (scanStartedEmitted && scanUserId) {
-      publishScanStatusEvent(scanUserId, {
-        type: "FAILED",
-        repositoryId: dbRepoId ?? "",
-        repositoryFullName: repository.full_name,
-        prNumber: pullRequest.number,
-        pullRequestId: dbPrId ?? null,
-        prTitle: pullRequest.title ?? null,
-        status: "FAILED",
-      }).catch(() => {});
-    }
-    throw err;
-  } finally {
-    if (leaseHeartbeatTimer) {
-      clearInterval(leaseHeartbeatTimer);
-    }
-    if (
-      !executionFailed &&
-      scanJobId &&
-      claimToken &&
-      typeof (prisma as any)?.scanJob?.updateMany === "function"
-    ) {
-      await completeWebhookScanJob(scanJobId, claimToken, {
-        db: prisma as any,
-        repositoryId: resolvedDbRepoId ?? null,
-        pullRequestId: resolvedDbPrId ?? null,
-        ...(typeof resolvedVulnerabilitiesFound === "number"
-          ? { vulnerabilitiesFound: resolvedVulnerabilitiesFound }
-          : {}),
-      });
-    }
-  }
+  });
 }
 
 export async function processPendingWebhookScanJob(scanJobId: string): Promise<boolean> {
