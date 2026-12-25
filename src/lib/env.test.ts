@@ -189,6 +189,35 @@ describe("environment validation (src/lib/env.ts)", () => {
     expect(validateEnv(validModelEnv).AI_MODEL).toBe("llama3.3");
   });
 
+  it("allows omitting GROQ_API_KEY when AI_SELF_HOSTED_ONLY=true with a self-hosted provider and rejects groq/openai (#3207)", () => {
+    const { GROQ_API_KEY: _omitted, ...envWithoutGroq } = validEnv;
+
+    const selfHostedOk = validateEnv({
+      ...envWithoutGroq,
+      AI_PROVIDER: "ollama",
+      AI_BASE_URL: "http://127.0.0.1:11434/v1",
+      AI_SELF_HOSTED_ONLY: "true",
+    });
+    expect(selfHostedOk.AI_PROVIDER).toBe("ollama");
+    expect(selfHostedOk.AI_SELF_HOSTED_ONLY).toBe("true");
+
+    expect(() =>
+      validateEnv({
+        ...envWithoutGroq,
+        AI_PROVIDER: "groq",
+        AI_SELF_HOSTED_ONLY: "true",
+      }),
+    ).toThrow(/disallowed when AI_SELF_HOSTED_ONLY=true/);
+
+    expect(() =>
+      validateEnv({
+        ...envWithoutGroq,
+        AI_PROVIDER: "custom",
+        AI_SELF_HOSTED_ONLY: "true",
+      }),
+    ).toThrow(/AI_BASE_URL is required for AI_PROVIDER=custom/);
+  });
+
   describe("GitHub Enterprise Server environment validation", () => {
     it("defaults GITHUB_API_URL to https://api.github.com when not supplied", () => {
       const parsed = validateEnv(validEnv);

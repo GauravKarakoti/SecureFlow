@@ -68,7 +68,7 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 
 | Variable | Required | Secret | Default | Description |
 | --- | --- | --- | --- | --- |
-| `GROQ_API_KEY` | Yes | Yes | — | Groq API key used by the security scanner and explanation flows. |
+| `GROQ_API_KEY` | No | Yes | — | Groq API key required when `AI_PROVIDER=groq` (optional when using self-hosted `ollama`, `vllm`, or `custom`). |
 | `AI_PROVIDER` | No | No | `groq` | AI provider (`groq`, `ollama`, `vllm`, `openai`, or `custom`). |
 | `AI_MODEL` | No | No | `openai/gpt-oss-20b` | Primary AI model identifier. |
 | `AI_MODEL_NAME` | No | No | — | Legacy alias for AI_MODEL. |
@@ -79,6 +79,8 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 | `LOCAL_AI_URL` | No | No | — | Local vLLM/Ollama OpenAI-compatible inference base URL. |
 | `LOCAL_AI_MODEL` | No | No | `llama3` | Model name served by the local inference endpoint. |
 | `LOCAL_AI_FALLBACK_MODELS` | No | No | — | Comma-separated fallback local AI models. |
+| `AI_SELF_HOSTED_ONLY` | No | No | `false` | Set to `true` to disable all external/third-party AI calls at startup and runtime (blocks `groq` and `openai`, allowing only self-hosted endpoints). |
+| `AI_DISABLE_EXTERNAL_CALLS` | No | No | `false` | Alias for `AI_SELF_HOSTED_ONLY`. |
 | `DIFF_CHUNK_MAX_CHARS` | No | No | `32000` | Maximum characters per diff chunk submitted to the LLM scanner. |
 | `DIFF_FILE_MAX_CHARS` | No | No | `50000` | Maximum diff characters per file before truncation. |
 | `MOCK_LLM` | No | No | `false` | Enable deterministic mock LLM responses (forbidden with live `gsk_` keys). |
