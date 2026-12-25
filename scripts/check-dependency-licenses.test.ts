@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  collectProductionDependencies,
   DEFAULT_POLICY_RELATIVE_PATH,
   evaluateProductionLicenses,
   isLicenseAllowedBySpdx,
@@ -124,6 +125,96 @@ describe("Production dependency license checker (#2913)", () => {
       expect(validReport.appliedExceptions[0].packageName).toBe("special-pkg");
     } finally {
       fs.rmSync(validDir, { recursive: true, force: true });
+    }
+  });
+
+  it("dereferences workspace symlink (link: true) entries via lockfile and disk workspace manifests", () => {
+    const tmpDir = createTempRepo(
+      {
+        "": { name: "app", version: "1.0.0" },
+        "packages/lock-ext": {
+          name: "@acme/lock-ext",
+          version: "1.2.3",
+          license: "MIT",
+        },
+        "packages/disk-ext": {
+          name: "@acme/disk-ext",
+          version: "2.0.0",
+        },
+        "packages/dev-ext": {
+          name: "@acme/dev-ext",
+          version: "0.9.0",
+          license: "GPL-3.0-only",
+          dev: true,
+        },
+        "packages/unlicensed-ext": {
+          name: "@acme/unlicensed-ext",
+          version: "0.1.0",
+        },
+        "node_modules/@acme/lock-ext": {
+          resolved: "packages/lock-ext",
+          link: true,
+        },
+        "node_modules/@acme/disk-ext": {
+          resolved: "packages/disk-ext",
+          link: true,
+        },
+        "node_modules/@acme/dev-ext": {
+          resolved: "packages/dev-ext",
+          link: true,
+        },
+        "node_modules/@acme/unlicensed-ext": {
+          resolved: "packages/unlicensed-ext",
+          link: true,
+        },
+        "node_modules/self-cycle": {
+          resolved: "node_modules/self-cycle",
+          link: true,
+        },
+      },
+      {
+        allowlist: ["MIT", "ISC"],
+        exceptions: [],
+      },
+    );
+
+    fs.mkdirSync(path.join(tmpDir, "packages/disk-ext"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, "packages/disk-ext/package.json"),
+      JSON.stringify({ name: "@acme/disk-ext", version: "2.0.0", license: "ISC" }, null, 2),
+      "utf8",
+    );
+
+    try {
+      const deps = collectProductionDependencies(tmpDir);
+      const lockExt = deps.find((d) => d.lockPath === "node_modules/@acme/lock-ext");
+      expect(lockExt).toEqual({
+        lockPath: "node_modules/@acme/lock-ext",
+        name: "@acme/lock-ext",
+        version: "1.2.3",
+        license: "MIT",
+        source: "lockfile",
+      });
+
+      const diskExt = deps.find((d) => d.lockPath === "node_modules/@acme/disk-ext");
+      expect(diskExt).toEqual({
+        lockPath: "node_modules/@acme/disk-ext",
+        name: "@acme/disk-ext",
+        version: "2.0.0",
+        license: "ISC",
+        source: "node_modules",
+      });
+
+      // Dev workspace target linked without explicit dev flag on symlink entry is excluded
+      expect(deps.find((d) => d.lockPath === "node_modules/@acme/dev-ext")).toBeUndefined();
+
+      const report = evaluateProductionLicenses(tmpDir);
+      expect(report.violations.map((v) => `${v.packageName}@${v.version}:${v.license}`)).toEqual([
+        "@acme/unlicensed-ext@0.1.0:UNKNOWN",
+        "self-cycle@0.0.0:UNKNOWN",
+      ]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });
