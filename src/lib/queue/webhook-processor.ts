@@ -1389,7 +1389,7 @@ export async function runPullRequestScan({
       );
     }
 
-   const fileChanges = pullRequestFilesResult.files
+    const fileChanges = pullRequestFilesResult.files
       .filter((file: any) => file.patch && file.status !== "removed")
       .map((file: any) => ({
         filename: file.filename,
@@ -1699,11 +1699,7 @@ export async function runPullRequestScan({
             { parentContext },
           );
     const scanExecuteMs = Math.max(0, Date.now() - scanExecuteStartedAt);
-    const findings = [
-      ...scanResult.findings,
-      ...commitEmailFindings,
-      ...prMetadataFindings,
-    ];
+    const findings = [...scanResult.findings, ...commitEmailFindings, ...prMetadataFindings];
 
     // Attach a stable content fingerprint to every finding so triage decisions
     // can be keyed off it and survive the latest-wins re-scan. When the repo
@@ -1902,6 +1898,8 @@ export async function runPullRequestScan({
             reusedFromCache: scanResult.reusedFromCache ?? false,
             cacheHit: scanResult.reusedFromCache ?? false,
             cacheStatus: scanResult.reusedFromCache ? "reused from cache" : "fresh scan",
+            deterministicOnly: deterministicOnlyMode,
+            aiAnalysisSkipped: deterministicOnlyMode,
             trigger: isRerun ? "manual_rerun" : "webhook",
             modelUsed:
               (scanResult as { modelUsed?: string | null }).modelUsed ??
@@ -2751,6 +2749,7 @@ export async function runPullRequestScan({
               repositoryId: dbRepo.id,
               pullRequestId: dbPr.id,
               scanResultId: (persistedScanRecord as any)?.id ?? null,
+              userId,
               promptTokens: tokens.promptTokens,
               completionTokens: tokens.completionTokens,
               totalTokens: tokens.totalTokens,

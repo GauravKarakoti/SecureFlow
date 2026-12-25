@@ -5,6 +5,7 @@ import {
   getUtcMonthWindow,
   parseBudgetExhaustedAction,
   parseMonthlyTokenBudget,
+  parseWarningThresholdPercent,
   recordInstallationTokenUsage,
 } from "./token-budget";
 
@@ -22,6 +23,15 @@ interface NotificationRow {
   link: string;
 }
 
+interface AuditLogRow {
+  userId?: string | null;
+  actor?: string | null;
+  action: string;
+  resource: string;
+  decision?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
 function createMockPrisma(initial?: {
   settings?: Record<string, any>;
   usageRows?: UsageRow[];
@@ -31,6 +41,7 @@ function createMockPrisma(initial?: {
   const settingsMap = new Map<string, any>(Object.entries(initial?.settings ?? {}));
   const usageRows: UsageRow[] = [...(initial?.usageRows ?? [])];
   const notifications: NotificationRow[] = [];
+  const auditLogs: AuditLogRow[] = [];
   const adminIds = initial?.adminIds ?? ["admin-1"];
 
   const db = {
@@ -54,12 +65,12 @@ function createMockPrisma(initial?: {
       aggregate: async ({
         where,
       }: {
-        where: { installationId: string; createdAt: { gte: Date; lt: Date } };
+        where: { installationId?: string; createdAt: { gte: Date; lt: Date } };
       }) => {
         let sum = 0;
         for (const r of usageRows) {
           if (
-            r.installationId === where.installationId &&
+            (!where.installationId || r.installationId === where.installationId) &&
             r.createdAt >= where.createdAt.gte &&
             r.createdAt < where.createdAt.lt
           ) {
@@ -83,9 +94,15 @@ function createMockPrisma(initial?: {
         return data;
       },
     },
+    auditLog: {
+      create: async ({ data }: { data: AuditLogRow }) => {
+        auditLogs.push(data);
+        return data;
+      },
+    },
   };
 
-  return { db, usageRows, notifications, settingsMap };
+  return { db, usageRows, notifications, auditLogs, settingsMap };
 }
 
 describe("Monthly LLM Token Budget (#2135)", () => {
@@ -148,10 +165,10 @@ describe("Monthly LLM Token Budget (#2135)", () => {
     expect(status.exhausted).toBe(false);
   });
 
-  it("dispatches notifications at 80% and 100% without duplicates in the same month", async () => {
+  it("dispatches notifications and audit logs at 80% and 100% without duplicates in the same month", async () => {
     let clock = new Date("2026-11-10T10:00:00.000Z");
     const fixedNow = () => clock;
-    const { db, notifications } = createMockPrisma({
+    const { db, notifications, auditLogs } = createMockPrisma({
       settings: {
         "inst-1": {
           installationId: "inst-1",
@@ -164,15 +181,17 @@ describe("Monthly LLM Token Budget (#2135)", () => {
       adminIds: ["admin-a", "admin-b"],
     });
 
-    // 7,500 tokens (75%) -> below 80%, no notification
+    // 7,500 tokens (75%) -> below 80%, no notification or audit log
     const under = await recordInstallationTokenUsage(
       { installationId: "inst-1", totalTokens: 7_500 },
       { prismaClient: db, now: fixedNow },
     );
     expect(under.notificationsSent).toEqual([]);
+    expect(under.auditLogsWritten).toEqual([]);
     expect(notifications).toHaveLength(0);
+    expect(auditLogs).toHaveLength(0);
 
-    // +500 -> 8,000 tokens (80%) -> sends 80% warning to both admins
+    // +500 -> 8,000 tokens (80%) -> sends 80% warning to both admins + writes audit log
     const warn = await recordInstallationTokenUsage(
       { installationId: "inst-1", totalTokens: 500 },
       { prismaClient: db, now: fixedNow },
@@ -180,8 +199,19 @@ describe("Monthly LLM Token Budget (#2135)", () => {
     expect(warn.status.warningThresholdReached).toBe(true);
     expect(warn.status.exhausted).toBe(false);
     expect(warn.notificationsSent).toEqual(["80_PERCENT"]);
+    expect(warn.auditLogsWritten).toEqual(["80_PERCENT"]);
     expect(notifications).toHaveLength(2);
     expect(notifications[0].type).toBe("TOKEN_BUDGET_WARNING");
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toMatchObject({
+      action: "TOKEN_BUDGET_WARNING",
+      decision: "WARNING",
+      resource: "installation:inst-1",
+      metadata: expect.objectContaining({
+        percentUsed: 80,
+        thresholdPercent: 80,
+      }),
+    });
 
     // +1,000 -> 9,000 tokens (90%) -> already notified at 80% this month
     const stillWarn = await recordInstallationTokenUsage(
@@ -189,17 +219,26 @@ describe("Monthly LLM Token Budget (#2135)", () => {
       { prismaClient: db, now: fixedNow },
     );
     expect(stillWarn.notificationsSent).toEqual([]);
+    expect(stillWarn.auditLogsWritten).toEqual([]);
     expect(notifications).toHaveLength(2);
+    expect(auditLogs).toHaveLength(1);
 
-    // +1,500 -> 10,500 tokens (105%) -> sends 100% exhausted notification once
+    // +1,500 -> 10,500 tokens (105%) -> sends 100% exhausted notification + audit log once
     const exhausted = await recordInstallationTokenUsage(
       { installationId: "inst-1", totalTokens: 1_500 },
       { prismaClient: db, now: fixedNow },
     );
     expect(exhausted.status.exhausted).toBe(true);
     expect(exhausted.notificationsSent).toEqual(["100_PERCENT"]);
+    expect(exhausted.auditLogsWritten).toEqual(["100_PERCENT"]);
     expect(notifications).toHaveLength(4);
     expect(notifications[2].type).toBe("TOKEN_BUDGET_EXHAUSTED");
+    expect(auditLogs).toHaveLength(2);
+    expect(auditLogs[1]).toMatchObject({
+      action: "TOKEN_BUDGET_EXHAUSTED",
+      decision: "DEGRADED_DETERMINISTIC_ONLY",
+      resource: "installation:inst-1",
+    });
 
     // Next month rollover: 2026-12-01T00:00:00Z resets usage back to 0 and clears exhausted state
     clock = new Date("2026-12-01T00:00:00.000Z");
@@ -214,13 +253,63 @@ describe("Monthly LLM Token Budget (#2135)", () => {
     expect(resetStatus.alert80SentThisMonth).toBe(false);
     expect(resetStatus.alert100SentThisMonth).toBe(false);
 
-    // Recording 8,000 tokens in December triggers 80% warning again for the new month
+    // Recording 8,000 tokens in December triggers 80% warning & audit entry again for the new month
     const decWarn = await recordInstallationTokenUsage(
       { installationId: "inst-1", totalTokens: 8_000 },
       { prismaClient: db, now: fixedNow },
     );
     expect(decWarn.notificationsSent).toEqual(["80_PERCENT"]);
+    expect(decWarn.auditLogsWritten).toEqual(["80_PERCENT"]);
     expect(notifications).toHaveLength(6);
+    expect(auditLogs).toHaveLength(3);
+  });
+
+  it("defaults to unlimited, supports global aggregate and configurable warning thresholds (#3203)", async () => {
+    const fixedNow = () => new Date("2026-11-15T12:00:00.000Z");
+    const { db } = createMockPrisma({
+      usageRows: [
+        {
+          installationId: "inst-a",
+          totalTokens: 12_000,
+          createdAt: new Date("2026-11-05T10:00:00.000Z"),
+        },
+        {
+          installationId: "inst-b",
+          totalTokens: 8_000,
+          createdAt: new Date("2026-11-06T10:00:00.000Z"),
+        },
+      ],
+    });
+
+    // Unset installation and global env defaults to unlimited
+    const unlimited = await getInstallationTokenBudgetStatus("inst-a", {
+      prismaClient: db,
+      now: fixedNow,
+      env: {},
+    });
+    expect(unlimited.budget).toBeNull();
+    expect(unlimited.budgetScope).toBe("unlimited");
+    expect(unlimited.usedTokens).toBe(12_000);
+    expect(unlimited.exhausted).toBe(false);
+
+    // Custom warning threshold (75%) + global aggregate cap across all installations (20,000)
+    expect(parseWarningThresholdPercent(undefined, { TOKEN_BUDGET_WARNING_PERCENT: "75" })).toBe(
+      75,
+    );
+    const globalExhausted = await getInstallationTokenBudgetStatus("inst-a", {
+      prismaClient: db,
+      now: fixedNow,
+      env: {
+        GLOBAL_MONTHLY_TOKEN_BUDGET: "20000",
+        TOKEN_BUDGET_WARNING_PERCENT: "75",
+      },
+    });
+    expect(globalExhausted.budget).toBe(20_000);
+    expect(globalExhausted.budgetScope).toBe("global");
+    expect(globalExhausted.globalUsedTokens).toBe(20_000);
+    expect(globalExhausted.warningThresholdPercent).toBe(75);
+    expect(globalExhausted.warningThresholdReached).toBe(true);
+    expect(globalExhausted.exhausted).toBe(true);
   });
 
   it("falls back to StoredScanInput.tokenEstimate when installationTokenUsage is empty on default installation", async () => {

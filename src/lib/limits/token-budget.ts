@@ -1,9 +1,7 @@
 import prisma from "@/lib/prisma";
 import { logger } from "@/lib/logger";
-import {
-  evaluateTenantQuota,
-  type TenantQuotaEvaluation,
-} from "./tenant-quota";
+import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
+import { evaluateTenantQuota, type TenantQuotaEvaluation } from "./tenant-quota";
 import {
   planRiskWeightedTokenAllocation,
   type CandidateDiffFile,
@@ -14,6 +12,7 @@ export type BudgetExhaustedAction = "DETERMINISTIC_ONLY" | "PAUSE_SCANS";
 
 export const DEFAULT_BUDGET_EXHAUSTED_ACTION: BudgetExhaustedAction = "DETERMINISTIC_ONLY";
 export const WARNING_THRESHOLD_RATIO = 0.8;
+export const DEFAULT_WARNING_THRESHOLD_PERCENT = 80;
 
 export interface UtcMonthWindow {
   monthKey: string;
@@ -31,15 +30,24 @@ export interface InstallationTokenBudgetStatus {
   remainingTokens: number | null;
   percentUsed: number;
   warningThresholdReached: boolean;
+  warningThresholdPercent?: number;
   exhausted: boolean;
   exhaustedAction: BudgetExhaustedAction;
   alert80SentThisMonth: boolean;
   alert100SentThisMonth: boolean;
+  budgetScope?: "installation" | "default" | "global" | "unlimited";
+  globalBudget?: number | null;
+  globalUsedTokens?: number;
+  globalRemainingTokens?: number | null;
+  globalPercentUsed?: number;
+  globalExhausted?: boolean;
 }
 
 export interface TokenBudgetDeps {
   prismaClient?: any;
   now?: () => Date;
+  env?: Readonly<Record<string, string | undefined>>;
+  warningThresholdPercent?: number;
 }
 
 export interface RecordTokenUsageInput {
@@ -47,6 +55,7 @@ export interface RecordTokenUsageInput {
   repositoryId?: string | null;
   pullRequestId?: string | null;
   scanResultId?: string | null;
+  userId?: string | null;
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
@@ -57,6 +66,7 @@ export interface RecordTokenUsageResult {
   recordedTokens: number;
   status: InstallationTokenBudgetStatus;
   notificationsSent: Array<"80_PERCENT" | "100_PERCENT">;
+  auditLogsWritten?: Array<"80_PERCENT" | "100_PERCENT">;
 }
 
 export function normalizeInstallationId(id?: string | number | null): string {
@@ -79,6 +89,42 @@ export function parseMonthlyTokenBudget(value: unknown): number | null {
     throw new Error("Monthly token budget must be a positive whole number or empty for unlimited.");
   }
   return num;
+}
+
+export function parseWarningThresholdPercent(
+  value?: unknown,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const raw =
+    value !== undefined && value !== null && value !== ""
+      ? value
+      : env.TOKEN_BUDGET_WARNING_PERCENT;
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return DEFAULT_WARNING_THRESHOLD_PERCENT;
+  }
+  const num = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(num) || !Number.isInteger(num) || num < 1 || num > 99) {
+    return DEFAULT_WARNING_THRESHOLD_PERCENT;
+  }
+  return num;
+}
+
+export function resolveGlobalDefaultTokenBudget(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number | null {
+  const raw = env.DEFAULT_MONTHLY_TOKEN_BUDGET?.trim();
+  if (!raw) return null;
+  const num = Number(raw);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+export function resolveGlobalAggregateTokenBudget(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number | null {
+  const raw = env.GLOBAL_MONTHLY_TOKEN_BUDGET?.trim();
+  if (!raw) return null;
+  const num = Number(raw);
+  return Number.isInteger(num) && num > 0 ? num : null;
 }
 
 /**
@@ -113,28 +159,26 @@ async function resolveSettingsRecord(installationId: string, db: any): Promise<a
 }
 
 async function sumMonthlyUsageTokens(
-  installationId: string,
+  installationId: string | null,
   window: UtcMonthWindow,
   db: any,
 ): Promise<number> {
   let usageSum = 0;
 
   if (db?.installationTokenUsage) {
+    const where: Record<string, unknown> = {
+      createdAt: { gte: window.start, lt: window.end },
+      ...(installationId ? { installationId } : {}),
+    };
     if (typeof db.installationTokenUsage.aggregate === "function") {
       const agg = await db.installationTokenUsage.aggregate({
-        where: {
-          installationId,
-          createdAt: { gte: window.start, lt: window.end },
-        },
+        where,
         _sum: { totalTokens: true },
       });
       usageSum = Number(agg?._sum?.totalTokens ?? 0) || 0;
     } else if (typeof db.installationTokenUsage.findMany === "function") {
       const rows = await db.installationTokenUsage.findMany({
-        where: {
-          installationId,
-          createdAt: { gte: window.start, lt: window.end },
-        },
+        where,
       });
       for (const row of rows ?? []) {
         const createdAt = row.createdAt ? new Date(row.createdAt) : null;
@@ -146,7 +190,11 @@ async function sumMonthlyUsageTokens(
 
   // Fallback to legacy StoredScanInput.tokenEstimate when installationTokenUsage
   // has no entries for the current month on the default installation.
-  if (usageSum === 0 && installationId === "default" && db?.storedScanInput?.aggregate) {
+  if (
+    usageSum === 0 &&
+    (installationId === "default" || installationId === null) &&
+    db?.storedScanInput?.aggregate
+  ) {
     const legacyAgg = await db.storedScanInput.aggregate({
       where: {
         createdAt: { gte: window.start, lt: window.end },
@@ -165,18 +213,60 @@ export async function getInstallationTokenBudgetStatus(
 ): Promise<InstallationTokenBudgetStatus> {
   const db = deps.prismaClient ?? prisma;
   const now = (deps.now ?? (() => new Date()))();
+  const env = deps.env ?? process.env;
   const installationId = normalizeInstallationId(installationIdInput);
   const window = getUtcMonthWindow(now);
+  const warningThresholdPercent = parseWarningThresholdPercent(deps.warningThresholdPercent, env);
+  const warningRatio = warningThresholdPercent / 100;
 
   const settings = await resolveSettingsRecord(installationId, db);
-  const rawBudget = settings?.monthlyTokenBudget;
-  const budget = typeof rawBudget === "number" && rawBudget > 0 ? rawBudget : null;
+  const dbRawBudget = settings?.monthlyTokenBudget;
+  const dbBudget = typeof dbRawBudget === "number" && dbRawBudget > 0 ? dbRawBudget : null;
+  const defaultEnvBudget = resolveGlobalDefaultTokenBudget(env);
+  const installationBudget = dbBudget ?? defaultEnvBudget;
   const exhaustedAction = parseBudgetExhaustedAction(settings?.budgetExhaustedAction);
 
-  const usedTokens = await sumMonthlyUsageTokens(installationId, window, db);
+  const installationUsedTokens = await sumMonthlyUsageTokens(installationId, window, db);
+  const globalBudget = resolveGlobalAggregateTokenBudget(env);
+  const globalUsedTokens =
+    globalBudget !== null ? await sumMonthlyUsageTokens(null, window, db) : undefined;
+  const globalRemainingTokens =
+    globalBudget !== null && globalUsedTokens !== undefined
+      ? Math.max(0, globalBudget - globalUsedTokens)
+      : null;
+  const globalPercentUsed =
+    globalBudget !== null && globalUsedTokens !== undefined
+      ? Math.round((globalUsedTokens / globalBudget) * 1000) / 10
+      : undefined;
+  const globalWarningReached =
+    globalBudget !== null &&
+    globalUsedTokens !== undefined &&
+    globalUsedTokens >= Math.ceil(globalBudget * warningRatio);
+  const globalExhausted =
+    globalBudget !== null && globalUsedTokens !== undefined && globalUsedTokens >= globalBudget;
+
+  const useGlobalAsPrimary = installationBudget === null && globalBudget !== null;
+  const budget = useGlobalAsPrimary ? globalBudget : installationBudget;
+  const usedTokens = useGlobalAsPrimary ? (globalUsedTokens ?? 0) : installationUsedTokens;
   const remainingTokens = budget !== null ? Math.max(0, budget - usedTokens) : null;
   const percentUsed =
     budget !== null && budget > 0 ? Math.round((usedTokens / budget) * 1000) / 10 : 0;
+
+  const installationWarningReached =
+    installationBudget !== null &&
+    installationUsedTokens >= Math.ceil(installationBudget * warningRatio);
+  const installationExhausted =
+    installationBudget !== null && installationUsedTokens >= installationBudget;
+
+  const budgetScope: InstallationTokenBudgetStatus["budgetScope"] = useGlobalAsPrimary
+    ? "global"
+    : dbBudget !== null
+      ? settings?.installationId === installationId
+        ? "installation"
+        : "default"
+      : defaultEnvBudget !== null
+        ? "default"
+        : "unlimited";
 
   return {
     installationId,
@@ -186,12 +276,22 @@ export async function getInstallationTokenBudgetStatus(
     usedTokens,
     remainingTokens,
     percentUsed,
-    warningThresholdReached:
-      budget !== null && usedTokens >= Math.ceil(budget * WARNING_THRESHOLD_RATIO),
-    exhausted: budget !== null && usedTokens >= budget,
+    warningThresholdReached: Boolean(installationWarningReached || globalWarningReached),
+    warningThresholdPercent,
+    exhausted: Boolean(installationExhausted || globalExhausted),
     exhaustedAction,
     alert80SentThisMonth: settings?.budgetAlert80Month === window.monthKey,
     alert100SentThisMonth: settings?.budgetAlert100Month === window.monthKey,
+    budgetScope,
+    ...(globalBudget !== null
+      ? {
+          globalBudget,
+          globalUsedTokens,
+          globalRemainingTokens,
+          globalPercentUsed,
+          globalExhausted,
+        }
+      : {}),
   };
 }
 
@@ -238,6 +338,7 @@ async function dispatchBudgetNotification(
   if (adminIds.length === 0) return false;
 
   const type = level === "100_PERCENT" ? "TOKEN_BUDGET_EXHAUSTED" : "TOKEN_BUDGET_WARNING";
+  const thresholdPercent = status.warningThresholdPercent ?? DEFAULT_WARNING_THRESHOLD_PERCENT;
   const resetDate = status.resetsAt.slice(0, 10);
   const formattedUsed = status.usedTokens.toLocaleString("en-US");
   const formattedBudget = (status.budget ?? 0).toLocaleString("en-US");
@@ -245,7 +346,7 @@ async function dispatchBudgetNotification(
   const title =
     level === "100_PERCENT"
       ? `Monthly LLM token budget exhausted (${status.installationId})`
-      : `80% of monthly LLM token budget reached (${status.installationId})`;
+      : `${thresholdPercent}% of monthly LLM token budget reached (${status.installationId})`;
 
   const behaviorText =
     status.exhaustedAction === "PAUSE_SCANS"
@@ -273,9 +374,52 @@ async function dispatchBudgetNotification(
   return true;
 }
 
+async function recordBudgetAuditLog(
+  db: any,
+  settings: any,
+  explicitUserId: string | null | undefined,
+  level: "80_PERCENT" | "100_PERCENT",
+  status: InstallationTokenBudgetStatus,
+): Promise<boolean> {
+  if (!db?.auditLog?.create) return false;
+
+  const adminIds = await resolveAdminUserIds(settings, db);
+  const userId = explicitUserId || adminIds[0] || null;
+  const thresholdPercent = level === "100_PERCENT" ? 100 : (status.warningThresholdPercent ?? 80);
+
+  await db.auditLog.create({
+    data: sanitizeAuditLogInput({
+      userId,
+      actor: "system",
+      action: level === "100_PERCENT" ? "TOKEN_BUDGET_EXHAUSTED" : "TOKEN_BUDGET_WARNING",
+      resource: `installation:${status.installationId}`,
+      decision:
+        level === "100_PERCENT"
+          ? status.exhaustedAction === "PAUSE_SCANS"
+            ? "PAUSED"
+            : "DEGRADED_DETERMINISTIC_ONLY"
+          : "WARNING",
+      metadata: {
+        installationId: status.installationId,
+        budgetScope: status.budgetScope ?? "installation",
+        monthKey: status.monthKey,
+        usedTokens: status.usedTokens,
+        budget: status.budget,
+        percentUsed: status.percentUsed,
+        thresholdPercent,
+        exhaustedAction: status.exhaustedAction,
+        resetsAt: status.resetsAt,
+      },
+    }),
+  });
+
+  return true;
+}
+
 /**
  * Records token consumption for an installation scan, evaluates budget thresholds
- * using the injected clock, and fires 80% / 100% notifications at most once per month.
+ * using the injected clock, and fires warning / exhaustion notifications and audit logs
+ * at most once per month.
  */
 export async function recordInstallationTokenUsage(
   input: RecordTokenUsageInput,
@@ -311,17 +455,61 @@ export async function recordInstallationTokenUsage(
 
   const status = await getInstallationTokenBudgetStatus(installationId, deps);
   const notificationsSent: Array<"80_PERCENT" | "100_PERCENT"> = [];
+  const auditLogsWritten: Array<"80_PERCENT" | "100_PERCENT"> = [];
 
   if (status.budget !== null) {
     const settings = await resolveSettingsRecord(installationId, db);
     const settingsKey = settings?.installationId ?? installationId;
 
-    if (status.exhausted && !status.alert100SentThisMonth) {
+    if (status.warningThresholdReached && !status.alert80SentThisMonth && !status.exhausted) {
       try {
-        const sent = await dispatchBudgetNotification(db, settings, "100_PERCENT", status);
-        if (sent) {
-          notificationsSent.push("100_PERCENT");
+        const sent = await dispatchBudgetNotification(db, settings, "80_PERCENT", status);
+        if (sent) notificationsSent.push("80_PERCENT");
+        const audited = await recordBudgetAuditLog(
+          db,
+          settings,
+          input.userId,
+          "80_PERCENT",
+          status,
+        );
+        if (audited) auditLogsWritten.push("80_PERCENT");
+        if (db?.installationSettings?.update && settings) {
+          await db.installationSettings.update({
+            where: { installationId: settingsKey },
+            data: {
+              budgetAlert80Month: status.monthKey,
+            },
+          });
+          status.alert80SentThisMonth = true;
         }
+      } catch (err) {
+        logger.warn("[TokenBudget] Failed to record warning threshold budget alert", {
+          installationId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } else if (status.exhausted && !status.alert100SentThisMonth) {
+      try {
+        if (!status.alert80SentThisMonth) {
+          const warnAudited = await recordBudgetAuditLog(
+            db,
+            settings,
+            input.userId,
+            "80_PERCENT",
+            status,
+          );
+          if (warnAudited) auditLogsWritten.push("80_PERCENT");
+        }
+        const sent = await dispatchBudgetNotification(db, settings, "100_PERCENT", status);
+        if (sent) notificationsSent.push("100_PERCENT");
+        const audited = await recordBudgetAuditLog(
+          db,
+          settings,
+          input.userId,
+          "100_PERCENT",
+          status,
+        );
+        if (audited) auditLogsWritten.push("100_PERCENT");
         if (db?.installationSettings?.update && settings) {
           await db.installationSettings.update({
             where: { installationId: settingsKey },
@@ -334,28 +522,7 @@ export async function recordInstallationTokenUsage(
           status.alert100SentThisMonth = true;
         }
       } catch (err) {
-        logger.warn("[TokenBudget] Failed to record 100% budget notification", {
-          installationId,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    } else if (status.warningThresholdReached && !status.alert80SentThisMonth) {
-      try {
-        const sent = await dispatchBudgetNotification(db, settings, "80_PERCENT", status);
-        if (sent) {
-          notificationsSent.push("80_PERCENT");
-        }
-        if (db?.installationSettings?.update && settings) {
-          await db.installationSettings.update({
-            where: { installationId: settingsKey },
-            data: {
-              budgetAlert80Month: status.monthKey,
-            },
-          });
-          status.alert80SentThisMonth = true;
-        }
-      } catch (err) {
-        logger.warn("[TokenBudget] Failed to record 80% budget notification", {
+        logger.warn("[TokenBudget] Failed to record 100% budget alert", {
           installationId,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -367,6 +534,7 @@ export async function recordInstallationTokenUsage(
     recordedTokens,
     status,
     notificationsSent,
+    auditLogsWritten,
   };
 }
 

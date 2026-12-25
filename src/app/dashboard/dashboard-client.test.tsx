@@ -584,4 +584,67 @@ describe("DashboardClient component (#1446)", () => {
       expect(mockPush).toHaveBeenCalledWith("/dashboard");
     });
   });
+
+  describe("Monthly LLM Token Budget Display & Warnings (#3203)", () => {
+    it("displays consumption bar and 80% warning alert with Vault Logs link", () => {
+      render(
+        <DashboardClient
+          {...defaultProps}
+          tokenBudgetStatus={{
+            installationId: "default",
+            monthKey: "2026-12",
+            resetsAt: "2027-01-01T00:00:00.000Z",
+            budget: 100_000,
+            usedTokens: 82_000,
+            remainingTokens: 18_000,
+            percentUsed: 82,
+            warningThresholdReached: true,
+            warningThresholdPercent: 80,
+            exhausted: false,
+            exhaustedAction: "DETERMINISTIC_ONLY",
+            alert80SentThisMonth: true,
+            alert100SentThisMonth: false,
+          }}
+        />,
+      );
+
+      expect(screen.getByTestId("dashboard-token-budget-usage")).toHaveTextContent(
+        "82,000 / 100,000 tokens",
+      );
+      expect(screen.getByTestId("dashboard-token-budget-badge")).toHaveTextContent("Warning (82%)");
+      expect(screen.getByTestId("dashboard-token-budget-warning")).toHaveTextContent(
+        "82% (80% alert threshold)",
+      );
+    });
+
+    it("displays 100% exhaustion alert stating deterministic-only mode", () => {
+      render(
+        <DashboardClient
+          {...defaultProps}
+          tokenBudgetStatus={{
+            installationId: "default",
+            monthKey: "2026-12",
+            resetsAt: "2027-01-01T00:00:00.000Z",
+            budget: 100_000,
+            usedTokens: 100_000,
+            remainingTokens: 0,
+            percentUsed: 100,
+            warningThresholdReached: true,
+            warningThresholdPercent: 80,
+            exhausted: true,
+            exhaustedAction: "DETERMINISTIC_ONLY",
+            alert80SentThisMonth: true,
+            alert100SentThisMonth: true,
+          }}
+        />,
+      );
+
+      expect(screen.getByTestId("dashboard-token-budget-badge")).toHaveTextContent(
+        "Exhausted (100%)",
+      );
+      expect(screen.getByTestId("dashboard-token-budget-exhausted")).toHaveTextContent(
+        "deterministic rules only (AI analysis skipped)",
+      );
+    });
+  });
 });

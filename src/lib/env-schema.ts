@@ -284,6 +284,21 @@ export const envSchema = z
     LOCAL_AI_URL: optionalUrlSchema("LOCAL_AI_URL", ["http:", "https:"]),
     LOCAL_AI_MODEL: z.string().optional(),
     LOCAL_AI_FALLBACK_MODELS: z.string().optional(),
+    GLOBAL_MONTHLY_TOKEN_BUDGET: positiveIntStringSchema("GLOBAL_MONTHLY_TOKEN_BUDGET", "tokens"),
+    DEFAULT_MONTHLY_TOKEN_BUDGET: positiveIntStringSchema("DEFAULT_MONTHLY_TOKEN_BUDGET", "tokens"),
+    TOKEN_BUDGET_WARNING_PERCENT: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const num = Number(val.trim());
+          return Number.isInteger(num) && num >= 1 && num <= 99;
+        },
+        {
+          message: "TOKEN_BUDGET_WARNING_PERCENT must be an integer between 1 and 99",
+        },
+      ),
 
     DIFF_CHUNK_MAX_CHARS: positiveIntStringSchema("DIFF_CHUNK_MAX_CHARS", "characters"),
     DIFF_FILE_MAX_CHARS: positiveIntStringSchema("DIFF_FILE_MAX_CHARS", "characters"),
