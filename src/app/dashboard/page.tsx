@@ -15,6 +15,7 @@ import {
 import { DEFAULT_ANALYTICS_RANGE } from "@/lib/analytics/range";
 import { serializePullRequestDto } from "@/lib/serialization/bigint";
 import { listRepositoryGroupsWithStats } from "@/lib/repositories/groups";
+import { getInstallationTokenBudgetStatus } from "@/lib/limits/token-budget";
 
 export const dynamic = "force-dynamic";
 
@@ -222,12 +223,10 @@ export default async function OverviewPage({ searchParams }: OverviewPageProps =
   const stats = { totalScans, blockedPRs, approvedPRs, secretsDetected };
   const distribution = { critical, high, medium, low };
 
-  const onboardingStatus = await getOnboardingStatus(
-    userId,
-    needsGitHubAppInstall,
-    repoCount,
-    totalScans,
-  );
+  const [onboardingStatus, tokenBudgetStatus] = await Promise.all([
+    getOnboardingStatus(userId, needsGitHubAppInstall, repoCount, totalScans),
+    getInstallationTokenBudgetStatus("default").catch(() => null),
+  ]);
 
   return (
     <DashboardClient
@@ -244,6 +243,7 @@ export default async function OverviewPage({ searchParams }: OverviewPageProps =
       needsGitHubAppInstall={needsGitHubAppInstall}
       githubAppUrl={process.env.GITHUB_APP_URL || "/setup"}
       onboardingStatus={onboardingStatus}
+      tokenBudgetStatus={tokenBudgetStatus}
     />
   );
 }

@@ -441,6 +441,31 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     example: "",
     description: "Comma-separated fallback local AI models.",
   },
+  GLOBAL_MONTHLY_TOKEN_BUDGET: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    example: "",
+    description:
+      "Optional global aggregate monthly LLM token cap across all installations (empty = unlimited).",
+  },
+  DEFAULT_MONTHLY_TOKEN_BUDGET: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    example: "",
+    description:
+      "Optional default monthly LLM token budget per installation when no per-installation limit is configured (empty = unlimited).",
+  },
+  TOKEN_BUDGET_WARNING_PERCENT: {
+    group: "AI & Scanning",
+    required: false,
+    secret: false,
+    defaultValue: "80",
+    example: "80",
+    description:
+      "Percentage of monthly LLM token budget (1-99) at which warning alerts and audit logs are triggered.",
+  },
   AI_SELF_HOSTED_ONLY: {
     group: "AI & Scanning",
     required: false,

@@ -1921,6 +1921,8 @@ export async function runPullRequestScan({
             reusedFromCache: scanResult.reusedFromCache ?? false,
             cacheHit: scanResult.reusedFromCache ?? false,
             cacheStatus: scanResult.reusedFromCache ? "reused from cache" : "fresh scan",
+            deterministicOnly: deterministicOnlyMode,
+            aiAnalysisSkipped: deterministicOnlyMode,
             trigger: isRerun ? "manual_rerun" : "webhook",
             modelUsed:
               (scanResult as { modelUsed?: string | null }).modelUsed ??
@@ -2841,6 +2843,7 @@ export async function runPullRequestScan({
               repositoryId: dbRepo.id,
               pullRequestId: dbPr.id,
               scanResultId: (persistedScanRecord as any)?.id ?? null,
+              userId,
               promptTokens: tokens.promptTokens,
               completionTokens: tokens.completionTokens,
               totalTokens: tokens.totalTokens,

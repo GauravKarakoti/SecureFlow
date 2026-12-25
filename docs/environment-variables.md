@@ -79,6 +79,9 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 | `LOCAL_AI_URL` | No | No | — | Local vLLM/Ollama OpenAI-compatible inference base URL. |
 | `LOCAL_AI_MODEL` | No | No | `llama3` | Model name served by the local inference endpoint. |
 | `LOCAL_AI_FALLBACK_MODELS` | No | No | — | Comma-separated fallback local AI models. |
+| `GLOBAL_MONTHLY_TOKEN_BUDGET` | No | Yes | — | Optional global aggregate monthly LLM token cap across all installations (empty = unlimited). |
+| `DEFAULT_MONTHLY_TOKEN_BUDGET` | No | Yes | — | Optional default monthly LLM token budget per installation when no per-installation limit is configured (empty = unlimited). |
+| `TOKEN_BUDGET_WARNING_PERCENT` | No | Yes | `80` | Percentage of monthly LLM token budget (1-99) at which warning alerts and audit logs are triggered. |
 | `AI_SELF_HOSTED_ONLY` | No | No | `false` | Set to `true` to disable all external/third-party AI calls at startup and runtime (blocks `groq` and `openai`, allowing only self-hosted endpoints). |
 | `AI_DISABLE_EXTERNAL_CALLS` | No | No | `false` | Alias for `AI_SELF_HOSTED_ONLY`. |
 | `DIFF_CHUNK_MAX_CHARS` | No | No | `32000` | Maximum characters per diff chunk submitted to the LLM scanner. |
