@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
 
-import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { DeliveriesClient } from "./deliveries-client";
 
+const originalFetch = globalThis.fetch;
+
 describe("DeliveriesClient Component (#1928)", () => {
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
   const mockStats = {
     total: 4,
     queued: 1,
@@ -128,5 +134,34 @@ describe("DeliveriesClient Component (#1928)", () => {
 
     // del-scanned-12345 (outcome 'scanned', reasonCode 'SCANNED') is NOT eligible
     expect(screen.queryByTestId("redeliver-btn-del-scanned-12345")).toBeNull();
+  });
+
+  it("triggers manual recovery via POST /api/admin/webhooks/recover (#3206)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: "completed",
+        checkedCount: 3,
+        redeliveredCount: 0,
+      }),
+    });
+    globalThis.fetch = fetchMock as typeof globalThis.fetch;
+
+    render(
+      <DeliveriesClient
+        initialDeliveries={mockDeliveries}
+        initialTotal={4}
+        initialStats={mockStats}
+        initialRepositories={["acme/repo-a", "acme/repo-b"]}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("recover-failed-deliveries-button"));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith("/api/admin/webhooks/recover", {
+        method: "POST",
+      });
+    });
   });
 });

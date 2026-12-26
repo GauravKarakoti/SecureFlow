@@ -1,3 +1,5 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
 const mockLoggerInfo = vi.hoisted(() => vi.fn());
 const mockLoggerWarn = vi.hoisted(() => vi.fn());
 const mockLoggerError = vi.hoisted(() => vi.fn());
@@ -29,7 +31,6 @@ vi.mock("@/lib/github/app-auth", async (importOriginal) => {
   };
 });
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { WebhookConfigurationError } from "@/lib/github/app-auth";
 import {
   _resetRecoveryAttemptsForTest,

@@ -69,6 +69,7 @@ export function DeliveriesClient({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [redeliveringId, setRedeliveringId] = useState<string | null>(null);
   const [redeliverSuccessId, setRedeliverSuccessId] = useState<string | null>(null);
+  const [recoveringFailed, setRecoveringFailed] = useState(false);
 
   const isEligibleForRedelivery = (delivery: DeliveryItem) => {
     return (
@@ -104,6 +105,36 @@ export function DeliveriesClient({
       toast.error(err?.message || "Network error while triggering redelivery.");
     } finally {
       setRedeliveringId(null);
+    }
+  };
+
+  const handleRecoverFailed = async () => {
+    setRecoveringFailed(true);
+    try {
+      const res = await fetch("/api/admin/webhooks/recover", {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const redeliveredCount = Number(data?.redeliveredCount ?? 0);
+        const checkedCount = Number(data?.checkedCount ?? 0);
+        toast.success(
+          redeliveredCount > 0
+            ? `Triggered redelivery for ${redeliveredCount} failed GitHub webhook delivery(s) (checked ${checkedCount}).`
+            : `Checked ${checkedCount} recent GitHub webhook delivery(s); none needed recovery.`,
+        );
+        if (redeliveredCount > 0) {
+          fetchDeliveries(page);
+        }
+      } else {
+        toast.error(data?.error || "Failed to run webhook delivery recovery.");
+      }
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "Network error while recovering failed deliveries.",
+      );
+    } finally {
+      setRecoveringFailed(false);
     }
   };
 
@@ -373,6 +404,18 @@ export function DeliveriesClient({
               Reset
             </Button>
           )}
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRecoverFailed}
+            disabled={recoveringFailed || isPending}
+            className="h-10 min-h-[44px] px-3 text-xs font-mono uppercase border-white/10 gap-1.5"
+            data-testid="recover-failed-deliveries-button"
+          >
+            <RotateCcw className={`w-3.5 h-3.5 ${recoveringFailed ? "animate-spin" : ""}`} />
+            Recover Failed
+          </Button>
 
           <Button
             variant="outline"
