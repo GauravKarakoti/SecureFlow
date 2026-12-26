@@ -14,6 +14,10 @@
 
 import prisma from "@/lib/prisma";
 import { escapeCsvCell } from "@/lib/utils/csv";
+import { iq } from "@/lib/armor/iq";
+import { DEFAULT_GATE_CONFIG, type GateConfig } from "@/lib/scanner/gate-config";
+import { normalizeSeverity } from "@/lib/severity";
+import { resolveEffectiveEnforcementMode, type PolicyEnforcementMode } from "./enforcement-mode";
 
 export interface PolicyMetricRow {
   policyId: string;
@@ -21,7 +25,10 @@ export interface PolicyMetricRow {
   description: string;
   severity: string;
   isActive: boolean;
+  enforcementMode?: PolicyEnforcementMode;
   totalFindings: number;
+  shadowFindingsCount?: number;
+  wouldHaveBlockedPrCount?: number;
   falsePositiveCount: number;
   falsePositiveRate: number; // percentage (0 - 100)
   resolvedCount: number;
@@ -36,10 +43,12 @@ export interface PolicyEffectivenessSummary {
   periodDays: number;
   totalPolicies: number;
   activePolicies: number;
+  shadowPolicies?: number;
   noisyPolicies: number;
   inactivePolicies: number;
   healthyPolicies: number;
   totalFindingsEvaluated: number;
+  totalWouldHaveBlockedPrs?: number;
   overallFalsePositiveRate: number;
   overallResolvedRate: number;
   policies: PolicyMetricRow[];
@@ -53,6 +62,11 @@ export interface RawFindingWithTriage {
   explanation: string | null;
   createdAt: Date;
   fingerprint: string;
+  pullRequestId?: string | null;
+  isShadow?: boolean;
+  shadowPolicyId?: string | null;
+  shadowPolicyName?: string | null;
+  gateConfig?: unknown;
   triage?: {
     status: string;
     dismissalReason: string | null;
@@ -68,6 +82,7 @@ export interface PolicyTemplateInput {
   description: string;
   severity: string;
   isDefault: boolean;
+  enforcementMode?: unknown;
   rules?: unknown;
 }
 
@@ -208,29 +223,83 @@ export function doesFindingMatchPolicy(
   return false;
 }
 
+function isFindingAttributedToPolicy(
+  finding: RawFindingWithTriage,
+  policy: PolicyTemplateInput,
+): boolean {
+  if (
+    typeof finding.shadowPolicyId === "string" &&
+    finding.shadowPolicyId.trim() &&
+    finding.shadowPolicyId.trim().toLowerCase() === policy.id.trim().toLowerCase()
+  ) {
+    return true;
+  }
+  if (
+    typeof finding.shadowPolicyName === "string" &&
+    finding.shadowPolicyName.trim() &&
+    finding.shadowPolicyName.trim().toLowerCase() === policy.name.trim().toLowerCase()
+  ) {
+    return true;
+  }
+  return doesFindingMatchPolicy(finding, policy);
+}
+
+function resolveFindingGateConfig(rawGate: unknown): GateConfig {
+  if (rawGate && typeof rawGate === "object" && "blockOn" in rawGate && "reviewOn" in rawGate) {
+    return rawGate as GateConfig;
+  }
+  return DEFAULT_GATE_CONFIG;
+}
+
+function wouldFindingBlockIfEnforced(finding: RawFindingWithTriage): boolean {
+  const verdict = iq.evaluateFindings(
+    [
+      {
+        type: finding.type,
+        severity: normalizeSeverity(finding.severity),
+        description: finding.explanation ?? "",
+        fileLocation: finding.fileLocation,
+        codeSnippet: "",
+        isShadow: false,
+      },
+    ],
+    resolveFindingGateConfig(finding.gateConfig),
+  );
+  return verdict === "BLOCKED";
+}
+
 /**
- * Pure function: Calculates effectiveness metrics for a list of policies against findings.
+ * Pure function: Calculates effectiveness and shadow would-have-blocked metrics
+ * for a list of policies against findings in the selected period.
  */
 export function calculatePolicyMetrics(
   policies: PolicyTemplateInput[],
   userToggles: Map<string, boolean>,
   findings: RawFindingWithTriage[],
   periodDays: number = 30,
+  enforcementModes?: Map<string, PolicyEnforcementMode>,
 ): PolicyEffectivenessSummary {
   const metricRows: PolicyMetricRow[] = [];
 
   let totalFindingsMatched = 0;
   let totalFPMatched = 0;
   let totalResolvedMatched = 0;
+  const allWouldHaveBlockedPrIds = new Set<string>();
 
   for (const policy of policies) {
     const isActive = userToggles.has(policy.id)
       ? Boolean(userToggles.get(policy.id))
       : policy.isDefault;
+    const enforcementMode = resolveEffectiveEnforcementMode(
+      policy.enforcementMode,
+      enforcementModes?.get(policy.id),
+    );
 
     // Filter findings matching this policy
-    const matchedFindings = findings.filter((f) => doesFindingMatchPolicy(f, policy));
+    const matchedFindings = findings.filter((f) => isFindingAttributedToPolicy(f, policy));
     const totalFindings = matchedFindings.length;
+    const shadowFindingsCount = matchedFindings.filter((f) => Boolean(f.isShadow)).length;
+    const policyWouldHaveBlockedPrIds = new Set<string>();
 
     let falsePositiveCount = 0;
     let resolvedCount = 0;
@@ -239,6 +308,12 @@ export function calculatePolicyMetrics(
     let resolvedDurationCount = 0;
 
     for (const f of matchedFindings) {
+      if ((f.isShadow || enforcementMode === "SHADOW") && wouldFindingBlockIfEnforced(f)) {
+        const prKey = f.pullRequestId ?? f.id;
+        policyWouldHaveBlockedPrIds.add(prKey);
+        allWouldHaveBlockedPrIds.add(prKey);
+      }
+
       const triage = f.triage;
       if (!triage || triage.status === "OPEN") {
         openCount++;
@@ -286,7 +361,10 @@ export function calculatePolicyMetrics(
       description: policy.description,
       severity: policy.severity,
       isActive,
+      enforcementMode,
       totalFindings,
+      shadowFindingsCount,
+      wouldHaveBlockedPrCount: policyWouldHaveBlockedPrIds.size,
       falsePositiveCount,
       falsePositiveRate,
       resolvedCount,
@@ -311,6 +389,7 @@ export function calculatePolicyMetrics(
   });
 
   const activeCount = metricRows.filter((r) => r.isActive).length;
+  const shadowCount = metricRows.filter((r) => r.isActive && r.enforcementMode === "SHADOW").length;
   const noisyCount = metricRows.filter((r) => r.status === "noisy").length;
   const inactiveCount = metricRows.filter((r) => r.status === "inactive").length;
   const healthyCount = metricRows.filter((r) => r.status === "healthy").length;
@@ -324,10 +403,12 @@ export function calculatePolicyMetrics(
     periodDays,
     totalPolicies: metricRows.length,
     activePolicies: activeCount,
+    shadowPolicies: shadowCount,
     noisyPolicies: noisyCount,
     inactivePolicies: inactiveCount,
     healthyPolicies: healthyCount,
     totalFindingsEvaluated: totalFindingsMatched,
+    totalWouldHaveBlockedPrs: allWouldHaveBlockedPrIds.size,
     overallFalsePositiveRate,
     overallResolvedRate,
     policies: metricRows,
@@ -358,6 +439,9 @@ export function exportPolicyMetricsToCSV(
     "Open Count",
     "Avg Resolution Time",
     "Description",
+    "Enforcement Mode",
+    "Shadow Findings",
+    "Would Have Blocked PRs",
   ];
 
   const lines = [headers.map(escapeCsvCell).join(",")];
@@ -377,6 +461,9 @@ export function exportPolicyMetricsToCSV(
       escapeCsvCell(m.openCount),
       escapeCsvCell(m.avgResolutionTimeFormatted),
       escapeCsvCell(m.description),
+      escapeCsvCell(m.enforcementMode ?? "ENFORCE"),
+      escapeCsvCell(m.shadowFindingsCount ?? 0),
+      escapeCsvCell(m.wouldHaveBlockedPrCount ?? 0),
     ];
     lines.push(row.join(","));
   }
@@ -413,11 +500,23 @@ export async function fetchPolicyEffectivenessData(
       t.isActive,
     ]),
   );
+  const enforcementMap = new Map<string, PolicyEnforcementMode>();
+  for (const t of userToggles as Array<{ policyTemplateId: string; enforcementMode?: unknown }>) {
+    if (t.enforcementMode === "SHADOW" || t.enforcementMode === "ENFORCE") {
+      enforcementMap.set(t.policyTemplateId, t.enforcementMode);
+    }
+  }
 
   const repoIds = userRepos.map((r: { id: string }) => r.id);
 
   if (repoIds.length === 0 || templates.length === 0) {
-    return calculatePolicyMetrics(templates as PolicyTemplateInput[], toggleMap, [], days);
+    return calculatePolicyMetrics(
+      templates as PolicyTemplateInput[],
+      toggleMap,
+      [],
+      days,
+      enforcementMap,
+    );
   }
 
   // 2. Fetch findings and triage rows in the period
@@ -436,9 +535,14 @@ export async function fetchPolicyEffectivenessData(
         fileLocation: true,
         explanation: true,
         fingerprint: true,
+        isShadow: true,
+        shadowPolicyId: true,
+        shadowPolicyName: true,
         createdAt: true,
         scanResult: {
           select: {
+            pullRequestId: true,
+            gateConfig: true,
             pullRequest: {
               select: { repositoryId: true },
             },
@@ -476,8 +580,13 @@ export async function fetchPolicyEffectivenessData(
       fileLocation: string;
       explanation: string | null;
       fingerprint: string;
+      isShadow?: boolean;
+      shadowPolicyId?: string | null;
+      shadowPolicyName?: string | null;
       createdAt: Date;
       scanResult?: {
+        pullRequestId?: string;
+        gateConfig?: unknown;
         pullRequest?: {
           repositoryId: string;
         } | null;
@@ -492,6 +601,11 @@ export async function fetchPolicyEffectivenessData(
         fileLocation: f.fileLocation,
         explanation: f.explanation,
         fingerprint: f.fingerprint,
+        pullRequestId: f.scanResult?.pullRequestId ?? null,
+        isShadow: Boolean(f.isShadow),
+        shadowPolicyId: f.shadowPolicyId ?? null,
+        shadowPolicyName: f.shadowPolicyName ?? null,
+        gateConfig: f.scanResult?.gateConfig ?? null,
         createdAt: f.createdAt,
         triage: triage
           ? {
@@ -506,5 +620,11 @@ export async function fetchPolicyEffectivenessData(
     },
   );
 
-  return calculatePolicyMetrics(templates as PolicyTemplateInput[], toggleMap, rawFindings, days);
+  return calculatePolicyMetrics(
+    templates as PolicyTemplateInput[],
+    toggleMap,
+    rawFindings,
+    days,
+    enforcementMap,
+  );
 }

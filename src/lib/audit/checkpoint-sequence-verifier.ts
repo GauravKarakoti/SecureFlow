@@ -3,6 +3,10 @@ import {
   verifyMerkleInclusionProof,
   type MerkleInclusionProof,
 } from "./merkle-checkpoint";
+import {
+  auditCheckpointContinuity,
+  type CheckpointForkAuditResult,
+} from "./checkpoint-inclusion-auditor";
 
 export interface AuditCheckpointRecord {
   sequence: number;
@@ -136,5 +140,17 @@ export function verifyCheckpointSequence(
     checkedCount: checkpoints.length,
     missingSequences,
     diagnostics,
+  };
+}
+
+export function verifyCheckpointSequenceWithForkDetection(
+  checkpoints: readonly AuditCheckpointRecord[],
+): CheckpointSequenceVerificationResult & { forkAudit: CheckpointForkAuditResult } {
+  const base = verifyCheckpointSequence(checkpoints);
+  const forkAudit = auditCheckpointContinuity(checkpoints);
+  return {
+    ...base,
+    valid: base.valid && forkAudit.contiguousAndForkFree,
+    forkAudit,
   };
 }

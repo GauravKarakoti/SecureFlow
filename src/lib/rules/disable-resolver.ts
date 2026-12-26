@@ -1,4 +1,9 @@
 import { auditRuleDisableConflicts, type RuleOverrideAuditResult } from "./budget-override-auditor";
+import {
+  auditRuleDisableDirectives,
+  type RuleDisableAuditReport,
+  type RuleDisableDirective,
+} from "./redos-disable-guard";
 
 /**
  * Shared Deterministic Rule Disable Resolver (#2915)
@@ -71,7 +76,9 @@ export type RuleFamilyKey =
   | "brokerSearch"
   | "authCmsSecrets"
   | "cryptoExchanges"
-  | "websocket";
+  | "websocket"
+  | "androidManifest"
+  | "dependencyConfusion";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -818,6 +825,42 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
     disableAliases: ["websocket", "websockets", "websocket-security", "cswsh"],
     ruleIds: ["SEC_WS_NODE_NO_ORIGIN_OR_AUTH", "SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"],
   },
+  androidManifest: {
+    family: "androidManifest",
+    canonicalKey: "androidManifest",
+    keyAliases: ["androidManifest", "androidManifestRules", "manifest"],
+    topLevelFlag: "androidManifestRulesEnabled",
+    disableAliases: ["android-manifest", "androidManifest", "androidManifestRules"],
+    ruleIds: [
+      "SEC_ANDROID_MANIFEST_DEBUGGABLE",
+      "SEC_ANDROID_MANIFEST_ALLOW_BACKUP",
+      "SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC",
+      "SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT",
+    ],
+  },
+  dependencyConfusion: {
+    family: "dependencyConfusion",
+    canonicalKey: "dependencyConfusion",
+    keyAliases: [
+      "dependencyConfusion",
+      "dependencyConfusionRules",
+      "packageRegistries",
+      "registryConfusion",
+    ],
+    topLevelFlag: "dependencyConfusionRulesEnabled",
+    disableAliases: [
+      "dependency-confusion",
+      "dependencyConfusion",
+      "dependencyConfusionRules",
+      "package-registries",
+      "packageRegistries",
+    ],
+    ruleIds: [
+      "SEC_DEP_PIP_EXTRA_INDEX_URL",
+      "SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING",
+      "SEC_DEP_UNSCOPED_PRIVATE_REGISTRY",
+    ],
+  },
 };
 
 export interface RuleConfigWarning {
@@ -1239,4 +1282,12 @@ export function auditRuleConfigOverrides(input: {
   knownRuleIds?: ReadonlySet<string> | readonly string[];
 }): RuleOverrideAuditResult {
   return auditRuleDisableConflicts(input);
+}
+
+export function auditProtectedRuleDisableDirectives(
+  directives: readonly RuleDisableDirective[],
+  criticalRuleIds: ReadonlySet<string> | readonly string[],
+  options: { requireReason?: boolean; nowMs?: number } = {},
+): RuleDisableAuditReport {
+  return auditRuleDisableDirectives(directives, criticalRuleIds, options);
 }

@@ -51,6 +51,8 @@ import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "./crypto-exchange-rules";
 import { runWebSocketSecurityRules } from "./websocket-security-rules";
+import { runAndroidManifestRules } from "./android-manifest-rules";
+import { runDependencyConfusionRules } from "./dependency-confusion-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -544,6 +546,24 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "websocket-security-rules.ts",
     run: (files, ctx) =>
       runWebSocketSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "android-manifest-rules",
+    name: "AndroidManifest.xml Security Rules",
+    moduleFile: "android-manifest-rules.ts",
+    run: (files, ctx) =>
+      runAndroidManifestRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "dependency-confusion-rules",
+    name: "Dependency Confusion & Registry Configuration Rules",
+    moduleFile: "dependency-confusion-rules.ts",
+    run: (files, ctx) =>
+      runDependencyConfusionRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

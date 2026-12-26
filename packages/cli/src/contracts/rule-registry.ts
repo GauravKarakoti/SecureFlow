@@ -3277,6 +3277,113 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Flags FastAPI WebSocket routes and Django Channels consumers accepting connections without validating Origin headers and session/token authentication (CWE-1385).",
   },
+  // ── Android Manifest Rules (`src/lib/rules/android-manifest-rules.ts`) ─────
+  {
+    id: "SEC_ANDROID_MANIFEST_DEBUGGABLE",
+    name: "AndroidManifest Debuggable Application Enabled",
+    family: "androidManifest",
+    cwe: "CWE-489",
+    defaultSeverity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_DEBUGGABLE"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags android:debuggable="true" on <application> elements in AndroidManifest.xml (downgraded to LOW on debug/test build variants).',
+  },
+  {
+    id: "SEC_ANDROID_MANIFEST_ALLOW_BACKUP",
+    name: "AndroidManifest AllowBackup Enabled Without Backup Rules",
+    family: "androidManifest",
+    cwe: "CWE-926",
+    defaultSeverity: "MEDIUM",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_ALLOW_BACKUP"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags android:allowBackup="true" on <application> when neither android:fullBackupContent nor android:dataExtractionRules is configured.',
+  },
+  {
+    id: "SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC",
+    name: "AndroidManifest Cleartext Traffic Enabled",
+    family: "androidManifest",
+    cwe: "CWE-319",
+    defaultSeverity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags android:usesCleartextTraffic="true" on <application> in AndroidManifest.xml (downgraded to LOW on debug/test build variants).',
+  },
+  {
+    id: "SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT",
+    name: "Exported Android Component Without Permission or Intent-Filter Justification",
+    family: "androidManifest",
+    cwe: "CWE-926",
+    defaultSeverity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags exported <activity>, <activity-alias>, <service>, or <receiver> elements (android:exported="true") lacking an android:permission guard or valid <intent-filter> justification.',
+  },
+  // ── Dependency Confusion & Registry Rules (`src/lib/rules/dependency-confusion-rules.ts`) ──
+  {
+    id: "SEC_DEP_PIP_EXTRA_INDEX_URL",
+    name: "Pip Secondary Package Index (--extra-index-url)",
+    family: "dependencyConfusion",
+    cwe: "CWE-427",
+    defaultSeverity: "HIGH",
+    languages: ["pip.conf", "requirements.txt", "pyproject.toml", "Dockerfile"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEP_PIP_EXTRA_INDEX_URL"]',
+      "rules.dependencyConfusion: false",
+      "dependencyConfusionRulesEnabled: false",
+    ],
+    description:
+      "Detects --extra-index-url, extra-index-url, and PIP_EXTRA_INDEX_URL settings across pip.conf, requirements*.txt, pyproject.toml, and Dockerfiles while allowing single --index-url configs, and recommends a single trusted virtual index with lockfile hash checks.",
+  },
+  {
+    id: "SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING",
+    name: "Scoped npm Package Missing Registry Mapping",
+    family: "dependencyConfusion",
+    cwe: "CWE-427",
+    defaultSeverity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING"]',
+      "rules.dependencyConfusion: false",
+      "dependencyConfusionRulesEnabled: false",
+    ],
+    description:
+      "Detects scoped npm packages referenced without an explicit @scope:registry= mapping in .npmrc or CLI flags, preventing public registry fallback.",
+  },
+  {
+    id: "SEC_DEP_UNSCOPED_PRIVATE_REGISTRY",
+    name: "Unscoped Internal Package Alongside Private Registry",
+    family: "dependencyConfusion",
+    cwe: "CWE-427",
+    defaultSeverity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEP_UNSCOPED_PRIVATE_REGISTRY"]',
+      "rules.dependencyConfusion: false",
+      "dependencyConfusionRulesEnabled: false",
+    ],
+    description:
+      "Detects unscoped internal package names paired with private registry configurations where public registry packages could take precedence unless scoped or pinned with lockfile integrity checks.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

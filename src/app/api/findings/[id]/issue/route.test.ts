@@ -74,6 +74,20 @@ describe("Finding Issue API Route (/api/findings/[id]/issue)", () => {
       const json = await res.json();
       expect(json.ok).toBe(false);
       expect(json.error).toContain("already been created");
+      expect(json.issueUrl).toBe("https://github.com/acme/repo/issues/42");
+    });
+
+    it("returns 403 when user lacks permission to create issues (#3205)", async () => {
+      vi.mocked(createIssueForFinding).mockResolvedValue({
+        ok: false,
+        error: "Permission denied: Only triagers and admins can create GitHub issues for findings.",
+      });
+
+      const req = new NextRequest("http://localhost/api/findings/f-1/issue", {
+        method: "POST",
+      });
+      const res = await POST(req, { params: Promise.resolve({ id: "f-1" }) });
+      expect(res.status).toBe(403);
     });
   });
 });
