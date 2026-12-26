@@ -234,6 +234,8 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CMS_SANITY_TOKEN`](#seccmssanitytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)                   |
 | [`SEC_CMS_STRAPI_API_TOKEN`](#seccmsstrapiapitoken)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)               |
 | [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
+| [`SEC_MASS_ASSIGNMENT_NODE`](#secmassassignmentnode)                                 | CWE-915  | HIGH     | TypeScript / JavaScript (Prisma, Sequelize, Mongoose)                                                                                                                          | `disabledRules: ["SEC_MASS_ASSIGNMENT_NODE"]` (or `massAssignmentRulesEnabled: false`)              |
+| [`SEC_MASS_ASSIGNMENT_PYTHON`](#secmassassignmentpython)                             | CWE-915  | HIGH     | Python (Django ORM, SQLAlchemy / FastAPI)                                                                                                                                      | `disabledRules: ["SEC_MASS_ASSIGNMENT_PYTHON"]` (or `massAssignmentRulesEnabled: false`)            |
 | [`SEC_ROUTE_MISSING_AUTH_NODE`](#secroutemissingauthnode)                            | CWE-862  | MEDIUM   | TypeScript / JavaScript (Express, Fastify, Next.js Route Handlers)                                                                                                             | `disabledRules: ["SEC_ROUTE_MISSING_AUTH_NODE"]` (or `missingAuthRouteRulesEnabled: false`)         |
 | [`SEC_ROUTE_MISSING_AUTH_PYTHON`](#secroutemissingauthpython)                        | CWE-862  | MEDIUM   | Python (Flask, FastAPI)                                                                                                                                                        | `disabledRules: ["SEC_ROUTE_MISSING_AUTH_PYTHON"]` (or `missingAuthRouteRulesEnabled: false`)       |
 | [`SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER`](#secuploadnodemissinglimitsfilter)         | CWE-434  | HIGH     | JavaScript / TypeScript (Express, Multer, formidable, busboy)                                                                                                                  | `disabledRules: ["SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"]` (or `patternRulesEnabled: false`)        |
@@ -635,6 +637,111 @@ export const SAFE_PROTOCOL_REGEX = /(http|https):\/\/[a-z0-9.-]+/;
 export function computeRatio(a: number, b: number, c: number) {
   return a / b / c;
 }
+```
+
+### SEC_MASS_ASSIGNMENT_NODE
+
+**Unfiltered Request Body in Node.js ORM Write (Mass Assignment)**
+
+Detects Prisma, Sequelize, and Mongoose create/update/`findOneAndUpdate` calls receiving unfiltered `req.body` or `request.json()` directly or via spread, reporting both source and sink while suppressing schema-parsed or `pick()`-filtered inputs.
+
+- **CWE:** `CWE-915`
+- **Severity:** `HIGH`
+- **Languages:** TypeScript / JavaScript (Prisma, Sequelize, Mongoose)
+- **Disable:** `disabledRules: ["SEC_MASS_ASSIGNMENT_NODE"]` (family flag: `massAssignmentRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/mass-assignment-prisma.vulnerable.ts`](../src/lib/rules/fixtures/mass-assignment-prisma.vulnerable.ts)):
+
+```typescript
+import type { Request, Response } from "express";
+
+declare const prisma: {
+  user: {
+    update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown>;
+  };
+};
+
+export async function updateUserHandler(req: Request, res: Response) {
+  const updated = await prisma.user.update({
+    where: { id: req.params.id },
+    data: { ...req.body },
+  });
+  res.json(updated);
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/mass-assignment-prisma.safe.ts`](../src/lib/rules/fixtures/mass-assignment-prisma.safe.ts)):
+
+```typescript
+import type { Request, Response } from "express";
+import { z } from "zod";
+
+declare const prisma: {
+  user: {
+    update: (args: {
+      where: { id: string };
+      data: { name: string; bio?: string };
+    }) => Promise<unknown>;
+  };
+};
+
+const UpdateProfileSchema = z.object({
+  name: z.string().min(1),
+  bio: z.string().optional(),
+});
+
+export async function updateUserHandler(req: Request, res: Response) {
+  const safeData = UpdateProfileSchema.parse(req.body);
+  const updated = await prisma.user.update({
+    where: { id: req.params.id },
+    data: safeData,
+  });
+  res.json(updated);
+}
+```
+
+### SEC_MASS_ASSIGNMENT_PYTHON
+
+**Unfiltered Request Data in Python ORM Write (Mass Assignment)**
+
+Detects `Model.objects.create(**request.data)` and `Model(**request.json())` calls unpacking unfiltered request data, reporting sink, source, and allowlist/serializer remediation examples.
+
+- **CWE:** `CWE-915`
+- **Severity:** `HIGH`
+- **Languages:** Python (Django ORM, SQLAlchemy / FastAPI)
+- **Disable:** `disabledRules: ["SEC_MASS_ASSIGNMENT_PYTHON"]` (family flag: `massAssignmentRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/mass-assignment-django.vulnerable.py`](../src/lib/rules/fixtures/mass-assignment-django.vulnerable.py)):
+
+```python
+from django.http import JsonResponse
+from .models import Account
+
+
+def create_account(request):
+    account = Account.objects.create(**request.data)
+    return JsonResponse({"id": account.id})
+```
+
+**Safe example** ([`src/lib/rules/fixtures/mass-assignment-django.safe.py`](../src/lib/rules/fixtures/mass-assignment-django.safe.py)):
+
+```python
+from django.http import JsonResponse
+from rest_framework import serializers
+from .models import Account
+
+
+class AccountCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Account
+        fields = ["name", "email"]
+
+
+def create_account(request):
+    serializer = AccountCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    account = Account.objects.create(**serializer.validated_data)
+    return JsonResponse({"id": account.id})
 ```
 
 ### SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER

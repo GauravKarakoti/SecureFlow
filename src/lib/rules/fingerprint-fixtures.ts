@@ -46,6 +46,7 @@ import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runMobileConfigRules } from "./mobile-config-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
+import { runMassAssignmentRules } from "./mass-assignment-rules";
 import { runMissingAuthRouteRules } from "./missing-auth-route-rules";
 import { runFileUploadRules } from "./file-upload-rules";
 import { runWebSocketSecurityRules } from "./websocket-security-rules";
@@ -527,6 +528,18 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("mass-assignment-")) {
+    const ext = filename.endsWith(".py") ? "py" : "ts";
+    return {
+      id: filename,
+      ruleId: "mass-assignment-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/handlers/user.${ext}`,
+      content,
+      run: (files) => runMassAssignmentRules(files, { repositoryId: repoId }),
+    };
+  }
+  
   if (filename.startsWith("missing-auth-")) {
     const virtualPath = filename.includes("-nextjs.")
       ? "src/app/api/orders/route.ts"

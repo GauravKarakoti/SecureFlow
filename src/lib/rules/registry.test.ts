@@ -10,6 +10,7 @@ import { CORS_COOKIE_RULE_IDS } from "@/lib/rules/cors-cookie-rules";
 import { DATA_PLATFORM_RULE_IDS } from "@/lib/rules/data-platform-rules";
 import { DEFAULT_CREDENTIAL_RULE_IDS } from "@/lib/rules/default-credential-rules";
 import { DOCKER_AUTH_RULE_IDS } from "@/lib/rules/docker-auth-rules";
+import { MASS_ASSIGNMENT_RULE_IDS } from "@/lib/rules/mass-assignment-rules";
 import { MISSING_AUTH_ROUTE_RULE_IDS } from "@/lib/rules/missing-auth-route-rules";
 import { FILE_UPLOAD_RULE_IDS } from "@/lib/rules/file-upload-rules";
 import { WEBSOCKET_RULE_IDS } from "@/lib/rules/websocket-security-rules";
@@ -63,6 +64,7 @@ describe("Canonical Deterministic Rule Registry completeness (#2908)", () => {
       ...Object.values(DATA_PLATFORM_RULE_IDS),
       ...Object.values(DEFAULT_CREDENTIAL_RULE_IDS),
       ...Object.values(DOCKER_AUTH_RULE_IDS),
+      ...Object.values(MASS_ASSIGNMENT_RULE_IDS),
       ...Object.values(MISSING_AUTH_ROUTE_RULE_IDS),
       ...Object.values(FILE_UPLOAD_RULE_IDS),
       ...Object.values(WEBSOCKET_RULE_IDS),

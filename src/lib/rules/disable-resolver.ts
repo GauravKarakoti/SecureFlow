@@ -76,6 +76,7 @@ export type RuleFamilyKey =
   | "brokerSearch"
   | "authCmsSecrets"
   | "cryptoExchanges"
+  | "massAssignment"
   | "missingAuthRoute"
   | "websocket"
   | "androidManifest"
@@ -819,6 +820,14 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_EXCHANGE_COINBASE_CREDENTIALS",
       "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
     ],
+  },
+  massAssignment: {
+    family: "massAssignment",
+    canonicalKey: "massAssignment",
+    keyAliases: ["massAssignment", "massAssignmentRules"],
+    topLevelFlag: "massAssignmentRulesEnabled",
+    disableAliases: ["mass-assignment", "massAssignment", "cwe-915"],
+    ruleIds: ["SEC_MASS_ASSIGNMENT_NODE", "SEC_MASS_ASSIGNMENT_PYTHON"],
   },
   missingAuthRoute: {
     family: "missingAuthRoute",

@@ -125,6 +125,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runMassAssignmentRules } from "@/lib/rules/mass-assignment-rules";
 import { runMissingAuthRouteRules } from "@/lib/rules/missing-auth-route-rules";
 import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
 import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
@@ -190,6 +191,7 @@ import {
   resolveDockerAuthRuleOptions,
   resolvePasswordManagerRuleOptions,
   resolveMailArchiveRuleOptions,
+  resolveMassAssignmentRuleOptions,
   resolveMissingAuthRouteRuleOptions,
   resolveWebSocketRuleOptions,
   resolveAndroidManifestRuleOptions,
@@ -1691,6 +1693,17 @@ export async function processScanJob(
   );
   mergeGuardedFindings(dockerAuthFindings);
 
+  // Ensure deterministic mass assignment rules run (#3191)
+  const massAssignmentOptions = resolveMassAssignmentRuleOptions(repositoryGateConfig);
+  const massAssignmentFindings = await runGuardedRule("mass-assignment-rules", () =>
+    runMassAssignmentRules(safeRuleFiles, {
+      repositoryId,
+      enabled: massAssignmentOptions.enabled,
+      disabledRules: massAssignmentOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(massAssignmentFindings);
+  
   // Ensure deterministic unauthenticated mutating route rules run (#3192)
   const missingAuthRouteOptions = resolveMissingAuthRouteRuleOptions(repositoryGateConfig);
   const missingAuthRouteFindings = await runGuardedRule("missing-auth-route-rules", () =>

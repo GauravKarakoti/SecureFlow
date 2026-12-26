@@ -77,6 +77,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runMassAssignmentRules } from "@/lib/rules/mass-assignment-rules";
 import { runMissingAuthRouteRules } from "@/lib/rules/missing-auth-route-rules";
 import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
 import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
@@ -1109,6 +1110,10 @@ export class ArmorIQScanner {
             ruleName: "missing-auth-route-rules",
             run: () => runMissingAuthRouteRules(files, { repositoryId }),
           },
+          {
+            ruleName: "mass-assignment-rules",
+            run: () => runMassAssignmentRules(files, { repositoryId }),
+          },
         ],
         { budgetMs: effectiveRuleTimeoutMs },
       );
@@ -2079,6 +2084,10 @@ export {
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
 export { runDockerAuthConfigRules, DOCKER_AUTH_RULE_IDS } from "@/lib/rules/docker-auth-rules";
+export {
+  runMassAssignmentRules,
+  MASS_ASSIGNMENT_RULE_IDS,
+} from "@/lib/rules/mass-assignment-rules";
 export {
   runMissingAuthRouteRules,
   MISSING_AUTH_ROUTE_RULE_IDS,

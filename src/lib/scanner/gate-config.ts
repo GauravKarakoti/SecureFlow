@@ -465,6 +465,8 @@ export interface GateConfig {
   webserverRulesEnabled?: boolean;
   /** Toggle deterministic Docker & Kubernetes registry auth config rules (#3061). Default true. */
   dockerAuthRulesEnabled?: boolean;
+  /** Toggle deterministic mass assignment rules (#3191). Default true. */
+  massAssignmentRulesEnabled?: boolean;
   /** Toggle deterministic unauthenticated mutating route rules (#3192). Default true. */
   missingAuthRouteRulesEnabled?: boolean;
   /** Custom auth helper names allowed for route auth checks (#3192). */
@@ -929,6 +931,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  massAssignment?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   passwordManagers?:
     | boolean
     | {
@@ -1301,6 +1310,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   dependencyConfusion?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  massAssignment?:
     | boolean
     | {
         enabled?: boolean;
@@ -2279,6 +2295,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const dockerAuthRulesEnabled = ruleDisable.familyEnabled.dockerAuth;
+  const massAssignmentRulesEnabled = ruleDisable.familyEnabled.massAssignment;
   const missingAuthRouteRulesEnabled = ruleDisable.familyEnabled.missingAuthRoute;
   let missingAuthRouteHelpers: string[] | undefined = undefined;
   const rawMissingAuthRoute = ruleDisable.rawFamilyValues.missingAuthRoute;
@@ -2980,6 +2997,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(dockerAuthRulesEnabled !== undefined ? { dockerAuthRulesEnabled } : {}),
+    ...(massAssignmentRulesEnabled !== undefined ? { massAssignmentRulesEnabled } : {}),
     ...(missingAuthRouteRulesEnabled !== undefined ? { missingAuthRouteRulesEnabled } : {}),
     ...(missingAuthRouteHelpers && missingAuthRouteHelpers.length > 0
       ? { missingAuthRouteHelpers }
@@ -3701,6 +3719,19 @@ export function resolveDockerAuthRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "dockerAuth",
+  );
+}
+
+/**
+ * Resolves options for deterministic CWE-915 mass assignment rules (#3191).
+ */
+export function resolveMassAssignmentRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "massAssignment",
   );
 }
 
