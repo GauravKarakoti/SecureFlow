@@ -46,6 +46,14 @@ vi.mock("../src/lib/queue/remediationDlq", () => ({
   })),
 }));
 
+const mockStopWebhookRecovery = vi.hoisted(() => vi.fn());
+const mockStartWebhookRecovery = vi.hoisted(() => vi.fn(() => mockStopWebhookRecovery));
+
+vi.mock("../src/lib/webhooks/delivery-recovery", () => ({
+  isWebhookDeliveryRecoveryEnabled: vi.fn(() => true),
+  startWebhookDeliveryRecoveryScheduler: () => mockStartWebhookRecovery(),
+}));
+
 vi.mock("../src/lib/queue/shutdown", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/lib/queue/shutdown")>();
   return {
@@ -161,14 +169,17 @@ describe("scripts/start-worker.ts (#1354)", () => {
         }),
       );
 
-      // Verify drain contains callbacks for scanWorkerPool, dlqAutoRetryWorker and remediationDlqWorker
-      expect(result.drain.length).toBe(3);
+      // Verify drain contains callbacks for scanWorkerPool, dlqAutoRetryWorker,
+      // remediationDlqWorker, recoveryTimer, and webhook delivery recovery scheduler
+      expect(result.drain.length).toBe(5);
       for (const drainFn of result.drain) {
         drainFn();
       }
       expect(scanWorkerPool.stop).toHaveBeenCalled();
       expect(result.dlqAutoRetryWorker.stop).toHaveBeenCalled();
       expect(result.remediationDlqWorker.stop).toHaveBeenCalled();
+      expect(mockStartWebhookRecovery).toHaveBeenCalled();
+      expect(mockStopWebhookRecovery).toHaveBeenCalled();
     });
 
     it("closes the HTTP server on shutdown completion", () => {

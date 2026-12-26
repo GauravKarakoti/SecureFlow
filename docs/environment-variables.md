@@ -37,6 +37,11 @@ SecureFlow validates all environment variables at boot using [`src/lib/env.ts`](
 | `WEBHOOK_REJECTION_ALERT_THRESHOLD` | No | No | `10` | Number of rejected GitHub webhook signatures within the alert window that raises an alert (0 disables alerts). |
 | `WEBHOOK_REJECTION_ALERT_WINDOW_SECONDS` | No | No | `300` | Sliding window in seconds used to count rejected GitHub webhook signatures for alerting. |
 | `WEBHOOK_SECURITY_EVENT_MAX_PER_MINUTE` | No | No | `60` | Maximum webhook security events persisted to Postgres per minute to prevent database flooding. |
+| `WEBHOOK_RECOVERY_ENABLED` | No | No | `true` | Enable scheduled background recovery of failed GitHub App webhook deliveries missed during outages. |
+| `WEBHOOK_RECOVERY_INTERVAL_MS` | No | No | `300000` | Polling interval in milliseconds (10000-86400000) for checking failed GitHub App webhook deliveries. |
+| `WEBHOOK_RECOVERY_WINDOW_MINUTES` | No | No | `120` | Lookback window in minutes (1-4320) for recovering failed GitHub App webhook deliveries. |
+| `WEBHOOK_RECOVERY_MAX_ATTEMPTS` | No | No | `3` | Maximum number of automatic redelivery requests issued per failed GitHub webhook delivery ID. |
+| `WEBHOOK_RECOVERY_MAX_PER_RUN` | No | No | `25` | Maximum number of failed webhook deliveries requested for redelivery during a single recovery sweep. |
 | `GITHUB_APP_URL` | No | No | — | Public installation URL for the GitHub App. |
 
 ## Authentication & Security

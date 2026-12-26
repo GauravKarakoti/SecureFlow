@@ -205,6 +205,51 @@ export const ENV_VAR_DOCS: Record<keyof Env, EnvVarDoc> = {
     description:
       "Maximum webhook security events persisted to Postgres per minute to prevent database flooding.",
   },
+  WEBHOOK_RECOVERY_ENABLED: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "true",
+    example: "true",
+    description:
+      "Enable scheduled background recovery of failed GitHub App webhook deliveries missed during outages.",
+  },
+  WEBHOOK_RECOVERY_INTERVAL_MS: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "300000",
+    example: "300000",
+    description:
+      "Polling interval in milliseconds (10000-86400000) for checking failed GitHub App webhook deliveries.",
+  },
+  WEBHOOK_RECOVERY_WINDOW_MINUTES: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "120",
+    example: "120",
+    description:
+      "Lookback window in minutes (1-4320) for recovering failed GitHub App webhook deliveries.",
+  },
+  WEBHOOK_RECOVERY_MAX_ATTEMPTS: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "3",
+    example: "3",
+    description:
+      "Maximum number of automatic redelivery requests issued per failed GitHub webhook delivery ID.",
+  },
+  WEBHOOK_RECOVERY_MAX_PER_RUN: {
+    group: "GitHub App & Webhooks",
+    required: false,
+    secret: false,
+    defaultValue: "25",
+    example: "25",
+    description:
+      "Maximum number of failed webhook deliveries requested for redelivery during a single recovery sweep.",
+  },
 
   AUTH_SECRET: {
     group: "Authentication & Security",

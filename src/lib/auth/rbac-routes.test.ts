@@ -88,6 +88,30 @@ vi.mock("@/lib/webhooks/redeliver", () => ({
   })),
 }));
 
+vi.mock("@/lib/webhooks/delivery-recovery", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/webhooks/delivery-recovery")>();
+  return {
+    ...actual,
+    recoverFailedWebhookDeliveries: vi.fn(async () => ({
+      status: "completed",
+      trigger: "manual",
+      windowMinutes: 120,
+      maxAttempts: 3,
+      scannedDeliveries: 0,
+      failedInWindow: 0,
+      alreadySucceededSkipped: 0,
+      alreadyProcessedSkipped: 0,
+      maxAttemptsSkipped: 0,
+      rateLimitSkipped: 0,
+      redeliveredCount: 0,
+      redeliveryFailedCount: 0,
+      rateLimited: false,
+      redeliveredIds: [],
+      durationMs: 1,
+    })),
+  };
+});
+
 vi.mock("@/lib/webhooks/outbound-security", () => ({
   validateOutboundWebhookUrl: vi.fn(async (url: string) => ({
     ok: true,
@@ -145,6 +169,7 @@ import { POST as importPreviewHandler } from "@/app/api/policies/import/preview/
 import { POST as testPolicyHandler } from "@/app/api/policies/test/route";
 import { GET as adminWebhooksGet } from "@/app/api/admin/webhooks/route";
 import { POST as adminWebhookRedeliverPost } from "@/app/api/admin/webhooks/[id]/redeliver/route";
+import { POST as adminWebhookRecoverPost } from "@/app/api/admin/webhooks/recover/route";
 import { togglePolicy, editPolicy, rollbackPolicy } from "@/app/dashboard/policies/actions";
 import {
   createSuppressionRuleAction,
@@ -304,6 +329,13 @@ describe("OrganizationMember RBAC Enforcement (#2366)", () => {
           { params: Promise.resolve({ id: "dlv-1" }) },
         );
         expect(redeliverRes.status).toBe(403);
+
+        const recoverRes = await adminWebhookRecoverPost(
+          new NextRequest("http://localhost/api/admin/webhooks/recover", {
+            method: "POST",
+          }),
+        );
+        expect(recoverRes.status).toBe(403);
       }
 
       mockAuth.mockResolvedValue({
@@ -322,6 +354,13 @@ describe("OrganizationMember RBAC Enforcement (#2366)", () => {
         { params: Promise.resolve({ id: "dlv-1" }) },
       );
       expect(ownerRedeliverRes.status).toBe(200);
+
+      const ownerRecoverRes = await adminWebhookRecoverPost(
+        new NextRequest("http://localhost/api/admin/webhooks/recover", {
+          method: "POST",
+        }),
+      );
+      expect(ownerRecoverRes.status).toBe(200);
     });
   });
 
