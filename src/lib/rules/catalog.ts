@@ -47,6 +47,7 @@ import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
+import { MISSING_AUTH_ROUTE_RULE_IDS } from "./missing-auth-route-rules";
 import { FILE_UPLOAD_RULE_IDS } from "./file-upload-rules";
 import { WEBSOCKET_RULE_IDS } from "./websocket-security-rules";
 import { ANDROID_MANIFEST_RULE_IDS } from "./android-manifest-rules";
@@ -4023,6 +4024,27 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "python",
     },
   },
+  // ── Unauthenticated Mutating Route Rules (#3192) ──────────────────────────
+  {
+    id: MISSING_AUTH_ROUTE_RULE_IDS.NODE_UNAUTHENTICATED_ROUTE,
+    name: "Unauthenticated Mutating Node.js Route (Express / Fastify / Next.js)",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-862",
+    severity: "MEDIUM",
+    languages: ["TypeScript / JavaScript (Express, Fastify, Next.js Route Handlers)"],
+    description:
+      "Flags newly added POST, PUT, PATCH, and DELETE Express, Fastify, and Next.js Route Handlers lacking recognizable auth middleware (`requireAuth`, `getServerSession`, configurable `.secureflow.json` `authHelpers`) or explicit `@public` allowlist comments.",
+    disableKey: `disabledRules: ["${MISSING_AUTH_ROUTE_RULE_IDS.NODE_UNAUTHENTICATED_ROUTE}"]`,
+    familyFlag: "missingAuthRouteRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/missing-auth-express.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/missing-auth-express.safe.ts",
+      language: "typescript",
+    },
+  },
   // ── Arbitrary File Upload Rules (#3193) ───────────────────────────────────
   {
     id: FILE_UPLOAD_RULE_IDS.NODE_UNSAFE_UPLOAD,
@@ -4063,6 +4085,26 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/websocket-ws.safe.ts",
       language: "typescript",
+    },
+  },
+  {
+    id: MISSING_AUTH_ROUTE_RULE_IDS.PYTHON_UNAUTHENTICATED_ROUTE,
+    name: "Unauthenticated Mutating Python Route (Flask / FastAPI)",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-862",
+    severity: "MEDIUM",
+    languages: ["Python (Flask, FastAPI)"],
+    description:
+      "Flags newly added POST, PUT, PATCH, and DELETE Flask and FastAPI routes missing authentication decorators (`@login_required`), dependencies (`Depends(get_current_user)`), configurable `authHelpers`, or `@public` allowlist comments.",
+    disableKey: `disabledRules: ["${MISSING_AUTH_ROUTE_RULE_IDS.PYTHON_UNAUTHENTICATED_ROUTE}"]`,
+    familyFlag: "missingAuthRouteRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/missing-auth-fastapi.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/missing-auth-fastapi.safe.py",
+      language: "python",
     },
   },
   {

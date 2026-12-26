@@ -76,6 +76,7 @@ export type RuleFamilyKey =
   | "brokerSearch"
   | "authCmsSecrets"
   | "cryptoExchanges"
+  | "missingAuthRoute"
   | "websocket"
   | "androidManifest"
   | "dependencyConfusion";
@@ -818,6 +819,14 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_EXCHANGE_COINBASE_CREDENTIALS",
       "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
     ],
+  },
+  missingAuthRoute: {
+    family: "missingAuthRoute",
+    canonicalKey: "missingAuthRoute",
+    keyAliases: ["missingAuthRoute", "missingAuthRouteRules", "unauthenticatedRoutes"],
+    topLevelFlag: "missingAuthRouteRulesEnabled",
+    disableAliases: ["missing-auth-route", "missingAuthRoute", "missing-auth-routes", "cwe-862"],
+    ruleIds: ["SEC_ROUTE_MISSING_AUTH_NODE", "SEC_ROUTE_MISSING_AUTH_PYTHON"],
   },
   websocket: {
     family: "websocket",

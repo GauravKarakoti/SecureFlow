@@ -2490,6 +2490,54 @@
         }
       ]
     },
+    "missing-auth-express.vulnerable.ts": {
+      "ruleId": "missing-auth-route-rules",
+      "source": "src/lib/rules/fixtures/missing-auth-express.vulnerable.ts",
+      "virtualPath": "src/routes/orders.ts",
+      "findings": [
+        {
+          "type": "Missing Authentication",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_ROUTE_MISSING_AUTH_NODE"
+          ],
+          "fingerprint": "01f374ea8a2e1c8ef3d02e9698eeb721ca39d5a25f94e7934c24f0fde02a3b0e",
+          "dynamicFingerprint": "4a1a8b92eb8696cc1031988396f808e3a684e6b13ede430a50ea6caf42c88ae7"
+        }
+      ]
+    },
+    "missing-auth-fastapi.vulnerable.py": {
+      "ruleId": "missing-auth-route-rules",
+      "source": "src/lib/rules/fixtures/missing-auth-fastapi.vulnerable.py",
+      "virtualPath": "app/routes/items.py",
+      "findings": [
+        {
+          "type": "Missing Authentication",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_ROUTE_MISSING_AUTH_PYTHON"
+          ],
+          "fingerprint": "290657cc7db7cd1b31307eaef3d461486c8aee364b87ad80715e23b771ffa528",
+          "dynamicFingerprint": "b6d330ab6c10298142608f30bbfc42dc7e9c445aef9cddb57bfec2e18754fc06"
+        }
+      ]
+    },
+    "missing-auth-nextjs.vulnerable.ts": {
+      "ruleId": "missing-auth-route-rules",
+      "source": "src/lib/rules/fixtures/missing-auth-nextjs.vulnerable.ts",
+      "virtualPath": "src/app/api/orders/route.ts",
+      "findings": [
+        {
+          "type": "Missing Authentication",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_ROUTE_MISSING_AUTH_NODE"
+          ],
+          "fingerprint": "8a3084259e768546ec93e205bc48ed46c9e9b4e05390170d1bc81425a3c55f9b",
+          "dynamicFingerprint": "da0778a9460140631d17dce587506fa938e969c421c5de95129bf0f001b131b5"
+        }
+      ]
+    },
     "monitoring-keys.vulnerable.ts": {
       "ruleId": "monitoring-key-rules",
       "source": "src/lib/rules/fixtures/monitoring-keys.vulnerable.ts",

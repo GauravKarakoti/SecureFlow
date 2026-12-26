@@ -50,6 +50,7 @@ import { runDnsCdnRules } from "./dns-cdn-rules";
 import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "./crypto-exchange-rules";
+import { runMissingAuthRouteRules } from "./missing-auth-route-rules";
 import { runFileUploadRules } from "./file-upload-rules";
 import { runWebSocketSecurityRules } from "./websocket-security-rules";
 import { runAndroidManifestRules } from "./android-manifest-rules";
@@ -538,6 +539,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "crypto-exchange-rules.ts",
     run: (files, ctx) =>
       runCryptoExchangeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "missing-auth-route-rules",
+    name: "Unauthenticated Mutating Route Rules",
+    moduleFile: "missing-auth-route-rules.ts",
+    run: (files, ctx) =>
+      runMissingAuthRouteRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

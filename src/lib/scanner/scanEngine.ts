@@ -125,6 +125,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runMissingAuthRouteRules } from "@/lib/rules/missing-auth-route-rules";
 import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
 import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
 import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
@@ -189,6 +190,7 @@ import {
   resolveDockerAuthRuleOptions,
   resolvePasswordManagerRuleOptions,
   resolveMailArchiveRuleOptions,
+  resolveMissingAuthRouteRuleOptions,
   resolveWebSocketRuleOptions,
   resolveAndroidManifestRuleOptions,
   resolveDependencyConfusionRuleOptions,
@@ -1689,6 +1691,18 @@ export async function processScanJob(
   );
   mergeGuardedFindings(dockerAuthFindings);
 
+  // Ensure deterministic unauthenticated mutating route rules run (#3192)
+  const missingAuthRouteOptions = resolveMissingAuthRouteRuleOptions(repositoryGateConfig);
+  const missingAuthRouteFindings = await runGuardedRule("missing-auth-route-rules", () =>
+    runMissingAuthRouteRules(safeRuleFiles, {
+      repositoryId,
+      enabled: missingAuthRouteOptions.enabled,
+      disabledRules: missingAuthRouteOptions.disabledRules,
+      authHelpers: missingAuthRouteOptions.authHelpers,
+    }),
+  );
+  mergeGuardedFindings(missingAuthRouteFindings);
+  
   // Ensure deterministic WebSocket origin & authentication rules run (#3194)
   const websocketOptions = resolveWebSocketRuleOptions(repositoryGateConfig);
   const websocketFindings = await runGuardedRule("websocket-security-rules", () =>

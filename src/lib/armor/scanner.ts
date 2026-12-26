@@ -77,6 +77,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runMissingAuthRouteRules } from "@/lib/rules/missing-auth-route-rules";
 import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
 import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
 import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
@@ -1104,6 +1105,10 @@ export class ArmorIQScanner {
             ruleName: "websocket-security-rules",
             run: () => runWebSocketSecurityRules(files, { repositoryId }),
           },
+          {
+            ruleName: "missing-auth-route-rules",
+            run: () => runMissingAuthRouteRules(files, { repositoryId }),
+          },
         ],
         { budgetMs: effectiveRuleTimeoutMs },
       );
@@ -2074,6 +2079,11 @@ export {
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
 export { runDockerAuthConfigRules, DOCKER_AUTH_RULE_IDS } from "@/lib/rules/docker-auth-rules";
+export {
+  runMissingAuthRouteRules,
+  MISSING_AUTH_ROUTE_RULE_IDS,
+  DEFAULT_ROUTE_AUTH_HELPERS,
+} from "@/lib/rules/missing-auth-route-rules";
 export {
   runWebSocketSecurityRules,
   WEBSOCKET_RULE_IDS,

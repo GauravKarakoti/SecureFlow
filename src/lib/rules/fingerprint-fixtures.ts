@@ -46,6 +46,7 @@ import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runMobileConfigRules } from "./mobile-config-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
+import { runMissingAuthRouteRules } from "./missing-auth-route-rules";
 import { runFileUploadRules } from "./file-upload-rules";
 import { runWebSocketSecurityRules } from "./websocket-security-rules";
 import { runAndroidManifestRules } from "./android-manifest-rules";
@@ -526,6 +527,22 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("missing-auth-")) {
+    const virtualPath = filename.includes("-nextjs.")
+      ? "src/app/api/orders/route.ts"
+      : filename.endsWith(".py")
+        ? "app/routes/items.py"
+        : "src/routes/orders.ts";
+    return {
+      id: filename,
+      ruleId: "missing-auth-route-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath,
+      content,
+      run: (files) => runMissingAuthRouteRules(files, { repositoryId: repoId }),
+    };
+  }
+  
   if (filename.startsWith("file-upload-")) {
     const ext = filename.endsWith(".py") ? "py" : "ts";
     return {
