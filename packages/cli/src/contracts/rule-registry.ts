@@ -3246,6 +3246,37 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
   },
+  // ── Mass Assignment Rules (`src/lib/rules/mass-assignment-rules.ts`) ─────────
+  {
+    id: "SEC_MASS_ASSIGNMENT_NODE",
+    name: "Unfiltered Request Body in Node.js ORM Write (Mass Assignment)",
+    family: "massAssignment",
+    cwe: "CWE-915",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_MASS_ASSIGNMENT_NODE"]',
+      "rules.massAssignment: false",
+      "massAssignmentRulesEnabled: false",
+    ],
+    description:
+      "Flags Prisma, Sequelize, and Mongoose create/update/findOneAndUpdate calls receiving unfiltered req.body or request.json() directly or via spread, while suppressing schema-parsed or pick()-filtered payloads (CWE-915).",
+  },
+  {
+    id: "SEC_MASS_ASSIGNMENT_PYTHON",
+    name: "Unfiltered Request Data in Python ORM Write (Mass Assignment)",
+    family: "massAssignment",
+    cwe: "CWE-915",
+    defaultSeverity: "HIGH",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_MASS_ASSIGNMENT_PYTHON"]',
+      "rules.massAssignment: false",
+      "massAssignmentRulesEnabled: false",
+    ],
+    description:
+      "Flags Django Model.objects.create(**request.data) and Python Model(**request.json()) calls unpacking unfiltered request data, while suppressing explicit serializer/schema allowlists (CWE-915).",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

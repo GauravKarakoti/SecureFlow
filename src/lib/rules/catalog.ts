@@ -47,6 +47,7 @@ import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
+import { MASS_ASSIGNMENT_RULE_IDS } from "./mass-assignment-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -2668,12 +2669,13 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     vulnerableExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: 'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+      inlineCode:
+        'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
     },
     safeExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: '#define MQTT_PASSWORD SECRET_MQTT_PASS',
+      inlineCode: "#define MQTT_PASSWORD SECRET_MQTT_PASS",
     },
   },
   {
@@ -3494,7 +3496,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
+  // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
   {
     id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,
     name: "Exposed Cloudflare API Token or Global Key",
@@ -3515,7 +3517,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "dotenv",
     },
   },
-    {
+  {
     id: SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS,
     name: "Exposed X (Twitter) API Secret or Bearer Token",
     category: "Cryptography & Secrets",
@@ -4015,6 +4017,47 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     },
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.safe.py",
+      language: "python",
+    },
+  },
+  // ── Mass Assignment Rules (#3191) ─────────────────────────────────────────
+  {
+    id: MASS_ASSIGNMENT_RULE_IDS.NODE_MASS_ASSIGNMENT,
+    name: "Unfiltered Request Body in Node.js ORM Write (Mass Assignment)",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-915",
+    severity: "HIGH",
+    languages: ["TypeScript / JavaScript (Prisma, Sequelize, Mongoose)"],
+    description:
+      "Detects Prisma, Sequelize, and Mongoose create/update/`findOneAndUpdate` calls receiving unfiltered `req.body` or `request.json()` directly or via spread, reporting both source and sink while suppressing schema-parsed or `pick()`-filtered inputs.",
+    disableKey: `disabledRules: ["${MASS_ASSIGNMENT_RULE_IDS.NODE_MASS_ASSIGNMENT}"]`,
+    familyFlag: "massAssignmentRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/mass-assignment-prisma.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/mass-assignment-prisma.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: MASS_ASSIGNMENT_RULE_IDS.PYTHON_MASS_ASSIGNMENT,
+    name: "Unfiltered Request Data in Python ORM Write (Mass Assignment)",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-915",
+    severity: "HIGH",
+    languages: ["Python (Django ORM, SQLAlchemy / FastAPI)"],
+    description:
+      "Detects `Model.objects.create(**request.data)` and `Model(**request.json())` calls unpacking unfiltered request data, reporting sink, source, and allowlist/serializer remediation examples.",
+    disableKey: `disabledRules: ["${MASS_ASSIGNMENT_RULE_IDS.PYTHON_MASS_ASSIGNMENT}"]`,
+    familyFlag: "massAssignmentRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/mass-assignment-django.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/mass-assignment-django.safe.py",
       language: "python",
     },
   },

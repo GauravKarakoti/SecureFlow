@@ -50,6 +50,7 @@ import { runDnsCdnRules } from "./dns-cdn-rules";
 import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "./crypto-exchange-rules";
+import { runMassAssignmentRules } from "./mass-assignment-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -534,6 +535,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "crypto-exchange-rules.ts",
     run: (files, ctx) =>
       runCryptoExchangeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "mass-assignment-rules",
+    name: "Mass Assignment Protection Rules",
+    moduleFile: "mass-assignment-rules.ts",
+    run: (files, ctx) =>
+      runMassAssignmentRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

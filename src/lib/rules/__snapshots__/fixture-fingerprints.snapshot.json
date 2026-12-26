@@ -2291,6 +2291,57 @@
         }
       ]
     },
+    "mass-assignment-django.vulnerable.py": {
+      "ruleId": "mass-assignment-rules",
+      "source": "src/lib/rules/fixtures/mass-assignment-django.vulnerable.py",
+      "virtualPath": "src/handlers/user.py",
+      "findings": [
+        {
+          "type": "Mass Assignment",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "CWE-915",
+            "SEC_MASS_ASSIGNMENT_PYTHON"
+          ],
+          "fingerprint": "c14e4c6c831927a50b6c60ba4ac108b7272b9c522fa3d40686cfcaa5c5fad3e7",
+          "dynamicFingerprint": "d7c6f4ef93e5221293f5d91ab0936ed8ffce6c5ff4954b8a4d15f75fdf80d24b"
+        }
+      ]
+    },
+    "mass-assignment-mongoose.vulnerable.ts": {
+      "ruleId": "mass-assignment-rules",
+      "source": "src/lib/rules/fixtures/mass-assignment-mongoose.vulnerable.ts",
+      "virtualPath": "src/handlers/user.ts",
+      "findings": [
+        {
+          "type": "Mass Assignment",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "CWE-915",
+            "SEC_MASS_ASSIGNMENT_NODE"
+          ],
+          "fingerprint": "7fbd4c471da1c114545e7701d65ef5cde58e2fe97ed296cc23f6d0d1765284dd",
+          "dynamicFingerprint": "c9945b8159f5ac7478cc27dbc2f9ca809098db8da7798f2cb1af2553313629e7"
+        }
+      ]
+    },
+    "mass-assignment-prisma.vulnerable.ts": {
+      "ruleId": "mass-assignment-rules",
+      "source": "src/lib/rules/fixtures/mass-assignment-prisma.vulnerable.ts",
+      "virtualPath": "src/handlers/user.ts",
+      "findings": [
+        {
+          "type": "Mass Assignment",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "CWE-915",
+            "SEC_MASS_ASSIGNMENT_NODE"
+          ],
+          "fingerprint": "b8244743953476a0196f596b3e12c04b2accb42305ffca244b180420fe2c519c",
+          "dynamicFingerprint": "267ebb6c9b63cf46b67e1d4a29dbce392528a3432c467f6d3a3654af90b294c5"
+        }
+      ]
+    },
     "monitoring-keys.vulnerable.ts": {
       "ruleId": "monitoring-key-rules",
       "source": "src/lib/rules/fixtures/monitoring-keys.vulnerable.ts",
