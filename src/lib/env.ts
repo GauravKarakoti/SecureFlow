@@ -10,11 +10,19 @@ import {
   SECRET_ENV_VARS,
   isSecretEnvVar,
   envSchema,
+  getConditionalEnvIssues,
   ENV_SCHEMA_KEYS,
   type Env,
 } from "./env-schema";
 
-export { SECRET_ENV_VARS, isSecretEnvVar, envSchema, ENV_SCHEMA_KEYS, type Env };
+export {
+  SECRET_ENV_VARS,
+  isSecretEnvVar,
+  envSchema,
+  getConditionalEnvIssues,
+  ENV_SCHEMA_KEYS,
+  type Env,
+};
 
 function scrubIssueMessage(message: string, source: Record<string, string | undefined>): string {
   const secretValues: string[] = [];
@@ -82,7 +90,12 @@ export function validateEnv(source: Record<string, string | undefined> = process
   const result = envSchema.safeParse(source);
 
   if (!result.success) {
-    const errorDetails = formatEnvErrors(result.error.issues, source);
+    const conditionalIssues: z.ZodIssue[] = getConditionalEnvIssues(source).map((issue) => ({
+      code: z.ZodIssueCode.custom,
+      path: issue.path,
+      message: issue.message,
+    }));
+    const errorDetails = formatEnvErrors([...result.error.issues, ...conditionalIssues], source);
     const message = scrubIssueMessage(
       `❌ Invalid environment configuration. The server failed to start because the following environment variables are missing or malformed:\n${errorDetails}\n\nPlease check your .env file or environment settings.`,
       source,

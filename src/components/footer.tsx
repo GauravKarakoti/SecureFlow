@@ -66,6 +66,11 @@ const FOOTER_COLUMNS: FooterColumn[] = [
       { label: "Privacy Policy", href: "/privacy" },
       { label: "Terms of Service", href: "/terms" },
       { label: "Security Policies", href: "/security" },
+      {
+        label: "Data Handling",
+        href: "https://secureflow-docs.netlify.app/data-handling",
+        external: true,
+      },
     ],
   },
 ];

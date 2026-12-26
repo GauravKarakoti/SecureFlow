@@ -50,6 +50,14 @@ import { runDnsCdnRules } from "./dns-cdn-rules";
 import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "./crypto-exchange-rules";
+import { runXxeRules } from "./xxe-rules";
+import { runSstiRules } from "./ssti-rules";
+import { runMassAssignmentRules } from "./mass-assignment-rules";
+import { runMissingAuthRouteRules } from "./missing-auth-route-rules";
+import { runFileUploadRules } from "./file-upload-rules";
+import { runWebSocketSecurityRules } from "./websocket-security-rules";
+import { runAndroidManifestRules } from "./android-manifest-rules";
+import { runDependencyConfusionRules } from "./dependency-confusion-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -534,6 +542,78 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "crypto-exchange-rules.ts",
     run: (files, ctx) =>
       runCryptoExchangeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "xxe-rules",
+    name: "XML External Entity (XXE) Prevention Rules",
+    moduleFile: "xxe-rules.ts",
+    run: (files, ctx) =>
+      runXxeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "ssti-rules",
+    name: "Server-Side Template Injection Rules",
+    moduleFile: "ssti-rules.ts",
+    run: (files, ctx) =>
+      runSstiRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "mass-assignment-rules",
+    name: "Mass Assignment Protection Rules",
+    moduleFile: "mass-assignment-rules.ts",
+    run: (files, ctx) =>
+      runMassAssignmentRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "missing-auth-route-rules",
+    name: "Unauthenticated Mutating Route Rules",
+    moduleFile: "missing-auth-route-rules.ts",
+    run: (files, ctx) =>
+      runMissingAuthRouteRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "file-upload-rules",
+    name: "Arbitrary File Upload Security Rules",
+    moduleFile: "file-upload-rules.ts",
+    run: (files, ctx) =>
+      runFileUploadRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "websocket-security-rules",
+    name: "WebSocket Origin & Authentication Rules",
+    moduleFile: "websocket-security-rules.ts",
+    run: (files, ctx) =>
+      runWebSocketSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "android-manifest-rules",
+    name: "AndroidManifest.xml Security Rules",
+    moduleFile: "android-manifest-rules.ts",
+    run: (files, ctx) =>
+      runAndroidManifestRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "dependency-confusion-rules",
+    name: "Dependency Confusion & Registry Configuration Rules",
+    moduleFile: "dependency-confusion-rules.ts",
+    run: (files, ctx) =>
+      runDependencyConfusionRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

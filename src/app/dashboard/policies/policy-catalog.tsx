@@ -23,6 +23,7 @@ export interface PolicyCatalogItem {
   defaultSeverity?: string;
   severityOverride?: string | null;
   action: string;
+  enforcementMode?: "ENFORCE" | "SHADOW";
   rules: unknown;
   category?: string | null;
   helpUrl?: string | null;
@@ -41,6 +42,7 @@ export interface PolicyCatalogProps {
   deleteAction: (...args: never[]) => Promise<unknown>;
   overrideSeverityAction: (...args: never[]) => Promise<unknown>;
   resetSeverityAction: (...args: never[]) => Promise<unknown>;
+  setEnforcementModeAction?: (...args: never[]) => Promise<unknown>;
 }
 
 export function PolicyCatalog({
@@ -54,6 +56,7 @@ export function PolicyCatalog({
   deleteAction,
   overrideSeverityAction,
   resetSeverityAction,
+  setEnforcementModeAction,
 }: PolicyCatalogProps) {
   const router = useRouter();
   const pathname = usePathname?.() ?? "/dashboard/policies";
@@ -261,6 +264,7 @@ export function PolicyCatalog({
                 defaultSeverity={policy.defaultSeverity}
                 severityOverride={policy.severityOverride}
                 action={policy.action}
+                enforcementMode={policy.enforcementMode}
                 rules={conditions}
                 helpUrl={policy.helpUrl}
                 guidance={policy.guidance}
@@ -271,6 +275,7 @@ export function PolicyCatalog({
                 deleteAction={deleteAction}
                 overrideSeverityAction={overrideSeverityAction}
                 resetSeverityAction={resetSeverityAction}
+                setEnforcementModeAction={setEnforcementModeAction}
               />
             );
           })}
