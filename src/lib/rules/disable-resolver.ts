@@ -1,4 +1,9 @@
 import { auditRuleDisableConflicts, type RuleOverrideAuditResult } from "./budget-override-auditor";
+import {
+  auditRuleDisableDirectives,
+  type RuleDisableAuditReport,
+  type RuleDisableDirective,
+} from "./redos-disable-guard";
 
 /**
  * Shared Deterministic Rule Disable Resolver (#2915)
@@ -1234,4 +1239,12 @@ export function auditRuleConfigOverrides(input: {
   knownRuleIds?: ReadonlySet<string> | readonly string[];
 }): RuleOverrideAuditResult {
   return auditRuleDisableConflicts(input);
+}
+
+export function auditProtectedRuleDisableDirectives(
+  directives: readonly RuleDisableDirective[],
+  criticalRuleIds: ReadonlySet<string> | readonly string[],
+  options: { requireReason?: boolean; nowMs?: number } = {},
+): RuleDisableAuditReport {
+  return auditRuleDisableDirectives(directives, criticalRuleIds, options);
 }

@@ -5,6 +5,10 @@ import {
   type ActiveSessionRecord,
   type SessionFingerprint,
 } from "./session-anomaly-guard";
+import {
+  generateCascadeRevocationReceipt,
+  type CascadeRevocationReceipt,
+} from "./session-anomaly-proof";
 
 const REVOKED_USER_KEY_PREFIX = "secureflow:revoked-user:";
 const REVOKED_USER_TTL_SECONDS = 365 * 24 * 60 * 60; // Matches 1-year JWT maxAge
@@ -100,4 +104,13 @@ export async function validateSessionWithAnomalyGuard(input: {
     : [];
 
   return { allowed: true, reason: null, evictedSessionIds };
+}
+
+export async function revokeUserSessionsWithProof(
+  userId: string,
+  sessionIds: readonly string[],
+  revokedAtMs = Date.now(),
+): Promise<CascadeRevocationReceipt> {
+  await markUserSessionRevoked(userId);
+  return generateCascadeRevocationReceipt(userId, sessionIds, revokedAtMs);
 }

@@ -1,5 +1,5 @@
-import Groq from "groq-sdk";
-import type { ChatCompletionContentPart } from "groq-sdk/resources/chat/completions";
+import { createLlmProvider } from "@/ai/provider";
+import { resolveAiConfig } from "@/ai/model-config";
 import { env } from "@/lib/env";
 import { queryLiveThreatIntelligence } from "../../../packages/cli/src/threat-intel";
 import type { EmergencyIntakeInput, LifeSavingAction } from "./schemas";
@@ -26,15 +26,6 @@ type GroqMessageContentPart =
 const DEFAULT_MODEL = env.AI_MODEL || "openai/gpt-oss-20b";
 const MAX_AUDIO_BASE64_CHARS = 4000;
 const MAX_IMAGE_BASE64_CHARS = 4000;
-
-let _groq: Groq | null = null;
-
-function getGroqClient(): Groq {
-  if (!_groq) {
-    _groq = new Groq({ apiKey: env.GROQ_API_KEY! });
-  }
-  return _groq;
-}
 
 function bufferToBase64(buffer: Buffer): string {
   return buffer.toString("base64");
@@ -169,23 +160,24 @@ export async function runEmergencyIntakePipeline(
     }
   }
 
-  // 4. Call Groq to parse into a strict JSON LifeSavingAction
-  const groq = getGroqClient();
-  const response = await groq.chat.completions.create({
-    model: DEFAULT_MODEL,
+  // 4. Call configured LLM provider to parse into a strict JSON LifeSavingAction
+  const aiConfig = resolveAiConfig();
+  const provider = createLlmProvider(aiConfig);
+  const response = await provider.chatCompletion({
+    model: aiConfig.provider === "groq" ? DEFAULT_MODEL : aiConfig.model,
     temperature: 0.2,
-    max_tokens: 1024,
-    response_format: { type: "json_object" },
+    maxTokens: 1024,
+    responseFormat: { type: "json_object" },
     messages: [
       { role: "system", content: systemPrompt },
       {
         role: "user",
-        content: contentParts as unknown as ChatCompletionContentPart[],
+        content: contentParts,
       },
     ],
   });
 
-  const rawOutput = response.choices[0]?.message?.content ?? "";
+  const rawOutput = response.content ?? "";
 
   // 5. Validate the structured output, then apply the confidence threshold
   return applyConfidenceThreshold(validateLifeSavingAction(rawOutput));
