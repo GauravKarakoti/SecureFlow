@@ -147,6 +147,8 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_JS_PROTOTYPE_POLLUTION_DIRECT",
       "SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN",
       "SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN",
+      "SEC_SSTI_PYTHON_TEMPLATE_INJECTION",
+      "SEC_SSTI_NODE_TEMPLATE_INJECTION",
     ],
   },
   unicode: {
@@ -540,11 +542,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "iotRules",
       "iotEmbeddedRules",
     ],
-    ruleIds: [
-      "SEC_IOT_WIFI_CREDENTIALS",
-      "SEC_IOT_MQTT_CREDENTIALS",
-      "SEC_IOT_HASS_SECRETS_YAML",
-    ],
+    ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
   },
   dataScience: {
     family: "dataScience",

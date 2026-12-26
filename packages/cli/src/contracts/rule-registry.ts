@@ -3246,6 +3246,37 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
   },
+  // ── Server-Side Template Injection Rules (`src/lib/rules/ssti-rules.ts`) ────
+  {
+    id: "SEC_SSTI_PYTHON_TEMPLATE_INJECTION",
+    name: "Python Server-Side Template Injection (Jinja2 / Flask / Mako)",
+    family: "patterns",
+    cwe: "CWE-1336",
+    defaultSeverity: "HIGH",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_SSTI_PYTHON_TEMPLATE_INJECTION"]',
+      "rules.patterns: false",
+      "patternRulesEnabled: false",
+    ],
+    description:
+      "Detects render_template_string, jinja2.Template, Mako Template, and Environment().from_string rendered with request-derived or concatenated template strings instead of static templates + context variables (CWE-1336).",
+  },
+  {
+    id: "SEC_SSTI_NODE_TEMPLATE_INJECTION",
+    name: "Node.js Server-Side Template Injection (EJS / Pug / Handlebars / Eval Helpers)",
+    family: "patterns",
+    cwe: "CWE-1336",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_SSTI_NODE_TEMPLATE_INJECTION"]',
+      "rules.patterns: false",
+      "patternRulesEnabled: false",
+    ],
+    description:
+      "Detects ejs.render, pug.render, handlebars.compile, and eval-style template helpers called with request-derived or interpolated template source strings (CWE-1336).",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
