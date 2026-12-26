@@ -17,6 +17,10 @@ import {
   type BaselinePromotionEvaluation,
   type BaselinePromotionPolicy,
 } from "./promotion-guard";
+import {
+  classifyBaselineLineDrift,
+  type LineDriftResult,
+} from "./drift-promotion-guard";
 
 export {
   isolateBaselineRegressions,
@@ -256,5 +260,26 @@ export function evaluateBaselineDiff<T extends BaselineFindingLike = BaselineFin
       newCriticalCount,
       newHighCount,
     },
+  };
+}
+
+export interface BaselineDiffWithLineDriftResult<
+  T extends BaselineFindingLike = BaselineFindingLike,
+> extends BaselineDiffResult<T> {
+  lineDrift: LineDriftResult<T>;
+}
+
+export function evaluateBaselineDiffWithLineDrift<
+  T extends BaselineFindingLike = BaselineFindingLike,
+>(
+  baselineFindings: T[],
+  currentFindings: T[],
+  policy: BaselineGatePolicy = {},
+): BaselineDiffWithLineDriftResult<T> {
+  const baseDiff = evaluateBaselineDiff(baselineFindings, currentFindings, policy);
+  const lineDrift = classifyBaselineLineDrift(baselineFindings, currentFindings);
+  return {
+    ...baseDiff,
+    lineDrift,
   };
 }

@@ -6,6 +6,10 @@ import {
   planSessionAnomalyAction,
   type SessionActionPlan,
 } from "./gdpr-session-verifier";
+import {
+  evaluateSessionBindingAnomaly,
+  type SessionBindingEvaluation,
+} from "./session-anomaly-proof";
 
 export interface SessionFingerprint {
   userAgent: string;
@@ -106,4 +110,26 @@ export function evaluateSessionActionPlan(input: {
   stepUpThreshold?: number;
 }): SessionActionPlan {
   return planSessionAnomalyAction(input);
+}
+
+export function evaluateSessionBindingWithImpossibleTravel(input: {
+  baseline: SessionFingerprint;
+  current: SessionFingerprint;
+  distanceKm?: number;
+  elapsedMinutes?: number;
+  maxTravelSpeedKmh?: number;
+}): SessionBindingEvaluation {
+  const uaMismatch =
+    normalizeUserAgentFamily(input.baseline.userAgent) !==
+    normalizeUserAgentFamily(input.current.userAgent);
+  const subnetJump =
+    extractIpSubnetPrefix(input.baseline.ipAddress) !==
+    extractIpSubnetPrefix(input.current.ipAddress);
+  return evaluateSessionBindingAnomaly({
+    uaMismatch,
+    subnetJump,
+    distanceKm: input.distanceKm,
+    elapsedMinutes: input.elapsedMinutes,
+    maxTravelSpeedKmh: input.maxTravelSpeedKmh,
+  });
 }

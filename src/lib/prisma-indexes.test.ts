@@ -5,7 +5,7 @@ import { scanSqlForDestructiveOperations } from "../../scripts/check-migration-s
 
 const ROOT = process.cwd();
 const SCHEMA_PATH = path.join(ROOT, "prisma/schema.prisma");
-const MIGRATION_PATH = path.join(ROOT, "prisma/migrations/20261220120000/migration.sql");
+const MIGRATION_PATH = path.join(ROOT, "prisma/migrations/20261220162511/migration.sql");
 
 describe("Findings and AuditLog composite indexes (#2495)", () => {
   it("declares composite indexes for dashboard Findings and AuditLog filters in Prisma schema", () => {

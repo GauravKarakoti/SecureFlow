@@ -18,7 +18,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const state = await getWhatsNewForUser(userId);
+  const state = await getWhatsNewForUser();
   return NextResponse.json(
     {
       latestVersion: state.latestVersion,

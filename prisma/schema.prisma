@@ -127,10 +127,13 @@ model User {
    */
   notifyOnAssignment      Boolean        @default(true)
   notifyOnMention         Boolean        @default(true)
-  notifyOnDismissalExpiry  Boolean        @default(true)
-  onboardingDismissed      Boolean        @default(false)
-  lastSeenChangelogVersion String?
-  notifications            Notification[]
+  notifyOnDismissalExpiry    Boolean        @default(true)
+  onboardingDismissed        Boolean        @default(false)
+  lastSeenChangelogVersion   String?
+  calendarFeedTokenHash      String?        @unique
+  calendarFeedTokenPrefix    String?
+  calendarFeedTokenCreatedAt DateTime?
+  notifications              Notification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -256,13 +259,19 @@ model RepositoryGroupMember {
   @@index([repositoryId])
 }
 
+enum PolicyEnforcementMode {
+  ENFORCE
+  SHADOW
+}
+
 model PolicyTemplate {
-  id             String          @id @default(cuid())
-  name           String
-  description    String
-  severity       FindingSeverity @default(HIGH)
-  action         String          @default("REVIEW REQUIRED")
-  rules          Json
+  id              String                @id @default(cuid())
+  name            String
+  description     String
+  severity        FindingSeverity       @default(HIGH)
+  action          String                @default("REVIEW REQUIRED")
+  enforcementMode PolicyEnforcementMode @default(ENFORCE)
+  rules           Json
   isDefault      Boolean         @default(false)
   complianceTags String[]        @default([])
   helpUrl        String?
@@ -277,11 +286,12 @@ model PolicyTemplate {
 }
 
 model UserPolicyToggle {
-  id               String           @id @default(cuid())
+  id               String                 @id @default(cuid())
   userId           String
   policyTemplateId String
-  isActive         Boolean          @default(true)
+  isActive         Boolean                @default(true)
   severityOverride FindingSeverity?
+  enforcementMode  PolicyEnforcementMode?
 
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   template  PolicyTemplate @relation(fields: [policyTemplateId], references: [id], onDelete: Cascade)
@@ -306,6 +316,7 @@ model PolicyVersion {
   helpUrl          String?
   guidance         String?
   isActive         Boolean?
+  enforcementMode  PolicyEnforcementMode?
   changeType       String?
   createdAt        DateTime        @default(now())
 
@@ -413,6 +424,9 @@ model Finding {
   suppressionStatus        String?
   suppressionRuleId        String?
   issueUrl                 String?
+  isShadow                 Boolean                 @default(false)
+  shadowPolicyId           String?
+  shadowPolicyName         String?
   createdAt                DateTime                @default(now())
   remediationPatch         RemediationPatch?
   armorIQLogs              ArmorIQEnforcementLog[]
@@ -443,6 +457,8 @@ model Finding {
   @@index([tag])
   @@index([source])
   @@index([isBaseline])
+  @@index([isShadow])
+  @@index([shadowPolicyId])
   @@index([encryptionKeyId])
   // Composite keyset pagination indexes (#2371) matching ORDER BY createdAt DESC, id DESC
   @@index([createdAt(sort: Desc), id(sort: Desc)])

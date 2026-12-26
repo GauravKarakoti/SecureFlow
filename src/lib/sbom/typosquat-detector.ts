@@ -1,4 +1,8 @@
 import type { Dependency, SeverityLevel } from "@/types/sbom";
+import {
+  computeCycleSafeVulnerablePaths,
+  type DependencyGraph,
+} from "./dependency-graph";
 
 /**
  * Deterministic Typosquatting, Homoglyph & Dependency Confusion Detector (#2176).
@@ -331,4 +335,32 @@ export function detectTyposquatRisks(
   }
 
   return risks;
+}
+
+export interface ReachableTyposquatRisk extends TyposquatRisk {
+  reachable: boolean;
+  shortestPath?: string[];
+}
+
+export function detectReachableTyposquatRisks(
+  dependencies: readonly Dependency[],
+  graph: DependencyGraph,
+  options: TyposquatDetectorOptions = {},
+): ReachableTyposquatRisk[] {
+  const baseRisks = detectTyposquatRisks(dependencies, options);
+  const reachability = computeCycleSafeVulnerablePaths(
+    graph,
+    baseRisks.map((r) => r.dependency.name),
+  );
+  const byPkg = new Map(reachability.reachable.map((r) => [r.vulnerablePackage, r]));
+
+  return baseRisks.map((risk) => {
+    const hit = byPkg.get(risk.dependency.name);
+    return {
+      ...risk,
+      severity: hit ? "CRITICAL" : risk.severity,
+      reachable: Boolean(hit),
+      ...(hit ? { shortestPath: hit.shortestPath } : {}),
+    };
+  });
 }

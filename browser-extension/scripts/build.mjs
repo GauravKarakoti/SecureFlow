@@ -22,6 +22,7 @@ async function buildExtension() {
       entryPoints: {
         background: path.join(pkgRoot, "src/background.ts"),
         options: path.join(pkgRoot, "src/options.ts"),
+        popup: path.join(pkgRoot, "src/popup.ts"),
       },
       outdir: targetDir,
       bundle: true,
@@ -45,10 +46,12 @@ async function buildExtension() {
       sourcemap: false,
     });
 
-    fs.copyFileSync(
-      path.join(pkgRoot, "public/options.html"),
-      path.join(targetDir, "options.html"),
-    );
+    for (const page of ["options.html", "popup.html"]) {
+      fs.copyFileSync(path.join(pkgRoot, "public", page), path.join(targetDir, page));
+    }
+    fs.cpSync(path.join(pkgRoot, "public/icons"), path.join(targetDir, "icons"), {
+      recursive: true,
+    });
   }
 
   fs.copyFileSync(path.join(pkgRoot, "manifest.json"), path.join(chromeDir, "manifest.json"));

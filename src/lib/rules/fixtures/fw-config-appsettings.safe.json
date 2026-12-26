@@ -1,0 +1,10 @@
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=(localdb)\\mssqllocaldb;Database=Billing;Trusted_Connection=True;",
+    "Externalized": "Host=pg.internal;Database=billing;Username=app;Password=${DB_PASSWORD}"
+  },
+  "Jwt": {
+    "Issuer": "https://auth.example.com",
+    "SigningKey": "${JWT_SIGNING_KEY}"
+  }
+}

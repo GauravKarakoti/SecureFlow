@@ -19,6 +19,15 @@ import { runOutboundSecurityRules } from "./outbound-rules";
 import { runPathTraversalRules } from "./path-traversal-rules";
 import { runPatternSecurityRules } from "./pattern-rules";
 import { runPaymentGatewayRules } from "./payment-gateway-rules";
+import { runUserDumpRules } from "./user-dump-rules";
+import { runFrameworkConfigRules } from "./framework-config-rules";
+import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
+import { runFrameworkSecretRules } from "./framework-secrets-rules";
+import { runCredentialFileRules } from "./credential-file-rules";
+import { runDnsCdnRules } from "./dns-cdn-rules";
+import { runBrokerSearchRules } from "./broker-search-rules";
+import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
+import { runCryptoExchangeRules } from "./crypto-exchange-rules";
 import { scanChangedFileForPrototypePollution } from "./prototype-pollution-rules";
 import { runRedosSecurityRules } from "./redos-rules";
 import { runSaasTokenRules } from "./saas-token-rules";
@@ -33,6 +42,18 @@ import { runMonitoringAdminKeyRules } from "./monitoring-key-rules";
 import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runDockerAuthConfigRules } from "./docker-auth-rules";
+import { runMobileConfigRules } from "./mobile-config-rules";
+import { runPasswordManagerExportRules } from "./password-manager-rules";
+import { runMailArchiveRules } from "./mail-archive-rules";
+import { runXxeRules } from "./xxe-rules";
+import { runSstiRules } from "./ssti-rules";
+import { runMassAssignmentRules } from "./mass-assignment-rules";
+import { runMissingAuthRouteRules } from "./missing-auth-route-rules";
+import { runFileUploadRules } from "./file-upload-rules";
+import { runWebSocketSecurityRules } from "./websocket-security-rules";
+import { runAndroidManifestRules } from "./android-manifest-rules";
+import { runDependencyConfusionRules } from "./dependency-confusion-rules";
 
 export const FINGERPRINT_FIXTURE_REPO_ID = "fingerprint-stability-fixture";
 export const FIXTURES_DIR = path.resolve(process.cwd(), "src/lib/rules/fixtures");
@@ -355,6 +376,105 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("user-dump-")) {
+    return {
+      id: filename,
+      ruleId: "user-dump-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runUserDumpRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("fw-config-")) {
+    return {
+      id: filename,
+      ruleId: "framework-config-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runFrameworkConfigRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("social-") || filename.startsWith("gaming-")) {
+    return {
+      id: filename,
+      ruleId: "social-gaming-secrets-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runSocialGamingSecretRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("framework-")) {
+    return {
+      id: filename,
+      ruleId: "framework-secrets-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runFrameworkSecretRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (
+    filename.startsWith("apple-") ||
+    filename.startsWith("google-client-secret") ||
+    filename.startsWith("firebase-adminsdk")
+  ) {
+    return {
+      id: filename,
+      ruleId: "credential-file-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runCredentialFileRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("dns-") || filename.startsWith("cdn-")) {
+    return {
+      id: filename,
+      ruleId: "dns-cdn-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runDnsCdnRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (
+    filename.startsWith("broker-") ||
+    filename.startsWith("search-meilisearch") ||
+    filename.startsWith("search-typesense")
+  ) {
+    return {
+      id: filename,
+      ruleId: "broker-search-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runBrokerSearchRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("auth-cms-")) {
+    return {
+      id: filename,
+      ruleId: "auth-cms-secrets-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runAuthCmsSecretRules(files, { repositoryId: repoId }),
+    };
+  }
+  if (filename.startsWith("crypto-exchange-")) {
+    return {
+      id: filename,
+      ruleId: "crypto-exchange-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runCryptoExchangeRules(files, { repositoryId: repoId }),
+    };
+  }
+
   if (filename.startsWith("saas-tokens.")) {
     return {
       id: filename,
@@ -374,6 +494,153 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: ".env.production",
       content,
       run: (files) => runCloudProviderRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("docker-auth-")) {
+    return {
+      id: filename,
+      ruleId: "docker-auth-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runDockerAuthConfigRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("password-manager-")) {
+    return {
+      id: filename,
+      ruleId: "password-manager-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runPasswordManagerExportRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("mail-archive-")) {
+    return {
+      id: filename,
+      ruleId: "mail-archive-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: filename,
+      content,
+      run: (files) => runMailArchiveRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("xxe-")) {
+    const ext = filename.endsWith(".py") ? "py" : filename.endsWith(".php") ? "php" : "ts";
+    return {
+      id: filename,
+      ruleId: "xxe-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/xml/parser.${ext}`,
+      content,
+      run: (files) => runXxeRules(files, { repositoryId: repoId }),
+    };
+  }
+  
+  if (filename.startsWith("ssti-")) {
+    const ext = filename.endsWith(".py") ? "py" : "ts";
+    return {
+      id: filename,
+      ruleId: "ssti-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/views/render.${ext}`,
+      content,
+      run: (files) => runSstiRules(files, { repositoryId: repoId }),
+    };
+  }
+  
+  if (filename.startsWith("mass-assignment-")) {
+    const ext = filename.endsWith(".py") ? "py" : "ts";
+    return {
+      id: filename,
+      ruleId: "mass-assignment-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/handlers/user.${ext}`,
+      content,
+      run: (files) => runMassAssignmentRules(files, { repositoryId: repoId }),
+    };
+  }
+  
+  if (filename.startsWith("missing-auth-")) {
+    const virtualPath = filename.includes("-nextjs.")
+      ? "src/app/api/orders/route.ts"
+      : filename.endsWith(".py")
+        ? "app/routes/items.py"
+        : "src/routes/orders.ts";
+    return {
+      id: filename,
+      ruleId: "missing-auth-route-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath,
+      content,
+      run: (files) => runMissingAuthRouteRules(files, { repositoryId: repoId }),
+    };
+  }
+  
+  if (filename.startsWith("file-upload-")) {
+    const ext = filename.endsWith(".py") ? "py" : "ts";
+    return {
+      id: filename,
+      ruleId: "file-upload-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/routes/upload.${ext}`,
+      content,
+      run: (files) => runFileUploadRules(files, { repositoryId: repoId }),
+    };
+  }
+  
+  if (filename.startsWith("websocket-")) {
+    const ext = filename.endsWith(".py") ? "py" : "ts";
+    return {
+      id: filename,
+      ruleId: "websocket-security-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/ws/server.${ext}`,
+      content,
+      run: (files) => runWebSocketSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  
+  if (filename.startsWith("android-manifest-")) {
+    return {
+      id: filename,
+      ruleId: "android-manifest-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: "app/src/main/AndroidManifest.xml",
+      content,
+      run: (files) => runAndroidManifestRules(files, { repositoryId: repoId }),
+    };
+  }
+  
+  if (filename.startsWith("ios-ats-")) {
+    return {
+      id: filename,
+      ruleId: "mobile-config-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: "ios/App/Info.plist",
+      content,
+      run: (files) => runMobileConfigRules(files, { repositoryId: repoId }),
+    };
+  }
+  
+  if (filename.startsWith("dependency-confusion-")) {
+    const virtualPath = filename.includes("-pip.")
+      ? "requirements.txt"
+      : filename.includes("-npm.")
+        ? "package.json"
+        : "Dockerfile";
+    return {
+      id: filename,
+      ruleId: "dependency-confusion-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath,
+      content,
+      run: (files) => runDependencyConfusionRules(files, { repositoryId: repoId }),
     };
   }
 

@@ -49,6 +49,7 @@ import {
 } from "@/lib/actions/baseline";
 import WebhookConfigCard from "@/components/settings/webhook-config-card";
 import ApiTokensCard from "@/components/settings/api-tokens-card";
+import RemediationCalendarCard from "@/components/settings/remediation-calendar-card";
 import OutboundWebhooksCard from "@/components/settings/outbound-webhooks-card";
 import ActiveSessionsCard from "@/components/settings/active-sessions-card";
 import PrivacyCard from "@/components/settings/privacy-card";
@@ -153,6 +154,7 @@ export default function SettingsClient({
   initialSessions = [],
   initialDismissalPolicy = null,
   initialApproverCandidates = [],
+  initialCalendarFeedStatus = { hasToken: false, tokenPrefix: null, createdAt: null },
 }: {
   initialChatWebhookStatus?: ChatWebhookStatus;
   initialWebhookUrl: string | null;
@@ -175,6 +177,11 @@ export default function SettingsClient({
   initialSessions?: ActiveSessionView[];
   initialDismissalPolicy?: DismissalApprovalPolicyDto | null;
   initialApproverCandidates?: ApproverCandidateDto[];
+  initialCalendarFeedStatus?: {
+    hasToken: boolean;
+    tokenPrefix: string | null;
+    createdAt: string | null;
+  };
 }) {
   // --- In-app notification preferences state (#1979) ---
   const t = useTranslations("settings");
@@ -1950,6 +1957,9 @@ export default function SettingsClient({
 
       {/* Personal API Tokens (#1867) */}
       <ApiTokensCard initialTokens={initialApiTokens} canManage={canManageTokens} />
+
+      {/* Remediation Calendar Feed (.ics) (#3077) */}
+      <RemediationCalendarCard initialStatus={initialCalendarFeedStatus} />
 
       {/* Active Sessions & Device Sign-Out (#2729) */}
       <ActiveSessionsCard initialSessions={initialSessions} />

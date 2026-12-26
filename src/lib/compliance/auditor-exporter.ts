@@ -17,6 +17,15 @@ import {
   analyzeCrossFrameworkCoverageGaps,
   type CrossFrameworkCoverageReport,
 } from "@/lib/compliance/coverage-gap-analyzer";
+import {
+  linkSarifVexProvenance,
+  verifyControlEvidenceFreshness,
+  type ControlEvidenceRecord,
+  type ControlFreshnessAudit,
+  type SarifFindingLike,
+  type SarifVexProvenanceReport,
+  type VexStatementLike,
+} from "@/lib/compliance/evidence-freshness-linker";
 /**
  * Compliance Auditor Export Engine
  *
@@ -586,4 +595,20 @@ export function exportComplianceDossierAsOpenVex(
   options?: OpenVexDocumentOptions & { productPurlPrefix?: string },
 ): OpenVexDocument {
   return buildOpenVexFromDossier(dossier, options);
+}
+
+export function auditDossierEvidenceAndProvenance(
+  findings: readonly SarifFindingLike[],
+  vexStatements: readonly VexStatementLike[],
+  controlIds: readonly string[],
+  evidenceRecords: readonly ControlEvidenceRecord[],
+  options: { maxAgeMs?: number; nowMs?: number } = {},
+): {
+  freshness: ControlFreshnessAudit[];
+  provenance: SarifVexProvenanceReport;
+} {
+  return {
+    freshness: verifyControlEvidenceFreshness(controlIds, evidenceRecords, options),
+    provenance: linkSarifVexProvenance(findings, vexStatements),
+  };
 }

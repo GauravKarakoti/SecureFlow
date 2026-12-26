@@ -24,6 +24,10 @@ import {
   type DlqPoisonPillInput,
 } from "./tenant-coalescer-quarantine";
 import { extractWebhookPayload, requeueOptionsFor, describeDlqJob, type DlqJobLike } from "./dlq";
+import {
+  PoisonPillQuarantineRegistry,
+  type QuarantineDecision,
+} from "./fair-quarantine-scheduler";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger({ context: { component: "dlq-auto-retry" } });
@@ -291,4 +295,26 @@ export function createDlqAutoRetryWorker(
       log.info("[DLQ Worker] Auto-retry worker stopped");
     },
   };
+}
+
+const defaultQuarantineRegistry = new PoisonPillQuarantineRegistry();
+
+export function evaluateDlqPoisonQuarantine(
+  jobId: string,
+  errorMessage: string,
+  attemptsMade: number,
+  options: {
+    maxAttempts?: number;
+    nowMs?: number;
+    registry?: PoisonPillQuarantineRegistry;
+  } = {},
+): QuarantineDecision {
+  const reg = options.registry ?? defaultQuarantineRegistry;
+  return reg.evaluateFailure(
+    jobId,
+    errorMessage,
+    attemptsMade,
+    options.maxAttempts ?? MAX_AUTO_RETRY_ATTEMPTS,
+    options.nowMs,
+  );
 }

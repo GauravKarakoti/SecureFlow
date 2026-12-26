@@ -4,6 +4,7 @@
   "description": "Run the **SecureFlow CLI** directly from **IntelliJ IDEA**, **PyCharm**, **WebStorm**, and other JetBrains IDEs on save or on demand.",
   "keywords": [],
   "author": "",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "build": "./gradlew buildPlugin --no-daemon",

@@ -21,17 +21,15 @@ import {
  * current latest version as their baseline and returns zero unread entries so
  * no panel appears for new users on first login.
  */
-export async function getWhatsNewForUser(overrideUserId?: string | null): Promise<WhatsNewState> {
+export async function getWhatsNewForUser(): Promise<WhatsNewState> {
   const entries = getChangelogEntries();
 
-  let userId = overrideUserId ?? null;
-  if (!userId) {
-    try {
-      const session = await auth();
-      userId = session?.user?.id ?? null;
-    } catch {
-      userId = null;
-    }
+  let userId: string | null = null;
+  try {
+    const session = await auth();
+    userId = session?.user?.id ?? null;
+  } catch {
+    userId = null;
   }
 
   if (!userId) {
@@ -95,13 +93,9 @@ export async function getWhatsNewForUser(overrideUserId?: string | null): Promis
  */
 export async function markWhatsNewAsRead(
   requestedVersion?: string | null,
-  overrideUserId?: string | null,
 ): Promise<{ ok: boolean; lastSeenVersion?: string; error?: string }> {
-  let userId = overrideUserId ?? null;
-  if (!userId) {
-    const session = await auth();
-    userId = session?.user?.id ?? null;
-  }
+  const session = await auth();
+  const userId = session?.user?.id ?? null;
   if (!userId) {
     return { ok: false, error: "Authentication required." };
   }

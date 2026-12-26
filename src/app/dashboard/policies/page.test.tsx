@@ -85,6 +85,7 @@ vi.mock("./actions", () => ({
   deletePolicy: vi.fn(),
   overridePolicySeverity: vi.fn(),
   resetPolicySeverity: vi.fn(),
+  setPolicyEnforcementMode: vi.fn(),
   createPolicy: vi.fn(),
   editPolicy: vi.fn(),
   getPolicyVersions: vi.fn(),

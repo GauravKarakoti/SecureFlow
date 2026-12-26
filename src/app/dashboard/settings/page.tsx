@@ -25,6 +25,7 @@ import {
   getDismissalApprovalPolicy,
   listEligibleApproverCandidates,
 } from "@/lib/triage/approval-workflow";
+import { getCalendarFeedTokenStatus } from "@/lib/findings/calendar-feed-token";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,7 @@ export default async function SettingsPage() {
     initialSessions,
     initialDismissalPolicy,
     initialApproverCandidates,
+    initialCalendarFeedStatus,
   ] = await Promise.all([
     getChatWebhookStatus(),
     getSlackWebhook(),
@@ -78,6 +80,7 @@ export default async function SettingsPage() {
     listUserSessions(session.user.id, { currentSessionId }),
     getDismissalApprovalPolicy(),
     listEligibleApproverCandidates({ id: session.user.id, ...effectiveUser }),
+    getCalendarFeedTokenStatus(session.user.id),
   ]);
 
   const accountName = getExpectedAccountConfirmationName({
@@ -111,6 +114,13 @@ export default async function SettingsPage() {
       initialSessions={initialSessions}
       initialDismissalPolicy={initialDismissalPolicy}
       initialApproverCandidates={initialApproverCandidates}
+      initialCalendarFeedStatus={{
+        hasToken: initialCalendarFeedStatus.hasToken,
+        tokenPrefix: initialCalendarFeedStatus.tokenPrefix,
+        createdAt: initialCalendarFeedStatus.createdAt
+          ? initialCalendarFeedStatus.createdAt.toISOString()
+          : null,
+      }}
     />
   );
 }

@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     parsedVersion = validation.data.body.version;
   }
 
-  const result = await markWhatsNewAsRead(parsedVersion, session.user.id);
+  const result = await markWhatsNewAsRead(parsedVersion);
   if (!result.ok) {
     const status = result.error === "Authentication required." ? 401 : 400;
     return NextResponse.json({ error: result.error }, { status });

@@ -150,4 +150,32 @@ describe("WhatsNewPanel component (#3080)", () => {
       expect(screen.queryByTestId("whats-new-panel")).not.toBeInTheDocument();
     });
   });
+
+  it("loads unread updates from GET /api/changelog/whats-new when initialState is omitted", async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        latestVersion: "4.3.0",
+        lastSeenVersion: "4.1.0",
+        unreadEntries: SAMPLE_ENTRIES,
+        unreadCount: 2,
+        hasUnread: true,
+      }),
+    });
+    globalThis.fetch = fetchMock as typeof globalThis.fetch;
+
+    try {
+      render(<WhatsNewPanel />);
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith("/api/changelog/whats-new");
+      });
+
+      const indicator = await screen.findByTestId("whats-new-unread-indicator");
+      expect(indicator).toHaveTextContent("2");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

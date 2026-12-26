@@ -4,6 +4,12 @@ import {
   type InstallationRole,
 } from "./permissions";
 import { attenuateScopes } from "./scope-attenuation";
+import {
+  verifyDelegationChain,
+  type ChainVerificationOptions,
+  type ChainVerificationResult,
+  type DelegationHop,
+} from "./attenuated-chain-guard";
 
 export type DelegationRejectionCode =
   | "PARENT_EXPIRED"
@@ -98,4 +104,15 @@ export function validateDelegatedGrant(
     effectiveExpiresAt,
     rejectionReasons,
   };
+}
+
+export function validateDelegatedChain(
+  chain: readonly DelegationHop[],
+  options: ChainVerificationOptions = {},
+): ChainVerificationResult {
+  return verifyDelegationChain(
+    chain,
+    (parentScopes, requestedScopes) => attenuateScopes(parentScopes, requestedScopes),
+    options,
+  );
 }

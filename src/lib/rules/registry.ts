@@ -32,8 +32,32 @@ import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runSourceMapSecurityRules } from "./sourcemap-rules";
 import { runIdeConfigSecurityRules } from "./ide-config-rules";
 import { runLogFileSecurityRules } from "./log-file-rules";
+import { runIotEmbeddedRules } from "./iot-embedded-rules";
+import { runDataScienceCredentialRules } from "./data-science-credential-rules";
+import { runLegacyCredentialRules } from "./legacy-credential-rules";
+import { runHistoryFileSecurityRules } from "./history-file-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
+import { runDockerAuthConfigRules } from "./docker-auth-rules";
+import { runPasswordManagerExportRules } from "./password-manager-rules";
+import { runMailArchiveRules } from "./mail-archive-rules";
+import { runUserDumpRules } from "./user-dump-rules";
+import { runFrameworkConfigRules } from "./framework-config-rules";
+import { runSocialGamingSecretRules } from "./social-gaming-secrets-rules";
+import { runFrameworkSecretRules } from "./framework-secrets-rules";
+import { runCredentialFileRules } from "./credential-file-rules";
+import { runDnsCdnRules } from "./dns-cdn-rules";
+import { runBrokerSearchRules } from "./broker-search-rules";
+import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
+import { runCryptoExchangeRules } from "./crypto-exchange-rules";
+import { runXxeRules } from "./xxe-rules";
+import { runSstiRules } from "./ssti-rules";
+import { runMassAssignmentRules } from "./mass-assignment-rules";
+import { runMissingAuthRouteRules } from "./missing-auth-route-rules";
+import { runFileUploadRules } from "./file-upload-rules";
+import { runWebSocketSecurityRules } from "./websocket-security-rules";
+import { runAndroidManifestRules } from "./android-manifest-rules";
+import { runDependencyConfusionRules } from "./dependency-confusion-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -360,6 +384,42 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
       }),
   },
   {
+    id: "iot-embedded-rules",
+    name: "Embedded, Arduino/ESP32, MQTT & Home Assistant Credential Rules",
+    moduleFile: "iot-embedded-rules.ts",
+    run: (files, ctx) =>
+      runIotEmbeddedRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "data-science-credential-rules",
+    name: "Data Science, Experiment Tracking & .Renviron Credential Rules",
+    moduleFile: "data-science-credential-rules.ts",
+    run: (files, ctx) =>
+      runDataScienceCredentialRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "legacy-credential-rules",
+    name: "Legacy Mail, LDAP, FTP, Rsync & Curl Credential Rules",
+    moduleFile: "legacy-credential-rules.ts",
+    run: (files, ctx) =>
+      runLegacyCredentialRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "history-file-rules",
+    name: "Committed Shell & Editor History File Rules",
+    moduleFile: "history-file-rules.ts",
+    run: (files, ctx) =>
+      runHistoryFileSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
     id: "webserver-rules",
     name: "Nginx & Apache Web Server Config Rules",
     moduleFile: "webserver-rules.ts",
@@ -374,6 +434,186 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "grpc-rules.ts",
     run: (files, ctx) =>
       runGrpcSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "docker-auth-rules",
+    name: "Docker & Kubernetes Registry Auth Rules",
+    moduleFile: "docker-auth-rules.ts",
+    run: (files, ctx) =>
+      runDockerAuthConfigRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "password-manager-rules",
+    name: "Password Manager Export Rules",
+    moduleFile: "password-manager-rules.ts",
+    run: (files, ctx) =>
+      runPasswordManagerExportRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "mail-archive-rules",
+    name: "PST, MBOX & EML Mail Archive Rules",
+    moduleFile: "mail-archive-rules.ts",
+    run: (files, ctx) =>
+      runMailArchiveRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "user-dump-rules",
+    name: "SQL & CSV User Dump Password Hash Rules",
+    moduleFile: "user-dump-rules.ts",
+    run: (files, ctx) =>
+      runUserDumpRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "framework-config-rules",
+    name: "Framework Configuration Credential Rules",
+    moduleFile: "framework-config-rules.ts",
+    run: (files, ctx) =>
+      runFrameworkConfigRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "social-gaming-secrets-rules",
+    name: "Social & Gaming Platform App Secret Rules",
+    moduleFile: "social-gaming-secrets-rules.ts",
+    run: (files, ctx) =>
+      runSocialGamingSecretRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "framework-secrets-rules",
+    name: "Application Framework Session & Encryption Secret Rules",
+    moduleFile: "framework-secrets-rules.ts",
+    run: (files, ctx) =>
+      runFrameworkSecretRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "credential-file-rules",
+    name: "Apple .p8, Google OAuth & Firebase Admin Credential File Rules",
+    moduleFile: "credential-file-rules.ts",
+    run: (files, ctx) =>
+      runCredentialFileRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "dns-cdn-rules",
+    name: "DNS & CDN Provider Token Rules",
+    moduleFile: "dns-cdn-rules.ts",
+    run: (files, ctx) =>
+      runDnsCdnRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "broker-search-rules",
+    name: "Message Broker & Search Engine Credential Rules",
+    moduleFile: "broker-search-rules.ts",
+    run: (files, ctx) =>
+      runBrokerSearchRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "auth-cms-secrets-rules",
+    name: "Auth Provider & CMS Secret Rules",
+    moduleFile: "auth-cms-secrets-rules.ts",
+    run: (files, ctx) =>
+      runAuthCmsSecretRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "crypto-exchange-rules",
+    name: "Cryptocurrency Exchange API Credential Rules",
+    moduleFile: "crypto-exchange-rules.ts",
+    run: (files, ctx) =>
+      runCryptoExchangeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "xxe-rules",
+    name: "XML External Entity (XXE) Prevention Rules",
+    moduleFile: "xxe-rules.ts",
+    run: (files, ctx) =>
+      runXxeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "ssti-rules",
+    name: "Server-Side Template Injection Rules",
+    moduleFile: "ssti-rules.ts",
+    run: (files, ctx) =>
+      runSstiRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "mass-assignment-rules",
+    name: "Mass Assignment Protection Rules",
+    moduleFile: "mass-assignment-rules.ts",
+    run: (files, ctx) =>
+      runMassAssignmentRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "missing-auth-route-rules",
+    name: "Unauthenticated Mutating Route Rules",
+    moduleFile: "missing-auth-route-rules.ts",
+    run: (files, ctx) =>
+      runMissingAuthRouteRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "file-upload-rules",
+    name: "Arbitrary File Upload Security Rules",
+    moduleFile: "file-upload-rules.ts",
+    run: (files, ctx) =>
+      runFileUploadRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "websocket-security-rules",
+    name: "WebSocket Origin & Authentication Rules",
+    moduleFile: "websocket-security-rules.ts",
+    run: (files, ctx) =>
+      runWebSocketSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "android-manifest-rules",
+    name: "AndroidManifest.xml Security Rules",
+    moduleFile: "android-manifest-rules.ts",
+    run: (files, ctx) =>
+      runAndroidManifestRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "dependency-confusion-rules",
+    name: "Dependency Confusion & Registry Configuration Rules",
+    moduleFile: "dependency-confusion-rules.ts",
+    run: (files, ctx) =>
+      runDependencyConfusionRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

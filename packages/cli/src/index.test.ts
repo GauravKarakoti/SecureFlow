@@ -78,6 +78,7 @@ const m = vi.hoisted(() => ({
   parseSizeBytes: vi.fn(),
   resolveCacheDir: vi.fn(),
   runWatchMode: vi.fn().mockResolvedValue(0),
+  checkForCliUpdate: vi.fn(),
 }));
 
 vi.mock("./git.js", () => ({
@@ -188,6 +189,9 @@ vi.mock("./cache.js", () => ({
 }));
 
 vi.mock("./watch.js", () => ({ runWatchMode: m.runWatchMode }));
+vi.mock("./update-notifier.js", () => ({
+  checkForCliUpdate: m.checkForCliUpdate,
+}));
 vi.mock("./lib/tui.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./lib/tui.js")>();
   return {
@@ -241,6 +245,7 @@ beforeEach(() => {
 
   m.hostedAiScanSkipReason.mockReturnValue(null);
   m.localModeEnv.mockReturnValue({});
+  m.checkForCliUpdate.mockResolvedValue({ checked: false, updateAvailable: false });
   m.parseOutputFormat.mockReturnValue("text");
   m.parseOutputPath.mockReturnValue(null);
   m.parseIgnoreFilePath.mockReturnValue(undefined);
@@ -1408,6 +1413,40 @@ describe("--fail-on thresholds, exit codes, and severity counts", () => {
           }
           fs.rmSync(tempDir, { recursive: true, force: true });
         }
+      });
+    });
+
+    describe("CLI update notice integration (#3078)", () => {
+      it("prints a one-line update notice after a text scan when a newer version is available", async () => {
+        m.getStagedFiles.mockReturnValue(["src/clean.ts"]);
+        m.checkForCliUpdate.mockResolvedValueOnce({
+          checked: true,
+          updateAvailable: true,
+          latestVersion: "4.5.0",
+          notice:
+            "Update available: secureflow-cli 4.3.0 -> 4.5.0. Run: npm install -g secureflow-cli@latest",
+        });
+
+        const code = await runCli("--local");
+        expect(code).toBe(0);
+        expect(m.checkForCliUpdate).toHaveBeenCalledTimes(1);
+        expect(output(logSpy)).toContain(
+          "Update available: secureflow-cli 4.3.0 -> 4.5.0. Run: npm install -g secureflow-cli@latest",
+        );
+      });
+
+      it("skips update checks for non-text formats and --quiet output", async () => {
+        m.getStagedFiles.mockReturnValue(["src/clean.ts"]);
+        m.parseOutputFormat.mockReturnValue("json");
+
+        const jsonCode = await runCli("--local", "--format", "json");
+        expect(jsonCode).toBe(0);
+        expect(m.checkForCliUpdate).not.toHaveBeenCalled();
+
+        m.parseOutputFormat.mockReturnValue("text");
+        const quietCode = await runCli("--local", "--quiet");
+        expect(quietCode).toBe(0);
+        expect(m.checkForCliUpdate).not.toHaveBeenCalled();
       });
     });
   });

@@ -1,0 +1,11 @@
+{
+  "auths": {
+    "ghcr.io": {},
+    "https://index.docker.io/v1/": {}
+  },
+  "credsStore": "osxkeychain",
+  "credHelpers": {
+    "123456789012.dkr.ecr.us-east-1.amazonaws.com": "ecr-login",
+    "us-docker.pkg.dev": "gcloud"
+  }
+}

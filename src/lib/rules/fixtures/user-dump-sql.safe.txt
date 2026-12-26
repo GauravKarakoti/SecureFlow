@@ -1,0 +1,2 @@
+INSERT INTO products (id, sku, description) VALUES (1, 'SKU-100', 'Standard widget');
+INSERT INTO categories (id, slug, label) VALUES (1, 'hardware', 'Hardware');

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SUPPORTED_LOCALES } from "@/lib/i18n/config";
 import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from "@/lib/pagination/cursor";
 import { MAX_BULK_TRIAGE } from "@/lib/triage/statuses";
+import { validateOutboundUrlSafety } from "./ssrf-config-guard";
 
 /**
  * Shared Zod schemas & strict validation primitives for SecureFlow public APIs (#2546).
@@ -181,6 +182,7 @@ export const findingsIssueBodySchema = z
   .object({
     title: z.string().trim().min(1, "title cannot be empty").max(256).optional(),
     body: z.string().max(65_535).optional(),
+    labels: z.array(z.string().trim().min(1).max(50)).max(10).optional(),
   })
   .strict();
 
@@ -316,3 +318,18 @@ export const changelogMarkReadBodySchema = z
       .optional(),
   })
   .strict();
+
+export function ssrfSafeUrlSchema(options: { allowHttpsOnly?: boolean } = {}) {
+  return z
+    .string()
+    .trim()
+    .superRefine((val, ctx) => {
+      const check = validateOutboundUrlSafety(val, options);
+      if (!check.safe) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Unsafe outbound URL (${check.reason ?? "INVALID_URL"})`,
+        });
+      }
+    });
+}

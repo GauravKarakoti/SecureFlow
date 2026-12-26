@@ -18,7 +18,7 @@ export default async function WhatsNewPage() {
   }
 
   const entries = getChangelogEntries();
-  const state = await getWhatsNewForUser(session.user.id);
+  const state = await getWhatsNewForUser();
   const latestVersion = state.latestVersion || getLatestChangelogVersion(entries);
 
   return (

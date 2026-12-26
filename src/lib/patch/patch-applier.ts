@@ -7,6 +7,10 @@
  */
 
 import { detectOverlappingHunks } from "./multi-hunk-verifier";
+import {
+  validatePatchTargetPath,
+  type PathGuardReason,
+} from "./transactional-patch-guard";
 
 export interface DiffHunkLine {
   type: "context" | "add" | "remove";
@@ -363,4 +367,31 @@ export function applyUnifiedPatchWithConflictDetection(
     appliedHunks,
     conflicts: [],
   };
+}
+
+export interface GuardedPatchApplyResult extends FuzzyPatchApplyResult {
+  blockedReason?: PathGuardReason;
+}
+
+export function applyPatchWithPathGuard(
+  repoRoot: string,
+  targetPath: string,
+  originalContent: string,
+  patch: string,
+  options: FuzzyPatchApplyOptions = {},
+): GuardedPatchApplyResult {
+  const pathCheck = validatePatchTargetPath(repoRoot, targetPath);
+  if (!pathCheck.valid) {
+    return {
+      success: false,
+      dryRun: Boolean(options.dryRun),
+      appliedHunks: [],
+      conflicts: [],
+      blockedReason: pathCheck.reason,
+    };
+  }
+  return applyUnifiedPatchWithConflictDetection(originalContent, patch, {
+    ...options,
+    expectedFilePath: options.expectedFilePath ?? pathCheck.normalizedRelativePath,
+  });
 }

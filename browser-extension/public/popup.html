@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SecureFlow</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        --text: #1f2328;
+        --muted: #57606a;
+        --bg: #ffffff;
+        --border: #d0d7de;
+        --link: #0969da;
+        --error: #cf222e;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #e6edf3;
+          --muted: #9da7b3;
+          --bg: #161b22;
+          --border: #30363d;
+          --link: #58a6ff;
+          --error: #ff7b72;
+        }
+      }
+      body {
+        width: 340px;
+        margin: 0;
+        padding: 14px;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      header img {
+        width: 28px;
+        height: 28px;
+      }
+      h1 {
+        flex: 1;
+        margin: 0;
+        font-size: 15px;
+      }
+      button {
+        background: transparent;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        color: inherit;
+        font: inherit;
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      p {
+        margin: 0 0 8px;
+      }
+      .pr {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .note {
+        color: var(--muted);
+      }
+      .error {
+        color: var(--error);
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .badge-PASS {
+        background: #dafbe1;
+        color: #116329;
+      }
+      .badge-REVIEW {
+        background: #fff8c5;
+        color: #7d4e00;
+      }
+      .badge-BLOCK {
+        background: #ffebe9;
+        color: #82071e;
+      }
+      .badge-PENDING {
+        background: #eaeef2;
+        color: #57606a;
+      }
+      .counts {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        margin: 10px 0;
+        padding: 0;
+        list-style: none;
+      }
+      .count {
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 6px 2px;
+        text-align: center;
+      }
+      .count strong {
+        display: block;
+        font-size: 16px;
+      }
+      .count span {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .findings {
+        margin: 0 0 10px;
+        padding: 0;
+        list-style: none;
+      }
+      .finding {
+        border-top: 1px solid var(--border);
+        padding: 6px 0;
+        overflow-wrap: anywhere;
+      }
+      .location {
+        display: block;
+        color: var(--muted);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+      }
+      .link {
+        color: var(--link);
+        font-weight: 600;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon48.png" alt="" />
+      <h1>SecureFlow</h1>
+      <button id="settings-btn" type="button">Settings</button>
+    </header>
+
+    <main id="popup-content" aria-live="polite"></main>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

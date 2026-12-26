@@ -1,0 +1,9 @@
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Host=pg.internal.example.com;Port=5432;Database=billing;Username=billing_app;Password=AppSettingsPgSecret9Q7wR5t"
+  },
+  "Jwt": {
+    "Issuer": "https://auth.example.com",
+    "SigningKey": "jwt-signing-secret-9Q7wR5tY3uI1oP8aS6dF4gH2jK"
+  }
+}

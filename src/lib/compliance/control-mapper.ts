@@ -1,3 +1,9 @@
+import {
+  verifyControlEvidenceFreshness,
+  type ControlEvidenceRecord,
+  type ControlFreshnessAudit,
+} from "./evidence-freshness-linker";
+
 export type ComplianceFramework = "SOC2" | "ISO27001" | "PCI_DSS_V4";
 export type ControlPosture = "PASS" | "WARN" | "FAIL";
 
@@ -216,5 +222,32 @@ export function buildComplianceEvidenceBundle(
       totalFindingsMapped,
     },
     controls,
+  };
+}
+
+export interface ComplianceEvidenceBundleWithFreshness extends ComplianceEvidenceBundle {
+  freshness: ControlFreshnessAudit[];
+}
+
+export function assessComplianceControlFreshness(
+  findings: readonly ComplianceFindingInput[],
+  evidenceRecords: readonly ControlEvidenceRecord[],
+  options: {
+    frameworks?: readonly ComplianceFramework[];
+    maxAgeMs?: number;
+    nowMs?: number;
+  } = {},
+): ComplianceEvidenceBundleWithFreshness {
+  const bundle = buildComplianceEvidenceBundle(findings, {
+    frameworks: options.frameworks,
+  });
+  const freshness = verifyControlEvidenceFreshness(
+    bundle.controls.map((c) => c.controlId),
+    evidenceRecords,
+    { maxAgeMs: options.maxAgeMs, nowMs: options.nowMs },
+  );
+  return {
+    ...bundle,
+    freshness,
   };
 }

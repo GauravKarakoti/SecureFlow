@@ -1,0 +1,7 @@
+{
+  "realm": "prod-auth",
+  "auth-server-url": "https://sso.example.com/auth",
+  "resource": "web-frontend",
+  "public-client": true,
+  "KEYCLOAK_CLIENT_SECRET": "YOUR_KEYCLOAK_CLIENT_SECRET"
+}

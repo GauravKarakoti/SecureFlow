@@ -1,7 +1,9 @@
+import { auditRuleDisableConflicts, type RuleOverrideAuditResult } from "./budget-override-auditor";
 import {
-  auditRuleDisableConflicts,
-  type RuleOverrideAuditResult,
-} from "./budget-override-auditor";
+  auditRuleDisableDirectives,
+  type RuleDisableAuditReport,
+  type RuleDisableDirective,
+} from "./redos-disable-guard";
 
 /**
  * Shared Deterministic Rule Disable Resolver (#2915)
@@ -56,8 +58,29 @@ export type RuleFamilyKey =
   | "sourceMaps"
   | "ideConfig"
   | "logFiles"
+  | "iotEmbedded"
+  | "dataScience"
+  | "legacyCredentials"
+  | "historyFiles"
   | "webserver"
-  | "grpc";
+  | "grpc"
+  | "dockerAuth"
+  | "passwordManagers"
+  | "mailArchives"
+  | "userDumps"
+  | "frameworkConfig"
+  | "socialGaming"
+  | "frameworkSecrets"
+  | "credentialFiles"
+  | "dnsCdn"
+  | "brokerSearch"
+  | "authCmsSecrets"
+  | "cryptoExchanges"
+  | "massAssignment"
+  | "missingAuthRoute"
+  | "websocket"
+  | "androidManifest"
+  | "dependencyConfusion";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -134,6 +157,13 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_JS_PROTOTYPE_POLLUTION_DIRECT",
       "SEC_JS_PROTOTYPE_POLLUTION_DYNAMIC_ASSIGN",
       "SEC_JS_PROTOTYPE_POLLUTION_OBJECT_ASSIGN",
+      "SEC_XXE_NODE_XML_ENTITY",
+      "SEC_XXE_PYTHON_XML_ENTITY",
+      "SEC_XXE_PHP_LIBXML_ENTITY",
+      "SEC_SSTI_PYTHON_TEMPLATE_INJECTION",
+      "SEC_SSTI_NODE_TEMPLATE_INJECTION",
+      "SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER",
+      "SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME",
     ],
   },
   unicode: {
@@ -455,7 +485,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_MONITORING_MIXPANEL_SERVICE_SECRET",
       "SEC_MONITORING_LAUNCHDARKLY_SDK_KEY",
       "SEC_MONITORING_POSTHOG_PERSONAL_KEY",
-    ]
+    ],
   },
   presignedUrls: {
     family: "presignedUrls",
@@ -481,7 +511,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_SOURCEMAP_SOURCES_CONTENT_SECRET",
       "SEC_SOURCEMAP_SOURCES_CONTENT_DISCLOSURE",
       "SEC_SOURCEMAP_NO_SOURCES_CONTENT",
-    ]
+    ],
   },
   ideConfig: {
     family: "ideConfig",
@@ -498,6 +528,93 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
     topLevelFlag: "logFileRulesEnabled",
     disableAliases: ["logFiles", "log-files", "logFile", "log-file", "logFileRules", "logs"],
     ruleIds: ["SEC_LOG_SECRET_EXPOSURE"],
+  },
+  iotEmbedded: {
+    family: "iotEmbedded",
+    canonicalKey: "iotEmbedded",
+    keyAliases: ["iotEmbedded", "iot", "embedded", "iotRules", "iotEmbeddedRules"],
+    topLevelFlag: "iotEmbeddedRulesEnabled",
+    disableAliases: [
+      "iotEmbedded",
+      "iot-embedded",
+      "iot",
+      "embedded",
+      "iotRules",
+      "iotEmbeddedRules",
+    ],
+    ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
+  },
+  iotEmbedded: {
+    family: "iotEmbedded",
+    canonicalKey: "iotEmbedded",
+    keyAliases: ["iotEmbedded", "iot", "embedded", "iotRules", "iotEmbeddedRules"],
+    topLevelFlag: "iotEmbeddedRulesEnabled",
+    disableAliases: [
+      "iotEmbedded",
+      "iot-embedded",
+      "iot",
+      "embedded",
+      "iotRules",
+      "iotEmbeddedRules",
+    ],
+    ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
+  },
+  dataScience: {
+    family: "dataScience",
+    canonicalKey: "dataScience",
+    keyAliases: ["dataScience", "dataScienceRules", "kaggle", "wandb", "mlflow", "renviron"],
+    topLevelFlag: "dataScienceRulesEnabled",
+    disableAliases: [
+      "dataScience",
+      "data-science",
+      "dataScienceRules",
+      "kaggle",
+      "wandb",
+      "comet",
+      "mlflow",
+      "renviron",
+    ],
+    ruleIds: [
+      "SEC_DS_KAGGLE_CREDENTIALS",
+      "SEC_DS_WANDB_KEY",
+      "SEC_DS_COMET_KEY",
+      "SEC_DS_MLFLOW_CREDENTIALS",
+      "SEC_DS_RENVIRON_SECRET",
+    ],
+  },
+  legacyCredentials: {
+    family: "legacyCredentials",
+    canonicalKey: "legacyCredentials",
+    keyAliases: ["legacyCredentials", "legacyCredential", "legacyCredentialRules"],
+    topLevelFlag: "legacyCredentialRulesEnabled",
+    disableAliases: [
+      "legacyCredentials",
+      "legacy-credentials",
+      "legacyCredential",
+      "legacyCredentialRules",
+    ],
+    ruleIds: [
+      "SEC_LEGACY_MAIL_CREDENTIALS",
+      "SEC_LEGACY_LDAP_BIND_PASSWORD",
+      "SEC_LEGACY_FTP_URL_CREDENTIALS",
+      "SEC_LEGACY_RSYNC_PASSWORD",
+      "SEC_LEGACY_CURL_CREDENTIALS",
+    ],
+  },
+  historyFiles: {
+    family: "historyFiles",
+    canonicalKey: "historyFiles",
+    keyAliases: ["historyFiles", "historyFile", "shellHistory", "historyFileRules"],
+    topLevelFlag: "historyFileRulesEnabled",
+    disableAliases: [
+      "historyFiles",
+      "history-files",
+      "historyFile",
+      "history-file",
+      "shellHistory",
+      "historyFileRules",
+    ],
+    ruleIds: ["SEC_HISTORY_FILE_COMMITTED", "SEC_HISTORY_FILE_SECRET"],
   },
   webserver: {
     family: "webserver",
@@ -532,6 +649,241 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_GRPC_PLAINTEXT_CHANNEL",
       "SEC_GRPC_SERVER_NO_TLS",
       "SEC_GRPC_NO_AUTH_INTERCEPTOR",
+    ],
+  },
+  dockerAuth: {
+    family: "dockerAuth",
+    canonicalKey: "dockerAuth",
+    keyAliases: ["dockerAuth", "dockerAuthRules", "dockerConfig"],
+    topLevelFlag: "dockerAuthRulesEnabled",
+    disableAliases: ["docker-auth", "dockerAuth", "dockerAuthRules", "dockerconfigjson"],
+    ruleIds: ["SEC_DOCKER_REGISTRY_AUTH_CONFIG"],
+  },
+  passwordManagers: {
+    family: "passwordManagers",
+    canonicalKey: "passwordManagers",
+    keyAliases: ["passwordManagers", "passwordManager", "passwordManagerRules"],
+    topLevelFlag: "passwordManagerRulesEnabled",
+    disableAliases: [
+      "password-managers",
+      "passwordManagers",
+      "passwordManager",
+      "passwordManagerRules",
+    ],
+    ruleIds: [
+      "SEC_KEEPASS_DATABASE_EXPORT",
+      "SEC_BITWARDEN_VAULT_EXPORT",
+      "SEC_ONEPASSWORD_VAULT_EXPORT",
+    ],
+  },
+  mailArchives: {
+    family: "mailArchives",
+    canonicalKey: "mailArchives",
+    keyAliases: ["mailArchives", "mailArchive", "mailArchiveRules"],
+    topLevelFlag: "mailArchiveRulesEnabled",
+    disableAliases: ["mail-archives", "mailArchives", "mailArchive", "mailArchiveRules"],
+    ruleIds: ["SEC_MAIL_ARCHIVE_ARTIFACT", "SEC_MAIL_ARCHIVE_SECRET"],
+  },
+  userDumps: {
+    family: "userDumps",
+    canonicalKey: "userDumps",
+    keyAliases: ["userDumps", "userDumpRules"],
+    topLevelFlag: "userDumpRulesEnabled",
+    disableAliases: ["user-dumps", "userDumps", "userDumpRules"],
+    ruleIds: ["SEC_DUMP_SQL_PASSWORD_HASHES", "SEC_DUMP_CSV_PASSWORD_HASHES"],
+  },
+  frameworkConfig: {
+    family: "frameworkConfig",
+    canonicalKey: "frameworkConfig",
+    keyAliases: ["frameworkConfig", "frameworkConfigRules"],
+    topLevelFlag: "frameworkConfigRulesEnabled",
+    disableAliases: ["framework-config", "frameworkConfig", "frameworkConfigRules"],
+    ruleIds: [
+      "SEC_FW_CONFIG_WEB_CONFIG",
+      "SEC_FW_CONFIG_APPSETTINGS",
+      "SEC_FW_CONFIG_SPRING_PROPERTIES",
+    ],
+  },
+  socialGaming: {
+    family: "socialGaming",
+    canonicalKey: "socialGaming",
+    keyAliases: ["socialGaming", "socialGamingRules", "socialSecrets"],
+    topLevelFlag: "socialGamingRulesEnabled",
+    disableAliases: ["social-gaming", "socialGaming", "socialGamingRules", "socialSecrets"],
+    ruleIds: [
+      "SEC_SOCIAL_FACEBOOK_APP_SECRET",
+      "SEC_SOCIAL_X_API_CREDENTIALS",
+      "SEC_SOCIAL_LINKEDIN_CLIENT_SECRET",
+      "SEC_GAMING_TWITCH_CLIENT_SECRET",
+      "SEC_GAMING_STEAM_API_KEY",
+      "SEC_SOCIAL_DISCORD_CLIENT_SECRET",
+    ],
+  },
+  frameworkSecrets: {
+    family: "frameworkSecrets",
+    canonicalKey: "frameworkSecrets",
+    keyAliases: ["frameworkSecrets", "frameworkSecretRules", "appFrameworkSecrets"],
+    topLevelFlag: "frameworkSecretRulesEnabled",
+    disableAliases: [
+      "framework-secrets",
+      "frameworkSecrets",
+      "frameworkSecretRules",
+      "appFrameworkSecrets",
+    ],
+    ruleIds: [
+      "SEC_FRAMEWORK_DJANGO_SECRET_KEY",
+      "SEC_FRAMEWORK_RAILS_SECRET",
+      "SEC_FRAMEWORK_LARAVEL_APP_KEY",
+      "SEC_FRAMEWORK_WORDPRESS_SALTS",
+    ],
+  },
+  credentialFiles: {
+    family: "credentialFiles",
+    canonicalKey: "credentialFiles",
+    keyAliases: ["credentialFiles", "credentialFile", "credentialFileRules"],
+    topLevelFlag: "credentialFileRulesEnabled",
+    disableAliases: [
+      "credential-files",
+      "credentialFiles",
+      "credentialFile",
+      "credentialFileRules",
+    ],
+    ruleIds: [
+      "SEC_APPLE_P8_PRIVATE_KEY",
+      "SEC_GOOGLE_OAUTH_CLIENT_SECRET_FILE",
+      "SEC_FIREBASE_ADMIN_SERVICE_ACCOUNT",
+    ],
+  },
+  dnsCdn: {
+    family: "dnsCdn",
+    canonicalKey: "dnsCdn",
+    keyAliases: ["dnsCdn", "dnsCdnRules", "dns", "cdn"],
+    topLevelFlag: "dnsCdnRulesEnabled",
+    disableAliases: ["dns-cdn", "dnsCdn", "dnsCdnRules", "dns", "cdn"],
+    ruleIds: [
+      "SEC_DNS_CLOUDFLARE_TOKEN",
+      "SEC_DNS_GODADDY_KEY",
+      "SEC_DNS_NAMECHEAP_KEY",
+      "SEC_CDN_FASTLY_TOKEN",
+      "SEC_CDN_AKAMAI_EDGEGRID",
+    ],
+  },
+  brokerSearch: {
+    family: "brokerSearch",
+    canonicalKey: "brokerSearch",
+    keyAliases: ["brokerSearch", "brokerSearchRules", "brokers", "searchEngines"],
+    topLevelFlag: "brokerSearchRulesEnabled",
+    disableAliases: [
+      "broker-search",
+      "brokerSearch",
+      "brokerSearchRules",
+      "brokers",
+      "searchEngines",
+    ],
+    ruleIds: [
+      "SEC_BROKER_AMQP_CREDENTIALS",
+      "SEC_BROKER_NATS_CREDENTIALS",
+      "SEC_SEARCH_MEILISEARCH_KEY",
+      "SEC_SEARCH_TYPESENSE_KEY",
+    ],
+  },
+  authCmsSecrets: {
+    family: "authCmsSecrets",
+    canonicalKey: "authCmsSecrets",
+    keyAliases: ["authCmsSecrets", "authCmsSecret", "authCmsSecretRules", "authCms"],
+    topLevelFlag: "authCmsSecretRulesEnabled",
+    disableAliases: [
+      "auth-cms-secrets",
+      "authCmsSecrets",
+      "authCmsSecretRules",
+      "auth-cms",
+      "authCms",
+    ],
+    ruleIds: [
+      "SEC_AUTH_CLERK_SECRET_KEY",
+      "SEC_AUTH_COGNITO_CLIENT_SECRET",
+      "SEC_AUTH_KEYCLOAK_CLIENT_SECRET",
+      "SEC_CMS_CONTENTFUL_MANAGEMENT_TOKEN",
+      "SEC_CMS_SANITY_TOKEN",
+      "SEC_CMS_STRAPI_API_TOKEN",
+    ],
+  },
+  cryptoExchanges: {
+    family: "cryptoExchanges",
+    canonicalKey: "cryptoExchanges",
+    keyAliases: ["cryptoExchanges", "cryptoExchange", "cryptoExchangeRules", "exchanges"],
+    topLevelFlag: "cryptoExchangeRulesEnabled",
+    disableAliases: [
+      "crypto-exchanges",
+      "crypto-exchange",
+      "cryptoExchanges",
+      "cryptoExchange",
+      "cryptoExchangeRules",
+    ],
+    ruleIds: [
+      "SEC_EXCHANGE_BINANCE_CREDENTIALS",
+      "SEC_EXCHANGE_COINBASE_CREDENTIALS",
+      "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
+    ],
+  },
+  massAssignment: {
+    family: "massAssignment",
+    canonicalKey: "massAssignment",
+    keyAliases: ["massAssignment", "massAssignmentRules"],
+    topLevelFlag: "massAssignmentRulesEnabled",
+    disableAliases: ["mass-assignment", "massAssignment", "cwe-915"],
+    ruleIds: ["SEC_MASS_ASSIGNMENT_NODE", "SEC_MASS_ASSIGNMENT_PYTHON"],
+  },
+  missingAuthRoute: {
+    family: "missingAuthRoute",
+    canonicalKey: "missingAuthRoute",
+    keyAliases: ["missingAuthRoute", "missingAuthRouteRules", "unauthenticatedRoutes"],
+    topLevelFlag: "missingAuthRouteRulesEnabled",
+    disableAliases: ["missing-auth-route", "missingAuthRoute", "missing-auth-routes", "cwe-862"],
+    ruleIds: ["SEC_ROUTE_MISSING_AUTH_NODE", "SEC_ROUTE_MISSING_AUTH_PYTHON"],
+  },
+  websocket: {
+    family: "websocket",
+    canonicalKey: "websocket",
+    keyAliases: ["websocket", "websocketRules", "websockets"],
+    topLevelFlag: "websocketRulesEnabled",
+    disableAliases: ["websocket", "websockets", "websocket-security", "cswsh"],
+    ruleIds: ["SEC_WS_NODE_NO_ORIGIN_OR_AUTH", "SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"],
+  },
+  androidManifest: {
+    family: "androidManifest",
+    canonicalKey: "androidManifest",
+    keyAliases: ["androidManifest", "androidManifestRules", "manifest"],
+    topLevelFlag: "androidManifestRulesEnabled",
+    disableAliases: ["android-manifest", "androidManifest", "androidManifestRules"],
+    ruleIds: [
+      "SEC_ANDROID_MANIFEST_DEBUGGABLE",
+      "SEC_ANDROID_MANIFEST_ALLOW_BACKUP",
+      "SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC",
+      "SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT",
+    ],
+  },
+  dependencyConfusion: {
+    family: "dependencyConfusion",
+    canonicalKey: "dependencyConfusion",
+    keyAliases: [
+      "dependencyConfusion",
+      "dependencyConfusionRules",
+      "packageRegistries",
+      "registryConfusion",
+    ],
+    topLevelFlag: "dependencyConfusionRulesEnabled",
+    disableAliases: [
+      "dependency-confusion",
+      "dependencyConfusion",
+      "dependencyConfusionRules",
+      "package-registries",
+      "packageRegistries",
+    ],
+    ruleIds: [
+      "SEC_DEP_PIP_EXTRA_INDEX_URL",
+      "SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING",
+      "SEC_DEP_UNSCOPED_PRIVATE_REGISTRY",
     ],
   },
 };
@@ -955,4 +1307,12 @@ export function auditRuleConfigOverrides(input: {
   knownRuleIds?: ReadonlySet<string> | readonly string[];
 }): RuleOverrideAuditResult {
   return auditRuleDisableConflicts(input);
+}
+
+export function auditProtectedRuleDisableDirectives(
+  directives: readonly RuleDisableDirective[],
+  criticalRuleIds: ReadonlySet<string> | readonly string[],
+  options: { requireReason?: boolean; nowMs?: number } = {},
+): RuleDisableAuditReport {
+  return auditRuleDisableDirectives(directives, criticalRuleIds, options);
 }

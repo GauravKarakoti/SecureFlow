@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useId, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
@@ -107,10 +107,36 @@ function EntryDocsLink({ entry }: { entry: ChangelogEntry }) {
 }
 
 export function WhatsNewPanel({ initialState, onMarkRead }: WhatsNewPanelProps) {
-  const resolvedInitial = initialState ?? DEFAULT_WHATS_NEW_STATE;
+  const [fetchedState, setFetchedState] = useState<WhatsNewState | null>(null);
+  const resolvedInitial = initialState ?? fetchedState ?? DEFAULT_WHATS_NEW_STATE;
   const [open, setOpen] = useState(false);
   const [markedForVersion, setMarkedForVersion] = useState<string | null>(null);
   const [displayedEntries, setDisplayedEntries] = useState<ChangelogEntry[]>([]);
+
+  useEffect(() => {
+    if (initialState !== undefined) return;
+    let cancelled = false;
+    fetch("/api/changelog/whats-new")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.latestVersion === "string") {
+          setFetchedState({
+            latestVersion: data.latestVersion,
+            lastSeenVersion: data.lastSeenVersion ?? null,
+            unreadEntries: Array.isArray(data.unreadEntries) ? data.unreadEntries : [],
+            unreadCount: Number(data.unreadCount ?? 0),
+            hasUnread: Boolean(data.hasUnread),
+            shouldInitializeBaseline: Boolean(data.shouldInitializeBaseline),
+          });
+        }
+      })
+      .catch(() => {
+        // Non-fatal when API is unavailable in standalone renders
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialState]);
 
   const titleId = useId();
   const descriptionId = useId();
@@ -118,7 +144,10 @@ export function WhatsNewPanel({ initialState, onMarkRead }: WhatsNewPanelProps) 
   const isUnreadCleared =
     markedForVersion !== null &&
     compareVersions(markedForVersion, resolvedInitial.latestVersion) >= 0;
-  const unreadEntries = isUnreadCleared ? [] : resolvedInitial.unreadEntries;
+  const unreadEntries = useMemo(
+    () => (isUnreadCleared ? [] : resolvedInitial.unreadEntries),
+    [isUnreadCleared, resolvedInitial.unreadEntries],
+  );
   const unreadCount = unreadEntries.length;
   const hasUnread = unreadCount > 0;
   const latestVersion = resolvedInitial.latestVersion;

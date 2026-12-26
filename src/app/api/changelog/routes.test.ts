@@ -29,15 +29,15 @@ describe("Changelog What's New API routes (#3080)", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.auth.mockResolvedValue(null);
     mocks.update.mockResolvedValue({});
   });
 
   it("returns 401 for unauthenticated requests", async () => {
-    mocks.auth.mockResolvedValueOnce(null);
+    mocks.auth.mockResolvedValue(null);
     const getRes = await getWhatsNew();
     expect(getRes.status).toBe(401);
 
-    mocks.auth.mockResolvedValueOnce(null);
     const postRes = await postMarkRead(
       new NextRequest("http://localhost:9002/api/changelog/read", { method: "POST" }),
     );
@@ -45,7 +45,7 @@ describe("Changelog What's New API routes (#3080)", () => {
   });
 
   it("returns zero unread entries for new users on first login and initializes baseline", async () => {
-    mocks.auth.mockResolvedValueOnce({ user: { id: "new-user-1" } });
+    mocks.auth.mockResolvedValue({ user: { id: "new-user-1" } });
     mocks.findUnique.mockResolvedValueOnce({ lastSeenChangelogVersion: null });
 
     const res = await getWhatsNew();
@@ -63,7 +63,7 @@ describe("Changelog What's New API routes (#3080)", () => {
   });
 
   it("returns entries newer than the user's last seen version", async () => {
-    mocks.auth.mockResolvedValueOnce({ user: { id: "returning-user-1" } });
+    mocks.auth.mockResolvedValue({ user: { id: "returning-user-1" } });
     mocks.findUnique.mockResolvedValueOnce({ lastSeenChangelogVersion: "4.1.0" });
 
     const res = await getWhatsNew();
@@ -80,7 +80,7 @@ describe("Changelog What's New API routes (#3080)", () => {
   });
 
   it("marks entries as read up to the latest version when POST /api/changelog/read is called", async () => {
-    mocks.auth.mockResolvedValueOnce({ user: { id: "returning-user-1" } });
+    mocks.auth.mockResolvedValue({ user: { id: "returning-user-1" } });
 
     const req = new NextRequest("http://localhost:9002/api/changelog/read", {
       method: "POST",
@@ -99,7 +99,7 @@ describe("Changelog What's New API routes (#3080)", () => {
   });
 
   it("rejects invalid version strings with 400", async () => {
-    mocks.auth.mockResolvedValueOnce({ user: { id: "returning-user-1" } });
+    mocks.auth.mockResolvedValue({ user: { id: "returning-user-1" } });
 
     const req = new NextRequest("http://localhost:9002/api/changelog/read", {
       method: "POST",

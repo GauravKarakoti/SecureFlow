@@ -77,6 +77,7 @@ export async function reconcileTriageVerdicts(
               explanation: true,
               lineStart: true,
               lineEnd: true,
+              isShadow: true,
             },
           },
         },

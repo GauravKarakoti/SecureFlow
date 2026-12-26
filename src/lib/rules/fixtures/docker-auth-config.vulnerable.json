@@ -1,0 +1,8 @@
+{
+  "auths": {
+    "ghcr.io": {
+      "auth": "cm9ib3QtZGVwbG95OnByb2RfcmVnaXN0cnlfc2VjcmV0XzlrMm1QcTl2VzQ="
+    }
+  },
+  "credsStore": "osxkeychain"
+}

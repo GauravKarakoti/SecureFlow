@@ -1,0 +1,12 @@
+// Non-mail release notes and plain HTTP client documentation
+export interface ReleaseNote {
+  version: string;
+  author: string;
+  date: string;
+}
+
+export const LATEST_RELEASE: ReleaseNote = {
+  version: "1.4.0",
+  author: "Release Engineering",
+  date: "2026-12-21",
+};
