@@ -1,0 +1,3 @@
+--extra-index-url https://pypi.internal.example/simple
+requests==2.32.3
+acme-internal-auth==1.4.0
