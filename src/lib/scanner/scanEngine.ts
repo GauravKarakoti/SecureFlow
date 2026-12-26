@@ -126,6 +126,10 @@ import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
 import { runMassAssignmentRules } from "@/lib/rules/mass-assignment-rules";
+import { runMissingAuthRouteRules } from "@/lib/rules/missing-auth-route-rules";
+import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
+import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
+import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -188,6 +192,10 @@ import {
   resolvePasswordManagerRuleOptions,
   resolveMailArchiveRuleOptions,
   resolveMassAssignmentRuleOptions,
+  resolveMissingAuthRouteRuleOptions,
+  resolveWebSocketRuleOptions,
+  resolveAndroidManifestRuleOptions,
+  resolveDependencyConfusionRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -233,6 +241,7 @@ import {
 } from "./yaml-config";
 import { BUILT_IN_POLICIES } from "@/lib/policies/built-in";
 import { applyPolicySeverityOverrides } from "@/lib/policies/severity-override";
+import { tagShadowFindings } from "@/lib/policies/enforcement-mode";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
@@ -1694,6 +1703,51 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(massAssignmentFindings);
+  
+  // Ensure deterministic unauthenticated mutating route rules run (#3192)
+  const missingAuthRouteOptions = resolveMissingAuthRouteRuleOptions(repositoryGateConfig);
+  const missingAuthRouteFindings = await runGuardedRule("missing-auth-route-rules", () =>
+    runMissingAuthRouteRules(safeRuleFiles, {
+      repositoryId,
+      enabled: missingAuthRouteOptions.enabled,
+      disabledRules: missingAuthRouteOptions.disabledRules,
+      authHelpers: missingAuthRouteOptions.authHelpers,
+    }),
+  );
+  mergeGuardedFindings(missingAuthRouteFindings);
+  
+  // Ensure deterministic WebSocket origin & authentication rules run (#3194)
+  const websocketOptions = resolveWebSocketRuleOptions(repositoryGateConfig);
+  const websocketFindings = await runGuardedRule("websocket-security-rules", () =>
+    runWebSocketSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: websocketOptions.enabled,
+      disabledRules: websocketOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(websocketFindings);
+  
+  // Ensure deterministic AndroidManifest.xml security rules run (#3195)
+  const androidManifestOptions = resolveAndroidManifestRuleOptions(repositoryGateConfig);
+  const androidManifestFindings = await runGuardedRule("android-manifest-rules", () =>
+    runAndroidManifestRules(safeRuleFiles, {
+      repositoryId,
+      enabled: androidManifestOptions.enabled,
+      disabledRules: androidManifestOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(androidManifestFindings);
+  
+  // Ensure deterministic dependency confusion & registry configuration rules run (#3198)
+  const dependencyConfusionOptions = resolveDependencyConfusionRuleOptions(repositoryGateConfig);
+  const dependencyConfusionFindings = await runGuardedRule("dependency-confusion-rules", () =>
+    runDependencyConfusionRules(safeRuleFiles, {
+      repositoryId,
+      enabled: dependencyConfusionOptions.enabled,
+      disabledRules: dependencyConfusionOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(dependencyConfusionFindings);
 
   // Ensure deterministic password manager vault export rules run (#3062)
   const passwordManagerOptions = resolvePasswordManagerRuleOptions(repositoryGateConfig);
@@ -2377,8 +2431,8 @@ export async function processScanJob(
   });
 
   if (repositoryYamlConfig?.minSeverity) {
-    const overriddenBeforeFilter = applyPolicySeverityOverrides(
-      allFindings,
+    const overriddenBeforeFilter = tagShadowFindings(
+      applyPolicySeverityOverrides(allFindings, effectiveActivePolicies),
       effectiveActivePolicies,
     );
     allFindings.splice(0, allFindings.length, ...overriddenBeforeFilter);
@@ -2389,7 +2443,10 @@ export async function processScanJob(
     );
     allFindings.splice(0, allFindings.length, ...filteredByMinSeverity);
   } else {
-    const overriddenFindings = applyPolicySeverityOverrides(allFindings, effectiveActivePolicies);
+    const overriddenFindings = tagShadowFindings(
+      applyPolicySeverityOverrides(allFindings, effectiveActivePolicies),
+      effectiveActivePolicies,
+    );
     allFindings.splice(0, allFindings.length, ...overriddenFindings);
   }
 

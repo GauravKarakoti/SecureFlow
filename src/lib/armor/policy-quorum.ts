@@ -1,4 +1,5 @@
 import type { ScanFinding } from "./scanner";
+import { isShadowFinding } from "@/lib/policies/enforcement-mode";
 
 export type QuorumDecision = "PASS" | "REVIEW REQUIRED" | "BLOCKED";
 
@@ -48,7 +49,9 @@ const DECISION_PRIORITY: Record<QuorumDecision, number> = {
 
 function normalizeCwe(cwe: string | null | undefined): string {
   if (!cwe) return "";
-  const match = String(cwe).toUpperCase().match(/CWE-(\d+)/);
+  const match = String(cwe)
+    .toUpperCase()
+    .match(/CWE-(\d+)/);
   return match ? `CWE-${match[1]}` : "";
 }
 
@@ -86,6 +89,7 @@ export function evaluatePolicyQuorum(
 
   for (const f of findings) {
     if (f.verificationStatus === "UNVERIFIED") continue;
+    if (isShadowFinding(f)) continue;
     const sevWeight = SEVERITY_WEIGHTS[String(f.severity || "MEDIUM").toUpperCase()] ?? 8;
     const confMult = CONFIDENCE_MULTIPLIERS[String(f.confidence || "MEDIUM").toUpperCase()] ?? 0.75;
     totalWeightedRisk += sevWeight * confMult;

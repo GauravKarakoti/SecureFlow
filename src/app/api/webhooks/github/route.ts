@@ -25,7 +25,7 @@ import {
 import { claimPersistentWebhookDelivery, releaseWebhookDelivery } from "@/lib/github/webhook-dedup";
 import { env } from "@/lib/env";
 import prisma from "@/lib/prisma";
-import { withSpan, injectTraceContext } from "@/lib/tracing";
+import { withSpan, injectTraceContext, getActiveTraceContext } from "@/lib/tracing";
 import { recordWebhookDelivery, WEBHOOK_REASON_CODES } from "@/lib/webhooks/delivery-recorder";
 import { recordWebhookSignatureRejection } from "@/lib/security/webhook-rejection-events";
 import { recordLatestPullRequestHead } from "@/lib/scanner/pull-request-head";
@@ -620,6 +620,7 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
     }
 
     const traceContext = injectTraceContext({}, span);
+    const activeTraceId = getActiveTraceContext().traceId;
 
     let scanJobId: string | undefined;
     if (typeof (prisma as any)?.scanJob?.create === "function") {
@@ -658,11 +659,17 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       }
     }
 
-    const checkRunId = await ensureWebhookQueuedCheckRun(
-      event,
-      parsed.payload as Record<string, unknown>,
-      { log },
-    );
+    const checkRunId = await withSpan("github.check_run.write", async (checkSpan) => {
+      checkSpan.setAttribute("secureflow.correlation_id", correlationId);
+      checkSpan.setAttribute("secureflow.event", eventHeader);
+      const repoName = (parsed.payload as { repository?: { full_name?: string } })?.repository
+        ?.full_name;
+      if (repoName) checkSpan.setAttribute("secureflow.repository_id", repoName);
+      return await ensureWebhookQueuedCheckRun(event, parsed.payload as Record<string, unknown>, {
+        log,
+        traceId: activeTraceId,
+      });
+    });
 
     const jobData = {
       payload: parsed.payload,

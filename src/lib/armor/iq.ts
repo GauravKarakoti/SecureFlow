@@ -7,6 +7,7 @@ import type { GateConfig, GateLevel, GatePathRule } from "@/lib/scanner/gate-con
 import { DEFAULT_GATE_CONFIG } from "@/lib/scanner/gate-config";
 import { ArmorIQUnavailableError, withArmorIQBreaker } from "./armoriq-breaker";
 import { isConfidenceAtLeast } from "@/lib/confidence";
+import { isShadowFinding, normalizeEnforcementMode } from "@/lib/policies/enforcement-mode";
 import {
   evaluatePolicyQuorum,
   type PolicyQuorumDiagnostics,
@@ -155,6 +156,10 @@ export class ArmorIQPolicyEngine {
       if (finding.verificationStatus === "UNVERIFIED") {
         continue;
       }
+      // #3201: Shadow-mode policy findings are visible but never block or change conclusions.
+      if (isShadowFinding(finding)) {
+        continue;
+      }
       const { blockOn } = getFindingGate(finding);
       if (blockOn !== "NONE") {
         if (isAtLeast(finding.severity, blockOn as Severity)) {
@@ -167,6 +172,10 @@ export class ArmorIQPolicyEngine {
     for (const finding of eligibleFindings) {
       // #2007: Rejected findings are marked UNVERIFIED and do not trigger review.
       if (finding.verificationStatus === "UNVERIFIED") {
+        continue;
+      }
+      // #3201: Shadow-mode policy findings never trigger blocking or review conclusions.
+      if (isShadowFinding(finding)) {
         continue;
       }
       const parsed = parseSeverity(finding.severity);
@@ -267,7 +276,9 @@ export class ArmorIQService {
    * This bridges your custom UI with the ArmorIQ proxy guardrails.
    */
   static compileToArmorIQPolicy(dbPolicies: any[]): Record<string, any> {
-    const activePolicies = dbPolicies.filter((p) => p.isActive);
+    const activePolicies = dbPolicies.filter(
+      (p) => p.isActive && normalizeEnforcementMode(p.enforcementMode) !== "SHADOW",
+    );
 
     const compiledPolicy = {
       allow: [] as string[],

@@ -13,6 +13,7 @@ import {
   FileCode,
   GitPullRequest,
   ExternalLink,
+  UserCheck,
 } from "lucide-react";
 import CreateIssueDialog from "@/components/findings/create-issue-dialog";
 import ReportDetectorIssueDialog from "@/components/findings/report-detector-issue-dialog";
@@ -39,6 +40,7 @@ import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import FindingNotesThread from "../finding-notes-thread";
 import FindingAssigneeSelect from "../finding-assignee-select";
+import { checkUserRepoAccess } from "@/lib/actions/assignee";
 import type { TriageStatus } from "@/lib/triage/statuses";
 import { TimeAgo } from "@/components/time-ago";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
@@ -65,11 +67,13 @@ export default async function FindingDetailPage({
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const rawReturnTo = resolvedSearchParams?.returnTo;
   const returnTo =
-    typeof rawReturnTo === "string" && rawReturnTo.startsWith("/dashboard/findings")
+    typeof rawReturnTo === "string" &&
+    (rawReturnTo.startsWith("/dashboard/findings") ||
+      rawReturnTo.startsWith("/dashboard/my-findings"))
       ? rawReturnTo
       : "/dashboard/findings";
 
-  const rawFinding = await prisma.finding.findFirst({
+  let rawFinding = await prisma.finding.findFirst({
     where: {
       id,
       scanResult: {
@@ -90,6 +94,32 @@ export default async function FindingDetailPage({
       },
     },
   });
+
+  if (!rawFinding) {
+    const candidate = await prisma.finding.findFirst({
+      where: { id },
+      include: {
+        scanResult: {
+          include: {
+            pullRequest: {
+              include: {
+                repository: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (candidate) {
+      const candidateRepoId = candidate.scanResult.pullRequest.repository.id;
+      const hasInstallAccess = await checkUserRepoAccess(session.user.id, candidateRepoId).catch(
+        () => false,
+      );
+      if (hasInstallAccess) {
+        rawFinding = candidate;
+      }
+    }
+  }
 
   if (!rawFinding) {
     notFound();
@@ -355,6 +385,18 @@ export default async function FindingDetailPage({
                     <ExternalLink className="w-3 h-3 ml-0.5 opacity-70" />
                   </a>
                 )}
+                <Badge
+                  variant="outline"
+                  className="text-xs border-white/15 bg-white/5 text-muted-foreground font-mono gap-1.5"
+                  data-testid="finding-detail-assignee-badge"
+                >
+                  <UserCheck className="w-3 h-3 text-primary" aria-hidden="true" />
+                  <span>
+                    {triage?.assignee
+                      ? `Assignee: ${triage.assignee.name || triage.assignee.codename || triage.assignee.email || "Assigned"}`
+                      : "Assignee: Unassigned"}
+                  </span>
+                </Badge>
                 {policyGuidance.helpUrl && (
                   <a
                     href={policyGuidance.helpUrl}

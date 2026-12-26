@@ -65,6 +65,70 @@
         }
       ]
     },
+    "android-manifest-allow-backup.vulnerable.xml": {
+      "ruleId": "android-manifest-rules",
+      "source": "src/lib/rules/fixtures/android-manifest-allow-backup.vulnerable.xml",
+      "virtualPath": "app/src/main/AndroidManifest.xml",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_ANDROID_MANIFEST_ALLOW_BACKUP"
+          ],
+          "fingerprint": "d10b79cca9963144f35ffcdab5569945f6074ec768202d14720aebb091c91a3c",
+          "dynamicFingerprint": "f34f147a5cba77131a91bcb800ae742084c1de7d5eb4f1890e1370ca176740a1"
+        }
+      ]
+    },
+    "android-manifest-cleartext.vulnerable.xml": {
+      "ruleId": "android-manifest-rules",
+      "source": "src/lib/rules/fixtures/android-manifest-cleartext.vulnerable.xml",
+      "virtualPath": "app/src/main/AndroidManifest.xml",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC"
+          ],
+          "fingerprint": "8cd7cdb099d1474fdadfe8ccb414a6bcd85bf3b0c8c17ad047f90d1be0cd478e",
+          "dynamicFingerprint": "65a400c9d2f44761edf5dbcde14c7b208af146225972c7d8feffbdc7486b9ef0"
+        }
+      ]
+    },
+    "android-manifest-debuggable.vulnerable.xml": {
+      "ruleId": "android-manifest-rules",
+      "source": "src/lib/rules/fixtures/android-manifest-debuggable.vulnerable.xml",
+      "virtualPath": "app/src/main/AndroidManifest.xml",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_ANDROID_MANIFEST_DEBUGGABLE"
+          ],
+          "fingerprint": "0272fe3ce32efc77bb4ee5ccaa19124ed7412e2fbcbc9a0082a26aff536f47e0",
+          "dynamicFingerprint": "64da9cd648f0a6aeb4e8c4905a2257f75fb19c37ef9770ab06ed6d798ed1e3b1"
+        }
+      ]
+    },
+    "android-manifest-exported.vulnerable.xml": {
+      "ruleId": "android-manifest-rules",
+      "source": "src/lib/rules/fixtures/android-manifest-exported.vulnerable.xml",
+      "virtualPath": "app/src/main/AndroidManifest.xml",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT"
+          ],
+          "fingerprint": "e77a0a2f122f94f3346ad046755dff10ed8017035e308e94a4fc7174ec295cfe",
+          "dynamicFingerprint": "14a0d9baa81ffe15f2ca82f2a600bfc580bcff3171864159c11f9c304e0c9dfa"
+        }
+      ]
+    },
     "apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8": {
       "ruleId": "credential-file-rules",
       "source": "src/lib/rules/fixtures/apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8",
@@ -1023,6 +1087,54 @@
         }
       ]
     },
+    "dependency-confusion-npm.vulnerable.json": {
+      "ruleId": "dependency-confusion-rules",
+      "source": "src/lib/rules/fixtures/dependency-confusion-npm.vulnerable.json",
+      "virtualPath": "package.json",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING"
+          ],
+          "fingerprint": "03f0604f9a2170c56071d9bf5a162efc6eb593c36f10e5a092ee2ae7265d4591",
+          "dynamicFingerprint": "c25cdabc8f34c66afaff2dad60e4e34caff33c6ecc5090c1e86a966e696a54c5"
+        }
+      ]
+    },
+    "dependency-confusion-pip.vulnerable.txt": {
+      "ruleId": "dependency-confusion-rules",
+      "source": "src/lib/rules/fixtures/dependency-confusion-pip.vulnerable.txt",
+      "virtualPath": "requirements.txt",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_DEP_PIP_EXTRA_INDEX_URL"
+          ],
+          "fingerprint": "ea25fe15dcc6cee8999d6e3b64d30c3ade19305dedd3c53a479820d6ea780713",
+          "dynamicFingerprint": "b8e012e7473bb0917c7e0ea1b00cae2c97d5437e121f9bfc0c5b75256340b83d"
+        }
+      ]
+    },
+    "dependency-confusion-unscoped.vulnerable.dockerfile": {
+      "ruleId": "dependency-confusion-rules",
+      "source": "src/lib/rules/fixtures/dependency-confusion-unscoped.vulnerable.dockerfile",
+      "virtualPath": "Dockerfile",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_DEP_UNSCOPED_PRIVATE_REGISTRY"
+          ],
+          "fingerprint": "af9354a285c35adc2797b4ca7c5d323ab52bc692ba256916a601ef1572465cc4",
+          "dynamicFingerprint": "170699c512f51d5c7756da1bcd50c5624116f2b847d35107fa9a36759720d9cd"
+        }
+      ]
+    },
     "dns-cloudflare.vulnerable.env": {
       "ruleId": "dns-cdn-rules",
       "source": "src/lib/rules/fixtures/dns-cloudflare.vulnerable.env",
@@ -1265,6 +1377,50 @@
           ],
           "fingerprint": "902c1156ede1415332d1134b361a394f7d604237e38016dc96ba5a11de873f0c",
           "dynamicFingerprint": "82dfe9fb00fb45253eaccbb1a0069db6e11597b0238ca3757ef1605028a41e18"
+        }
+      ]
+    },
+    "file-upload-express.vulnerable.ts": {
+      "ruleId": "file-upload-rules",
+      "source": "src/lib/rules/fixtures/file-upload-express.vulnerable.ts",
+      "virtualPath": "src/routes/upload.ts",
+      "findings": [
+        {
+          "type": "Arbitrary File Upload",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "CWE-434",
+            "SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"
+          ],
+          "fingerprint": "13b95867aef45e7fce7635f677e62945eae8a575fb6eaff13c82501f45a5b39e",
+          "dynamicFingerprint": "a82fac5b891d6b5c16fb62ba325dc3712d8ac9ded64c7f7892e7edbb92838129"
+        },
+        {
+          "type": "Arbitrary File Upload",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "CWE-434",
+            "SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"
+          ],
+          "fingerprint": "6d5ca1410a2d068a306a95237f75e4ff76c0c672901e83ec1e349ff5de7aac27",
+          "dynamicFingerprint": "f2c2c0b883cba0be3bf512ccb46c6f2b5b4421ae4f3a85dba83380db016c3d72"
+        }
+      ]
+    },
+    "file-upload-flask.vulnerable.py": {
+      "ruleId": "file-upload-rules",
+      "source": "src/lib/rules/fixtures/file-upload-flask.vulnerable.py",
+      "virtualPath": "src/routes/upload.py",
+      "findings": [
+        {
+          "type": "Arbitrary File Upload",
+          "lineStart": 11,
+          "matchedSignatures": [
+            "CWE-434",
+            "SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME"
+          ],
+          "fingerprint": "9a2c71c820ab146f2d254715adce277c530b8a103c0a66ae84e78199712950ca",
+          "dynamicFingerprint": "635eafe428f7e4b76406efe86e1e40bacb980c0303e2e251af4da4f62ee70761"
         }
       ]
     },
@@ -2012,6 +2168,49 @@
         }
       ]
     },
+    "ios-ats-info.vulnerable.plist": {
+      "ruleId": "mobile-config-rules",
+      "source": "src/lib/rules/fixtures/ios-ats-info.vulnerable.plist",
+      "virtualPath": "ios/App/Info.plist",
+      "findings": [
+        {
+          "type": "Configuration",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_MOBILE_PUBLIC_CLIENT_IDENTIFIER"
+          ],
+          "fingerprint": "769b11478c721a16e041e10397a2ff32c6f53c3285744aa9f1aa1bf73606d02e",
+          "dynamicFingerprint": "ebf3a06ad858a92ecd359e27e99bfd92933e701b1faf7cc3912fcdec2daf51ce"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_MOBILE_IOS_ATS_ARBITRARY_LOADS"
+          ],
+          "fingerprint": "1324a5a10a716e099e26cf6da9d7b5d607d8e1c12f674a5f593270e38dda60c2",
+          "dynamicFingerprint": "52cf34a6bd2e0d322927957978f8d8f9e51acfde15a64c743e0069531adf4eca"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 11,
+          "matchedSignatures": [
+            "SEC_MOBILE_IOS_ATS_LOCAL_NETWORKING"
+          ],
+          "fingerprint": "65ee978f6bb911c7f41922c24dcef6f90f4b833e61554bf42bc5b7fde29697f4",
+          "dynamicFingerprint": "b80e1e2981c00c37229686e860fd4009b7b065fbfd78fe5a39117889715ce3bc"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 17,
+          "matchedSignatures": [
+            "SEC_MOBILE_IOS_ATS_INSECURE_HTTP_DOMAIN"
+          ],
+          "fingerprint": "b02f5efa39f79d592378380a798982418acb296222a458a3851710c4951f0988",
+          "dynamicFingerprint": "076333986819a678f675728e45cf207da0ba33658cf397d5e5419edcafa71f96"
+        }
+      ]
+    },
     "jwt-jsonwebtoken.vulnerable.ts": {
       "ruleId": "jwt-rules",
       "source": "src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts",
@@ -2339,6 +2538,54 @@
           ],
           "fingerprint": "b8244743953476a0196f596b3e12c04b2accb42305ffca244b180420fe2c519c",
           "dynamicFingerprint": "267ebb6c9b63cf46b67e1d4a29dbce392528a3432c467f6d3a3654af90b294c5"
+        }
+      ]
+    },
+    "missing-auth-express.vulnerable.ts": {
+      "ruleId": "missing-auth-route-rules",
+      "source": "src/lib/rules/fixtures/missing-auth-express.vulnerable.ts",
+      "virtualPath": "src/routes/orders.ts",
+      "findings": [
+        {
+          "type": "Missing Authentication",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_ROUTE_MISSING_AUTH_NODE"
+          ],
+          "fingerprint": "01f374ea8a2e1c8ef3d02e9698eeb721ca39d5a25f94e7934c24f0fde02a3b0e",
+          "dynamicFingerprint": "4a1a8b92eb8696cc1031988396f808e3a684e6b13ede430a50ea6caf42c88ae7"
+        }
+      ]
+    },
+    "missing-auth-fastapi.vulnerable.py": {
+      "ruleId": "missing-auth-route-rules",
+      "source": "src/lib/rules/fixtures/missing-auth-fastapi.vulnerable.py",
+      "virtualPath": "app/routes/items.py",
+      "findings": [
+        {
+          "type": "Missing Authentication",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_ROUTE_MISSING_AUTH_PYTHON"
+          ],
+          "fingerprint": "290657cc7db7cd1b31307eaef3d461486c8aee364b87ad80715e23b771ffa528",
+          "dynamicFingerprint": "b6d330ab6c10298142608f30bbfc42dc7e9c445aef9cddb57bfec2e18754fc06"
+        }
+      ]
+    },
+    "missing-auth-nextjs.vulnerable.ts": {
+      "ruleId": "missing-auth-route-rules",
+      "source": "src/lib/rules/fixtures/missing-auth-nextjs.vulnerable.ts",
+      "virtualPath": "src/app/api/orders/route.ts",
+      "findings": [
+        {
+          "type": "Missing Authentication",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_ROUTE_MISSING_AUTH_NODE"
+          ],
+          "fingerprint": "8a3084259e768546ec93e205bc48ed46c9e9b4e05390170d1bc81425a3c55f9b",
+          "dynamicFingerprint": "da0778a9460140631d17dce587506fa938e969c421c5de95129bf0f001b131b5"
         }
       ]
     },
@@ -4200,6 +4447,54 @@
           ],
           "fingerprint": "a43315ab74abf85aae04d94299ce34479e72df71b69af0a53b827d2f09bcd512",
           "dynamicFingerprint": "c862673d3e0772bf11c924bcbe5db525cd912add2bdb58cbf0482f1584b6913e"
+        }
+      ]
+    },
+    "websocket-fastapi.vulnerable.py": {
+      "ruleId": "websocket-security-rules",
+      "source": "src/lib/rules/fixtures/websocket-fastapi.vulnerable.py",
+      "virtualPath": "src/ws/server.py",
+      "findings": [
+        {
+          "type": "Vulnerability",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"
+          ],
+          "fingerprint": "ff9958b7152f633b93551833721a6b661cfa0a8c03b8d3a46972aa056562d03f",
+          "dynamicFingerprint": "4534a7068af4b3490791792cd92919009a8bc6a5e8bb98768953c0d98ff73e4b"
+        }
+      ]
+    },
+    "websocket-socketio.vulnerable.ts": {
+      "ruleId": "websocket-security-rules",
+      "source": "src/lib/rules/fixtures/websocket-socketio.vulnerable.ts",
+      "virtualPath": "src/ws/server.ts",
+      "findings": [
+        {
+          "type": "Vulnerability",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_WS_NODE_NO_ORIGIN_OR_AUTH"
+          ],
+          "fingerprint": "4c3b1c126709ed6c0ecbaf7a0a0bc1404d537546f16c6af0dc58c6543dbc31f0",
+          "dynamicFingerprint": "33d93a423a2a2123e54c2682b6efba582fc502a8095eda96ea02a1dc3b974050"
+        }
+      ]
+    },
+    "websocket-ws.vulnerable.ts": {
+      "ruleId": "websocket-security-rules",
+      "source": "src/lib/rules/fixtures/websocket-ws.vulnerable.ts",
+      "virtualPath": "src/ws/server.ts",
+      "findings": [
+        {
+          "type": "Vulnerability",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_WS_NODE_NO_ORIGIN_OR_AUTH"
+          ],
+          "fingerprint": "f747350d45bb0b6507fce39176f0212e4f6be8bf13af809430765579ba8f595f",
+          "dynamicFingerprint": "bae790e29dc6fb66800e9c718a5a771608cdf3420364717651612bd515e3aba2"
         }
       ]
     }

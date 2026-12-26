@@ -12,6 +12,7 @@ import {
   buildFindingsOrderBy,
   buildFindingsWhere,
   buildFindingsWhereContext,
+  buildMyFindingsQuery,
   clampPage,
   clampPageSize,
   fromSearchParams,
@@ -746,6 +747,39 @@ describe("Assignee filtering (#1921)", () => {
     expect(where.AND.some((clause: any) => clause.OR !== undefined)).toBe(true);
   });
 
+  it("marks hasActiveFilters true when assignee filter is set (#3204)", () => {
+    expect(hasActiveFilters(normalizeFindingsQuery({ assignee: "me" }))).toBe(true);
+    expect(hasActiveFilters(normalizeFindingsQuery({ assignee: "unassigned" }))).toBe(true);
+  });
+
+  it("buildMyFindingsQuery forces assignee=me, status=[OPEN], and sort=severity (#3204)", () => {
+    const query = buildMyFindingsQuery({
+      status: "DISMISSED",
+      sort: "oldest",
+      assignee: "unassigned",
+      q: "token",
+    });
+
+    expect(query.assignee).toBe("me");
+    expect(query.status).toEqual(["OPEN"]);
+    expect(query.sort).toBe("severity");
+    expect(query.search).toBe("token");
+
+    const where = buildFindingsWhere(
+      {
+        ...ASSIGNEE_CONTEXT,
+        accessibleRepositoryIds: ["repo-1", "repo-shared-2"],
+      },
+      query,
+    ) as any;
+    expect(where.scanResult.pullRequest.repository.id).toEqual({
+      in: ["repo-1", "repo-shared-2"],
+    });
+    expect(where.AND).toContainEqual({
+      fingerprint: { in: ["fp-mine-1", "fp-mine-2"] },
+    });
+  });
+
   describe("Baseline scan filtering (#2011)", () => {
     it("filters to BASELINE tag when tab is baseline", () => {
       const query = normalizeFindingsQuery({ tab: "baseline" });
@@ -985,7 +1019,7 @@ describe("Assignee filtering (#1921)", () => {
       expect(mismatchWhere.scanResult.pullRequest.repository.id).toBe("__none__");
     });
   });
-  
+
   describe("Secret type filtering (#3006)", () => {
     it("round-trips valid secretType in searchParams, drops unknown values, and builds SECRET where clause", () => {
       const parsed = fromSearchParams({ type: "SECRET", secretType: "aws-access-key-id" });
