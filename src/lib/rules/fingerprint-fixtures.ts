@@ -43,6 +43,7 @@ import { runPresignedUrlSecurityRules } from "./presigned-url-rules";
 import { runWebServerConfigRules } from "./webserver-rules";
 import { runGrpcSecurityRules } from "./grpc-rules";
 import { runDockerAuthConfigRules } from "./docker-auth-rules";
+import { runMobileConfigRules } from "./mobile-config-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
 import { runDependencyConfusionRules } from "./dependency-confusion-rules";
@@ -522,6 +523,17 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("ios-ats-")) {
+    return {
+      id: filename,
+      ruleId: "mobile-config-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: "ios/App/Info.plist",
+      content,
+      run: (files) => runMobileConfigRules(files, { repositoryId: repoId }),
+    };
+  }
+  
   if (filename.startsWith("dependency-confusion-")) {
     const virtualPath = filename.includes("-pip.")
       ? "requirements.txt"
