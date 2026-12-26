@@ -22,9 +22,6 @@
   "default_events": [
     "check_run",
     "check_suite",
-    "installation",
-    "installation_repositories",
-    "merge_group",
     "pull_request"
   ]
 }
