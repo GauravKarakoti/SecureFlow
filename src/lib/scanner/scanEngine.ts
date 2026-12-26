@@ -125,6 +125,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
 import {
   formatRuleConfigWarningsNotice,
   formatRuleConfigWarningsSection,
@@ -186,6 +187,7 @@ import {
   resolveDockerAuthRuleOptions,
   resolvePasswordManagerRuleOptions,
   resolveMailArchiveRuleOptions,
+  resolveDependencyConfusionRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -1682,6 +1684,17 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(dockerAuthFindings);
+
+  // Ensure deterministic dependency confusion & registry configuration rules run (#3198)
+  const dependencyConfusionOptions = resolveDependencyConfusionRuleOptions(repositoryGateConfig);
+  const dependencyConfusionFindings = await runGuardedRule("dependency-confusion-rules", () =>
+    runDependencyConfusionRules(safeRuleFiles, {
+      repositoryId,
+      enabled: dependencyConfusionOptions.enabled,
+      disabledRules: dependencyConfusionOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(dependencyConfusionFindings);
 
   // Ensure deterministic password manager vault export rules run (#3062)
   const passwordManagerOptions = resolvePasswordManagerRuleOptions(repositoryGateConfig);

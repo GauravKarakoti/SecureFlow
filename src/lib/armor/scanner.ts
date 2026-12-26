@@ -77,6 +77,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
 import { logger } from "@/lib/logger";
 import { withSpan } from "@/lib/tracing";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
@@ -787,7 +788,7 @@ export class ArmorIQScanner {
       repositoryId,
       customPlaceholders: combinedPlaceholders,
     });
-    for (const ma of mailArchiveInspection.skippedArchives) {
+        for (const ma of mailArchiveInspection.skippedArchives) {
       addSkippedFile(ma.filename, ma.notice);
       logger.warn(`[Scanner] ${ma.notice}`);
     }
@@ -1088,6 +1089,10 @@ export class ArmorIQScanner {
           {
             ruleName: "password-manager-rules",
             run: () => runPasswordManagerExportRules(files, { repositoryId }),
+          },
+          {
+            ruleName: "dependency-confusion-rules",
+            run: () => runDependencyConfusionRules(files, { repositoryId }),
           },
         ],
         { budgetMs: effectiveRuleTimeoutMs },
@@ -2059,6 +2064,10 @@ export {
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
 export { runDockerAuthConfigRules, DOCKER_AUTH_RULE_IDS } from "@/lib/rules/docker-auth-rules";
+export {
+  runDependencyConfusionRules,
+  DEPENDENCY_CONFUSION_RULE_IDS,
+} from "@/lib/rules/dependency-confusion-rules";
 export {
   runPasswordManagerExportRules,
   detectPasswordManagerExport,

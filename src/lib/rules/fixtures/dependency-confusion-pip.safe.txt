@@ -1,0 +1,2 @@
+--index-url https://pypi.internal.example/simple
+requests==2.32.3 --hash=sha256:942c5a758f98d790eaed1a29cb6eefc7ffb0d1cf7af05c3d2791656dbd6ad1e1
